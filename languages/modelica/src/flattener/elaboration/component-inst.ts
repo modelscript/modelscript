@@ -135,9 +135,33 @@ export function instantiateElements(
     } = prePass;
 
     try {
+      let parentArgByName: Map<
+        string,
+        (typeof parentMods & { args: NonNullable<ParentModData["args"]> })["args"][number]
+      > | null = null;
+      let parentRedeclByName: Map<
+        string,
+        (typeof parentMods & { args: NonNullable<ParentModData["args"]> })["args"][number]
+      > | null = null;
+      if (parentMods?.args && parentMods.args.length > 0) {
+        parentArgByName = new Map();
+        for (const arg of parentMods.args) {
+          if (!arg || arg.isBreak || !arg.name) continue;
+          parentArgByName.set(arg.name, arg);
+          if (arg.isRedeclaration) {
+            if (!parentRedeclByName) parentRedeclByName = new Map();
+            if (!parentRedeclByName.has(arg.name)) parentRedeclByName.set(arg.name, arg);
+          }
+        }
+      }
+      const isFuncClass = dae.classKind === "function";
+      const isOldFeOrOpt = Boolean(dae.extensionMetadata?.["isOldFrontend"] || flattener.options?.isOldFrontend);
+      const checkOmcDiagAbort = Boolean(flattener.options.omcCompatibility);
+
       for (const elemId of activeElements) {
         if (
-          flattener.options.omcCompatibility &&
+          checkOmcDiagAbort &&
+          dae.diagnostics.length > 0 &&
           dae.diagnostics.some(
             (d) =>
               d.severity === "error" &&
@@ -154,7 +178,7 @@ export function instantiateElements(
         const fullCompName = prefix ? `${prefix}.${compInst.name}` : compInst.name;
         const elemCst = getCstNode(flattener.db, elemId);
 
-        if (dae.classKind === "function" && (compInst.isOuter || compInst.isInner)) {
+        if (isFuncClass && (compInst.isOuter || compInst.isInner)) {
           let clauseNode: SyntaxNode | null = elemCst;
           while (clauseNode && clauseNode.type !== "component_clause" && clauseNode.parent) {
             clauseNode = clauseNode.parent;
@@ -178,9 +202,8 @@ export function instantiateElements(
         }
 
         if (
-          dae.classKind === "function" &&
-          !dae.extensionMetadata?.["isOldFrontend"] &&
-          !flattener.options?.isOldFrontend &&
+          isFuncClass &&
+          !isOldFeOrOpt &&
           !compInst.isProtected &&
           compInst.causality !== "input" &&
           compInst.causality !== "output" &&
@@ -208,10 +231,7 @@ export function instantiateElements(
           continue;
         }
 
-        const matchingParentArg = parentMods?.args
-          ?.slice()
-          .reverse()
-          .find((a) => !a.isBreak && a.name === compInst.name);
+        const matchingParentArg = parentArgByName?.get(compInst.name);
 
         if (
           validateComponentBasicAttributes(
@@ -228,19 +248,20 @@ export function instantiateElements(
           continue;
         }
 
-        // Duplicate redeclaration check (DuplicateRedeclares1)
-        let isLocalRedecl = Boolean(compInst.isRedeclare);
-        let pNode: SyntaxNode | null = elemCst;
-        while (pNode && pNode.type !== "class_definition" && !isLocalRedecl) {
-          if (pNode.type === "element_redeclaration" || pNode.type === "ElementRedeclaration") isLocalRedecl = true;
-          if (pNode.children?.some((c) => c.type === "redeclare" || c.text === "redeclare")) isLocalRedecl = true;
-          pNode = pNode.parent;
-        }
-        if (isLocalRedecl) {
-          const matchingRedecl = parentMods?.args?.find(
-            (a) => !a.isBreak && a.name === compInst.name && a.isRedeclaration,
-          );
-          if (matchingRedecl) {
+        // Duplicate redeclaration check (DuplicateRedeclares1): only scan CST if parent has a redeclare for this name
+        const matchingRedecl = parentRedeclByName?.get(compInst.name);
+        if (matchingRedecl) {
+          let isLocalRedecl = Boolean(compInst.isRedeclare);
+          let pNode: SyntaxNode | null = elemCst;
+          while (pNode && pNode.type !== "element_list" && pNode.type !== "class_definition" && !isLocalRedecl) {
+            if (pNode.type === "element_redeclaration" || pNode.type === "ElementRedeclaration") {
+              isLocalRedecl = true;
+            } else if (pNode.children?.some((c) => c.type === "redeclare" || c.type === '"redeclare"')) {
+              isLocalRedecl = true;
+            }
+            pNode = pNode.parent;
+          }
+          if (isLocalRedecl) {
             let declNode: SyntaxNode | null = elemCst;
             let p = elemCst?.parent;
             while (p && p.type !== "class_definition" && p.type !== "element_list") {

@@ -78,38 +78,44 @@ export interface PantelidesOptions {
 /**
  * Returns true if the expression contains a derivative operator `der()`.
  */
-export function containsDerivative(arena: DAEBuilder, exprId: number): boolean {
+export function containsDerivative(arena: DAEBuilder, exprId: number, visited?: Set<number>): boolean {
   if (exprId < 0) return false;
+  if (visited) {
+    if (visited.has(exprId)) return false;
+    visited.add(exprId);
+  }
   const kind = arena.getExprKind(exprId);
   if (kind === ExprKind.Der) return true;
 
   // Recurse into children based on kind
+  const seen = visited ?? new Set<number>([exprId]);
   switch (kind) {
     case ExprKind.Binary:
     case ExprKind.IfElse:
     case ExprKind.Range:
-      if (containsDerivative(arena, arena.getExprLeft(exprId))) return true;
-      if (containsDerivative(arena, arena.getExprRight(exprId))) return true;
+      if (containsDerivative(arena, arena.getExprLeft(exprId), seen)) return true;
+      if (containsDerivative(arena, arena.getExprRight(exprId), seen)) return true;
       if (kind === ExprKind.IfElse || kind === ExprKind.Range) {
-        if (containsDerivative(arena, arena.getExprData1(exprId))) return true;
+        if (containsDerivative(arena, arena.getExprData1(exprId), seen)) return true;
       }
       return false;
     case ExprKind.Subscript: {
-      if (containsDerivative(arena, arena.getExprData1(exprId))) return true;
+      if (containsDerivative(arena, arena.getExprData1(exprId), seen)) return true;
       const subCount = Math.max(1, arena.getExprRight(exprId));
       const firstSub = arena.getExprLeft(exprId);
       for (let i = 0; i < subCount; i++) {
         const subExpr = i === 0 ? firstSub : arena.getExprLeft(exprId + i);
-        if (subExpr >= 0 && subExpr !== 0xffffffff && containsDerivative(arena, subExpr)) return true;
+        if (subExpr >= 0 && subExpr !== 0xffffffff && containsDerivative(arena, subExpr, seen)) return true;
       }
       return false;
     }
     case ExprKind.Unary:
     case ExprKind.Negate:
-      return containsDerivative(arena, arena.getExprLeft(exprId));
+      return containsDerivative(arena, arena.getExprLeft(exprId), seen);
     case ExprKind.Pre:
       return (
-        containsDerivative(arena, arena.getExprData1(exprId)) || containsDerivative(arena, arena.getExprLeft(exprId))
+        containsDerivative(arena, arena.getExprData1(exprId), seen) ||
+        containsDerivative(arena, arena.getExprLeft(exprId), seen)
       );
     case ExprKind.Call:
     case ExprKind.ArrayCtor:
@@ -119,14 +125,14 @@ export function containsDerivative(arena: DAEBuilder, exprId: number): boolean {
       const count = kind === ExprKind.Call ? rightVal : rightVal > 0 ? rightVal : data1Val;
       const first = arena.getExprLeft(exprId);
       if (count > 0 && first >= 0) {
-        if (containsDerivative(arena, first)) return true;
+        if (containsDerivative(arena, first, seen)) return true;
         for (let j = 1; j < count; j++) {
           const slotIdx = exprId + j;
           const argExpr =
             slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
               ? arena.getExprLeft(slotIdx)
               : first + j;
-          if (containsDerivative(arena, argExpr)) return true;
+          if (containsDerivative(arena, argExpr, seen)) return true;
         }
       }
       return false;
@@ -467,35 +473,45 @@ function isSkipArenaEq(arena: DAEBuilder, eqIdx: number): boolean {
   return false;
 }
 
-function containsTargetExpr(arena: DAEBuilder, exprId: number, matchFn: (id: number) => boolean): boolean {
+function containsTargetExpr(
+  arena: DAEBuilder,
+  exprId: number,
+  matchFn: (id: number) => boolean,
+  visited?: Set<number>,
+): boolean {
   if (exprId < 0) return false;
+  if (visited) {
+    if (visited.has(exprId)) return false;
+    visited.add(exprId);
+  }
   if (matchFn(exprId)) return true;
+  const seen = visited ?? new Set<number>([exprId]);
   const kind = arena.getExprKind(exprId);
   switch (kind) {
     case ExprKind.Binary:
     case ExprKind.IfElse:
     case ExprKind.Range:
-      if (containsTargetExpr(arena, arena.getExprLeft(exprId), matchFn)) return true;
-      if (containsTargetExpr(arena, arena.getExprRight(exprId), matchFn)) return true;
+      if (containsTargetExpr(arena, arena.getExprLeft(exprId), matchFn, seen)) return true;
+      if (containsTargetExpr(arena, arena.getExprRight(exprId), matchFn, seen)) return true;
       if (kind === ExprKind.IfElse || kind === ExprKind.Range) {
-        if (containsTargetExpr(arena, arena.getExprData1(exprId), matchFn)) return true;
+        if (containsTargetExpr(arena, arena.getExprData1(exprId), matchFn, seen)) return true;
       }
       return false;
     case ExprKind.Unary:
     case ExprKind.Negate: {
       const inner = arena.getExprLeft(exprId) >= 0 ? arena.getExprLeft(exprId) : arena.getExprData1(exprId);
-      return containsTargetExpr(arena, inner, matchFn);
+      return containsTargetExpr(arena, inner, matchFn, seen);
     }
     case ExprKind.Der:
     case ExprKind.Pre:
-      return containsTargetExpr(arena, arena.getExprData1(exprId), matchFn);
+      return containsTargetExpr(arena, arena.getExprData1(exprId), matchFn, seen);
     case ExprKind.Subscript: {
-      if (containsTargetExpr(arena, arena.getExprData1(exprId), matchFn)) return true;
+      if (containsTargetExpr(arena, arena.getExprData1(exprId), matchFn, seen)) return true;
       const subCount = Math.max(1, arena.getExprRight(exprId));
       const firstSub = arena.getExprLeft(exprId);
       for (let i = 0; i < subCount; i++) {
         const subExpr = i === 0 ? firstSub : arena.getExprLeft(exprId + i);
-        if (subExpr >= 0 && subExpr !== 0xffffffff && containsTargetExpr(arena, subExpr, matchFn)) return true;
+        if (subExpr >= 0 && subExpr !== 0xffffffff && containsTargetExpr(arena, subExpr, matchFn, seen)) return true;
       }
       return false;
     }
@@ -507,14 +523,14 @@ function containsTargetExpr(arena: DAEBuilder, exprId: number, matchFn: (id: num
       const count = kind === ExprKind.Call ? rightVal : rightVal > 0 ? rightVal : data1Val;
       const first = arena.getExprLeft(exprId);
       if (count > 0 && first >= 0) {
-        if (containsTargetExpr(arena, first, matchFn)) return true;
+        if (containsTargetExpr(arena, first, matchFn, seen)) return true;
         for (let j = 1; j < count; j++) {
           const slotIdx = exprId + j;
           const argExpr =
             slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
               ? arena.getExprLeft(slotIdx)
               : first + j;
-          if (containsTargetExpr(arena, argExpr, matchFn)) return true;
+          if (containsTargetExpr(arena, argExpr, matchFn, seen)) return true;
         }
       }
       return false;
@@ -524,12 +540,19 @@ function containsTargetExpr(arena: DAEBuilder, exprId: number, matchFn: (id: num
   }
 }
 
-function isStructuralZeroExpr(arena: DAEBuilder, exprId: number): boolean {
-  if (exprId < 0) return false;
+function isStructuralZeroExpr(arena: DAEBuilder, exprId: number, memo?: Map<number, boolean>, depth = 0): boolean {
+  if (exprId < 0 || depth > 32) return false;
+  if (memo) {
+    const cached = memo.get(exprId);
+    if (cached !== undefined) return cached;
+  }
+  let res = false;
   const k = arena.getExprKind(exprId);
-  if (k === ExprKind.RealLiteral) return arena.getExprRealValue(exprId) === 0;
-  if (k === ExprKind.IntLiteral) return arena.getExprData1(exprId) === 0;
-  if (k === ExprKind.Name) {
+  if (k === ExprKind.RealLiteral) {
+    res = arena.getExprRealValue(exprId) === 0;
+  } else if (k === ExprKind.IntLiteral) {
+    res = arena.getExprData1(exprId) === 0;
+  } else if (k === ExprKind.Name) {
     const nameId = arena.getExprData1(exprId);
     const varIdx = arena.lookupVariable(nameId);
     if (varIdx !== -1) {
@@ -539,30 +562,28 @@ function isStructuralZeroExpr(arena: DAEBuilder, exprId: number): boolean {
           ? arena.getExplicitVarExpression(varIdx)
           : arena.getVarExpression(varIdx);
         if (bindExpr !== undefined && bindExpr >= 0) {
-          return isStructuralZeroExpr(arena, bindExpr);
-        }
-        const startExpr = arena.getVarAttr?.(varIdx, "start");
-        if (startExpr !== undefined && startExpr >= 0) {
-          return isStructuralZeroExpr(arena, startExpr);
+          res = isStructuralZeroExpr(arena, bindExpr, memo, depth + 1);
+        } else {
+          const startExpr = arena.getVarAttr?.(varIdx, "start");
+          if (startExpr !== undefined && startExpr >= 0) {
+            res = isStructuralZeroExpr(arena, startExpr, memo, depth + 1);
+          }
         }
       }
     }
-    return false;
-  }
-  if (k === ExprKind.Negate) {
+  } else if (k === ExprKind.Negate) {
     const left = arena.getExprLeft(exprId) >= 0 ? arena.getExprLeft(exprId) : arena.getExprData1(exprId);
-    return isStructuralZeroExpr(arena, left);
-  }
-  if (k === ExprKind.Binary) {
+    res = isStructuralZeroExpr(arena, left, memo, depth + 1);
+  } else if (k === ExprKind.Binary) {
     const op = arena.getExprData1(exprId);
     if (op === BinOp.Mul || op === BinOp.ElemMul) {
-      return (
-        isStructuralZeroExpr(arena, arena.getExprLeft(exprId)) ||
-        isStructuralZeroExpr(arena, arena.getExprRight(exprId))
-      );
+      res =
+        isStructuralZeroExpr(arena, arena.getExprLeft(exprId), memo, depth + 1) ||
+        isStructuralZeroExpr(arena, arena.getExprRight(exprId), memo, depth + 1);
     }
   }
-  return false;
+  if (memo) memo.set(exprId, res);
+  return res;
 }
 
 function solveLinearSideForTarget(
@@ -882,6 +903,7 @@ export function computePryceSignatureMatrix(
   const sigma: number[][] = isSmallMatrix ? Array.from({ length: M }, () => Array(N).fill(-Infinity)) : [];
   const rowOrders: Map<number, number>[] = Array.from({ length: M }, () => new Map<number, number>());
   const colOrders: Map<number, number>[] = Array.from({ length: N }, () => new Map<number, number>());
+  const zeroMemo = new Map<number, boolean>();
 
   const collectOrders = (rootExprId: number, row: number): void => {
     if (rootExprId < 0 || rootExprId >= arena.exprCount) return;
@@ -937,7 +959,7 @@ export function computePryceSignatureMatrix(
           const r = arena.getExprRight(exprId);
           if (
             (op === BinOp.Mul || op === BinOp.ElemMul) &&
-            (isStructuralZeroExpr(arena, l) || isStructuralZeroExpr(arena, r))
+            (isStructuralZeroExpr(arena, l, zeroMemo) || isStructuralZeroExpr(arena, r, zeroMemo))
           ) {
             break;
           }
@@ -999,96 +1021,224 @@ export function computePryceSignatureMatrix(
     collectOrders(arena.getEqRhs(eqIdx), i);
   }
 
-  // Maximum-cardinality, maximum-weight bipartite matching via Busacker-Gowen successive
-  // shortest augmenting paths. Starting from an empty matching guarantees no negative-weight
-  // residual cycles exist at any step (avoiding Bellman-Ford parent cycles / infinite loops).
+  // Maximum-cardinality, maximum-weight bipartite matching via Johnson-potential
+  // multi-source Dijkstra with vertex-disjoint shortest augmenting paths.
+  // Eliminates O(M^3) Bellman-Ford passes while remaining exact for any M, N.
   const rowMatch = new Array<number>(M).fill(-1);
   const colMatch = new Array<number>(N).fill(-1);
-  const W_MAX = 1000;
+  const rowCols: Int32Array[] = new Array(M);
+  const rowSigs: Int32Array[] = new Array(M);
+  let maxSigma = 0;
+  for (let i = 0; i < M; i++) {
+    const mp = rowOrders[i]!;
+    const len = mp.size;
+    const cols = new Int32Array(len);
+    const sigs = new Int32Array(len);
+    let idx = 0;
+    for (const [j, s] of mp) {
+      cols[idx] = j;
+      sigs[idx] = s;
+      if (s > maxSigma) maxSigma = s;
+      idx++;
+    }
+    rowCols[i] = cols;
+    rowSigs[i] = sigs;
+  }
 
-  let hasUnmatched = M > 0 && N > 0;
-  let maxAugments = Math.min(M, N);
+  const W_MAX = Math.max(1000, maxSigma + 1);
+  const totalNodes = M + N;
+  const potRow = new Float64Array(M);
+  const potCol = new Float64Array(N);
+  const matchedSigma = new Int32Array(M).fill(-1);
+  const distStamp = new Int32Array(totalNodes);
+  const distVal = new Float64Array(totalNodes);
+  const parentArr = new Int32Array(totalNodes);
+  const usedStamp = new Int32Array(totalNodes);
+  const settledNodes = new Int32Array(totalNodes);
+  let heapCap = Math.max(256, totalNodes * 4);
+  let heapNode = new Int32Array(heapCap);
+  let heapDist = new Float64Array(heapCap);
+  let heapSize = 0;
 
-  while (hasUnmatched && maxAugments-- > 0) {
-    // Nodes: 0..M-1 (rows), M..M+N-1 (cols), M+N (sink)
-    const totalNodes = M + N + 1;
-    const SINK = M + N;
-    const dist = new Array<number>(totalNodes).fill(Infinity);
-    const parent = new Array<number>(totalNodes).fill(-1);
+  const heapPush = (node: number, dist: number): void => {
+    if (heapSize >= heapCap) {
+      heapCap *= 2;
+      const nextNode = new Int32Array(heapCap);
+      nextNode.set(heapNode);
+      heapNode = nextNode;
+      const nextDist = new Float64Array(heapCap);
+      nextDist.set(heapDist);
+      heapDist = nextDist;
+    }
+    let idx = heapSize++;
+    while (idx > 0) {
+      const p = (idx - 1) >> 1;
+      if (heapDist[p]! <= dist) break;
+      heapNode[idx] = heapNode[p]!;
+      heapDist[idx] = heapDist[p]!;
+      idx = p;
+    }
+    heapNode[idx] = node;
+    heapDist[idx] = dist;
+  };
+
+  let stamp = 0;
+  let matchedCount = 0;
+  const maxAugments = Math.min(M, N);
+  const targetCols: number[] = [];
+  const augTriples: number[] = [];
+
+  while (matchedCount < maxAugments) {
+    stamp++;
+    heapSize = 0;
+    let settledCount = 0;
+    let bestTargetDist = Infinity;
+    targetCols.length = 0;
 
     for (let i = 0; i < M; i++) {
       if (rowMatch[i] === -1) {
-        dist[i] = 0;
+        distStamp[i] = stamp;
+        distVal[i] = 0;
+        parentArr[i] = -1;
+        heapPush(i, 0);
       }
     }
 
-    let updated = true;
-    for (let iter = 0; iter < totalNodes && updated; iter++) {
-      updated = false;
-      // Forward edges: row i -> col j (unmatched edge)
-      for (let i = 0; i < M; i++) {
-        if (dist[i] === Infinity) continue;
-        const colMap = rowOrders[i]!;
-        for (const [j, s] of colMap) {
-          if (rowMatch[i] === j) continue;
+    if (heapSize === 0) break;
+
+    while (heapSize > 0) {
+      const u = heapNode[0]!;
+      const d = heapDist[0]!;
+      const lastIdx = --heapSize;
+      if (lastIdx > 0) {
+        const lastNode = heapNode[lastIdx]!;
+        const lastDist = heapDist[lastIdx]!;
+        let idx = 0;
+        const half = heapSize >> 1;
+        while (idx < half) {
+          let child = (idx << 1) + 1;
+          let cDist = heapDist[child]!;
+          const right = child + 1;
+          if (right < heapSize && heapDist[right]! < cDist) {
+            child = right;
+            cDist = heapDist[right]!;
+          }
+          if (lastDist <= cDist) break;
+          heapNode[idx] = heapNode[child]!;
+          heapDist[idx] = cDist;
+          idx = child;
+        }
+        heapNode[idx] = lastNode;
+        heapDist[idx] = lastDist;
+      }
+
+      if (d > bestTargetDist) break;
+      if (distStamp[u] !== stamp || d !== distVal[u]) continue;
+
+      settledNodes[settledCount++] = u;
+
+      if (u < M) {
+        const cols = rowCols[u]!;
+        const sigs = rowSigs[u]!;
+        const len = cols.length;
+        const pRow = potRow[u]!;
+        const mCol = rowMatch[u]!;
+        for (let k = 0; k < len; k++) {
+          const j = cols[k]!;
+          if (j === mCol) continue;
+          const s = sigs[k]!;
           if (s < 0) continue;
-          const cost = W_MAX - s;
-          if (dist[i]! + cost < dist[M + j]!) {
-            dist[M + j] = dist[i]! + cost;
-            parent[M + j] = i;
-            updated = true;
+          let rc = W_MAX - s + pRow - potCol[j]!;
+          if (rc < 0) rc = 0;
+          const cand = d + rc;
+          if (cand > bestTargetDist) continue;
+          const colNode = M + j;
+          if (distStamp[colNode] !== stamp || cand < distVal[colNode]!) {
+            distStamp[colNode] = stamp;
+            distVal[colNode] = cand;
+            parentArr[colNode] = u;
+            heapPush(colNode, cand);
           }
         }
-      }
-      // Backward edges: col j -> matched row i, or col j -> SINK if unmatched
-      for (let j = 0; j < N; j++) {
-        const dCol = dist[M + j]!;
-        if (dCol === Infinity) continue;
+      } else {
+        const j = u - M;
         const mRow = colMatch[j]!;
         if (mRow === -1) {
-          if (dCol < dist[SINK]!) {
-            dist[SINK] = dCol;
-            parent[SINK] = M + j;
-            updated = true;
+          if (d <= bestTargetDist) {
+            bestTargetDist = d;
+            targetCols.push(j);
           }
         } else {
-          const s = rowOrders[mRow]?.get(j) ?? -Infinity;
+          const s = matchedSigma[mRow]!;
           if (s >= 0) {
-            const revCost = -(W_MAX - s);
-            if (dCol + revCost < dist[mRow]!) {
-              dist[mRow] = dCol + revCost;
-              parent[mRow] = M + j;
-              updated = true;
+            let revRc = -(W_MAX - s) + potCol[j]! - potRow[mRow]!;
+            if (revRc < 0) revRc = 0;
+            const cand = d + revRc;
+            if (cand <= bestTargetDist && (distStamp[mRow] !== stamp || cand < distVal[mRow]!)) {
+              distStamp[mRow] = stamp;
+              distVal[mRow] = cand;
+              parentArr[mRow] = u;
+              heapPush(mRow, cand);
             }
           }
         }
       }
     }
 
-    if (dist[SINK] === Infinity) break;
+    if (targetCols.length === 0 || bestTargetDist === Infinity) break;
 
-    // Augment along shortest path with cycle guard
-    let cur = parent[SINK]!;
-    const visitedCols = new Set<number>();
-    while (cur !== -1) {
-      if (visitedCols.has(cur)) break;
-      visitedCols.add(cur);
-      const col = cur - M;
-      const row = parent[cur]!;
-      if (row < 0 || row >= M) break;
-      const prevColNode = parent[row]!;
-      rowMatch[row] = col;
-      colMatch[col] = row;
-      cur = prevColNode;
-    }
-
-    hasUnmatched = false;
-    for (let i = 0; i < M; i++) {
-      if (rowMatch[i] === -1) {
-        hasUnmatched = true;
-        break;
+    if (bestTargetDist > 0) {
+      for (let k = 0; k < settledCount; k++) {
+        const u = settledNodes[k]!;
+        const du = distVal[u]!;
+        if (du < bestTargetDist) {
+          const delta = du - bestTargetDist;
+          if (u < M) potRow[u] = potRow[u]! + delta;
+          else potCol[u - M] = potCol[u - M]! + delta;
+        }
       }
     }
+
+    let augmentedAny = false;
+    for (let t = 0; t < targetCols.length; t++) {
+      const j0 = targetCols[t]!;
+      if (colMatch[j0] !== -1) continue;
+      let cur = M + j0;
+      let ok = true;
+      let steps = 0;
+      augTriples.length = 0;
+      while (cur !== -1) {
+        if (++steps > totalNodes || usedStamp[cur] === stamp) {
+          ok = false;
+          break;
+        }
+        const row = parentArr[cur]!;
+        if (row < 0 || row >= M || usedStamp[row] === stamp) {
+          ok = false;
+          break;
+        }
+        augTriples.push(row, cur - M, cur);
+        cur = parentArr[row]!;
+      }
+      if (ok && augTriples.length > 0) {
+        const startRow = augTriples[augTriples.length - 3]!;
+        if (rowMatch[startRow] !== -1) continue;
+        for (let k = 0; k < augTriples.length; k += 3) {
+          const r = augTriples[k]!;
+          const c = augTriples[k + 1]!;
+          const cNode = augTriples[k + 2]!;
+          usedStamp[r] = stamp;
+          usedStamp[cNode] = stamp;
+          rowMatch[r] = c;
+          colMatch[c] = r;
+          matchedSigma[r] = rowOrders[r]!.get(c) ?? -Infinity;
+        }
+        matchedCount++;
+        augmentedAny = true;
+      }
+    }
+
+    if (!augmentedAny) break;
   }
 
   // Pryce's Fixed-Point Iteration for dual offsets c_i >= 0 and d_j >= 0
@@ -1219,15 +1369,21 @@ export function analyzeStructuralDaeIndex(
     }
   }
 
-  const highColMatch = new Array<number>(N).fill(-1);
+  const highColMatch = new Int32Array(N).fill(-1);
+  const visitedRowStamp = new Int32Array(M);
+  const visitedColStamp = new Int32Array(N);
+  let hStamp = 0;
   for (let i = 0; i < M; i++) {
-    const visitedRows = new Set<number>();
-    const visitedCols = new Set<number>();
+    hStamp++;
+    const curVisitedRows: number[] = [];
     const dfs = (r: number): boolean => {
-      visitedRows.add(r);
-      for (const c of rowToHighCols[r]!) {
-        if (visitedCols.has(c)) continue;
-        visitedCols.add(c);
+      visitedRowStamp[r] = hStamp;
+      curVisitedRows.push(r);
+      const cols = rowToHighCols[r]!;
+      for (let k = 0; k < cols.length; k++) {
+        const c = cols[k]!;
+        if (visitedColStamp[c] === hStamp) continue;
+        visitedColStamp[c] = hStamp;
         if (highColMatch[c] === -1 || dfs(highColMatch[c]!)) {
           highColMatch[c] = r;
           return true;
@@ -1236,8 +1392,7 @@ export function analyzeStructuralDaeIndex(
       return false;
     };
     if (!dfs(i)) {
-      const subset = Array.from(visitedRows).map((r) => sig.eqIdxs[r]!);
-      singularSubsets.push(subset);
+      singularSubsets.push(curVisitedRows.map((r) => sig.eqIdxs[r]!));
     }
   }
 
@@ -1537,6 +1692,7 @@ export function pantelidesIndexReductionArena(
       // - Token >= arena.varCount: state derivative `der(stateIdx)` encoded as `arena.varCount + stateIdx`
       const DER_OFFSET = arena.varCount + 1;
       const eqHighTokens = new Map<number, number[]>();
+      const mssZeroMemo = new Map<number, boolean>();
 
       const collectHighTokens = (exprId: number, tokens: Set<number>): void => {
         if (exprId < 0) return;
@@ -1578,7 +1734,7 @@ export function pantelidesIndexReductionArena(
             const r = arena.getExprRight(exprId);
             if (
               (op === BinOp.Mul || op === BinOp.ElemMul) &&
-              (isStructuralZeroExpr(arena, l) || isStructuralZeroExpr(arena, r))
+              (isStructuralZeroExpr(arena, l, mssZeroMemo) || isStructuralZeroExpr(arena, r, mssZeroMemo))
             ) {
               break;
             }
@@ -1609,15 +1765,21 @@ export function pantelidesIndexReductionArena(
       }
 
       const tokenToEq = new Map<number, number>();
+      const visitedTokStamp = new Int32Array(arena.varCount * 2 + 4);
+      let mssStamp = 0;
+      const visitedTokensList: number[] = [];
       for (const eqIdx of activeEqs) {
-        const visitedEqs = new Set<number>();
-        const visitedTokens = new Set<number>();
+        mssStamp++;
+        visitedTokensList.length = 0;
 
         const dfs = (curEq: number): boolean => {
-          visitedEqs.add(curEq);
-          for (const tok of eqHighTokens.get(curEq) ?? []) {
-            if (visitedTokens.has(tok)) continue;
-            visitedTokens.add(tok);
+          const toks = eqHighTokens.get(curEq);
+          if (!toks) return false;
+          for (let ti = 0; ti < toks.length; ti++) {
+            const tok = toks[ti]!;
+            if (tok < visitedTokStamp.length && visitedTokStamp[tok] === mssStamp) continue;
+            if (tok < visitedTokStamp.length) visitedTokStamp[tok] = mssStamp;
+            visitedTokensList.push(tok);
             const matchedEq = tokenToEq.get(tok);
             if (matchedEq === undefined || dfs(matchedEq)) {
               tokenToEq.set(tok, curEq);
@@ -1627,14 +1789,14 @@ export function pantelidesIndexReductionArena(
           return false;
         };
 
-        if (!dfs(eqIdx) && !stateSelectionMap.has(eqIdx) && visitedTokens.size > 0) {
+        if (!dfs(eqIdx) && !stateSelectionMap.has(eqIdx) && visitedTokensList.length > 0) {
           // Found a coupled multi-equation Minimal Structurally Singular (MSS) subset!
           // Isolate matched highest-order tokens from their matched equations in the MSS component
           // and substitute them into the unmatched equation `eqIdx`.
           const derDefs = new Map<number, number>();
           const localAlgDefs = new Map<number, number>(algVarDefs);
 
-          for (const tok of visitedTokens) {
+          for (const tok of visitedTokensList) {
             const mEq = tokenToEq.get(tok);
             if (mEq === undefined || mEq === eqIdx) continue;
             const mLhs = arena.getEqLhs(mEq);

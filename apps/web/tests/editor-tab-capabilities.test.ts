@@ -127,7 +127,7 @@ describe("ModelScript Language Capability Tab Hiding", () => {
     );
     const toolbarContent = fs.readFileSync(toolbarPath, "utf-8");
     assert.ok(
-      toolbarContent.includes("activeLangInfo.supportsDiagram &&\n          activeLangInfo.diagramTypes"),
+      /activeLangInfo\.supportsDiagram\s*&&\s*activeLangInfo\.diagramTypes/.test(toolbarContent),
       "VisualizerFloatingToolbar must guard diagramTypes switcher with activeLangInfo.supportsDiagram",
     );
   });

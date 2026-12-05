@@ -2,7 +2,7 @@
 
 import { evaluateArenaExpression } from "./evaluator/symbolic_eval.js";
 import type { ArenaValue } from "./evaluator/value_types.js";
-import { DAEBuilder, ExprKind, UnaryOp } from "./wasm_dae.js";
+import { BinOp, DAEBuilder, ExprKind, UnaryOp } from "./wasm_dae.js";
 import { getDefaultWasmExports, type WasmRuntimeExports } from "./wasm_loader.js";
 
 export interface TableWasmExports extends WasmRuntimeExports {
@@ -1532,4 +1532,452 @@ export function evalIntegerTableValue(
   if (!table || table.length === 0) return 0;
   const val = interpolate1DTable(table, 1, timeIn - shiftTime, TableSmoothness.ConstantSegments, extrapolation);
   return Math.round(val);
+}
+
+/**
+ * Piecewise-linear interpolation matching `Modelica.Math.Vectors.interpolate(x, y, xi, iLast)`.
+ * Handles single-point tables (constant output) and linear extrapolation outside `[x[0], x[n-1]]`.
+ */
+export function interpolateVectorsLinear(xs: number[], ys: number[], xi: number): number {
+  const n = Math.min(xs.length, ys.length);
+  if (n <= 0) return 0;
+  if (n === 1) return ys[0]!;
+  const descending = xs[0]! > xs[n - 1]!;
+  let seg = n - 2;
+  for (let i = 0; i <= n - 2; i++) {
+    const thresh = xs[i + 1]!;
+    if (descending ? xi >= thresh : xi <= thresh) {
+      seg = i;
+      break;
+    }
+  }
+  const x0 = xs[seg]!;
+  const x1 = xs[seg + 1]!;
+  const y0 = ys[seg]!;
+  const y1 = ys[seg + 1]!;
+  const dx = x1 - x0;
+  if (dx === 0) return y0;
+  return y0 + ((xi - x0) * (y1 - y0)) / dx;
+}
+
+/**
+ * Lowers `Modelica.Math.Vectors.interpolate(x, y, xi, ...)` calls in a scalarized `DAEBuilder` arena
+ * into native piecewise-linear `IfElse` scalar expressions, unwrapping `(mu0, _) = interpolate(...)`
+ * tuple equations and `interpolate(...)[1]` subscripts so runtime evaluators never see vector-valued
+ * `Vectors.interpolate` calls with scalarized `ArrayCtor` arguments.
+ */
+export function lowerVectorsInterpolateInArena(arena: DAEBuilder, resolvedParams?: Map<string, number>): number {
+  let loweredCount = 0;
+
+  const tryEvalNum = (exprId: number): number | undefined => {
+    if (exprId < 0 || exprId === 0xffffffff) return undefined;
+    const k = arena.getExprKind(exprId);
+    if (k === ExprKind.RealLiteral) {
+      const v = arena.getExprRealValue(exprId);
+      return Number.isFinite(v) ? v : undefined;
+    }
+    if (k === ExprKind.IntLiteral) {
+      return arena.getExprData1(exprId);
+    }
+    if (k === ExprKind.Negate) {
+      const inner = tryEvalNum(arena.getExprLeft(exprId));
+      return inner !== undefined ? -inner : undefined;
+    }
+    if (k === ExprKind.Name && resolvedParams) {
+      const nm = arena.interner.resolve(arena.getExprData1(exprId));
+      if (nm) {
+        const pv = resolvedParams.get(nm);
+        if (pv !== undefined && Number.isFinite(pv)) return pv;
+      }
+    }
+    if (k === ExprKind.Subscript && resolvedParams) {
+      const baseExpr = arena.getExprData1(exprId);
+      const subCount = arena.getExprRight(exprId);
+      if (baseExpr >= 0 && arena.getExprKind(baseExpr) === ExprKind.Name && subCount > 0) {
+        const baseName = arena.interner.resolve(arena.getExprData1(baseExpr));
+        if (baseName) {
+          const subs: number[] = [];
+          let ok = true;
+          for (let a = 0; a < subCount; a++) {
+            const sv = tryEvalNum(arena.getExprLeft(exprId + a));
+            if (sv === undefined || !Number.isInteger(sv)) {
+              ok = false;
+              break;
+            }
+            subs.push(Math.trunc(sv));
+          }
+          if (ok) {
+            const pv = resolvedParams.get(`${baseName}[${subs.join(",")}]`);
+            if (pv !== undefined && Number.isFinite(pv)) return pv;
+          }
+        }
+      }
+    }
+    const sym = evaluateArenaExpression(arena, exprId);
+    if (typeof sym === "number" && Number.isFinite(sym)) return sym;
+    return undefined;
+  };
+
+  const extractVectorElements = (vecExprId: number): number[] | null => {
+    if (vecExprId < 0 || vecExprId === 0xffffffff) return null;
+    const k = arena.getExprKind(vecExprId);
+    if (k === ExprKind.ArrayCtor) {
+      const count = arena.getExprData1(vecExprId);
+      if (count <= 0) return null;
+      const redirect = arena.getExprRight(vecExprId);
+      const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : vecExprId;
+      const elems: number[] = [];
+      for (let i = 0; i < count; i++) {
+        elems.push(i === 0 ? arena.getExprLeft(vecExprId) : arena.getExprLeft(baseId + i));
+      }
+      return elems;
+    }
+    if (k === ExprKind.Name) {
+      const baseName = arena.interner.resolve(arena.getExprData1(vecExprId));
+      if (!baseName || typeof arena.getArrayElementIndices !== "function") return null;
+      const indices = arena.getArrayElementIndices(baseName);
+      if (indices.length === 0) return null;
+      const indexed: Array<{ idx: number; exprId: number }> = [];
+      for (const vIdx of indices) {
+        if (arena.isVarRemoved(vIdx)) continue;
+        const vName = arena.getVarName(vIdx);
+        const m = /\[(\d+)\]$/.exec(vName);
+        if (!m) continue;
+        indexed.push({
+          idx: parseInt(m[1]!, 10),
+          exprId: arena.addExpression(ExprKind.Name, arena.getVarNameId(vIdx), 0, 0),
+        });
+      }
+      if (indexed.length === 0) return null;
+      indexed.sort((a, b) => a.idx - b.idx);
+      return indexed.map((entry) => entry.exprId);
+    }
+    if (k === ExprKind.Subscript) {
+      const baseExpr = arena.getExprData1(vecExprId);
+      const subCount = arena.getExprRight(vecExprId);
+      if (arena.getExprKind(baseExpr) !== ExprKind.Name || subCount !== 2) return null;
+      const baseName = arena.interner.resolve(arena.getExprData1(baseExpr));
+      if (!baseName) return null;
+      const s0 = arena.getExprLeft(vecExprId);
+      const s1 = arena.getExprLeft(vecExprId + 1);
+      const s0Colon = s0 >= 0 && arena.getExprKind(s0) === ExprKind.Colon;
+      const s1Colon = s1 >= 0 && arena.getExprKind(s1) === ExprKind.Colon;
+      if (s0Colon === s1Colon) return null;
+      const fixedNum = tryEvalNum(s0Colon ? s1 : s0);
+      if (fixedNum === undefined || !Number.isInteger(fixedNum)) return null;
+      const fixedIdx = Math.trunc(fixedNum);
+      const elems: number[] = [];
+      for (let i = 1; i <= 1024; i++) {
+        const elemName = s0Colon ? `${baseName}[${i},${fixedIdx}]` : `${baseName}[${fixedIdx},${i}]`;
+        const strId = arena.interner.lookup(elemName);
+        if (strId === undefined) break;
+        const vIdx = arena.lookupVariable(strId);
+        if (vIdx < 0 || arena.isVarRemoved(vIdx)) break;
+        elems.push(arena.addExpression(ExprKind.Name, strId, 0, 0));
+      }
+      return elems.length > 0 ? elems : null;
+    }
+    return null;
+  };
+
+  const getCallArgs = (callExprId: number): number[] => {
+    const argCount = arena.getExprRight(callExprId);
+    const args: number[] = [];
+    for (let a = 0; a < argCount; a++) {
+      args.push(arena.getExprLeft(callExprId + a));
+    }
+    return args;
+  };
+
+  const isInterpolateCall = (exprId: number): boolean => {
+    if (exprId < 0 || arena.getExprKind(exprId) !== ExprKind.Call) return false;
+    const fnName = arena.interner.resolve(arena.getExprData1(exprId));
+    if (!fnName) return false;
+    return fnName === "Modelica.Math.Vectors.interpolate" || fnName.endsWith(".Vectors.interpolate");
+  };
+
+  const buildInterpolateExprs = (callExprId: number): { yiExpr: number; iNewExpr: number } | null => {
+    const args = getCallArgs(callExprId);
+    if (args.length < 3) return null;
+    const xElems = extractVectorElements(args[0]!);
+    const yElems = extractVectorElements(args[1]!);
+    if (!xElems || !yElems) return null;
+    const n = Math.min(xElems.length, yElems.length);
+    if (n <= 0) return null;
+
+    if (n === 1) {
+      return {
+        yiExpr: yElems[0]!,
+        iNewExpr: arena.addIntLiteral(1),
+      };
+    }
+
+    const xiExpr = rewriteExpr(args[2]!);
+    const xVals = xElems.slice(0, n).map(tryEvalNum);
+    const yVals = yElems.slice(0, n).map(tryEvalNum);
+    const firstX = xVals[0];
+    const lastX = xVals[n - 1];
+    const descending = firstX !== undefined && lastX !== undefined && firstX > lastX;
+
+    const buildSegment = (i: number): number => {
+      const x0 = xElems[i]!;
+      const x1 = xElems[i + 1]!;
+      const y0 = yElems[i]!;
+      const y1 = yElems[i + 1]!;
+      const x0v = xVals[i];
+      const x1v = xVals[i + 1];
+      const y0v = yVals[i];
+      const y1v = yVals[i + 1];
+
+      if (x0v !== undefined && x1v !== undefined && x0v === x1v) {
+        return y0;
+      }
+      if (y0v !== undefined && y1v !== undefined && y0v === y1v) {
+        return arena.addRealLiteral(y0v);
+      }
+
+      const dxExpr =
+        x0v !== undefined && x1v !== undefined
+          ? arena.addRealLiteral(x1v - x0v)
+          : arena.addBinaryExpr(BinOp.Sub, x1, x0);
+      const dyExpr =
+        y0v !== undefined && y1v !== undefined
+          ? arena.addRealLiteral(y1v - y0v)
+          : arena.addBinaryExpr(BinOp.Sub, y1, y0);
+      const xiShift =
+        x0v === 0 ? xiExpr : arena.addBinaryExpr(BinOp.Sub, xiExpr, x0v !== undefined ? arena.addRealLiteral(x0v) : x0);
+      const slopeTerm = arena.addBinaryExpr(BinOp.Div, arena.addBinaryExpr(BinOp.Mul, dyExpr, xiShift), dxExpr);
+      const baseY = y0v !== undefined ? arena.addRealLiteral(y0v) : y0;
+      return y0v === 0 ? slopeTerm : arena.addBinaryExpr(BinOp.Add, baseY, slopeTerm);
+    };
+
+    let yiAcc = buildSegment(n - 2);
+    let iNewAcc = arena.addIntLiteral(n - 1);
+    const cmpOp = descending ? BinOp.Gte : BinOp.Lte;
+    for (let i = n - 3; i >= 0; i--) {
+      const threshVal = xVals[i + 1];
+      const threshExpr = threshVal !== undefined ? arena.addRealLiteral(threshVal) : xElems[i + 1]!;
+      const condExpr = arena.addBinaryExpr(cmpOp, xiExpr, threshExpr);
+      yiAcc = arena.addIfElse(condExpr, buildSegment(i), yiAcc);
+      iNewAcc = arena.addIfElse(condExpr, arena.addIntLiteral(i + 1), iNewAcc);
+    }
+
+    return { yiExpr: yiAcc, iNewExpr: iNewAcc };
+  };
+
+  const memo = new Map<number, number>();
+  const visiting = new Set<number>();
+
+  const rewriteExpr = (exprId: number): number => {
+    if (exprId < 0 || exprId === 0xffffffff) return exprId;
+    const cached = memo.get(exprId);
+    if (cached !== undefined) return cached;
+    if (visiting.has(exprId)) return exprId;
+    visiting.add(exprId);
+
+    const kind = arena.getExprKind(exprId);
+    let resId = exprId;
+
+    switch (kind) {
+      case ExprKind.Subscript: {
+        const baseExpr = arena.getExprData1(exprId);
+        const subCount = arena.getExprRight(exprId);
+        if (subCount === 1 && isInterpolateCall(baseExpr)) {
+          const subVal = tryEvalNum(arena.getExprLeft(exprId));
+          if (subVal === 1 || subVal === 2) {
+            const built = buildInterpolateExprs(baseExpr);
+            if (built) {
+              loweredCount++;
+              resId = subVal === 1 ? built.yiExpr : built.iNewExpr;
+              break;
+            }
+          }
+        }
+        const nBase = rewriteExpr(baseExpr);
+        let changed = nBase !== baseExpr;
+        const subs: number[] = [];
+        for (let a = 0; a < subCount; a++) {
+          const orig = arena.getExprLeft(exprId + a);
+          const next = orig >= 0 && orig !== 0xffffffff ? rewriteExpr(orig) : orig;
+          if (next !== orig) changed = true;
+          subs.push(next);
+        }
+        if (changed && subs.length > 0) {
+          resId = arena.addSubscriptExpr(nBase, subs);
+        }
+        break;
+      }
+      case ExprKind.Call: {
+        if (isInterpolateCall(exprId)) {
+          const built = buildInterpolateExprs(exprId);
+          if (built) {
+            loweredCount++;
+            resId = built.yiExpr;
+            break;
+          }
+        }
+        const fnId = arena.getExprData1(exprId);
+        const argCount = arena.getExprRight(exprId);
+        if (argCount > 0) {
+          const args: number[] = [];
+          let changed = false;
+          for (let a = 0; a < argCount; a++) {
+            const orig = arena.getExprLeft(exprId + a);
+            const next = rewriteExpr(orig);
+            if (next !== orig) changed = true;
+            args.push(next);
+          }
+          if (changed) resId = arena.addCallExpr(fnId, args);
+        }
+        break;
+      }
+      case ExprKind.Binary: {
+        const op = arena.getExprData1(exprId) as BinOp;
+        const l = arena.getExprLeft(exprId);
+        const r = arena.getExprRight(exprId);
+        const nl = rewriteExpr(l);
+        const nr = rewriteExpr(r);
+        if (nl !== l || nr !== r) resId = arena.addBinaryExpr(op, nl, nr);
+        break;
+      }
+      case ExprKind.Unary: {
+        const op = arena.getExprData1(exprId) as UnaryOp;
+        const l = arena.getExprLeft(exprId);
+        const nl = rewriteExpr(l);
+        if (nl !== l) resId = arena.addUnaryExpr(op, nl);
+        break;
+      }
+      case ExprKind.Negate: {
+        const l = arena.getExprLeft(exprId);
+        const nl = rewriteExpr(l);
+        if (nl !== l) resId = arena.addNegateExpr(nl);
+        break;
+      }
+      case ExprKind.Der: {
+        const inner = arena.getExprData1(exprId);
+        const ni = rewriteExpr(inner);
+        if (ni !== inner) resId = arena.addDerExpr(ni);
+        break;
+      }
+      case ExprKind.Pre: {
+        const inner = arena.getExprData1(exprId);
+        const ni = rewriteExpr(inner);
+        if (ni !== inner) resId = arena.addPreExpr(ni);
+        break;
+      }
+      case ExprKind.IfElse: {
+        const c = arena.getExprData1(exprId);
+        const t = arena.getExprLeft(exprId);
+        const f = arena.getExprRight(exprId);
+        const nc = rewriteExpr(c);
+        const nt = rewriteExpr(t);
+        const nf = rewriteExpr(f);
+        if (nc !== c || nt !== t || nf !== f) resId = arena.addIfElse(nc, nt, nf);
+        break;
+      }
+      case ExprKind.ArrayCtor:
+      case ExprKind.Tuple: {
+        const count = arena.getExprData1(exprId);
+        if (count > 0) {
+          const redirect = arena.getExprRight(exprId);
+          const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : exprId;
+          const elems: number[] = [];
+          let changed = false;
+          for (let a = 0; a < count; a++) {
+            const orig = a === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(baseId + a);
+            const next = rewriteExpr(orig);
+            if (next !== orig) changed = true;
+            elems.push(next);
+          }
+          if (changed) {
+            resId = kind === ExprKind.ArrayCtor ? arena.addArrayCtorExpr(elems) : arena.addTupleExpr(elems);
+          }
+        }
+        break;
+      }
+      default:
+        break;
+    }
+
+    visiting.delete(exprId);
+    memo.set(exprId, resId);
+    return resId;
+  };
+
+  const isWildcardOrUnusedTupleSlot = (elemExprId: number): boolean => {
+    if (elemExprId < 0 || elemExprId === 0xffffffff) return true;
+    if (arena.getExprKind(elemExprId) !== ExprKind.Name) return false;
+    const nameId = arena.getExprData1(elemExprId);
+    const nm = arena.interner.resolve(nameId);
+    if (!nm || nm === "_" || nm === "<wildcard>") return true;
+    return arena.lookupVariable(nameId) < 0;
+  };
+
+  const rewriteTupleInterpolateEquation = (lhsId: number, rhsId: number): { lhsId: number; rhsId: number } => {
+    if (
+      lhsId >= 0 &&
+      arena.getExprKind(lhsId) === ExprKind.Tuple &&
+      arena.getExprData1(lhsId) === 2 &&
+      isInterpolateCall(rhsId)
+    ) {
+      const built = buildInterpolateExprs(rhsId);
+      if (built) {
+        const redirect = arena.getExprRight(lhsId);
+        const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : lhsId;
+        const elem0 = arena.getExprLeft(lhsId);
+        const elem1 = arena.getExprLeft(baseId + 1);
+        loweredCount++;
+        if (isWildcardOrUnusedTupleSlot(elem1)) {
+          return { lhsId: elem0, rhsId: built.yiExpr };
+        }
+        return { lhsId, rhsId: arena.addTupleExpr([built.yiExpr, built.iNewExpr]) };
+      }
+    }
+    return { lhsId: rewriteExpr(lhsId), rhsId: rewriteExpr(rhsId) };
+  };
+
+  for (let i = 0; i < arena.eqCount; i++) {
+    if (arena.isEqRemoved(i)) continue;
+    const origLhs = arena.getEqLhs(i);
+    const origRhs = arena.getEqRhs(i);
+    const rewritten = rewriteTupleInterpolateEquation(origLhs, origRhs);
+    if (rewritten.lhsId !== origLhs) arena.setEqLhs(i, rewritten.lhsId);
+    if (rewritten.rhsId !== origRhs) arena.setEqRhs(i, rewritten.rhsId);
+
+    const whenMeta = arena.getWhenEquationMeta(i);
+    if (whenMeta) {
+      whenMeta.conditionExprId = rewriteExpr(whenMeta.conditionExprId);
+      for (const eq of whenMeta.bodyEquations) {
+        const r = rewriteTupleInterpolateEquation(eq.lhsExprId, eq.rhsExprId);
+        eq.lhsExprId = r.lhsId;
+        eq.rhsExprId = r.rhsId;
+      }
+      for (const ew of whenMeta.elseWhenClauses) {
+        ew.conditionExprId = rewriteExpr(ew.conditionExprId);
+        for (const eq of ew.bodyEquations) {
+          const r = rewriteTupleInterpolateEquation(eq.lhsExprId, eq.rhsExprId);
+          eq.lhsExprId = r.lhsId;
+          eq.rhsExprId = r.rhsId;
+        }
+      }
+      if (whenMeta.elseEquations) {
+        for (const eq of whenMeta.elseEquations) {
+          const r = rewriteTupleInterpolateEquation(eq.lhsExprId, eq.rhsExprId);
+          eq.lhsExprId = r.lhsId;
+          eq.rhsExprId = r.rhsId;
+        }
+      }
+    }
+  }
+
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.isVarRemoved(v)) continue;
+    const exprId = arena.getVarExpression(v);
+    if (exprId !== undefined && exprId >= 0) {
+      const next = rewriteExpr(exprId);
+      if (next !== exprId) arena.setVarExpression(v, next);
+    }
+  }
+
+  return loweredCount;
 }

@@ -24,7 +24,7 @@ import {
 
 export function registerStepCorePlugin(options: CorePluginsOptions): void {
   const { workspaceManager, parserService } = options;
-  parserService?.registerSyntaxTables({
+  parserService?.registerSyntaxTables?.({
     step: { syntaxNames: stepSyntaxNames, fieldNames: stepFieldNames },
   });
 

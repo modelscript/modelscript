@@ -195,6 +195,7 @@ export class ModelicaFlattener {
   private _classImportsCache = new Map<SymbolId, Map<string, string>>();
   private _redeclareCache = new Map<SymbolId, boolean>();
   private _unsupportedWasmCache = new Map<SymbolId, boolean>();
+  private _fmuClassCache = new Map<SymbolId, boolean>();
 
   public getFileSymbols(resourceId?: string): SymbolEntry[] {
     const cacheKey = resourceId ?? "__all__";
@@ -226,9 +227,12 @@ export class ModelicaFlattener {
   }
 
   isComponentDisabled(name: string): boolean {
+    if (this.disabledComponents.size === 0) return false;
     if (this.disabledComponents.has(name)) return true;
-    for (const dis of this.disabledComponents) {
-      if (name.startsWith(dis + ".")) return true;
+    let dot = name.indexOf(".");
+    while (dot > 0) {
+      if (this.disabledComponents.has(name.slice(0, dot))) return true;
+      dot = name.indexOf(".", dot + 1);
     }
     return false;
   }
@@ -379,77 +383,7 @@ export class ModelicaFlattener {
       dae.classKind !== "package" &&
       !this.isClassPartial(rootClassId)
     ) {
-      const assignedLhsNames = new Set<string>();
-      const recordAssignedLhs = (exprId: number): void => {
-        if (exprId < 0 || exprId === 0xffffffff) return;
-        const ek = dae.getExprKind(exprId);
-        if (ek === ExprKind.Name) {
-          const lhsName = dae.interner.resolve(dae.getExprData1(exprId));
-          if (lhsName) assignedLhsNames.add(lhsName);
-        } else if (ek === ExprKind.Tuple) {
-          const tCount = dae.getExprData1(exprId);
-          for (let ti = 0; ti < tCount; ti++) {
-            const subId = dae.getExprLeft(exprId + ti);
-            if (subId >= 0 && subId !== 0xffffffff && dae.getExprKind(subId) === ExprKind.Name) {
-              const lhsName = dae.interner.resolve(dae.getExprData1(subId));
-              if (lhsName) assignedLhsNames.add(lhsName);
-            }
-          }
-        }
-      };
-      for (let e = 0; e < dae.eqCount; e++) {
-        const eqKind = dae.getEqKind(e);
-        if (eqKind === EqKind.Simple || eqKind === EqKind.InitialSimple || eqKind === EqKind.Array) {
-          recordAssignedLhs(dae.getEqLhs(e));
-        }
-      }
-      for (let s = 0; s < dae.stmtCount; s++) {
-        if (dae.getStmtKind(s) === StmtKind.Assignment) {
-          recordAssignedLhs(dae.getStmtData1(s));
-        }
-      }
-      const isCoveredByEquationLhs = (vName: string): boolean => {
-        if (assignedLhsNames.has(vName)) return true;
-        let cur = vName;
-        while (cur.length > 0) {
-          if (cur.endsWith("]")) {
-            const lb = cur.lastIndexOf("[");
-            if (lb > 0 && assignedLhsNames.has(cur.slice(0, lb))) return true;
-          }
-          const dotIdx = cur.lastIndexOf(".");
-          if (dotIdx <= 0) break;
-          cur = cur.slice(0, dotIdx);
-          if (assignedLhsNames.has(cur)) return true;
-        }
-        return false;
-      };
-      const resolveNestedParamCstRange = (rootId: SymbolId, vName: string) => {
-        const segs = vName.split(".").map((s) => {
-          const lb = s.indexOf("[");
-          return lb > 0 ? s.slice(0, lb) : s;
-        });
-        let curClassId: SymbolId | null = rootId;
-        let lastSym: SymbolEntry | undefined;
-        for (const seg of segs) {
-          if (!curClassId) return undefined;
-          let found: SymbolEntry | undefined = this.db
-            .childrenOf(curClassId)
-            .find((c) => c.name === seg && c.kind === "Component");
-          if (!found) {
-            const all: SymbolEntry[] = this.db.query<SymbolEntry[]>("allElements", curClassId) ?? [];
-            found = all.find((c: SymbolEntry) => c.name === seg && c.kind === "Component");
-          }
-          if (!found) return undefined;
-          lastSym = found;
-          const nextCid: SymbolId | null = this.db.query<SymbolId | null>("classInstance", found.id);
-          curClassId = nextCid;
-        }
-        if (lastSym) {
-          const cst = this.db.cstNode(lastSym.id);
-          if (cst) return getElementDiagRange(cst);
-        }
-        return undefined;
-      };
+      const missingParamIdxs: number[] = [];
       for (let i = 0; i < dae.varCount; i++) {
         if (!dae.isVarRemoved(i) && dae.getVarVariability(i) === Variability.Parameter) {
           const exprId = dae.getVarExpression(i);
@@ -457,31 +391,108 @@ export class ModelicaFlattener {
           const hasBindingOrStart =
             (exprId !== undefined && exprId >= 0 && exprId !== 0xffffffff) ||
             (startAttr !== undefined && startAttr >= 0 && startAttr !== 0xffffffff);
+          if (hasBindingOrStart) continue;
           const fixedAttr = dae.getVarAttr(i, "fixed");
           const isFixedFalse =
             fixedAttr !== undefined &&
             fixedAttr >= 0 &&
             dae.getExprKind(fixedAttr) === ExprKind.BoolLiteral &&
             dae.getExprData1(fixedAttr) === 0;
-          if (!hasBindingOrStart && !isFixedFalse) {
-            const vName = dae.getVarName(i);
-            if (!dae.isVarFlow(i) && isCoveredByEquationLhs(vName)) continue;
-            let range = dae.getVarSourceRange(i);
-            const sym = this.db.childrenOf(rootClassId).find((c) => c.name === vName);
-            if (sym) {
-              const cst = this.db.cstNode(sym.id);
-              if (cst) range = getElementDiagRange(cst);
-            } else if (!range && vName.includes(".")) {
-              range = resolveNestedParamCstRange(rootClassId, vName);
-            }
-            dae.diagnostics.push({
-              severity: "error",
-              code: ModelicaErrorCode.PARTIAL_TYPE_COMPONENT.code,
-              message: `Parameter ${vName} has neither value nor start value, and is fixed during initialization (fixed=true).`,
-              range,
-            });
-            break;
+          if (!isFixedFalse) {
+            missingParamIdxs.push(i);
           }
+        }
+      }
+      if (missingParamIdxs.length > 0) {
+        const assignedLhsNames = new Set<string>();
+        const recordAssignedLhs = (exprId: number): void => {
+          if (exprId < 0 || exprId === 0xffffffff) return;
+          const ek = dae.getExprKind(exprId);
+          if (ek === ExprKind.Name) {
+            const lhsName = dae.interner.resolve(dae.getExprData1(exprId));
+            if (lhsName) assignedLhsNames.add(lhsName);
+          } else if (ek === ExprKind.Tuple) {
+            const tCount = dae.getExprData1(exprId);
+            for (let ti = 0; ti < tCount; ti++) {
+              const subId = dae.getExprLeft(exprId + ti);
+              if (subId >= 0 && subId !== 0xffffffff && dae.getExprKind(subId) === ExprKind.Name) {
+                const lhsName = dae.interner.resolve(dae.getExprData1(subId));
+                if (lhsName) assignedLhsNames.add(lhsName);
+              }
+            }
+          }
+        };
+        for (let e = 0; e < dae.eqCount; e++) {
+          const eqKind = dae.getEqKind(e);
+          if (eqKind === EqKind.Simple || eqKind === EqKind.InitialSimple || eqKind === EqKind.Array) {
+            recordAssignedLhs(dae.getEqLhs(e));
+          }
+        }
+        for (let s = 0; s < dae.stmtCount; s++) {
+          if (dae.getStmtKind(s) === StmtKind.Assignment) {
+            recordAssignedLhs(dae.getStmtData1(s));
+          }
+        }
+        const isCoveredByEquationLhs = (vName: string): boolean => {
+          if (assignedLhsNames.has(vName)) return true;
+          let cur = vName;
+          while (cur.length > 0) {
+            if (cur.endsWith("]")) {
+              const lb = cur.lastIndexOf("[");
+              if (lb > 0 && assignedLhsNames.has(cur.slice(0, lb))) return true;
+            }
+            const dotIdx = cur.lastIndexOf(".");
+            if (dotIdx <= 0) break;
+            cur = cur.slice(0, dotIdx);
+            if (assignedLhsNames.has(cur)) return true;
+          }
+          return false;
+        };
+        const resolveNestedParamCstRange = (rootId: SymbolId, vName: string) => {
+          const segs = vName.split(".").map((s) => {
+            const lb = s.indexOf("[");
+            return lb > 0 ? s.slice(0, lb) : s;
+          });
+          let curClassId: SymbolId | null = rootId;
+          let lastSym: SymbolEntry | undefined;
+          for (const seg of segs) {
+            if (!curClassId) return undefined;
+            let found: SymbolEntry | undefined = this.db
+              .childrenOf(curClassId)
+              .find((c) => c.name === seg && c.kind === "Component");
+            if (!found) {
+              const all: SymbolEntry[] = this.db.query<SymbolEntry[]>("allElements", curClassId) ?? [];
+              found = all.find((c: SymbolEntry) => c.name === seg && c.kind === "Component");
+            }
+            if (!found) return undefined;
+            lastSym = found;
+            const nextCid: SymbolId | null = this.db.query<SymbolId | null>("classInstance", found.id);
+            curClassId = nextCid;
+          }
+          if (lastSym) {
+            const cst = this.db.cstNode(lastSym.id);
+            if (cst) return getElementDiagRange(cst);
+          }
+          return undefined;
+        };
+        for (const i of missingParamIdxs) {
+          const vName = dae.getVarName(i);
+          if (!dae.isVarFlow(i) && isCoveredByEquationLhs(vName)) continue;
+          let range = dae.getVarSourceRange(i);
+          const sym = this.db.childrenOf(rootClassId).find((c) => c.name === vName);
+          if (sym) {
+            const cst = this.db.cstNode(sym.id);
+            if (cst) range = getElementDiagRange(cst);
+          } else if (!range && vName.includes(".")) {
+            range = resolveNestedParamCstRange(rootClassId, vName);
+          }
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.PARTIAL_TYPE_COMPONENT.code,
+            message: `Parameter ${vName} has neither value nor start value, and is fixed during initialization (fixed=true).`,
+            range,
+          });
+          break;
         }
       }
     }
@@ -885,12 +896,19 @@ export class ModelicaFlattener {
   }
 
   public isFmuClass(classId: SymbolId): boolean {
+    const cached = this._fmuClassCache.get(classId);
+    if (cached !== undefined) return cached;
     const cst = this.db.cstNode(classId) as Parameters<typeof findDirectAnnotationClause>[0];
-    if (!cst) return false;
-    const ann = findDirectAnnotationClause(cst);
-    if (!ann) return false;
-    const text = typeof ann.text === "string" ? ann.text : "";
-    return text.includes("__ModelScript_fmuPath") || text.includes("__modelscript_fmupath");
+    let res = false;
+    if (cst) {
+      const ann = findDirectAnnotationClause(cst);
+      if (ann) {
+        const text = typeof ann.text === "string" ? ann.text : "";
+        res = text.includes("__ModelScript_fmuPath") || text.includes("__modelscript_fmupath");
+      }
+    }
+    this._fmuClassCache.set(classId, res);
+    return res;
   }
 
   public isClassType(classId: SymbolId, visited = new Set<SymbolId>()): boolean {

@@ -331,6 +331,25 @@ async function runItemsDirectPool(items, projectDirMap, concurrency, baseEnv) {
   let nextIdx = 0;
   const failures = [];
   const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  const depBuildPromises = new Map();
+
+  const ensureWorkspaceDepBuilt = (depName) => {
+    if (depBuildPromises.has(depName)) return depBuildPromises.get(depName);
+    const p = (async () => {
+      const depDir = projectDirMap.get(depName);
+      if (!depDir || fs.existsSync(path.join(depDir, "dist", "index.js"))) return { status: 0, output: "" };
+      console.log(
+        `[test-coordinator] 🔨 Missing ${depName} build output required by test shard, running pnpm run build...`,
+      );
+      return runCommandAsync("pnpm", ["run", "build"], {
+        cwd: depDir,
+        env: baseEnv,
+        shell: process.platform === "win32",
+      });
+    })();
+    depBuildPromises.set(depName, p);
+    return p;
+  };
 
   const runOne = async (item) => {
     const label = item.fileShard ? `${item.name} [shard ${item.fileShard}]` : item.name;
@@ -351,6 +370,26 @@ async function runItemsDirectPool(items, projectDirMap, concurrency, baseEnv) {
       ...baseEnv,
       ...(item.fileShard ? { TEST_FILE_SHARD: item.fileShard } : {}),
     };
+
+    const usesMcp =
+      item.name === "@modelscript/api" ||
+      item.name === "@modelscript/cli" ||
+      Boolean(pkg.dependencies?.["@modelscript/mcp"] || pkg.devDependencies?.["@modelscript/mcp"]);
+    if (usesMcp) {
+      const mcpBuildRes = await ensureWorkspaceDepBuilt("@modelscript/mcp");
+      if (mcpBuildRes.status !== 0) {
+        failures.push({
+          label: `${label} (@modelscript/mcp build)`,
+          status: mcpBuildRes.status,
+          output: mcpBuildRes.output,
+        });
+        console.error(
+          `[test-coordinator] ✖ ${label} dependency @modelscript/mcp build failed (exit ${mcpBuildRes.status})`,
+        );
+        if (mcpBuildRes.output) process.stderr.write(mcpBuildRes.output + "\n");
+        return;
+      }
+    }
 
     // Safety fallback: build package if it declares a build script and has no dist/ or build/ outputs yet
     if (pkg.scripts?.build && !fs.existsSync(path.join(pkgDir, "dist")) && !fs.existsSync(path.join(pkgDir, "build"))) {

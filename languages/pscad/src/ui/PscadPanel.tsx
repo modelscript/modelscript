@@ -54,7 +54,8 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<PscadTabId>("schematic");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<PscadTabId>(() => (isInspectorMode ? "netlist" : "schematic"));
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const [selectedModule, setSelectedModule] = useState<string>("");
   const [isRunningEmt, setIsRunningEmt] = useState(false);
@@ -348,19 +349,23 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<PscadTabId>
-        activeTab={activeTab}
+        activeTab={isInspectorMode && activeTab === "schematic" ? "netlist" : activeTab}
         onSelect={setActiveTab}
         tabs={[
-          { id: "schematic", label: "EMT Schematic" },
-          { id: "netlist", label: "EMT Netlist", count: netlistRows.length },
-          { id: "components", label: "Components", count: components.length },
-          { id: "wires", label: "Wires", count: wires.length },
-          { id: "definitions", label: "Definitions & Scripts", count: computed.project?.definitions?.size ?? 0 },
-          { id: "simulate", label: "EMT & IEEE 2800" },
+          ...(isInspectorMode ? [] : [{ id: "schematic" as const, label: "EMT Schematic" }]),
+          { id: "netlist" as const, label: "EMT Netlist", count: netlistRows.length },
+          { id: "components" as const, label: "Components", count: components.length },
+          { id: "wires" as const, label: "Wires", count: wires.length },
+          {
+            id: "definitions" as const,
+            label: "Definitions & Scripts",
+            count: computed.project?.definitions?.size ?? 0,
+          },
+          { id: "simulate" as const, label: "EMT & IEEE 2800" },
         ]}
       />
 
-      {activeTab === "schematic" && (
+      {!isInspectorMode && activeTab === "schematic" && (
         <PanelSvgStage
           svg={svg}
           canvasTheme={canvasTheme}

@@ -132,6 +132,7 @@
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/three": "^0.187.0",
+    "jsdom": "^31.0.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "rimraf": "^6.1.0",

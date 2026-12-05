@@ -351,12 +351,12 @@ afterEach(() => {
 });
 
 describe("registerAllModelscriptLanguages", () => {
-  it("registers ModelScript languages and language configs once without Monarch tokenizers", () => {
+  it("registers ModelScript languages, configs, and family Monarch tokenizers once", () => {
     const env = createMockMonaco();
     registerAllModelscriptLanguages(env.monaco);
     const countAfterFirst = env.registeredLanguages.length;
     assert.ok(countAfterFirst > 10, `expected >10 registered languages, got ${countAfterFirst}`);
-    assert.equal(env.monarchProviders.size, 0);
+    assert.ok(env.monarchProviders.size > 0, "expected family Monarch tokenizers for non-builtin languages");
     assert.ok(env.languageConfigs.has("modelica"));
 
     // Second call is an idempotent no-op

@@ -5,7 +5,7 @@ import { FIELD_NAMES as lasFieldNames, SYNTAX_NAMES as lasSyntaxNames } from "@m
 import { type CorePluginsOptions, docText, registerParserBackedPlugin } from "../core-plugin-helpers.js";
 
 export function registerLasCorePlugin(options: CorePluginsOptions): void {
-  options.parserService?.registerSyntaxTables({
+  options.parserService?.registerSyntaxTables?.({
     las: { syntaxNames: lasSyntaxNames, fieldNames: lasFieldNames },
   });
 

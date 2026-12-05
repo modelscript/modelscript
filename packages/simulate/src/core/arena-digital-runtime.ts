@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DAEBuilder, VarType, evaluateArenaExpression } from "@modelscript/runtime";
+import {
+  BinOp,
+  DAEBuilder,
+  ExprKind,
+  StmtKind,
+  UnaryOp,
+  VarType,
+  evaluateArenaExpression,
+  getArenaRuntimeState,
+} from "@modelscript/runtime";
+import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 
 // ─────────────────────────────────────────────────────────────────────────
 // IEEE 1164 9-Valued Logic & Strength Enums (Modelica.Electrical.Digital)
@@ -870,6 +880,1053 @@ export class DigitalGateBlock {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
+// Digital Table Lookup & Scalarized Enum Subscript Population
+// ─────────────────────────────────────────────────────────────────────────
+
+const LOGIC_LITERAL_ORDINALS: Readonly<Record<string, DigitalLogic>> = {
+  "'U'": DigitalLogic.U,
+  "'X'": DigitalLogic.X,
+  "'0'": DigitalLogic.Zero,
+  "'1'": DigitalLogic.One,
+  "'Z'": DigitalLogic.Z,
+  "'W'": DigitalLogic.W,
+  "'L'": DigitalLogic.L,
+  "'H'": DigitalLogic.H,
+  "'-'": DigitalLogic.DontCare,
+};
+
+const DIGITAL_TABLE_PREFIX = "Modelica.Electrical.Digital.Tables.";
+
+function clampIdx(raw: number, len: number): number {
+  const idx = Math.round(raw) - 1;
+  if (!Number.isFinite(idx) || idx < 0) return 0;
+  return idx >= len ? len - 1 : idx;
+}
+
+/**
+ * Evaluates a `Modelica.Electrical.Digital.Tables.<TableName>` entry using 1-based Modelica indices.
+ */
+export function evalDigitalTableByName(tableName: string, indices: ArrayLike<number>): number | null {
+  const shortName = tableName.startsWith(DIGITAL_TABLE_PREFIX)
+    ? tableName.slice(DIGITAL_TABLE_PREFIX.length)
+    : tableName;
+  const i0 = indices.length > 0 ? indices[0]! : 1;
+  const i1 = indices.length > 1 ? indices[1]! : 1;
+  const i2 = indices.length > 2 ? indices[2]! : 1;
+
+  switch (shortName) {
+    case "NotTable":
+      return DIGITAL_NOT_TABLE[clampIdx(i0, 9)]!;
+    case "X01Table":
+      return DIGITAL_X01_TABLE[clampIdx(i0, 9)]!;
+    case "X01ZTable":
+      return DIGITAL_X01Z_TABLE[clampIdx(i0, 9)]!;
+    case "UX01Table":
+      return DIGITAL_UX01_TABLE[clampIdx(i0, 9)]!;
+    case "UX01Conv":
+      return DIGITAL_UX01_CONV[clampIdx(i0, 9)]!;
+    case "AndTable":
+      return DIGITAL_AND_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "OrTable":
+      return DIGITAL_OR_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "XorTable":
+      return DIGITAL_XOR_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "ResolutionTable":
+      return DIGITAL_RESOLUTION_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "DelayTable":
+      return DIGITAL_DELAY_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "ClockMap":
+      return DIGITAL_CLOCK_MAP[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "NXferTable":
+      return DIGITAL_NXFER_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "NRXferTable":
+      return DIGITAL_NRXFER_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "PXferTable":
+      return DIGITAL_PXFER_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "PRXferTable":
+      return DIGITAL_PRXFER_TABLE[clampIdx(i0, 9)]![clampIdx(i1, 9)]!;
+    case "StrengthMap":
+      return DIGITAL_STRENGTH_MAP[clampIdx(i0, 9)]![clampIdx(i1, 10)]!;
+    case "Buf3sTable":
+      return DIGITAL_BUF3S_TABLE[clampIdx(i0, 10)]![clampIdx(i1, 4)]![clampIdx(i2, 4)]!;
+    case "Buf3slTable":
+      return DIGITAL_BUF3SL_TABLE[clampIdx(i0, 10)]![clampIdx(i1, 4)]![clampIdx(i2, 4)]!;
+    case "MUX2x1Table":
+      return DIGITAL_MUX2X1_TABLE[clampIdx(i0, 4)]![clampIdx(i1, 4)]![clampIdx(i2, 4)]!;
+    default:
+      return null;
+  }
+}
+
+function getDigitalTableDims(shortName: string): number[] | null {
+  switch (shortName) {
+    case "NotTable":
+    case "X01Table":
+    case "X01ZTable":
+    case "UX01Table":
+    case "UX01Conv":
+      return [9];
+    case "AndTable":
+    case "OrTable":
+    case "XorTable":
+    case "ResolutionTable":
+    case "DelayTable":
+    case "ClockMap":
+    case "NXferTable":
+    case "NRXferTable":
+    case "PXferTable":
+    case "PRXferTable":
+      return [9, 9];
+    case "StrengthMap":
+      return [9, 10];
+    case "Buf3sTable":
+    case "Buf3slTable":
+      return [10, 4, 4];
+    case "MUX2x1Table":
+      return [4, 4, 4];
+    default:
+      return null;
+  }
+}
+
+interface EnumSubscriptAlias {
+  origNameId: number;
+  numericNameId: number;
+}
+
+function collectEnumSubscriptAliases(arena: DAEBuilder): EnumSubscriptAlias[] {
+  const aliases: EnumSubscriptAlias[] = [];
+  const enumRe = /Modelica\.Electrical\.Digital\.Interfaces\.(?:Logic|UX01)\.('[UX01ZWLH-]')/g;
+  for (let v = 0; v < arena.varCount; v++) {
+    const name = arena.getVarName(v);
+    if (!name.includes("Modelica.Electrical.Digital.Interfaces.") || !name.includes("[")) continue;
+    const numericName = name.replace(enumRe, (_m, lit: string) => String(LOGIC_LITERAL_ORDINALS[lit] ?? 1));
+    if (numericName !== name) {
+      aliases.push({
+        origNameId: arena.getVarNameId(v),
+        numericNameId: arena.interner.intern(numericName),
+      });
+    }
+  }
+  return aliases;
+}
+
+function collectReferencedDigitalTables(arena: DAEBuilder): string[] {
+  const found = new Set<string>();
+  for (let id = 0; id < arena.interner.size; id++) {
+    const s = arena.interner.resolve(id);
+    if (!s || !s.startsWith(DIGITAL_TABLE_PREFIX)) continue;
+    const bracket = s.indexOf("[");
+    const shortName = (
+      bracket >= 0 ? s.slice(DIGITAL_TABLE_PREFIX.length, bracket) : s.slice(DIGITAL_TABLE_PREFIX.length)
+    ).trim();
+    if (getDigitalTableDims(shortName)) {
+      found.add(shortName);
+    }
+  }
+  return Array.from(found);
+}
+
+/**
+ * Populates `valuesByStringId` slots for all `Modelica.Electrical.Digital.Tables.*` referenced
+ * in `arena`, as well as numeric subscript aliases for enum-indexed parameter arrays (`ResetMap`, `ResetSetMap`, etc.).
+ */
+export function populateDigitalTablesInEnv(
+  arena: DAEBuilder,
+  valuesByStringId: Float64Array,
+  referencedTables?: string[],
+  enumAliases?: EnumSubscriptAlias[],
+): void {
+  const tables = referencedTables ?? collectReferencedDigitalTables(arena);
+  for (const shortName of tables) {
+    const dims = getDigitalTableDims(shortName);
+    if (!dims) continue;
+    const fqn = `${DIGITAL_TABLE_PREFIX}${shortName}`;
+    if (dims.length === 1) {
+      const n0 = dims[0]!;
+      for (let i = 1; i <= n0; i++) {
+        const val = evalDigitalTableByName(shortName, [i]);
+        if (val === null) continue;
+        const nid = arena.interner.intern(`${fqn}[${i}]`);
+        if (nid >= 0 && nid < valuesByStringId.length) valuesByStringId[nid] = val;
+      }
+    } else if (dims.length === 2) {
+      const n0 = dims[0]!;
+      const n1 = dims[1]!;
+      for (let i = 1; i <= n0; i++) {
+        for (let j = 1; j <= n1; j++) {
+          const val = evalDigitalTableByName(shortName, [i, j]);
+          if (val === null) continue;
+          const nid = arena.interner.intern(`${fqn}[${i},${j}]`);
+          if (nid >= 0 && nid < valuesByStringId.length) valuesByStringId[nid] = val;
+        }
+      }
+    } else if (dims.length === 3) {
+      const n0 = dims[0]!;
+      const n1 = dims[1]!;
+      const n2 = dims[2]!;
+      for (let i = 1; i <= n0; i++) {
+        for (let j = 1; j <= n1; j++) {
+          for (let k = 1; k <= n2; k++) {
+            const val = evalDigitalTableByName(shortName, [i, j, k]);
+            if (val === null) continue;
+            const nid = arena.interner.intern(`${fqn}[${i},${j},${k}]`);
+            if (nid >= 0 && nid < valuesByStringId.length) valuesByStringId[nid] = val;
+          }
+        }
+      }
+    }
+  }
+
+  const aliases = enumAliases ?? collectEnumSubscriptAliases(arena);
+  for (const al of aliases) {
+    if (
+      al.origNameId >= 0 &&
+      al.origNameId < valuesByStringId.length &&
+      al.numericNameId >= 0 &&
+      al.numericNameId < valuesByStringId.length
+    ) {
+      valuesByStringId[al.numericNameId] = valuesByStringId[al.origNameId] ?? 0;
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Pre-Aware Digital Algorithm Executor & Written-Variable Collector
+// ─────────────────────────────────────────────────────────────────────────
+
+function countStmtSlots(arena: DAEBuilder, startIdx: number, count: number): number {
+  let slots = 0;
+  let idx = startIdx;
+  for (let k = 0; k < count; k++) {
+    const kind = arena.getStmtKind(idx);
+    if (kind === StmtKind.For || kind === StmtKind.While) {
+      const bodyCount = kind === StmtKind.For ? arena.getStmtRight(idx) : arena.getStmtLeft(idx);
+      const bodySlots = countStmtSlots(arena, idx + 1, bodyCount);
+      slots += 1 + bodySlots;
+      idx += 1 + bodySlots;
+    } else if (kind === StmtKind.If || kind === StmtKind.When) {
+      const thenCount = arena.getStmtLeft(idx);
+      const branchCount = arena.getStmtRight(idx);
+      const thenSlots = countStmtSlots(arena, idx + 1, thenCount);
+      let branchTotal = 0;
+      let bIdx = idx + 1 + thenSlots;
+      for (let b = 0; b < branchCount; b++) {
+        const bCount = arena.getStmtLeft(bIdx);
+        const bSlots = countStmtSlots(arena, bIdx + 1, bCount);
+        branchTotal += 1 + bSlots;
+        bIdx += 1 + bSlots;
+      }
+      slots += 1 + thenSlots + branchTotal;
+      idx += 1 + thenSlots + branchTotal;
+    } else {
+      slots += 1;
+      idx += 1;
+    }
+  }
+  return slots;
+}
+
+function getSubscriptArgExprId(arena: DAEBuilder, exprId: number, firstSub: number, idx: number): number {
+  if (idx === 0) return firstSub;
+  const slotIdx = exprId + idx;
+  if (slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple) {
+    return arena.getExprLeft(slotIdx);
+  }
+  return firstSub + idx;
+}
+
+function resolveSubscriptBaseName(arena: DAEBuilder, exprId: number): string | null {
+  const baseExprId = arena.getExprData1(exprId);
+  if (baseExprId < 0 || baseExprId >= arena.exprCount) return null;
+  if (arena.getExprKind(baseExprId) === ExprKind.Name) {
+    return arena.interner.resolve(arena.getExprData1(baseExprId)) ?? null;
+  }
+  return null;
+}
+
+const STRENGTH_LITERAL_ORDINALS: Readonly<Record<string, DigitalStrength>> = {
+  "'S_X01'": DigitalStrength.S_X01,
+  "'S_X0H'": DigitalStrength.S_X0H,
+  "'S_XL1'": DigitalStrength.S_XL1,
+  "'S_X0Z'": DigitalStrength.S_X0Z,
+  "'S_XZ1'": DigitalStrength.S_XZ1,
+  "'S_WLH'": DigitalStrength.S_WLH,
+  "'S_WLZ'": DigitalStrength.S_WLZ,
+  "'S_WZH'": DigitalStrength.S_WZH,
+  "'S_W0H'": DigitalStrength.S_W0H,
+  "'S_WL1'": DigitalStrength.S_WL1,
+};
+
+function splitTopLevelSubscriptArgs(inside: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let inQuote = false;
+  let start = 0;
+  for (let i = 0; i < inside.length; i++) {
+    const ch = inside[i]!;
+    if (ch === "'") {
+      inQuote = !inQuote;
+    } else if (!inQuote) {
+      if (ch === "[" || ch === "(") depth++;
+      else if (ch === "]" || ch === ")") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        parts.push(inside.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+  }
+  parts.push(inside.slice(start).trim());
+  return parts;
+}
+
+function findLastTopLevelBracketSpan(s: string): { open: number; close: number } | null {
+  if (!s.endsWith("]")) return null;
+  let depth = 0;
+  let inQuote = false;
+  for (let i = s.length - 1; i >= 0; i--) {
+    const ch = s[i]!;
+    if (ch === "'") {
+      inQuote = !inQuote;
+    } else if (!inQuote) {
+      if (ch === "]") depth++;
+      else if (ch === "[") {
+        depth--;
+        if (depth === 0) return { open: i, close: s.length - 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function isWrappedCall(s: string, prefix: string): boolean {
+  if (!s.startsWith(prefix) || !s.endsWith(")")) return false;
+  let depth = 0;
+  let inQuote = false;
+  for (let i = prefix.length - 1; i < s.length; i++) {
+    const ch = s[i]!;
+    if (ch === "'") inQuote = !inQuote;
+    else if (!inQuote) {
+      if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0) return i === s.length - 1;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Evaluates a possibly unexpanded OMC-compat `ExprKind.Name` string containing dynamic subscripts
+ * (e.g. `"e_table.x[i]"`, `"Modelica.Electrical.Digital.Tables.Buf3sTable[1,UX01Conv[enable],UX01Conv[x]]"`,
+ * `"dFFR.ResetMap[dFFR.reset]"`, `"pre(clock)"`, or enum literals).
+ */
+export function evalDynamicDigitalNameStr(
+  arena: DAEBuilder,
+  rawName: string,
+  env: Float64Array,
+  preEnv?: Float64Array,
+  loopEnv?: Map<string, number>,
+): number {
+  const s = rawName.trim();
+  if (!s) return 0;
+  if (loopEnv?.has(s)) return loopEnv.get(s)!;
+
+  if (/^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s)) {
+    return Number(s);
+  }
+  if (s === "true") return 1;
+  if (s === "false") return 0;
+
+  if (s.endsWith("'")) {
+    const firstQ = s.lastIndexOf("'", s.length - 2);
+    if (firstQ >= 0) {
+      const lit = s.slice(firstQ);
+      if (lit in LOGIC_LITERAL_ORDINALS) return LOGIC_LITERAL_ORDINALS[lit]!;
+      if (lit in STRENGTH_LITERAL_ORDINALS) return STRENGTH_LITERAL_ORDINALS[lit]!;
+    }
+  }
+
+  if (isWrappedCall(s, "pre(")) {
+    const snap = preEnv ?? env;
+    return evalDynamicDigitalNameStr(arena, s.slice(4, -1), snap, snap, loopEnv);
+  }
+
+  const directId = arena.interner.intern(s);
+  if (directId >= 0 && arena.lookupVariable(directId) >= 0) {
+    return directId < env.length ? (env[directId] ?? 0) : 0;
+  }
+
+  const span = findLastTopLevelBracketSpan(s);
+  if (span) {
+    const base = s.slice(0, span.open).trim();
+    const inside = s.slice(span.open + 1, span.close);
+    const argStrs = splitTopLevelSubscriptArgs(inside);
+    const indices = argStrs.map((a) => evalDynamicDigitalNameStr(arena, a, env, preEnv, loopEnv));
+    if (base.startsWith(DIGITAL_TABLE_PREFIX) || base.includes("Electrical.Digital.Tables.")) {
+      const tblVal = evalDigitalTableByName(base, indices);
+      if (tblVal !== null) return tblVal;
+    }
+    const concrete = `${base}[${indices.map((x) => Math.round(x)).join(",")}]`;
+    const cid = arena.interner.intern(concrete);
+    if (cid >= 0 && cid < env.length) {
+      return env[cid] ?? 0;
+    }
+  }
+
+  if (loopEnv && loopEnv.size > 0 && s.includes("[")) {
+    const expanded = s.replace(/\[([^\]]+)\]/g, (_m, inner: string) => {
+      const parts = inner.split(",").map((p) => {
+        const pt = p.trim();
+        return loopEnv.has(pt) ? String(Math.round(loopEnv.get(pt)!)) : pt;
+      });
+      return `[${parts.join(",")}]`;
+    });
+    if (expanded !== s) {
+      const eid = arena.interner.intern(expanded);
+      if (eid >= 0 && eid < env.length) return env[eid] ?? 0;
+    }
+  }
+
+  return directId >= 0 && directId < env.length ? (env[directId] ?? 0) : 0;
+}
+
+function evalDigitalExpr(
+  arena: DAEBuilder,
+  exprId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): number {
+  if (exprId < 0) return 0;
+  const k = arena.getExprKind(exprId);
+  switch (k) {
+    case ExprKind.RealLiteral:
+      return arena.getExprRealValue(exprId);
+    case ExprKind.IntLiteral:
+    case ExprKind.BoolLiteral:
+    case ExprKind.EnumLiteral:
+      return arena.getExprData1(exprId);
+    case ExprKind.Name: {
+      const nid = arena.getExprData1(exprId);
+      const nameStr = arena.interner.resolve(nid);
+      if (!nameStr) return nid >= 0 && nid < env.length ? (env[nid] ?? 0) : 0;
+      if (loopEnv?.has(nameStr)) return loopEnv.get(nameStr)!;
+      if (nameStr.includes("[") && arena.lookupVariable(nid) < 0) {
+        return evalDynamicDigitalNameStr(arena, nameStr, env, preEnv, loopEnv);
+      }
+      if (loopEnv && loopEnv.size > 0 && nameStr.includes("[")) {
+        return evalDynamicDigitalNameStr(arena, nameStr, env, preEnv, loopEnv);
+      }
+      return nid >= 0 && nid < env.length ? (env[nid] ?? 0) : 0;
+    }
+    case ExprKind.Pre:
+      return evalDigitalExpr(arena, arena.getExprData1(exprId), preEnv, preEnv, loopEnv);
+    case ExprKind.Negate:
+      return -evalDigitalExpr(arena, arena.getExprLeft(exprId), env, preEnv, loopEnv);
+    case ExprKind.Unary: {
+      const op = arena.getExprData1(exprId) as UnaryOp;
+      const v = evalDigitalExpr(arena, arena.getExprLeft(exprId), env, preEnv, loopEnv);
+      if (op === UnaryOp.Negate) return -v;
+      if (op === UnaryOp.Not) return v === 0 ? 1 : 0;
+      return v;
+    }
+    case ExprKind.Binary: {
+      const op = arena.getExprData1(exprId) as BinOp;
+      const l = evalDigitalExpr(arena, arena.getExprLeft(exprId), env, preEnv, loopEnv);
+      const r = evalDigitalExpr(arena, arena.getExprRight(exprId), env, preEnv, loopEnv);
+      switch (op) {
+        case BinOp.Add:
+        case BinOp.ElemAdd:
+          return l + r;
+        case BinOp.Sub:
+        case BinOp.ElemSub:
+          return l - r;
+        case BinOp.Mul:
+        case BinOp.ElemMul:
+          return l * r;
+        case BinOp.Div:
+        case BinOp.ElemDiv:
+          return l / r;
+        case BinOp.Pow:
+        case BinOp.ElemPow:
+          return Math.pow(l, r);
+        case BinOp.Lt:
+          return l < r ? 1 : 0;
+        case BinOp.Lte:
+          return l <= r ? 1 : 0;
+        case BinOp.Gt:
+          return l > r ? 1 : 0;
+        case BinOp.Gte:
+          return l >= r ? 1 : 0;
+        case BinOp.Eq:
+          return l === r ? 1 : 0;
+        case BinOp.Neq:
+          return l !== r ? 1 : 0;
+        case BinOp.And:
+          return l !== 0 && r !== 0 ? 1 : 0;
+        case BinOp.Or:
+          return l !== 0 || r !== 0 ? 1 : 0;
+        default:
+          return evaluateArenaRuntime(arena, exprId, env, preEnv);
+      }
+    }
+    case ExprKind.IfElse: {
+      const c = evalDigitalExpr(arena, arena.getExprData1(exprId), env, preEnv, loopEnv);
+      return c !== 0
+        ? evalDigitalExpr(arena, arena.getExprLeft(exprId), env, preEnv, loopEnv)
+        : evalDigitalExpr(arena, arena.getExprRight(exprId), env, preEnv, loopEnv);
+    }
+    case ExprKind.Subscript: {
+      const baseName = resolveSubscriptBaseName(arena, exprId);
+      if (baseName) {
+        const rawCount = arena.getExprRight(exprId);
+        const firstSub = arena.getExprLeft(exprId);
+        const subCount = rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstSub >= 0 ? 1 : 0;
+        const idxs: number[] = [];
+        for (let s = 0; s < subCount; s++) {
+          const subId = getSubscriptArgExprId(arena, exprId, firstSub, s);
+          idxs.push(evalDigitalExpr(arena, subId, env, preEnv, loopEnv));
+        }
+        if (baseName.startsWith(DIGITAL_TABLE_PREFIX) || baseName.includes("Electrical.Digital.Tables.")) {
+          const tblVal = evalDigitalTableByName(baseName, idxs);
+          if (tblVal !== null) return tblVal;
+        }
+        const nid = arena.interner.intern(`${baseName}[${idxs.map((x) => Math.round(x)).join(",")}]`);
+        return nid >= 0 && nid < env.length ? (env[nid] ?? 0) : 0;
+      }
+      return evaluateArenaRuntime(arena, exprId, env, preEnv);
+    }
+    case ExprKind.Call: {
+      const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+      const firstArg = arena.getExprLeft(exprId);
+      const argc = arena.getExprRight(exprId);
+      if (fnName === "pre" && argc > 0) {
+        return evalDigitalExpr(arena, firstArg, preEnv, preEnv, loopEnv);
+      }
+      if (fnName === "change" && argc > 0) {
+        const curr = evalDigitalExpr(arena, firstArg, env, preEnv, loopEnv);
+        const prev = evalDigitalExpr(arena, firstArg, preEnv, preEnv, loopEnv);
+        return curr !== prev ? 1 : 0;
+      }
+      if (fnName === "edge" && argc > 0) {
+        const curr = evalDigitalExpr(arena, firstArg, env, preEnv, loopEnv);
+        const prev = evalDigitalExpr(arena, firstArg, preEnv, preEnv, loopEnv);
+        return curr !== 0 && prev === 0 ? 1 : 0;
+      }
+      if ((fnName === "address" || fnName.endsWith(".address")) && argc >= 1) {
+        const nAddr = Math.max(0, Math.round(evalDigitalExpr(arena, firstArg, env, preEnv, loopEnv)));
+        const bits: number[] = [];
+        if (argc >= 2) {
+          const secondArg = arena.getExprLeft(exprId + 1);
+          if (secondArg >= 0 && arena.getExprKind(secondArg) === ExprKind.ArrayCtor) {
+            bits.push(...readArrayCtorElements(arena, secondArg, env, preEnv, loopEnv));
+          }
+        }
+        if (bits.length < nAddr) {
+          let addrPrefix = "";
+          if (fnName.endsWith(".address")) {
+            const parts = fnName.slice(0, -".address".length).split(".");
+            for (let p = 0; p < parts.length; p++) {
+              const cand = parts.slice(p).join(".");
+              if (arena.getVarIdxByName(`${cand}.addr[1]`) >= 0) {
+                addrPrefix = `${cand}.`;
+                break;
+              }
+            }
+          }
+          for (let b = 1; b <= nAddr; b++) {
+            const nid = arena.interner.intern(`${addrPrefix}addr[${b}]`);
+            bits.push(nid >= 0 && nid < env.length ? (env[nid] ?? DigitalLogic.U) : DigitalLogic.U);
+          }
+        }
+        let intAddr = 1;
+        for (let b = 0; b < nAddr; b++) {
+          const x01 = DIGITAL_X01_TABLE[clampIdx(bits[b] ?? DigitalLogic.U, 9)]!;
+          if (x01 === DigitalLogic.One) {
+            intAddr += 1 << b;
+          } else if (x01 === DigitalLogic.X) {
+            intAddr = 0;
+            break;
+          }
+        }
+        return intAddr;
+      }
+      return evaluateArenaRuntime(arena, exprId, env, preEnv);
+    }
+    default:
+      return evaluateArenaRuntime(arena, exprId, env, preEnv);
+  }
+}
+
+function assignDigitalTarget(
+  arena: DAEBuilder,
+  targetExprId: number,
+  val: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): void {
+  if (targetExprId < 0) return;
+  const k = arena.getExprKind(targetExprId);
+  if (k === ExprKind.Name) {
+    const nid = arena.getExprData1(targetExprId);
+    const nameStr = arena.interner.resolve(nid);
+    if (nameStr && nameStr.includes("[") && arena.lookupVariable(nid) < 0) {
+      const span = findLastTopLevelBracketSpan(nameStr);
+      if (span) {
+        const base = nameStr.slice(0, span.open).trim();
+        const argStrs = splitTopLevelSubscriptArgs(nameStr.slice(span.open + 1, span.close));
+        const idxs = argStrs.map((a) => Math.round(evalDynamicDigitalNameStr(arena, a, env, preEnv, loopEnv)));
+        const cid = arena.interner.intern(`${base}[${idxs.join(",")}]`);
+        if (cid >= 0 && cid < env.length) env[cid] = val;
+        return;
+      }
+    }
+    if (nid >= 0 && nid < env.length) env[nid] = val;
+    return;
+  }
+  if (k === ExprKind.Subscript) {
+    const baseName = resolveSubscriptBaseName(arena, targetExprId);
+    if (!baseName) return;
+    const rawCount = arena.getExprRight(targetExprId);
+    const firstSub = arena.getExprLeft(targetExprId);
+    const subCount = rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstSub >= 0 ? 1 : 0;
+    const idxs: number[] = [];
+    for (let s = 0; s < subCount; s++) {
+      const subId = getSubscriptArgExprId(arena, targetExprId, firstSub, s);
+      const sv = evalDigitalExpr(arena, subId, env, preEnv, loopEnv);
+      idxs.push(Math.round(sv));
+    }
+    const fullName = `${baseName}[${idxs.join(",")}]`;
+    const nid = arena.interner.intern(fullName);
+    if (nid >= 0 && nid < env.length) env[nid] = val;
+  }
+}
+
+function collectArrayElementVarIdxs(arena: DAEBuilder, baseName: string): number[] {
+  const out: number[] = [];
+  const prefix = `${baseName}[`;
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.getVarName(v).startsWith(prefix)) out.push(v);
+  }
+  return out;
+}
+
+function collectWrittenVarIdxsInRange(arena: DAEBuilder, startIdx: number, slotCount: number, out: Set<number>): void {
+  let i = startIdx;
+  const endIdx = startIdx + slotCount;
+  while (i < endIdx) {
+    const kind = arena.getStmtKind(i);
+    const data1 = arena.getStmtData1(i);
+    const left = arena.getStmtLeft(i);
+    const right = arena.getStmtRight(i);
+    let nextIdx = i + 1;
+    if (kind === StmtKind.Assignment) {
+      if (data1 >= 0) {
+        const ek = arena.getExprKind(data1);
+        if (ek === ExprKind.Name) {
+          const nid = arena.getExprData1(data1);
+          const vIdx = arena.lookupVariable(nid);
+          if (vIdx >= 0) {
+            out.add(vIdx);
+          } else {
+            const rawName = arena.interner.resolve(nid);
+            if (rawName) {
+              const bIdx = rawName.indexOf("[");
+              const base = bIdx >= 0 ? rawName.slice(0, bIdx) : rawName;
+              for (const v of collectArrayElementVarIdxs(arena, base)) out.add(v);
+            }
+          }
+        } else if (ek === ExprKind.Subscript) {
+          const baseName = resolveSubscriptBaseName(arena, data1);
+          if (baseName) {
+            for (const v of collectArrayElementVarIdxs(arena, baseName)) out.add(v);
+          }
+        }
+      }
+    } else if (kind === StmtKind.For || kind === StmtKind.While) {
+      const bodyCount = kind === StmtKind.For ? right : left;
+      const bodySlots = countStmtSlots(arena, i + 1, bodyCount);
+      nextIdx = i + 1 + bodySlots;
+      collectWrittenVarIdxsInRange(arena, i + 1, bodySlots, out);
+    } else if (kind === StmtKind.If || kind === StmtKind.When) {
+      const thenSlots = countStmtSlots(arena, i + 1, left);
+      collectWrittenVarIdxsInRange(arena, i + 1, thenSlots, out);
+      let bIdx = i + 1 + thenSlots;
+      for (let b = 0; b < right; b++) {
+        const bCount = arena.getStmtLeft(bIdx);
+        const bSlots = countStmtSlots(arena, bIdx + 1, bCount);
+        collectWrittenVarIdxsInRange(arena, bIdx + 1, bSlots, out);
+        bIdx += 1 + bSlots;
+      }
+      nextIdx = bIdx;
+    }
+    i = nextIdx;
+  }
+}
+
+/**
+ * Collects variable indices assigned inside `arena.algorithmSections` (including scalarized elements
+ * of indexed targets inside `for` loops), used to reverse BLT-inverted source/gate connections.
+ */
+export function collectAlgorithmWrittenVarIdxs(arena: DAEBuilder): Set<number> {
+  const out = new Set<number>();
+  for (const sec of arena.algorithmSections) {
+    collectWrittenVarIdxsInRange(arena, sec.start, sec.count, out);
+  }
+  return out;
+}
+
+const DIGITAL_BREAK_SIGNAL = new Error("DIGITAL_BREAK_SIGNAL");
+
+function readArrayCtorElements(
+  arena: DAEBuilder,
+  sourceExprId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): number[] {
+  const count = arena.getExprData1(sourceExprId);
+  const redirect = arena.getExprRight(sourceExprId);
+  const baseId = redirect >= 0 ? redirect : sourceExprId;
+  const firstElem = arena.getExprLeft(sourceExprId);
+  const vals: number[] = [];
+  for (let idx = 0; idx < count; idx++) {
+    const elemExprId = idx === 0 ? firstElem : arena.getExprLeft(baseId + idx);
+    vals.push(evalDigitalExpr(arena, elemExprId, env, preEnv, loopEnv));
+  }
+  return vals;
+}
+
+function expandSubscriptAxis(
+  arena: DAEBuilder,
+  subId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): number[] {
+  if (subId < 0) return [];
+  const k = arena.getExprKind(subId);
+  if (k === ExprKind.ArrayCtor) {
+    return readArrayCtorElements(arena, subId, env, preEnv, loopEnv).map((x) => Math.round(x));
+  }
+  if (k === ExprKind.Range) {
+    const startVal = Math.round(evalDigitalExpr(arena, arena.getExprData1(subId), env, preEnv, loopEnv));
+    const stepExpr = arena.getExprLeft(subId);
+    const stepVal = stepExpr >= 0 ? Math.round(evalDigitalExpr(arena, stepExpr, env, preEnv, loopEnv)) : 1;
+    const stopVal = Math.round(evalDigitalExpr(arena, arena.getExprRight(subId), env, preEnv, loopEnv));
+    const out: number[] = [];
+    if (stepVal !== 0 && Number.isFinite(startVal) && Number.isFinite(stopVal)) {
+      for (let v = startVal; stepVal > 0 ? v <= stopVal : v >= stopVal; v += stepVal) {
+        out.push(v);
+        if (out.length >= 1024) break;
+      }
+    }
+    return out;
+  }
+  return [Math.round(evalDigitalExpr(arena, subId, env, preEnv, loopEnv))];
+}
+
+function expandSubscriptCoords(
+  arena: DAEBuilder,
+  subExprId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): number[][] {
+  const rawCount = arena.getExprRight(subExprId);
+  const firstSub = arena.getExprLeft(subExprId);
+  const subCount = rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstSub >= 0 ? 1 : 0;
+  let combos: number[][] = [[]];
+  for (let s = 0; s < subCount; s++) {
+    const subId = getSubscriptArgExprId(arena, subExprId, firstSub, s);
+    const axis = expandSubscriptAxis(arena, subId, env, preEnv, loopEnv);
+    const next: number[][] = [];
+    for (const prefix of combos) {
+      for (const v of axis) {
+        next.push([...prefix, v]);
+        if (next.length >= 4096) break;
+      }
+      if (next.length >= 4096) break;
+    }
+    combos = next;
+  }
+  return combos;
+}
+
+function evalDigitalSourceVector(
+  arena: DAEBuilder,
+  sourceExprId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): number[] | null {
+  if (sourceExprId < 0) return null;
+  const srcKind = arena.getExprKind(sourceExprId);
+  if (srcKind === ExprKind.ArrayCtor) {
+    return readArrayCtorElements(arena, sourceExprId, env, preEnv, loopEnv);
+  }
+  if (srcKind === ExprKind.Call) {
+    const fnName = arena.interner.resolve(arena.getExprData1(sourceExprId)) ?? "";
+    const cleanFn = fnName.split(".").pop() ?? fnName;
+    const argc = arena.getExprRight(sourceExprId);
+    if (cleanFn === "fill" && argc >= 2) {
+      const firstArg = arena.getExprLeft(sourceExprId);
+      const secondArg = arena.getExprLeft(sourceExprId + 1);
+      const fillVal = evalDigitalExpr(arena, firstArg, env, preEnv, loopEnv);
+      const count = Math.max(0, Math.min(4096, Math.round(evalDigitalExpr(arena, secondArg, env, preEnv, loopEnv))));
+      return new Array<number>(count).fill(fillVal);
+    }
+    return null;
+  }
+  if (srcKind === ExprKind.Subscript) {
+    const baseName = resolveSubscriptBaseName(arena, sourceExprId);
+    if (!baseName) return null;
+    const coords = expandSubscriptCoords(arena, sourceExprId, env, preEnv, loopEnv);
+    if (coords.length === 0) return null;
+    if (coords.length > 1) {
+      return coords.map((c) => {
+        const nid = arena.interner.intern(`${baseName}[${c.join(",")}]`);
+        return nid >= 0 && nid < env.length ? (env[nid] ?? 0) : 0;
+      });
+    }
+    const prefix = coords[0]!.join(",");
+    if (arena.lookupVariable(arena.interner.intern(`${baseName}[${prefix}]`)) >= 0) {
+      return null; // Scalar subscript expression
+    }
+    const out: number[] = [];
+    for (let idx = 1; idx <= 1024; idx++) {
+      const elemId = arena.interner.intern(`${baseName}[${prefix},${idx}]`);
+      if (arena.lookupVariable(elemId) < 0) break;
+      out.push(elemId < env.length ? (env[elemId] ?? 0) : 0);
+    }
+    return out.length > 0 ? out : null;
+  }
+  if (srcKind === ExprKind.Name) {
+    const srcNid = arena.getExprData1(sourceExprId);
+    const srcBase = arena.interner.resolve(srcNid);
+    if (srcBase && arena.lookupVariable(srcNid) < 0 && !srcBase.includes("[")) {
+      const out: number[] = [];
+      for (let idx = 1; idx <= 1024; idx++) {
+        const srcElemId = arena.interner.intern(`${srcBase}[${idx}]`);
+        if (arena.lookupVariable(srcElemId) < 0) break;
+        out.push(srcElemId < env.length ? (env[srcElemId] ?? 0) : 0);
+      }
+      return out.length > 0 ? out : null;
+    }
+  }
+  return null;
+}
+
+function tryAssignDigitalVector(
+  arena: DAEBuilder,
+  targetExprId: number,
+  sourceExprId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): boolean {
+  if (targetExprId < 0 || sourceExprId < 0) return false;
+  const targetKind = arena.getExprKind(targetExprId);
+  const vals = evalDigitalSourceVector(arena, sourceExprId, env, preEnv, loopEnv);
+  if (!vals) return false;
+
+  if (targetKind === ExprKind.Subscript) {
+    const baseName = resolveSubscriptBaseName(arena, targetExprId);
+    if (!baseName) return false;
+    const coords = expandSubscriptCoords(arena, targetExprId, env, preEnv, loopEnv);
+    if (coords.length > 1) {
+      for (let idx = 0; idx < coords.length && idx < vals.length; idx++) {
+        const elemNid = arena.interner.intern(`${baseName}[${coords[idx]!.join(",")}]`);
+        if (elemNid >= 0 && elemNid < env.length) env[elemNid] = vals[idx]!;
+      }
+      return true;
+    }
+    if (coords.length === 1) {
+      const prefixStr = coords[0]!.join(",");
+      for (let idx = 0; idx < vals.length; idx++) {
+        const elemNid = arena.interner.intern(`${baseName}[${prefixStr},${idx + 1}]`);
+        if (elemNid >= 0 && elemNid < env.length) env[elemNid] = vals[idx]!;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  if (targetKind !== ExprKind.Name) return false;
+  const targetNid = arena.getExprData1(targetExprId);
+  if (arena.lookupVariable(targetNid) >= 0) return false;
+  const targetBase = arena.interner.resolve(targetNid);
+  if (!targetBase || targetBase.includes("[")) return false;
+
+  for (let idx = 0; idx < vals.length; idx++) {
+    const elemNid = arena.interner.intern(`${targetBase}[${idx + 1}]`);
+    if (elemNid >= 0 && elemNid < env.length) env[elemNid] = vals[idx]!;
+  }
+  return true;
+}
+
+function executeStmtRangeWithPre(
+  arena: DAEBuilder,
+  startIdx: number,
+  slotCount: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): void {
+  let i = startIdx;
+  const endIdx = startIdx + slotCount;
+  while (i < endIdx) {
+    const kind = arena.getStmtKind(i);
+    const data1 = arena.getStmtData1(i);
+    const left = arena.getStmtLeft(i);
+    const right = arena.getStmtRight(i);
+    let nextIdx = i + 1;
+
+    switch (kind) {
+      case StmtKind.Assignment: {
+        if (!tryAssignDigitalVector(arena, data1, left, env, preEnv, loopEnv)) {
+          const val = evalDigitalExpr(arena, left, env, preEnv, loopEnv);
+          assignDigitalTarget(arena, data1, val, env, preEnv, loopEnv);
+        }
+        break;
+      }
+      case StmtKind.Break: {
+        throw DIGITAL_BREAK_SIGNAL;
+      }
+      case StmtKind.For: {
+        const bodySlots = countStmtSlots(arena, i + 1, right);
+        nextIdx = i + 1 + bodySlots;
+        let startVal = 1;
+        let stopVal = 0;
+        let stepVal = 1;
+        if (left >= 0 && arena.getExprKind(left) === ExprKind.Range) {
+          startVal = evalDigitalExpr(arena, arena.getExprData1(left), env, preEnv, loopEnv);
+          const stepExpr = arena.getExprLeft(left);
+          if (stepExpr >= 0) stepVal = evalDigitalExpr(arena, stepExpr, env, preEnv, loopEnv);
+          stopVal = evalDigitalExpr(arena, arena.getExprRight(left), env, preEnv, loopEnv);
+        } else if (left >= 0) {
+          stopVal = evalDigitalExpr(arena, left, env, preEnv, loopEnv);
+        }
+        const saved = data1 >= 0 && data1 < env.length ? env[data1]! : 0;
+        const loopVarName = data1 >= 0 ? arena.interner.resolve(data1) : undefined;
+        const nextLoopEnv = loopEnv ? new Map(loopEnv) : new Map<string, number>();
+        const hadLoopVar = loopVarName ? nextLoopEnv.has(loopVarName) : false;
+        const prevLoopVar = loopVarName ? nextLoopEnv.get(loopVarName) : undefined;
+        if (Number.isFinite(startVal) && Number.isFinite(stopVal) && stepVal !== 0) {
+          let iters = 0;
+          try {
+            for (let v = startVal; stepVal > 0 ? v <= stopVal + 1e-9 : v >= stopVal - 1e-9; v += stepVal) {
+              if (++iters > 10000) break;
+              if (data1 >= 0 && data1 < env.length) env[data1] = v;
+              if (loopVarName) nextLoopEnv.set(loopVarName, v);
+              executeStmtRangeWithPre(arena, i + 1, bodySlots, env, preEnv, nextLoopEnv);
+            }
+          } catch (sig) {
+            if (sig !== DIGITAL_BREAK_SIGNAL) throw sig;
+          }
+        }
+        if (loopVarName) {
+          if (hadLoopVar && prevLoopVar !== undefined) nextLoopEnv.set(loopVarName, prevLoopVar);
+          else nextLoopEnv.delete(loopVarName);
+        }
+        if (data1 >= 0 && data1 < env.length) env[data1] = saved;
+        break;
+      }
+      case StmtKind.While: {
+        const bodySlots = countStmtSlots(arena, i + 1, left);
+        nextIdx = i + 1 + bodySlots;
+        let iters = 0;
+        try {
+          while (evalDigitalExpr(arena, data1, env, preEnv, loopEnv) !== 0 && iters++ < 10000) {
+            executeStmtRangeWithPre(arena, i + 1, bodySlots, env, preEnv, loopEnv);
+          }
+        } catch (sig) {
+          if (sig !== DIGITAL_BREAK_SIGNAL) throw sig;
+        }
+        break;
+      }
+      case StmtKind.If: {
+        const thenSlots = countStmtSlots(arena, i + 1, left);
+        let cursor = i + 1 + thenSlots;
+        let executed = false;
+        if (evalDigitalExpr(arena, data1, env, preEnv, loopEnv) !== 0) {
+          executeStmtRangeWithPre(arena, i + 1, thenSlots, env, preEnv, loopEnv);
+          executed = true;
+        }
+        for (let b = 0; b < right; b++) {
+          const bKind = arena.getStmtKind(cursor);
+          const bCond = arena.getStmtData1(cursor);
+          const bCount = arena.getStmtLeft(cursor);
+          const bSlots = countStmtSlots(arena, cursor + 1, bCount);
+          const bodyStart = cursor + 1;
+          cursor += 1 + bSlots;
+          if (!executed && bKind === StmtKind.Block) {
+            if (bCond === -1 || evalDigitalExpr(arena, bCond, env, preEnv, loopEnv) !== 0) {
+              executeStmtRangeWithPre(arena, bodyStart, bSlots, env, preEnv, loopEnv);
+              executed = true;
+            }
+          }
+        }
+        nextIdx = cursor;
+        break;
+      }
+      case StmtKind.When: {
+        const thenSlots = countStmtSlots(arena, i + 1, left);
+        let cursor = i + 1 + thenSlots;
+        let whenActive = getArenaRuntimeState(arena).stmtWhenActive;
+        if (!whenActive) {
+          whenActive = new Map<number, boolean>();
+          getArenaRuntimeState(arena).stmtWhenActive = whenActive;
+        }
+        const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
+        const condNow = evalDigitalExpr(arena, data1, env, preEnv, loopEnv) !== 0;
+        const wasActive = whenActive.get(i) ?? false;
+        whenActive.set(i, condNow);
+        let executed = false;
+        if (condNow && (!wasActive || isInit)) {
+          executeStmtRangeWithPre(arena, i + 1, thenSlots, env, preEnv, loopEnv);
+          executed = true;
+        }
+        for (let b = 0; b < right; b++) {
+          const bCond = arena.getStmtData1(cursor);
+          const bCount = arena.getStmtLeft(cursor);
+          const bSlots = countStmtSlots(arena, cursor + 1, bCount);
+          const bNow = evalDigitalExpr(arena, bCond, env, preEnv, loopEnv) !== 0;
+          const bWas = whenActive.get(cursor) ?? false;
+          whenActive.set(cursor, bNow);
+          const bodyStart = cursor + 1;
+          cursor += 1 + bSlots;
+          if (!executed && bNow && (!bWas || isInit)) {
+            executeStmtRangeWithPre(arena, bodyStart, bSlots, env, preEnv, loopEnv);
+            executed = true;
+          }
+        }
+        nextIdx = cursor;
+        break;
+      }
+      default:
+        break;
+    }
+    i = nextIdx;
+  }
+}
+
+/**
+ * Executes all `arena.algorithmSections` passing `preValuesByStringId` so `change(...)`,
+ * `pre(...)`, and `initial()` evaluate accurately inside Digital components (`DFFR`, `Sources.Table`, etc.).
+ */
+export function executeDigitalAlgorithmSections(arena: DAEBuilder, env: Float64Array, preEnv: Float64Array): void {
+  for (const sec of arena.algorithmSections) {
+    if (sec.count > 0) {
+      executeStmtRangeWithPre(arena, sec.start, sec.count, env, preEnv);
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 // ArenaDigitalRuntime (Ready for `simulate-arena.ts` Integration)
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -898,6 +1955,7 @@ interface ManagedTransportNode {
   prefix: string;
   xNameId: number;
   yNameId: number;
+  xDelayedNameId: number;
   state: TransportDelayState;
 }
 
@@ -905,6 +1963,7 @@ type ManagedDigitalNode = ManagedInertialSensitiveNode | ManagedInertialNode | M
 
 export interface DigitalRuntimeSnapshot {
   nodes: DigitalDelaySnapshot[];
+  nextSourceBreakIdx: number;
 }
 
 export interface DigitalEventHostCallbacks {
@@ -933,25 +1992,83 @@ function readDigitalParam(
   return Number.isFinite(sv) ? sv : fallback;
 }
 
+function collectDigitalSourceBreakpoints(arena: DAEBuilder, parameters: Map<string, number>): number[] {
+  const raw: number[] = [];
+  const vc = arena.varCount;
+  const seenTablePrefixes = new Set<string>();
+  const seenStepPrefixes = new Set<string>();
+  for (let v = 0; v < vc; v++) {
+    const name = arena.getVarName(v);
+    const tMatch = /^(.*)\.t\[(\d+)\]$/.exec(name);
+    if (tMatch) {
+      const prefix = tMatch[1]!;
+      if (!seenTablePrefixes.has(prefix) && arena.getVarIdxByName(`${prefix}.x[1]`) >= 0) {
+        seenTablePrefixes.add(prefix);
+        for (let k = 1; ; k++) {
+          const tVar = `${prefix}.t[${k}]`;
+          if (arena.getVarIdxByName(tVar) < 0) break;
+          const tv = readDigitalParam(arena, parameters, tVar, NaN);
+          if (Number.isFinite(tv)) raw.push(tv);
+        }
+      }
+      continue;
+    }
+    if (name.endsWith(".stepTime")) {
+      const prefix = name.slice(0, -".stepTime".length);
+      if (
+        !seenStepPrefixes.has(prefix) &&
+        arena.getVarIdxByName(`${prefix}.before`) >= 0 &&
+        arena.getVarIdxByName(`${prefix}.after`) >= 0
+      ) {
+        seenStepPrefixes.add(prefix);
+        const st = readDigitalParam(arena, parameters, name, NaN);
+        if (Number.isFinite(st)) raw.push(st);
+      }
+    }
+  }
+  if (raw.length === 0) return raw;
+  raw.sort((a, b) => a - b);
+  const dedup: number[] = [raw[0]!];
+  for (let i = 1; i < raw.length; i++) {
+    if (raw[i]! - dedup[dedup.length - 1]! > DIGITAL_DELAY_EPS) {
+      dedup.push(raw[i]!);
+    }
+  }
+  return dedup;
+}
+
 /**
- * Discrete-event scheduler and evaluator for `Modelica.Electrical.Digital` delay blocks
- * (`InertialDelaySensitive`, `InertialDelay`, `TransportDelay`, and `Gates.*` delay stages)
- * in a `DAEBuilder` arena.
+ * Discrete-event scheduler and evaluator for `Modelica.Electrical.Digital` delay blocks,
+ * `Sources.Table`/`Sources.Step` breakpoints, and `Digital.Tables.*` lookup tables.
  */
 export class ArenaDigitalRuntime {
   public readonly arena: DAEBuilder;
   public readonly hasDigitalEvents: boolean;
+  public readonly hasDigitalTables: boolean;
   private readonly nodes: ManagedDigitalNode[];
+  private readonly sourceBreakpoints: number[];
+  private readonly referencedTables: string[];
+  private readonly enumAliases: EnumSubscriptAlias[];
+  private nextSourceBreakIdx = 0;
 
-  private constructor(arena: DAEBuilder, nodes: ManagedDigitalNode[]) {
+  private constructor(
+    arena: DAEBuilder,
+    nodes: ManagedDigitalNode[],
+    sourceBreakpoints: number[],
+    referencedTables: string[],
+    enumAliases: EnumSubscriptAlias[],
+  ) {
     this.arena = arena;
     this.nodes = nodes;
-    this.hasDigitalEvents = nodes.length > 0;
+    this.sourceBreakpoints = sourceBreakpoints;
+    this.referencedTables = referencedTables;
+    this.enumAliases = enumAliases;
+    this.hasDigitalTables = referencedTables.length > 0 || enumAliases.length > 0;
+    this.hasDigitalEvents = nodes.length > 0 || sourceBreakpoints.length > 0 || this.hasDigitalTables;
   }
 
   /**
-   * Analyzes `arena` for `Electrical.Digital` delay elements and returns an `ArenaDigitalRuntime`
-   * instance if any are found, or `null` otherwise.
+   * Analyzes `arena` for `Electrical.Digital` delay elements, table/step sources, and lookup tables.
    */
   public static analyze(arena: DAEBuilder, parameters: Map<string, number>): ArenaDigitalRuntime | null {
     const nodes: ManagedDigitalNode[] = [];
@@ -1024,19 +2141,60 @@ export class ArenaDigitalRuntime {
           prefix,
           xNameId: arena.interner.intern(xName),
           yNameId: arena.interner.intern(yName),
+          xDelayedNameId: arena.interner.intern(vName),
           state: new TransportDelayState(delayTime, y0),
         });
       }
     }
 
-    return nodes.length > 0 ? new ArenaDigitalRuntime(arena, nodes) : null;
+    const referencedTables = collectReferencedDigitalTables(arena);
+    const enumAliases = collectEnumSubscriptAliases(arena);
+    const hasDigitalSig = nodes.length > 0 || referencedTables.length > 0 || enumAliases.length > 0;
+    const sourceBreakpoints =
+      hasDigitalSig || arena.algorithmSections.length > 0 ? collectDigitalSourceBreakpoints(arena, parameters) : [];
+
+    if (
+      nodes.length === 0 &&
+      sourceBreakpoints.length === 0 &&
+      referencedTables.length === 0 &&
+      enumAliases.length === 0
+    ) {
+      return null;
+    }
+    return new ArenaDigitalRuntime(arena, nodes, sourceBreakpoints, referencedTables, enumAliases);
   }
 
   public get nodeCount(): number {
     return this.nodes.length;
   }
 
+  public getManagedTransportNameIds(): Set<number> {
+    const out = new Set<number>();
+    for (const node of this.nodes) {
+      if (node.kind === "transport") {
+        out.add(node.yNameId);
+        out.add(node.xDelayedNameId);
+      }
+    }
+    return out;
+  }
+
+  public populateTables(valuesByStringId: Float64Array): void {
+    if (this.hasDigitalTables) {
+      populateDigitalTablesInEnv(this.arena, valuesByStringId, this.referencedTables, this.enumAliases);
+    }
+  }
+
   public initialize(startTime: number, valuesByStringId: Float64Array, preValuesByStringId: Float64Array): void {
+    this.populateTables(valuesByStringId);
+    this.populateTables(preValuesByStringId);
+    this.nextSourceBreakIdx = 0;
+    while (
+      this.nextSourceBreakIdx < this.sourceBreakpoints.length &&
+      this.sourceBreakpoints[this.nextSourceBreakIdx]! <= startTime + DIGITAL_DELAY_EPS
+    ) {
+      this.nextSourceBreakIdx++;
+    }
     for (const node of this.nodes) {
       const xVal = valuesByStringId[node.xNameId] ?? preValuesByStringId[node.xNameId] ?? DigitalLogic.U;
       const yVal = node.state.initialize(startTime, xVal);
@@ -1044,12 +2202,18 @@ export class ArenaDigitalRuntime {
       if (node.kind === "inertialSensitive" || node.kind === "inertial") {
         valuesByStringId[node.yAuxNameId] = node.state.yAuxiliary;
         valuesByStringId[node.tNextNameId] = node.state.hasScheduled ? node.state.tNext : 1e100;
+      } else {
+        valuesByStringId[node.xDelayedNameId] = yVal;
       }
     }
   }
 
   public getNextEventTime(): number {
     let minT = Infinity;
+    if (this.nextSourceBreakIdx < this.sourceBreakpoints.length) {
+      const bt = this.sourceBreakpoints[this.nextSourceBreakIdx]!;
+      if (Number.isFinite(bt) && bt < minT) minT = bt;
+    }
     for (const node of this.nodes) {
       const nt =
         node.kind === "transport" ? node.state.nextEventTime : node.state.hasScheduled ? node.state.tNext : Infinity;
@@ -1062,6 +2226,11 @@ export class ArenaDigitalRuntime {
 
   public getEventsInInterval(tStart: number, tEnd: number): number[] {
     const raw: number[] = [];
+    for (let idx = this.nextSourceBreakIdx; idx < this.sourceBreakpoints.length; idx++) {
+      const bt = this.sourceBreakpoints[idx]!;
+      if (bt > tEnd + DIGITAL_DELAY_EPS) break;
+      if (bt > tStart + DIGITAL_DELAY_EPS) raw.push(bt);
+    }
     for (const node of this.nodes) {
       if (node.kind === "transport") {
         for (const nt of node.state.getPendingEventTimes()) {
@@ -1090,7 +2259,7 @@ export class ArenaDigitalRuntime {
   public evalScheduledIndicator(t: number): number {
     const nextEv = this.getNextEventTime();
     if (!Number.isFinite(nextEv)) return -1;
-    if (t < nextEv - DIGITAL_DELAY_EPS) return t - nextEv;
+    if (t < nextEv) return Math.min(t - nextEv, -1e-12);
     return Math.max(t - nextEv, 1e-7);
   }
 
@@ -1100,13 +2269,49 @@ export class ArenaDigitalRuntime {
     preValuesByStringId: Float64Array,
     callbacks?: DigitalEventHostCallbacks,
   ): boolean {
-    let anyChanged = false;
-    for (let iter = 0; iter < 8; iter++) {
+    let sourceFired = false;
+    let effectiveTime = t;
+    while (
+      this.nextSourceBreakIdx < this.sourceBreakpoints.length &&
+      t >= this.sourceBreakpoints[this.nextSourceBreakIdx]! - 1e-9
+    ) {
+      const bt = this.sourceBreakpoints[this.nextSourceBreakIdx]!;
+      if (bt > effectiveTime) effectiveTime = bt;
+      this.nextSourceBreakIdx++;
+      sourceFired = true;
+    }
+    for (const node of this.nodes) {
+      if (node.kind === "transport") {
+        const nt = node.state.nextEventTime;
+        if (Number.isFinite(nt) && t >= nt - DIGITAL_DELAY_EPS && nt > effectiveTime) {
+          effectiveTime = nt;
+        }
+      } else if (
+        node.state.hasScheduled &&
+        t >= node.state.tNext - DIGITAL_DELAY_EPS &&
+        node.state.tNext > effectiveTime
+      ) {
+        effectiveTime = node.state.tNext;
+      }
+    }
+    const timeId = this.arena.interner.intern("time");
+    const savedTime = timeId >= 0 && timeId < valuesByStringId.length ? (valuesByStringId[timeId] ?? t) : t;
+    if (effectiveTime > savedTime && timeId >= 0 && timeId < valuesByStringId.length) {
+      valuesByStringId[timeId] = effectiveTime;
+    }
+
+    let anyChanged = sourceFired;
+    if (sourceFired) {
+      callbacks?.evaluateBlocks?.(valuesByStringId);
+      callbacks?.processWhenClauses?.(valuesByStringId);
+    }
+
+    for (let iter = 0; iter < 12; iter++) {
       let iterChanged = false;
       for (const node of this.nodes) {
         const xVal = valuesByStringId[node.xNameId] ?? DigitalLogic.U;
         const prevY = valuesByStringId[node.yNameId] ?? DigitalLogic.U;
-        const nextY = node.state.step(t, xVal);
+        const nextY = node.state.step(effectiveTime, xVal);
         if (nextY !== prevY) {
           valuesByStringId[node.yNameId] = nextY;
           iterChanged = true;
@@ -1114,6 +2319,8 @@ export class ArenaDigitalRuntime {
         if (node.kind === "inertialSensitive" || node.kind === "inertial") {
           valuesByStringId[node.yAuxNameId] = node.state.yAuxiliary;
           valuesByStringId[node.tNextNameId] = node.state.hasScheduled ? node.state.tNext : 1e100;
+        } else {
+          valuesByStringId[node.xDelayedNameId] = nextY;
         }
       }
       if (!iterChanged) break;
@@ -1122,8 +2329,14 @@ export class ArenaDigitalRuntime {
       callbacks?.processWhenClauses?.(valuesByStringId);
       preValuesByStringId.set(valuesByStringId);
     }
+
     if (anyChanged) {
+      preValuesByStringId.set(valuesByStringId);
+      callbacks?.evaluateBlocks?.(valuesByStringId);
       callbacks?.bumpDiscreteEventEpoch?.();
+    }
+    if (effectiveTime > savedTime && timeId >= 0 && timeId < valuesByStringId.length) {
+      valuesByStringId[timeId] = savedTime;
     }
     return anyChanged;
   }
@@ -1131,6 +2344,7 @@ export class ArenaDigitalRuntime {
   public saveSnapshot(): DigitalRuntimeSnapshot {
     return {
       nodes: this.nodes.map((n) => n.state.saveSnapshot()),
+      nextSourceBreakIdx: this.nextSourceBreakIdx,
     };
   }
 
@@ -1138,5 +2352,6 @@ export class ArenaDigitalRuntime {
     for (let i = 0; i < this.nodes.length && i < snap.nodes.length; i++) {
       this.nodes[i]!.state.restoreSnapshot(snap.nodes[i]!);
     }
+    this.nextSourceBreakIdx = snap.nextSourceBreakIdx ?? 0;
   }
 }

@@ -50,7 +50,6 @@ export function isStaticTrueAssert(callId: number, dae: DAEBuilder): boolean {
         if (v === Variability.Constant) return true;
         const isParamEvaluated =
           Boolean((dae.extensionMetadata?.["evaluatedParams"] as Set<string> | undefined)?.has(name)) ||
-          dae.isVarFinal(vIdx) ||
           dae.getVarType(vIdx) === VarType.Enumeration;
         if (v === Variability.Parameter && isParamEvaluated) {
           return true;

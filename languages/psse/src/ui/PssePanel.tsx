@@ -310,7 +310,8 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<PsseTabId>("sld");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<PsseTabId>(() => (isInspectorMode ? "buses" : "sld"));
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const [layoutModeOverride, setLayoutModeOverride] = useState<"auto" | "geographic" | null>(null);
   const [showVoltageHeatmap, setShowVoltageHeatmap] = useState<boolean>(true);
@@ -1016,20 +1017,20 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<PsseTabId>
-        activeTab={activeTab}
+        activeTab={isInspectorMode && activeTab === "sld" ? "buses" : activeTab}
         onSelect={setActiveTab}
         tabs={[
-          { id: "sld", label: "Single-Line Diagram" },
-          { id: "buses", label: "Buses", count: busRows.length },
-          { id: "branches", label: "Branches & Xfmrs", count: branchAndXfmrRows.length },
-          { id: "generators", label: "Generators", count: generatorRows.length },
-          { id: "studies", label: "Studies" },
-          { id: "dynamics", label: "Dynamics" },
-          { id: "report", label: "Report & Lints", count: computed.lints.length },
+          ...(isInspectorMode ? [] : [{ id: "sld" as const, label: "Single-Line Diagram" }]),
+          { id: "buses" as const, label: "Buses", count: busRows.length },
+          { id: "branches" as const, label: "Branches & Xfmrs", count: branchAndXfmrRows.length },
+          { id: "generators" as const, label: "Generators", count: generatorRows.length },
+          { id: "studies" as const, label: "Studies" },
+          { id: "dynamics" as const, label: "Dynamics" },
+          { id: "report" as const, label: "Report & Lints", count: computed.lints.length },
         ]}
       />
 
-      {activeTab === "sld" && (
+      {!isInspectorMode && activeTab === "sld" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
           {contingencyPreview && (
             <div

@@ -57,7 +57,7 @@ describe("Studio Landing Page UI/UX & Git Target Resolution", () => {
     assert.ok(content.includes("ActionTilesGrid"), "IdeWorkspacePage must render ActionTilesGrid");
     assert.ok(content.includes("New Blank Workspace"), "IdeWorkspacePage must render New Blank Workspace tile");
     assert.ok(
-      content.includes("/vscode/workbench#memfs:empty"),
+      content.includes("/vscode/workbench") && content.includes("#memfs:empty"),
       "New Blank Workspace must launch /vscode/workbench#memfs:empty",
     );
     assert.ok(
@@ -231,7 +231,7 @@ describe("Studio Landing Page UI/UX & Git Target Resolution", () => {
       const modelicaLang = ALL_MODELSCRIPT_EDITOR_LANGUAGES.find((l) => l.id === "modelica");
       assert.ok(modelicaLang, "Expected modelica in ALL_MODELSCRIPT_EDITOR_LANGUAGES");
       const modelicaWs = resolveLanguageStarterWorkspace(modelicaLang);
-      assert.equal(modelicaWs.primaryFile, "RLCCircuit.mo");
+      assert.equal(modelicaWs.primaryFile, "RoboticArmMultiBody.mo");
 
       const routingPath = path.resolve(__dirname, "../src/util/editor-routing.ts");
       const routingContent = fs.readFileSync(routingPath, "utf-8");

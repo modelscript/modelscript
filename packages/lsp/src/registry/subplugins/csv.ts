@@ -6,7 +6,7 @@ import type { PluginCodeLensContext } from "../LanguageRegistry.js";
 import { type CorePluginsOptions, type DocInput, docText, registerParserBackedPlugin } from "../core-plugin-helpers.js";
 
 export function registerCsvCorePlugin(options: CorePluginsOptions): void {
-  options.parserService?.registerSyntaxTables({
+  options.parserService?.registerSyntaxTables?.({
     csv: { syntaxNames: csvSyntaxNames, fieldNames: csvFieldNames },
   });
 

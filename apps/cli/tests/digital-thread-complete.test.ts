@@ -4,6 +4,7 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import { GenericModelicaBridge } from "../../../languages/sysml2/transformers/generic-modelica-bridge.js";
 import { ParameterInversionEngine, RomLoadPipeline } from "../../../packages/cad/src/index.js";
+import { VCycleVerifier } from "../../../packages/exchange/src/index.js";
 import { ThreadDiagnosticsProvider } from "../../../packages/lsp/src/providers/threadDiagnosticsProvider.js";
 import {
   DigitalThreadHypergraph,
@@ -12,7 +13,6 @@ import {
   ReqIfParser,
   ThreadDomain,
   ThreadSerializer,
-  VCycleVerifier,
 } from "../../../packages/runtime/src/index.js";
 
 describe("Complete Cyber-Physical Digital Thread Implementation Suite", () => {

@@ -651,45 +651,76 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
 
     const inferLang = (fileName: string): string => resolveCompanionFileLanguage(fileName, dialect);
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    let cancelled = false;
 
-    const syncCompanions = () => {
-      for (const [fileName, text] of Object.entries(files)) {
-        const cleanLower = fileName.trim().toLowerCase();
-        if (
-          fileName === props.activeFileName ||
-          cleanLower.endsWith(".md") ||
-          cleanLower.endsWith(".markdown") ||
-          cleanLower.endsWith(".layout") ||
-          cleanLower.endsWith(".fmu") ||
-          cleanLower === "package.order" ||
-          cleanLower.endsWith("/package.order") ||
-          cleanLower.endsWith(".mos")
-        ) {
-          synced.delete(fileName);
-          continue;
-        }
-        const cleanName = fileName.replace(/^\/+/, "");
-        const uri = `${embedRootPrefix}/${cleanName}`;
-        const prev = synced.get(fileName);
-        if (!prev || prev.uri !== uri) {
-          if (prev) didClose(prev.uri);
-          void didOpen(uri, text, inferLang(fileName));
-          synced.set(fileName, { uri, text });
-        } else if (prev.text !== text) {
-          void didChange(uri, text);
-          synced.set(fileName, { uri, text });
-        }
+    const toOpenSameLang: Array<{ fileName: string; uri: string; text: string; lang: string }> = [];
+    const toOpenCrossLang: Array<{ fileName: string; uri: string; text: string; lang: string }> = [];
+
+    for (const [fileName, text] of Object.entries(files)) {
+      const cleanLower = fileName.trim().toLowerCase();
+      if (
+        fileName === props.activeFileName ||
+        cleanLower.endsWith(".md") ||
+        cleanLower.endsWith(".markdown") ||
+        cleanLower.endsWith(".layout") ||
+        cleanLower.endsWith(".fmu") ||
+        cleanLower === "package.order" ||
+        cleanLower.endsWith("/package.order") ||
+        cleanLower.endsWith(".mos")
+      ) {
+        synced.delete(fileName);
+        continue;
       }
-
-      for (const [fileName, entry] of synced.entries()) {
-        if (!(fileName in files) && fileName !== props.activeFileName) {
-          didClose(entry.uri);
-          synced.delete(fileName);
+      const cleanName = fileName.replace(/^\/+/, "");
+      const uri = `${embedRootPrefix}/${cleanName}`;
+      const prev = synced.get(fileName);
+      if (!prev || prev.uri !== uri) {
+        if (prev) didClose(prev.uri);
+        const lang = inferLang(fileName);
+        const item = { fileName, uri, text, lang };
+        if (lang === dialect) {
+          toOpenSameLang.push(item);
+        } else {
+          toOpenCrossLang.push(item);
         }
+      } else if (prev.text !== text) {
+        void didChange(uri, text);
+        synced.set(fileName, { uri, text });
+      }
+    }
+
+    for (const [fileName, entry] of synced.entries()) {
+      if (!(fileName in files) && fileName !== props.activeFileName) {
+        didClose(entry.uri);
+        synced.delete(fileName);
+      }
+    }
+
+    const flushBatch = (items: typeof toOpenSameLang) => {
+      if (cancelled) return;
+      for (const item of items) {
+        if (cancelled) return;
+        void didOpen(item.uri, item.text, item.lang);
+        synced.set(item.fileName, { uri: item.uri, text: item.text });
       }
     };
 
-    syncCompanions();
+    if (toOpenSameLang.length > 0) {
+      timers.push(setTimeout(() => flushBatch(toOpenSameLang), 250));
+    }
+    if (toOpenCrossLang.length > 0) {
+      // Cross-language companions (e.g. .sysml/.raw alongside .pscx) can pull large lazy LSP
+      // clusters; stagger them after the active file's parser, validation, and diagram settle.
+      timers.push(setTimeout(() => flushBatch(toOpenCrossLang), 650));
+    }
+
+    return () => {
+      cancelled = true;
+      for (const t of timers) {
+        clearTimeout(t);
+      }
+    };
   }, [props.projectFiles, props.activeFileName, embedRootPrefix, dialect, isLspReady]);
 
   useEffect(() => {
@@ -1674,31 +1705,48 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     onCodeChange: props.onCodeChange,
   });
 
-  const handleRevealLine = useCallback((line: number, identifier?: string) => {
-    const ed = editorRef.current;
-    if (!ed) return;
-    const model = ed.getModel();
-    if (!model) return;
-    const safeLine = Math.max(1, Math.min(model.getLineCount(), line));
-    const lineText = model.getLineContent(safeLine);
-    let startCol = 1;
-    let endCol = lineText.length + 1;
-    if (identifier) {
-      const idx = lineText.indexOf(identifier);
-      if (idx !== -1) {
-        startCol = idx + 1;
-        endCol = idx + 1 + identifier.length;
+  const handleRevealLine = useCallback(
+    (line: number, identifier?: string) => {
+      const switchingFromSinglePaneNonCode = view !== View.CODE && !isSplit(view);
+      if (switchingFromSinglePaneNonCode) {
+        setView(View.CODE);
+        setShowAnalysisView(false);
+        setShowCadView(false);
+        setShowResultsView(false);
       }
-    }
-    ed.revealLineInCenter(safeLine);
-    ed.setSelection({
-      startLineNumber: safeLine,
-      startColumn: startCol,
-      endLineNumber: safeLine,
-      endColumn: endCol,
-    });
-    ed.focus();
-  }, []);
+      const reveal = () => {
+        const ed = editorRef.current;
+        if (!ed) return;
+        const model = ed.getModel();
+        if (!model) return;
+        const safeLine = Math.max(1, Math.min(model.getLineCount(), line));
+        const lineText = model.getLineContent(safeLine);
+        let startCol = 1;
+        let endCol = lineText.length + 1;
+        if (identifier) {
+          const idx = lineText.indexOf(identifier);
+          if (idx !== -1) {
+            startCol = idx + 1;
+            endCol = idx + 1 + identifier.length;
+          }
+        }
+        ed.revealLineInCenter(safeLine);
+        ed.setSelection({
+          startLineNumber: safeLine,
+          startColumn: startCol,
+          endLineNumber: safeLine,
+          endColumn: endCol,
+        });
+        ed.focus();
+      };
+      if (switchingFromSinglePaneNonCode && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => requestAnimationFrame(reveal));
+      } else {
+        reveal();
+      }
+    },
+    [view],
+  );
 
   const handleSelectDiagnostic = useCallback(
     (marker: editor.IMarkerData) => {

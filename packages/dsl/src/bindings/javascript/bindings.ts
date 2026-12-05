@@ -7002,7 +7002,8 @@ export async function createWasmParser(
     typeof tablesInput === "string" ? tablesInput : typeof wasmUrlOrBytes === "string" ? wasmUrlOrBytes : undefined;
   const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
 
-  if (companionHintPath && (!syntaxNames || !fieldNames)) {
+  const loadCompanionBindings = async (): Promise<void> => {
+    if (!companionHintPath || (syntaxNames && fieldNames)) return;
     const candidates = [
       companionHintPath.replace(/\/dist\/parser\.(?:wasm|tables\.bin)$/, "/src-gen/bindings.js"),
       companionHintPath.replace(/\.(?:wasm|tables\.bin)$/, ".bindings.js"),
@@ -7034,7 +7035,7 @@ export async function createWasmParser(
         // Companion bindings optional; ignore if not present
       }
     }
-  }
+  };
 
   const imports = {
     env: {
@@ -7073,6 +7074,7 @@ export async function createWasmParser(
     const [coreMod, loadedTables] = await Promise.all([
       Promise.resolve(compiledOrPromise),
       readBinaryAsync(tablesInput),
+      loadCompanionBindings(),
     ]);
     if (typeof coreInput === "string") {
       cache.set(cacheKey, coreMod);
@@ -7082,7 +7084,7 @@ export async function createWasmParser(
     exports = instance.exports;
     applyTablesBlobToExports(exports, tablesBytes);
   } else {
-    const bytes = await readBinaryAsync(coreInput);
+    const [bytes] = await Promise.all([readBinaryAsync(coreInput), loadCompanionBindings()]);
     const wasmModule = await WebAssembly.instantiate(bytes, imports);
     exports = wasmModule.instance ? wasmModule.instance.exports : (wasmModule as any).exports;
   }

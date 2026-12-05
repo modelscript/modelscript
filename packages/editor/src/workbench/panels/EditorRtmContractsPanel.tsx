@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getContractHierarchyInEditor,
   getRequirementsInEditor,
@@ -12,6 +12,7 @@ import {
 
 export interface EditorRtmContractsPanelProps {
   documentUri: string;
+  code?: string | undefined;
   colorMode: "light" | "dark";
   onRevealLine?: ((line: number) => void) | undefined;
 }
@@ -104,13 +105,13 @@ function extractLine(item: unknown, sourceCode?: string): number | undefined {
   const range = asRecord(rec.range);
   const rangeStart = asRecord(range?.start);
   const rangeLine = asNumber(rangeStart?.line);
-  if (rangeLine !== undefined) return rangeLine;
+  if (rangeLine !== undefined) return rangeLine + 1;
 
   const location = asRecord(rec.location);
   const locRange = asRecord(location?.range);
   const locStart = asRecord(locRange?.start);
   const locLine = asNumber(locStart?.line);
-  if (locLine !== undefined) return locLine;
+  if (locLine !== undefined) return locLine + 1;
 
   const startOffset = asNumber(rec.startOffset) ?? asNumber(asRecord(rec.span)?.startOffset);
   if (startOffset !== undefined) {
@@ -300,6 +301,7 @@ function formatLinkGlyph(linkKind: string): string {
 
 export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = ({
   documentUri,
+  code,
   colorMode,
   onRevealLine,
 }) => {
@@ -318,7 +320,10 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
     contracts?: string | undefined;
   }>({});
 
+  const refreshSeqRef = useRef(0);
+
   const refreshAll = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     setErrors({});
 
@@ -327,6 +332,8 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
       getRtmMatrixInEditor({ uri: documentUri }),
       getContractHierarchyInEditor(documentUri),
     ]);
+
+    if (seq !== refreshSeqRef.current) return;
 
     const nextErrors: {
       requirements?: string | undefined;
@@ -360,9 +367,22 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
     setLoading(false);
   }, [documentUri]);
 
+  const prevUriRef = useRef(documentUri);
   useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+    const isUriChange = prevUriRef.current !== documentUri;
+    prevUriRef.current = documentUri;
+    if (isUriChange) {
+      setRequirements([]);
+      setRtmMatrix(null);
+      setContractHierarchy(null);
+      void refreshAll();
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      void refreshAll();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [refreshAll, documentUri, code]);
 
   const filteredRequirements = useMemo(() => {
     const q = filterText.trim().toLowerCase();

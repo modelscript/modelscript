@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import { type CfgAlarmSpec, lowerCfgAlarmToChc, runCegarRefinement } from "../src/formal/chc/index.js";
-import { type ExprNode, type NonlinearConstraint } from "../src/formal/hc4_contractor.js";
+import { type CfgAlarmSpec, lowerCfgAlarmToChc, runCegarRefinement } from "../src/chc/index.js";
 
 function v(name: string): ExprNode {
   return { kind: "var", name };

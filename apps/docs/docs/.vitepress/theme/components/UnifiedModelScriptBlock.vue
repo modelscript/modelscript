@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { buildEditorHref, useWorkbenchUrls } from "../util/network.js";
 import type { DocsEditorMountHandle, DocsEditorMountProps } from "../util/docs-editor-mount.js";
 import { loadDocsEditorModule } from "../util/load-docs-editor.js";
-import { buildEditorHandoffUrl } from "../util/polyglot-paste-detector.js";
+import { buildEditorHandoffUrl, detectPolyglotLanguage } from "../util/polyglot-paste-detector.js";
 import MsIcon from "./MsIcon.vue";
 
 const props = withDefaults(
@@ -116,22 +116,33 @@ const staticEditorHref = computed(() => {
 });
 
 let handoffTimer: ReturnType<typeof setTimeout> | null = null;
+let handoffSeq = 0;
 function scheduleHandoffUrlUpdate(): void {
   if (!inBrowser) return;
   if (handoffTimer) clearTimeout(handoffTimer);
+  const seq = ++handoffSeq;
   handoffTimer = setTimeout(async () => {
     handoffTimer = null;
     const filesMap = props.projectFiles ?? { [displayFilename.value]: liveCode.value };
-    const tabs = Object.entries(filesMap).map(([fileName, code]) => ({
-      fileName,
-      langSlug: fileName === displayFilename.value ? props.dialect : props.dialect,
-      code: fileName === displayFilename.value ? liveCode.value : code,
-    }));
+    const tabs = Object.entries(filesMap).map(([fileName, code]) => {
+      const isPrimary = fileName === displayFilename.value;
+      const inferredSlug = isPrimary
+        ? props.dialect
+        : (detectPolyglotLanguage(code, fileName)?.slug ?? props.dialect);
+      return {
+        fileName,
+        langSlug: inferredSlug,
+        code: isPrimary ? liveCode.value : code,
+      };
+    });
     const activeIdx = Math.max(
       0,
       tabs.findIndex((t) => t.fileName === displayFilename.value),
     );
-    liveHandoffHref.value = await buildEditorHandoffUrl(editorUrl.value, tabs, activeIdx);
+    const nextUrl = await buildEditorHandoffUrl(editorUrl.value, tabs, activeIdx);
+    if (seq === handoffSeq) {
+      liveHandoffHref.value = nextUrl;
+    }
   }, 250);
 }
 
@@ -157,6 +168,8 @@ let intersectionObserver: IntersectionObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 let idlePrefetchCancel: (() => void) | null = null;
 let readyFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let mountCommitRafId: number | null = null;
+let isComponentUnmounted = false;
 let lastEmittedCode: string | null = null;
 
 function buildNonActiveFilesSignature(
@@ -252,6 +265,8 @@ async function activateEditor(): Promise<void> {
     // Hand off from Vue's pre-mount contained loader to React's ModelScriptEditorLoadingScreen
     // only once React has committed it into the DOM (or after a short cap), eliminating any blank gap.
     const markMountedWhenCommitted = (attemptsLeft = 12) => {
+      mountCommitRafId = null;
+      if (isComponentUnmounted) return;
       if (editorReady.value) {
         editorMounted.value = true;
         return;
@@ -263,10 +278,10 @@ async function activateEditor(): Promise<void> {
         editorMounted.value = true;
         return;
       }
-      requestAnimationFrame(() => markMountedWhenCommitted(attemptsLeft - 1));
+      mountCommitRafId = requestAnimationFrame(() => markMountedWhenCommitted(attemptsLeft - 1));
     };
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => markMountedWhenCommitted());
+      mountCommitRafId = requestAnimationFrame(() => markMountedWhenCommitted());
     } else {
       editorMounted.value = true;
     }
@@ -418,6 +433,11 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  isComponentUnmounted = true;
+  if (mountCommitRafId !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(mountCommitRafId);
+    mountCommitRafId = null;
+  }
   if (handoffTimer) clearTimeout(handoffTimer);
   if (readyFallbackTimer) clearTimeout(readyFallbackTimer);
   idlePrefetchCancel?.();

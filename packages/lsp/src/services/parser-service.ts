@@ -116,8 +116,13 @@ export class ParserService {
 
   private registeringLangs = new Set<string>();
 
-  private touchParserLru(langId: string): void {
+  private normalizeLruKey(langId: string): string {
     const norm = langId.toLowerCase();
+    return norm === "sysml" ? "sysml2" : norm;
+  }
+
+  private touchParserLru(langId: string): void {
+    const norm = this.normalizeLruKey(langId);
     const idx = this.parserLru.indexOf(norm);
     if (idx !== -1) {
       this.parserLru.splice(idx, 1);

@@ -15,7 +15,20 @@ import MsIcon from "./MsIcon.vue";
  *   The multi-pane workbench does not fit a phone, and skipping it avoids downloading the
  *   WASM language server on mobile data. Visitors can still opt in with "Load live demo".
  */
-const HomePolyglotSandbox = defineAsyncComponent(() => import("./HomePolyglotSandbox.vue"));
+const sandboxLoadError = ref<string | null>(null);
+const sandboxComponentKey = ref(0);
+
+const HomePolyglotSandbox = defineAsyncComponent({
+  loader: () =>
+    import("./HomePolyglotSandbox.vue").catch((err) => {
+      sandboxLoadError.value = err instanceof Error ? err.message : String(err ?? "Failed to load workbench");
+      throw err;
+    }),
+  onError(err, _retry, fail) {
+    sandboxLoadError.value = err instanceof Error ? err.message : String(err ?? "Failed to load workbench");
+    fail();
+  },
+});
 
 const COMPACT_QUERY = "(max-width: 1199px)";
 
@@ -88,9 +101,22 @@ function sync(): void {
   }
 }
 
+function activateLive(): void {
+  cancelDeferredMount();
+  sandboxLoadError.value = null;
+  mountLive.value = true;
+}
+
 function loadLiveDemo(): void {
   cancelDeferredMount();
+  sandboxLoadError.value = null;
   forcedLive.value = true;
+  mountLive.value = true;
+}
+
+function retrySandboxLoad(): void {
+  sandboxLoadError.value = null;
+  sandboxComponentKey.value += 1;
   mountLive.value = true;
 }
 
@@ -161,13 +187,24 @@ onBeforeUnmount(() => {
 
     <!-- Live workbench (wide viewports, or when the visitor opts in) -->
     <div class="sbs-live">
-      <HomePolyglotSandbox v-if="mountLive" hero />
+      <div v-if="sandboxLoadError" class="sbs-error-card ms-container" role="alert">
+        <div class="sbs-error-title">Interactive workbench failed to load</div>
+        <div class="sbs-error-msg">{{ sandboxLoadError }}</div>
+        <div class="sbs-error-actions">
+          <button type="button" class="ms-btn ms-btn-brand" @click="retrySandboxLoad">Retry</button>
+          <a class="ms-btn ms-btn-ghost" :href="editorUrl" target="_blank" rel="noopener noreferrer">
+            Open Full Editor
+            <MsIcon name="arrow-up-right" :size="15" />
+          </a>
+        </div>
+      </div>
+      <HomePolyglotSandbox v-else-if="mountLive" :key="sandboxComponentKey" hero />
       <div
         v-else
         class="sbs-skeleton ms-container"
         aria-hidden="true"
-        @click="loadLiveDemo"
-        @pointerenter.once="loadLiveDemo"
+        @click="activateLive"
+        @pointerenter.once="activateLive"
       >
         <div class="sbs-skeleton-bar" />
         <div class="sbs-skeleton-frame">
@@ -387,6 +424,40 @@ onBeforeUnmount(() => {
     stroke-dashoffset: 0;
     animation: none;
   }
+}
+
+/* ── Error fallback ── */
+.sbs-error-card {
+  margin: 16px auto;
+  padding: 28px 24px;
+  border-radius: 16px;
+  border: 1px solid var(--ms-border-strong, var(--vp-c-divider));
+  background: var(--vp-c-bg-soft);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.sbs-error-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+}
+
+.sbs-error-msg {
+  font-size: 0.875rem;
+  color: var(--vp-c-text-2);
+  max-width: 520px;
+}
+
+.sbs-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 /* ── Handwritten margin note pointing into the live workbench ── */

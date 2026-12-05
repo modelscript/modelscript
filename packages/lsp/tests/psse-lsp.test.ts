@@ -167,7 +167,7 @@ describe("PSS/E LSP Integration Suite (@modelscript/lsp)", () => {
     assert.equal(editRes.edits[0]!.range.start.line, 16);
     assert.ok(editRes.edits[0]!.newText.includes("55.500"));
 
-    const palette = backend.getPalette?.({ uri: "file:///workspace/ieee14.raw" }) as any;
+    const palette = (await backend.getPalette?.({ uri: "file:///workspace/ieee14.raw" })) as any;
     assert.ok(palette && palette.categories.length >= 3);
   });
 

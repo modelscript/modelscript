@@ -1165,6 +1165,25 @@ function getOperatorQualName(db: QueryDB, sym: SymbolEntry): string {
   return parts.join(".");
 }
 
+function isOperatorRecordSubtypeSym(
+  sym: SymbolEntry | null | undefined,
+  db: QueryDB,
+  flattener: FlattenerHostLike | null | undefined,
+): boolean {
+  if (!sym || sym.kind !== "Class") return false;
+  if (flattener?.isOperatorRecordSym?.(sym)) return true;
+  let curr: SymbolEntry | null | undefined = sym;
+  const visited = new Set<number>();
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
+    if (flattener?.isOperatorRecordSym?.(curr)) return true;
+    const curOps = db.query<Map<string, OperatorOverloadInfo[]> | null>("operatorFunctions", curr.id);
+    if (curOps && curOps.size > 0) return true;
+    curr = db.query<SymbolEntry | null>("resolvedBaseClass", curr.id);
+  }
+  return false;
+}
+
 function findOperatorRecordClassSym(
   typeSpec: string,
   db: QueryDB,
@@ -1172,7 +1191,7 @@ function findOperatorRecordClassSym(
 ): SymbolEntry | undefined {
   const cleanSpec = stripLeadingDot(typeSpec);
   const cleanLeaf = cleanSpec.includes(".") ? cleanSpec.split(".").pop()! : cleanSpec;
-  const matches = db.byName(cleanLeaf).filter((e) => e.kind === "Class" && flattener?.isOperatorRecordSym?.(e));
+  const matches = db.byName(cleanLeaf).filter((e) => isOperatorRecordSubtypeSym(e, db, flattener));
   if (cleanSpec.includes(".")) {
     const exact = matches.find((e) => getOperatorQualName(db, e) === cleanSpec);
     if (exact) return exact;
@@ -1227,7 +1246,7 @@ function qualifyOperatorFnName(
   primary: OperatorRecordInfo | null | undefined,
   secondary?: OperatorRecordInfo | null | undefined,
 ): string {
-  const subtypeQual = primary?.subtypeQual ?? secondary?.subtypeQual;
+  const subtypeQual = primary ? primary.subtypeQual : secondary?.subtypeQual;
   if (subtypeQual && baseQual.startsWith(`${recName}.`)) {
     return `${subtypeQual}.${baseQual.slice(recName.length + 1)}`;
   }
@@ -1276,7 +1295,7 @@ export function findOperatorRecordComponentType(
       if (!typeSpec) return null;
       const resolvedT = db.query<SymbolEntry | null>("resolvedType", compSym.id);
       const rawClassSym =
-        resolvedT && flattener?.isOperatorRecordSym?.(resolvedT)
+        resolvedT && isOperatorRecordSubtypeSym(resolvedT, db, flattener)
           ? resolvedT
           : findOperatorRecordClassSym(typeSpec, db, flattener);
       if (rawClassSym) {
@@ -1319,7 +1338,7 @@ export function findOperatorRecordComponentType(
     if (typeSpec) {
       const resolvedT = db.query<SymbolEntry | null>("resolvedType", compSym.id);
       const rawClassSym =
-        resolvedT && flattener?.isOperatorRecordSym?.(resolvedT)
+        resolvedT && isOperatorRecordSubtypeSym(resolvedT, db, flattener)
           ? resolvedT
           : findOperatorRecordClassSym(typeSpec, db, flattener);
       if (rawClassSym) {
@@ -1424,19 +1443,22 @@ export function resolveOperatorRecord(
         return toOperatorRecordInfo(rawClassSym, isArray, arrayDim, arrayDims, db, flattener);
       }
     }
-    const hasComplexFields =
-      (dae.getVarIdxByName(`${pathStr}.re`) >= 0 && dae.getVarIdxByName(`${pathStr}.im`) >= 0) ||
-      Boolean(
-        currentPrefix &&
-        dae.getVarIdxByName(`${currentPrefix}.${pathStr}.re`) >= 0 &&
-        dae.getVarIdxByName(`${currentPrefix}.${pathStr}.im`) >= 0,
-      );
-    if (hasComplexFields) {
-      const complexSym = db.byName("Complex").find((e) => e.kind === "Class" && flattener?.isOperatorRecordSym?.(e));
-      if (complexSym) {
-        return { name: complexSym.name, symId: complexSym.id, isArray: false };
+    const checkComplexFieldsFallback = (): OperatorRecordInfo | null => {
+      const hasComplexFields =
+        (dae.getVarIdxByName(`${pathStr}.re`) >= 0 && dae.getVarIdxByName(`${pathStr}.im`) >= 0) ||
+        Boolean(
+          currentPrefix &&
+          dae.getVarIdxByName(`${currentPrefix}.${pathStr}.re`) >= 0 &&
+          dae.getVarIdxByName(`${currentPrefix}.${pathStr}.im`) >= 0,
+        );
+      if (hasComplexFields) {
+        const complexSym = db.byName("Complex").find((e) => e.kind === "Class" && flattener?.isOperatorRecordSym?.(e));
+        if (complexSym) {
+          return { name: complexSym.name, symId: complexSym.id, isArray: false };
+        }
       }
-    }
+      return null;
+    };
     const parts = pathStr
       .split(".")
       .map((p) => p.split("[")[0]!.trim())
@@ -1483,11 +1505,13 @@ export function resolveOperatorRecord(
               fieldMeta?.typeSpecifier ??
               db.query<string | null>("typeSpecifier", compSym.id);
             const resolvedT = db.query<SymbolEntry | null>("resolvedType", compSym.id);
+            const nextClsSym = nextClsId !== undefined ? db.symbol(nextClsId) : undefined;
             const rawClassSym =
-              (resolvedT && flattener?.isOperatorRecordSym?.(resolvedT) ? resolvedT : undefined) ??
-              (nextClsId !== undefined ? db.symbol(nextClsId) : undefined) ??
+              (typeSpec && typeSpec.includes(".") ? findOperatorRecordClassSym(typeSpec, db, flattener) : undefined) ??
+              (nextClsSym && isOperatorRecordSubtypeSym(nextClsSym, db, flattener) ? nextClsSym : undefined) ??
+              (resolvedT && isOperatorRecordSubtypeSym(resolvedT, db, flattener) ? resolvedT : undefined) ??
               (typeSpec ? findOperatorRecordClassSym(typeSpec, db, flattener) : undefined);
-            if (rawClassSym && flattener?.isOperatorRecordSym?.(rawClassSym)) {
+            if (rawClassSym && isOperatorRecordSubtypeSym(rawClassSym, db, flattener)) {
               const rawDims = compInst?.arrayDimensions as readonly RawArrayDimEntry[] | undefined;
               const arrayDims =
                 Array.isArray(rawDims) && rawDims.length > 0
@@ -1510,23 +1534,23 @@ export function resolveOperatorRecord(
       }
       if (curr) return curr;
     }
-    if (!curr) return null;
+    if (!curr) return checkComplexFieldsFallback();
     for (let i = 1; i < parts.length; i++) {
       const fieldName = parts[i]!;
       const children: SymbolEntry[] = db.childrenOf(curr.symId).filter((c) => c.kind === "Component");
       const fieldSym: SymbolEntry | undefined = children.find((c) => c.name === fieldName);
-      if (!fieldSym) return null;
+      if (!fieldSym) return checkComplexFieldsFallback();
       const compInst = db.query<ComponentInstanceData | null>("componentInstance", fieldSym.id);
       const fieldMeta = fieldSym.metadata as ComponentMetaLike | undefined;
       const typeSpec: string | null =
         compInst?.typeSpecifier ?? fieldMeta?.typeSpecifier ?? db.query<string | null>("typeSpecifier", fieldSym.id);
-      if (!typeSpec) return null;
+      if (!typeSpec) return checkComplexFieldsFallback();
       const resolvedT = db.query<SymbolEntry | null>("resolvedType", fieldSym.id);
       const rawClassSym =
-        resolvedT && flattener?.isOperatorRecordSym?.(resolvedT)
+        resolvedT && isOperatorRecordSubtypeSym(resolvedT, db, flattener)
           ? resolvedT
           : findOperatorRecordClassSym(typeSpec, db, flattener);
-      if (!rawClassSym) return null;
+      if (!rawClassSym) return checkComplexFieldsFallback();
       const rawDims = compInst?.arrayDimensions as readonly RawArrayDimEntry[] | undefined;
       const arrayDims: number[] | undefined =
         Array.isArray(rawDims) && rawDims.length > 0
@@ -1537,10 +1561,10 @@ export function resolveOperatorRecord(
       );
       const arrayDim: number | undefined = arrayDims && arrayDims.length > 0 ? arrayDims[0] : 0;
       const info = toOperatorRecordInfo(rawClassSym, isArray, arrayDim, arrayDims, db, flattener);
-      if (!info) return null;
+      if (!info) return checkComplexFieldsFallback();
       curr = info;
     }
-    return curr;
+    return curr ?? checkComplexFieldsFallback();
   };
 
   if (cstNode) {
@@ -1592,6 +1616,31 @@ export function resolveOperatorRecord(
         const rawClassSym = findOperatorRecordClassSym(recTypeSpec, db, flattener);
         const info = toOperatorRecordInfo(rawClassSym, false, 0, undefined, db, flattener);
         if (info) {
+          if (info.subtypeQual && opIdx > 0) {
+            const afterDot = fnName.slice(opIdx + 1);
+            const closeQuoteIdx = afterDot.indexOf("'", 1);
+            const opName = closeQuoteIdx > 0 ? afterDot.slice(0, closeQuoteIdx + 1) : "";
+            const tailSuffix = fnName.slice(opIdx);
+            const opFnsMap = opName
+              ? db.query<Map<string, OperatorOverloadInfo[]> | null>("operatorFunctions", info.symId)
+              : null;
+            const overloads =
+              opName && opFnsMap
+                ? [...(opFnsMap.get(opName) ?? []), ...(opFnsMap.get(stripOuterSingleQuotes(opName)) ?? [])]
+                : [];
+            if (opName === "'constructor'") {
+              const ctors = db.query<OperatorOverloadInfo[] | null>("operatorConstructors", info.symId);
+              if (ctors) overloads.push(...ctors);
+            }
+            const matchedOverload = overloads.find((o) => {
+              const oTailIdx = o.qualifiedName.indexOf(".'");
+              return oTailIdx >= 0 ? o.qualifiedName.slice(oTailIdx) === tailSuffix : false;
+            });
+            const outType = matchedOverload?.outputType?.trim();
+            if (outType === info.name || outType === "Boolean") {
+              return { ...info, subtypeQual: undefined };
+            }
+          }
           return info;
         }
         const shortFn = fnName.split(".").pop()!;

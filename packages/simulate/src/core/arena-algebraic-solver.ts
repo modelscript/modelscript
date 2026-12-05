@@ -5,10 +5,12 @@ import {
   BinOp,
   DAEBuilder,
   ExprKind,
-  VarType,
   isolateSymbolicallyArena,
   sparseLuAnalyze,
   sparseLuRefactorize,
+  UnaryOp,
+  Variability,
+  VarType,
   type ArenaExecutionBlock,
 } from "@modelscript/runtime";
 import {
@@ -43,6 +45,145 @@ interface SparseBlockCache {
 }
 
 const sparseBlockCacheMap = new WeakMap<SystemExecutionBlock, SparseBlockCache>();
+
+interface MixedDiscreteAssignment {
+  varPos: number;
+  nameId: number;
+  defExprId: number;
+  isBool: boolean;
+}
+
+interface MixedModeLuEntry {
+  d0: number;
+  j0: number;
+  j1: number;
+  j2: number;
+  j3: number;
+  invDet: number;
+  factJ: Float64Array | null;
+  piv: Int32Array | null;
+  scale: Float64Array | null;
+  luFact: LUFactorizationFlat | null;
+}
+
+interface MixedBlockMeta {
+  canSolveDecoupled: boolean;
+  contPositions: Int32Array;
+  contNameIds: Int32Array;
+  contResIds: Int32Array;
+  discAssignments: MixedDiscreteAssignment[];
+  curDisc: Int32Array;
+  nextDisc: Int32Array;
+  bestDisc: Int32Array;
+  candDisc: Int32Array;
+  candNext: Int32Array;
+  bestCont: Float64Array;
+  modeLuCache: Map<string, MixedModeLuEntry>;
+}
+
+const mixedBlockMetaMap = new WeakMap<SystemExecutionBlock, MixedBlockMeta | null>();
+
+/**
+ * Guards continuous relational comparisons (`<`, `<=`, `>`, `>=`) in Boolean variable definitions
+ * against sub-`1e-11` floating-point noise near exact analytical zero-crossings (e.g. `sin(2*pi*50*0.1)`),
+ * holding the pre-event Boolean value until the zero-crossing actually clears `1e-11`.
+ */
+export function guardSubEpsBooleanRelations(
+  arena: DAEBuilder,
+  exprId: number,
+  targetVarName: string,
+  preReadyNameId: number,
+): number {
+  if (exprId < 0 || !targetVarName || preReadyNameId < 0) return exprId;
+  const epsLit = arena.addRealLiteral(1e-9);
+  const readyNameExpr = arena.addNameExpr(arena.interner.resolve(preReadyNameId) ?? "$ms_pre_ready");
+  const readyCond = arena.addBinaryExpr(BinOp.Gt, readyNameExpr, arena.addRealLiteral(0.5));
+  const targetNameExpr = arena.addNameExpr(targetVarName);
+  const preTargetExpr = arena.addPreExpr(targetNameExpr);
+
+  const hasContRealRef = (id: number, visited = new Set<number>()): boolean => {
+    if (id < 0 || visited.has(id)) return false;
+    visited.add(id);
+    const k = arena.getExprKind(id);
+    if (k === ExprKind.Name) {
+      const nm = arena.interner.resolve(arena.getExprData1(id));
+      if (!nm || nm === "time") return false;
+      const vi = arena.getVarIdxByName(nm);
+      if (vi < 0) return false;
+      const vt = arena.getVarType(vi);
+      const vb = arena.getVarVariability(vi);
+      return vt === VarType.Real && vb !== Variability.Parameter && vb !== Variability.Constant;
+    }
+    if (k === ExprKind.Binary) {
+      return hasContRealRef(arena.getExprLeft(id), visited) || hasContRealRef(arena.getExprRight(id), visited);
+    }
+    if (k === ExprKind.Unary || k === ExprKind.Negate) return hasContRealRef(arena.getExprLeft(id), visited);
+    if (k === ExprKind.Der) return true;
+    if (k === ExprKind.IfElse) {
+      return (
+        hasContRealRef(arena.getExprData1(id), visited) ||
+        hasContRealRef(arena.getExprLeft(id), visited) ||
+        hasContRealRef(arena.getExprRight(id), visited)
+      );
+    }
+    if (k === ExprKind.Call) {
+      const fn = arena.interner.resolve(arena.getExprData1(id));
+      if (fn === "noEvent" || fn === "smooth") return false;
+      const argc = arena.getExprRight(id);
+      const first = arena.getExprLeft(id);
+      for (let a = 0; a < argc; a++) {
+        if (hasContRealRef(a === 0 ? first : arena.getExprLeft(id + a), visited)) return true;
+      }
+    }
+    return false;
+  };
+
+  const isDirectTime = (id: number): boolean =>
+    id >= 0 && arena.getExprKind(id) === ExprKind.Name && arena.interner.resolve(arena.getExprData1(id)) === "time";
+
+  const rewrite = (id: number, topLevel: boolean, inverted: boolean): number => {
+    if (id < 0) return id;
+    const k = arena.getExprKind(id);
+    if (k === ExprKind.Unary && arena.getExprData1(id) === UnaryOp.Not) {
+      const inner = arena.getExprLeft(id);
+      const next = rewrite(inner, topLevel, !inverted);
+      return next !== inner ? arena.addUnaryExpr(UnaryOp.Not, next) : id;
+    }
+    if (k === ExprKind.Binary) {
+      const op = arena.getExprData1(id) as BinOp;
+      const lhs = arena.getExprLeft(id);
+      const rhs = arena.getExprRight(id);
+      if (op === BinOp.Or && topLevel && !inverted) {
+        const nl = rewrite(lhs, false, false);
+        const nr = rewrite(rhs, false, false);
+        return nl !== lhs || nr !== rhs ? arena.addBinaryExpr(BinOp.Or, nl, nr) : id;
+      }
+      if (
+        (op === BinOp.Lt || op === BinOp.Gt || (topLevel && (op === BinOp.Lte || op === BinOp.Gte))) &&
+        !isDirectTime(lhs) &&
+        !isDirectTime(rhs) &&
+        (hasContRealRef(lhs) || hasContRealRef(rhs))
+      ) {
+        const diff = arena.addBinaryExpr(BinOp.Sub, lhs, rhs);
+        const absDiff = arena.addCallExpr("abs", [diff]);
+        const nearZero = arena.addBinaryExpr(BinOp.Lt, absDiff, epsLit);
+        if (topLevel) {
+          const cond = arena.addBinaryExpr(BinOp.And, readyCond, nearZero);
+          const fallback = inverted ? arena.addUnaryExpr(UnaryOp.Not, preTargetExpr) : preTargetExpr;
+          return arena.addIfElse(cond, fallback, id);
+        }
+        // Inside top-level Or (`off = s < 0 or ...`): suppress spurious firing from false -> true on < 1e-11 noise.
+        const notPre = arena.addUnaryExpr(UnaryOp.Not, preTargetExpr);
+        const holdFalse = arena.addBinaryExpr(BinOp.And, notPre, nearZero);
+        const cond = arena.addBinaryExpr(BinOp.And, readyCond, holdFalse);
+        return arena.addIfElse(cond, arena.addBoolLiteral(false), id);
+      }
+    }
+    return id;
+  };
+
+  return rewrite(exprId, true, false);
+}
 
 function collectExprVarNameIds(arena: DAEBuilder, rootExprId: number, out: Set<number>): void {
   if (rootExprId < 0) return;
@@ -179,6 +320,7 @@ export interface ArenaAlgebraicSolverHost {
   getDiscreteEventEpoch(): number;
   isInAdaptiveTrialStage(): boolean;
   markAlgebraicDivergedInTrialStage(): void;
+  readonly preBufferInitialized?: boolean;
 }
 
 /**
@@ -356,6 +498,13 @@ export class ArenaAlgebraicSolver {
     const m = sysBlock.vars.length;
     if (!tearing || m <= 2 || tearing.tearingVars.length === 0 || tearing.tearingVars.length >= m) {
       return false;
+    }
+    for (let i = 0; i < m; i++) {
+      const vt = arena.getVarType(sysBlock.vars[i] as number);
+      if (vt === VarType.Boolean || vt === VarType.Integer) {
+        sysBlock._tornPlan = null;
+        return false;
+      }
     }
     if (sysBlock._isJacInvariantBetweenEvents === true && tearing.tearingVars.length > 2) {
       return false;
@@ -717,10 +866,17 @@ export class ArenaAlgebraicSolver {
 
     const arena = this.host.arena;
     const sysBlock = block as SystemExecutionBlock & { _linearSccPlan?: LinearSccPlan | null };
+
+    const mixedMeta = this.getOrBuildMixedBlockMeta(arena, sysBlock);
+    if (mixedMeta?.canSolveDecoupled) {
+      this.solveMixedDiscreteBlock(sysBlock, mixedMeta, valuesByStringId);
+      return;
+    }
+
     if (this.trySolveTornBlock(sysBlock, valuesByStringId)) {
       return;
     }
-    if (m <= 16) {
+    if (m <= 16 && !mixedMeta) {
       if (sysBlock._linearSccPlan === undefined) {
         const plan = analyzeLinearSccBlock(arena, block.eqIdxs as number[], block.vars as number[]);
         sysBlock._linearSccPlan = plan.isLinear ? plan : null;
@@ -777,7 +933,8 @@ export class ArenaAlgebraicSolver {
       hasBoolVars = false;
       const boolNameIds = new Set<number>();
       for (let i = 0; i < m; i++) {
-        if (arena.getVarType(block.vars[i] as number) === VarType.Boolean) {
+        const vt = arena.getVarType(block.vars[i] as number);
+        if (vt === VarType.Boolean || vt === VarType.Integer) {
           cachedIsBoolVar[i] = 1;
           hasBoolVars = true;
           boolNameIds.add(cachedVarIds[i] as number);
@@ -1014,7 +1171,7 @@ export class ArenaAlgebraicSolver {
           this.factorAndSolveSparseBlock(sparseCache, discreteEventEpoch, !hasBoolVars);
           for (let i = 0; i < m; i++) negR[i] = sparseCache.solScratch[i]!;
         } else {
-          if (compiledJac) {
+          if (compiledJac && !hasBoolVars) {
             compiledJac(valuesByStringId, x, R, J);
           } else {
             for (let j = 0; j < m; j++) {
@@ -1326,6 +1483,676 @@ export class ArenaAlgebraicSolver {
           }
         }
       }
+    }
+  }
+
+  /**
+   * Inspects a coupled `system` block for Boolean/Integer discrete variables and partitions it
+   * into a continuous $c \times c$ subsystem plus explicit discrete definitions when matched 1-to-1.
+   */
+  private getOrBuildMixedBlockMeta(arena: DAEBuilder, sysBlock: SystemExecutionBlock): MixedBlockMeta | null {
+    const cached = mixedBlockMetaMap.get(sysBlock);
+    if (cached !== undefined) return cached;
+
+    const m = sysBlock.vars.length;
+    const discByNameId = new Map<number, { varPos: number; isBool: boolean }>();
+    const contPosList: number[] = [];
+
+    for (let i = 0; i < m; i++) {
+      const vIdx = sysBlock.vars[i] as number;
+      const vt = arena.getVarType(vIdx);
+      const nid = arena.getVarNameId(vIdx);
+      if (vt === VarType.Boolean || vt === VarType.Integer) {
+        discByNameId.set(nid, { varPos: i, isBool: vt === VarType.Boolean });
+      } else {
+        contPosList.push(i);
+      }
+    }
+
+    if (discByNameId.size === 0) {
+      mixedBlockMetaMap.set(sysBlock, null);
+      return null;
+    }
+
+    const assignedDiscNameIds = new Set<number>();
+    const discAssignments: MixedDiscreteAssignment[] = [];
+    const contEqIndices: number[] = [];
+
+    for (let k = 0; k < m; k++) {
+      const eqIdx = sysBlock.eqIdxs[k] as number;
+      const lhsId = arena.getEqLhs(eqIdx);
+      const rhsId = arena.getEqRhs(eqIdx);
+
+      let matchedNid: number | undefined;
+      let defExprId = -1;
+
+      if (lhsId >= 0 && arena.getExprKind(lhsId) === ExprKind.Name) {
+        const lid = arena.getExprData1(lhsId);
+        if (discByNameId.has(lid) && !assignedDiscNameIds.has(lid)) {
+          matchedNid = lid;
+          defExprId = rhsId;
+        }
+      }
+      if (matchedNid === undefined && rhsId >= 0 && arena.getExprKind(rhsId) === ExprKind.Name) {
+        const rid = arena.getExprData1(rhsId);
+        if (discByNameId.has(rid) && !assignedDiscNameIds.has(rid)) {
+          matchedNid = rid;
+          defExprId = lhsId;
+        }
+      }
+
+      if (matchedNid !== undefined && defExprId >= 0) {
+        const info = discByNameId.get(matchedNid)!;
+        assignedDiscNameIds.add(matchedNid);
+        let effDefExprId = defExprId;
+        if (info.isBool) {
+          const vName = arena.interner.resolve(matchedNid) ?? "";
+          const preReadyId = arena.interner.intern("$ms_pre_ready");
+          effDefExprId = guardSubEpsBooleanRelations(arena, defExprId, vName, preReadyId);
+        }
+        discAssignments.push({
+          varPos: info.varPos,
+          nameId: matchedNid,
+          defExprId: effDefExprId,
+          isBool: info.isBool,
+        });
+      } else {
+        contEqIndices.push(eqIdx);
+      }
+    }
+
+    const canSolveDecoupled =
+      discAssignments.length === discByNameId.size && contEqIndices.length === contPosList.length;
+
+    const contPositions = Int32Array.from(contPosList);
+    const contNameIds = new Int32Array(contPosList.length);
+    const contResIds = new Int32Array(contEqIndices.length);
+    for (let i = 0; i < contPosList.length; i++) {
+      contNameIds[i] = arena.getVarNameId(sysBlock.vars[contPosList[i]!] as number);
+    }
+    for (let i = 0; i < contEqIndices.length; i++) {
+      const eqIdx = contEqIndices[i]!;
+      contResIds[i] = arena.addBinaryExpr(BinOp.Sub, arena.getEqLhs(eqIdx), arena.getEqRhs(eqIdx));
+    }
+
+    const cLen = contPosList.length;
+    const dLen = discAssignments.length;
+    const meta: MixedBlockMeta = {
+      canSolveDecoupled,
+      contPositions,
+      contNameIds,
+      contResIds,
+      discAssignments,
+      curDisc: new Int32Array(dLen),
+      nextDisc: new Int32Array(dLen),
+      bestDisc: new Int32Array(dLen),
+      candDisc: new Int32Array(dLen),
+      candNext: new Int32Array(dLen),
+      bestCont: new Float64Array(cLen),
+      modeLuCache: new Map<string, MixedModeLuEntry>(),
+    };
+    mixedBlockMetaMap.set(sysBlock, meta);
+    return meta;
+  }
+
+  /**
+   * Solves a mixed discrete (Boolean/Integer) + continuous algebraic block by decoupling the
+   * $c \times c$ continuous Newton solve (no discontinuous discrete Jacobian columns) from outer
+   * fixed-point mode updates on the discrete definitions until both subsystems agree.
+   */
+  private solveMixedDiscreteBlock(
+    _sysBlock: SystemExecutionBlock,
+    meta: MixedBlockMeta,
+    valuesByStringId: Float64Array,
+  ): void {
+    const arena = this.host.arena;
+    const preEnv = this.host.preValuesByStringId;
+    const { contNameIds, contResIds, discAssignments } = meta;
+    const c = contNameIds.length;
+    const d = discAssignments.length;
+
+    this.ensureWarmStartCapacity(valuesByStringId.length);
+    const wsVals = this.algWarmStartVals;
+    const wsValid = this.algWarmStartValid;
+
+    if (c > 0) {
+      this.ensureNewtonCapacity(c, true);
+    }
+
+    const normalizeDiscrete = (raw: number, isBool: boolean): number => {
+      if (!Number.isFinite(raw)) return 0;
+      return isBool ? (raw >= 0.5 ? 1 : 0) : Math.round(raw);
+    };
+
+    const modeKeyOf = (arr: Int32Array): string => {
+      let k = "";
+      for (let i = 0; i < d; i++) {
+        k += i === 0 ? `${arr[i]}` : `,${arr[i]}`;
+      }
+      return k;
+    };
+
+    const solveContinuousSubSystem = (modeDisc: Int32Array, modeKey?: string): number => {
+      if (c === 0) return 0;
+
+      const x = this.newtonScratchX;
+      const bestX = this.newtonScratchBestX;
+      const R = this.newtonScratchR;
+      const negR = this.newtonScratchNegR;
+      const trialX = this.newtonScratchTrialX;
+      const trialR = this.newtonScratchTrialR;
+      const J = this.newtonScratchMat;
+      const dualStack = this.newtonScratchDualStack;
+
+      for (let i = 0; i < c; i++) {
+        const nid = contNameIds[i]!;
+        const initVal = wsValid[nid] === 1 ? wsVals[nid]! : (valuesByStringId[nid] ?? 0);
+        const finite = Number.isFinite(initVal) ? initVal : 0;
+        x[i] = finite;
+        bestX[i] = finite;
+      }
+
+      const evalContR = (xVec: Float64Array, RVec: Float64Array): number => {
+        for (let i = 0; i < c; i++) valuesByStringId[contNameIds[i]!] = xVec[i]!;
+        let mr = 0;
+        for (let i = 0; i < c; i++) {
+          const val = evaluateArenaRuntime(arena, contResIds[i]!, valuesByStringId, preEnv);
+          if (Number.isFinite(val)) {
+            RVec[i] = val;
+            const a = Math.abs(val);
+            if (a > mr) mr = a;
+          } else {
+            RVec[i] = 1e10;
+            mr = Infinity;
+          }
+        }
+        return mr;
+      };
+
+      let bestMaxR = Infinity;
+      let haveR = false;
+      let maxR = 0;
+      const maxContIter = Math.min(NEWTON_MAX_ITER, 25);
+      const mKey = modeKey ?? modeKeyOf(modeDisc);
+
+      for (let iter = 0; iter < maxContIter; iter++) {
+        if (!haveR) {
+          maxR = evalContR(x, R);
+        } else {
+          for (let i = 0; i < c; i++) valuesByStringId[contNameIds[i]!] = x[i]!;
+          haveR = false;
+        }
+
+        if (Number.isFinite(maxR) && maxR < bestMaxR) {
+          bestMaxR = maxR;
+          for (let i = 0; i < c; i++) bestX[i] = x[i]!;
+        }
+        if (maxR < NEWTON_TOL) {
+          return maxR;
+        }
+        if (!Number.isFinite(maxR)) {
+          for (let i = 0; i < c; i++) {
+            x[i] = bestX[i]!;
+            valuesByStringId[contNameIds[i]!] = bestX[i]!;
+          }
+          return bestMaxR;
+        }
+
+        // Mode-cached Chord-Newton fast path: reuse LU for this discrete mode across steps.
+        if (iter === 0) {
+          const luEntry = meta.modeLuCache.get(mKey);
+          if (luEntry) {
+            if (c === 1) {
+              negR[0] = -R[0]! / luEntry.d0;
+            } else if (c === 2) {
+              negR[0] = (-R[0]! * luEntry.j3 + R[1]! * luEntry.j1) * luEntry.invDet;
+              negR[1] = (-R[1]! * luEntry.j0 + R[0]! * luEntry.j2) * luEntry.invDet;
+            } else if (luEntry.luFact) {
+              for (let i = 0; i < c; i++) negR[i] = -R[i]!;
+              luSolveFlat(luEntry.luFact, negR);
+            }
+            let chordOk = true;
+            for (let i = 0; i < c; i++) {
+              const stepVal = negR[i]!;
+              if (!Number.isFinite(stepVal)) {
+                chordOk = false;
+                break;
+              }
+              trialX[i] = x[i]! + stepVal;
+            }
+            if (chordOk) {
+              const trialMaxR = evalContR(trialX, trialR);
+              if (trialMaxR < NEWTON_TOL) {
+                for (let i = 0; i < c; i++) {
+                  x[i] = trialX[i]!;
+                  bestX[i] = trialX[i]!;
+                  valuesByStringId[contNameIds[i]!] = trialX[i]!;
+                }
+                return trialMaxR;
+              }
+              if (trialMaxR < bestMaxR) {
+                bestMaxR = trialMaxR;
+                for (let i = 0; i < c; i++) {
+                  bestX[i] = trialX[i]!;
+                  x[i] = trialX[i]!;
+                  R[i] = trialR[i]!;
+                }
+                maxR = trialMaxR;
+              } else {
+                for (let i = 0; i < c; i++) valuesByStringId[contNameIds[i]!] = x[i]!;
+              }
+            }
+          }
+        }
+
+        try {
+          for (let j = 0; j < c; j++) {
+            const nid = contNameIds[j]!;
+            const xj = x[j]!;
+            for (let i = 0; i < c; i++) {
+              const resId = contResIds[i]!;
+              const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
+              if (ok && Number.isFinite(dualStack[1]!)) {
+                J[i * c + j] = dualStack[1]!;
+              } else {
+                const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+                valuesByStringId[nid] = xj + eps;
+                const pv = evaluateArenaRuntime(arena, resId, valuesByStringId, preEnv);
+                const rPert = Number.isFinite(pv) ? pv : R[i]!;
+                J[i * c + j] = (rPert - R[i]!) / eps;
+                valuesByStringId[nid] = xj;
+              }
+            }
+          }
+
+          let luEntry = meta.modeLuCache.get(mKey);
+          if (!luEntry && meta.modeLuCache.size < 32) {
+            luEntry = {
+              d0: 0,
+              j0: 0,
+              j1: 0,
+              j2: 0,
+              j3: 0,
+              invDet: 0,
+              factJ: null,
+              piv: null,
+              scale: null,
+              luFact: null,
+            };
+            meta.modeLuCache.set(mKey, luEntry);
+          }
+
+          if (c === 1) {
+            const d0 = J[0]!;
+            if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) throw new Error("Singular 1x1");
+            negR[0] = -R[0]! / d0;
+            if (luEntry) luEntry.d0 = d0;
+          } else if (c === 2) {
+            const j0 = J[0]!,
+              j1 = J[1]!,
+              j2 = J[2]!,
+              j3 = J[3]!;
+            const det = j0 * j3 - j1 * j2;
+            if (!Number.isFinite(det) || Math.abs(det) < 1e-15) throw new Error("Singular 2x2");
+            const invDet = 1.0 / det;
+            negR[0] = (-R[0]! * j3 + R[1]! * j1) * invDet;
+            negR[1] = (-R[1]! * j0 + R[0]! * j2) * invDet;
+            if (luEntry) {
+              luEntry.invDet = invDet;
+              luEntry.j0 = j0;
+              luEntry.j1 = j1;
+              luEntry.j2 = j2;
+              luEntry.j3 = j3;
+            }
+          } else {
+            const factJ = luEntry?.factJ && luEntry.factJ.length === c * c ? luEntry.factJ : new Float64Array(c * c);
+            const pivBuf = luEntry?.piv && luEntry.piv.length === c ? luEntry.piv : new Int32Array(c);
+            const scaleBuf = luEntry?.scale && luEntry.scale.length === c ? luEntry.scale : new Float64Array(c);
+            for (let k = 0; k < c * c; k++) factJ[k] = J[k]!;
+            const fact = luFactorFlat(factJ, c, pivBuf, scaleBuf);
+            if (luEntry) {
+              luEntry.factJ = factJ;
+              luEntry.piv = pivBuf;
+              luEntry.scale = scaleBuf;
+              luEntry.luFact = fact;
+            }
+            for (let i = 0; i < c; i++) negR[i] = -R[i]!;
+            luSolveFlat(fact, negR);
+          }
+
+          let stepFinite = true;
+          for (let i = 0; i < c; i++) {
+            if (!Number.isFinite(negR[i]!)) {
+              stepFinite = false;
+              break;
+            }
+          }
+          if (!stepFinite) {
+            for (let i = 0; i < c; i++) {
+              x[i] = bestX[i]!;
+              valuesByStringId[contNameIds[i]!] = bestX[i]!;
+            }
+            return bestMaxR;
+          }
+
+          let accepted = false;
+          let fullFinite = false;
+          for (let alpha = 1.0; alpha >= 0.125; alpha *= 0.5) {
+            for (let i = 0; i < c; i++) {
+              trialX[i] = x[i]! + alpha * negR[i]!;
+            }
+            const trialMaxR = evalContR(trialX, trialR);
+            if (alpha === 1.0 && Number.isFinite(trialMaxR)) fullFinite = true;
+            if (trialMaxR < NEWTON_TOL) {
+              for (let i = 0; i < c; i++) {
+                x[i] = trialX[i]!;
+                bestX[i] = trialX[i]!;
+                valuesByStringId[contNameIds[i]!] = trialX[i]!;
+              }
+              return trialMaxR;
+            }
+            if (trialMaxR < (1 - 1e-4 * alpha) * maxR) {
+              for (let i = 0; i < c; i++) {
+                x[i] = trialX[i]!;
+                R[i] = trialR[i]!;
+              }
+              if (trialMaxR < bestMaxR) {
+                bestMaxR = trialMaxR;
+                for (let i = 0; i < c; i++) bestX[i] = trialX[i]!;
+              }
+              maxR = trialMaxR;
+              haveR = true;
+              accepted = true;
+              break;
+            }
+          }
+          if (!accepted) {
+            if (fullFinite) {
+              for (let i = 0; i < c; i++) {
+                const nx = x[i]! + negR[i]!;
+                x[i] = nx;
+                valuesByStringId[contNameIds[i]!] = nx;
+              }
+            } else {
+              for (let i = 0; i < c; i++) {
+                x[i] = bestX[i]!;
+                valuesByStringId[contNameIds[i]!] = bestX[i]!;
+              }
+              return bestMaxR;
+            }
+          }
+        } catch {
+          for (let i = 0; i < c; i++) {
+            x[i] = bestX[i]!;
+            valuesByStringId[contNameIds[i]!] = bestX[i]!;
+          }
+          return bestMaxR;
+        }
+      }
+
+      for (let i = 0; i < c; i++) {
+        valuesByStringId[contNameIds[i]!] = bestX[i]!;
+      }
+      return bestMaxR;
+    };
+
+    const { curDisc, nextDisc, bestDisc, candDisc, candNext, bestCont } = meta;
+
+    const usePreDisc =
+      !this.host.isInAdaptiveTrialStage() &&
+      this.host.preBufferInitialized === true &&
+      preEnv !== undefined &&
+      preEnv.length > 0;
+    for (let i = 0; i < d; i++) {
+      const da = discAssignments[i]!;
+      const rawSeed =
+        usePreDisc && da.nameId < preEnv.length ? (preEnv[da.nameId] ?? 0) : (valuesByStringId[da.nameId] ?? 0);
+      const norm = normalizeDiscrete(rawSeed, da.isBool);
+      curDisc[i] = norm;
+      bestDisc[i] = norm;
+      valuesByStringId[da.nameId] = norm;
+    }
+
+    let visitedModes: Set<string> | null = null;
+
+    let bestContR = Infinity;
+    let bestMismatch = d + 1;
+    let converged = false;
+
+    for (let outer = 0; outer < 16; outer++) {
+      const contR = solveContinuousSubSystem(curDisc);
+
+      // Snapshot solved continuous values for current discrete mode
+      for (let i = 0; i < c; i++) {
+        const v = valuesByStringId[contNameIds[i]!] ?? 0;
+        if (Number.isFinite(v)) {
+          wsVals[contNameIds[i]!] = v;
+          wsValid[contNameIds[i]!] = 1;
+        }
+      }
+
+      // Sweep discrete assignments (Gauss-Seidel up to min(d, 4) passes for chained discrete defs)
+      for (let i = 0; i < d; i++) nextDisc[i] = curDisc[i]!;
+      const gsPasses = Math.min(d, 4);
+      for (let pass = 0; pass < gsPasses; pass++) {
+        let passChanged = false;
+        for (let i = 0; i < d; i++) {
+          const da = discAssignments[i]!;
+          const raw = evaluateArenaRuntime(arena, da.defExprId, valuesByStringId, preEnv);
+          const nv = normalizeDiscrete(raw, da.isBool);
+          if (nv !== nextDisc[i]!) {
+            nextDisc[i] = nv;
+            valuesByStringId[da.nameId] = nv;
+            passChanged = true;
+          }
+        }
+        if (!passChanged) break;
+      }
+
+      let changedCount = 0;
+      for (let i = 0; i < d; i++) {
+        if (nextDisc[i] !== curDisc[i]) changedCount++;
+      }
+
+      // Track best mode seen (prefer small continuous residual + minimal discrete inconsistency)
+      const contOk = contR < 1e-4;
+      const bestContOk = bestContR < 1e-4;
+      if (
+        (contOk && !bestContOk) ||
+        (contOk === bestContOk && (changedCount < bestMismatch || (changedCount === bestMismatch && contR < bestContR)))
+      ) {
+        bestContR = contR;
+        bestMismatch = changedCount;
+        for (let i = 0; i < d; i++) bestDisc[i] = curDisc[i]!;
+        for (let i = 0; i < c; i++) bestCont[i] = valuesByStringId[contNameIds[i]!] ?? 0;
+      }
+
+      if (changedCount === 0 && contR < NEWTON_TOL) {
+        converged = true;
+        break;
+      }
+
+      if (changedCount === 0) {
+        // Discrete mode settled, restore best continuous if needed and exit
+        break;
+      }
+
+      if (!visitedModes) {
+        visitedModes = new Set<string>();
+        visitedModes.add(modeKeyOf(curDisc));
+      }
+      const key = modeKeyOf(nextDisc);
+      if (visitedModes.has(key)) {
+        // Discrete cycle (e.g., Coulomb friction stick-slip sf<->sb oscillation while locked=1 was skipped).
+        // Search untried Boolean discrete configurations (prioritizing locked=1) for an exact fixed point.
+        // For multi-device blocks (e.g., CoupledClutches with 3 clutches in series), restrict search to
+        // Boolean variables that varied in the cycle or share their component prefix (<= 5 slots).
+        let escapedToExact = false;
+        const allBoolSlots: number[] = [];
+        for (let i = 0; i < d; i++) {
+          if (discAssignments[i]!.isBool) allBoolSlots.push(i);
+        }
+        let searchBoolSlots = allBoolSlots;
+        if (allBoolSlots.length > 5) {
+          const variedPrefixes = new Set<string>();
+          const variedSlotSet = new Set<number>();
+          const firstModeStr = visitedModes.values().next().value as string | undefined;
+          const refVals = firstModeStr ? firstModeStr.split(",").map(Number) : [];
+          for (const mStr of visitedModes) {
+            const parts = mStr.split(",").map(Number);
+            for (const slot of allBoolSlots) {
+              if (parts[slot] !== refVals[slot]) {
+                variedSlotSet.add(slot);
+                const nm = arena.interner.resolve(discAssignments[slot]!.nameId) ?? "";
+                const dot = nm.lastIndexOf(".");
+                if (dot > 0) variedPrefixes.add(nm.slice(0, dot + 1));
+              }
+            }
+          }
+          const focused: number[] = [];
+          for (const slot of allBoolSlots) {
+            if (variedSlotSet.has(slot)) {
+              focused.push(slot);
+              continue;
+            }
+            const nm = arena.interner.resolve(discAssignments[slot]!.nameId) ?? "";
+            const dot = nm.lastIndexOf(".");
+            if (dot > 0 && variedPrefixes.has(nm.slice(0, dot + 1))) {
+              focused.push(slot);
+            }
+          }
+          if (focused.length > 0 && focused.length <= 5) {
+            searchBoolSlots = focused;
+          }
+        }
+
+        if (searchBoolSlots.length > 0 && searchBoolSlots.length <= 5) {
+          const lockedMaskBits = searchBoolSlots.map((slot) => {
+            const nm = arena.interner.resolve(discAssignments[slot]!.nameId) ?? "";
+            return nm.endsWith(".locked") || nm === "locked" ? 1 : 0;
+          });
+          const numMasks = 1 << searchBoolSlots.length;
+          const masks: number[] = [];
+          for (let m = 0; m < numMasks; m++) masks.push(m);
+          masks.sort((a, b) => {
+            // Put pure locked=1 mask(s) first, then fewer active flags
+            let aLocked = 0;
+            let bLocked = 0;
+            let aBits = 0;
+            let bBits = 0;
+            for (let k = 0; k < searchBoolSlots.length; k++) {
+              const aOn = (a >> k) & 1;
+              const bOn = (b >> k) & 1;
+              if (aOn) aBits++;
+              if (bOn) bBits++;
+              if (lockedMaskBits[k] === 1) {
+                aLocked += aOn;
+                bLocked += bOn;
+              }
+            }
+            if (aLocked !== bLocked) return bLocked - aLocked;
+            return aBits - bBits;
+          });
+
+          for (const mask of masks) {
+            for (let i = 0; i < d; i++) candDisc[i] = curDisc[i]!;
+            for (let k = 0; k < searchBoolSlots.length; k++) {
+              const slot = searchBoolSlots[k]!;
+              candDisc[slot] = (mask >> k) & 1;
+            }
+            for (let i = 0; i < d; i++) {
+              valuesByStringId[discAssignments[i]!.nameId] = candDisc[i]!;
+            }
+            for (let i = 0; i < d; i++) {
+              const da = discAssignments[i]!;
+              if (!da.isBool) {
+                const nv = normalizeDiscrete(
+                  evaluateArenaRuntime(arena, da.defExprId, valuesByStringId, preEnv),
+                  false,
+                );
+                candDisc[i] = nv;
+                valuesByStringId[da.nameId] = nv;
+              }
+            }
+            const candKey = modeKeyOf(candDisc);
+            if (visitedModes.has(candKey)) continue;
+            visitedModes.add(candKey);
+
+            const candContR = solveContinuousSubSystem(candDisc);
+            for (let i = 0; i < d; i++) candNext[i] = candDisc[i]!;
+            for (let pass = 0; pass < gsPasses; pass++) {
+              let passChanged = false;
+              for (let i = 0; i < d; i++) {
+                const da = discAssignments[i]!;
+                const nv = normalizeDiscrete(
+                  evaluateArenaRuntime(arena, da.defExprId, valuesByStringId, preEnv),
+                  da.isBool,
+                );
+                if (nv !== candNext[i]!) {
+                  candNext[i] = nv;
+                  valuesByStringId[da.nameId] = nv;
+                  passChanged = true;
+                }
+              }
+              if (!passChanged) break;
+            }
+            let candChanged = 0;
+            for (let i = 0; i < d; i++) {
+              if (candNext[i] !== candDisc[i]) candChanged++;
+            }
+            if (candChanged === 0 && candContR < NEWTON_TOL) {
+              converged = true;
+              escapedToExact = true;
+              break;
+            }
+            if (
+              candContR < 1e-4 &&
+              (bestContR >= 1e-4 ||
+                candChanged < bestMismatch ||
+                (candChanged === bestMismatch && candContR < bestContR))
+            ) {
+              bestContR = candContR;
+              bestMismatch = candChanged;
+              for (let i = 0; i < d; i++) bestDisc[i] = candDisc[i]!;
+              for (let i = 0; i < c; i++) bestCont[i] = valuesByStringId[contNameIds[i]!] ?? 0;
+            }
+          }
+        }
+        if (!escapedToExact) {
+          for (let i = 0; i < d; i++) {
+            valuesByStringId[discAssignments[i]!.nameId] = bestDisc[i]!;
+          }
+          for (let i = 0; i < c; i++) {
+            valuesByStringId[contNameIds[i]!] = bestCont[i]!;
+          }
+          solveContinuousSubSystem(bestDisc);
+        }
+        break;
+      }
+
+      visitedModes.add(key);
+      for (let i = 0; i < d; i++) {
+        curDisc[i] = nextDisc[i]!;
+        valuesByStringId[discAssignments[i]!.nameId] = nextDisc[i]!;
+      }
+    }
+
+    if (!converged && this.host.isInAdaptiveTrialStage() && bestContR > 1e-2) {
+      this.host.markAlgebraicDivergedInTrialStage();
+    }
+
+    for (let i = 0; i < d; i++) {
+      const da = discAssignments[i]!;
+      const finalDisc = normalizeDiscrete(valuesByStringId[da.nameId] ?? 0, da.isBool);
+      valuesByStringId[da.nameId] = finalDisc;
+      wsVals[da.nameId] = finalDisc;
+      wsValid[da.nameId] = 1;
+    }
+    for (let i = 0; i < c; i++) {
+      const nid = contNameIds[i]!;
+      const finalCont = valuesByStringId[nid] ?? 0;
+      wsVals[nid] = finalCont;
+      wsValid[nid] = 1;
     }
   }
 }

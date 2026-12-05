@@ -26,7 +26,7 @@ import {
 
 export function registerOwl2CorePlugin(options: CorePluginsOptions): void {
   const { workspaceManager, parserService } = options;
-  parserService?.registerSyntaxTables({
+  parserService?.registerSyntaxTables?.({
     owl2: { syntaxNames: owl2SyntaxNames, fieldNames: owl2FieldNames },
   });
   ensureWorkspaceIndex(workspaceManager, "owl2", () => workspaceManager.getWorkspaceIndex("owl2"), owl2LangFallback);

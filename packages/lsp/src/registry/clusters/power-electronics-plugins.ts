@@ -64,21 +64,6 @@ import {
 } from "@modelscript/powerfactory";
 import { getPowerWorldDiagnostics, getPowerWorldDocumentSymbols, powerworldLanguage } from "@modelscript/powerworld";
 import {
-  createPscadActionHandlers,
-  formatPscadDocument,
-  getPscadCodeLenses,
-  getPscadCompletions,
-  getPscadDefinitionLocation,
-  getPscadDocumentSymbols,
-  getPscadFoldingRanges,
-  getPscadHover,
-  getPscadInlayHints,
-  getPscadQuickFixes,
-  getPscadReferences,
-  getPscadRenameEdits,
-  pscadLanguage,
-} from "@modelscript/pscad";
-import {
   getPslfCompletions,
   getPslfDocumentSymbols,
   getPslfHover,
@@ -88,21 +73,6 @@ import {
   parsePslfEpc,
   pslfLanguage,
 } from "@modelscript/pslf";
-import {
-  createPsseActionHandlers,
-  extractPsseTheoryConstraints,
-  formatPsseDocument,
-  getPsseCodeActions,
-  getPsseCompletions,
-  getPsseDefinition,
-  getPsseDocumentSymbols,
-  getPsseHover,
-  getPsseInlayHints,
-  getPsseReferences,
-  getPsseRenameEdits,
-  psseLanguage,
-  validatePsse,
-} from "@modelscript/psse";
 import { getPypsaDiagnostics, getPypsaDocumentSymbols, pypsaLanguage } from "@modelscript/pypsa";
 import { lintAntennaPatternDeck, parseNsmaAdf, parsePlanetPat, ranLanguage } from "@modelscript/ran";
 import { getRtdsDiagnostics, getRtdsDocumentSymbols, rtdsLanguage } from "@modelscript/rtds";
@@ -130,35 +100,21 @@ import {
   verilogAActionHandlers,
   verilogALanguage,
 } from "@modelscript/verilog-a";
-import type { Diagnostic, Position, Range } from "vscode-languageserver";
 import type { WorkspaceManager } from "../../services/workspace-manager.js";
-import { globalLanguageRegistry, type PluginCodeLensContext } from "../LanguageRegistry.js";
+import { globalLanguageRegistry } from "../LanguageRegistry.js";
 import {
   type DocInput,
-  docOffsetAt,
   docText,
   docUri,
-  fullDocReplaceTextEdit,
   offsetToPos,
   registerStandardPlugin,
   toCompletionItems,
-  toFoldingKind,
   toHover,
   treeText,
   type TreeWrapperInput,
 } from "../standard-plugin.js";
 
-interface FullTextDocumentLike {
-  uri: string;
-  lineCount: number;
-  getText(): string;
-  offsetAt(position: Position): number;
-  positionAt(offset: number): Position;
-}
-
 export const POWER_ELECTRONICS_PLUGIN_IDS: readonly string[] = [
-  "pscad",
-  "psse",
   "cgmes",
   "opendss",
   "powerfactory",
@@ -192,205 +148,10 @@ export const POWER_ELECTRONICS_PLUGIN_IDS: readonly string[] = [
 ];
 
 /**
- * Registers the 32 electrical power grid, RF, telecom, and electronics language plugins.
+ * Registers the 30 electrical power grid, RF, telecom, and electronics language plugins
+ * (excluding standalone `pscad` and `psse` lazy clusters).
  */
 export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManager): void {
-  // 1. PSCAD
-  const collectPscadDocs = (): Array<{ uri: string; text: string }> => {
-    const docs: Array<{ uri: string; text: string }> = [];
-    const wmDocs = (
-      workspaceManager as unknown as {
-        documentManager?: { documents?: { all?: () => Array<{ uri?: string; getText?: () => string }> } };
-      }
-    ).documentManager?.documents?.all?.();
-    for (const d of wmDocs ?? []) {
-      if (typeof d?.uri === "string" && /\.(pscx|pslx|pswx|psmx)$/i.test(d.uri) && typeof d.getText === "function") {
-        docs.push({ uri: d.uri, text: d.getText() });
-      }
-    }
-    return docs;
-  };
-  globalLanguageRegistry.register({
-    id: "pscad",
-    name: "PSCAD",
-    extensions: [".pscx", ".pslx", ".pswx", ".psmx", ".psout"],
-    languageDef: pscadLanguage,
-    customHandlers: {
-      symbols: (treeWrapper: TreeWrapperInput, textArg?: string) => {
-        const text = textArg ?? (typeof treeWrapper === "string" ? treeWrapper : (treeWrapper?.text ?? ""));
-        return getPscadDocumentSymbols(text);
-      },
-      folding: (_tree: unknown, textArg?: string) =>
-        getPscadFoldingRanges(textArg ?? "").map((r) => ({
-          startLine: r.startLine,
-          endLine: r.endLine,
-          kind: toFoldingKind(r.kind),
-        })),
-      hover: (offset: number, text: string) => {
-        const h = getPscadHover(text, offset);
-        return h ? { contents: { kind: "markdown", value: h.contents } } : null;
-      },
-      complete: (offset: number, text: string) => toCompletionItems(getPscadCompletions(text, offset)),
-      definition: (offset: number, text: string, uri?: string) =>
-        getPscadDefinitionLocation(text, offset, uri ?? "", collectPscadDocs(), workspaceManager.unifiedWorkspace),
-      references: (offset: number, text: string, uri?: string) =>
-        getPscadReferences(text, offset, uri ?? "", collectPscadDocs(), workspaceManager.unifiedWorkspace),
-      inlayHints: (doc: DocInput, range?: Range) =>
-        getPscadInlayHints(docText(doc), range).map((h) => ({
-          position: { line: h.position.line, character: h.position.character },
-          label: h.label,
-          kind: h.kind === "parameter" ? 2 : 1,
-          paddingLeft: h.paddingLeft ?? true,
-        })),
-      rename: (doc: DocInput, position: Position, newName: string) => {
-        const text = docText(doc);
-        const offset = docOffsetAt(doc, position);
-        const changes = getPscadRenameEdits(text, offset, newName, docUri(doc), collectPscadDocs());
-        return changes ? { changes } : null;
-      },
-      codeActions: (doc: DocInput) =>
-        getPscadQuickFixes(docText(doc), docUri(doc)).map((fix) => ({
-          title: fix.title,
-          kind: "quickfix",
-          edit: fix.edit,
-        })),
-      format: (doc: DocInput) => fullDocReplaceTextEdit(doc, formatPscadDocument(docText(doc))),
-      codeLens: (doc: DocInput, ctx?: PluginCodeLensContext) =>
-        getPscadCodeLenses(
-          ctx?.text ?? docText(doc),
-          ctx?.uri ?? docUri(doc),
-          ctx as Parameters<typeof getPscadCodeLenses>[2],
-        ),
-    },
-    actionHandlers: createPscadActionHandlers({
-      buildDiagram: async (project, definitionName) => {
-        const [{ PSCAD_MASTER_LIB_DIAGRAMS }, { buildPscadDiagram }] = await Promise.all([
-          import("@modelscript/pscad"),
-          import("@modelscript/diagram/pscad-diagram-builder"),
-        ]);
-        const cleanroomIcons = new Map<string, string>();
-        for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
-          if (!d.svg) continue;
-          cleanroomIcons.set(d.namePath, d.svg);
-          cleanroomIcons.set(d.namePath.toLowerCase(), d.svg);
-        }
-        return buildPscadDiagram(project, definitionName, { cleanroomIcons });
-      },
-      // Execute simulate_hybrid_emt directly on @modelscript/pscad's canonical EmtSolver
-      // with strictNetlist: true by default rather than injecting a lossy EmtCircuit bridge.
-      getEmtSolverRunner: async () => undefined,
-    }),
-    disposables: [],
-  });
-
-  // 2. PSSE
-  void import("@modelscript/psse").then((m) => m.ensureBuiltInPsseLibraryRegistered?.());
-  globalLanguageRegistry.register({
-    id: "psse",
-    name: "PSSE",
-    extensions: [".raw", ".dyr", ".seq", ".con", ".mon", ".sub", ".sav", ".out"],
-    languageDef: psseLanguage,
-    get workspaceIndex() {
-      return workspaceManager.unifiedWorkspace;
-    },
-    extractTheoryConstraints: extractPsseTheoryConstraints,
-    customHandlers: {
-      symbols: (treeWrapper: TreeWrapperInput) => {
-        const text = typeof treeWrapper === "string" ? treeWrapper : (treeWrapper?.text ?? "");
-        const uri =
-          typeof treeWrapper !== "string" && typeof treeWrapper?.uri === "string" ? treeWrapper.uri : "model.raw";
-        return getPsseDocumentSymbols(text, uri);
-      },
-      hover: (offset: number, text: string, uri?: string) => {
-        const pos = offsetToPos(text, offset);
-        return toHover(getPsseHover(text, pos, uri ?? "", workspaceManager.unifiedWorkspace));
-      },
-      validate: (doc: DocInput, tree?: unknown) => {
-        const text = docText(doc);
-        const uri = docUri(doc) || "model.raw";
-        return validatePsse(text, uri, tree);
-      },
-      definition: (offset: number, text: string, uri?: string) => {
-        const pos = offsetToPos(text, offset);
-        return getPsseDefinition(text, pos, uri ?? "", workspaceManager.unifiedWorkspace);
-      },
-      references: (offset: number, text: string, uri?: string) => {
-        const pos = offsetToPos(text, offset);
-        return getPsseReferences(text, pos, uri ?? "", workspaceManager.unifiedWorkspace);
-      },
-      complete: (offset: number, text: string, uri?: string) => {
-        const pos = offsetToPos(text, offset);
-        return toCompletionItems(getPsseCompletions(text, pos, uri ?? ""));
-      },
-      inlayHints: (doc: DocInput, range?: Range) => {
-        const text = docText(doc);
-        const uri = docUri(doc) || "model.raw";
-        return getPsseInlayHints(text, uri)
-          .filter((h) => !range || (h.position.line >= range.start.line && h.position.line <= range.end.line))
-          .map((h) => ({
-            position: { line: h.position.line, character: h.position.character },
-            label: h.label,
-            kind: h.kind === 2 ? 2 : 1,
-            paddingLeft: h.paddingLeft ?? false,
-            paddingRight: h.paddingRight ?? true,
-          }));
-      },
-      rename: (doc: DocInput, position: Position, newName: string) => {
-        const text = docText(doc);
-        return getPsseRenameEdits(
-          text,
-          position,
-          newName,
-          docUri(doc),
-          workspaceManager.unifiedWorkspace as unknown as Parameters<typeof getPsseRenameEdits>[4],
-        );
-      },
-      codeActions: (doc: DocInput, range: Range, diagnostics: Diagnostic[]) =>
-        getPsseCodeActions(
-          docText(doc),
-          range,
-          diagnostics as unknown as Parameters<typeof getPsseCodeActions>[2],
-          docUri(doc),
-        ).map((fix) => ({
-          title: fix.title,
-          kind: "quickfix",
-          edit: fix.edit,
-          ...(fix.isPreferred !== undefined ? { isPreferred: fix.isPreferred } : {}),
-        })),
-      format: (doc: FullTextDocumentLike) => {
-        const formatted = formatPsseDocument(doc.getText(), doc.uri);
-        const lastLine = doc.lineCount - 1;
-        const lastChar = doc.getText().length - doc.offsetAt({ line: lastLine, character: 0 });
-        return [
-          {
-            range: {
-              start: { line: 0, character: 0 },
-              end: { line: lastLine, character: lastChar },
-            },
-            newText: formatted,
-          },
-        ];
-      },
-      codeLens: (_doc: DocInput, ctx?: PluginCodeLensContext) => ({
-        appendUniversal: true,
-        lenses: ctx?.flags?.["showSimulate"]
-          ? [
-              {
-                range: ctx.headerRange ?? { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-                command: {
-                  title: "⊞ Open PSS/E Grid Workbench & Tables",
-                  command: "modelscript.openRawWorkbench",
-                  arguments: [ctx?.uri ?? ""],
-                },
-              },
-            ]
-          : [],
-      }),
-    },
-    actionHandlers: createPsseActionHandlers(() => workspaceManager.unifiedWorkspace),
-    disposables: [],
-  });
-
   // 3. Touchstone
   registerStandardPlugin({
     id: "touchstone",

@@ -11,7 +11,7 @@ import {
   isSandboxAgentJsonEnabled,
   isSandboxRlvrSlmEnabled,
 } from "../data/feature-flags";
-import { loadLanguageExample } from "../util/example-loader.js";
+import { hasCachedLanguageExample, loadLiveLanguageExample } from "../util/example-loader.js";
 import { useWorkbenchUrls } from "../util/network.js";
 import type { LocalModelIndexEntry, SharedLspDiagnostic } from "../util/docs-editor-mount.js";
 import { loadDocsEditorModule } from "../util/load-docs-editor.js";
@@ -627,14 +627,16 @@ if (props.initialExample && props.initialExample.slug === initialLangSlug) {
 }
 const examplesBySlug = shallowRef(initialExamplesMap);
 
-async function ensureLanguageExampleLoaded(slug: string): Promise<void> {
-  if (examplesBySlug.value.has(slug)) return;
-  const item = await loadLanguageExample(slug);
+async function ensureLanguageExampleLoaded(slug: string): Promise<boolean> {
+  if (examplesBySlug.value.has(slug)) return true;
+  const item = await loadLiveLanguageExample(slug);
   if (item) {
     const nextMap = new Map(examplesBySlug.value);
     nextMap.set(item.slug, item as unknown as LanguageExampleEntry);
     examplesBySlug.value = nextMap;
+    return true;
   }
+  return false;
 }
 
 function makePrimaryExt(rawExt: string): string {
@@ -816,9 +818,14 @@ const isFloatingCanvasMode = computed(
   () => Boolean(activeTab.value) && (activeView.value === "diagram" || activeView.value === "3d"),
 );
 const isMobileViewport = ref(typeof window !== "undefined" ? window.innerWidth <= 768 : false);
+const isWideFloatingLayout = ref(typeof window !== "undefined" ? window.innerWidth >= 1025 : true);
+const sandboxCardRef = ref<HTMLElement | null>(null);
 const updateMobileViewport = () => {
   if (typeof window !== "undefined") {
     isMobileViewport.value = window.innerWidth <= 768;
+    const cardW = sandboxCardRef.value?.clientWidth;
+    isWideFloatingLayout.value =
+      window.innerWidth >= 1025 && (cardW !== undefined && cardW > 0 ? cardW > 900 : window.innerWidth > 900);
   }
 };
 const showLeftSidebar = ref(
@@ -911,6 +918,29 @@ let autoFitTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeTab = computed<SandboxTab | null>(
   () => tabs.value.find((t) => t.id === activeTabId.value) ?? tabs.value[0] ?? null,
+);
+const hasEverActivatedWorkbench = ref(Boolean(tabs.value.length > 0));
+const lastWorkbenchProps = ref<{ code: string; dialect: string; fileName: string }>({
+  code: tabs.value[0]?.code ?? "",
+  dialect: tabs.value[0]?.langSlug ?? initialLangSlug,
+  fileName: tabs.value[0]?.fileName ?? "",
+});
+watch(
+  activeTab,
+  (tab, prevTab) => {
+    if (tab) {
+      hasEverActivatedWorkbench.value = true;
+      lastWorkbenchProps.value = {
+        code: tab.code,
+        dialect: tab.langSlug,
+        fileName: tab.fileName,
+      };
+      if (!prevTab && inBrowser && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+      }
+    }
+  },
+  { flush: "post" },
 );
 const activeLangMeta = computed<LanguageMeta>(() => {
   const slug = activeTab.value?.langSlug ?? selectedLangSlug.value;
@@ -1212,6 +1242,10 @@ const visibleIssueCount = computed(
   () => visibleDiagnostics.value.length + formalViolations.value.length + threadConflictCount.value,
 );
 
+const activeTabIssueCount = computed(
+  () => activeDiagnostics.value.length + formalViolations.value.length + threadConflictCount.value,
+);
+
 const maxIssueSeverity = computed<"error" | "warning" | "info" | "clean">(() => {
   if (workerError.value || formalViolations.value.length > 0 || hasUnsatDigitalThread.value) {
     return "error";
@@ -1485,6 +1519,8 @@ const issueSummaryLabel = computed(() => {
 });
 
 let stopDiagSub: (() => void) | null = null;
+let attachingDiagSub = false;
+let isSandboxUnmounted = false;
 let quickFixTimer: ReturnType<typeof setTimeout> | null = null;
 let autoVerifyTimer: ReturnType<typeof setTimeout> | null = null;
 let progressBarTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1492,6 +1528,33 @@ let suppressNextTabVerify = false;
 let codeActionRefreshToken = 0;
 let verifyReqSeq = 0;
 let lastQuickFixSig = "";
+
+function resetVerificationTelemetry(): void {
+  verifyReqSeq++;
+  codeActionRefreshToken++;
+  faultMutationSeq++;
+  lastQuickFixSig = "";
+  if (autoVerifyTimer) {
+    clearTimeout(autoVerifyTimer);
+    autoVerifyTimer = null;
+  }
+  if (quickFixTimer) {
+    clearTimeout(quickFixTimer);
+    quickFixTimer = null;
+  }
+  if (progressBarTimer) {
+    clearTimeout(progressBarTimer);
+    progressBarTimer = null;
+  }
+  verifying.value = false;
+  showProgressBar.value = false;
+  fastVerifyLatencyMs.value = null;
+  fullVerifyLatencyMs.value = null;
+  fullVerifySource.value = null;
+  fullVerifyStale.value = false;
+  lastVerifyLatencyMs.value = null;
+  workerError.value = null;
+}
 
 function scheduleAutoVerify(
   delayMs = 250,
@@ -1506,7 +1569,17 @@ function scheduleAutoVerify(
   }, delayMs);
 }
 
+function extractRelPathFromSandboxUri(uri: string): string | null {
+  if (uri.startsWith("file:///sandbox/")) return uri.slice("file:///sandbox/".length);
+  const m = /^file:\/\/\/embed_\d+\/(.+)$/.exec(uri);
+  return m?.[1] ?? null;
+}
+
 function matchTabByUri(uri: string): SandboxTab | undefined {
+  const rel = extractRelPathFromSandboxUri(uri);
+  if (rel !== null) {
+    return tabs.value.find((t) => t.uri === uri || t.fileName.replace(/^\/+/, "") === rel);
+  }
   return tabs.value.find((t) => t.uri === uri || uri.endsWith(`/${t.fileName}`));
 }
 
@@ -1587,21 +1660,32 @@ function dedupIncomingDiagnostics(diags: SharedLspDiagnostic[]): SharedLspDiagno
 }
 
 async function attachSharedDiagnostics(): Promise<void> {
-  if (!inBrowser || stopDiagSub) return;
-  const mod = await loadDocsEditorModule();
-  stopDiagSub = mod.onSharedLspDiagnostics((uri, diags) => {
-    const tab = matchTabByUri(uri);
-    if (!tab) return;
-    const deduped = dedupIncomingDiagnostics(diags);
-    latestUriByFile.value = { ...latestUriByFile.value, [tab.fileName]: uri };
-    diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: deduped };
-    if (activeTab.value && tab.fileName === activeTab.value.fileName) {
-      if (deduped.length === 0) {
-        clearStaleSyntaxStageFromVerifyResult();
+  if (!inBrowser || stopDiagSub || attachingDiagSub || isSandboxUnmounted) return;
+  attachingDiagSub = true;
+  try {
+    const mod = await loadDocsEditorModule();
+    if (isSandboxUnmounted || stopDiagSub) return;
+    const unsub = mod.onSharedLspDiagnostics((uri, diags) => {
+      const tab = matchTabByUri(uri);
+      if (!tab) return;
+      const deduped = dedupIncomingDiagnostics(diags);
+      latestUriByFile.value = { ...latestUriByFile.value, [tab.fileName]: uri };
+      diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: deduped };
+      if (activeTab.value && tab.fileName === activeTab.value.fileName) {
+        if (deduped.length === 0) {
+          clearStaleSyntaxStageFromVerifyResult();
+        }
+        scheduleQuickFixes(tab.fileName, uri, deduped);
       }
-      scheduleQuickFixes(tab.fileName, uri, deduped);
+    });
+    if (isSandboxUnmounted) {
+      unsub();
+      return;
     }
-  });
+    stopDiagSub = unsub;
+  } finally {
+    attachingDiagSub = false;
+  }
 }
 
 function onWorkbenchMounted(): void {
@@ -1747,6 +1831,11 @@ function selectTab(tab: SandboxTab): void {
     agentFixTrace.value = null;
     showThreadConflicts.value = false;
     faultMenuOpen.value = false;
+    detectedHint.value = null;
+    hasSimulatedCurrentModel.value = false;
+    if (tab.activeFaultIds.length === 0 || tab.code !== tab.expectedFaultedCode) {
+      faultBanner.value = null;
+    }
     if (tab.fileName !== generatedMoFileName.value && tab.fileName !== generatedSourceFileName.value) {
       resetParityState();
     }
@@ -1755,6 +1844,8 @@ function selectTab(tab: SandboxTab): void {
   if (tab.langSlug === "markdown" || tab.fileName.toLowerCase().endsWith(".md")) {
     eagerEditor.value = true;
     activeView.value = "preview";
+  } else if (tab.langSlug) {
+    selectedLangSlug.value = tab.langSlug;
   }
 }
 
@@ -1854,9 +1945,19 @@ function onLangSearchKeydown(ev: KeyboardEvent): void {
   if (ev.key === "ArrowDown") {
     ev.preventDefault();
     highlightedLangIndex.value = (highlightedLangIndex.value + 1) % list.length;
+    void nextTick(() => {
+      langDropdownRef.value
+        ?.querySelector<HTMLElement>(".sb-primer-option.is-highlighted")
+        ?.scrollIntoView({ block: "nearest" });
+    });
   } else if (ev.key === "ArrowUp") {
     ev.preventDefault();
     highlightedLangIndex.value = (highlightedLangIndex.value - 1 + list.length) % list.length;
+    void nextTick(() => {
+      langDropdownRef.value
+        ?.querySelector<HTMLElement>(".sb-primer-option.is-highlighted")
+        ?.scrollIntoView({ block: "nearest" });
+    });
   } else if (ev.key === "Enter") {
     ev.preventDefault();
     const pick = list[Math.max(0, Math.min(highlightedLangIndex.value, list.length - 1))];
@@ -1940,6 +2041,7 @@ function makeUniqueFileName(baseFileName: string): string {
 }
 
 let tabsResizeObserver: ResizeObserver | null = null;
+let cardResizeObserver: ResizeObserver | null = null;
 
 function onDocumentKeydown(ev: KeyboardEvent): void {
   if (ev.key !== "Escape") return;
@@ -1951,6 +2053,11 @@ function onDocumentKeydown(ev: KeyboardEvent): void {
   if (addFileModalOpen.value) {
     ev.preventDefault();
     closeAddFileModal();
+    return;
+  }
+  if (langMenuOpen.value) {
+    ev.preventDefault();
+    closeLangMenu();
     return;
   }
   if (faultMenuOpen.value) {
@@ -2009,6 +2116,12 @@ onMounted(() => {
     });
     tabsResizeObserver.observe(tabsStripRef.value);
   }
+  if (typeof ResizeObserver !== "undefined" && sandboxCardRef.value) {
+    cardResizeObserver = new ResizeObserver(() => {
+      updateMobileViewport();
+    });
+    cardResizeObserver.observe(sandboxCardRef.value);
+  }
   if (tabs.value.length === 0 && initialLangSlug) {
     void performLanguageSwitch(initialLangSlug);
   }
@@ -2031,7 +2144,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  if (typeof document !== "undefined") {
+  isSandboxUnmounted = true;
+  if (isExpanded.value && typeof document !== "undefined") {
     document.body.style.overflow = "";
   }
   document.removeEventListener("mousedown", onDocumentPointerDown);
@@ -2043,8 +2157,11 @@ onBeforeUnmount(() => {
   }
   tabsResizeObserver?.disconnect();
   tabsResizeObserver = null;
+  cardResizeObserver?.disconnect();
+  cardResizeObserver = null;
   if (quickFixTimer) clearTimeout(quickFixTimer);
   if (autoVerifyTimer) clearTimeout(autoVerifyTimer);
+  if (progressBarTimer) clearTimeout(progressBarTimer);
   if (autoFitTimer) clearTimeout(autoFitTimer);
   stopDiagSub?.();
   stopDiagSub = null;
@@ -2107,13 +2224,28 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
   if (!meta) return;
   const seq = ++languageSwitchSeq;
-  switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
-  await nextTick();
+  const needsRemoteLoad =
+    !keepExistingCode && !examplesBySlug.value.has(meta.slug) && !hasCachedLanguageExample(meta.slug);
+  let switchOverlayTimer: ReturnType<typeof setTimeout> | null = null;
+  if (needsRemoteLoad) {
+    switchOverlayTimer = setTimeout(() => {
+      switchOverlayTimer = null;
+      if (seq === languageSwitchSeq) {
+        switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
+      }
+    }, 120);
+  }
   try {
+    let exampleLoaded = true;
     if (!keepExistingCode) {
-      await ensureLanguageExampleLoaded(meta.slug);
+      exampleLoaded = await ensureLanguageExampleLoaded(meta.slug);
     }
     if (seq !== languageSwitchSeq) return;
+    if (!keepExistingCode && !exampleLoaded) {
+      workerError.value = `Failed to load ${meta.name} example. Check your network connection and retry.`;
+      return;
+    }
+    resetVerificationTelemetry();
     const ex = examplesBySlug.value.get(meta.slug);
     const ext = makePrimaryExt(meta.ext);
     const tabIdx = Math.max(0, tabs.value.indexOf(tab)) + 1;
@@ -2152,6 +2284,10 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
     resetParityState();
     activeView.value = fallbackViewForActiveLang();
   } finally {
+    if (switchOverlayTimer) {
+      clearTimeout(switchOverlayTimer);
+      switchOverlayTimer = null;
+    }
     if (seq === languageSwitchSeq) {
       switchingLanguage.value = null;
     }
@@ -2163,21 +2299,28 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
   if (!meta) return;
   const seq = ++languageSwitchSeq;
   let didSwapLanguage = false;
-  switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
-  eagerEditor.value = true;
-  await nextTick();
-  if (inBrowser && typeof requestAnimationFrame === "function") {
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 50);
-      requestAnimationFrame(() => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+  const needsRemoteLoad = !examplesBySlug.value.has(meta.slug) && !hasCachedLanguageExample(meta.slug);
+  let switchOverlayTimer: ReturnType<typeof setTimeout> | null = null;
+  if (needsRemoteLoad) {
+    switchOverlayTimer = setTimeout(() => {
+      switchOverlayTimer = null;
+      if (seq === languageSwitchSeq) {
+        switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
+      }
+    }, 120);
   }
+  eagerEditor.value = true;
   try {
-    await ensureLanguageExampleLoaded(meta.slug);
+    const exampleLoaded = await ensureLanguageExampleLoaded(meta.slug);
     if (seq !== languageSwitchSeq) return;
+    if (!exampleLoaded && tabs.value.length > 0) {
+      workerError.value = `Failed to load ${meta.name} example. Existing workspace preserved.`;
+      return;
+    }
+    resetVerificationTelemetry();
+    if (!exampleLoaded) {
+      workerError.value = `Failed to load ${meta.name} example. Check your network connection or try another language.`;
+    }
     const freshTab = createTabForLang(meta.slug, 1);
     const ex = examplesBySlug.value.get(meta.slug);
     const { sidecars: nextSidecars, companionTabs } = partitionCompanionFiles(ex?.companionFiles, meta.slug, 2);
@@ -2202,6 +2345,10 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     await nextTick();
     didSwapLanguage = true;
   } finally {
+    if (switchOverlayTimer) {
+      clearTimeout(switchOverlayTimer);
+      switchOverlayTimer = null;
+    }
     if (seq === languageSwitchSeq) {
       switchingLanguage.value = null;
     }
@@ -2228,24 +2375,61 @@ async function onLanguageChange(newSlug: string): Promise<void> {
 }
 
 async function acceptDetectedLanguage(): Promise<void> {
-  if (!detectedHint.value || !activeTab.value) return;
+  const hint = detectedHint.value;
+  const tab = activeTab.value;
+  if (!hint || !tab) return;
   eagerEditor.value = true;
-  await switchTabLanguage(activeTab.value, detectedHint.value.slug, true);
+  await switchTabLanguage(tab, hint.slug, true);
   await runVerifyAll();
 }
 
+let dragDepth = 0;
+
+function onCardDragEnter(): void {
+  dragDepth++;
+  isDragActive.value = true;
+}
+
+function onCardDragLeave(): void {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) {
+    isDragActive.value = false;
+  }
+}
+
 async function onDropFiles(ev: DragEvent): Promise<void> {
+  dragDepth = 0;
   isDragActive.value = false;
   const dropped = Array.from(ev.dataTransfer?.files ?? []);
   if (dropped.length === 0) return;
 
+  const seq = languageSwitchSeq;
   eagerEditor.value = true;
   const newTabs: SandboxTab[] = [];
+  const usedNames = new Set(tabs.value.map((t) => t.fileName));
+  const allocateUniqueName = (baseName: string): string => {
+    if (!usedNames.has(baseName)) {
+      usedNames.add(baseName);
+      return baseName;
+    }
+    const dotIdx = baseName.lastIndexOf(".");
+    const stem = dotIdx > 0 ? baseName.slice(0, dotIdx) : baseName;
+    const ext = dotIdx > 0 ? baseName.slice(dotIdx) : "";
+    let suffix = 2;
+    while (usedNames.has(`${stem}_${suffix}${ext}`)) suffix++;
+    const candidate = `${stem}_${suffix}${ext}`;
+    usedNames.add(candidate);
+    return candidate;
+  };
+
   let idx = tabs.value.length + 1;
   for (const file of dropped.slice(0, 8)) {
     const isFmu = file.name.trim().toLowerCase().endsWith(".fmu");
     if (isFmu) {
-      if (file.size > 50 * 1024 * 1024) continue;
+      if (file.size > 50 * 1024 * 1024) {
+        workerError.value = `Skipped '${file.name}': FMU exceeds 50 MB limit.`;
+        continue;
+      }
       try {
         const mod = await loadDocsEditorModule();
         await mod.ensureSharedDocsLsp("modelica");
@@ -2253,23 +2437,31 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
         const base64 = mod.uint8ArrayToBase64(bytes);
         const cleanName = file.name.replace(/\.fmu$/i, "") || `ImportedFmu_${idx}`;
         const res = await mod.importFmuArchive(cleanName, base64);
+        if (seq !== languageSwitchSeq) return;
         if (res.ok && res.source) {
           const leafName = (res.className || res.modelName || cleanName).split(".").pop() || cleanName;
-          newTabs.push(createTabForLang("modelica", idx++, res.source, `${leafName}.mo`, true));
+          newTabs.push(createTabForLang("modelica", idx++, res.source, allocateUniqueName(`${leafName}.mo`), true));
+        } else {
+          workerError.value = `Failed to import FMU '${file.name}'.`;
         }
-      } catch {
-        // Ignore failed FMU drop on outer container
+      } catch (err: unknown) {
+        workerError.value = `Failed to import FMU '${file.name}': ${err instanceof Error ? err.message : String(err)}`;
       }
       continue;
     }
-    if (file.size > 5 * 1024 * 1024) continue;
+    if (file.size > 5 * 1024 * 1024) {
+      workerError.value = `Skipped '${file.name}': file exceeds 5 MB limit.`;
+      continue;
+    }
     const text = await file.text();
+    if (seq !== languageSwitchSeq) return;
     const match = detectPolyglotLanguage(text, file.name);
     const slug = file.name.trim().toLowerCase().endsWith(".mo")
       ? "modelica"
       : (match?.slug ?? activeTab.value?.langSlug ?? selectedLangSlug.value);
-    newTabs.push(createTabForLang(slug, idx++, text, file.name, true));
+    newTabs.push(createTabForLang(slug, idx++, text, allocateUniqueName(file.name), true));
   }
+  if (seq !== languageSwitchSeq) return;
   if (newTabs.length > 0) {
     tabs.value.push(...newTabs);
     activeTabId.value = newTabs[0]!.id;
@@ -2280,8 +2472,10 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
 
 async function addFileForLanguage(slug: string): Promise<void> {
   closeAddFileModal();
+  const seq = languageSwitchSeq;
   eagerEditor.value = true;
   await ensureLanguageExampleLoaded(slug);
+  if (seq !== languageSwitchSeq) return;
   const meta = allLanguages.value.find((l) => l.slug === slug) ?? allLanguages.value[0]!;
   const ex = examplesBySlug.value.get(meta.slug);
   const idx = tabs.value.length + 1;
@@ -2311,6 +2505,7 @@ async function removeTab(tabId: string): Promise<void> {
     diagnosticsByFile.value = next;
   }
   if (tabs.value.length === 0) {
+    resetVerificationTelemetry();
     activeTabId.value = "";
     diagnosticsByFile.value = {};
     latestUriByFile.value = {};
@@ -2319,7 +2514,6 @@ async function removeTab(tabId: string): Promise<void> {
     detectedHint.value = null;
     faultBanner.value = null;
     faultMenuOpen.value = false;
-    workerError.value = null;
     return;
   }
   if (activeTabId.value === tabId) {
@@ -2440,11 +2634,23 @@ async function runAgentClosedLoopFix(): Promise<void> {
     .join(", ");
   const beforeReward = agentVerifierPayload.value.reward.toFixed(2);
   agentFixTrace.value = `1. MCP observe: ${totalIssueCount.value || tab.activeFaultIds.length} issue(s)${issueCodes ? ` [${issueCodes}]` : ""} · reward=${beforeReward}`;
-  await new Promise((r) => setTimeout(r, 160));
-  agentFixTrace.value = `2. Agent apply_patch: repairing ${tab.fileName} from CST diagnostic span…`;
-  await applyTabFaults(tab, []);
-  agentFixTrace.value = `3. WASM verify: 0 issues · reward=1.00 PASS${lastVerifyLatencyMs.value ? ` (${lastVerifyLatencyMs.value}ms)` : ""}`;
-  isAgentFixing.value = false;
+  try {
+    await new Promise((r) => setTimeout(r, 160));
+    agentFixTrace.value = `2. Agent apply_patch: repairing ${tab.fileName} from CST diagnostic span…`;
+    await applyTabFaults(tab, []);
+    if (workerError.value) {
+      agentFixTrace.value = `3. WASM verify error: ${workerError.value}`;
+    } else {
+      const remaining = totalIssueCount.value;
+      const finalReward = agentVerifierPayload.value.reward.toFixed(2);
+      const verdict = remaining === 0 ? "PASS" : "NEEDS REVIEW";
+      agentFixTrace.value = `3. WASM verify: ${remaining} issue(s) · reward=${finalReward} ${verdict}${lastVerifyLatencyMs.value ? ` (${lastVerifyLatencyMs.value}ms)` : ""}`;
+    }
+  } catch (err: unknown) {
+    agentFixTrace.value = `3. Agent repair failed: ${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    isAgentFixing.value = false;
+  }
 }
 
 async function runVerifyAll(
@@ -2615,14 +2821,18 @@ async function applySuggestedQuickFix(): Promise<void> {
 
   const diags = activeDiagnostics.value;
   if (diags.length > 0 && inBrowser && activeTab.value) {
-    const mod = await loadDocsEditorModule();
-    const targetUri = latestUriByFile.value[activeTab.value.fileName] ?? activeTab.value.uri;
-    const actions = await mod.getCodeActionsSharedLsp(targetUri, diags[0]!.range, diags);
-    const fix = actions.find((a) => a?.edit?.changes);
-    if (fix?.edit?.changes) {
-      applyLspWorkspaceChanges(fix.edit.changes);
-      await nextTick();
-      await runVerifyAll();
+    try {
+      const mod = await loadDocsEditorModule();
+      const targetUri = latestUriByFile.value[activeTab.value.fileName] ?? activeTab.value.uri;
+      const actions = await mod.getCodeActionsSharedLsp(targetUri, diags[0]!.range, diags);
+      const fix = actions.find((a) => a?.edit?.changes);
+      if (fix?.edit?.changes) {
+        applyLspWorkspaceChanges(fix.edit.changes);
+        await nextTick();
+        await runVerifyAll();
+      }
+    } catch (err: unknown) {
+      workerError.value = err instanceof Error ? err.message : String(err);
     }
   }
 }
@@ -2634,7 +2844,10 @@ async function revealDiagnosticLocation(entry: ScopedDiagnosticEntry): Promise<v
   activeView.value = "code";
 }
 
+let parityReqSeq = 0;
+
 function resetParityState(): void {
+  parityReqSeq++;
   parityRunning.value = false;
   parityResult.value = null;
   parityError.value = null;
@@ -2659,6 +2872,7 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
       : activeTab.value;
   if (!sourceTab || !PROJECTION_TARGETS_BY_LANG[sourceTab.langSlug]) return;
 
+  const reqSeq = ++parityReqSeq;
   generatedSourceFileName.value = sourceTab.fileName;
   parityRunning.value = true;
   parityError.value = null;
@@ -2667,6 +2881,7 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
 
   try {
     const mod = await loadDocsEditorModule();
+    if (reqSeq !== parityReqSeq) return;
     const existingGenTab = generatedMoFileName.value
       ? tabs.value.find((t) => t.fileName === generatedMoFileName.value)
       : undefined;
@@ -2687,6 +2902,8 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
           ? parityResult.value.generatedModel.modelName
           : undefined,
     })) as ParityResultPayload;
+
+    if (reqSeq !== parityReqSeq) return;
 
     parityResult.value = res;
     if (paritySelectedSignalIdx.value >= (res.overlay?.series?.length ?? 0)) {
@@ -2709,9 +2926,13 @@ async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<vo
       }
     }
   } catch (err: unknown) {
-    parityError.value = err instanceof Error ? err.message : String(err);
+    if (reqSeq === parityReqSeq) {
+      parityError.value = err instanceof Error ? err.message : String(err);
+    }
   } finally {
-    parityRunning.value = false;
+    if (reqSeq === parityReqSeq) {
+      parityRunning.value = false;
+    }
   }
 }
 
@@ -2824,10 +3045,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
       />
 
       <div
+        ref="sandboxCardRef"
         class="sandbox-card"
         :class="{ 'is-dragging': isDragActive, 'sandbox-card--hero': props.hero, 'is-expanded': props.embedded && isExpanded }"
-        @dragover.prevent="isDragActive = true"
-        @dragleave.prevent="isDragActive = false"
+        @dragenter.prevent="onCardDragEnter"
+        @dragover.prevent
+        @dragleave.prevent="onCardDragLeave"
         @drop.prevent="onDropFiles"
       >
         <div class="sb-toolbar">
@@ -3452,11 +3675,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             @wheel.capture="hasUserInteractedWithCanvas = true"
           >
             <UnifiedModelScriptBlock
-              v-if="activeTab"
-              :code="activeTab.code"
-              :dialect="activeTab.langSlug"
-              :filename="activeTab.fileName"
-              :active-file-name="activeTab.fileName"
+              v-if="hasEverActivatedWorkbench"
+              v-show="Boolean(activeTab)"
+              :code="activeTab?.code ?? lastWorkbenchProps.code"
+              :dialect="activeTab?.langSlug ?? lastWorkbenchProps.dialect"
+              :filename="activeTab?.fileName ?? lastWorkbenchProps.fileName"
+              :active-file-name="activeTab?.fileName ?? lastWorkbenchProps.fileName"
               :project-files="projectFilesMap"
               :highlighted-lines="activeExampleMeta?.highlightedLines"
               :editor-key="`sandbox-${editorKey}`"
@@ -3467,7 +3691,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :hide-project-files-in-sidebar="true"
               :default-tree-width="220"
               :floating-embed-panels="isFloatingCanvasMode"
-              :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel && (!props.embedded || isExpanded) ? 308 : 0"
+              :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel && isWideFloatingLayout && (!props.embedded || isExpanded) ? 308 : 0"
               :simulate-trigger-count="simulateTriggerCount"
               :reveal-range="parityRevealRange"
               height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
@@ -3486,7 +3710,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               @editor-mounted="onWorkbenchMounted"
               @editor-ready="onWorkbenchReady"
             />
-            <div v-else class="sb-empty-state" data-testid="sandbox-empty-state">
+            <div v-if="!activeTab" class="sb-empty-state" data-testid="sandbox-empty-state">
               <img
                 :src="emptyPlaceholderUrl"
                 alt="No engineering model files loaded in the verifier"
@@ -3608,7 +3832,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     :class="{ active: diagScope === 'active' }"
                     @click="diagScope = 'active'"
                   >
-                    Tab ({{ activeDiagnostics.length }})
+                    Tab ({{ activeTabIssueCount }})
                   </button>
                 </div>
               </div>
@@ -4577,6 +4801,11 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   flex: 1 1 auto;
   min-height: 0;
   --sb-stage-height: 100%;
+}
+.sandbox-card.is-expanded .sb-body.is-floating-canvas {
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .sb-expand-btn {
   display: inline-flex;
@@ -5692,10 +5921,19 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 }
 .sb-fault-popover {
   width: 340px;
+  max-width: min(340px, calc(100vw - 24px));
   right: 0;
   left: auto;
   padding: 0;
   overflow: hidden;
+}
+@media (max-width: 768px) {
+  .sb-primer-popover,
+  .sb-fault-popover {
+    right: auto;
+    left: 0;
+    max-width: calc(100vw - 32px);
+  }
 }
 .sb-fault-menu-head {
   display: flex;
@@ -5833,7 +6071,8 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   background: var(--vp-c-bg-soft);
 }
 .sb-empty-state {
-  height: 560px;
+  height: 100%;
+  min-height: 280px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6209,6 +6448,11 @@ html.dark .sandbox-section .sb-primer-search {
 }
 html.dark .sandbox-section .sb-primer-group + .sb-primer-group {
   border-top-color: rgba(48, 54, 61, 0.65);
+}
+html.dark .sandbox-section .sb-primer-search-icon,
+html.dark .sandbox-section .sb-primer-empty,
+html.dark .sandbox-section .sb-primer-group-title {
+  color: #94a3b8;
 }
 html.dark .sandbox-section .sb-primer-option {
   color: #f0f6fc;

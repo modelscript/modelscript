@@ -1179,7 +1179,8 @@ export async function runArenaCvodeWasm(
     structuralMl = bw.ml;
   }
   const isBanded = n > 50 && structuralMu + structuralMl > 0 && structuralMu + structuralMl < Math.floor(n / 3);
-  const chosenLinearSolver = options?.linearSolver ?? (isBanded ? "band" : n >= 24 ? "klu" : "auto");
+  const requestedSolver = options?.linearSolver === "auto" ? undefined : options?.linearSolver;
+  const chosenLinearSolver = requestedSolver ?? (isBanded ? "band" : n >= 24 ? "klu" : "auto");
   const estimatedNnz =
     options?.nnz ??
     (pattern && pattern.complete && pattern.nnz > 0

@@ -8006,6 +8006,8 @@ export interface ApiPaths {
         q?: string | undefined;
         author?: string | undefined;
         sort?: string | undefined;
+        limit?: number | undefined;
+        offset?: number | undefined;
       };
       responses: {
         200: {
@@ -8037,6 +8039,9 @@ export interface ApiPaths {
               error?: string | undefined;
             } | null;
           }>;
+          total?: number | undefined;
+          limit?: number | undefined;
+          offset?: number | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -11137,6 +11142,8 @@ export interface ApiPaths {
         q?: string | undefined;
         author?: string | undefined;
         sort?: string | undefined;
+        limit?: number | undefined;
+        offset?: number | undefined;
       };
       responses: {
         200: {
@@ -11168,6 +11175,9 @@ export interface ApiPaths {
               error?: string | undefined;
             } | null;
           }>;
+          total?: number | undefined;
+          limit?: number | undefined;
+          offset?: number | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -17014,6 +17024,7 @@ export interface ApiPaths {
     get: {
       query: {
         limit?: string | undefined;
+        offset?: string | undefined;
       };
       responses: {
         200: {
@@ -17308,6 +17319,7 @@ export interface ApiPaths {
     get: {
       query: {
         limit?: string | undefined;
+        offset?: string | undefined;
         category?: string | undefined;
       };
       responses: {
@@ -17370,6 +17382,17 @@ export interface ApiPaths {
       responses: {
         200: {
           success: boolean;
+        };
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/social/notifications/unread-count": {
+    get: {
+      responses: {
+        200: {
+          unreadCount: number;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -17525,6 +17548,7 @@ export interface ApiPaths {
         key_id_string?: string | undefined;
         metadata?: Record<string, unknown> | undefined;
         reply_visibility?: string | undefined;
+        visibility?: "public" | "unlisted" | "followers" | "direct" | undefined;
         content_warning?: string | null | undefined;
         notebook?: Record<string, unknown> | undefined;
         cells?: unknown[] | undefined;
@@ -17590,6 +17614,7 @@ export interface ApiPaths {
         key_id_string?: string | undefined;
         metadata?: Record<string, unknown> | undefined;
         reply_visibility?: string | undefined;
+        visibility?: "public" | "unlisted" | "followers" | "direct" | undefined;
         content_warning?: string | null | undefined;
         notebook?: Record<string, unknown> | undefined;
         cells?: unknown[] | undefined;
@@ -18423,6 +18448,7 @@ export interface ApiPaths {
       };
       query: {
         limit?: string | undefined;
+        offset?: string | undefined;
         type?: string | undefined;
       };
       responses: {
@@ -23615,6 +23641,10 @@ export interface ApiPaths {
       params: {
         username: string;
       };
+      query: {
+        limit?: string | undefined;
+        offset?: string | undefined;
+      };
       responses: {
         200: {
           followers: Array<{
@@ -23649,6 +23679,10 @@ export interface ApiPaths {
             signing_verified?: boolean | undefined;
             signing_policy_strict?: boolean | undefined;
           }>;
+          total: number;
+          limit: number;
+          offset: number;
+          hasMore: boolean;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -23659,6 +23693,10 @@ export interface ApiPaths {
     get: {
       params: {
         username: string;
+      };
+      query: {
+        limit?: string | undefined;
+        offset?: string | undefined;
       };
       responses: {
         200: {
@@ -23694,6 +23732,10 @@ export interface ApiPaths {
             signing_verified?: boolean | undefined;
             signing_policy_strict?: boolean | undefined;
           }>;
+          total: number;
+          limit: number;
+          offset: number;
+          hasMore: boolean;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -24798,8 +24840,41 @@ export interface ApiPaths {
       };
     };
   };
+  "/static/embed.iife.js": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/static/embed.js": {
     get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/static/embed@{version}.iife.js": {
+    get: {
+      params: {
+        version: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/static/embed@{version}.js": {
+    get: {
+      params: {
+        version: string;
+      };
       responses: {
         200: unknown;
         400: ApiSchemas["ApiError"];

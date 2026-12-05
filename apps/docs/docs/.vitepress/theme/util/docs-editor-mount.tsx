@@ -145,9 +145,9 @@ function buildDocsHost(isDark: boolean, lspBasePath: string, registryUrl?: strin
     },
     lspBasePath,
     registryUrl: resolvedRegistryUrl,
-    disableRemoteLookups: false,
+    disableRemoteLookups: true,
     enableLocalStdlibs: false,
-    maxCachedLanguages: 4,
+    maxCachedLanguages: 8,
     notify: () => {},
   };
 }
@@ -228,11 +228,63 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
   const isSplitMode = requestedView === "split";
   const mappedInitialView = isSplitMode || isSpecialOverlayView ? undefined : requestedView;
 
+  // Keep ModelScriptEditor mounted across overlay views ("preview" / "rlvr" / "slm")
+  // so switching to a README.md tab or AI studio never tears down Monaco/LSP state or
+  // replays the splash loading screen.
+  const hasMountedModelEditorRef = React.useRef(!isSpecialOverlayView);
+  if (!isSpecialOverlayView) {
+    hasMountedModelEditorRef.current = true;
+  }
+
+  const lastModelViewPropsRef = React.useRef<{
+    code: string;
+    dialect: string;
+    activeFileName?: string | undefined;
+    isSplitMode: boolean;
+    mappedInitialView: DocsEditorMountProps["initialView"];
+  }>({
+    code: props.code,
+    dialect: props.dialect,
+    activeFileName: props.activeFileName,
+    isSplitMode,
+    mappedInitialView,
+  });
+
+  if (!isSpecialOverlayView) {
+    lastModelViewPropsRef.current = {
+      code: props.code,
+      dialect: props.dialect,
+      activeFileName: props.activeFileName,
+      isSplitMode,
+      mappedInitialView,
+    };
+  }
+
+  const wasOverlayRef = React.useRef(isSpecialOverlayView);
   React.useEffect(() => {
     if (isSpecialOverlayView) {
       props.onReady?.();
+    } else if (wasOverlayRef.current && typeof window !== "undefined") {
+      // Trigger layout recalculation for Monaco & diagram canvas after un-hiding.
+      const raf = requestAnimationFrame(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      wasOverlayRef.current = isSpecialOverlayView;
+      return () => cancelAnimationFrame(raf);
     }
+    wasOverlayRef.current = isSpecialOverlayView;
+    return undefined;
   }, [isSpecialOverlayView, props.onReady]);
+
+  const handleModelActiveViewChange = React.useCallback(
+    (nextView: string) => {
+      if (isSpecialOverlayView) return;
+      props.onActiveViewChange?.(nextView);
+    },
+    [isSpecialOverlayView, props.onActiveViewChange],
+  );
+
+  const modelProps = lastModelViewPropsRef.current;
 
   const fallbackLoading = (
     <div
@@ -263,103 +315,114 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
         }}
       >
         <EditorHostProvider host={host}>
-          <DocsEditorErrorBoundary resetKey={`${props.editorKey ?? ""}:${props.dialect}:${props.initialView ?? ""}`}>
-            {requestedView === "rlvr" ? (
-              <div
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  overflowY: "auto",
-                  padding: 14,
-                  boxSizing: "border-box",
-                  backgroundColor: props.isDark ? "#0d1117" : "#ffffff",
-                }}
-                data-testid="docs-rlvr-arena-panel"
-              >
-                <React.Suspense fallback={fallbackLoading}>
-                  <LazyRlvrSandboxPanel
-                    documentUri={props.activeFileName ? `file:///sandbox/${props.activeFileName}` : undefined}
-                    activeFileName={props.activeFileName}
-                    dialect={props.dialect}
-                    sourceCode={props.code}
-                    colorMode={colorMode}
-                    onLoadSource={props.onLoadGeneratedSource}
-                  />
-                </React.Suspense>
-              </div>
-            ) : requestedView === "slm" ? (
-              <div
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  overflowY: "auto",
-                  padding: 14,
-                  boxSizing: "border-box",
-                  backgroundColor: props.isDark ? "#0d1117" : "#ffffff",
-                }}
-                data-testid="docs-slm-studio-panel"
-              >
-                <React.Suspense fallback={fallbackLoading}>
-                  <LazyWebGpuSlmStudioSection
-                    dialect={props.dialect}
-                    sourceCode={props.code}
-                    wasmUrl={props.slmWasmUrl}
-                    createDpWorker={
-                      typeof Worker !== "undefined"
-                        ? () => new Worker(new URL("./slm-dp-worker.ts", import.meta.url), { type: "module" })
-                        : undefined
-                    }
-                    staticDatasetsUrl={props.slmDatasetsUrl}
-                    embeddedLandingMode={true}
-                    colorMode={colorMode}
-                    onModelRegistered={props.onModelRegistered}
-                    onLoadSource={props.onLoadGeneratedSource}
-                  />
-                </React.Suspense>
-              </div>
-            ) : requestedView === "preview" ? (
-              <div
-                style={{ width: "100%", height: "100%", overflow: "hidden" }}
-                data-testid="docs-markdown-preview-panel"
-              >
-                <React.Suspense fallback={fallbackLoading}>
-                  <LazyMarkdownReportPanel
-                    content={props.code}
-                    activeFileName={props.activeFileName}
+          <DocsEditorErrorBoundary resetKey={`${props.editorKey ?? ""}:${props.dialect}`}>
+            <div style={{ position: "relative", width: "100%", height: "100%" }}>
+              {hasMountedModelEditorRef.current && (
+                <div
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    display: isSpecialOverlayView ? "none" : "block",
+                  }}
+                >
+                  <ModelScriptEditor
+                    key={props.editorKey ?? "docs-editor"}
+                    embed={true}
+                    hideFloatingDock={true}
+                    hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
+                    showLeftSidebar={props.showLeftSidebar}
+                    onLeftSidebarVisibleChange={props.onLeftSidebarVisibleChange}
+                    hideProjectFilesInSidebar={props.hideProjectFilesInSidebar}
+                    defaultTreeWidth={props.defaultTreeWidth}
+                    floatingEmbedPanels={props.floatingEmbedPanels}
+                    floatingRightInset={props.floatingRightInset}
+                    initialCode={modelProps.code}
+                    initialDialect={modelProps.dialect}
+                    activeFileName={modelProps.activeFileName}
                     projectFiles={props.projectFiles}
+                    isSplit={modelProps.isSplitMode}
+                    initialView={modelProps.mappedInitialView}
                     colorMode={colorMode}
+                    simulateTriggerCount={props.simulateTriggerCount}
+                    revealRange={props.revealRange}
+                    onCodeChange={props.onCodeChange}
+                    onUpdateProjectFile={props.onUpdateProjectFile}
+                    onSelectProjectFile={props.onSelectProjectFile}
+                    onDialectChange={props.onDialectChange}
+                    onActiveViewChange={handleModelActiveViewChange}
+                    onReady={props.onReady}
                   />
-                </React.Suspense>
-              </div>
-            ) : (
-              <ModelScriptEditor
-                key={props.editorKey ?? "docs-editor"}
-                embed={true}
-                hideFloatingDock={true}
-                hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
-                showLeftSidebar={props.showLeftSidebar}
-                onLeftSidebarVisibleChange={props.onLeftSidebarVisibleChange}
-                hideProjectFilesInSidebar={props.hideProjectFilesInSidebar}
-                defaultTreeWidth={props.defaultTreeWidth}
-                floatingEmbedPanels={props.floatingEmbedPanels}
-                floatingRightInset={props.floatingRightInset}
-                initialCode={props.code}
-                initialDialect={props.dialect}
-                activeFileName={props.activeFileName}
-                projectFiles={props.projectFiles}
-                isSplit={isSplitMode}
-                initialView={mappedInitialView}
-                colorMode={colorMode}
-                simulateTriggerCount={props.simulateTriggerCount}
-                revealRange={props.revealRange}
-                onCodeChange={props.onCodeChange}
-                onUpdateProjectFile={props.onUpdateProjectFile}
-                onSelectProjectFile={props.onSelectProjectFile}
-                onDialectChange={props.onDialectChange}
-                onActiveViewChange={props.onActiveViewChange}
-                onReady={props.onReady}
-              />
-            )}
+                </div>
+              )}
+              {requestedView === "rlvr" ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    overflowY: "auto",
+                    padding: 14,
+                    boxSizing: "border-box",
+                    backgroundColor: props.isDark ? "#0d1117" : "#ffffff",
+                  }}
+                  data-testid="docs-rlvr-arena-panel"
+                >
+                  <React.Suspense fallback={fallbackLoading}>
+                    <LazyRlvrSandboxPanel
+                      documentUri={props.activeFileName ? `file:///sandbox/${props.activeFileName}` : undefined}
+                      activeFileName={props.activeFileName}
+                      dialect={props.dialect}
+                      sourceCode={props.code}
+                      colorMode={colorMode}
+                      onLoadSource={props.onLoadGeneratedSource}
+                    />
+                  </React.Suspense>
+                </div>
+              ) : requestedView === "slm" ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    overflowY: "auto",
+                    padding: 14,
+                    boxSizing: "border-box",
+                    backgroundColor: props.isDark ? "#0d1117" : "#ffffff",
+                  }}
+                  data-testid="docs-slm-studio-panel"
+                >
+                  <React.Suspense fallback={fallbackLoading}>
+                    <LazyWebGpuSlmStudioSection
+                      dialect={props.dialect}
+                      sourceCode={props.code}
+                      wasmUrl={props.slmWasmUrl}
+                      createDpWorker={
+                        typeof Worker !== "undefined"
+                          ? () => new Worker(new URL("./slm-dp-worker.ts", import.meta.url), { type: "module" })
+                          : undefined
+                      }
+                      staticDatasetsUrl={props.slmDatasetsUrl}
+                      embeddedLandingMode={true}
+                      colorMode={colorMode}
+                      onModelRegistered={props.onModelRegistered}
+                      onLoadSource={props.onLoadGeneratedSource}
+                    />
+                  </React.Suspense>
+                </div>
+              ) : requestedView === "preview" ? (
+                <div
+                  style={{ position: "absolute", inset: 0, overflow: "hidden" }}
+                  data-testid="docs-markdown-preview-panel"
+                >
+                  <React.Suspense fallback={fallbackLoading}>
+                    <LazyMarkdownReportPanel
+                      content={props.code}
+                      activeFileName={props.activeFileName}
+                      projectFiles={props.projectFiles}
+                      colorMode={colorMode}
+                    />
+                  </React.Suspense>
+                </div>
+              ) : null}
+            </div>
           </DocsEditorErrorBoundary>
         </EditorHostProvider>
       </BaseStyles>
@@ -421,9 +484,9 @@ export async function ensureSharedDocsLsp(initialLang = "modelica", lspBasePath?
   setActiveEditorLspHostConfig({
     lspBasePath: resolveLspBasePath(lspBasePath),
     registryUrl: resolveDocsRegistryUrl(registryUrl),
-    disableRemoteLookups: false,
+    disableRemoteLookups: true,
     enableLocalStdlibs: false,
-    maxCachedLanguages: 4,
+    maxCachedLanguages: 8,
   });
   return startLsp(initialLang);
 }
@@ -468,13 +531,31 @@ export function onSharedLspDiagnostics(
     if (!active) return;
     bindTo(conn);
   };
-  void attach().catch(() => {});
+  void attach().catch((err) => {
+    console.warn("[docs-editor] Failed to attach shared LSP diagnostics listener:", err);
+  });
 
   return () => {
     active = false;
     stopReconnect();
     sub?.dispose();
   };
+}
+
+let sandboxSyncQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueSandboxSync<T>(task: () => Promise<T>): Promise<T> {
+  const run = sandboxSyncQueue.then(task, task);
+  sandboxSyncQueue = run.catch(() => {});
+  return run;
+}
+
+function extractSandboxRelativePath(uri: string): string | null {
+  if (uri.startsWith("file:///sandbox/")) {
+    return uri.slice("file:///sandbox/".length);
+  }
+  const embedMatch = /^file:\/\/\/embed_\d+\/(.+)$/.exec(uri);
+  return embedMatch?.[1] ?? null;
 }
 
 async function syncSandboxFilesToSharedLsp(
@@ -486,57 +567,66 @@ async function syncSandboxFilesToSharedLsp(
   uriByFileName: Record<string, string>;
   wasColdStart: boolean;
 }> {
-  const activeEntry = files.find((f) => f.fileName === activeFileName) ?? files[0];
-  const wasColdStart = !getLsp();
-  await ensureSharedDocsLsp(activeEntry?.langSlug ?? "modelica", lspBasePath);
+  return enqueueSandboxSync(async () => {
+    const activeEntry = files.find((f) => f.fileName === activeFileName) ?? files[0];
+    const wasColdStart = !getLsp();
+    await ensureSharedDocsLsp(activeEntry?.langSlug ?? "modelica", lspBasePath);
 
-  const openUris = getOpenedDocumentUris();
-  const uriByFileName: Record<string, string> = {};
-  const isMarkdownEntry = (f: { fileName: string; langSlug: string }) =>
-    f.langSlug === "markdown" || /\.(md|markdown)$/i.test(f.fileName);
-  const nonMarkdownFiles = files.filter((f) => !isMarkdownEntry(f));
-  const allowedCleanNames = new Set(nonMarkdownFiles.map((f) => f.fileName.replace(/^\/+/, "")));
+    const openUris = getOpenedDocumentUris();
+    const uriByFileName: Record<string, string> = {};
+    const isMarkdownEntry = (f: { fileName: string; langSlug: string }) =>
+      f.langSlug === "markdown" || /\.(md|markdown)$/i.test(f.fileName);
+    const nonMarkdownFiles = files.filter((f) => !isMarkdownEntry(f));
+    const allowedCleanNames = new Set(nonMarkdownFiles.map((f) => f.fileName.replace(/^\/+/, "")));
 
-  // Close any stale sandbox/embed URIs no longer in the workspace, or sandbox URIs duplicated by an active embed_ URI
-  for (const u of openUris) {
-    if (u.startsWith("file:///sandbox/")) {
-      const clean = u.slice("file:///sandbox/".length);
-      const hasEmbedCounterpart = openUris.some((other) => other !== u && other.endsWith(`/${clean}`));
-      if (!allowedCleanNames.has(clean) || hasEmbedCounterpart) {
-        didClose(u);
-      }
-    } else if (/^file:\/\/\/embed_\d+\//.test(u)) {
-      const clean = u.replace(/^file:\/\/\/embed_\d+\//, "");
-      if (!allowedCleanNames.has(clean)) {
-        didClose(u);
-      }
-    }
-  }
-  await Promise.resolve();
-
-  const remainingUris = getOpenedDocumentUris();
-  for (const f of nonMarkdownFiles) {
-    const clean = f.fileName.replace(/^\/+/, "");
-    const matchingUris = remainingUris.filter((u) => u.endsWith(`/${clean}`));
-    if (matchingUris.length > 0) {
-      const preferred = matchingUris.find((u) => /^file:\/\/\/embed_\d+\//.test(u)) ?? matchingUris[0]!;
-      uriByFileName[f.fileName] = preferred;
-      for (const u of matchingUris) {
-        if (u !== preferred) {
+    // Close any stale sandbox/embed URIs no longer in the workspace, or sandbox URIs duplicated by an active embed_ URI
+    for (const u of openUris) {
+      if (u.startsWith("file:///sandbox/")) {
+        const clean = u.slice("file:///sandbox/".length);
+        const hasEmbedCounterpart = openUris.some(
+          (other) =>
+            other !== u && /^file:\/\/\/embed_\d+\//.test(other) && extractSandboxRelativePath(other) === clean,
+        );
+        if (!allowedCleanNames.has(clean) || hasEmbedCounterpart) {
           didClose(u);
-        } else if (getOpenedDocumentText(u) !== f.code) {
-          await didChange(u, f.code);
+        }
+      } else if (/^file:\/\/\/embed_\d+\//.test(u)) {
+        const clean = u.replace(/^file:\/\/\/embed_\d+\//, "");
+        if (!allowedCleanNames.has(clean)) {
+          didClose(u);
         }
       }
-    } else {
-      const targetUri = `file:///sandbox/${clean}`;
-      uriByFileName[f.fileName] = targetUri;
-      await didOpen(targetUri, f.code, f.langSlug);
     }
-  }
+    await Promise.resolve();
 
-  const activeUri = uriByFileName[activeFileName] ?? Object.values(uriByFileName)[0] ?? "file:///sandbox/model.mo";
-  return { activeUri, uriByFileName, wasColdStart };
+    if (nonMarkdownFiles.length === 0) {
+      return { activeUri: "", uriByFileName, wasColdStart };
+    }
+
+    const remainingUris = getOpenedDocumentUris();
+    for (const f of nonMarkdownFiles) {
+      const clean = f.fileName.replace(/^\/+/, "");
+      const matchingUris = remainingUris.filter((u) => extractSandboxRelativePath(u) === clean);
+      if (matchingUris.length > 0) {
+        const preferred = matchingUris.find((u) => /^file:\/\/\/embed_\d+\//.test(u)) ?? matchingUris[0]!;
+        uriByFileName[f.fileName] = preferred;
+        for (const u of matchingUris) {
+          if (u !== preferred) {
+            didClose(u);
+          } else if (getOpenedDocumentText(u) !== f.code) {
+            await didChange(u, f.code);
+          }
+        }
+      } else {
+        const targetUri = `file:///sandbox/${clean}`;
+        uriByFileName[f.fileName] = targetUri;
+        await didOpen(targetUri, f.code, f.langSlug);
+      }
+    }
+
+    const activeUri = uriByFileName[activeFileName] ?? Object.values(uriByFileName)[0] ?? "";
+    return { activeUri, uriByFileName, wasColdStart };
+  });
 }
 
 export async function verifyAllSharedLsp(
@@ -556,6 +646,18 @@ export async function verifyAllSharedLsp(
     activeFileName,
     lspBasePath,
   );
+  if (!activeUri) {
+    return {
+      report: {
+        summary: { overallPassed: true, passedStages: 0, totalStages: 0, skippedStages: 0 },
+        stages: {},
+      },
+      activeUri: "",
+      uriByFileName,
+      verifyDurationMs: 0.1,
+      wasColdStart,
+    };
+  }
   const mode = verifyOptions?.mode ?? "full";
   const rpcStart = typeof performance !== "undefined" ? performance.now() : Date.now();
   const report = await verifyAllInLsp({

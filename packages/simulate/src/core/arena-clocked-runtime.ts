@@ -290,6 +290,7 @@ export interface ClockedTimeTableBinding {
   outerIntegerIds: number[];
   nextEventIds: number[];
   nextEventScaledIds: number[];
+  timeScaledIds: number[];
   threshold: number;
   nextBreakpointTime: number;
 }
@@ -1342,7 +1343,7 @@ export class ArenaClockedRuntime {
       checkAliasZero(bIdx, aIdx);
     }
 
-    const timeTables = collectClockedTimeTables(arena, parameters);
+    const timeTables = collectClockedTimeTables(arena, parameters, clockedVarIndices);
 
     // Initialize per-partition start/prev/latest buffers and causal execution steps
     const runtime = new ArenaClockedRuntime(
@@ -1529,6 +1530,31 @@ export class ArenaClockedRuntime {
     this.syncTimeTablesAtTime(startTime, valuesByStringId, false);
   }
 
+  public get hasTimeTables(): boolean {
+    return this.timeTables.length > 0;
+  }
+
+  /** Returns all string IDs controlled directly by `timeTables` (`y`, `realToBoolean.y`, `nextTimeEvent`, `timeScaled`). */
+  public getTimeTableManagedNameIds(): Set<number> {
+    const ids = new Set<number>();
+    for (const tbl of this.timeTables) {
+      for (const colIds of tbl.colOutputTargetIds) {
+        for (const id of colIds) ids.add(id);
+      }
+      for (const id of tbl.outerBooleanIds) ids.add(id);
+      for (const id of tbl.outerIntegerIds) ids.add(id);
+      for (const id of tbl.nextEventIds) ids.add(id);
+      for (const id of tbl.nextEventScaledIds) ids.add(id);
+      for (const id of tbl.timeScaledIds) ids.add(id);
+    }
+    return ids;
+  }
+
+  /** Re-evaluates all managed time-table outputs at time `t` without mutating scheduled breakpoints. */
+  public syncTimeTablesForEval(t: number, valuesByStringId: Float64Array): void {
+    this.syncTimeTablesAtTime(t, valuesByStringId, false);
+  }
+
   /** Synchronizes `CombiTimeTable`, `BooleanTable`, and `IntegerTable` outputs & `nextTimeEvent` at time `t`. */
   private syncTimeTablesAtTime(t: number, valuesByStringId: Float64Array, advanceBreakpoints: boolean): void {
     if (this.timeTables.length === 0) return;
@@ -1563,9 +1589,12 @@ export class ArenaClockedRuntime {
         }
       }
       const nextEv = tbl.nextBreakpointTime < 1e90 ? tbl.nextBreakpointTime : 1e100;
-      const nextEvScaled = nextEv < 1e90 ? nextEv / (tbl.cached.timeScale || 1.0) : 1e100;
+      const timeScale = tbl.cached.timeScale || 1.0;
+      const nextEvScaled = nextEv < 1e90 ? nextEv / timeScale : 1e100;
+      const tScaled = t / timeScale;
       for (const id of tbl.nextEventIds) valuesByStringId[id] = nextEv;
       for (const id of tbl.nextEventScaledIds) valuesByStringId[id] = nextEvScaled;
+      for (const id of tbl.timeScaledIds) valuesByStringId[id] = tScaled;
     }
   }
 
@@ -3765,7 +3794,69 @@ function addTargetNameAndRoot(arena: DAEBuilder, name: string, out: number[]): v
   }
 }
 
-function collectClockedTimeTables(arena: DAEBuilder, parameters: Map<string, number>): ClockedTimeTableBinding[] {
+function propagateSimpleAliasTargets(
+  arena: DAEBuilder,
+  seeds: number[],
+  aliasAdj: Map<number, number[]>,
+  blockedNameIds: Set<number>,
+): void {
+  const queue = [...seeds];
+  const seen = new Set<number>(seeds);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const neighbors = aliasAdj.get(cur);
+    if (!neighbors) continue;
+    for (const nextId of neighbors) {
+      if (seen.has(nextId) || blockedNameIds.has(nextId)) continue;
+      seen.add(nextId);
+      seeds.push(nextId);
+      const rootIdx = resolveRootVarIdx(arena, nextId);
+      if (rootIdx >= 0) {
+        const rootId = arena.getVarNameId(rootIdx);
+        if (!seeds.includes(rootId) && !blockedNameIds.has(rootId)) {
+          seeds.push(rootId);
+          seen.add(rootId);
+          queue.push(rootId);
+        }
+      }
+      queue.push(nextId);
+    }
+  }
+}
+
+function collectClockedTimeTables(
+  arena: DAEBuilder,
+  parameters: Map<string, number>,
+  clockedVarIndices: Set<number>,
+): ClockedTimeTableBinding[] {
+  const aliasAdj = new Map<number, number[]>();
+  const blockedNameIds = new Set<number>();
+  for (const cv of clockedVarIndices) {
+    blockedNameIds.add(arena.getVarNameId(cv));
+  }
+  for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+    if (arena.isEqRemoved(eqIdx) || arena.isEqInitial(eqIdx)) continue;
+    if (arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
+    const lhsId = arena.getEqLhs(eqIdx);
+    const rhsId = arena.getEqRhs(eqIdx);
+    if (arena.getExprKind(lhsId) !== ExprKind.Name || arena.getExprKind(rhsId) !== ExprKind.Name) continue;
+    const lNameId = arena.getExprData1(lhsId);
+    const rNameId = arena.getExprData1(rhsId);
+    if (lNameId === rNameId || blockedNameIds.has(lNameId) || blockedNameIds.has(rNameId)) continue;
+    let lList = aliasAdj.get(lNameId);
+    if (!lList) {
+      lList = [];
+      aliasAdj.set(lNameId, lList);
+    }
+    lList.push(rNameId);
+    let rList = aliasAdj.get(rNameId);
+    if (!rList) {
+      rList = [];
+      aliasAdj.set(rNameId, rList);
+    }
+    rList.push(lNameId);
+  }
+
   const result: ClockedTimeTableBinding[] = [];
   const seenPrefixes = new Set<string>();
   const vc = arena.varCount;
@@ -3788,6 +3879,7 @@ function collectClockedTimeTables(arena: DAEBuilder, parameters: Map<string, num
       const targets: number[] = [];
       addTargetNameAndRoot(arena, `${tablePrefix}.y[${c}]`, targets);
       if (c === 1) addTargetNameAndRoot(arena, `${tablePrefix}.y`, targets);
+      if (c === 1) propagateSimpleAliasTargets(arena, targets, aliasAdj, blockedNameIds);
       colOutputTargetIds.push(targets);
     }
 
@@ -3802,17 +3894,21 @@ function collectClockedTimeTables(arena: DAEBuilder, parameters: Map<string, num
       if (arena.getVarIdxByName(`${outerPrefix}.realToBoolean.y`) >= 0) {
         addTargetNameAndRoot(arena, `${outerPrefix}.realToBoolean.y`, outerBooleanIds);
         addTargetNameAndRoot(arena, `${outerPrefix}.y`, outerBooleanIds);
+        propagateSimpleAliasTargets(arena, outerBooleanIds, aliasAdj, blockedNameIds);
       }
       if (arena.getVarIdxByName(`${outerPrefix}.realToInteger.y`) >= 0) {
         addTargetNameAndRoot(arena, `${outerPrefix}.realToInteger.y`, outerIntegerIds);
         addTargetNameAndRoot(arena, `${outerPrefix}.y`, outerIntegerIds);
+        propagateSimpleAliasTargets(arena, outerIntegerIds, aliasAdj, blockedNameIds);
       }
     }
 
     const nextEventIds: number[] = [];
     const nextEventScaledIds: number[] = [];
+    const timeScaledIds: number[] = [];
     addTargetNameAndRoot(arena, `${tablePrefix}.nextTimeEvent`, nextEventIds);
     addTargetNameAndRoot(arena, `${tablePrefix}.nextTimeEventScaled`, nextEventScaledIds);
+    addTargetNameAndRoot(arena, `${tablePrefix}.timeScaled`, timeScaledIds);
 
     result.push({
       tablePrefix,
@@ -3822,6 +3918,7 @@ function collectClockedTimeTables(arena: DAEBuilder, parameters: Map<string, num
       outerIntegerIds,
       nextEventIds,
       nextEventScaledIds,
+      timeScaledIds,
       threshold,
       nextBreakpointTime: 1e100,
     });

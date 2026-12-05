@@ -13,6 +13,7 @@ import {
 } from "@modelscript/runtime";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 import { isClockedWhenCondition, isSynchronousSampleCall, type ArenaClockedRuntime } from "./arena-clocked-runtime.js";
+import type { ArenaDigitalRuntime } from "./arena-digital-runtime.js";
 import type {
   ArenaAssertion,
   ArenaEventIndicator,
@@ -29,6 +30,7 @@ export interface ArenaHybridEventsHost {
   preValuesByStringId: Float64Array;
   sampleNextTimeByIdx: Map<number, number>;
   clockedRuntime?: ArenaClockedRuntime | null | undefined;
+  digitalRuntime?: ArenaDigitalRuntime | null | undefined;
   getBlockEvalCount(): number;
   bumpDiscreteEventEpoch(): void;
   evaluateBlocks(valuesByStringId: Float64Array): void;
@@ -403,7 +405,7 @@ export function collectDiscreteEventVarIds(arena: DAEBuilder): number[] {
     if (arena.isVarRemoved(v)) continue;
     const vt = arena.getVarType(v);
     const vr = arena.getVarVariability(v);
-    if (vt === VarType.Boolean || vt === VarType.Integer || vr === Variability.Discrete) {
+    if (vt === VarType.Boolean || vt === VarType.Integer || vt === VarType.Enumeration || vr === Variability.Discrete) {
       idSet.add(arena.getVarNameId(v));
     }
   }
@@ -810,15 +812,51 @@ export function extractArenaEventIndicators(
         addIfIndicator(rhsId, true);
       }
     } else if (eqKind === EqKind.If) {
-      const meta = arena.getIfEquationMeta?.(eqIdx) as
-        { branches?: { conditionExprId?: number | undefined }[] | undefined } | undefined;
-      if (meta?.branches) {
-        for (const branch of meta.branches) {
-          if (typeof branch.conditionExprId === "number" && branch.conditionExprId >= 0) {
-            addIfIndicator(branch.conditionExprId, true);
+      const scanIfBranch = (node: unknown): void => {
+        if (!node || typeof node !== "object") return;
+        const n = node as {
+          kind?: number | undefined;
+          conditionExprId?: number | undefined;
+          lhsExprId?: number | undefined;
+          thenEquations?: unknown[] | undefined;
+          elseIfClauses?: { conditionExprId?: number | undefined; bodyEquations?: unknown[] | undefined }[] | undefined;
+          elseEquations?: unknown[] | undefined;
+          branches?: { conditionExprId?: number | undefined }[] | undefined;
+        };
+        const condId =
+          typeof n.conditionExprId === "number" && n.conditionExprId >= 0
+            ? n.conditionExprId
+            : n.kind === EqKind.If && typeof n.lhsExprId === "number" && n.lhsExprId >= 0
+              ? n.lhsExprId
+              : -1;
+        if (condId >= 0) {
+          addIfIndicator(condId, true);
+        }
+        if (n.elseIfClauses) {
+          for (const ec of n.elseIfClauses) {
+            if (typeof ec.conditionExprId === "number" && ec.conditionExprId >= 0) {
+              addIfIndicator(ec.conditionExprId, true);
+            }
+            if (ec.bodyEquations) {
+              for (const sub of ec.bodyEquations) scanIfBranch(sub);
+            }
           }
         }
-      }
+        if (n.thenEquations) {
+          for (const sub of n.thenEquations) scanIfBranch(sub);
+        }
+        if (n.elseEquations) {
+          for (const sub of n.elseEquations) scanIfBranch(sub);
+        }
+        if (n.branches) {
+          for (const branch of n.branches) {
+            if (typeof branch.conditionExprId === "number" && branch.conditionExprId >= 0) {
+              addIfIndicator(branch.conditionExprId, true);
+            }
+          }
+        }
+      };
+      scanIfBranch(arena.getIfEquationMeta?.(eqIdx));
     }
   }
   if (clockedRuntime?.hasClocks) {
@@ -1140,6 +1178,7 @@ export function runInitialArenaEventIteration(
   setInitialPhase: (active: boolean) => void,
 ): void {
   const pre = ensurePreBuffer(host, valuesByStringId);
+  host.digitalRuntime?.populateTables(valuesByStringId);
   writePreBuffer(pre, valuesByStringId);
   const discreteVarIds = collectDiscreteEventVarIds(host.arena);
 
@@ -1197,6 +1236,58 @@ export function runInitialArenaEventIteration(
   for (const clause of host.whenClauses) {
     const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
     clause.wasActive = condVal !== 0;
+  }
+
+  // If the model contains synchronous clocked partitions, run the initial t = startTime
+  // clock initialization & tick so start-time snapshot guards (`installStartTimeSnapshotGuard`)
+  // capture consistent post-tick-0 discrete/pre values rather than stale pre-init guesses.
+  if (host.clockedRuntime?.hasClocks) {
+    const timeId = host.arena.interner.intern("time");
+    const startTime = timeId >= 0 && timeId < valuesByStringId.length ? (valuesByStringId[timeId] ?? 0) : 0;
+    host.clockedRuntime.initialize(valuesByStringId, pre, startTime);
+    host.evaluateBlocks(valuesByStringId);
+    host.evaluateDerivativeEquations(valuesByStringId);
+    writePreBuffer(pre, valuesByStringId);
+    for (const clause of host.whenClauses) {
+      const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+      clause.wasActive = condVal !== 0;
+    }
+    host.clockedRuntime.executeAtStart(startTime, valuesByStringId, pre, {
+      evaluateBlocks: (env) => host.evaluateBlocks(env),
+      evaluateDerivativeEquations: (env) => host.evaluateDerivativeEquations(env),
+      processWhenClauses: () => processArenaWhenClauses(host, valuesByStringId),
+      bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
+    });
+    writePreBuffer(pre, valuesByStringId);
+    for (const clause of host.whenClauses) {
+      const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+      clause.wasActive = condVal !== 0;
+    }
+  }
+
+  if (host.digitalRuntime) {
+    const timeId = host.arena.interner.intern("time");
+    const startTime = timeId >= 0 && timeId < valuesByStringId.length ? (valuesByStringId[timeId] ?? 0) : 0;
+    host.digitalRuntime.initialize(startTime, valuesByStringId, pre);
+    host.evaluateBlocks(valuesByStringId);
+    host.evaluateDerivativeEquations(valuesByStringId);
+    writePreBuffer(pre, valuesByStringId);
+    for (const clause of host.whenClauses) {
+      const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+      clause.wasActive = condVal !== 0;
+    }
+    for (let dIter = 0; dIter < 12; dIter++) {
+      const snapBefore = new Float64Array(valuesByStringId);
+      const dChanged = host.digitalRuntime.stepAtEventTime(startTime, valuesByStringId, pre, {
+        evaluateBlocks: (env) => host.evaluateBlocks(env),
+        processWhenClauses: () => processArenaWhenClauses(host, valuesByStringId),
+        bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
+      });
+      host.evaluateBlocks(valuesByStringId);
+      const changed = anyDiscreteVarChanged(valuesByStringId, snapBefore, discreteVarIds);
+      writePreBuffer(pre, valuesByStringId);
+      if (!dChanged && !changed) break;
+    }
   }
 }
 
@@ -1277,8 +1368,10 @@ export function buildArenaEventFunctions(
 ): ((t: number, y: number[]) => number)[] {
   const hasScheduledClocks =
     Boolean(host.clockedRuntime?.hasClocks) &&
-    host.clockedRuntime!.partitions.some((p) => p.scheduleKind === "periodic");
-  if (host.eventIndicators.length === 0 && !hasScheduledClocks) return [];
+    (host.clockedRuntime!.partitions.some((p) => p.scheduleKind === "periodic") ||
+      Boolean(host.clockedRuntime!.hasTimeTables));
+  const hasDigitalScheduled = Boolean(host.digitalRuntime?.hasDigitalEvents);
+  if (host.eventIndicators.length === 0 && !hasScheduledClocks && !hasDigitalScheduled) return [];
   const n = stateStringIds.length;
   let lastEvalT = NaN;
   let lastEvalGen = -1;
@@ -1366,6 +1459,10 @@ export function buildArenaEventFunctions(
   if (hasScheduledClocks) {
     const clocked = host.clockedRuntime!;
     fns.push((t: number, _y: number[]): number => clocked.evalScheduledClockIndicator(t));
+  }
+  if (hasDigitalScheduled && host.digitalRuntime) {
+    const digital = host.digitalRuntime;
+    fns.push((t: number, _y: number[]): number => digital.evalScheduledIndicator(t));
   }
   return fns;
 }
@@ -1640,9 +1737,20 @@ export function buildArenaEventCallback(
         host.evaluateDerivativeEquations(valuesByStringId);
       }
 
+      let digitalChanged = false;
+      if (host.digitalRuntime) {
+        digitalChanged = host.digitalRuntime.stepAtEventTime(t, valuesByStringId, pre, {
+          evaluateBlocks: (env) => host.evaluateBlocks(env),
+          processWhenClauses: () => {
+            runContinuousWhenClauses();
+          },
+          bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
+        });
+      }
+
       const discreteChanged = anyDiscreteVarChanged(valuesByStringId, pre, discreteVarIds);
       writePreBuffer(pre, valuesByStringId);
-      if (!anyWhenFired && !discreteChanged) {
+      if (!anyWhenFired && !discreteChanged && !digitalChanged) {
         break;
       }
       host.bumpDiscreteEventEpoch();

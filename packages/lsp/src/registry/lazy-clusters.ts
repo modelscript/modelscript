@@ -249,6 +249,8 @@ export const HERITAGE_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 export type DomainPluginCluster =
+  | "pscad"
+  | "psse"
   | "power-electronics"
   | "fluid-process-nuclear"
   | "multibody-robotics"
@@ -263,6 +265,8 @@ export type LazyPluginCluster = "core" | LoadablePluginCluster | "all";
 
 export const ALL_LOADABLE_CLUSTERS: readonly LoadablePluginCluster[] = [
   "heritage",
+  "pscad",
+  "psse",
   "power-electronics",
   "fluid-process-nuclear",
   "multibody-robotics",
@@ -273,13 +277,13 @@ export const ALL_LOADABLE_CLUSTERS: readonly LoadablePluginCluster[] = [
 ];
 
 /**
- * Lightweight static routing tables mapping each of the 7 domain clusters
+ * Lightweight static routing tables mapping each domain cluster
  * to its exact set of language IDs.
  */
 export const DOMAIN_CLUSTER_LANGUAGE_IDS: Readonly<Record<DomainPluginCluster, ReadonlySet<string>>> = {
+  pscad: new Set(["pscad"]),
+  psse: new Set(["psse"]),
   "power-electronics": new Set([
-    "pscad",
-    "psse",
     "cgmes",
     "opendss",
     "powerfactory",
@@ -385,19 +389,9 @@ export const DOMAIN_CLUSTER_LANGUAGE_IDS: Readonly<Record<DomainPluginCluster, R
  * Unambiguous file extensions handled exclusively by each of the 7 domain clusters.
  */
 export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, ReadonlySet<string>>> = {
+  pscad: new Set([".pscx", ".pslx", ".pswx", ".psmx", ".psout"]),
+  psse: new Set([".raw", ".dyr", ".seq", ".con", ".mon", ".sav", ".out"]),
   "power-electronics": new Set([
-    ".pscx",
-    ".pslx",
-    ".pswx",
-    ".psmx",
-    ".raw",
-    ".dyr",
-    ".seq",
-    ".con",
-    ".mon",
-    ".sav",
-    ".out",
-    ".psout",
     ".cgmes",
     ".cim",
     ".rdf",
@@ -687,7 +681,7 @@ export const AMBIGUOUS_EXTENSION_CLUSTERS: Readonly<Record<string, readonly Load
   ".inp": ["cad-continuum", "fluid-process-nuclear", "multibody-robotics"],
   ".dat": ["cad-continuum", "fluid-process-nuclear", "power-electronics", "systems-scientific"],
   ".cfg": ["cad-continuum", "power-electronics"],
-  ".sub": ["power-electronics", "multibody-robotics"],
+  ".sub": ["psse", "power-electronics", "multibody-robotics"],
   ".mod": ["systems-scientific", "bio-chem-medical"],
   ".mps": ["heritage", "systems-scientific"],
   ".run": ["multibody-robotics", "systems-scientific"],
@@ -768,6 +762,18 @@ const DEFAULT_CLUSTER_LOADERS: LazyClusterLoaders = {
       const { registerHeritageLanguagePlugins } = await import("./heritage-plugins.js");
       registerHeritageLanguagePlugins(undefined, options.workspaceManager);
       options.connection?.console.info("[lsp] Heritage language plugins registered.");
+    }),
+  pscad: async (options: CorePluginsOptions) =>
+    loadOptionalCluster("pscad", options, async () => {
+      const { registerPscadPlugin } = await import("./clusters/pscad-plugin.js");
+      registerPscadPlugin(options.workspaceManager);
+      options.connection?.console.info("[lsp] PSCAD language plugin registered.");
+    }),
+  psse: async (options: CorePluginsOptions) =>
+    loadOptionalCluster("psse", options, async () => {
+      const { registerPssePlugin } = await import("./clusters/psse-plugin.js");
+      registerPssePlugin(options.workspaceManager);
+      options.connection?.console.info("[lsp] PSS/E language plugin registered.");
     }),
   "power-electronics": async (options: CorePluginsOptions) =>
     loadOptionalCluster("power-electronics", options, async () => {

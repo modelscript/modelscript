@@ -2,8 +2,140 @@
 
 import { BinOp, Causality, type DAEBuilder, ExprKind, UnaryOp } from "../wasm_dae.js";
 import { printBinaryExpr } from "./binary_expr_printer.js";
-import { normalizeOmcFunctionName, printOmcRealValue } from "./expr_helpers.js";
+import { isNegatedLiteral, isNumericLiteral, normalizeOmcFunctionName, printOmcRealValue } from "./expr_helpers.js";
 import { type PrinterState, unaryOpStr } from "./types.js";
+
+function getArrayCtorElem(a: DAEBuilder, ctorId: number, idx: number): number {
+  if (idx === 0) return a.getExprLeft(ctorId);
+  const redirect = a.getExprRight(ctorId);
+  const baseId = redirect >= 0 ? redirect : ctorId;
+  return a.getExprLeft(baseId + idx);
+}
+
+function collectRectArrayLeaves(a: DAEBuilder, nodeId: number, depth = 0): { dims: number[]; leaves: number[] } | null {
+  if (nodeId < 0 || depth > 8) return null;
+  if (a.getExprKind(nodeId) !== ExprKind.ArrayCtor) {
+    return { dims: [], leaves: [nodeId] };
+  }
+  const count = a.getExprData1(nodeId);
+  if (count <= 0) return null;
+  let subDims: number[] | null = null;
+  const leaves: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const sub = collectRectArrayLeaves(a, getArrayCtorElem(a, nodeId, i), depth + 1);
+    if (!sub) return null;
+    if (subDims === null) {
+      subDims = sub.dims;
+    } else if (sub.dims.length !== subDims.length || !sub.dims.every((d, k) => d === subDims![k])) {
+      return null;
+    }
+    for (const leaf of sub.leaves) {
+      leaves.push(leaf);
+    }
+  }
+  return { dims: [count, ...(subDims ?? [])], leaves };
+}
+
+function parseIndexedLeaf(
+  a: DAEBuilder,
+  leafId: number,
+  expectedRank: number,
+): { base: string; indices: number[] } | null {
+  if (leafId < 0) return null;
+  const kind = a.getExprKind(leafId);
+  if (kind === ExprKind.Name) {
+    const raw = a.interner.resolve(a.getExprData1(leafId));
+    if (!raw) return null;
+    const match = /^(.*)\[([0-9]+(?:,[0-9]+)*)\]$/.exec(raw);
+    if (!match) return null;
+    const indices = match[2]!.split(",").map(Number);
+    if (indices.length !== expectedRank) return null;
+    return { base: match[1]!, indices };
+  }
+  if (kind === ExprKind.Subscript) {
+    const baseExprId = a.getExprData1(leafId);
+    if (baseExprId < 0 || a.getExprKind(baseExprId) !== ExprKind.Name) return null;
+    const base = a.interner.resolve(a.getExprData1(baseExprId));
+    if (!base || base.includes("[")) return null;
+    const scount = a.getExprRight(leafId);
+    if (scount !== expectedRank) return null;
+    const indices: number[] = [];
+    for (let i = 0; i < scount; i++) {
+      const idxExprId = a.getExprLeft(leafId + i);
+      if (idxExprId < 0 || a.getExprKind(idxExprId) !== ExprKind.IntLiteral) return null;
+      indices.push(a.getExprData1(idxExprId));
+    }
+    return { base, indices };
+  }
+  return null;
+}
+
+type ArrayLeafWrapper = "none" | "real" | "der";
+
+function tryCollapseIndexedArrayCtor(
+  a: DAEBuilder,
+  id: number,
+): { base: string; dims: number[]; wrapper: ArrayLeafWrapper } | null {
+  const rect = collectRectArrayLeaves(a, id);
+  if (!rect || rect.dims.length === 0) return null;
+  const { dims, leaves } = rect;
+  const rank = dims.length;
+  let base: string | null = null;
+  let wrapper: ArrayLeafWrapper | null = null;
+  const expected = new Array<number>(rank);
+
+  for (let flatIdx = 0; flatIdx < leaves.length; flatIdx++) {
+    let leafId = leaves[flatIdx]!;
+    let leafWrapper: ArrayLeafWrapper = "none";
+    if (
+      leafId >= 0 &&
+      a.getExprKind(leafId) === ExprKind.Call &&
+      a.getExprRight(leafId) === 1 &&
+      a.interner.resolve(a.getExprData1(leafId)) === "/*Real*/"
+    ) {
+      leafWrapper = "real";
+      leafId = a.getExprLeft(leafId);
+    } else if (leafId >= 0 && a.getExprKind(leafId) === ExprKind.Der) {
+      leafWrapper = "der";
+      leafId = a.getExprData1(leafId);
+    }
+    if (wrapper === null) {
+      wrapper = leafWrapper;
+    } else if (wrapper !== leafWrapper) {
+      return null;
+    }
+
+    const parsed = parseIndexedLeaf(a, leafId, rank);
+    if (!parsed) return null;
+    if (base === null) {
+      base = parsed.base;
+    } else if (parsed.base !== base) {
+      return null;
+    }
+
+    let rem = flatIdx;
+    for (let r = rank - 1; r >= 0; r--) {
+      expected[r] = (rem % dims[r]!) + 1;
+      rem = Math.floor(rem / dims[r]!);
+    }
+    for (let r = 0; r < rank; r++) {
+      if (parsed.indices[r] !== expected[r]) return null;
+    }
+  }
+
+  if (!base) return null;
+  const vIdx = a.getVarIdxByName(base);
+  const shape = vIdx >= 0 ? a.getVarShape(vIdx) : undefined;
+  let fullMatch = false;
+  if (shape && shape.length > 0) {
+    fullMatch = shape.length === dims.length && shape.every((d, k) => d === dims[k]);
+  } else if (a.hasArrayElements(base)) {
+    const elemIds = a.getArrayElementIndices(base);
+    fullMatch = elemIds.length === leaves.length && !(dims.length === 1 && a.getVarIdxByName(`${base}[1,1]`) >= 0);
+  }
+  if (!fullMatch) return null;
+  return { base, dims, wrapper: wrapper ?? "none" };
+}
 
 /**
  * Formats an expression node from the active arena and writes it to the output stream.
@@ -175,7 +307,37 @@ export function printExpr(state: PrinterState, id: number): void {
         }
         return true;
       };
-      state.out.write(fname + "(");
+      let printFname = fname;
+      if (
+        state.omcCompatibility &&
+        !state.isOldFrontend &&
+        a.classKind !== "function" &&
+        fname === "Complex.'constructor'.fromReal" &&
+        argCount === 2
+      ) {
+        const arg0 = a.getExprLeft(id);
+        const arg1 = a.getExprLeft(id + 1);
+        const isLit = (e: number) => e >= 0 && (isNumericLiteral(a, e) || isNegatedLiteral(a, e));
+        if (isLit(arg0) && isLit(arg1)) {
+          const fromRealFn = a.getFunction(fname);
+          if (fromRealFn) {
+            let hasExplicitOutputBinding = false;
+            for (let v = 0; v < fromRealFn.varCount; v++) {
+              if (!fromRealFn.isVarRemoved(v) && fromRealFn.getVarCausality(v) === Causality.Output) {
+                const exp = fromRealFn.getExplicitVarExpression(v);
+                if (exp !== undefined && exp >= 0) {
+                  hasExplicitOutputBinding = true;
+                  break;
+                }
+              }
+            }
+            if (!hasExplicitOutputBinding) {
+              printFname = "Complex";
+            }
+          }
+        }
+      }
+      state.out.write(printFname + "(");
       const printCallArg = (argExprId: number, argIdx: number) => {
         if (
           state.omcCompatibility &&
@@ -270,6 +432,19 @@ export function printExpr(state: PrinterState, id: number): void {
     }
 
     case ExprKind.ArrayCtor: {
+      if (state.omcCompatibility && !state.isOldFrontend && a.classKind !== "function") {
+        const collapsed = tryCollapseIndexedArrayCtor(a, id);
+        if (collapsed) {
+          if (collapsed.wrapper === "real") {
+            state.out.write(`/*Real[${collapsed.dims.join(", ")}]*/(${collapsed.base})`);
+          } else if (collapsed.wrapper === "der") {
+            state.out.write(`der(${collapsed.base})`);
+          } else {
+            state.out.write(collapsed.base);
+          }
+          break;
+        }
+      }
       const count = a.getExprData1(id);
       const redirect = a.getExprRight(id);
       const baseId = redirect >= 0 ? redirect : id;

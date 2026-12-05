@@ -319,7 +319,7 @@ describe("Generic Multi-Layer & Curved-Outline KiCad -> WASM 3D PCBA Pipeline", 
 
   it("enforces pure SE(3) WASM kernel naming and supports KiCad (model ...), .wrl assets, and F.Fab silhouettes", () => {
     const kernelSrc = fs.readFileSync(path.join(repoRoot, "packages/cad/assembly/pcb_kernel.ts"), "utf8");
-    const wrapperSrc = fs.readFileSync(path.join(repoRoot, "packages/cad/src/ecad/pcb-wasm.ts"), "utf8");
+    const wrapperSrc = fs.readFileSync(path.join(repoRoot, "packages/eda/src/ecad/pcb-wasm.ts"), "utf8");
     for (const legacy of [
       "pcb_add_horiz_cylinder",
       "pcb_add_dipped_blob",

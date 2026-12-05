@@ -203,20 +203,26 @@ export function lintAmplWorkspace(workspace: WorkspaceDocumentInput, rootUri?: s
     for (const { tokens } of groupCstLeavesByLine(tree?.rootNode)) {
       const cmd = tokens[0]?.text.toLowerCase();
       if (!cmd || !AMPL_RUN_FILE_COMMANDS.has(cmd)) continue;
-      const targetTok = tokens[1];
-      if (!targetTok || targetTok.text === ";") continue;
-      const ref = targetTok.text.replace(/^["']|["']$/g, "");
+      const semiIdx = tokens.findIndex((t, idx) => idx > 0 && t.text === ";");
+      const refTokens = semiIdx > 0 ? tokens.slice(1, semiIdx) : tokens.slice(1);
+      if (refTokens.length === 0) continue;
+      const ref = refTokens
+        .map((t) => t.text)
+        .join("")
+        .replace(/^["']|["']$/g, "");
       if (ref && !resolveRelativeUri(uri, ref, docs)) {
+        const firstTok = refTokens[0]!;
+        const lastTok = refTokens[refTokens.length - 1]!;
         diagnostics.push({
           uri,
           code: "AMPL3002",
           rule: "unresolved-ampl-run-target",
           severity: "error",
           message: `AMPL .run file references '${ref}', which was not found in the workspace.`,
-          line: (targetTok.startPosition?.row ?? 0) + 1,
-          column: (targetTok.startPosition?.column ?? 0) + 1,
-          endLine: (targetTok.startPosition?.row ?? 0) + 1,
-          endColumn: (targetTok.startPosition?.column ?? 0) + targetTok.text.length + 1,
+          line: (firstTok.startPosition?.row ?? 0) + 1,
+          column: (firstTok.startPosition?.column ?? 0) + 1,
+          endLine: (lastTok.startPosition?.row ?? 0) + 1,
+          endColumn: (lastTok.startPosition?.column ?? 0) + lastTok.text.length + 1,
         });
       }
     }

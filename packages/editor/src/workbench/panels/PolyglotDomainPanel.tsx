@@ -10,8 +10,9 @@ import { parseUrdf } from "@modelscript/urdf";
 import React, { useEffect, useMemo, useState } from "react";
 import { useEditorHost } from "../../host";
 import { DslLanguagePanelMount, hasEditorLanguagePanel, triggerBrowserFileDownload } from "../util/LanguagePanelHost";
+import { getLsp, startLsp } from "../util/lsp-worker";
 import { BltVisualizer } from "./BltVisualizer.js";
-import { InspectorErrorBoundary } from "./InspectorErrorBoundary.js";
+import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "./InspectorErrorBoundary.js";
 import { analyzeModelBlt, buildBltAnalysisFromLsp } from "./blt-analysis.js";
 import type { BltModelAnalysis } from "./blt-types.js";
 import { InspectorTabs } from "./inspectors/InspectorTabs.js";
@@ -2749,8 +2750,12 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
       onUpdateProjectFile: props.onUpdateProjectFile,
       exportFile: triggerBrowserFileDownload,
       isFeatureEnabled: editorHost.isFeatureEnabled,
+      requestLsp: async <R = unknown,>(method: string, params?: unknown): Promise<R> => {
+        const conn = getLsp() ?? (await startLsp(normalizedDialect));
+        return conn.sendRequest<R>(method, params);
+      },
     }),
-    [props.onCodeChange, props.onRevealLine, props.onUpdateProjectFile, editorHost.isFeatureEnabled],
+    [props.onCodeChange, props.onRevealLine, props.onUpdateProjectFile, editorHost.isFeatureEnabled, normalizedDialect],
   );
 
   if (!isVisible) {
@@ -2797,9 +2802,11 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
   const [flattenedCode, setFlattenedCode] = useState<string | null>(null);
   const [lspBltAnalysis, setLspBltAnalysis] = useState<BltModelAnalysis | null>(null);
   const [isFlattening, setIsFlattening] = useState(false);
+  const [flattenError, setFlattenError] = useState<string | null>(null);
   const [asyncSymbols, setAsyncSymbols] = useState<PolyglotDocumentSymbol[] | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyReport, setVerifyReport] = useState<PolyglotVerifyReport | null>(null);
+  const [entitiesRowLimit, setEntitiesRowLimit] = useState(100);
 
   const runPolyglotVerify = async () => {
     setVerifyBusy(true);
@@ -2841,13 +2848,25 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
   const isModelicaFamily = ["modelica", "modelscript", "mo", "msx"].includes(d);
   const isAcausalDae = isModelicaFamily;
 
+  // Clear cross-file stale DAE/BLT/verification state immediately when switching files or dialects
+  useEffect(() => {
+    setFlattenedCode(null);
+    setLspBltAnalysis(null);
+    setAsyncSymbols(null);
+    setVerifyReport(null);
+    setFlattenError(null);
+    setFilterText("");
+    setEntitiesRowLimit(100);
+    setIsFlattening(false);
+  }, [documentUri, d]);
+
   useEffect(() => {
     if (!isVisible || !documentUri || typeof window === "undefined") {
       return;
     }
 
     let cancelled = false;
-    const timer = window.setTimeout(async () => {
+    const runFetch = async () => {
       try {
         const bridge = await import("../util/lsp-bridge.js");
         if (cancelled) return;
@@ -2871,12 +2890,21 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
             if (!cancelled) {
               setFlattenedCode(null);
               setLspBltAnalysis(null);
+              setFlattenError(null);
+              setIsFlattening(false);
             }
             return;
           }
           setIsFlattening(true);
-          const res = await bridge.flatten(targetClass, documentUri);
-          let flatText = res?.text && res.text.trim().length > 0 ? res.text : null;
+          setFlattenError(null);
+          let flatText: string | null = null;
+          let flattenErrMsg: string | null = null;
+          try {
+            const res = await bridge.flatten(targetClass, documentUri);
+            flatText = res?.text && res.text.trim().length > 0 ? res.text : null;
+          } catch (err: unknown) {
+            flattenErrMsg = err instanceof Error ? err.message : String(err);
+          }
           let nextLspBlt: BltModelAnalysis | null = null;
           if (!flatText) {
             try {
@@ -2913,31 +2941,36 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                   ? `model ${classLabel}\n${varDecls}\nequation\n${eqDecls}\nend ${classLabel};`
                   : `model ${classLabel}\nequation\n${eqDecls}\nend ${classLabel};`;
               }
-            } catch {
-              // Ignore BLT fallback error
+            } catch (err: unknown) {
+              if (!flattenErrMsg) {
+                flattenErrMsg = err instanceof Error ? err.message : String(err);
+              }
             }
           }
           if (!cancelled) {
             setFlattenedCode(flatText);
             setLspBltAnalysis(nextLspBlt);
+            setFlattenError(!flatText && !nextLspBlt ? flattenErrMsg : null);
             setIsFlattening(false);
           }
         } else {
           setFlattenedCode(null);
           setLspBltAnalysis(null);
+          setFlattenError(null);
         }
-      } catch {
+      } catch (err: unknown) {
         if (!cancelled) {
           setFlattenedCode(null);
           setLspBltAnalysis(null);
+          setFlattenError(err instanceof Error ? err.message : String(err));
           setIsFlattening(false);
         }
       }
-    }, 180);
+    };
+    void runFetch();
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, [isVisible, documentUri, isModelicaFamily, activeClassName, code, documentSymbols]);
 
@@ -2946,26 +2979,56 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
     return code.split(/\r?\n/);
   }, [code, isVisible]);
 
+  const hasPotentialBlt = Boolean(
+    isAcausalDae &&
+    (isFlattening || Boolean(flattenedCode) || Boolean(lspBltAnalysis) || /\b(equation|connect|der)\b/.test(code)),
+  );
+
+  const availableSubTabs = useMemo(() => {
+    if (!isVisible) return [{ id: "entities", label: "Declared Entities & Parameters" }];
+    return computeInspectorSubTabs(d, code, hasPotentialBlt);
+  }, [d, isVisible, hasPotentialBlt, code]);
+
+  const defaultSubTab =
+    isAcausalDae && hasPotentialBlt
+      ? "blt"
+      : ["hec-ras", "hecras", "ras"].includes(d)
+        ? "hec_ras_hydraulics"
+        : d === "gtfs"
+          ? "transit_cockpit"
+          : "entities";
+  const [activeSubTab, setActiveSubTab] = useState<string>(defaultSubTab);
+  useEffect(() => {
+    setActiveSubTab(defaultSubTab);
+  }, [d]);
+  const effectiveSubTab = availableSubTabs.some((t) => t.id === activeSubTab)
+    ? activeSubTab
+    : availableSubTabs.some((t) => t.id === defaultSubTab)
+      ? defaultSubTab
+      : availableSubTabs[0]?.id || "entities";
+
+  const isBltSubTabActive = isVisible && isAcausalDae && effectiveSubTab === "blt";
+
   const localLineMap = useMemo(() => {
-    if (!isVisible || !isAcausalDae) return undefined;
+    if (!isBltSubTabActive) return undefined;
     return indexLocalSymbolLines(code);
-  }, [code, isVisible, isAcausalDae]);
+  }, [code, isBltSubTabActive]);
 
   const sourceBltAnalysis = useMemo(() => {
-    if (!isVisible || !isAcausalDae) return null;
+    if (!isBltSubTabActive) return null;
     return analyzeModelBlt(code, lines, activeClassName, {
       sourceKind: "source",
     });
-  }, [code, lines, isVisible, isAcausalDae, activeClassName]);
+  }, [code, lines, isBltSubTabActive, activeClassName]);
 
   const flattenedBltAnalysis = useMemo(() => {
-    if (!isVisible || !isAcausalDae || !flattenedCode) return null;
+    if (!isBltSubTabActive || !flattenedCode) return null;
     const flatLines = flattenedCode.split(/\r?\n/);
     return analyzeModelBlt(flattenedCode, flatLines, activeClassName, {
       ...(localLineMap ? { localLineMap } : {}),
       sourceKind: "flattened",
     });
-  }, [flattenedCode, localLineMap, isVisible, isAcausalDae, activeClassName]);
+  }, [flattenedCode, localLineMap, isBltSubTabActive, activeClassName]);
 
   const effectiveFlattenedBlt = lspBltAnalysis ?? flattenedBltAnalysis;
 
@@ -2976,36 +3039,15 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
     bltSourceMode === "flattened" && hasFlattenedDae ? "flattened" : "source";
   const bltAnalysis = effectiveSourceMode === "flattened" ? effectiveFlattenedBlt : sourceBltAnalysis;
 
-  const hasBltData = Boolean(
-    (bltAnalysis && (bltAnalysis.equations.length > 0 || bltAnalysis.variables.length > 0)) ||
-    hasFlattenedDae ||
-    (isModelicaFamily && (isFlattening || /\bconnect\s*\(/.test(code))),
-  );
-
-  const availableSubTabs = useMemo(() => {
-    if (!isVisible) return [{ id: "entities", label: "Declared Entities & Parameters" }];
-    return computeInspectorSubTabs(d, code, hasBltData);
-  }, [d, isVisible, hasBltData, code]);
-
-  const defaultSubTab =
-    isAcausalDae && hasBltData
-      ? "blt"
-      : ["hec-ras", "hecras", "ras"].includes(d)
-        ? "hec_ras_hydraulics"
-        : d === "gtfs"
-          ? "transit_cockpit"
-          : "entities";
-  const [activeSubTab, setActiveSubTab] = useState<string>(defaultSubTab);
-  const effectiveSubTab = availableSubTabs.some((t) => t.id === activeSubTab)
-    ? activeSubTab
-    : availableSubTabs.some((t) => t.id === defaultSubTab)
-      ? defaultSubTab
-      : availableSubTabs[0]?.id || "entities";
-
   const effectiveSymbols = documentSymbols ?? asyncSymbols ?? undefined;
 
   const analysis = useMemo<DomainAnalysisResult>(() => {
-    if (!isVisible) return EMPTY_ANALYSIS;
+    if (!isVisible || effectiveSubTab !== "entities") {
+      return {
+        ...EMPTY_ANALYSIS,
+        domainLabel: isModelicaFamily ? "Modelica / DAE Inspector" : `${d.toUpperCase() || "Model"} Inspector`,
+      };
+    }
 
     if (d === "plcopen" || d === "automationml" || d === "aml") {
       return analyzePlcopenAndAutomation(d, code, lines);
@@ -3066,7 +3108,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
       return analyzeAmplOptimization(code, lines);
     }
     return analyzeGeneralModel(d, code, lines, effectiveSymbols, activeClassName);
-  }, [d, code, lines, effectiveSymbols, activeClassName, isVisible]);
+  }, [d, code, lines, effectiveSymbols, activeClassName, isVisible, effectiveSubTab, isModelicaFamily]);
 
   if (!isVisible) {
     return null;
@@ -3266,16 +3308,47 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         </div>
       )}
 
-      {effectiveSubTab === "blt" && bltAnalysis ? (
-        <BltVisualizer
-          analysis={bltAnalysis}
-          colorMode={colorMode}
-          onRevealLine={onRevealLine}
-          sourceMode={effectiveSourceMode}
-          hasFlattenedDae={hasFlattenedDae}
-          isFlattening={isFlattening}
-          onSourceModeChange={setBltSourceMode}
-        />
+      {flattenError && isAcausalDae && (
+        <div
+          role="status"
+          style={{
+            padding: "8px 12px",
+            borderRadius: 6,
+            border: "1px solid var(--ms-status-warn-border, rgba(217,119,6,0.35))",
+            backgroundColor: "var(--ms-status-warn-bg, rgba(217,119,6,0.08))",
+            color: "var(--ms-status-warn-fg, inherit)",
+            fontSize: 12,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <span>DAE flatten fallback active (showing source-level equations): {flattenError}</span>
+          <button
+            type="button"
+            onClick={() => setFlattenError(null)}
+            style={{ background: "none", border: "none", color: textMuted, cursor: "pointer", fontSize: 12 }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {effectiveSubTab === "blt" ? (
+        bltAnalysis ? (
+          <BltVisualizer
+            analysis={bltAnalysis}
+            colorMode={colorMode}
+            onRevealLine={onRevealLine}
+            sourceMode={effectiveSourceMode}
+            hasFlattenedDae={hasFlattenedDae}
+            isFlattening={isFlattening}
+            onSourceModeChange={setBltSourceMode}
+          />
+        ) : (
+          <InspectorLoadingSkeleton label="Analyzing BLT causal architecture…" />
+        )
       ) : effectiveSubTab === "dae_physics" ? (
         <DaeAdvancedInspector
           code={flattenedCode && effectiveSourceMode === "flattened" ? flattenedCode : code}
@@ -3421,11 +3494,11 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                       {link.parent}
                     </span>
                     <span style={{ color: textMuted }}>─[</span>
-                    <span style={{ color: "#3fb950" }}>
+                    <span style={{ color: isDark ? "#3fb950" : "#1a7f37" }}>
                       {link.joint}:{link.type} ({link.dof}DOF)
                     </span>
                     <span style={{ color: textMuted }}>]→</span>
-                    <span style={{ color: "#d29922", fontWeight: 600 }}>{link.child}</span>
+                    <span style={{ color: isDark ? "#d29922" : "#9a6700", fontWeight: 600 }}>{link.child}</span>
                   </button>
                 ))}
               </div>
@@ -3510,7 +3583,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredRows.map((row, rIdx) => (
+                        {filteredRows.slice(0, entitiesRowLimit).map((row, rIdx) => (
                           <tr
                             key={rIdx}
                             onClick={() => {
@@ -3519,7 +3592,10 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                               }
                             }}
                             style={{
-                              borderBottom: rIdx < filteredRows.length - 1 ? `1px solid ${borderCol}` : "none",
+                              borderBottom:
+                                rIdx < Math.min(filteredRows.length, entitiesRowLimit) - 1
+                                  ? `1px solid ${borderCol}`
+                                  : "none",
                               cursor: typeof row["line"] === "number" ? "pointer" : "default",
                               backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                             }}
@@ -3560,6 +3636,26 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                         ))}
                       </tbody>
                     </table>
+                    {filteredRows.length > entitiesRowLimit && (
+                      <div style={{ padding: "8px 12px", borderTop: `1px solid ${borderCol}`, textAlign: "center" }}>
+                        <button
+                          type="button"
+                          onClick={() => setEntitiesRowLimit((n) => n + 100)}
+                          style={{
+                            padding: "4px 12px",
+                            borderRadius: 6,
+                            border: `1px solid ${borderCol}`,
+                            backgroundColor: cardBg,
+                            color: textPrimary,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Showing {entitiesRowLimit} of {filteredRows.length} — Show 100 more
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

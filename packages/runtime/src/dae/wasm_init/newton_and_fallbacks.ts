@@ -108,13 +108,88 @@ export function runNewton(
   bounds?: VariableBoundsAndNominal[],
 ): boolean {
   const varBounds = bounds ?? extractVariableBoundsAndNominal(arena, unknownList, result.valuesByStringId);
+
+  // Zero-allocation fast path for 1x1 scalar implicit blocks
+  if (nSolve === 1) {
+    const zj = unknownList[0] ?? -1;
+    const resExprId = residualExprIds[0] ?? -1;
+    const jExprId = jacobianExprIds[0]?.[0] ?? -1;
+    const b = varBounds[0];
+    const nom = b?.nominal ?? 1.0;
+    const minB = b ? b.min : -Infinity;
+    const maxB = b ? b.max : Infinity;
+    let z = zj !== -1 ? (result.valuesByStringId[zj] ?? 0) : 0;
+
+    for (let iter = 0; iter < maxIter; iter++) {
+      result.iterations = iter + 1;
+      const r = resExprId !== -1 ? safeEvalInitRuntime(arena, resExprId, result.valuesByStringId) : 0;
+      if (!Number.isFinite(r)) {
+        result.residualNorm = NaN;
+        result.converged = false;
+        return false;
+      }
+      const norm = Math.abs(r);
+      result.residualNorm = norm;
+      if (norm < tol) {
+        result.converged = true;
+        return true;
+      }
+      const jVal = evaluateInitJacobianEntry(arena, resExprId, jExprId, zj, r, result.valuesByStringId);
+      const jScaled = Number.isFinite(jVal * nom) ? jVal * nom : 0;
+      const denom = Math.abs(jScaled) > 1e-13 ? jScaled : jScaled >= 0 ? 1e-4 : -1e-4;
+      const du = -r / denom;
+      if (!Number.isFinite(du) || du === 0) break;
+      const absDu = Math.abs(du);
+      const aInit = absDu > MAX_SCALED_STEP ? MAX_SCALED_STEP / absDu : 1.0;
+      const minAlpha = Math.min(1e-6, aInit * 1e-4);
+      const stepDz = du * nom;
+      let a = aInit;
+      let accepted = false;
+      while (a >= minAlpha) {
+        const rawNext = z + a * stepDz;
+        const clamped = b ? Math.max(minB, Math.min(maxB, rawNext)) : rawNext;
+        if (Number.isFinite(clamped) && clamped !== z && zj !== -1) {
+          result.valuesByStringId[zj] = clamped;
+          const rTrial = resExprId !== -1 ? safeEvalInitRuntime(arena, resExprId, result.valuesByStringId) : 0;
+          if (Number.isFinite(rTrial)) {
+            const trialNorm = Math.abs(rTrial);
+            if (trialNorm < tol || trialNorm <= norm * (1 - 1e-4 * a)) {
+              z = clamped;
+              accepted = true;
+              break;
+            }
+          }
+        }
+        a *= 0.5;
+      }
+      if (!accepted) {
+        if (zj !== -1) result.valuesByStringId[zj] = z;
+        result.converged = false;
+        return false;
+      }
+    }
+    const finalR = resExprId !== -1 ? safeEvalInitRuntime(arena, resExprId, result.valuesByStringId) : 0;
+    if (Number.isFinite(finalR) && Math.abs(finalR) < tol) {
+      result.residualNorm = Math.abs(finalR);
+      result.converged = true;
+      return true;
+    }
+    result.converged = false;
+    return false;
+  }
+
   let lmLambda = 1e-4;
   let lastStepAccepted = false;
+  const R = new Float64Array(nSolve);
+  const flatJ = new Float64Array(nSolve * nSolve);
+  const rowScale = new Float64Array(nSolve);
+  const negR = new Float64Array(nSolve);
+  const dz = new Float64Array(nSolve);
+  const origZ = new Float64Array(nSolve);
 
   for (let iter = 0; iter < maxIter; iter++) {
     result.iterations = iter + 1;
 
-    const R = new Array(nSolve).fill(0) as number[];
     let hasNonFiniteR = false;
     for (let i = 0; i < nSolve; i++) {
       const exprId = residualExprIds[i] ?? -1;
@@ -124,6 +199,8 @@ export function runNewton(
         if (!Number.isFinite(val)) {
           hasNonFiniteR = true;
         }
+      } else {
+        R[i] = 0;
       }
     }
 
@@ -142,8 +219,7 @@ export function runNewton(
       return true;
     }
 
-    const flatJ = new Float64Array(nSolve * nSolve);
-    const rowScale = new Float64Array(nSolve);
+    flatJ.fill(0);
     for (let i = 0; i < nSolve; i++) {
       const pattern = sparsityPattern[i] as Set<number>;
       const jRow = jacobianExprIds[i];
@@ -176,13 +252,11 @@ export function runNewton(
       scaledNorm += Math.abs((R[i] ?? 0) * (rowScale[i] ?? 1.0));
     }
 
-    const negR = new Float64Array(nSolve);
     for (let i = 0; i < nSolve; i++) negR[i] = -(R[i] ?? 0);
 
     const linSol = solveLinearOrTikhonov(flatJ, negR, nSolve, lmLambda);
     const du = linSol.solution;
 
-    const dz = new Float64Array(nSolve);
     let dzFinite = true;
     let maxAbsDu = 0;
     for (let j = 0; j < nSolve; j++) {
@@ -204,7 +278,6 @@ export function runNewton(
     const c1 = 1e-4;
     let stepAccepted = false;
 
-    const origZ = new Float64Array(nSolve);
     for (let i = 0; i < nSolve; i++) {
       const zj = unknownList[i] ?? -1;
       origZ[i] = zj !== -1 ? (result.valuesByStringId[zj] ?? 0) : 0;

@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { delaunayTriangulate2D, evaluateNurbsCurve, solveFabrikIk } from "@modelscript/cad";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  checkLvsNetlistEquivalence,
-  delaunayTriangulate2D,
-  evaluateNurbsCurve,
-  routePcbTraceAStar,
-  solveFabrikIk,
-} from "../src/index.js";
+import { checkLvsNetlistEquivalence, routePcbTraceAStar } from "../src/index.js";
 
 describe("Phase 4 & 7: Computational Geometry, FABRIK IK, EDA VF2 LVS & A* PCB Routing", () => {
   it("triangulates a unit square into 2 Delaunay triangles and evaluates a quadratic NURBS arc", () => {

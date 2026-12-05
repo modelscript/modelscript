@@ -2324,9 +2324,6 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
               }
             }
           }
-          if (!shouldScalarizeOrExpand) {
-            return dae.addCallExpr(redFn, [arrArg]);
-          }
           if (dae.hasArrayElements(vName)) {
             const elemIndices = dae.getArrayElementIndices(vName);
             const isEnumOrBoolArray =
@@ -2342,7 +2339,11 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
             } else if (shouldScalarizeOrExpand) {
               const ctor = expandVarToArrayCtor(vName, dae);
               if (ctor !== null) arrArg = ctor;
+            } else {
+              return dae.addCallExpr(redFn, [arrArg]);
             }
+          } else if (!shouldScalarizeOrExpand) {
+            return dae.addCallExpr(redFn, [arrArg]);
           }
         }
       }

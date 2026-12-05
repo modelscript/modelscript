@@ -391,6 +391,13 @@ function tryParseNumericExponent(db: CodeGraph, node: u32, $: ModelicaGrammarSym
     ) {
       break;
     }
+    if (curType == $.primary || curType == $.lhs_primary) {
+      const parenExpr = db.ast.getChildByFieldId(cur, "expression");
+      if (parenExpr != 0) {
+        cur = parenExpr;
+        continue;
+      }
+    }
     const fc = db.ast.getFirstChild(cur);
     if (fc == 0) break;
     const sc = db.ast.getNextSibling(fc);
@@ -456,6 +463,12 @@ export function inferExprUnit(
   const nodeType = db.ast.getType(exprNode);
 
   // 0. Unwrap single-child or parenthesized `(inner)` wrappers
+  if (nodeType == $.primary || nodeType == $.lhs_primary) {
+    const parenExpr = db.ast.getChildByFieldId(exprNode, "expression");
+    if (parenExpr != 0) {
+      return inferExprUnit(db, parenExpr, $, classNode);
+    }
+  }
   const firstChild = db.ast.getFirstChild(exprNode);
   if (firstChild != 0) {
     const secondChild = db.ast.getNextSibling(firstChild);

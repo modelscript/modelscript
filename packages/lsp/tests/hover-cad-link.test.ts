@@ -6,7 +6,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { registerHoverProvider } from "../src/providers/hoverProvider.js";
 
 describe("Cross-Domain Semantic Navigation: LSP Hover to 3D Anatomy CAD Canvas", () => {
-  it("enriches hover with coupled CAD anchor navigation link when CAD annotation is present", () => {
+  it("enriches hover with coupled CAD anchor navigation link when CAD annotation is present", async () => {
     const uri = "file:///workspace/PacemakerSystem.mo";
     const content = `model PacemakerSystem
   Modelica.Electrical.Analog.Interfaces.PositivePin lead_rv annotation(CAD(uri="modelica://CAD/Lead.glb", feature="rv_lead_anchor"));
@@ -41,7 +41,7 @@ end PacemakerSystem;
     const hoverOffset = content.indexOf("lead_rv");
     const hoverPos = doc.positionAt(hoverOffset);
 
-    const result = hoverHandler({
+    const result = await hoverHandler({
       textDocument: { uri },
       position: hoverPos,
     });
@@ -55,7 +55,7 @@ end PacemakerSystem;
     assert.ok(decoded.includes('"partName":"rv_lead_anchor"'));
   });
 
-  it("enriches hover for biomedical organ & device components based on coupling domain rules", () => {
+  it("enriches hover for biomedical organ & device components based on coupling domain rules", async () => {
     const uri = "file:///workspace/CardiacSuction.mo";
     const content = `model CardiacSuction
   Real cannula_clearance;
@@ -89,7 +89,7 @@ end CardiacSuction;
     const hoverOffset = content.indexOf("cannula_clearance");
     const hoverPos = doc.positionAt(hoverOffset);
 
-    const result = hoverHandler({
+    const result = await hoverHandler({
       textDocument: { uri },
       position: hoverPos,
     });

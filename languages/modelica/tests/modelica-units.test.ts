@@ -212,5 +212,35 @@ end CompoundUnitsBad;
       expect(badDiags.filter((d: any) => d.code === 3010).length).toBeGreaterThan(0);
       expect(badDiags.filter((d: any) => d.code === 3022).length).toBeGreaterThan(0);
     });
+
+    it("should unwrap parenthesized binary expressions when inferring units (M3010)", () => {
+      const okCode = `model GearboxUnitsOk
+  parameter Real ratio = 97.0;
+  parameter Real k_shaft(unit="N.m/rad") = 8.67e8;
+  parameter Real c_shaft(unit="N.m.s/rad") = 6.21e6;
+  input Real omega_low(unit="rad/s");
+  input Real omega_high(unit="rad/s");
+  output Real tau_low(unit="N.m");
+  Real theta_twist(unit="rad");
+equation
+  tau_low = k_shaft * theta_twist + c_shaft * (omega_low - omega_high / ratio);
+end GearboxUnitsOk;
+`;
+      const okAst = facade.parse(okCode);
+      const okDiags = facade.getDiagnostics(okAst).filter((d: any) => d.code === 3010);
+      expect(okDiags.length).toBe(0);
+
+      const badCode = `model GearboxUnitsBad
+  parameter Real ratio = 97.0;
+  input Real omega_low(unit="rad/s");
+  output Real tau_low(unit="N.m");
+equation
+  omega_low = (tau_low / ratio);
+end GearboxUnitsBad;
+`;
+      const badAst = facade.parse(badCode);
+      const badDiags = facade.getDiagnostics(badAst).filter((d: any) => d.code === 3010);
+      expect(badDiags.length).toBeGreaterThan(0);
+    });
   });
 });

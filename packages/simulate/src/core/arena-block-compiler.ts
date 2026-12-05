@@ -3,10 +3,13 @@
 import {
   BinOp,
   DAEBuilder,
+  EqKind,
   ExprKind,
   UnaryOp,
   VarType,
+  differentiateArenaExpression,
   evalTable1DValue,
+  evalTimeTableNextEvent,
   evalTimeTableTmax,
   evalTimeTableTmin,
   evalTimeTableValue,
@@ -19,7 +22,14 @@ import type {
   FmuSubsystem,
   FmuSubsystemRegistry,
 } from "@modelscript/runtime/wasm_fmu_subsystem.js";
-import { getClockedHoldSlotName } from "./arena-clocked-runtime.js";
+import { getClockedHoldSlotName, type ArenaClockedRuntime } from "./arena-clocked-runtime.js";
+import {
+  collectAlgorithmWrittenVarIdxs,
+  evalDigitalTableByName,
+  evalDynamicDigitalNameStr,
+  executeDigitalAlgorithmSections,
+  type ArenaDigitalRuntime,
+} from "./arena-digital-runtime.js";
 import {
   SQRT_EPS,
   createDynamicFunction,
@@ -47,6 +57,8 @@ export interface ArenaBlockCompilerHost {
   frictionStateMappings?: unknown[] | undefined;
   fmuRegistry?: FmuSubsystemRegistry | undefined;
   fmuLoader?: ((fmuPath: string, instance: FmuInstanceMetadata) => FmuSubsystem) | undefined;
+  clockedRuntime?: ArenaClockedRuntime | null | undefined;
+  digitalRuntime?: ArenaDigitalRuntime | null | undefined;
   getNewtonScratchDualStack(): Float64Array;
   solveNewtonBlock(block: Extract<ArenaExecutionBlock, { type: "system" }>, valuesByStringId: Float64Array): void;
 }
@@ -66,6 +78,10 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
       return arena.getExprData1(exprId).toString();
     case ExprKind.Name: {
       const nameId = arena.getExprData1(exprId);
+      const nameStr = arena.interner.resolve(nameId);
+      if (nameStr && nameStr.includes("[") && arena.lookupVariable(nameId) < 0) {
+        return `helpers.evalDynamicName(${JSON.stringify(nameStr)}, env)`;
+      }
       return `env[${nameId}]`;
     }
     case ExprKind.Der: {
@@ -258,6 +274,25 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
 
       return `helpers.evalExpr(${exprId}, env)`;
     }
+    case ExprKind.Subscript: {
+      const baseId = arena.getExprData1(exprId);
+      const firstIdxId = arena.getExprLeft(exprId);
+      const rawCount = arena.getExprRight(exprId);
+      const idxCount =
+        rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstIdxId >= 0 && firstIdxId !== 0xffffffff ? 1 : 0;
+      if (baseId >= 0 && arena.getExprKind(baseId) === ExprKind.Name && idxCount >= 1) {
+        const baseName = arena.interner.resolve(arena.getExprData1(baseId)) ?? "";
+        if (baseName.includes("Electrical.Digital.Tables.")) {
+          const idxJsList: string[] = [];
+          for (let i = 0; i < idxCount; i++) {
+            const idxExprId = i === 0 ? firstIdxId : arena.getExprLeft(exprId + i);
+            idxJsList.push(arenaExprToJs(arena, idxExprId));
+          }
+          return `helpers.evalDigitalTable(${exprId}, ${JSON.stringify(baseName)}, [${idxJsList.join(", ")}], env)`;
+        }
+      }
+      return `helpers.evalExpr(${exprId}, env)`;
+    }
     default:
       return `helpers.evalExpr(${exprId}, env)`;
   }
@@ -311,8 +346,16 @@ export function compileArenaTornPlan(
         const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
         return evalTimeTableTmax(cached);
       },
-      getNextTimeEvent: (_tableIdStrId: number, _timeIn: number) => {
-        return 1e100;
+      getNextTimeEvent: (tableIdStrId: number, timeIn: number) => {
+        const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
+        return evalTimeTableNextEvent(cached, timeIn);
+      },
+      evalDigitalTable: (exprId: number, tableName: string, indices: number[], env: Float64Array) => {
+        const res = evalDigitalTableByName(tableName, indices);
+        return res !== null ? res : evaluateArenaRuntime(host.arena, exprId, env, host.preValuesByStringId);
+      },
+      evalDynamicName: (rawName: string, env: Float64Array) => {
+        return evalDynamicDigitalNameStr(host.arena, rawName, env, host.preValuesByStringId);
       },
       evalExpr: (exprId: number, env: Float64Array) => {
         return evaluateArenaRuntime(host.arena, exprId, env, host.preValuesByStringId);
@@ -343,9 +386,36 @@ export function compileArenaTornPlan(
 export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64Array) => void) | null {
   try {
     const arena = host.arena;
-    if (host.executionBlocks.length === 0) return () => {};
+    const hasTimeTables = Boolean(host.clockedRuntime?.hasTimeTables);
+    const hasDigitalTables = Boolean(host.digitalRuntime?.hasDigitalTables);
+    const hasDigitalAlg = arena.algorithmSections.length > 0 && Boolean(host.digitalRuntime);
+    const hasUnhandledIfEq = (() => {
+      const coveredEqs = new Set<number>();
+      for (const b of host.executionBlocks) {
+        if (b.type === "system") {
+          for (const e of b.eqIdxs) coveredEqs.add(e);
+        }
+      }
+      for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+        if (arena.isEqRemoved(eqIdx) || arena.isEqInitial(eqIdx)) continue;
+        if (arena.getEqKind(eqIdx) !== EqKind.If) continue;
+        if (host.clockedRuntime?.clockedEqIndices.has(eqIdx)) continue;
+        if (!coveredEqs.has(eqIdx)) return true;
+      }
+      return false;
+    })();
+    if (
+      host.executionBlocks.length === 0 &&
+      !hasTimeTables &&
+      !hasUnhandledIfEq &&
+      !hasDigitalTables &&
+      !hasDigitalAlg
+    ) {
+      return () => {};
+    }
 
     const systemBlocks: Extract<ArenaExecutionBlock, { type: "system" }>[] = [];
+    const timeId = arena.interner.intern("time");
 
     // 1. Runtime helper table passed into compiled closures for external tables, fallback expressions, and Newton blocks
     const helpers = {
@@ -365,8 +435,25 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
         const cached = getOrCreateCachedTable(arena, tableIdStrId);
         return evalTimeTableTmax(cached);
       },
-      getNextTimeEvent: (_tableIdStrId: number, _timeIn: number) => {
-        return 1e100;
+      getNextTimeEvent: (tableIdStrId: number, timeIn: number) => {
+        const cached = getOrCreateCachedTable(arena, tableIdStrId);
+        return evalTimeTableNextEvent(cached, timeIn);
+      },
+      evalDigitalTable: (exprId: number, tableName: string, indices: number[], env: Float64Array) => {
+        const res = evalDigitalTableByName(tableName, indices);
+        return res !== null ? res : evaluateArenaRuntime(arena, exprId, env, host.preValuesByStringId);
+      },
+      evalDynamicName: (rawName: string, env: Float64Array) => {
+        return evalDynamicDigitalNameStr(arena, rawName, env, host.preValuesByStringId);
+      },
+      ensureDigitalTables: (env: Float64Array) => {
+        host.digitalRuntime?.populateTables(env);
+      },
+      runDigitalAlgs: (env: Float64Array) => {
+        executeDigitalAlgorithmSections(arena, env, host.preValuesByStringId);
+      },
+      syncTimeTables: (env: Float64Array) => {
+        host.clockedRuntime?.syncTimeTablesForEval(env[timeId] ?? 0, env);
       },
       evalExpr: (exprId: number, env: Float64Array) => {
         return evaluateArenaRuntime(arena, exprId, env, host.preValuesByStringId);
@@ -603,11 +690,16 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
     // so analytical residual/Jacobian closures are compiled.
     const hasAnySystemBlock = host.executionBlocks.some((b) => b.type === "system" && b.vars.length > 0);
     if (
-      host.executionBlocks.length > 4000 ||
-      (!hasAnySystemBlock &&
-        (host.executionBlocks.length > 500 ||
-          (host.executionBlocks.length > 50 &&
-            typeof (arena as unknown as { exports?: WasmArenaExports }).exports?.sim_evalFlatBytecode === "function")))
+      !hasTimeTables &&
+      !hasUnhandledIfEq &&
+      !hasDigitalTables &&
+      !hasDigitalAlg &&
+      (host.executionBlocks.length > 4000 ||
+        (!hasAnySystemBlock &&
+          (host.executionBlocks.length > 500 ||
+            (host.executionBlocks.length > 50 &&
+              typeof (arena as unknown as { exports?: WasmArenaExports }).exports?.sim_evalFlatBytecode ===
+                "function"))))
     ) {
       const flatBc = compileArenaFlatBytecode(host, helpers);
       if (flatBc) return flatBc;
@@ -746,18 +838,415 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
     const chunks: CompiledBlockChunk[] = [];
     let currentLines: string[] = [];
 
-    for (const block of host.executionBlocks) {
+    const managedTimeTableIds = hasTimeTables ? host.clockedRuntime!.getTimeTableManagedNameIds() : null;
+    if (hasTimeTables) {
+      currentLines.push("helpers.syncTimeTables(env);");
+    }
+    const managedDigitalTransportIds = host.digitalRuntime?.getManagedTransportNameIds() ?? null;
+    const algWrittenVars = hasDigitalAlg ? collectAlgorithmWrittenVarIdxs(arena) : null;
+    const algWrittenNameIds = new Set<number>();
+    if (algWrittenVars) {
+      for (const vIdx of algWrittenVars) {
+        algWrittenNameIds.add(arena.getVarNameId(vIdx));
+      }
+    }
+    const allSingleTargetNameIds = new Set<number>();
+    const nonAliasSingleIds = new Set<number>();
+    const stateNameIds = new Set<number>();
+    for (const sVarIdx of host.stateVars) {
+      stateNameIds.add(arena.getVarNameId(sVarIdx));
+    }
+    const drivenAliasCliqueByNid = new Map<number, { driverNid: number; members: number[] }>();
+    const postBlockAliasPropagations = new Map<number, Array<{ targetNid: number; driverNid: number }>>();
+    if (algWrittenVars && (algWrittenVars.size > 0 || (managedDigitalTransportIds?.size ?? 0) > 0)) {
+      const aliasAdj = new Map<number, Set<number>>();
+      const addAliasEdge = (aId: number, bId: number): void => {
+        if (aId < 0 || bId < 0 || aId === bId) return;
+        let sa = aliasAdj.get(aId);
+        if (!sa) {
+          sa = new Set();
+          aliasAdj.set(aId, sa);
+        }
+        sa.add(bId);
+        let sb = aliasAdj.get(bId);
+        if (!sb) {
+          sb = new Set();
+          aliasAdj.set(bId, sb);
+        }
+        sb.add(aId);
+      };
+      const singleWriterBlockIdx = new Map<number, number>();
+      for (let bIdx = 0; bIdx < host.executionBlocks.length; bIdx++) {
+        const blk = host.executionBlocks[bIdx]!;
+        if (blk.type !== "single") continue;
+        const lhsNid = arena.getVarNameId(blk.varIdx);
+        allSingleTargetNameIds.add(lhsNid);
+        if (blk.exprId >= 0 && arena.getExprKind(blk.exprId) === ExprKind.Name) {
+          addAliasEdge(lhsNid, arena.getExprData1(blk.exprId));
+        } else {
+          nonAliasSingleIds.add(lhsNid);
+          singleWriterBlockIdx.set(lhsNid, bIdx);
+        }
+      }
+      if (host.executionBlocks.length === 0) {
+        for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+          if (arena.isEqRemoved(eqIdx) || arena.isEqInitial(eqIdx)) continue;
+          if (arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
+          const lhsId = arena.getEqLhs(eqIdx);
+          const rhsId = arena.getEqRhs(eqIdx);
+          if (arena.getExprKind(lhsId) === ExprKind.Name && arena.getExprKind(rhsId) === ExprKind.Name) {
+            addAliasEdge(arena.getExprData1(lhsId), arena.getExprData1(rhsId));
+          }
+        }
+      }
+      const aliasArena = arena as unknown as {
+        isVarRemoved?: (v: number) => boolean;
+        getAlias?: (v: number) => number;
+        isAliasNegated?: (v: number) => boolean;
+      };
+      if (typeof aliasArena.getAlias === "function" && typeof aliasArena.isVarRemoved === "function") {
+        for (let v = 0; v < arena.varCount; v++) {
+          if (!aliasArena.isVarRemoved(v)) continue;
+          if (typeof aliasArena.isAliasNegated === "function" && aliasArena.isAliasNegated(v)) continue;
+          const targetId = aliasArena.getAlias(v);
+          if (targetId > 0) {
+            addAliasEdge(arena.getVarNameId(v), targetId);
+          }
+        }
+      }
+      const visited = new Set<number>();
+      for (const startNid of aliasAdj.keys()) {
+        if (visited.has(startNid)) continue;
+        const comp: number[] = [];
+        const queue: number[] = [startNid];
+        visited.add(startNid);
+        for (let q = 0; q < queue.length; q++) {
+          const cur = queue[q]!;
+          comp.push(cur);
+          const nbrs = aliasAdj.get(cur);
+          if (nbrs) {
+            for (const nxt of nbrs) {
+              if (!visited.has(nxt)) {
+                visited.add(nxt);
+                queue.push(nxt);
+              }
+            }
+          }
+        }
+        const drivers: number[] = [];
+        const nonAliasDrivers: number[] = [];
+        let hasExternalWriter = false;
+        for (const nid of comp) {
+          if (managedDigitalTransportIds?.has(nid) || algWrittenNameIds.has(nid)) {
+            drivers.push(nid);
+          } else if (nonAliasSingleIds.has(nid)) {
+            nonAliasDrivers.push(nid);
+          } else if (stateNameIds.has(nid) || nid === timeId) {
+            hasExternalWriter = true;
+          }
+        }
+        if (drivers.length === 1 && nonAliasDrivers.length === 0 && !hasExternalWriter) {
+          const driverNid = drivers[0]!;
+          const entry = { driverNid, members: comp };
+          for (const nid of comp) {
+            drivenAliasCliqueByNid.set(nid, entry);
+          }
+          for (const nid of comp) {
+            if (nid !== driverNid && !stateNameIds.has(nid)) {
+              currentLines.push(`env[${nid}] = env[${driverNid}];`);
+              continuousChangingIds.add(nid);
+            }
+          }
+        } else if (drivers.length === 0 && nonAliasDrivers.length === 1 && !hasExternalWriter) {
+          const driverNid = nonAliasDrivers[0]!;
+          const writerBlock = singleWriterBlockIdx.get(driverNid);
+          if (writerBlock !== undefined) {
+            const entry = { driverNid, members: comp };
+            for (const nid of comp) {
+              drivenAliasCliqueByNid.set(nid, entry);
+            }
+            let props = postBlockAliasPropagations.get(writerBlock);
+            if (!props) {
+              props = [];
+              postBlockAliasPropagations.set(writerBlock, props);
+            }
+            for (const nid of comp) {
+              if (nid !== driverNid && !stateNameIds.has(nid)) {
+                props.push({ targetNid: nid, driverNid });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Map single-assigned variable nameIds to block indices so unhandled EqKind.If equations
+    // (e.g., KinematicPTP or Digital.Sources.Pulse) execute immediately after their inputs are ready.
+    const writtenNameToBlockIdx = new Map<number, number>();
+    const writtenDerNameIds = new Set<number>();
+    const stateDerChildNameId = new Map<number, number>();
+    for (let bIdx = 0; bIdx < host.executionBlocks.length; bIdx++) {
+      const blk = host.executionBlocks[bIdx]!;
+      if (blk.type === "single") {
+        const nid = arena.getVarNameId(blk.varIdx);
+        writtenNameToBlockIdx.set(nid, bIdx);
+        const vn = arena.getVarName(blk.varIdx);
+        if (vn.startsWith("der(") && vn.endsWith(")")) {
+          writtenDerNameIds.add(nid);
+          const innerName = vn.slice(4, -1);
+          const innerNameId = arena.interner.intern(innerName);
+          if (arena.getExprKind(blk.exprId) === ExprKind.Name) {
+            stateDerChildNameId.set(innerNameId, arena.getExprData1(blk.exprId));
+          }
+        }
+      } else if (blk.type === "system") {
+        for (const vIdx of blk.vars) {
+          const nid = arena.getVarNameId(vIdx);
+          writtenNameToBlockIdx.set(nid, bIdx);
+          if (arena.getVarName(vIdx).startsWith("der(")) writtenDerNameIds.add(nid);
+        }
+      }
+    }
+
+    interface IfBranchNode {
+      kind?: number | undefined;
+      conditionExprId?: number | undefined;
+      thenEquations?: unknown[] | undefined;
+      elseIfClauses?: Array<{ conditionExprId: number; bodyEquations: unknown[] }> | undefined;
+      elseEquations?: unknown[] | undefined;
+      lhsExprId?: number | undefined;
+      rhsExprId?: number | undefined;
+    }
+
+    const collectExprNameIds = (eId: number, out: Set<number>): void => {
+      if (eId < 0) return;
+      const k = arena.getExprKind(eId);
+      if (k === ExprKind.Name) {
+        out.add(arena.getExprData1(eId));
+      } else if (k === ExprKind.Binary) {
+        collectExprNameIds(arena.getExprLeft(eId), out);
+        collectExprNameIds(arena.getExprRight(eId), out);
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        collectExprNameIds(arena.getExprLeft(eId), out);
+      } else if (k === ExprKind.IfElse) {
+        collectExprNameIds(arena.getExprData1(eId), out);
+        collectExprNameIds(arena.getExprLeft(eId), out);
+        collectExprNameIds(arena.getExprRight(eId), out);
+      } else if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(eId);
+        const firstArg = arena.getExprLeft(eId);
+        for (let a = 0; a < argc; a++) {
+          collectExprNameIds(a === 0 ? firstArg : arena.getExprLeft(eId + a), out);
+        }
+      }
+    };
+
+    const resolveIfConditionExprId = (node: IfBranchNode | undefined): number => {
+      if (!node) return -1;
+      if (typeof node.conditionExprId === "number" && node.conditionExprId >= 0) {
+        return node.conditionExprId;
+      }
+      if (node.kind === EqKind.If && typeof node.lhsExprId === "number" && node.lhsExprId >= 0) {
+        return node.lhsExprId;
+      }
+      return -1;
+    };
+
+    const collectIfNodeReadsWrites = (
+      node: IfBranchNode | undefined,
+      reads: Set<number>,
+      writes: Set<number>,
+    ): void => {
+      if (!node || typeof node !== "object") return;
+      const condId = resolveIfConditionExprId(node);
+      if (condId >= 0) {
+        collectExprNameIds(condId, reads);
+      }
+      const visitList = (list: unknown[] | undefined): void => {
+        if (!list) return;
+        for (const item of list) {
+          if (!item || typeof item !== "object") continue;
+          const sub = item as IfBranchNode;
+          if (sub.kind === EqKind.If || typeof sub.conditionExprId === "number") {
+            collectIfNodeReadsWrites(sub, reads, writes);
+          } else if (
+            sub.kind === EqKind.Simple &&
+            typeof sub.lhsExprId === "number" &&
+            typeof sub.rhsExprId === "number"
+          ) {
+            if (arena.getExprKind(sub.lhsExprId) === ExprKind.Name) {
+              writes.add(arena.getExprData1(sub.lhsExprId));
+            }
+            collectExprNameIds(sub.rhsExprId, reads);
+          }
+        }
+      };
+      visitList(node.thenEquations);
+      if (node.elseIfClauses) {
+        for (const ec of node.elseIfClauses) {
+          if (ec.conditionExprId >= 0) collectExprNameIds(ec.conditionExprId, reads);
+          visitList(ec.bodyEquations);
+        }
+      }
+      visitList(node.elseEquations);
+    };
+
+    const emitIfBranchList = (list: unknown[] | undefined, outLines: string[]): void => {
+      if (!list) return;
+      for (const item of list) {
+        if (!item || typeof item !== "object") continue;
+        const sub = item as IfBranchNode;
+        if (sub.kind === EqKind.If || typeof sub.conditionExprId === "number") {
+          emitIfNodeJs(sub, outLines);
+        } else if (
+          sub.kind === EqKind.Simple &&
+          typeof sub.lhsExprId === "number" &&
+          typeof sub.rhsExprId === "number"
+        ) {
+          if (arena.getExprKind(sub.lhsExprId) !== ExprKind.Name) continue;
+          const lhsNameId = arena.getExprData1(sub.lhsExprId);
+          if (managedTimeTableIds?.has(lhsNameId)) continue;
+          const targetVarIdx = arena.lookupVariable(lhsNameId);
+          if (targetVarIdx >= 0 && host.stateVars.has(targetVarIdx)) {
+            const firstDerTargetId = stateDerChildNameId.get(lhsNameId);
+            if (firstDerTargetId !== undefined) {
+              const firstDerVarIdx = arena.lookupVariable(firstDerTargetId);
+              const firstDerName = arena.interner.resolve(firstDerTargetId);
+              if (firstDerVarIdx >= 0 && host.stateVars.has(firstDerVarIdx) && firstDerName) {
+                const secondDerId = arena.interner.intern(`der(${firstDerName})`);
+                if (!writtenDerNameIds.has(secondDerId) && arena.lookupVariable(secondDerId) >= 0) {
+                  const d1Expr = differentiateArenaExpression(arena, sub.rhsExprId, timeId);
+                  const d2Expr = differentiateArenaExpression(arena, d1Expr, timeId);
+                  outLines.push(`env[${secondDerId}] = ${exprToJs(d2Expr)};`);
+                }
+              }
+            } else {
+              const sName = arena.interner.resolve(lhsNameId);
+              if (sName) {
+                const derSId = arena.interner.intern(`der(${sName})`);
+                if (!writtenDerNameIds.has(derSId) && arena.lookupVariable(derSId) >= 0) {
+                  const d1Expr = differentiateArenaExpression(arena, sub.rhsExprId, timeId);
+                  outLines.push(`env[${derSId}] = ${exprToJs(d1Expr)};`);
+                }
+              }
+            }
+          } else {
+            outLines.push(`env[${lhsNameId}] = ${exprToJs(sub.rhsExprId)};`);
+          }
+        }
+      }
+    };
+
+    const emitIfNodeJs = (node: IfBranchNode | undefined, outLines: string[]): void => {
+      const condExprId = resolveIfConditionExprId(node);
+      if (!node || condExprId < 0) return;
+      outLines.push(`if ((${exprToJs(condExprId)}) !== 0) {`);
+      emitIfBranchList(node.thenEquations, outLines);
+      if (node.elseIfClauses) {
+        for (const ec of node.elseIfClauses) {
+          outLines.push(`} else if ((${exprToJs(ec.conditionExprId)}) !== 0) {`);
+          emitIfBranchList(ec.bodyEquations, outLines);
+        }
+      }
+      if (node.elseEquations && node.elseEquations.length > 0) {
+        outLines.push("} else {");
+        emitIfBranchList(node.elseEquations, outLines);
+      }
+      outLines.push("}");
+    };
+
+    const ifEqsByAnchor = new Map<number, IfBranchNode[]>();
+    if (hasUnhandledIfEq) {
+      const coveredEqs = new Set<number>();
+      for (const b of host.executionBlocks) {
+        if (b.type === "system") {
+          for (const e of b.eqIdxs) coveredEqs.add(e);
+        }
+      }
+      for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+        if (arena.isEqRemoved(eqIdx) || arena.isEqInitial(eqIdx)) continue;
+        if (arena.getEqKind(eqIdx) !== EqKind.If) continue;
+        if (host.clockedRuntime?.clockedEqIndices.has(eqIdx)) continue;
+        if (coveredEqs.has(eqIdx)) continue;
+        const meta = arena.getIfEquationMeta?.(eqIdx) as IfBranchNode | undefined;
+        if (!meta) continue;
+        const reads = new Set<number>();
+        const writes = new Set<number>();
+        collectIfNodeReadsWrites(meta, reads, writes);
+        let anchor = -1;
+        for (const rId of reads) {
+          if (writes.has(rId)) continue;
+          const bIdx = writtenNameToBlockIdx.get(rId);
+          if (bIdx !== undefined && bIdx > anchor) anchor = bIdx;
+        }
+        let arr = ifEqsByAnchor.get(anchor);
+        if (!arr) {
+          arr = [];
+          ifEqsByAnchor.set(anchor, arr);
+        }
+        arr.push(meta);
+      }
+    }
+
+    const preIfs = ifEqsByAnchor.get(-1);
+    if (preIfs) {
+      for (const meta of preIfs) {
+        emitIfNodeJs(meta, currentLines);
+      }
+    }
+
+    for (let blockIdx = 0; blockIdx < host.executionBlocks.length; blockIdx++) {
+      const block = host.executionBlocks[blockIdx]!;
       if (block.type === "single") {
         const varNameId = arena.getVarNameId(block.varIdx);
-        const exprJs = exprToJs(block.exprId);
-        if (
-          hasContinuousSideEffects ||
-          exprJs.includes("helpers.") ||
-          exprDependsOnVars(block.exprId, continuousChangingIds)
-        ) {
-          continuousChangingIds.add(varNameId);
+        const clique = drivenAliasCliqueByNid.get(varNameId);
+        const isCliqueAlias =
+          clique !== undefined &&
+          block.exprId >= 0 &&
+          arena.getExprKind(block.exprId) === ExprKind.Name &&
+          drivenAliasCliqueByNid.get(arena.getExprData1(block.exprId)) === clique;
+        if (managedTimeTableIds?.has(varNameId) || managedDigitalTransportIds?.has(varNameId) || isCliqueAlias) {
+          // Handled by ClockedTimeTableRuntime, DigitalTransportDelayRuntime, or driven alias clique
+        } else if (algWrittenVars?.has(block.varIdx)) {
+          // BLT inverted an alias between an algorithm output and a connected pin variable:
+          // forward the algorithm-written value outward instead of overwriting it.
+          if (arena.getExprKind(block.exprId) === ExprKind.Name) {
+            const rhsNameId = arena.getExprData1(block.exprId);
+            const rhsVarIdx = arena.lookupVariable(rhsNameId);
+            if (
+              rhsVarIdx >= 0 &&
+              !algWrittenVars.has(rhsVarIdx) &&
+              !host.stateVars.has(rhsVarIdx) &&
+              !allSingleTargetNameIds.has(rhsNameId)
+            ) {
+              currentLines.push(`env[${rhsNameId}] = env[${varNameId}];`);
+              continuousChangingIds.add(rhsNameId);
+            }
+          }
+        } else {
+          const exprJs = exprToJs(block.exprId);
+          if (
+            hasContinuousSideEffects ||
+            exprJs.includes("helpers.") ||
+            exprDependsOnVars(block.exprId, continuousChangingIds)
+          ) {
+            continuousChangingIds.add(varNameId);
+          }
+          currentLines.push(`env[${varNameId}] = ${exprJs};`);
         }
-        currentLines.push(`env[${varNameId}] = ${exprJs};`);
+        const postIfs = ifEqsByAnchor.get(blockIdx);
+        if (postIfs) {
+          for (const meta of postIfs) {
+            emitIfNodeJs(meta, currentLines);
+          }
+        }
+        const postAliases = postBlockAliasPropagations.get(blockIdx);
+        if (postAliases) {
+          for (const pa of postAliases) {
+            currentLines.push(`env[${pa.targetNid}] = env[${pa.driverNid}];`);
+            continuousChangingIds.add(pa.targetNid);
+          }
+        }
         if (currentLines.length >= CHUNK_SIZE) {
           chunks.push(createDynamicFunction("env", "helpers", currentLines.join("\n")) as CompiledBlockChunk);
           currentLines = [];
@@ -917,13 +1406,37 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
       chunks.push(createDynamicFunction("env", "helpers", currentLines.join("\n")) as CompiledBlockChunk);
     }
 
-    if (chunks.length === 1) {
-      const c0 = chunks[0]!;
-      return (env: Float64Array) => c0(env, helpers);
+    const runChunksFn: (env: Float64Array) => void =
+      chunks.length === 0
+        ? () => {}
+        : chunks.length === 1
+          ? (
+              (c0) => (env: Float64Array) =>
+                c0(env, helpers)
+            )(chunks[0]!)
+          : (env: Float64Array) => {
+              for (const chunk of chunks) chunk(env, helpers);
+            };
+
+    if (hasDigitalAlg) {
+      return (env: Float64Array) => {
+        if (hasDigitalTables) helpers.ensureDigitalTables(env);
+        for (let wave = 0; wave < 8; wave++) {
+          helpers.runDigitalAlgs(env);
+          runChunksFn(env);
+        }
+        helpers.runDigitalAlgs(env);
+      };
     }
-    return (env: Float64Array) => {
-      for (const chunk of chunks) chunk(env, helpers);
-    };
+
+    if (hasDigitalTables) {
+      return (env: Float64Array) => {
+        helpers.ensureDigitalTables(env);
+        runChunksFn(env);
+      };
+    }
+
+    return runChunksFn;
   } catch {
     return null;
   }
@@ -1110,7 +1623,9 @@ function hasComplexArenaEventCallbacks(host: ArenaBlockCompilerHost): boolean {
     (host.fmuMappings?.length ?? 0) > 0 ||
     (host.frictionStateMappings?.length ?? 0) > 0 ||
     (host.assertions?.length ?? 0) > 0 ||
-    (host.arena.algorithmSections?.length ?? 0) > 0
+    (host.arena.algorithmSections?.length ?? 0) > 0 ||
+    Boolean(host.digitalRuntime) ||
+    Boolean(host.clockedRuntime?.hasClocks)
   );
 }
 

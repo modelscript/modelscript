@@ -44,6 +44,8 @@ function createCountingLoaders(): {
 } {
   const counts: Record<LoadablePluginCluster, number> = {
     heritage: 0,
+    pscad: 0,
+    psse: 0,
     "power-electronics": 0,
     "fluid-process-nuclear": 0,
     "multibody-robotics": 0,
@@ -129,9 +131,11 @@ describe("LSP registry cluster lazy-loading", () => {
     assert.equal(resolveLazyPluginCluster("file:///hdl/alu.vhdl"), "heritage");
 
     // Per-cluster domain IDs, extensions, and URIs
-    assert.equal(resolveLazyPluginCluster("psse"), "power-electronics");
-    assert.equal(resolveLazyPluginCluster(".raw"), "power-electronics");
-    assert.equal(resolveLazyPluginCluster("file:///grid/case14.raw"), "power-electronics");
+    assert.equal(resolveLazyPluginCluster("psse"), "psse");
+    assert.equal(resolveLazyPluginCluster("pscad"), "pscad");
+    assert.equal(resolveLazyPluginCluster(".raw"), "psse");
+    assert.equal(resolveLazyPluginCluster("file:///grid/case14.raw"), "psse");
+    assert.equal(resolveLazyPluginCluster("file:///grid/case.pscx"), "pscad");
     assert.equal(resolveLazyPluginCluster("file:///telecom/net.fiber.geojson"), "power-electronics");
 
     assert.equal(resolveLazyPluginCluster("epanet"), "fluid-process-nuclear");
@@ -187,7 +191,7 @@ describe("LSP registry cluster lazy-loading", () => {
     assert.deepEqual(resolveLazyPluginClusters("__all__"), ALL_LOADABLE_CLUSTERS);
   });
 
-  it("isolates cluster loading when opening a single domain file (e.g. .raw loads only power-electronics)", async () => {
+  it("isolates cluster loading when opening a single domain file (e.g. .raw loads only psse, .pscx loads only pscad)", async () => {
     const options = createTestOptions();
     const { counts, loaders } = createCountingLoaders();
     setLazyClusterLoadersForTest(loaders);
@@ -196,10 +200,12 @@ describe("LSP registry cluster lazy-loading", () => {
     await ensureLazyLanguagePluginLoaded("pscad", options);
     await ensureLazyLanguagePluginLoaded(".dss", options);
 
+    assert.equal(counts.psse, 1, "psse loader should be called once and memoized");
+    assert.equal(counts.pscad, 1, "pscad loader should be called once and memoized");
     assert.equal(counts["power-electronics"], 1, "power-electronics loader should be called once and memoized");
     for (const cluster of ALL_LOADABLE_CLUSTERS) {
-      if (cluster !== "power-electronics") {
-        assert.equal(counts[cluster], 0, `Opening power-electronics files must not load '${cluster}'`);
+      if (cluster !== "psse" && cluster !== "pscad" && cluster !== "power-electronics") {
+        assert.equal(counts[cluster], 0, `Opening power/grid files must not load '${cluster}'`);
       }
     }
   });
@@ -226,10 +232,12 @@ describe("LSP registry cluster lazy-loading", () => {
     assert.equal(inpCounts["multibody-robotics"], 1);
     assert.equal(inpCounts.heritage, 0);
     assert.equal(inpCounts["power-electronics"], 0);
+    assert.equal(inpCounts.psse, 0);
+    assert.equal(inpCounts.pscad, 0);
     assert.equal(inpCounts["bio-chem-medical"], 0);
   });
 
-  it("loads all 8 clusters when requested with __all__", async () => {
+  it("loads all 10 clusters when requested with __all__", async () => {
     const options = createTestOptions();
     const { counts, loaders } = createCountingLoaders();
     setLazyClusterLoadersForTest(loaders);
@@ -241,22 +249,27 @@ describe("LSP registry cluster lazy-loading", () => {
     }
   });
 
-  it("loads real power-electronics cluster on demand without registering bio-chem-medical or heritage plugins", async () => {
+  it("loads real psse cluster on demand without registering unrelated power-electronics, bio-chem-medical, or heritage plugins", async () => {
     const options = createTestOptions();
     registerCoreLanguagePlugins(options);
 
     assert.equal(globalLanguageRegistry.getPluginById("psse"), undefined);
+    assert.equal(globalLanguageRegistry.getPluginById("pscad"), undefined);
     assert.equal(globalLanguageRegistry.getPluginById("sbml"), undefined);
     assert.equal(globalLanguageRegistry.getPluginById("vhdl"), undefined);
 
     await ensureLazyLanguagePluginLoaded("file:///grid/case14.raw", options);
 
-    // Power-electronics plugins are now registered
-    for (const id of DOMAIN_CLUSTER_LANGUAGE_IDS["power-electronics"]) {
-      assert.ok(globalLanguageRegistry.getPluginById(id), `Expected power-electronics plugin '${id}' to be registered`);
-    }
+    // PSSE plugin is now registered
+    assert.ok(globalLanguageRegistry.getPluginById("psse"), "Expected psse plugin to be registered");
 
     // Other clusters must STILL be unloaded
+    assert.equal(globalLanguageRegistry.getPluginById("pscad"), undefined, "standalone 'pscad' must stay unloaded");
+    assert.equal(
+      globalLanguageRegistry.getPluginById("cgmes"),
+      undefined,
+      "power-electronics 'cgmes' must stay unloaded",
+    );
     assert.equal(globalLanguageRegistry.getPluginById("sbml"), undefined, "bio-chem-medical 'sbml' must stay unloaded");
     assert.equal(globalLanguageRegistry.getPluginById("adams"), undefined, "multibody 'adams' must stay unloaded");
     assert.equal(globalLanguageRegistry.getPluginById("vhdl"), undefined, "heritage 'vhdl' must stay unloaded");
@@ -296,7 +309,9 @@ describe("LSP registry cluster lazy-loading", () => {
 
     const clusterRepresentative: Record<LoadablePluginCluster, string> = {
       heritage: "vhdl",
-      "power-electronics": "psse",
+      pscad: "pscad",
+      psse: "psse",
+      "power-electronics": "cgmes",
       "fluid-process-nuclear": "epanet",
       "multibody-robotics": "adams",
       "aerospace-controls": "simulink",

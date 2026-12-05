@@ -15,6 +15,7 @@ import {
   analyzeAlgorithmSection,
   canonicalizeScalarizedSubscripts,
   collectExprVarNames,
+  expandArrayExprForCount,
   expandForEquationArena,
   expandMultiDimIndices,
   exprStructuralKey,
@@ -65,24 +66,6 @@ function getStartAttrExprId(dae: DAEBuilder, varIdx: number): number {
     if (typeof wasmAttr === "number" && wasmAttr > 0) return wasmAttr;
   }
   return -1;
-}
-
-function areRefsKnown(dae: DAEBuilder, exprId: number, knowns: Set<string>): boolean {
-  const refs = new Set<string>();
-  collectExprVarNames(exprId, dae, refs);
-  for (const r of refs) {
-    if (knowns.has(r)) continue;
-    const rIdx = dae.getVarIdxByName(r);
-    if (rIdx >= 0) return false;
-    const bracketPos = r.indexOf("[");
-    if (bracketPos > 0) {
-      const baseName = r.slice(0, bracketPos);
-      if (dae.getVarIdxByName(baseName) >= 0 && !knowns.has(baseName)) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 /**
@@ -191,27 +174,53 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     }
   }
 
+  // Precompute referenced names once before fixed-point propagation.
+  const paramRefsList = paramWithExprs.map((p) => {
+    const refs = new Set<string>();
+    collectExprVarNames(p.exprId, dae, refs);
+    return Array.from(refs);
+  });
+  const fixedRefsList = fixedWithStartExprs.map((f) => {
+    const refs = new Set<string>();
+    collectExprVarNames(f.exprId, dae, refs);
+    return Array.from(refs);
+  });
+
   // Fixed-point propagation for parameters and fixed=true variables whose start/binding
   // expressions depend only on already-known quantities.
   let paramKnownChanged = true;
   while (paramKnownChanged) {
     paramKnownChanged = false;
-    for (const p of paramWithExprs) {
+    for (let pi = 0; pi < paramWithExprs.length; pi++) {
+      const p = paramWithExprs[pi]!;
       if (knowns.has(p.varName)) continue;
-      if (areRefsKnown(dae, p.exprId, knowns)) {
+      let allKnown = true;
+      for (const r of paramRefsList[pi]!) {
+        if (knowns.has(r)) continue;
+        const rIdx = dae.getVarIdxByName(r);
+        if (rIdx >= 0) {
+          allKnown = false;
+          break;
+        }
+        const bracketPos = r.indexOf("[");
+        if (bracketPos > 0 && dae.getVarIdxByName(r.slice(0, bracketPos)) >= 0 && !knowns.has(r.slice(0, bracketPos))) {
+          allKnown = false;
+          break;
+        }
+      }
+      if (allKnown) {
         knowns.add(p.varName);
         paramKnownChanged = true;
       }
     }
-    for (const f of fixedWithStartExprs) {
+    for (let fi = 0; fi < fixedWithStartExprs.length; fi++) {
+      const f = fixedWithStartExprs[fi]!;
       if (knowns.has(f.varName)) continue;
       // Only fold into `knowns` directly when every ref is a parameter/constant (already
       // evaluated by initializeArenaEnvironment into valuesByStringId); non-param refs
       // must remain explicit initial equations so they evaluate after their targets.
-      const refs = new Set<string>();
-      collectExprVarNames(f.exprId, dae, refs);
       let allParamOrConstKnown = true;
-      for (const r of refs) {
+      for (const r of fixedRefsList[fi]!) {
         if (r === "time") continue;
         if (!knowns.has(r)) {
           allParamOrConstKnown = false;
@@ -233,29 +242,39 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     }
   }
 
-  const initEquations: { lhs: number; rhs: number; source: "initial" | "continuous" }[] = [];
+  const initEquations: {
+    lhs: number;
+    rhs: number;
+    source: "initial" | "continuous";
+    lhsRefs?: Set<string>;
+    rhsRefs?: Set<string>;
+  }[] = [];
   const algSections: AlgSectionEntry[] = [];
   const allDerRefs = new Set<string>();
   const initReferenced = new Set<string>();
+  const initRefVisited = new Set<number>();
+  const canonMemo = new Map<number, number>();
+  const derScanRefs = new Set<string>();
+  const derScanVisited = new Set<number>();
 
   for (const p of paramWithExprs) {
     if (knowns.has(p.varName)) continue;
     if (dae.getVarShape(p.varIdx).length > 0) continue;
     const cl = dae.addNameExpr(p.varName);
-    const cr = canonicalizeScalarizedSubscripts(dae, p.exprId);
+    const cr = canonicalizeScalarizedSubscripts(dae, p.exprId, canonMemo);
     initEquations.push({ lhs: cl, rhs: cr, source: "initial" });
-    collectExprVarNames(cl, dae, initReferenced);
-    collectExprVarNames(cr, dae, initReferenced);
+    collectExprVarNames(cl, dae, initReferenced, initRefVisited);
+    collectExprVarNames(cr, dae, initReferenced, initRefVisited);
   }
 
   for (const f of fixedWithStartExprs) {
     if (knowns.has(f.varName)) continue;
     if (dae.getVarShape(f.varIdx).length > 0) continue;
     const cl = dae.addNameExpr(f.varName);
-    const cr = canonicalizeScalarizedSubscripts(dae, f.exprId);
+    const cr = canonicalizeScalarizedSubscripts(dae, f.exprId, canonMemo);
     initEquations.push({ lhs: cl, rhs: cr, source: "initial" });
-    collectExprVarNames(cl, dae, initReferenced);
-    collectExprVarNames(cr, dae, initReferenced);
+    collectExprVarNames(cl, dae, initReferenced, initRefVisited);
+    collectExprVarNames(cr, dae, initReferenced, initRefVisited);
   }
 
   const initAlgSecs = dae.initialAlgorithmSections ?? [];
@@ -270,11 +289,11 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
         analysis.simpleAssignments.length === analysis.targets.length
       ) {
         for (const a of analysis.simpleAssignments) {
-          const cl = canonicalizeScalarizedSubscripts(dae, a.lhs);
-          const cr = canonicalizeScalarizedSubscripts(dae, a.rhs);
+          const cl = canonicalizeScalarizedSubscripts(dae, a.lhs, canonMemo);
+          const cr = canonicalizeScalarizedSubscripts(dae, a.rhs, canonMemo);
           initEquations.push({ lhs: cl, rhs: cr, source: "initial" });
-          collectExprVarNames(cl, dae, initReferenced);
-          collectExprVarNames(cr, dae, initReferenced);
+          collectExprVarNames(cl, dae, initReferenced, initRefVisited);
+          collectExprVarNames(cr, dae, initReferenced, initRefVisited);
         }
       } else if (analysis.targets.length > 0) {
         for (const t of analysis.targets) initReferenced.add(t);
@@ -312,8 +331,8 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
         const rhs = dae.getStmtLeft(s);
         if (lhs >= 0 && rhs >= 0) {
           initEquations.push({ lhs, rhs, source: "initial" });
-          collectExprVarNames(lhs, dae, initReferenced);
-          collectExprVarNames(rhs, dae, initReferenced);
+          collectExprVarNames(lhs, dae, initReferenced, initRefVisited);
+          collectExprVarNames(rhs, dae, initReferenced, initRefVisited);
         }
       }
     }
@@ -328,26 +347,31 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     if (!isInit) continue;
 
     if (kind === EqKind.InitialSimple || kind === EqKind.Simple || kind === EqKind.Array) {
-      const lhsElems = flatElements(lhs, dae);
-      const rhsElems = flatElements(rhs, dae);
+      let lhsElems = flatElements(lhs, dae);
+      let rhsElems = flatElements(rhs, dae);
+      if (lhsElems.length > 1 && rhsElems.length === 1) {
+        rhsElems = expandArrayExprForCount(rhs, lhsElems.length, dae);
+      } else if (rhsElems.length > 1 && lhsElems.length === 1) {
+        lhsElems = expandArrayExprForCount(lhs, rhsElems.length, dae);
+      }
       const n = Math.max(lhsElems.length, rhsElems.length);
       for (let j = 0; j < n; j++) {
         const l = lhsElems[j] ?? lhsElems[0];
         const r = rhsElems[j] ?? rhsElems[0];
         if (l !== undefined && r !== undefined) {
-          const cl = canonicalizeScalarizedSubscripts(dae, l);
-          const cr = canonicalizeScalarizedSubscripts(dae, r);
+          const cl = canonicalizeScalarizedSubscripts(dae, l, canonMemo);
+          const cr = canonicalizeScalarizedSubscripts(dae, r, canonMemo);
           initEquations.push({ lhs: cl, rhs: cr, source: "initial" });
-          collectExprVarNames(cl, dae, initReferenced);
-          collectExprVarNames(cr, dae, initReferenced);
+          collectExprVarNames(cl, dae, initReferenced, initRefVisited);
+          collectExprVarNames(cr, dae, initReferenced, initRefVisited);
         }
       }
     } else if (kind === EqKind.InitialFor || kind === EqKind.For) {
       const expanded = expandForEquationArena(dae, i);
       for (const eq of expanded) {
         initEquations.push({ lhs: eq.lhs, rhs: eq.rhs, source: "initial" });
-        collectExprVarNames(eq.lhs, dae, initReferenced);
-        collectExprVarNames(eq.rhs, dae, initReferenced);
+        collectExprVarNames(eq.lhs, dae, initReferenced, initRefVisited);
+        collectExprVarNames(eq.rhs, dae, initReferenced, initRefVisited);
       }
     }
   }
@@ -361,22 +385,23 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     if (isInit || kind === EqKind.When) continue;
 
     if (kind === EqKind.Array || kind === EqKind.Simple) {
-      const eqRefs = new Set<string>();
-      collectExprVarNames(lhs, dae, eqRefs);
-      collectExprVarNames(rhs, dae, eqRefs);
-      for (const r of eqRefs) {
-        if (r.startsWith("der(") && r.endsWith(")")) allDerRefs.add(r);
+      collectExprVarNames(lhs, dae, derScanRefs, derScanVisited);
+      collectExprVarNames(rhs, dae, derScanRefs, derScanVisited);
+      let lhsElems = flatElements(lhs, dae);
+      let rhsElems = flatElements(rhs, dae);
+      if (lhsElems.length > 1 && rhsElems.length === 1) {
+        rhsElems = expandArrayExprForCount(rhs, lhsElems.length, dae);
+      } else if (rhsElems.length > 1 && lhsElems.length === 1) {
+        lhsElems = expandArrayExprForCount(lhs, rhsElems.length, dae);
       }
-      const lhsElems = flatElements(lhs, dae);
-      const rhsElems = flatElements(rhs, dae);
       const n = Math.max(lhsElems.length, rhsElems.length);
       for (let j = 0; j < n; j++) {
         const l = lhsElems[j] ?? lhsElems[0];
         const r = rhsElems[j] ?? rhsElems[0];
         if (l !== undefined && r !== undefined) {
           initEquations.push({
-            lhs: canonicalizeScalarizedSubscripts(dae, l),
-            rhs: canonicalizeScalarizedSubscripts(dae, r),
+            lhs: canonicalizeScalarizedSubscripts(dae, l, canonMemo),
+            rhs: canonicalizeScalarizedSubscripts(dae, r, canonMemo),
             source: "continuous",
           });
         }
@@ -384,12 +409,8 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     } else if (kind === EqKind.For) {
       const expanded = expandForEquationArena(dae, i);
       for (const eq of expanded) {
-        const eqRefs = new Set<string>();
-        collectExprVarNames(eq.lhs, dae, eqRefs);
-        collectExprVarNames(eq.rhs, dae, eqRefs);
-        for (const r of eqRefs) {
-          if (r.startsWith("der(") && r.endsWith(")")) allDerRefs.add(r);
-        }
+        collectExprVarNames(eq.lhs, dae, derScanRefs, derScanVisited);
+        collectExprVarNames(eq.rhs, dae, derScanRefs, derScanVisited);
         initEquations.push({ lhs: eq.lhs, rhs: eq.rhs, source: "continuous" });
       }
     } else if (kind === EqKind.If) {
@@ -409,8 +430,8 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
           const toRes = (eq: { lhsExprId: number; rhsExprId: number }) =>
             dae.addBinaryExpr(
               BinOp.Sub,
-              canonicalizeScalarizedSubscripts(dae, eq.lhsExprId),
-              canonicalizeScalarizedSubscripts(dae, eq.rhsExprId),
+              canonicalizeScalarizedSubscripts(dae, eq.lhsExprId, canonMemo),
+              canonicalizeScalarizedSubscripts(dae, eq.rhsExprId, canonMemo),
             );
           for (let k = 0; k < meta.thenEquations.length; k++) {
             const tEq = meta.thenEquations[k]!;
@@ -422,53 +443,52 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
             let combinedLhs: number;
             let combinedRhs: number;
             if (allSame) {
-              let rhsChain = canonicalizeScalarizedSubscripts(dae, eEq.rhsExprId);
+              let rhsChain = canonicalizeScalarizedSubscripts(dae, eEq.rhsExprId, canonMemo);
               for (let ci = elseIfs.length - 1; ci >= 0; ci--) {
                 rhsChain = dae.addIfElseExpr(
-                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId),
-                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.bodyEquations[k]!.rhsExprId),
+                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId, canonMemo),
+                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.bodyEquations[k]!.rhsExprId, canonMemo),
                   rhsChain,
                 );
               }
-              combinedLhs = canonicalizeScalarizedSubscripts(dae, tEq.lhsExprId);
+              combinedLhs = canonicalizeScalarizedSubscripts(dae, tEq.lhsExprId, canonMemo);
               combinedRhs = dae.addIfElseExpr(
-                canonicalizeScalarizedSubscripts(dae, meta.conditionExprId),
-                canonicalizeScalarizedSubscripts(dae, tEq.rhsExprId),
+                canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo),
+                canonicalizeScalarizedSubscripts(dae, tEq.rhsExprId, canonMemo),
                 rhsChain,
               );
             } else {
               let resChain = toRes(eEq);
               for (let ci = elseIfs.length - 1; ci >= 0; ci--) {
                 resChain = dae.addIfElseExpr(
-                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId),
+                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId, canonMemo),
                   toRes(elseIfs[ci]!.bodyEquations[k]!),
                   resChain,
                 );
               }
               combinedLhs = dae.addRealLiteral(0.0);
               combinedRhs = dae.addIfElseExpr(
-                canonicalizeScalarizedSubscripts(dae, meta.conditionExprId),
+                canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo),
                 toRes(tEq),
                 resChain,
               );
             }
-            const eqRefs = new Set<string>();
-            collectExprVarNames(combinedLhs, dae, eqRefs);
-            collectExprVarNames(combinedRhs, dae, eqRefs);
-            for (const r of eqRefs) {
-              if (r.startsWith("der(") && r.endsWith(")")) allDerRefs.add(r);
-            }
+            collectExprVarNames(combinedLhs, dae, derScanRefs, derScanVisited);
+            collectExprVarNames(combinedRhs, dae, derScanRefs, derScanVisited);
             initEquations.push({ lhs: combinedLhs, rhs: combinedRhs, source: "continuous" });
           }
         }
       }
     }
   }
+  for (const r of derScanRefs) {
+    if (r.startsWith("der(") && r.endsWith(")")) allDerRefs.add(r);
+  }
 
   for (const b of varWithExprs) {
     if (knowns.has(b.varName)) continue;
     const cl = dae.addNameExpr(b.varName);
-    const cr = canonicalizeScalarizedSubscripts(dae, b.exprId);
+    const cr = canonicalizeScalarizedSubscripts(dae, b.exprId, canonMemo);
     initEquations.push({ lhs: cl, rhs: cr, source: "continuous" });
   }
 
@@ -477,9 +497,10 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
   }
 
   const allReferenced = new Set<string>();
+  const allRefVisited = new Set<number>();
   for (const eq of initEquations) {
-    collectExprVarNames(eq.lhs, dae, allReferenced);
-    collectExprVarNames(eq.rhs, dae, allReferenced);
+    collectExprVarNames(eq.lhs, dae, allReferenced, allRefVisited);
+    collectExprVarNames(eq.rhs, dae, allReferenced, allRefVisited);
   }
   for (const sec of algSections) {
     for (const t of sec.targets) allReferenced.add(t);
@@ -515,23 +536,34 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
   }
 
   const seenContinuousKeys = new Set<string>();
+  const exprKeyMemo = new Map<number, string>();
+  const exprKeyIntern = new Map<string, string>();
   let writeIdx = 0;
   for (let i = 0; i < initEquations.length; i++) {
     const eq = initEquations[i]!;
-    const refs = new Set<string>();
-    collectExprVarNames(eq.lhs, dae, refs);
-    collectExprVarNames(eq.rhs, dae, refs);
+    const lhsRefs = new Set<string>();
+    const rhsRefs = new Set<string>();
+    collectExprVarNames(eq.lhs, dae, lhsRefs);
+    collectExprVarNames(eq.rhs, dae, rhsRefs);
     let hasUnknown = false;
-    for (const r of refs) {
+    for (const r of lhsRefs) {
       if (unknowns.has(r)) {
         hasUnknown = true;
         break;
       }
     }
+    if (!hasUnknown) {
+      for (const r of rhsRefs) {
+        if (unknowns.has(r)) {
+          hasUnknown = true;
+          break;
+        }
+      }
+    }
     if (!hasUnknown) continue;
 
-    const lKey = exprStructuralKey(dae, eq.lhs);
-    const rKey = exprStructuralKey(dae, eq.rhs);
+    const lKey = exprStructuralKey(dae, eq.lhs, 0, exprKeyMemo, exprKeyIntern);
+    const rKey = exprStructuralKey(dae, eq.rhs, 0, exprKeyMemo, exprKeyIntern);
     if (lKey === rKey) continue;
 
     if (eq.source === "continuous") {
@@ -540,6 +572,8 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
       seenContinuousKeys.add(pairKey);
     }
 
+    eq.lhsRefs = lhsRefs;
+    eq.rhsRefs = rhsRefs;
     initEquations[writeIdx++] = eq;
   }
   initEquations.length = writeIdx;
@@ -573,19 +607,27 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     const eqHasDer = new Uint8Array(initEquations.length);
     for (let i = 0; i < initEquations.length; i++) {
       const eq = initEquations[i]!;
-      const refs = new Set<string>();
-      collectExprVarNames(eq.lhs, dae, refs);
-      collectExprVarNames(eq.rhs, dae, refs);
       const derFirst: string[] = [];
       const nonDer: string[] = [];
-      for (const r of refs) {
-        if (!unknowns.has(r)) continue;
-        if (r.startsWith("der(") && r.endsWith(")")) {
-          derFirst.push(r);
-          eqHasDer[i] = 1;
-        } else {
-          nonDer.push(r);
+      const addSideRefs = (sideRefs: Set<string>) => {
+        for (const r of sideRefs) {
+          if (!unknowns.has(r)) continue;
+          if (r.startsWith("der(") && r.endsWith(")")) {
+            derFirst.push(r);
+            eqHasDer[i] = 1;
+          } else {
+            nonDer.push(r);
+          }
         }
+      };
+      if (eq.lhsRefs && eq.rhsRefs) {
+        addSideRefs(eq.lhsRefs);
+        addSideRefs(eq.rhsRefs);
+      } else {
+        const refs = new Set<string>();
+        collectExprVarNames(eq.lhs, dae, refs);
+        collectExprVarNames(eq.rhs, dae, refs);
+        addSideRefs(refs);
       }
       prelimEqDeps.set(i, new Set([...derFirst, ...nonDer]));
     }
@@ -704,17 +746,30 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
   }
 
   const eqDeps = new Map<number, Set<string>>();
+  const finalEqHasDer = new Uint8Array(initEquations.length);
   for (let i = 0; i < initEquations.length; i++) {
     const eq = initEquations[i]!;
-    const refs = new Set<string>();
-    collectExprVarNames(eq.lhs, dae, refs);
-    collectExprVarNames(eq.rhs, dae, refs);
     const derFirst: string[] = [];
     const nonDer: string[] = [];
-    for (const r of refs) {
-      if (!unknowns.has(r)) continue;
-      if (r.startsWith("der(") && r.endsWith(")")) derFirst.push(r);
-      else nonDer.push(r);
+    const addSideRefs = (sideRefs: Set<string>) => {
+      for (const r of sideRefs) {
+        if (!unknowns.has(r)) continue;
+        if (r.startsWith("der(") && r.endsWith(")")) {
+          derFirst.push(r);
+          finalEqHasDer[i] = 1;
+        } else {
+          nonDer.push(r);
+        }
+      }
+    };
+    if (eq.lhsRefs && eq.rhsRefs) {
+      addSideRefs(eq.lhsRefs);
+      addSideRefs(eq.rhsRefs);
+    } else {
+      const refs = new Set<string>();
+      collectExprVarNames(eq.lhs, dae, refs);
+      collectExprVarNames(eq.rhs, dae, refs);
+      addSideRefs(refs);
     }
     eqDeps.set(i, new Set([...derFirst, ...nonDer]));
   }
@@ -733,8 +788,7 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     for (let u = 0; u < totalNodes; u++) {
       if (u < initEquations.length) {
         const eq = initEquations[u]!;
-        const deps = eqDeps.get(u)!;
-        const hasDer = Array.from(deps).some((d) => d.startsWith("der(") && d.endsWith(")"));
+        const hasDer = finalEqHasDer[u] === 1;
         if (pass === 0 && eq.source !== "initial") continue;
         if (pass === 1 && (eq.source !== "continuous" || hasDer)) continue;
         if (pass === 2 && (eq.source !== "continuous" || !hasDer)) continue;
@@ -864,10 +918,16 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
       const derLhs = extractDerName(eq.lhs, dae);
       const derRhs = extractDerName(eq.rhs, dae);
 
-      const lhsRefs = new Set<string>();
-      collectExprVarNames(eq.lhs, dae, lhsRefs);
-      const rhsRefs = new Set<string>();
-      collectExprVarNames(eq.rhs, dae, rhsRefs);
+      let lhsRefs = eq.lhsRefs;
+      if (!lhsRefs) {
+        lhsRefs = new Set<string>();
+        collectExprVarNames(eq.lhs, dae, lhsRefs);
+      }
+      let rhsRefs = eq.rhsRefs;
+      if (!rhsRefs) {
+        rhsRefs = new Set<string>();
+        collectExprVarNames(eq.rhs, dae, rhsRefs);
+      }
 
       if (lhsName === varName && !rhsRefs.has(varName) && !hasUnsolvedDeps(deps, varName)) {
         blocks.push({ type: "explicit", target: varName, expr: eq.rhs });

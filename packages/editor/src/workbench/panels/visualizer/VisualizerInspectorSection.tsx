@@ -542,10 +542,10 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
             isFullScreenSplitCanvas && view === EditorView.SPLIT_ROWS
               ? `calc(${(1 - splitRatio) * 100}% + 12px)`
               : isFloatingLayout
-                ? Math.max(embed ? 44 : 12, diagnosticsBottomOffset)
-                : embed
+                ? Math.max(embed && !hideCenterFloatingToolbar ? 44 : 12, diagnosticsBottomOffset)
+                : embed && !hideCenterFloatingToolbar
                   ? Math.max(44, diagnosticsBottomOffset)
-                  : 0,
+                  : diagnosticsBottomOffset,
           boxSizing: "border-box",
           display: showAnalysisView && !effectiveShowVrRotunda ? "flex" : "none",
           flexDirection: "column",
@@ -657,6 +657,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RTM & Contracts…" />}>
                   <EditorRtmContractsPanel
                     documentUri={documentUri ?? "file:///document.mo"}
+                    code={editorValue}
                     colorMode={colorMode}
                     onRevealLine={onRevealLine}
                   />

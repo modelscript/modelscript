@@ -23,7 +23,7 @@ import {
 
 export function registerSysml2CorePlugin(options: CorePluginsOptions): void {
   const { workspaceManager, parserService } = options;
-  parserService?.registerSyntaxTables({
+  parserService?.registerSyntaxTables?.({
     sysml2: { syntaxNames: sysml2SyntaxNames, fieldNames: sysml2FieldNames },
   });
   ensureWorkspaceIndex(

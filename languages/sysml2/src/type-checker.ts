@@ -164,152 +164,159 @@ function addStdlibPkgMember(pkg: string, member: string): void {
 }
 
 const stdlibEntryById = new Map<number, SymbolEntry>();
-for (const entry of kermlStdlibEntries) {
-  stdlibEntryById.set(entry.id, entry);
-}
+let stdlibMapsInitialized = false;
 
-for (const entry of kermlStdlibEntries) {
-  if (entry.name && entry.name !== "<anonymous>") {
-    const cleanMember = stripSurroundingQuotes(entry.name.trim());
-    const rawShort = entry.metadata?.["shortName"] ?? entry.metadata?.["declaredShortName"];
-    const cleanShort =
-      typeof rawShort === "string" && rawShort.trim() && rawShort.trim() !== "<anonymous>"
-        ? stripSurroundingQuotes(rawShort.trim())
-        : "";
-    if (entry.kind === "Package") {
-      STDLIB_PACKAGES.add(cleanMember);
-    }
-    STDLIB_SYMBOLS.add(cleanMember);
-    if (cleanShort && entry.ruleName === "MetadataDefinition") {
-      STDLIB_SYMBOLS.add(cleanShort);
-    }
-    // Walk parentId chain to register member under its enclosing stdlib Package(s)
-    let currParentId = entry.parentId;
-    while (currParentId != null) {
-      const parentEntry = stdlibEntryById.get(currParentId);
-      if (!parentEntry) break;
-      if (parentEntry.name && parentEntry.name !== "<anonymous>") {
-        const cleanParent = stripSurroundingQuotes(parentEntry.name.trim());
-        addStdlibPkgMember(cleanParent, cleanMember);
-        if (cleanShort) {
-          addStdlibPkgMember(cleanParent, cleanShort);
-        }
+function ensureStdlibMapsInitialized(): void {
+  if (stdlibMapsInitialized) return;
+  stdlibMapsInitialized = true;
+
+  for (const entry of kermlStdlibEntries) {
+    stdlibEntryById.set(entry.id, entry);
+  }
+
+  for (const entry of kermlStdlibEntries) {
+    if (entry.name && entry.name !== "<anonymous>") {
+      const cleanMember = stripSurroundingQuotes(entry.name.trim());
+      const rawShort = entry.metadata?.["shortName"] ?? entry.metadata?.["declaredShortName"];
+      const cleanShort =
+        typeof rawShort === "string" && rawShort.trim() && rawShort.trim() !== "<anonymous>"
+          ? stripSurroundingQuotes(rawShort.trim())
+          : "";
+      if (entry.kind === "Package") {
+        STDLIB_PACKAGES.add(cleanMember);
       }
-      currParentId = parentEntry.parentId;
+      STDLIB_SYMBOLS.add(cleanMember);
+      if (cleanShort && entry.ruleName === "MetadataDefinition") {
+        STDLIB_SYMBOLS.add(cleanShort);
+      }
+      // Walk parentId chain to register member under its enclosing stdlib Package(s)
+      let currParentId = entry.parentId;
+      while (currParentId != null) {
+        const parentEntry = stdlibEntryById.get(currParentId);
+        if (!parentEntry) break;
+        if (parentEntry.name && parentEntry.name !== "<anonymous>") {
+          const cleanParent = stripSurroundingQuotes(parentEntry.name.trim());
+          addStdlibPkgMember(cleanParent, cleanMember);
+          if (cleanShort) {
+            addStdlibPkgMember(cleanParent, cleanShort);
+          }
+        }
+        currParentId = parentEntry.parentId;
+      }
     }
   }
-}
 
-for (const scalarType of [
-  "Real",
-  "Integer",
-  "Boolean",
-  "String",
-  "Natural",
-  "Positive",
-  "UnlimitedNatural",
-  "Complex",
-  "Rational",
-  "NumericalValue",
-  "ScalarValue",
-  "DataValue",
-]) {
-  addStdlibPkgMember("ScalarValues", scalarType);
-  addStdlibPkgMember("CoreTypes", scalarType);
-}
+  for (const scalarType of [
+    "Real",
+    "Integer",
+    "Boolean",
+    "String",
+    "Natural",
+    "Positive",
+    "UnlimitedNatural",
+    "Complex",
+    "Rational",
+    "NumericalValue",
+    "ScalarValue",
+    "DataValue",
+  ]) {
+    addStdlibPkgMember("ScalarValues", scalarType);
+    addStdlibPkgMember("CoreTypes", scalarType);
+  }
 
-const ISQ_FAMILY_PACKAGES = [
-  "ISQ",
-  "ISQBase",
-  "ISQSpaceTime",
-  "ISQMechanics",
-  "ISQThermodynamics",
-  "ISQElectromagnetism",
-  "ISQAcoustics",
-  "ISQOptics",
-  "ISQLight",
-  "ISQChemistryMolecular",
-  "ISQAtomicNuclear",
-  "Quantities",
-];
-const baseIsqMembers = new Set<string>(["Real"]);
-for (const pkg of ISQ_FAMILY_PACKAGES) {
-  for (const m of STDLIB_PACKAGE_MEMBERS.get(pkg) ?? []) {
-    baseIsqMembers.add(m);
+  const ISQ_FAMILY_PACKAGES = [
+    "ISQ",
+    "ISQBase",
+    "ISQSpaceTime",
+    "ISQMechanics",
+    "ISQThermodynamics",
+    "ISQElectromagnetism",
+    "ISQAcoustics",
+    "ISQOptics",
+    "ISQLight",
+    "ISQChemistryMolecular",
+    "ISQAtomicNuclear",
+    "Quantities",
+  ];
+  const baseIsqMembers = new Set<string>(["Real"]);
+  for (const pkg of ISQ_FAMILY_PACKAGES) {
+    for (const m of STDLIB_PACKAGE_MEMBERS.get(pkg) ?? []) {
+      baseIsqMembers.add(m);
+    }
   }
-}
-for (const dimKey of Object.keys(KNOWN_DIMENSIONS)) {
-  baseIsqMembers.add(dimKey);
-  baseIsqMembers.add(`${dimKey}Value`);
-  STDLIB_SYMBOLS.add(`${dimKey}Value`);
-}
-for (const pkg of ISQ_FAMILY_PACKAGES) {
-  for (const m of baseIsqMembers) {
-    addStdlibPkgMember(pkg, m);
+  for (const dimKey of Object.keys(KNOWN_DIMENSIONS)) {
+    baseIsqMembers.add(dimKey);
+    baseIsqMembers.add(`${dimKey}Value`);
+    STDLIB_SYMBOLS.add(`${dimKey}Value`);
   }
-}
+  for (const pkg of ISQ_FAMILY_PACKAGES) {
+    for (const m of baseIsqMembers) {
+      addStdlibPkgMember(pkg, m);
+    }
+  }
 
-const SI_FAMILY_PACKAGES = [
-  "SI",
-  "SIBaseUnits",
-  "SIDerivedUnits",
-  "USCustomaryUnits",
-  "MeasurementReferences",
-  "UnitsAndScales",
-];
-const baseSiMembers = new Set<string>(Object.keys(KNOWN_DIMENSIONS));
-for (const pkg of SI_FAMILY_PACKAGES) {
-  for (const m of STDLIB_PACKAGE_MEMBERS.get(pkg) ?? []) {
-    baseSiMembers.add(m);
+  const SI_FAMILY_PACKAGES = [
+    "SI",
+    "SIBaseUnits",
+    "SIDerivedUnits",
+    "USCustomaryUnits",
+    "MeasurementReferences",
+    "UnitsAndScales",
+  ];
+  const baseSiMembers = new Set<string>(Object.keys(KNOWN_DIMENSIONS));
+  for (const pkg of SI_FAMILY_PACKAGES) {
+    for (const m of STDLIB_PACKAGE_MEMBERS.get(pkg) ?? []) {
+      baseSiMembers.add(m);
+    }
   }
-}
-for (const pkg of SI_FAMILY_PACKAGES) {
-  for (const m of baseSiMembers) {
-    addStdlibPkgMember(pkg, m);
+  for (const pkg of SI_FAMILY_PACKAGES) {
+    for (const m of baseSiMembers) {
+      addStdlibPkgMember(pkg, m);
+    }
   }
-}
 
-const FUNCTION_FAMILY_PACKAGES = [
-  "NumericalFunctions",
-  "TrigFunctions",
-  "DataFunctions",
-  "SequenceFunctions",
-  "ControlFunctions",
-  "VectorCalculations",
-];
-const baseFnMembers = new Set<string>([
-  "sin",
-  "cos",
-  "tan",
-  "asin",
-  "acos",
-  "atan",
-  "atan2",
-  "sinh",
-  "cosh",
-  "tanh",
-  "sqrt",
-  "exp",
-  "log",
-  "ln",
-  "abs",
-  "min",
-  "max",
-  "sum",
-  "product",
-  "size",
-  "isEmpty",
-  "notEmpty",
-]);
-for (const pkg of FUNCTION_FAMILY_PACKAGES) {
-  for (const m of STDLIB_PACKAGE_MEMBERS.get(pkg) ?? []) {
-    baseFnMembers.add(m);
+  const FUNCTION_FAMILY_PACKAGES = [
+    "NumericalFunctions",
+    "TrigFunctions",
+    "DataFunctions",
+    "SequenceFunctions",
+    "ControlFunctions",
+    "VectorCalculations",
+  ];
+  const baseFnMembers = new Set<string>([
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sinh",
+    "cosh",
+    "tanh",
+    "sqrt",
+    "exp",
+    "log",
+    "ln",
+    "abs",
+    "min",
+    "max",
+    "sum",
+    "product",
+    "size",
+    "isEmpty",
+    "notEmpty",
+  ]);
+  for (const pkg of FUNCTION_FAMILY_PACKAGES) {
+    for (const m of STDLIB_PACKAGE_MEMBERS.get(pkg) ?? []) {
+      baseFnMembers.add(m);
+    }
   }
-}
-for (const pkg of FUNCTION_FAMILY_PACKAGES) {
-  for (const m of baseFnMembers) {
-    addStdlibPkgMember(pkg, m);
-    STDLIB_SYMBOLS.add(m);
+  for (const pkg of FUNCTION_FAMILY_PACKAGES) {
+    for (const m of baseFnMembers) {
+      addStdlibPkgMember(pkg, m);
+      STDLIB_SYMBOLS.add(m);
+    }
   }
 }
 
@@ -318,6 +325,7 @@ for (const pkg of FUNCTION_FAMILY_PACKAGES) {
  */
 export function isStdlibOrBuiltinSymbol(name: string): boolean {
   if (!name) return true;
+  ensureStdlibMapsInitialized();
   let clean = stripLeadingTilde(name);
   while (clean.endsWith("::**") || clean.endsWith("::*")) {
     clean = stripNamespaceWildcard(clean);

@@ -276,14 +276,28 @@ const examplesOutDir = stageToDist
 if (fs.existsSync(examplesJsonPath)) {
   const srcStat = fs.statSync(examplesJsonPath);
   const stampPath = path.join(examplesOutDir, ".stamp");
-  const expectedStamp = `${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
+  const expectedStamp = `v2:${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
   const currentStamp = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf-8").trim() : "";
   if (currentStamp !== expectedStamp) {
     fs.mkdirSync(examplesOutDir, { recursive: true });
-    const examples = JSON.parse(fs.readFileSync(examplesJsonPath, "utf-8")) as { slug: string }[];
+    const examples = JSON.parse(fs.readFileSync(examplesJsonPath, "utf-8")) as Array<Record<string, unknown>>;
     for (const ex of examples) {
-      if (!ex?.slug) continue;
+      if (!ex?.slug || typeof ex.slug !== "string") continue;
       fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.json`), JSON.stringify(ex), "utf-8");
+      const livePayload = {
+        slug: ex.slug,
+        name: ex.name,
+        ext: ex.ext,
+        filename: ex.filename,
+        title: ex.title,
+        description: ex.description,
+        viewLabel: ex.viewLabel,
+        code: ex.code,
+        lineCount: ex.lineCount,
+        permalinkToken: ex.permalinkToken,
+        companionFiles: ex.companionFiles,
+      };
+      fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.live.json`), JSON.stringify(livePayload), "utf-8");
     }
     fs.writeFileSync(stampPath, expectedStamp, "utf-8");
     console.log(

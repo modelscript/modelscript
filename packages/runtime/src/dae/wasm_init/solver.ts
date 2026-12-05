@@ -16,6 +16,7 @@ import {
   canonicalizeScalarizedSubscripts,
   collectExprNameIds,
   containsHomotopyCall,
+  expandArrayExprForCount,
   expandForEquationArena,
   extractVariableBoundsAndNominal,
   flatElements,
@@ -505,9 +506,15 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
     const isInit = kind === EqKind.InitialSimple || kind === EqKind.InitialFor || isEqInitialFlag(arena, i);
     if (kind === EqKind.InitialSimple || kind === EqKind.Simple || kind === EqKind.Array) {
       const eqLhs = arena.getEqLhs(i);
+      const eqRhs = arena.getEqRhs(i);
       if (!isInit && arena.getExprKind(eqLhs) === ExprKind.Der) continue;
-      const lhsElems = flatElements(eqLhs, arena);
-      const rhsElems = flatElements(arena.getEqRhs(i), arena);
+      let lhsElems = flatElements(eqLhs, arena);
+      let rhsElems = flatElements(eqRhs, arena);
+      if (lhsElems.length > 1 && rhsElems.length === 1) {
+        rhsElems = expandArrayExprForCount(eqRhs, lhsElems.length, arena);
+      } else if (rhsElems.length > 1 && lhsElems.length === 1) {
+        lhsElems = expandArrayExprForCount(eqLhs, rhsElems.length, arena);
+      }
       const n = Math.max(lhsElems.length, rhsElems.length);
       for (let j = 0; j < n; j++) {
         const l = lhsElems[j] ?? lhsElems[0];

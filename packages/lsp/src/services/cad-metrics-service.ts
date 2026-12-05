@@ -176,7 +176,28 @@ export class CadMetricsService {
     hash: string,
     rootNode: ScadCstNode | null | undefined,
   ): CadCsgMetrics | null {
-    if (!rootNode || !cachedCadMod || !cachedScadMod) return null;
+    if (!rootNode) return null;
+    if (
+      (!cachedCadMod || !cachedScadMod) &&
+      typeof process !== "undefined" &&
+      typeof (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule === "function"
+    ) {
+      try {
+        const mod = (
+          process as unknown as {
+            getBuiltinModule: (id: string) => { createRequire?: (url: string) => NodeRequire };
+          }
+        ).getBuiltinModule("node:module");
+        if (typeof mod?.createRequire === "function") {
+          const req = mod.createRequire(import.meta.url);
+          if (!cachedCadMod) cachedCadMod = req("@modelscript/cad") as typeof import("@modelscript/cad");
+          if (!cachedScadMod) cachedScadMod = req("@modelscript/scad") as typeof import("@modelscript/scad");
+        }
+      } catch {
+        // Fallback silently when running in restricted browser/bundler environments
+      }
+    }
+    if (!cachedCadMod || !cachedScadMod) return null;
 
     try {
       const evaluator = new cachedScadMod.ScadEvaluator();

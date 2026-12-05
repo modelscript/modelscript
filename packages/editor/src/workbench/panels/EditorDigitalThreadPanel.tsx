@@ -125,6 +125,14 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
 
   const [lspSymbolsByFile, setLspSymbolsByFile] = useState<Map<string, ExtractedSymbolHint[]>>(() => new Map());
 
+  const projectFilesSignature = useMemo(() => {
+    if (!projectFiles) return "";
+    return Object.keys(projectFiles)
+      .sort()
+      .map((k) => `${k}\u0001${projectFiles[k] ?? ""}`)
+      .join("\u0000");
+  }, [projectFiles]);
+
   useEffect(() => {
     if (!projectFiles || !documentUri) return;
     let cancelled = false;
@@ -156,29 +164,33 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
       return out;
     };
 
-    void Promise.all(
-      Object.keys(projectFiles).map(async (fName) => {
-        const targetUri = fName === activeFileName ? documentUri : `${basePrefix}/${fName.replace(/^\/+/, "")}`;
-        try {
-          const syms = await getDocumentSymbols(targetUri);
-          return [fName, Array.isArray(syms) ? flattenDocSymbols(syms) : ([] as ExtractedSymbolHint[])] as const;
-        } catch {
-          return [fName, [] as ExtractedSymbolHint[]] as const;
-        }
-      }),
-    ).then((entries) => {
+    const timer = setTimeout(() => {
       if (cancelled) return;
-      const next = new Map<string, ExtractedSymbolHint[]>();
-      for (const [fName, hints] of entries) {
-        if (hints.length > 0) next.set(fName, hints);
-      }
-      setLspSymbolsByFile(next);
-    });
+      void Promise.all(
+        Object.keys(projectFiles).map(async (fName) => {
+          const targetUri = fName === activeFileName ? documentUri : `${basePrefix}/${fName.replace(/^\/+/, "")}`;
+          try {
+            const syms = await getDocumentSymbols(targetUri);
+            return [fName, Array.isArray(syms) ? flattenDocSymbols(syms) : ([] as ExtractedSymbolHint[])] as const;
+          } catch {
+            return [fName, [] as ExtractedSymbolHint[]] as const;
+          }
+        }),
+      ).then((entries) => {
+        if (cancelled) return;
+        const next = new Map<string, ExtractedSymbolHint[]>();
+        for (const [fName, hints] of entries) {
+          if (hints.length > 0) next.set(fName, hints);
+        }
+        setLspSymbolsByFile(next);
+      });
+    }, 300);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [projectFiles, documentUri, activeFileName]);
+  }, [projectFilesSignature, documentUri, activeFileName]);
 
   const symbolsByFile = useMemo(() => {
     const map = new Map<string, ExtractedSymbolHint[]>();

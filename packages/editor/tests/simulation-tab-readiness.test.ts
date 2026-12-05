@@ -92,7 +92,7 @@ describe("Simulation Tab Production Readiness Contracts", () => {
       "SimulationParameters must render stacked grids without horizontal overflow",
     );
     assert.ok(
-      paramsSrc.includes("minWidth: 48") && paramsSrc.includes("maxWidth: unit ? 164 : 120"),
+      paramsSrc.includes('textOverflow: "ellipsis"') && paramsSrc.includes("width: 122"),
       "SimulationParameters must protect parameter labels and bound unit input width",
     );
   });

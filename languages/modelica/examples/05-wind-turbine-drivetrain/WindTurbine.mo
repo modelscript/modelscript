@@ -5,7 +5,7 @@ model WindTurbine "5 MW horizontal-axis wind turbine drivetrain assembly"
   parameter Real R_blade(unit="m") = 63.0 "Rotor blade radius";
   parameter Real Cp = 0.45 "Aerodynamic power coefficient";
   parameter Real v_wind(unit="m/s") = 11.4 "Rated hub-height wind speed";
-  constant Real pi = 3.141592653589793;
+  constant Real pi = 3.141592653589793 "Ratio of circumference to diameter";
 
   Real omega_rotor(unit="rad/s", start=1.24, fixed=true) "Low-speed rotor angular velocity";
   Real tau_aero(unit="N.m") "Aerodynamic rotor torque";

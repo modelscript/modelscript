@@ -8,6 +8,8 @@ import { registerCadContinuumPlugins } from "./clusters/cad-continuum-plugins.js
 import { registerFluidProcessNuclearPlugins } from "./clusters/fluid-process-nuclear-plugins.js";
 import { registerMultibodyRoboticsPlugins } from "./clusters/multibody-robotics-plugins.js";
 import { registerPowerElectronicsPlugins } from "./clusters/power-electronics-plugins.js";
+import { registerPscadPlugin } from "./clusters/pscad-plugin.js";
+import { registerPssePlugin } from "./clusters/psse-plugin.js";
 import { registerSystemsScientificPlugins } from "./clusters/systems-scientific-plugins.js";
 import { registerCoreLanguagePlugins } from "./core-plugins.js";
 import { globalLanguageRegistry } from "./LanguageRegistry.js";
@@ -62,6 +64,8 @@ export function registerDomainLanguagePlugins(options: BuiltinPluginsOptions): v
   registeredDomainWorkspaces.add(workspaceManager);
 
   registerCoreLanguagePlugins(options);
+  registerPscadPlugin(workspaceManager);
+  registerPssePlugin(workspaceManager);
   registerPowerElectronicsPlugins(workspaceManager);
   registerFluidProcessNuclearPlugins(workspaceManager);
   registerMultibodyRoboticsPlugins(workspaceManager);

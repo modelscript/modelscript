@@ -26,7 +26,7 @@ import {
 
 export function registerScadCorePlugin(options: CorePluginsOptions): void {
   const { workspaceManager, parserService } = options;
-  parserService?.registerSyntaxTables({
+  parserService?.registerSyntaxTables?.({
     scad: { syntaxNames: scadSyntaxNames, fieldNames: scadFieldNames },
   });
 

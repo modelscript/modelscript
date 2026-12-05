@@ -470,7 +470,7 @@ END-ISO-10303-21;
     assert.strictEqual(result.range.start.line, 1); // line 2 (0-indexed line 1) in Drone.mo
   });
 
-  it("Hover: displays Polyglot Digital Thread Twin details, resource link, and physical quantity parity", () => {
+  it("Hover: displays Polyglot Digital Thread Twin details, resource link, and physical quantity parity", async () => {
     const ws = setupPolyglotWorkspace();
 
     let hoverHandler: any = null;
@@ -487,7 +487,7 @@ END-ISO-10303-21;
     const motorOffset = ws.modelicaText.indexOf("motor:");
     const motorPos = ws.modelicaDoc.positionAt(motorOffset);
 
-    const result = hoverHandler({
+    const result = await hoverHandler({
       textDocument: { uri: ws.modelicaUri },
       position: motorPos,
     });
@@ -501,7 +501,7 @@ END-ISO-10303-21;
     assert.ok(md.includes("Propulsion.sysml"), "Should link to Propulsion.sysml");
   });
 
-  it("Hover: cross-language hover directly on external reference (Propulsion::Motor)", () => {
+  it("Hover: cross-language hover directly on external reference (Propulsion::Motor)", async () => {
     const ws = setupPolyglotWorkspace();
 
     let hoverHandler: any = null;
@@ -517,7 +517,7 @@ END-ISO-10303-21;
     const typeOffset = ws.modelicaText.indexOf("Propulsion::Motor");
     const typePos = ws.modelicaDoc.positionAt(typeOffset + 3);
 
-    const result = hoverHandler({
+    const result = await hoverHandler({
       textDocument: { uri: ws.modelicaUri },
       position: typePos,
     });

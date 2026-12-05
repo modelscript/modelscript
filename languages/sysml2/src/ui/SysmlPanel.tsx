@@ -423,11 +423,30 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<SysmlTabId>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const scanned = useMemo(() => scanSysml2(code), [code]);
+  const visibleTabs = useMemo(
+    () =>
+      isInspectorMode
+        ? [
+            { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
+            { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
+            { id: "traceability" as const, label: "Traceability" },
+          ]
+        : [
+            { id: "diagram" as const, label: "Architecture Graph" },
+            { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
+            { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
+            { id: "traceability" as const, label: "Traceability" },
+          ],
+    [isInspectorMode, scanned.requirements.length, scanned.elements.length],
+  );
+  const [activeTab, setActiveTab] = useState<SysmlTabId>(() => (isInspectorMode ? "requirements" : "diagram"));
+  const effectiveTab: SysmlTabId = visibleTabs.some((t) => t.id === activeTab)
+    ? activeTab
+    : (visibleTabs[0]?.id ?? "requirements");
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
-
-  const scanned = useMemo(() => scanSysml2(code), [code]);
 
   const title =
     (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || "SysML v2 Requirements & Elements";
@@ -564,18 +583,9 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
 
       <PanelKpiStrip items={kpis} />
 
-      <PanelTabBar<SysmlTabId>
-        activeTab={activeTab}
-        onSelect={setActiveTab}
-        tabs={[
-          { id: "diagram", label: "Architecture Graph" },
-          { id: "requirements", label: "Requirements Matrix", count: scanned.requirements.length },
-          { id: "elements", label: "Element Table", count: scanned.elements.length },
-          { id: "traceability", label: "Traceability" },
-        ]}
-      />
+      <PanelTabBar<SysmlTabId> activeTab={effectiveTab} onSelect={setActiveTab} tabs={visibleTabs} />
 
-      {activeTab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
           {isGraphTruncated && (
             <div
@@ -606,7 +616,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         </div>
       )}
 
-      {activeTab === "requirements" && (
+      {effectiveTab === "requirements" && (
         <PanelDataGrid
           rows={scanned.requirements}
           columns={reqColumns}
@@ -617,7 +627,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "elements" && (
+      {effectiveTab === "elements" && (
         <PanelDataGrid
           rows={scanned.elements}
           columns={elementColumns}
@@ -628,7 +638,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "traceability" && (
+      {effectiveTab === "traceability" && (
         <div
           style={{
             flex: 1,
