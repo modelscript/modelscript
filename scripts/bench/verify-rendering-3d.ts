@@ -70,6 +70,7 @@ import {
   type ManifoldSurfaceMesh,
   type Solid,
 } from "@modelscript/cad";
+import { parseSu2Config, parseSu2MeshSurface } from "@modelscript/cfd";
 import {
   buildGerber3dScene,
   buildPcb3dScene,
@@ -78,8 +79,7 @@ import {
   exportPopulatedPcbaToStep,
   type PCBLayout,
   type PlacedComponent3D,
-} from "@modelscript/cad/ecad";
-import { parseSu2Config, parseSu2MeshSurface } from "@modelscript/cfd";
+} from "@modelscript/eda/ecad";
 import { extractCalculixInpMesh, parseInpDeck } from "@modelscript/fea";
 import { lowerGerberToGeometry, parseGerber } from "@modelscript/gerber";
 import { evaluateIgesDocument, lowerIgesToCad, parseIges } from "@modelscript/iges";

@@ -48,7 +48,7 @@ import {
   type PartEntry,
   type Solid,
 } from "@modelscript/cad";
-import { buildPcb3dScene } from "@modelscript/cad/ecad";
+import { buildPcb3dScene } from "@modelscript/eda/ecad";
 import { computeElementJacobianDeterminant, parseFebio, solveHyperelasticMechanics } from "@modelscript/febio";
 import { parseGCode, simulateToolpath, toolpathToCameraTour } from "@modelscript/gcode";
 import { extractGdsiiCadScene, extrudeGdsiiTo3dStack, lowerGdsiiToGeometry, parseGdsii } from "@modelscript/gdsii";

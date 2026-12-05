@@ -109,7 +109,7 @@ const ModelScriptLogo: React.FC<{ size?: number; logoUrl: string }> = ({ size = 
   />
 );
 
-const InfoTilesRow: React.FC<{ tiles?: InfoTile[]; frame: number; fps: number; baseDelay?: number }> = ({
+const InfoTilesRow: React.FC<{ tiles?: InfoTile[] | undefined; frame: number; fps: number; baseDelay?: number }> = ({
   tiles,
   frame,
   fps,
@@ -838,14 +838,15 @@ const ExplainerCard: React.FC<{
                   const hh = 18 + prog * 6;
                   const cosT = Math.cos(theta);
                   const sinT = Math.sin(theta);
-                  const corners = [
+                  const cornerPairs: readonly [number, number][] = [
                     [-hw, -hh * 0.55],
                     [0, -hh],
                     [hw, -hh * 0.45],
                     [hw * 0.92, hh * 0.55],
                     [0, hh],
                     [-hw * 0.92, hh * 0.45],
-                  ]
+                  ];
+                  const corners = cornerPairs
                     .map(
                       ([x, y]) => `${(cx + x * cosT - y * sinT).toFixed(1)},${(cy + x * sinT + y * cosT).toFixed(1)}`,
                     )

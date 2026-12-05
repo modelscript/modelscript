@@ -48,6 +48,7 @@ async function loadComunicaQueryEngine(): Promise<ComunicaQueryEngineCtor | null
   }
 }
 
+import { PagedStorageEngine, type PagedWasmExports } from "../../packages/ontology/src/paged_store.js";
 import {
   WasmOntologyReasoner,
   WasmOntologyStore,
@@ -55,8 +56,7 @@ import {
   type OWL2Axiom,
   type SubsumptionResult,
   type WasmOntologyInstance,
-} from "../../packages/runtime/src/ontology/wasm_ontology.js";
-import { PagedStorageEngine, type PagedWasmExports } from "../../packages/runtime/src/storage/paged_store.js";
+} from "../../packages/ontology/src/wasm_ontology.js";
 
 const { namedNode, quad } = DataFactory;
 
