@@ -12,7 +12,7 @@ ARG PREBUILT=false
 ARG BUNDLE_WEBLLM_MODELS=false
 
 # ---- Shared Alpine base with native build tools ----
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS deps
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS deps
 RUN apk add --no-cache python3 make g++ zip unzip && corepack enable
 ENV NODE_OPTIONS="--max-old-space-size=8192" \
     PNPM_HOME="/pnpm"
@@ -242,7 +242,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 # ==============================================================================
 # IDE Assets & WebLLM Weights (optional; skipped by default when BUNDLE_WEBLLM_MODELS=false)
 # ==============================================================================
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS download-model-true
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS download-model-true
 RUN apk add --no-cache curl bash
 WORKDIR /app/apps/ide
 COPY apps/ide/scripts/download-model.sh scripts/download-model.sh
@@ -290,7 +290,7 @@ COPY apps/api apps/api
 FROM build-api-${PREBUILT} AS build-api
 
 # ---- Community Edition API (physically excludes proprietary /app/ee) ----
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ce
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS api-ce
 RUN apk add --no-cache tini bash git
 WORKDIR /app
 RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
@@ -323,7 +323,7 @@ ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "apps/api/dist/main.js"]
 
 # ---- Enterprise Edition API (bundles /app/ee with Ed25519 license enforcement) ----
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ee
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS api-ee
 RUN apk add --no-cache tini bash git
 WORKDIR /app
 RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
@@ -427,7 +427,7 @@ COPY apps/cli apps/cli
 FROM build-cli-${PREBUILT} AS build-cli
 
 # ---- Community Edition CLI (physically excludes proprietary /app/ee) ----
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS cli-ce
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS cli-ce
 WORKDIR /app
 COPY --from=deps /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps /app/node_modules ./node_modules
@@ -441,7 +441,7 @@ USER node
 ENTRYPOINT ["node", "apps/cli/dist/main.js"]
 
 # ---- Enterprise Edition CLI (bundles /app/ee with Ed25519 license enforcement) ----
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS cli-ee
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS cli-ee
 WORKDIR /app
 COPY --from=deps /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps /app/node_modules ./node_modules
@@ -460,7 +460,7 @@ FROM cli-ee AS cli
 # ==============================================================================
 # Hardened Enterprise Intranet Appliance (Single Container for Regulated Utilities)
 # ==============================================================================
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS appliance
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS appliance
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
 RUN apk add --no-cache tini bash git gcc musl-dev
 WORKDIR /app
@@ -518,7 +518,7 @@ CMD ["node", "apps/api/dist/main.js"]
 # ==============================================================================
 # Hardened Simulation Runner Sidecar (Zero-Egress / Read-Only Sandbox)
 # ==============================================================================
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS sim-runner
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS sim-runner
 # gcc + musl-dev are required at runtime to compile & execute Modelica / FMI C binaries
 RUN apk add --no-cache tini bash gcc musl-dev
 WORKDIR /app
