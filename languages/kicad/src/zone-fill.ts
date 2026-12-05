@@ -10,11 +10,13 @@
 
 import {
   ZonePadShapeCode,
+  chamferPolygon2D,
+  generateHatchedPolygons,
   isEcadWasmAvailable,
+  polygonArea2D,
   wasmEcadZoneFillRasterize,
   type WasmZonePolygonExclusion,
 } from "@modelscript/eda/ecad";
-import { chamferPolygon2D, generateHatchedPolygons, polygonArea2D } from "@modelscript/eda/ecad/polygon-bool";
 import type { KiCadArc, KiCadBoard, KiCadPad, KiCadSegment, KiCadVia, KiCadZone } from "./types.js";
 
 export interface ZonePourOptions {

@@ -10,7 +10,7 @@
  * formal repair specifications.
  */
 
-import type { AutorouteOptions, DiffPairSpec } from "@modelscript/eda/ecad/engine/autorouter";
+import type { AutorouteOptions, DiffPairSpec } from "@modelscript/eda/ecad";
 import { solveCrossSection2dEm } from "./em/cross-section-2d.js";
 import type { KiCadFormalSpec } from "./formal/ecad-theory.js";
 import { isGroundNet } from "./parasitics.js";

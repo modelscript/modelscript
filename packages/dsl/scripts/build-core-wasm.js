@@ -227,7 +227,7 @@ const args = [
 const t0 = Date.now();
 execFileSync(ascPath, args, { stdio: "inherit" });
 if (nativeWasmOpt && wasmOptFlag) {
-  const optArgs = ["--enable-threads", "--enable-simd", wasmOptFlag, outCoreWasm, "-o", outCoreWasm];
+  const optArgs = ["--all-features", wasmOptFlag, outCoreWasm, "-o", outCoreWasm];
   const res = spawnSync(nativeWasmOpt, optArgs, { stdio: "inherit" });
   if (res.status !== 0) {
     throw new Error(`wasm-opt failed with exit code ${res.status}`);

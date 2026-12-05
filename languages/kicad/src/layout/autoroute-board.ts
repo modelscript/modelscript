@@ -9,12 +9,13 @@
  * while preserving original board net IDs, footprints, keepouts, and graphics.
  */
 
-import type { KeepoutRegion, PCBLayout } from "@modelscript/eda/ecad";
 import {
   autoroutePcbLayout,
   type AutorouteOptions,
   type AutorouteReport,
-} from "@modelscript/eda/ecad/engine/autorouter";
+  type KeepoutRegion,
+  type PCBLayout,
+} from "@modelscript/eda/ecad";
 import { canonicalLayerToKiCad, kicadBoardToPcbLayout, kicadLayerToCanonical } from "../cad-bridge.js";
 import { deterministicUuid, exportToKiCadPcb } from "../export.js";
 import { parseKiCadBoard } from "../parser/kicad-parser.js";
