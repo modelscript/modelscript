@@ -424,6 +424,24 @@ export function foldArenaConstants(
         return expanded;
       };
 
+      const paramBindingDeps = (
+        arena as { extensionMetadata?: { paramBindingDeps?: Map<string, Set<string>> } }
+      ).extensionMetadata?.paramBindingDeps;
+
+      // Expand any whole-array base names already in evaluatedParamNames to their scalarized elements
+      for (const ep of [...evaluatedParamNames]) {
+        if (!nameToIdx.has(ep)) {
+          const pfx = `${ep}[`;
+          for (const [cand, cIdx] of nameToIdx) {
+            if (cand.startsWith(pfx) && arena.getVarVariability(cIdx) === Variability.Parameter) {
+              evaluatedParamNames.add(cand);
+              forwardEvalNames.add(cand);
+              if (!arena.isVarFinal(cIdx)) arena.setVarFinal(cIdx, true);
+            }
+          }
+        }
+      }
+
       let evalPropagated = true;
       let evalPass = 0;
       while (evalPropagated && evalPass < 16) {
@@ -437,6 +455,10 @@ export function foldArenaConstants(
           const name = arena.getVarName(i);
           const refs = new Set<string>();
           collectExprVarNames(exprId, refs);
+          const preFoldDeps = paramBindingDeps?.get(name);
+          if (preFoldDeps) {
+            for (const dep of preFoldDeps) refs.add(dep);
+          }
           if (refs.size === 0) continue;
           const expandedRefs = expandNameRefs(refs);
           if (evaluatedParamNames.has(name)) {
@@ -510,6 +532,19 @@ export function foldArenaConstants(
               evalPropagated = true;
             }
           }
+        }
+      }
+      // Persist propagated Evaluate=true flags so subsequent scalarizeArena / fold passes retain them
+      const extMeta = ((arena as { extensionMetadata?: Record<string, unknown> }).extensionMetadata ??= {});
+      const persistedEval =
+        extMeta["evaluatedParams"] instanceof Set
+          ? (extMeta["evaluatedParams"] as Set<string>)
+          : ((extMeta["evaluatedParams"] = new Set<string>()) as Set<string>);
+      for (const ep of evaluatedParamNames) {
+        persistedEval.add(ep);
+        const epIdx = nameToIdx.get(ep);
+        if (epIdx !== undefined && !arena.isVarEvaluate(epIdx)) {
+          arena.setVarEvaluate(epIdx, true);
         }
       }
     }
@@ -1039,6 +1074,95 @@ export function foldArenaConstants(
           }
         }
       }
+    }
+  }
+
+  // Reconstruct whole-array constant values from converged scalarized elements so
+  // expressions referencing whole evaluated/constant arrays (e.g., `resolve2(R, ex_a)`,
+  // `planarRotation(e, phi, w)`, `resolve1(R, bar2.r)`) inline them cleanly.
+  const arrayGroupElems = new Map<string, { elemName: string; indices: number[] }[]>();
+  for (const [vName] of nameToIdx) {
+    const lb = vName.indexOf("[");
+    if (lb <= 0 || !vName.endsWith("]")) continue;
+    const base = vName.slice(0, lb);
+    if (nameToIdx.has(base)) continue;
+    const parts = vName.slice(lb + 1, -1).split(",");
+    const indices: number[] = [];
+    let allInt = parts.length > 0;
+    for (const p of parts) {
+      const n = Number(p.trim());
+      if (!Number.isInteger(n) || n <= 0) {
+        allInt = false;
+        break;
+      }
+      indices.push(n);
+    }
+    if (!allInt) continue;
+    let grp = arrayGroupElems.get(base);
+    if (!grp) {
+      grp = [];
+      arrayGroupElems.set(base, grp);
+    }
+    grp.push({ elemName: vName, indices });
+  }
+  for (const [base, elems] of arrayGroupElems) {
+    const firstIdx = nameToIdx.get(elems[0]!.elemName);
+    if (firstIdx !== undefined && arena.getVarType(firstIdx) === VarType.Enumeration) continue;
+    const rank = elems[0]!.indices.length;
+    if (elems.some((e) => e.indices.length !== rank)) continue;
+    const dims = new Array<number>(rank).fill(0);
+    for (const e of elems) {
+      for (let d = 0; d < rank; d++) {
+        if (e.indices[d]! > dims[d]!) dims[d] = e.indices[d]!;
+      }
+    }
+    const expectedTotal = dims.reduce((acc, d) => acc * d, 1);
+    if (expectedTotal <= 0 || expectedTotal !== elems.length) continue;
+    const byKey = new Map<string, string>();
+    for (const e of elems) byKey.set(e.indices.join(","), e.elemName);
+
+    let allParam = true;
+    let allConst = true;
+    let allEval = true;
+    let allFinalOrConst = true;
+    for (const e of elems) {
+      if (!paramMap.has(e.elemName)) allParam = false;
+      if (!constMap.has(e.elemName)) allConst = false;
+      if (!evaluatedParamNames.has(e.elemName)) allEval = false;
+      if (!finalParamOrConstMap.has(e.elemName)) allFinalOrConst = false;
+    }
+    const buildArrFrom = (sourceMap: ArenaFoldParamMap, dimIdx: number, prefix: number[]): ArenaConstantValue | null => {
+      const dSize = dims[dimIdx]!;
+      const arr: ArenaConstantValue[] = [];
+      for (let idx = 1; idx <= dSize; idx++) {
+        const nextPrefix = [...prefix, idx];
+        if (dimIdx === rank - 1) {
+          const elemName = byKey.get(nextPrefix.join(","));
+          const val = elemName ? sourceMap.get(elemName) : undefined;
+          if (val === undefined) return null;
+          arr.push(val);
+        } else {
+          const sub = buildArrFrom(sourceMap, dimIdx + 1, nextPrefix);
+          if (sub === null) return null;
+          arr.push(sub);
+        }
+      }
+      return arr;
+    };
+    if (allParam && !paramMap.has(base)) {
+      const val = buildArrFrom(paramMap, 0, []);
+      if (val !== null) paramMap.set(base, val);
+    }
+    if (allConst && !constMap.has(base)) {
+      const val = buildArrFrom(constMap, 0, []);
+      if (val !== null) constMap.set(base, val);
+    }
+    if (allFinalOrConst && !finalParamOrConstMap.has(base)) {
+      const val = buildArrFrom(finalParamOrConstMap, 0, []);
+      if (val !== null) finalParamOrConstMap.set(base, val);
+    }
+    if (allEval) {
+      evaluatedParamNames.add(base);
     }
   }
 

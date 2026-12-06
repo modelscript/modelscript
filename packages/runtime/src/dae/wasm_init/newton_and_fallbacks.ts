@@ -76,15 +76,37 @@ export function runSbbFallback(
   });
 
   if (sbbRes.objectiveValue < tol) {
+    const saved = new Float64Array(nSolve);
     for (let i = 0; i < nSolve; i++) {
       const name = unknownNames[i]!;
       const nameId = unknownList[i]!;
+      saved[i] = result.valuesByStringId[nameId] ?? 0;
       const val = sbbRes.solution.get(name);
       if (val !== undefined && isFinite(val)) {
         result.valuesByStringId[nameId] = val;
       }
     }
-    return true;
+    // Verify against true arena residuals (`StaticTapeBuilder` can evaluate unsupported calls as 0)
+    let trueNorm = 0;
+    let finite = true;
+    for (let i = 0; i < nSolve; i++) {
+      const exprId = residualExprIds[i] ?? -1;
+      if (exprId !== -1) {
+        const v = safeEvalInitRuntime(arena, exprId, result.valuesByStringId);
+        if (!Number.isFinite(v)) {
+          finite = false;
+          break;
+        }
+        trueNorm += Math.abs(v);
+      }
+    }
+    if (finite && trueNorm < tol) {
+      result.residualNorm = trueNorm;
+      return true;
+    }
+    for (let i = 0; i < nSolve; i++) {
+      result.valuesByStringId[unknownList[i]!] = saved[i]!;
+    }
   }
 
   return false;
@@ -159,7 +181,7 @@ export function runNewton(
       };
 
       let accepted = aInit < 1.0 && tryAlpha1x1(1.0);
-      if (!accepted) {
+      if (!accepted && jScaled !== 0) {
         let a = aInit;
         while (a >= minAlpha) {
           if (tryAlpha1x1(a)) {
@@ -187,6 +209,7 @@ export function runNewton(
 
   let lmLambda = 1e-4;
   let lastStepAccepted = false;
+  const newtonStartMs = Date.now();
   const R = new Float64Array(nSolve);
   const flatJ = new Float64Array(nSolve * nSolve);
   const rowScale = new Float64Array(nSolve);
@@ -195,6 +218,7 @@ export function runNewton(
   const origZ = new Float64Array(nSolve);
 
   for (let iter = 0; iter < maxIter; iter++) {
+    if (iter > 2 && Date.now() - newtonStartMs > 4000) break;
     result.iterations = iter + 1;
 
     let hasNonFiniteR = false;
@@ -261,7 +285,7 @@ export function runNewton(
 
     for (let i = 0; i < nSolve; i++) negR[i] = -(R[i] ?? 0);
 
-    const linSol = solveLinearOrTikhonov(flatJ, negR, nSolve, lmLambda);
+    const linSol = solveLinearOrTikhonov(flatJ, negR, nSolve, Math.min(lmLambda, 1e-10));
     const du = linSol.solution;
 
     let dzFinite = true;
@@ -365,7 +389,7 @@ export function runNewton(
       return false;
     };
 
-    stepAccepted = dzFinite && !linSol.singular && tryLineSearch(dz, maxAbsDu);
+    stepAccepted = dzFinite && tryLineSearch(dz, maxAbsDu);
 
     if (!stepAccepted) {
       // Levenberg-Marquardt / Tikhonov on row-equilibrated Jacobian for any nSolve >= 1
@@ -476,6 +500,8 @@ export function runArcLengthHomotopy(
   initialValues: Float64Array,
   bounds?: VariableBoundsAndNominal[],
 ): boolean {
+  if (nSolve > 150) return false;
+  const arcStartMs = Date.now();
   const varBounds = bounds ?? extractVariableBoundsAndNominal(arena, unknownList, initialValues);
   const z0 = new Float64Array(nSolve);
   for (let i = 0; i < nSolve; i++) {
@@ -531,6 +557,7 @@ export function runArcLengthHomotopy(
   }
 
   for (let step = 0; step < maxTotalSteps; step++) {
+    if (Date.now() - arcStartMs > 1200) break;
     result.iterations++;
 
     const zPred = new Float64Array(nSolve);
@@ -773,6 +800,8 @@ export function runPseudoTransientRelaxation(
   tol: number,
   bounds: VariableBoundsAndNominal[],
 ): boolean {
+  if (nSolve > 150) return false;
+  const ptrStartMs = Date.now();
   let deltaTau = 1e-3;
   const maxDeltaTau = 1e4;
   const minDeltaTau = 1e-7;
@@ -798,6 +827,7 @@ export function runPseudoTransientRelaxation(
   };
 
   for (let step = 0; step < maxSteps; step++) {
+    if (Date.now() - ptrStartMs > 1200) break;
     result.iterations++;
 
     const R = new Array(nSolve).fill(0) as number[];

@@ -22,6 +22,7 @@ import {
   evalDaeExpr,
   evaluateCSTNumber,
   extractAsciiIdentifiers,
+  extractBindingExprFromDeclCst,
   extractCallTargetsFromExpr,
   firstBracketedIdentifier,
   formatArenaValForMod,
@@ -43,6 +44,7 @@ import {
   parseNamedCallArgsFromText,
   parseRawLiteralArg,
   parseSizeCallIdentDim,
+  parseStandaloneExpressionCst,
   replaceWordOutsideStrings,
   resolveEnumType,
   splitTopLevel,
@@ -586,34 +588,43 @@ export function elaborateCompositeClass(
     if (classTargetId) nextInstantiatingClassIds.add(classTargetId);
 
     const isOpRec = Boolean(classTarget && isRecordTarget && flattener.isOperatorRecordSym(classTarget));
+    const opRecRawBind = compInst?.modification?.bindingExpression?.text
+      ? stripLeadingEquals(compInst.modification.bindingExpression.text)
+      : "";
+    const isOpRecRefOrRefArray =
+      Boolean(opRecRawBind) &&
+      (isDottedComponentRefWithSubscripts(opRecRawBind, false) ||
+        (isArrayLiteral(opRecRawBind) &&
+          !containsWholeWordOutsideStrings(opRecRawBind, "for") &&
+          parseArrayLiteralElements(opRecRawBind).every((el) => isDottedComponentRefWithSubscripts(el.trim(), false))));
     const hasOpRecBinding = Boolean(
       isOpRec &&
       compInst?.modification?.bindingExpression &&
+      !isOpRecRefOrRefArray &&
       compInst?.variability !== "parameter" &&
       compInst?.variability !== "constant" &&
       parentMods?.parentVariability !== Variability.Parameter &&
       parentMods?.parentVariability !== Variability.Constant,
     );
-    if (hasOpRecBinding) {
-      const modChild = elemCst?.children?.find((c) => c.type === "modification");
-      const findBindingExprNode = (n: SyntaxNode | null | undefined): SyntaxNode | null => {
-        if (!n) return null;
-        if (n.type === "expression") return n;
-        for (const c of n.children || []) {
-          const res = findBindingExprNode(c);
-          if (res) return res;
-        }
-        return null;
-      };
-      const exprCst = findBindingExprNode(modChild ?? elemCst);
-      if (exprCst) {
-        const rhsExprId = flattener.lowerExpr(exprCst, dae, prefix);
-        if (rhsExprId >= 0) {
-          const lhsExprId = dae.addNameExpr(name);
-          dae.addEquation(EqKind.Simple, lhsExprId, rhsExprId);
-        }
+    const resolveDeclBindingExprCst = (
+      bindSource?: {
+        cstBytes?: readonly [number, number] | null | undefined;
+        evaluationScopeId?: SymbolId | null | undefined;
+        text?: string | null | undefined;
+      } | null,
+      fallbackScopeId?: SymbolId | null,
+    ): SyntaxNode | null => {
+      const scopeId = bindSource?.evaluationScopeId ?? fallbackScopeId;
+      const scopeSym = scopeId != null ? flattener.db.symbol(scopeId) : null;
+      if (bindSource?.cstBytes && scopeSym) {
+        const rangeNode = getCstNodeRange(flattener.db, bindSource.cstBytes[0], bindSource.cstBytes[1], scopeSym);
+        if (rangeNode) return rangeNode;
       }
-    }
+      const fromDecl = extractBindingExprFromDeclCst(elemCst, compInst.name);
+      if (fromDecl) return fromDecl;
+      const rawTxt = bindSource?.text ? stripLeadingEquals(bindSource.text) : "";
+      return rawTxt ? parseStandaloneExpressionCst(rawTxt) : null;
+    };
     const subElements = flattener.db.query<SymbolId[]>("instantiate", classTargetId!);
     let pkgScopeId: number | undefined = redeclPkgId ?? parentMods?.packageScopeId;
     if (!redeclPkgId && compInst.typeSpecifier?.includes(".")) {
@@ -1479,9 +1490,16 @@ export function elaborateCompositeClass(
             if (parenIdx <= 0) return false;
             const callee = cleanRecordBindText.slice(0, parenIdx).trim();
             if (!isDottedIdentifierChain(callee)) return false;
-            // Constant-literal arguments (`Complex(0, 0)`) are evaluated and scalarized by OMC; only
-            // calls that reference other variables/parameters stay as a record equation.
-            return extractAsciiIdentifiers(stripCommentsAndStrings(cleanRecordBindText.slice(parenIdx + 1))).length > 0;
+            // Constant-literal arguments (`Complex(0, 0)` or `Complex(re=5E-3, im=0)`) are evaluated
+            // and scalarized by OMC; only calls whose argument values reference variables/parameters
+            // stay as a record equation.
+            const innerArgsText = cleanRecordBindText.endsWith(")")
+              ? cleanRecordBindText.slice(parenIdx + 1, -1)
+              : cleanRecordBindText.slice(parenIdx + 1);
+            const argValuesText = splitTopLevelArgs(innerArgsText)
+              .map((a) => parseNamedArgAssignment(a)?.valueText ?? a)
+              .join(", ");
+            return extractAsciiIdentifiers(stripCommentsAndStrings(argValuesText)).length > 0;
           })())) &&
       !resolvedPkgRecordConst &&
       !isRecordVarRef &&
@@ -1490,6 +1508,87 @@ export function elaborateCompositeClass(
     ) {
       isParameterRecordInitEq = true;
     }
+    const resolveScopedDottedRecordRef = (rawRefText: string, refScopePrefix: string, elemIndexStr = ""): string => {
+      const bParts = rawRefText.split(".");
+      const rootScopeId = flattener.currentClassId;
+      let resolvedRef = elemIndexStr ? `${rawRefText}${elemIndexStr}` : rawRefText;
+      if (elemIndexStr && bParts.length > 1) {
+        let curScopeId: SymbolId | null | undefined = rootScopeId;
+        for (let s = 0; s < bParts.length - 1; s++) {
+          const arrPart = bParts.slice(0, s + 1).join(".");
+          const restPart = `.${bParts.slice(s + 1).join(".")}`;
+          const scopedArr = refScopePrefix ? `${refScopePrefix}.${arrPart}` : arrPart;
+          let isNestedArr =
+            dae.hasArrayElements(scopedArr) ||
+            getNamedArrayShape(dae, scopedArr) !== undefined ||
+            dae.getVarIdxByName(`${scopedArr}[1]${restPart}`) >= 0 ||
+            dae.getVarIdxByName(`${scopedArr}[1]${restPart}.re`) >= 0;
+          if (!isNestedArr && curScopeId) {
+            const segName = bParts[s]!;
+            const clsElems: SymbolId[] = flattener.db.query<SymbolId[]>("instantiate", curScopeId) ?? [];
+            const segSymId: SymbolId | undefined = clsElems.find(
+              (eid: SymbolId) => flattener.db.symbol(eid)?.name === segName,
+            );
+            if (segSymId !== undefined) {
+              const segDims = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", segSymId);
+              if (segDims && segDims.length > 0) {
+                isNestedArr = true;
+              } else {
+                const nextCls: SymbolId | { id?: SymbolId | null } | null = flattener.db.query<
+                  SymbolId | { id?: SymbolId | null } | null
+                >("classInstance", segSymId);
+                curScopeId = typeof nextCls === "number" ? nextCls : (nextCls?.id ?? null);
+              }
+            } else {
+              curScopeId = null;
+            }
+          }
+          if (isNestedArr) {
+            resolvedRef = `${arrPart}${elemIndexStr}${restPart}`;
+            break;
+          }
+        }
+      }
+      if (refScopePrefix && !resolvedRef.startsWith(`${refScopePrefix}.`) && rootScopeId) {
+        const firstSeg = bParts[0]!.split("[")[0]!;
+        const clsElems = flattener.db.query<SymbolId[]>("instantiate", rootScopeId) ?? [];
+        if (clsElems.some((eid) => flattener.db.symbol(eid)?.name === firstSeg)) {
+          resolvedRef = `${refScopePrefix}.${resolvedRef}`;
+        }
+      }
+      return resolvedRef;
+    };
+    const scalarDottedBinding = (() => {
+      const baseBind =
+        matchingParentArg?.value ??
+        matchingClassArg?.value ??
+        parentBoundRecordField ??
+        compInst.modification?.bindingExpression;
+      if (
+        !baseBind ||
+        hasOpRecBinding ||
+        resolvedPkgRecordConst ||
+        isContinuousRecordCtorEq ||
+        isParameterRecordInitEq
+      ) {
+        return baseBind;
+      }
+      const rawTxt = baseBind.text ? stripLeadingEquals(baseBind.text.trim()) : "";
+      const bindScopePfx = bindingScope || prefix;
+      if (
+        isOpRec &&
+        rawTxt &&
+        bindScopePfx &&
+        isDottedComponentRefWithSubscripts(rawTxt, false) &&
+        (!compInst.arrayDimensions || compInst.arrayDimensions.length === 0)
+      ) {
+        const qualTxt = resolveScopedDottedRecordRef(rawTxt, bindScopePfx);
+        if (qualTxt !== rawTxt) {
+          return { ...baseBind, text: qualTxt, cstBytes: undefined };
+        }
+      }
+      return baseBind;
+    })();
     const effectiveSubMod: ParentModData = {
       args: resolvedSubModArgs,
       suppressDefaultBindings: isContinuousRecordCtorEq || isParameterRecordInitEq,
@@ -1502,10 +1601,7 @@ export function elaborateCompositeClass(
       bindingExpression:
         hasOpRecBinding || resolvedPkgRecordConst || isContinuousRecordCtorEq || isParameterRecordInitEq
           ? null
-          : (matchingParentArg?.value ??
-            matchingClassArg?.value ??
-            parentBoundRecordField ??
-            compInst.modification?.bindingExpression),
+          : scalarDottedBinding,
       isProtected: isElemProtected,
       protectedNames,
       packageScopeId: pkgScopeId,
@@ -1937,8 +2033,20 @@ export function elaborateCompositeClass(
         compInst.modification?.bindingExpression?.text
       )?.trim();
       let arrayCtorElements: string[] | null = null;
-      if (isRecordTarget && bText && bText.startsWith("{") && bText.endsWith("}")) {
-        arrayCtorElements = parseArrayLiteralElements(bText);
+      if (isRecordTarget && bText) {
+        const cleanRecB = stripLeadingEquals(bText);
+        if (cleanRecB.startsWith("{") && cleanRecB.endsWith("}")) {
+          arrayCtorElements = parseArrayLiteralElements(cleanRecB);
+        } else {
+          const fillCall = parseNamedCallArgsFromText(cleanRecB);
+          if (fillCall && fillCall.callee === "fill") {
+            const fillArgs = splitTopLevelArgs(fillCall.argsText);
+            if (fillArgs.length >= 2) {
+              const elemCount = arrayDims.reduce((acc, d) => acc * d, 1);
+              arrayCtorElements = Array<string>(elemCount).fill(fillArgs[0]!.trim());
+            }
+          }
+        }
       }
       if (bText) {
         const cleanB = stripLeadingEquals(bText);
@@ -2223,11 +2331,12 @@ export function elaborateCompositeClass(
         let isContinuousRecordElemFnEq = false;
         const bExprText = elemSubMod.bindingExpression?.text?.trim();
         if (bExprText && !bExprText.startsWith("{") && isDottedIdentifierChain(bExprText)) {
+          const indexedBindText = resolveScopedDottedRecordRef(bExprText, bindingScope || prefix, indexStr);
           elemSubMod = {
             ...elemSubMod,
             bindingExpression: {
               ...elemSubMod.bindingExpression,
-              text: `${bExprText}${indexStr}`,
+              text: indexedBindText,
               cstBytes: undefined,
             },
           };
@@ -2381,24 +2490,7 @@ export function elaborateCompositeClass(
               matchingClassArg?.evaluationScopeId ??
               flattener.db.symbol(elemId)?.parentId ??
               flattener.currentClassId;
-            const modScopeSym = modScopeId ? flattener.db.symbol(modScopeId) : undefined;
-            let arrayExprCst: SyntaxNode | null =
-              bValSource?.cstBytes && modScopeSym
-                ? getCstNodeRange(flattener.db, bValSource.cstBytes[0], bValSource.cstBytes[1], modScopeSym)
-                : null;
-            if (!arrayExprCst) {
-              const modChild = elemCst?.children?.find((c) => c.type === "modification");
-              const findBindingExprNode = (n: SyntaxNode | null | undefined): SyntaxNode | null => {
-                if (!n) return null;
-                if (n.type === "expression") return n;
-                for (const c of n.children || []) {
-                  const res = findBindingExprNode(c);
-                  if (res) return res;
-                }
-                return null;
-              };
-              arrayExprCst = findBindingExprNode(modChild ?? elemCst);
-            }
+            const arrayExprCst = resolveDeclBindingExprCst(bValSource, modScopeId);
             const itemNodes = arrayExprCst ? getArrayLiteralItems(arrayExprCst) : [];
             const itemCst = itemNodes[idxNum];
             if (itemCst) {
@@ -2415,6 +2507,30 @@ export function elaborateCompositeClass(
                 flattener.currentClassId = prevClassId;
                 flattener.currentParentMods = prevParentMods;
               }
+            }
+          }
+        }
+      }
+      if (hasOpRecBinding) {
+        const exprCst = resolveDeclBindingExprCst(
+          compInst.modification?.bindingExpression,
+          compInst.modification?.bindingExpression?.evaluationScopeId ??
+            flattener.db.symbol(elemId)?.parentId ??
+            flattener.currentClassId,
+        );
+        if (exprCst) {
+          const rhsExprId = flattener.lowerExpr(exprCst, dae, prefix);
+          if (rhsExprId >= 0) {
+            if (dae.getExprKind(rhsExprId) === ExprKind.ArrayCtor && dae.getExprData1(rhsExprId) === indices.length) {
+              for (let k = 0; k < indices.length; k++) {
+                dae.addEquation(
+                  EqKind.Simple,
+                  dae.addNameExpr(`${name}${indices[k]!}`),
+                  dae.getExprLeft(rhsExprId + k),
+                );
+              }
+            } else {
+              dae.addEquation(EqKind.Simple, dae.addNameExpr(name), rhsExprId);
             }
           }
         }
@@ -2455,35 +2571,27 @@ export function elaborateCompositeClass(
             }
           }
         }
+        if (hasOpRecBinding && !isContinuousRecordFnEq && !isContinuousRecordCtorEq) {
+          const exprCst = resolveDeclBindingExprCst(
+            compInst.modification?.bindingExpression,
+            compInst.modification?.bindingExpression?.evaluationScopeId ??
+              flattener.db.symbol(elemId)?.parentId ??
+              flattener.currentClassId,
+          );
+          if (exprCst) {
+            const rhsExprId = flattener.lowerExpr(exprCst, dae, prefix);
+            if (rhsExprId >= 0) {
+              dae.addEquation(EqKind.Simple, dae.addNameExpr(name), rhsExprId);
+            }
+          }
+        }
         if (isContinuousRecordFnEq || isParameterRecordInitEq) {
           const modScopeId =
             matchingParentArg?.evaluationScopeId ??
             matchingClassArg?.evaluationScopeId ??
             flattener.db.symbol(elemId)?.parentId ??
             flattener.currentClassId;
-          const modScopeSym = modScopeId != null ? flattener.db.symbol(modScopeId) : null;
-          let exprCst: SyntaxNode | null =
-            recordBindingSource?.cstBytes && modScopeSym
-              ? getCstNodeRange(
-                  flattener.db,
-                  recordBindingSource.cstBytes[0],
-                  recordBindingSource.cstBytes[1],
-                  modScopeSym,
-                )
-              : null;
-          if (!exprCst) {
-            const modChild = elemCst?.children?.find((c) => c.type === "modification");
-            const findBindingExprNode = (n: SyntaxNode | null | undefined): SyntaxNode | null => {
-              if (!n) return null;
-              if (n.type === "expression") return n;
-              for (const c of n.children || []) {
-                const res = findBindingExprNode(c);
-                if (res) return res;
-              }
-              return null;
-            };
-            exprCst = findBindingExprNode(modChild ?? elemCst);
-          }
+          const exprCst = resolveDeclBindingExprCst(recordBindingSource, modScopeId);
           const prevClassId = flattener.currentClassId;
           const prevOwnerImports = flattener.currentImports;
           const elemOwnerId = modScopeId ?? flattener.db.symbol(elemId)?.parentId ?? flattener.currentClassId;
@@ -2749,14 +2857,11 @@ export function elaborateCompositeClass(
                   );
                   const reVal = evalDaeExpr(pair[0], dae);
                   const imVal = evalDaeExpr(pair[1], dae);
-                  if (
-                    isFinalOrEval &&
-                    typeof reVal === "number" &&
-                    Number.isFinite(reVal) &&
-                    typeof imVal === "number" &&
-                    Number.isFinite(imVal)
-                  ) {
-                    acceptedPair = [dae.addRealLiteral(reVal), dae.addRealLiteral(imVal)];
+                  if (isFinalOrEval) {
+                    acceptedPair = [
+                      typeof reVal === "number" && Number.isFinite(reVal) ? dae.addRealLiteral(reVal) : pair[0],
+                      typeof imVal === "number" && Number.isFinite(imVal) ? dae.addRealLiteral(imVal) : pair[1],
+                    ];
                   } else {
                     acceptedPair = null;
                   }

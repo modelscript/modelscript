@@ -86,6 +86,16 @@ interface MixedBlockMeta {
 
 const mixedBlockMetaMap = new WeakMap<SystemExecutionBlock, MixedBlockMeta | null>();
 
+interface ZeroFlowSemiLinearMeta {
+  flowNameIds: number[];
+  isFlowVarZeroSignNegDefault: boolean;
+  hFlowVarMask: Uint8Array;
+  varNameIds: Int32Array;
+  resExprIds: Int32Array;
+}
+
+const zeroFlowSemiLinearMetaMap = new WeakMap<SystemExecutionBlock, ZeroFlowSemiLinearMeta | null>();
+
 /**
  * Guards continuous relational comparisons (`<`, `<=`, `>`, `>=`) in Boolean variable definitions
  * against sub-`1e-11` floating-point noise near exact analytical zero-crossings (e.g. `sin(2*pi*50*0.1)`),
@@ -341,6 +351,7 @@ export class ArenaAlgebraicSolver {
   /** Flat L1-friendly warm-start cache for algebraic loop variables indexed directly by interned StringId. */
   public algWarmStartVals = new Float64Array(4096);
   public algWarmStartValid = new Uint8Array(4096);
+  private lastWarmStartEpoch = -1;
 
   // ── Pre-allocated zero-allocation scratch buffers for Newton algebraic loops ──
   /** Scratch vector for current algebraic iterate $x_k$. */
@@ -606,6 +617,10 @@ export class ArenaAlgebraicSolver {
     const wsVals = this.algWarmStartVals;
     const wsValid = this.algWarmStartValid;
     const discreteEventEpoch = this.host.getDiscreteEventEpoch();
+    if (discreteEventEpoch !== this.lastWarmStartEpoch) {
+      this.lastWarmStartEpoch = discreteEventEpoch;
+      this.resetWarmStart();
+    }
 
     const plan = sysBlock._tornPlan;
     const k = plan.k;
@@ -855,6 +870,259 @@ export class ArenaAlgebraicSolver {
     return false;
   }
 
+  private getOrBuildZeroFlowSemiLinearMeta(
+    arena: DAEBuilder,
+    sysBlock: SystemExecutionBlock,
+  ): ZeroFlowSemiLinearMeta | null {
+    const cached = zeroFlowSemiLinearMetaMap.get(sysBlock);
+    if (cached !== undefined) return cached;
+
+    const m = sysBlock.vars.length;
+    if (m < 2 || m > 24 || sysBlock.eqIdxs.length !== m) {
+      zeroFlowSemiLinearMetaMap.set(sysBlock, null);
+      return null;
+    }
+    for (let i = 0; i < m; i++) {
+      if (arena.getVarType(sysBlock.vars[i] as number) !== VarType.Real) {
+        zeroFlowSemiLinearMetaMap.set(sysBlock, null);
+        return null;
+      }
+    }
+
+    const flowNameIdSet = new Set<number>();
+    const varIdxByNid = new Map<number, number>();
+    const varNameIds = new Int32Array(m);
+    for (let i = 0; i < m; i++) {
+      const nid = arena.getVarNameId(sysBlock.vars[i] as number);
+      varNameIds[i] = nid;
+      varIdxByNid.set(nid, i);
+    }
+    const hFlowVarMask = new Uint8Array(m);
+    const resExprIds = new Int32Array(m);
+
+    const scanSemiLinear = (exprId: number, eqLhsId: number): boolean => {
+      if (exprId < 0 || exprId === 0xffffffff) return false;
+      const k = arena.getExprKind(exprId);
+      if (k === ExprKind.Call) {
+        const fn = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+        const cleanFn = fn.replace(/^(Modelica\.(Math|ComplexMath)\.|Math\.)/, "");
+        if (cleanFn === "semiLinear" && arena.getExprRight(exprId) >= 3) {
+          const mArg = arena.getExprLeft(exprId);
+          if (arena.getExprKind(mArg) === ExprKind.Name) {
+            const mNid = arena.getExprData1(mArg);
+            if (!varIdxByNid.has(mNid)) {
+              flowNameIdSet.add(mNid);
+              if (arena.getExprKind(eqLhsId) === ExprKind.Name) {
+                const pos = varIdxByNid.get(arena.getExprData1(eqLhsId));
+                if (pos !== undefined) hFlowVarMask[pos] = 1;
+              }
+              return true;
+            }
+          }
+        }
+        const argc = arena.getExprRight(exprId);
+        let found = false;
+        for (let a = 0; a < argc; a++) {
+          if (scanSemiLinear(arena.getExprLeft(exprId + a), eqLhsId)) found = true;
+        }
+        return found;
+      }
+      if (k === ExprKind.Binary) {
+        const l = scanSemiLinear(arena.getExprLeft(exprId), eqLhsId);
+        const r = scanSemiLinear(arena.getExprRight(exprId), eqLhsId);
+        return l || r;
+      }
+      if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        return scanSemiLinear(arena.getExprLeft(exprId), eqLhsId);
+      }
+      if (k === ExprKind.IfElse) {
+        const c = scanSemiLinear(arena.getExprData1(exprId), eqLhsId);
+        const l = scanSemiLinear(arena.getExprLeft(exprId), eqLhsId);
+        const r = scanSemiLinear(arena.getExprRight(exprId), eqLhsId);
+        return c || l || r;
+      }
+      return false;
+    };
+
+    let hasSemiLinear = false;
+    const eqHasSemiLinear = new Uint8Array(m);
+    for (let i = 0; i < m; i++) {
+      const eqIdx = sysBlock.eqIdxs[i] as number;
+      const lhsId = arena.getEqLhs(eqIdx);
+      const rhsId = arena.getEqRhs(eqIdx);
+      resExprIds[i] = arena.addBinaryExpr(BinOp.Sub, lhsId, rhsId);
+      if (scanSemiLinear(lhsId, lhsId) || scanSemiLinear(rhsId, lhsId)) {
+        hasSemiLinear = true;
+        eqHasSemiLinear[i] = 1;
+      }
+    }
+
+    if (!hasSemiLinear || flowNameIdSet.size === 0) {
+      zeroFlowSemiLinearMetaMap.set(sysBlock, null);
+      return null;
+    }
+
+    // Ensure every enthalpy balance equation in this block connects at most 2 H_flow ports so
+    // replacing (±0) with (±1) preserves mass conservation (KCL) and skips 3+ port mixers/splitters.
+    const countHFlowVars = (exprId: number, outSet: Set<number>): void => {
+      if (exprId < 0 || exprId === 0xffffffff) return;
+      const k = arena.getExprKind(exprId);
+      if (k === ExprKind.Name) {
+        const pos = varIdxByNid.get(arena.getExprData1(exprId));
+        if (pos !== undefined && hFlowVarMask[pos]) outSet.add(pos);
+        return;
+      }
+      if (k === ExprKind.Binary) {
+        countHFlowVars(arena.getExprLeft(exprId), outSet);
+        countHFlowVars(arena.getExprRight(exprId), outSet);
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        countHFlowVars(arena.getExprLeft(exprId), outSet);
+      } else if (k === ExprKind.IfElse) {
+        countHFlowVars(arena.getExprData1(exprId), outSet);
+        countHFlowVars(arena.getExprLeft(exprId), outSet);
+        countHFlowVars(arena.getExprRight(exprId), outSet);
+      }
+    };
+    for (let i = 0; i < m; i++) {
+      if (eqHasSemiLinear[i]) continue;
+      const seen = new Set<number>();
+      countHFlowVars(resExprIds[i]!, seen);
+      if (seen.size > 2) {
+        zeroFlowSemiLinearMetaMap.set(sysBlock, null);
+        return null;
+      }
+    }
+
+    const meta: ZeroFlowSemiLinearMeta = {
+      flowNameIds: Array.from(flowNameIdSet),
+      isFlowVarZeroSignNegDefault: false,
+      hFlowVarMask,
+      varNameIds,
+      resExprIds,
+    };
+    zeroFlowSemiLinearMetaMap.set(sysBlock, meta);
+    return meta;
+  }
+
+  /**
+   * Resolves port-enthalpy degeneracy in `semiLinear(m, h_port, h_inner)` thermal networks when all
+   * incident mass flows are identically zero (`±0`) by taking the directional `m -> ±0` limit.
+   */
+  private trySolveZeroFlowSemiLinearBlock(
+    sysBlock: SystemExecutionBlock,
+    valuesByStringId: Float64Array,
+  ): boolean {
+    const arena = this.host.arena;
+    const meta = this.getOrBuildZeroFlowSemiLinearMeta(arena, sysBlock);
+    if (!meta) return false;
+
+    const flowIds = meta.flowNameIds;
+    let hasNegZero = false;
+    for (let k = 0; k < flowIds.length; k++) {
+      const mv = valuesByStringId[flowIds[k]!] ?? 0;
+      if (mv !== 0) return false;
+      if (Object.is(mv, -0)) hasNegZero = true;
+    }
+    if (!hasNegZero) return false;
+
+    const m = sysBlock.vars.length;
+    this.ensureNewtonCapacity(m, true);
+    this.ensureWarmStartCapacity(valuesByStringId.length);
+
+    const origFlows = new Float64Array(flowIds.length);
+    for (let k = 0; k < flowIds.length; k++) {
+      origFlows[k] = valuesByStringId[flowIds[k]!] ?? 0;
+    }
+    const origVars = new Float64Array(m);
+    for (let i = 0; i < m; i++) {
+      origVars[i] = valuesByStringId[meta.varNameIds[i]!] ?? 0;
+    }
+
+    const solveScaled = (scaleMag: number, outSol: Float64Array): boolean => {
+      for (let k = 0; k < flowIds.length; k++) {
+        valuesByStringId[flowIds[k]!] = Object.is(origFlows[k]!, -0) ? -scaleMag : scaleMag;
+      }
+      for (let i = 0; i < m; i++) {
+        outSol[i] = Number.isFinite(origVars[i]!) ? origVars[i]! : 0;
+        valuesByStringId[meta.varNameIds[i]!] = outSol[i]!;
+      }
+
+      const R = this.newtonScratchR;
+      const negR = this.newtonScratchNegR;
+      const J = this.newtonScratchMat;
+      const piv = this.newtonScratchPiv;
+      const scale = this.newtonScratchScale;
+      const preEnv = this.host.preValuesByStringId;
+
+      for (let iter = 0; iter < 4; iter++) {
+        let maxR = 0;
+        for (let i = 0; i < m; i++) {
+          const v = evaluateArenaRuntime(arena, meta.resExprIds[i]!, valuesByStringId, preEnv);
+          R[i] = v;
+          const av = Math.abs(v);
+          if (av > maxR) maxR = av;
+        }
+        if (maxR < NEWTON_TOL) return true;
+        J.fill(0, 0, m * m);
+        for (let j = 0; j < m; j++) {
+          const nid = meta.varNameIds[j]!;
+          const xj = outSol[j]!;
+          const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+          valuesByStringId[nid] = xj + eps;
+          for (let i = 0; i < m; i++) {
+            const rp = evaluateArenaRuntime(arena, meta.resExprIds[i]!, valuesByStringId, preEnv);
+            J[i * m + j] = Number.isFinite(rp) ? (rp - R[i]!) / eps : 0;
+          }
+          valuesByStringId[nid] = xj;
+        }
+        const fact = luFactorFlat(J, m, piv, scale);
+        if (!fact) return false;
+        for (let i = 0; i < m; i++) negR[i] = -R[i]!;
+        luSolveFlat(fact, negR);
+        for (let i = 0; i < m; i++) {
+          if (!Number.isFinite(negR[i]!)) return false;
+          outSol[i]! += negR[i]!;
+          valuesByStringId[meta.varNameIds[i]!] = outSol[i]!;
+        }
+      }
+      return false;
+    };
+
+    const sol1 = new Float64Array(m);
+    const sol2 = new Float64Array(m);
+    const ok1 = solveScaled(1.0, sol1);
+    const ok2 = ok1 ? solveScaled(2.0, sol2) : false;
+
+    for (let k = 0; k < flowIds.length; k++) {
+      valuesByStringId[flowIds[k]!] = origFlows[k]!;
+    }
+
+    if (!ok1 || !ok2) {
+      for (let i = 0; i < m; i++) valuesByStringId[meta.varNameIds[i]!] = origVars[i]!;
+      return false;
+    }
+
+    for (let i = 0; i < m; i++) {
+      if (meta.hFlowVarMask[i]) continue;
+      const diff = Math.abs(sol1[i]! - sol2[i]!);
+      if (diff > 1e-5 * Math.max(1.0, Math.abs(sol1[i]!))) {
+        for (let j = 0; j < m; j++) valuesByStringId[meta.varNameIds[j]!] = origVars[j]!;
+        return false;
+      }
+    }
+
+    const wsVals = this.algWarmStartVals;
+    const wsValid = this.algWarmStartValid;
+    for (let i = 0; i < m; i++) {
+      const nid = meta.varNameIds[i]!;
+      const finalV = meta.hFlowVarMask[i] ? 0 : sol1[i]!;
+      valuesByStringId[nid] = finalV;
+      wsVals[nid] = finalV;
+      wsValid[nid] = 1;
+    }
+    return true;
+  }
+
   /**
    * Solves a simultaneous algebraic loop (`type: "system"`) using damped Newton-Raphson
    * with pre-allocated scratch buffers, forward-mode AD / JIT-compiled Jacobians,
@@ -873,6 +1141,16 @@ export class ArenaAlgebraicSolver {
     const mixedMeta = this.getOrBuildMixedBlockMeta(arena, sysBlock);
     if (mixedMeta?.canSolveDecoupled) {
       this.solveMixedDiscreteBlock(sysBlock, mixedMeta, valuesByStringId);
+      return;
+    }
+
+    const discreteEventEpoch = this.host.getDiscreteEventEpoch();
+    if (discreteEventEpoch !== this.lastWarmStartEpoch) {
+      this.lastWarmStartEpoch = discreteEventEpoch;
+      this.resetWarmStart();
+    }
+
+    if (this.trySolveZeroFlowSemiLinearBlock(sysBlock, valuesByStringId)) {
       return;
     }
 
@@ -897,8 +1175,6 @@ export class ArenaAlgebraicSolver {
     this.ensureWarmStartCapacity(valuesByStringId.length);
     const wsVals = this.algWarmStartVals;
     const wsValid = this.algWarmStartValid;
-    const discreteEventEpoch = this.host.getDiscreteEventEpoch();
-
     const x = this.newtonScratchX;
     const bestX = this.newtonScratchBestX;
     const R = this.newtonScratchR;
@@ -1595,10 +1871,13 @@ export class ArenaAlgebraicSolver {
 
     const cLen = contPosList.length;
     const dLen = discAssignments.length;
+    const solverHost = this.host;
     const compiled = compileMixedBlockFunctions(
       {
         arena,
-        preValuesByStringId: this.host.preValuesByStringId,
+        get preValuesByStringId() {
+          return solverHost.preValuesByStringId;
+        },
         getNewtonScratchDualStack: () => this.newtonScratchDualStack,
       },
       contNameIds,

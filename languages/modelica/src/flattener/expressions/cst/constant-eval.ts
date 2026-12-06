@@ -1247,6 +1247,49 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
             if (memberSym && memberSym.kind === "Component") {
               const res = extractDbConstantValue(memberSym, db, currClassId ?? undefined);
               if (res) return res;
+              // Evaluate field of a record constant bound to a positional constructor call (e.g. `Complex(0, 1)` for `ComplexMath.j.re`).
+              const currBindText = currComp
+                ? ((
+                    db.query<EffectiveModLike | null>("effectiveModification", currComp.id) ??
+                    (db.query<ComponentInstanceData | null>("componentInstance", currComp.id)?.modification as
+                      | EffectiveModLike
+                      | undefined)
+                  )?.bindingExpression?.text?.replace(/^=\s*/, "").trim() ?? "")
+                : "";
+              if (
+                currComp &&
+                currBindText &&
+                db.query<string | null>("variability", currComp.id) === "constant" &&
+                currClassId
+              ) {
+                const bindCst = unwrapParenExprCst(parseStandaloneExpressionCst(currBindText));
+                const callee = bindCst?.type === "primary" ? bindCst.childForFieldName("callee")?.text?.trim() : "";
+                const recName = db.symbol(currClassId)?.name ?? "";
+                if (callee && recName && (callee === recName || callee.endsWith(`.${recName}`))) {
+                  const ctorArgs = extractFunctionCallArgExprNodesCst(bindCst!);
+                  const recFields = db
+                    .childrenOf(currClassId)
+                    .filter((c) => c.kind === "Component" && db.query<string | null>("variability", c.id) !== "constant");
+                  const fIdx = recFields.findIndex((c) => c.name === seg);
+                  if (fIdx >= 0 && fIdx < ctorArgs.length) {
+                    const evalVal = evaluateCSTNumber(
+                      ctorArgs[fIdx],
+                      undefined,
+                      currComp.parentId ?? scopeId,
+                      db,
+                    );
+                    if (evalVal !== null) {
+                      const memberTypeSpec = db.query<string | null>("typeSpecifier", memberSym.id);
+                      const forceInt = memberTypeSpec
+                        ? isIntegerTypeSpec(memberTypeSpec, db, undefined, currClassId)
+                        : false;
+                      return { value: evalVal, isInteger: forceInt && Number.isInteger(evalVal) };
+                    }
+                  } else if (fIdx >= ctorArgs.length && recName === "Complex" && seg === "im") {
+                    return { value: 0.0, isInteger: false };
+                  }
+                }
+              }
             }
             return null;
           }

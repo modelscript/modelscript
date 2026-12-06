@@ -1640,7 +1640,7 @@ export function getExprDims(
             if (dims) {
               return dims;
             }
-            if (rawDims && Array.isArray(rawDims)) {
+            if (rawDims && Array.isArray(rawDims) && rawDims.length > 0) {
               const inputs = children.filter(
                 (ch) => ch.kind === "Component" && db.query<string | null>("causality", ch.id) === "input",
               );
@@ -1807,6 +1807,33 @@ export function getExprDims(
               }
               if (allResolved && resolved.length === rawDims.length) {
                 return resolved;
+              }
+            } else if (!fnObj?.description?.includes("record constructor") && fnName.includes("ComplexMath.")) {
+              const inputs = children.filter(
+                (ch) => ch.kind === "Component" && db.query<string | null>("causality", ch.id) === "input",
+              );
+              const hasArrayDimInHierarchy = (symId: number): boolean => {
+                let curId: number | null = symId;
+                for (let hop = 0; hop < 8 && curId !== null; hop++) {
+                  const dims = db.query<RawDimItem[] | null>("arrayDimensions", curId);
+                  if (dims && dims.length > 0) return true;
+                  const baseSym: { id: number } | null = db.query<{ id: number } | null>("resolvedBaseClass", curId);
+                  curId = baseSym ? baseSym.id : null;
+                }
+                return false;
+              };
+              const callArgCount = dae.getExprRight(exprId);
+              const maxCheck = Math.min(callArgCount, inputs.length);
+              for (let ai = 0; ai < maxCheck; ai++) {
+                if (!hasArrayDimInHierarchy(inputs[ai]!.id)) {
+                  const argId = ai === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + ai);
+                  const argDims = getExprDims(argId, dae, db, flattener);
+                  if (argDims && argDims.length > 0) return argDims;
+                  if (argId >= 0 && dae.getExprKind(argId) === ExprKind.Comprehension) {
+                    const iterCnt = dae.getExprRight(argId);
+                    return Array<number>(iterCnt > 0 ? iterCnt : 1).fill(-1);
+                  }
+                }
               }
             }
           }
@@ -1981,6 +2008,9 @@ function evalDaeExprInner(
         if (!name) return null;
         if (name === "true") return true;
         if (name === "false") return false;
+        if (name === "Modelica.ComplexMath.j" || name === "ComplexMath.j" || name.endsWith(".ComplexMath.j")) {
+          return [0.0, 1.0];
+        }
         // 1. Direct scalar variable lookup in DAEBuilder
         const varIdx = dae.lookupVariable(name);
         if (varIdx >= 0) {

@@ -86,9 +86,12 @@ import {
 import {
   buildArenaExecutionBlocks,
   expandPreservedArraysAndCallsArena,
+  gateGuardedEventIndicatorsArena,
   getStateDummyPriorityScore,
   identifyArenaDerivatives,
+  lowerMatchedBranchIfEquationsArena,
   materializeNonParamBindingsArena,
+  materializeSynchronousWhenBindingsArena,
   prepareArenaFrictionMappings,
   projectArenaFrictionRestStates,
   promoteInitialIfArrayEqsArena,
@@ -139,7 +142,24 @@ const cachedPantelidesMeta = new WeakMap<
  * JIT block compilation, hybrid zero-crossing event handling, state machines, and integration
  * via RK4, DOPRI5, BDF, RadauIIA, Symplectic Euler, and SUNDIALS CVODE/IDA WASM.
  */
+type SystemExecBlock = Extract<ArenaExecutionBlock, { type: "system" }>;
+
+interface MixedDiscAssign {
+  nameId: number;
+  defExprId: number;
+  isBool: boolean;
+  isDriverBool: boolean;
+}
+
+interface MixedRepairMeta {
+  discAssignments: MixedDiscAssign[];
+  contBlock: SystemExecBlock;
+  contResIds: Int32Array;
+  blockNameIds: Int32Array;
+}
+
 export class ArenaSimulator {
+  private readonly mixedRepairMetaMap = new WeakMap<SystemExecBlock, MixedRepairMeta | null>();
   /** Resolved parameter and constant values keyed by variable name. */
   public parameters = new Map<string, number>();
   /** Optional interactive debugger hook invoked during equation evaluation and step transitions. */
@@ -175,6 +195,8 @@ export class ArenaSimulator {
   public pantelidesStateSelectionMap = new Map<number, number>();
   /** Dynamic dummy-derivative monitors per constraint level/group. */
   private dummyConstraintGroups: DummyConstraintGroup[] = [];
+  /** Baseline row norms for each group's active dummy partition at t=0. */
+  private readonly dummyGroupInitRowMax = new WeakMap<DummyConstraintGroup, number[]>();
   /** Known variables (parameters + clocked vars) preserved across dynamic BLT rebuilds. */
   private bltKnownVars: Set<number> = this.parameterVars;
   /** Prepared execution blocks (explicit single assignments and implicit algebraic systems). */
@@ -238,6 +260,16 @@ export class ArenaSimulator {
   public vectorStates: VectorStateDescriptor[] = [];
 
   /** Previous-step variable value buffer indexed by interned string ID (for `pre(v)` and edge detection). */
+  /** Syncs pre-values into the existing buffer in-place whenever capacity suffices so compiled closures never hold a stale pointer. */
+  private syncPreValuesBuffer(src: Float64Array): void {
+    if (this.preValuesByStringId && this.preValuesByStringId.length >= src.length) {
+      this.preValuesByStringId.fill(0);
+      this.preValuesByStringId.set(src);
+    } else {
+      this.preValuesByStringId = new Float64Array(src);
+    }
+  }
+
   public preValuesByStringId!: Float64Array;
 
   /** Zero-allocation algebraic loop solver owning pre-allocated Newton scratch & warm-start buffers. */
@@ -257,6 +289,116 @@ export class ArenaSimulator {
   constructor(public arena: DAEBuilder) {
     this.internalHost = ArenaSimulator.createInternalHost(this);
     this.algebraicSolver = new ArenaAlgebraicSolver(this.internalHost);
+  }
+
+  /**
+   * Guards against the WASM `dae_isolateEquation` `isTargetVar` bug where `rawId == targetVarId`
+   * conflates an interned string ID with a numerically equal variable index.
+   */
+  private static installIsolateCollisionGuard(arena: DAEBuilder): void {
+    const rawArena = arena as unknown as {
+      exports?: {
+        memory?: WebAssembly.Memory;
+        dae_isolateEquation?: ((ptr: number, eqIdx: number, targetVarIdx: number) => number) & {
+          __msIsoArena?: DAEBuilder;
+          __msOrigIso?: (ptr: number, eqIdx: number, targetVarIdx: number) => number;
+        };
+        dae_batchIsolate1x1Blocks?: ((
+          ptr: number,
+          eqPtr: number,
+          varPtr: number,
+          count: number,
+          outPtr: number,
+        ) => void) & {
+          __msIsoArena?: DAEBuilder;
+          __msOrigBatch?: (ptr: number, eqPtr: number, varPtr: number, count: number, outPtr: number) => void;
+        };
+      };
+    };
+    const origExports = rawArena.exports;
+    const curIso = origExports?.dae_isolateEquation;
+    const curBatch = origExports?.dae_batchIsolate1x1Blocks;
+    if (!origExports || (typeof curIso !== "function" && typeof curBatch !== "function")) return;
+    if (curIso?.__msIsoArena === arena && (!curBatch || curBatch.__msIsoArena === arena)) return;
+    const origIso = typeof curIso === "function" ? (curIso.__msOrigIso ?? curIso) : undefined;
+    const origBatch = typeof curBatch === "function" ? (curBatch.__msOrigBatch ?? curBatch) : undefined;
+
+    const exprHasRawDataId = (exprId: number, rawId: number, seen = new Set<number>()): boolean => {
+      if (exprId < 0 || seen.has(exprId)) return false;
+      seen.add(exprId);
+      const k = arena.getExprKind(exprId);
+      if (k === ExprKind.Name) return arena.getExprData1(exprId) === rawId;
+      if (k === ExprKind.Der) {
+        const inner = arena.getExprData1(exprId);
+        if (inner >= 0 && arena.getExprKind(inner) === ExprKind.Name) {
+          return arena.getExprData1(inner) === rawId;
+        }
+        return exprHasRawDataId(arena.getExprLeft(exprId), rawId, seen);
+      }
+      if (k === ExprKind.Binary) {
+        return exprHasRawDataId(arena.getExprLeft(exprId), rawId, seen) || exprHasRawDataId(arena.getExprRight(exprId), rawId, seen);
+      }
+      if (k === ExprKind.Unary || k === ExprKind.Negate || k === ExprKind.Pre) {
+        const l = arena.getExprLeft(exprId);
+        return exprHasRawDataId(l >= 0 ? l : arena.getExprData1(exprId), rawId, seen);
+      }
+      if (k === ExprKind.IfElse) {
+        return (
+          exprHasRawDataId(arena.getExprData1(exprId), rawId, seen) ||
+          exprHasRawDataId(arena.getExprLeft(exprId), rawId, seen) ||
+          exprHasRawDataId(arena.getExprRight(exprId), rawId, seen)
+        );
+      }
+      if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(exprId);
+        const first = arena.getExprLeft(exprId);
+        for (let i = 0; i < argc; i++) {
+          const arg = i === 0 ? first : arena.getExprLeft(exprId + i);
+          if (arg >= 0 && exprHasRawDataId(arg, rawId, seen)) return true;
+        }
+      }
+      return false;
+    };
+
+    const hasCollision = (eqIdx: number, targetVarIdx: number): boolean => {
+      if (eqIdx < 0 || targetVarIdx < 0 || targetVarIdx >= arena.varCount) return false;
+      const targetNameId = arena.getVarNameId(targetVarIdx);
+      return (
+        targetVarIdx !== targetNameId &&
+        (exprHasRawDataId(arena.getEqLhs(eqIdx), targetVarIdx) || exprHasRawDataId(arena.getEqRhs(eqIdx), targetVarIdx))
+      );
+    };
+
+    const nextExports: NonNullable<typeof rawArena.exports> = { ...origExports };
+    if (origIso) {
+      const guardedIso = ((ptr: number, eqIdx: number, targetVarIdx: number): number => {
+        if (hasCollision(eqIdx, targetVarIdx)) return 0xffffffff;
+        return origIso(ptr, eqIdx, targetVarIdx);
+      }) as NonNullable<typeof origExports.dae_isolateEquation>;
+      guardedIso.__msIsoArena = arena;
+      guardedIso.__msOrigIso = origIso;
+      nextExports.dae_isolateEquation = guardedIso;
+    }
+    if (origBatch) {
+      const guardedBatch = ((ptr: number, eqPtr: number, varPtr: number, count: number, outPtr: number): void => {
+        origBatch(ptr, eqPtr, varPtr, count, outPtr);
+        const mem = nextExports.memory;
+        if (mem && count > 0) {
+          const eqView = new Int32Array(mem.buffer, eqPtr, count);
+          const varView = new Int32Array(mem.buffer, varPtr, count);
+          const outView = new Int32Array(mem.buffer, outPtr, count);
+          for (let i = 0; i < count; i++) {
+            if (outView[i] !== -1 && hasCollision(eqView[i]!, varView[i]!)) {
+              outView[i] = -1;
+            }
+          }
+        }
+      }) as NonNullable<typeof origExports.dae_batchIsolate1x1Blocks>;
+      guardedBatch.__msIsoArena = arena;
+      guardedBatch.__msOrigBatch = origBatch;
+      nextExports.dae_batchIsolate1x1Blocks = guardedBatch;
+    }
+    rawArena.exports = nextExports;
   }
 
   private static createInternalHost(
@@ -288,7 +430,7 @@ export class ArenaSimulator {
         return sim.preValuesByStringId;
       },
       set preValuesByStringId(v) {
-        sim.preValuesByStringId = v;
+        sim.syncPreValuesBuffer(v);
       },
       get preBufferInitialized() {
         return sim.preBufferReady;
@@ -342,7 +484,7 @@ export class ArenaSimulator {
       },
       getBlockEvalCount: () => sim.blockEvalCount,
       getNewtonScratchDualStack: () => sim.algebraicSolver.newtonScratchDualStack,
-      solveNewtonBlock: (block, env) => sim.algebraicSolver.solveNewtonBlock(block, env),
+      solveNewtonBlock: (block, env) => sim.solveSystemBlockWithMixedRepair(block, env),
       evaluateBlocks: (env) => sim.evaluateBlocks(env),
       evaluateDerivativeEquations: (env) => sim.evaluateDerivativeEquations(env),
       executeStateMachines: (env) => sim.executeStateMachines(env),
@@ -397,12 +539,16 @@ export class ArenaSimulator {
       }
       promoteInitialIfArrayEqsArena(this.arena);
       pruneSpuriousZeroFlowConnectEqsArena(this.arena);
+      // Repair dropped Vectors.interpolate (`-1` branches in BearingFriction/SupportFriction)
+      // before `scalarizeArena` clones invalid `-1` subexpressions into `0`.
+      lowerVectorsInterpolateInArena(this.arena, this.parameters);
       this.arena = (scalarizeArena as (arena: DAEBuilder, forceFullScalarize?: boolean) => DAEBuilder)(
         this.arena,
         false,
       );
       expandPreservedArraysAndCallsArena(this.arena);
       materializeNonParamBindingsArena(this.arena);
+      lowerMatchedBranchIfEquationsArena(this.arena);
       // Skip WASM dae_foldConstantsEx here: fold.ts resolveNameExprToVarId falls back to
       // data1u < varCount when lookupVariableByName fails (e.g. built-in "time"), which
       // corrupts "time" into an unrelated variable/parameter if its interner ID < varCount.
@@ -417,8 +563,10 @@ export class ArenaSimulator {
       eliminateArenaAliases(this.arena);
     } else {
       pruneSpuriousZeroFlowConnectEqsArena(this.arena);
+      lowerMatchedBranchIfEquationsArena(this.arena);
     }
 
+    ArenaSimulator.installIsolateCollisionGuard(this.arena);
     const simArena = this.arena as SimDAEBuilder;
     const cachedPrep = simArena._cachedSimPrep;
     const canUseCachedPrep =
@@ -465,7 +613,11 @@ export class ArenaSimulator {
       this.sortedEquations = cachedPrep.sortedEquations;
       this.blocks = cachedPrep.blocks;
       this.executionBlocks = cachedPrep.executionBlocks;
-      this.preValuesByStringId = new Float64Array(this.arena.interner.size);
+      if (!this.preValuesByStringId || this.preValuesByStringId.length < this.arena.interner.size + 4096) {
+        this.preValuesByStringId = new Float64Array(this.arena.interner.size + 4096);
+      } else {
+        this.preValuesByStringId.fill(0);
+      }
       simArena._delayHistory = new Map();
       this.finishPrepareSubsystems();
       return;
@@ -473,9 +625,15 @@ export class ArenaSimulator {
 
     this.arena.isMutatedBySim = true;
     simArena._delayHistory = new Map();
-    this.preValuesByStringId = new Float64Array(this.arena.interner.size);
+    if (!this.preValuesByStringId || this.preValuesByStringId.length < this.arena.interner.size + 4096) {
+      this.preValuesByStringId = new Float64Array(this.arena.interner.size + 4096);
+    } else {
+      this.preValuesByStringId.fill(0);
+    }
     resolveArenaParameters(this.arena, this.parameters, this.parameterVars, this.stateVars, preOverrides);
-    lowerVectorsInterpolateInArena(this.arena, this.parameters);
+    if (lowerVectorsInterpolateInArena(this.arena, this.parameters) > 0) {
+      resolveArenaParameters(this.arena, this.parameters, this.parameterVars, this.stateVars, preOverrides);
+    }
     resolveArenaKinematicVelocities(this.arena, this.parameters, this.parameterVars, this.eliminatedDerVars);
     reduceArenaAffineStateConstraints(this.arena, this.parameters, this.parameterVars, this.eliminatedDerVars);
     reduceArenaBilinearVolumeStates(this.arena, this.parameterVars, this.eliminatedDerVars);
@@ -580,6 +738,9 @@ export class ArenaSimulator {
       this.executionBlocks,
       this.dummyDerivatives,
     );
+    if (!this.clockedRuntime?.hasClocks && !this.digitalRuntime?.hasDigitalEvents) {
+      materializeSynchronousWhenBindingsArena(this.arena, this.executionBlocks, this.allDifferentialStates);
+    }
     cachedPantelidesMeta.set(this.arena, {
       allStates: new Set(this.allDifferentialStates),
       stateSelectionMap: new Map(this.pantelidesStateSelectionMap),
@@ -775,6 +936,66 @@ export class ArenaSimulator {
       this.parameters,
       this.clockedRuntime,
     );
+    // When a zero-threshold `v` appears in both `(v > 0)` and `(v < 0)` (such as friction/gear
+    // relative velocities), `extractArenaEventIndicators` merges them into one bidirectional `v - 0`
+    // indicator whose boundary bias picks only one side (e.g. `-2e-9` for `>`). Starting at `v == 0`
+    // and sliding negative then misses the `0 -> -` crossing completely. Add a directional `-1`
+    // indicator `(v + 2e-8)` so leaving zero toward negative values always triggers the event.
+    {
+      const gtZeroVars = new Set<number>();
+      const ltZeroVars = new Set<number>();
+      const seenScan = new Set<number>();
+      const scanRelOp = (id: number): void => {
+        if (id < 0 || id === 0xffffffff || seenScan.has(id)) return;
+        seenScan.add(id);
+        const k = this.arena.getExprKind(id);
+        if (k === ExprKind.Binary) {
+          const op = this.arena.getExprData1(id) as BinOp;
+          const l = this.arena.getExprLeft(id);
+          const r = this.arena.getExprRight(id);
+          if (op === BinOp.Gt || op === BinOp.Lt) {
+            if (l >= 0 && r >= 0 && this.arena.getExprKind(l) === ExprKind.Name) {
+              const rk = this.arena.getExprKind(r);
+              const rZero =
+                (rk === ExprKind.RealLiteral && this.arena.getExprRealValue(r) === 0) ||
+                (rk === ExprKind.IntLiteral && this.arena.getExprData1(r) === 0);
+              if (rZero) {
+                const nid = this.arena.getExprData1(l);
+                const vi = this.arena.lookupVariable(nid);
+                if (vi !== undefined && vi >= 0 && this.arena.getVarType(vi) === VarType.Real) {
+                  if (op === BinOp.Gt) gtZeroVars.add(nid);
+                  else ltZeroVars.add(nid);
+                }
+              }
+            }
+          }
+          scanRelOp(l);
+          scanRelOp(r);
+        } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+          scanRelOp(this.arena.getExprLeft(id));
+        } else if (k === ExprKind.IfElse) {
+          scanRelOp(this.arena.getExprData1(id));
+          scanRelOp(this.arena.getExprLeft(id));
+          scanRelOp(this.arena.getExprRight(id));
+        }
+      };
+      for (let eqIdx = 0; eqIdx < this.arena.eqCount; eqIdx++) {
+        if (this.arena.isEqRemoved(eqIdx) || this.arena.isEqInitial(eqIdx)) continue;
+        scanRelOp(this.arena.getEqLhs(eqIdx));
+        scanRelOp(this.arena.getEqRhs(eqIdx));
+      }
+      for (const nid of ltZeroVars) {
+        if (!gtZeroVars.has(nid)) continue;
+        const nameExpr = this.arena.addExpression(ExprKind.Name, nid, 0, 0);
+        const epsZeroExpr = this.arena.addBinaryExpr(BinOp.Sub, nameExpr, this.arena.addRealLiteral(-2e-8));
+        this.eventIndicators.push({
+          exprId: epsZeroExpr,
+          prevValue: 0,
+          direction: -1,
+          clauseIndices: [],
+        });
+      }
+    }
     // Merge duplicate `sample(start, interval)` event indicators that share identical schedules so all
     // synchronized `when sample(...)` clauses (e.g. Mean/RMS/Harmonic blocks) fire together on a single crossing.
     if (this.eventIndicators.length > 1 && this.parameters.size >= 0) {
@@ -813,6 +1034,7 @@ export class ArenaSimulator {
       }
       this.eventIndicators = mergedIndicators;
     }
+    gateGuardedEventIndicatorsArena(this.arena, this.eventIndicators, this.executionBlocks);
 
     // Track all when-clauses driven by `sample(start, interval)` (including alias variables like
     // `sampleTrigger = sample(...)` in Mean/RMS/Harmonic blocks) and wrap `sampleNextTimeByIdx` so:
@@ -841,8 +1063,10 @@ export class ArenaSimulator {
     this.sampleLastActiveTime.clear();
     this.preBufferReady = false;
     this.preReadyNameId = this.arena.interner.intern("$ms_pre_ready");
-    if (!this.preValuesByStringId || this.preValuesByStringId.length < this.arena.interner.size) {
-      this.preValuesByStringId = new Float64Array(this.arena.interner.size);
+    if (!this.preValuesByStringId || this.preValuesByStringId.length < this.arena.interner.size + 4096) {
+      this.preValuesByStringId = new Float64Array(this.arena.interner.size + 4096);
+    } else {
+      this.preValuesByStringId.fill(0);
     }
     for (let i = 0; i < this.arena.varCount; i++) {
       if (this.arena.isVarRemoved(i)) continue;
@@ -858,6 +1082,12 @@ export class ArenaSimulator {
     if (!this.clockedRuntime?.hasClocks) {
       for (const blk of this.executionBlocks) {
         if (blk.type === "single" && this.arena.getVarType(blk.varIdx) === VarType.Boolean) {
+          // Do not wrap top-level non-strict comparisons (`<=` / `>=`) with sub-eps hysteresis:
+          // a clamped signal reaching 0.0 cleanly (e.g. `brake.fn <= 0`) would otherwise stay
+          // trapped inside `|fn - 0| < 1e-9` forever at pre(free).
+          const bKind = blk.exprId >= 0 ? this.arena.getExprKind(blk.exprId) : -1;
+          const bOp = bKind === ExprKind.Binary ? (this.arena.getExprData1(blk.exprId) as BinOp) : -1;
+          if (bOp === BinOp.Lte || bOp === BinOp.Gte) continue;
           const vName = this.arena.getVarName(blk.varIdx);
           blk.exprId = guardSubEpsBooleanRelations(this.arena, blk.exprId, vName, this.preReadyNameId);
         }
@@ -1080,8 +1310,62 @@ export class ArenaSimulator {
       directOnly: boolean;
     }> = [];
 
+    const exprHasNameId = (exprId: number, targetId: number, seen = new Set<number>()): boolean => {
+      if (exprId < 0 || seen.has(exprId)) return false;
+      seen.add(exprId);
+      const k = this.arena.getExprKind(exprId);
+      if (k === ExprKind.Name) return this.arena.getExprData1(exprId) === targetId;
+      if (k === ExprKind.Der) {
+        const inner = this.arena.getExprData1(exprId);
+        return inner >= 0 && this.arena.getExprKind(inner) === ExprKind.Name
+          ? this.arena.getExprData1(inner) === targetId
+          : exprHasNameId(this.arena.getExprLeft(exprId), targetId, seen);
+      }
+      if (k === ExprKind.Binary) {
+        return (
+          exprHasNameId(this.arena.getExprLeft(exprId), targetId, seen) ||
+          exprHasNameId(this.arena.getExprRight(exprId), targetId, seen)
+        );
+      }
+      if (k === ExprKind.Unary || k === ExprKind.Negate || k === ExprKind.Pre) {
+        const l = this.arena.getExprLeft(exprId);
+        return exprHasNameId(l >= 0 ? l : this.arena.getExprData1(exprId), targetId, seen);
+      }
+      if (k === ExprKind.IfElse) {
+        return (
+          exprHasNameId(this.arena.getExprData1(exprId), targetId, seen) ||
+          exprHasNameId(this.arena.getExprLeft(exprId), targetId, seen) ||
+          exprHasNameId(this.arena.getExprRight(exprId), targetId, seen)
+        );
+      }
+      if (k === ExprKind.Call) {
+        const argc = this.arena.getExprRight(exprId);
+        const first = this.arena.getExprLeft(exprId);
+        for (let i = 0; i < argc; i++) {
+          const arg = i === 0 ? first : this.arena.getExprLeft(exprId + i);
+          if (arg >= 0 && exprHasNameId(arg, targetId, seen)) return true;
+        }
+      }
+      return false;
+    };
+
     for (const [eqIdx, dummyVar] of this.pantelidesStateSelectionMap) {
       if (this.arena.isEqRemoved(eqIdx)) continue;
+      // Skip explicit defining equations `dummyVar = rhs` where ∂(eq)/∂(dummyVar) ≡ ±1 always;
+      // keeping them out avoids merging e.g. w_a/r_0/revolute.phi into 0 = |Q|^2 - 1 groups.
+      const eqLhs = this.arena.getEqLhs(eqIdx);
+      const eqRhs = this.arena.getEqRhs(eqIdx);
+      const dummyNid = this.arena.getVarNameId(dummyVar);
+      if (
+        (this.arena.getExprKind(eqLhs) === ExprKind.Name &&
+          this.arena.getExprData1(eqLhs) === dummyNid &&
+          !exprHasNameId(eqRhs, dummyNid)) ||
+        (this.arena.getExprKind(eqRhs) === ExprKind.Name &&
+          this.arena.getExprData1(eqRhs) === dummyNid &&
+          !exprHasNameId(eqLhs, dummyNid))
+      ) {
+        continue;
+      }
       const isVelGroup = velocityStates.has(dummyVar);
       const transStates = new Set<number>();
       const algOrder: Array<{ nameId: number; exprId: number }> = [];
@@ -1110,9 +1394,13 @@ export class ArenaSimulator {
 
       const allStates = Array.from(transStates);
       // Strictly keep candidates at the same differential level AND never pull in variables
-      // already committed as dummy derivatives in another equation outside this group.
+      // already committed as dummy derivatives in another equation outside this group,
+      // nor `StateSelect.always` variables (`score <= -15000`).
       const sameLevel = allStates.filter(
-        (v) => velocityStates.has(v) === isVelGroup && (!this.dummyDerivatives.has(v) || v === dummyVar),
+        (v) =>
+          velocityStates.has(v) === isVelGroup &&
+          (!this.dummyDerivatives.has(v) || v === dummyVar) &&
+          (v === dummyVar || getStateDummyPriorityScore(this.arena, v, this.parameters) > -15000),
       );
       if (sameLevel.length < 2 || !sameLevel.includes(dummyVar)) {
         continue;
@@ -1184,7 +1472,11 @@ export class ArenaSimulator {
       if (g.dummySet.size !== m) continue;
       // Sort candidates so higher dummy-priority vars (never/avoid/unfixed) break QR ties before prefer/always
       const candidateVarIdxs = Array.from(g.candSet)
-        .filter((v) => !this.dummyDerivatives.has(v) || g.dummySet.has(v))
+        .filter(
+          (v) =>
+            (!this.dummyDerivatives.has(v) || g.dummySet.has(v)) &&
+            (g.dummySet.has(v) || getStateDummyPriorityScore(this.arena, v, this.parameters) > -15000),
+        )
         .sort((a, b) => {
           const diff =
             getStateDummyPriorityScore(this.arena, b, this.parameters) -
@@ -1218,7 +1510,7 @@ export class ArenaSimulator {
         jacobianExprIds,
         resExprIds,
         algOrder,
-        selector: new DynamicDummyDerivativeSelector(n, m),
+        selector: new DynamicDummyDerivativeSelector(n, m, 1e6, 0.02),
         currentDummySet: new Set(g.dummySet),
       });
     }
@@ -1227,6 +1519,29 @@ export class ArenaSimulator {
   /** Returns true when Mattsson-Söderlind dynamic dummy-derivative monitoring is active. */
   public hasDynamicDummySelector(): boolean {
     return this.dummyConstraintGroups.length > 0;
+  }
+
+  /** Compute minimum QR diagonal pivot of the m x m submatrix G[:, cols]. */
+  private evalDummySubsetPivot(G: number[][], cols: number[], m: number): number {
+    if (cols.length !== m || m <= 0) return 0;
+    if (m === 1) return Math.abs(G[0]?.[cols[0]!] ?? 0);
+    const work: number[][] = cols.map((c) => Array.from({ length: m }, (_, r) => G[r]?.[c] ?? 0));
+    let minR = Infinity;
+    for (let j = 0; j < m; j++) {
+      const v = work[j]!;
+      for (let k = 0; k < j; k++) {
+        const qk = work[k]!;
+        let dot = 0;
+        for (let r = 0; r < m; r++) dot += qk[r]! * v[r]!;
+        for (let r = 0; r < m; r++) v[r] = v[r]! - dot * qk[r]!;
+      }
+      const norm = Math.hypot(...v);
+      if (norm < minR) minR = norm;
+      if (norm > 1e-15) {
+        for (let r = 0; r < m; r++) v[r] = v[r]! / norm;
+      }
+    }
+    return minR;
   }
 
   /**
@@ -1289,8 +1604,69 @@ export class ArenaSimulator {
         }
       }
 
-      const partition = group.selector.selectPartition(G);
+      // Row-normalize Jacobian so equation scaling does not falsely trigger dummy swaps
+      const Gnorm: number[][] = G.map((row) => {
+        let maxAbs = 0;
+        for (let c = 0; c < n; c++) {
+          const a = Math.abs(row[c] ?? 0);
+          if (a > maxAbs) maxAbs = a;
+        }
+        const inv = maxAbs > 1e-12 ? 1 / maxAbs : 1;
+        return row.map((v) => v * inv);
+      });
+
+      const curCols: number[] = [];
+      for (let c = 0; c < n; c++) {
+        if (group.currentDummySet.has(group.candidateVarIdxs[c]!)) curCols.push(c);
+      }
+      // Record initial row max across active columns so large derivatives on unrelated nonlinear
+      // candidates (e.g. d(w_a)/d(phi) = |w|) do not shrink unit-coefficient rows into false swaps.
+      let initRowMax = this.dummyGroupInitRowMax.get(group);
+      if (!initRowMax) {
+        initRowMax = new Array<number>(m);
+        for (let r = 0; r < m; r++) {
+          let rMax = 0;
+          for (const c of curCols) {
+            const a = Math.abs(G[r]?.[c] ?? 0);
+            if (a > rMax) rMax = a;
+          }
+          initRowMax[r] = rMax > 1e-12 ? rMax : 1;
+        }
+        this.dummyGroupInitRowMax.set(group, initRowMax);
+      }
+
+      const Gself: number[][] = G.map((row, r) => {
+        let scale = initRowMax[r]!;
+        for (const c of curCols) {
+          const a = Math.abs(row[c] ?? 0);
+          if (a > scale) scale = a;
+        }
+        const inv = scale > 1e-12 ? 1 / scale : 1;
+        return row.map((v) => v * inv);
+      });
+
+      const curPivot = this.evalDummySubsetPivot(Gself, curCols, m);
+      const swapThreshold = m === 1 ? 0.25 : 0.15;
+      if (curPivot >= swapThreshold) {
+        continue;
+      }
+
+      const partition = group.selector.selectPartition(Gnorm);
       const chosenVars = new Set(partition.dummyDerIndices.map((idx) => group.candidateVarIdxs[idx]!));
+      const newPivotG = this.evalDummySubsetPivot(Gnorm, partition.dummyDerIndices, m);
+      const GnextSelf: number[][] = G.map((row, r) => {
+        let scale = initRowMax[r]!;
+        for (const c of partition.dummyDerIndices) {
+          const a = Math.abs(row[c] ?? 0);
+          if (a > scale) scale = a;
+        }
+        const inv = scale > 1e-12 ? 1 / scale : 1;
+        return row.map((v) => v * inv);
+      });
+      const newPivotSelf = this.evalDummySubsetPivot(GnextSelf, partition.dummyDerIndices, m);
+      if (newPivotG <= 0.05 || newPivotSelf <= Math.max(curPivot * 1.5, swapThreshold)) {
+        continue;
+      }
 
       const differs =
         chosenVars.size !== group.currentDummySet.size ||
@@ -1334,6 +1710,9 @@ export class ArenaSimulator {
       this.executionBlocks,
       this.dummyDerivatives,
     );
+    if (!this.clockedRuntime?.hasClocks && !this.digitalRuntime?.hasDigitalEvents) {
+      materializeSynchronousWhenBindingsArena(this.arena, this.executionBlocks, this.allDifferentialStates);
+    }
     this.compiledBlocks = compileArenaBlocks(this.internalHost);
     this._cachedFlatBytecode = null;
     this.algebraicSolver.resetWarmStart();
@@ -1586,6 +1965,304 @@ export class ArenaSimulator {
     }
   }
 
+  private getOrBuildMixedRepairMeta(block: SystemExecBlock): MixedRepairMeta | null {
+    const cached = this.mixedRepairMetaMap.get(block);
+    if (cached !== undefined) return cached;
+
+    const m = block.vars.length;
+    if (m < 2 || block.eqIdxs.length !== m) {
+      this.mixedRepairMetaMap.set(block, null);
+      return null;
+    }
+
+    const discByNameId = new Map<number, boolean>();
+    const contVars: number[] = [];
+    for (let i = 0; i < m; i++) {
+      const vIdx = block.vars[i]!;
+      const vt = this.arena.getVarType(vIdx);
+      if (vt === VarType.Boolean || vt === VarType.Integer || vt === VarType.Enumeration) {
+        discByNameId.set(this.arena.getVarNameId(vIdx), vt === VarType.Boolean);
+      } else {
+        contVars.push(vIdx);
+      }
+    }
+
+    if (discByNameId.size === 0 || contVars.length === 0) {
+      this.mixedRepairMetaMap.set(block, null);
+      return null;
+    }
+
+    const exprHasContRealRef = (id: number, seen = new Set<number>()): boolean => {
+      if (id < 0 || seen.has(id)) return false;
+      seen.add(id);
+      const k = this.arena.getExprKind(id);
+      if (k === ExprKind.Name) {
+        const nm = this.arena.interner.resolve(this.arena.getExprData1(id));
+        if (!nm || nm === "time") return false;
+        const vi = this.arena.getVarIdxByName(nm);
+        if (vi < 0) return false;
+        const vb = this.arena.getVarVariability(vi);
+        return (
+          this.arena.getVarType(vi) === VarType.Real &&
+          vb !== Variability.Parameter &&
+          vb !== Variability.Constant
+        );
+      }
+      if (k === ExprKind.Der) return true;
+      if (k === ExprKind.Binary) {
+        return exprHasContRealRef(this.arena.getExprLeft(id), seen) || exprHasContRealRef(this.arena.getExprRight(id), seen);
+      }
+      if (k === ExprKind.Unary || k === ExprKind.Negate) return exprHasContRealRef(this.arena.getExprLeft(id), seen);
+      if (k === ExprKind.IfElse) {
+        return (
+          exprHasContRealRef(this.arena.getExprData1(id), seen) ||
+          exprHasContRealRef(this.arena.getExprLeft(id), seen) ||
+          exprHasContRealRef(this.arena.getExprRight(id), seen)
+        );
+      }
+      if (k === ExprKind.Call) {
+        const argc = this.arena.getExprRight(id);
+        const first = this.arena.getExprLeft(id);
+        for (let a = 0; a < argc; a++) {
+          if (exprHasContRealRef(a === 0 ? first : this.arena.getExprLeft(id + a), seen)) return true;
+        }
+      }
+      return false;
+    };
+
+    const discAssignments: MixedDiscAssign[] = [];
+    const assignedDisc = new Set<number>();
+    const contEqIdxs: number[] = [];
+    const preReadyId = this.arena.interner.intern("$ms_pre_ready");
+
+    for (let i = 0; i < m; i++) {
+      const eqIdx = block.eqIdxs[i]!;
+      const lhsId = this.arena.getEqLhs(eqIdx);
+      const rhsId = this.arena.getEqRhs(eqIdx);
+      let matchedNid: number | undefined;
+      let defExprId = -1;
+      if (lhsId >= 0 && this.arena.getExprKind(lhsId) === ExprKind.Name) {
+        const lid = this.arena.getExprData1(lhsId);
+        if (discByNameId.has(lid) && !assignedDisc.has(lid)) {
+          matchedNid = lid;
+          defExprId = rhsId;
+        }
+      }
+      if (matchedNid === undefined && rhsId >= 0 && this.arena.getExprKind(rhsId) === ExprKind.Name) {
+        const rid = this.arena.getExprData1(rhsId);
+        if (discByNameId.has(rid) && !assignedDisc.has(rid)) {
+          matchedNid = rid;
+          defExprId = lhsId;
+        }
+      }
+      if (matchedNid !== undefined && defExprId >= 0) {
+        assignedDisc.add(matchedNid);
+        const isBool = discByNameId.get(matchedNid)!;
+        const isDriverBool = isBool && exprHasContRealRef(defExprId);
+        let effExprId = defExprId;
+        if (isBool && preReadyId >= 0) {
+          const vName = this.arena.interner.resolve(matchedNid) ?? "";
+          effExprId = guardSubEpsBooleanRelations(this.arena, defExprId, vName, preReadyId);
+        }
+        discAssignments.push({ nameId: matchedNid, defExprId: effExprId, isBool, isDriverBool });
+      } else {
+        contEqIdxs.push(eqIdx);
+      }
+    }
+
+    if (discAssignments.length !== discByNameId.size || contEqIdxs.length !== contVars.length) {
+      this.mixedRepairMetaMap.set(block, null);
+      return null;
+    }
+
+    const contResIds = new Int32Array(contEqIdxs.length);
+    for (let i = 0; i < contEqIdxs.length; i++) {
+      const eqIdx = contEqIdxs[i]!;
+      contResIds[i] = this.arena.addBinaryExpr(BinOp.Sub, this.arena.getEqLhs(eqIdx), this.arena.getEqRhs(eqIdx));
+    }
+    const blockNameIds = new Int32Array(m);
+    for (let i = 0; i < m; i++) {
+      blockNameIds[i] = this.arena.getVarNameId(block.vars[i]!);
+    }
+
+    const meta: MixedRepairMeta = {
+      discAssignments,
+      contBlock: { type: "system", eqIdxs: contEqIdxs, vars: contVars },
+      contResIds,
+      blockNameIds,
+    };
+    this.mixedRepairMetaMap.set(block, meta);
+    return meta;
+  }
+
+  /**
+   * Solves a system execution block and repairs mixed discrete/continuous cycles
+   * (such as coupled stick-slip friction elements) when the primary solver stops with
+   * discrete equation mismatches.
+   */
+  public solveSystemBlockWithMixedRepair(block: SystemExecBlock, valuesByStringId: Float64Array): void {
+    this.algebraicSolver.solveNewtonBlock(block, valuesByStringId);
+    const meta = this.getOrBuildMixedRepairMeta(block);
+    if (!meta) return;
+
+    const normDisc = (raw: number, isBool: boolean): number => {
+      if (!Number.isFinite(raw)) return 0;
+      return isBool ? (raw >= 0.5 ? 1 : 0) : Math.round(raw);
+    };
+
+    const disc = meta.discAssignments;
+    const d = disc.length;
+    const preEnv = this.preValuesByStringId;
+    const curVals = new Int32Array(d);
+    const targVals = new Int32Array(d);
+
+    const evalMismatch = (): number => {
+      let mismatches = 0;
+      for (let i = 0; i < d; i++) {
+        const da = disc[i]!;
+        const cv = normDisc(valuesByStringId[da.nameId] ?? 0, da.isBool);
+        const tv = normDisc(evaluateArenaRuntime(this.arena, da.defExprId, valuesByStringId, preEnv), da.isBool);
+        curVals[i] = cv;
+        targVals[i] = tv;
+        if (cv !== tv) mismatches++;
+      }
+      return mismatches;
+    };
+
+    const initialMismatch = evalMismatch();
+    if (initialMismatch === 0) return;
+
+    const evalMaxContRes = (): number => {
+      let maxR = 0;
+      for (let i = 0; i < meta.contResIds.length; i++) {
+        const r = evaluateArenaRuntime(this.arena, meta.contResIds[i]!, valuesByStringId, preEnv);
+        if (!Number.isFinite(r)) return Infinity;
+        const ar = Math.abs(r);
+        if (ar > maxR) maxR = ar;
+      }
+      return maxR;
+    };
+
+    const m = meta.blockNameIds.length;
+    const bestSnapshot = new Float64Array(m);
+    for (let i = 0; i < m; i++) {
+      bestSnapshot[i] = valuesByStringId[meta.blockNameIds[i]!] ?? 0;
+    }
+    let bestMismatch = initialMismatch;
+    let bestContR = evalMaxContRes();
+
+    // Identify continuous-threshold Boolean drivers; recompute pure Boolean/mode combinators from them.
+    let driverIndices: number[] = [];
+    for (let i = 0; i < d; i++) {
+      if (disc[i]!.isDriverBool) driverIndices.push(i);
+    }
+    if (driverIndices.length === 0) {
+      for (let i = 0; i < d; i++) {
+        if (disc[i]!.isBool) driverIndices.push(i);
+      }
+    }
+    if (driverIndices.length > 6) {
+      const variedSet = new Set<number>();
+      for (let i = 0; i < d; i++) {
+        if (disc[i]!.isDriverBool && curVals[i] !== targVals[i]) variedSet.add(i);
+      }
+      const traceEnv = new Float64Array(valuesByStringId);
+      for (let step = 0; step < 3; step++) {
+        let changed = false;
+        for (let i = 0; i < d; i++) {
+          const da = disc[i]!;
+          const nv = normDisc(evaluateArenaRuntime(this.arena, da.defExprId, traceEnv, preEnv), da.isBool);
+          if (nv !== normDisc(traceEnv[da.nameId] ?? 0, da.isBool)) {
+            traceEnv[da.nameId] = nv;
+            if (da.isDriverBool) variedSet.add(i);
+            changed = true;
+          }
+        }
+        if (!changed) break;
+        this.algebraicSolver.solveNewtonBlock(meta.contBlock, traceEnv);
+      }
+      const narrowed = Array.from(variedSet).slice(0, 6);
+      if (narrowed.length > 0) driverIndices = narrowed;
+      else driverIndices = driverIndices.slice(0, 6);
+    }
+
+    const k = driverIndices.length;
+    if (k === 0 || k > 6) return;
+
+    let curMask = 0;
+    let unionMask = 0;
+    for (let b = 0; b < k; b++) {
+      const slot = driverIndices[b]!;
+      const cv = curVals[slot] ? 1 : 0;
+      const tv = targVals[slot] ? 1 : 0;
+      if (cv) curMask |= 1 << b;
+      if (cv || tv) unionMask |= 1 << b;
+    }
+
+    const driverSet = new Set<number>(driverIndices);
+    const numMasks = 1 << k;
+    const masks: number[] = [unionMask];
+    const popCountDiff = (a: number, b: number): number => {
+      let x = a ^ b;
+      let c = 0;
+      while (x !== 0) {
+        c += x & 1;
+        x >>>= 1;
+      }
+      return c;
+    };
+    const restMasks: number[] = [];
+    for (let mask = 0; mask < numMasks; mask++) {
+      if (mask !== unionMask && mask !== curMask) restMasks.push(mask);
+    }
+    restMasks.sort((a, b) => popCountDiff(a, curMask) - popCountDiff(b, curMask));
+    masks.push(...restMasks);
+
+    for (const mask of masks) {
+      for (let i = 0; i < m; i++) {
+        valuesByStringId[meta.blockNameIds[i]!] = bestSnapshot[i]!;
+      }
+      for (let b = 0; b < k; b++) {
+        const da = disc[driverIndices[b]!]!;
+        valuesByStringId[da.nameId] = (mask >> b) & 1;
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < d; i++) {
+          if (driverSet.has(i)) continue;
+          const da = disc[i]!;
+          valuesByStringId[da.nameId] = normDisc(
+            evaluateArenaRuntime(this.arena, da.defExprId, valuesByStringId, preEnv),
+            da.isBool,
+          );
+        }
+      }
+
+      this.algebraicSolver.solveNewtonBlock(meta.contBlock, valuesByStringId);
+      const contR = evalMaxContRes();
+      const mm = evalMismatch();
+
+      if (mm === 0 && contR < 1e-6) {
+        return;
+      }
+      if (
+        Number.isFinite(contR) &&
+        (contR < 1e-4
+          ? bestContR >= 1e-4 || mm < bestMismatch || (mm === bestMismatch && contR < bestContR)
+          : bestContR >= 1e-4 && (mm < bestMismatch || (mm === bestMismatch && contR < bestContR)))
+      ) {
+        bestMismatch = mm;
+        bestContR = contR;
+        for (let i = 0; i < m; i++) {
+          bestSnapshot[i] = valuesByStringId[meta.blockNameIds[i]!] ?? 0;
+        }
+      }
+    }
+
+    for (let i = 0; i < m; i++) {
+      valuesByStringId[meta.blockNameIds[i]!] = bestSnapshot[i]!;
+    }
+  }
+
   public evaluateBlocks(valuesByStringId: Float64Array): void {
     this.blockEvalCount++;
     this.lastEvalEnv = valuesByStringId;
@@ -1605,7 +2282,7 @@ export class ArenaSimulator {
         const varNameId = this.arena.getVarNameId(block.varIdx);
         valuesByStringId[varNameId] = val;
       } else if (block.type === "system") {
-        this.algebraicSolver.solveNewtonBlock(block, valuesByStringId);
+        this.solveSystemBlockWithMixedRepair(block, valuesByStringId);
       }
     }
     this.refreshSampleWhenClauses(valuesByStringId);
@@ -1668,7 +2345,9 @@ export class ArenaSimulator {
         return new Array<number>(n).fill(NaN);
       }
       if (this.fmuMappings.length > 0) this.stepFmuSubsystems(valuesByStringId, t, 0);
-      this.checkAssertions(valuesByStringId, t);
+      // Do not run checkAssertions inside buildRhsFunction: adaptive trial stages and FD
+      // Jacobian perturbations intentionally probe off-trajectory states (accepted steps check
+      // assertions in simulate / step / simulateWithDebugger).
 
       // Read derivatives
       const dydt = new Array<number>(n);
@@ -1961,8 +2640,7 @@ export class ArenaSimulator {
     let n = stateStringIds.length;
     const startTime = valuesByStringId[timeId] ?? 0;
 
-    this.preValuesByStringId = new Float64Array(valuesByStringId.length);
-    this.preValuesByStringId.set(valuesByStringId);
+    this.syncPreValuesBuffer(valuesByStringId);
 
     // Execute initial algorithm sections (unless already executed by solveInitialEquationsArena)
     if (!(this.arena as SimDAEBuilder)._initialAlgorithmsExecuted) {
@@ -2161,10 +2839,7 @@ export class ArenaSimulator {
     const currentTime = valuesByStringId[timeId] ?? 0;
     const n = stateStringIds.length;
 
-    if (!this.preValuesByStringId || this.preValuesByStringId.length !== valuesByStringId.length) {
-      this.preValuesByStringId = new Float64Array(valuesByStringId.length);
-      this.preValuesByStringId.set(valuesByStringId);
-    }
+    this.syncPreValuesBuffer(valuesByStringId);
 
     // Evaluate at current time
     valuesByStringId[timeId] = currentTime;
@@ -2286,8 +2961,7 @@ export class ArenaSimulator {
     const timeId = this.arena.interner.intern("time");
     const startTime = valuesByStringId[timeId] ?? 0;
 
-    this.preValuesByStringId = new Float64Array(valuesByStringId.length);
-    this.preValuesByStringId.set(valuesByStringId);
+    this.syncPreValuesBuffer(valuesByStringId);
 
     // Execute initial algorithm sections (unless already executed by solveInitialEquationsArena)
     if (!(this.arena as SimDAEBuilder)._initialAlgorithmsExecuted) {
@@ -2314,6 +2988,55 @@ export class ArenaSimulator {
       if (options?.signal?.aborted) throw new Error("Simulation aborted");
       const { loadSundialsWasm, CvodeSolver } = await import("../solvers/sundials-wasm.js");
       const wasmMod = await loadSundialsWasm();
+      if (this.dummyDerivatives.size > 0 && this.hasDynamicDummySelector() && steps > 1) {
+        const chunkSize = Math.max(1, Math.min(20, Math.ceil(steps / 25)));
+        let curStateIds = stateStringIds;
+        let curDerivIds = derivStringIds;
+        const allT: number[] = [];
+        const allY: number[][] = [];
+        let terminatedEarly = false;
+        let doneSteps = 0;
+
+        while (doneSteps < steps) {
+          if (options?.signal?.aborted) throw new Error("Simulation aborted");
+          const curSteps = Math.min(chunkSize, steps - doneSteps);
+          const chunkRes = await runArenaCvodeWasm(
+            this.internalHost,
+            wasmMod,
+            CvodeSolver,
+            curSteps,
+            step,
+            valuesByStringId,
+            curStateIds,
+            curDerivIds,
+            timeId,
+            options,
+          );
+          const startIdx = doneSteps === 0 ? 0 : 1;
+          for (let i = startIdx; i < chunkRes.t.length; i++) {
+            allT.push(chunkRes.t[i]!);
+            allY.push(chunkRes.y[i]!);
+          }
+          if ((chunkRes as { terminatedEarly?: boolean }).terminatedEarly) {
+            terminatedEarly = true;
+            break;
+          }
+          doneSteps += curSteps;
+          if (doneSteps < steps && this.reselectDummyDerivativesIfNeeded(valuesByStringId)) {
+            const refreshed = this.buildDynamicStateIdLists();
+            curStateIds = refreshed.stateStringIds;
+            curDerivIds = refreshed.derivStringIds;
+          }
+        }
+
+        return {
+          t: allT,
+          y: allY,
+          terminatedEarly,
+          safetyViolations: [],
+          intervalIssues: [],
+        };
+      }
       return runArenaCvodeWasm(
         this.internalHost,
         wasmMod,

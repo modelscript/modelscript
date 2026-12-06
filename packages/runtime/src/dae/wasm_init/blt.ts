@@ -26,6 +26,7 @@ import {
   getScalarizedRecordVarsMap,
   getScalarizedShapeMap,
   isEqInitialFlag,
+  safeEvalInitRuntime,
 } from "./helpers.js";
 import type { InitBlock, InitBLTResult } from "./types.js";
 
@@ -198,9 +199,10 @@ function getStartAttrExprId(dae: DAEBuilder, varIdx: number): number {
  * Build the initialization BLT from a flattened DAE.
  *
  * @param dae The flattened DAE with initialEquations and variables
+ * @param initialValues Optional pre-populated parameter/start values for filtering zero-coefficient parameter edges
  * @returns Ordered sequence of init blocks ready for solving
  */
-export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
+export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): InitBLTResult {
   const knowns = new Set<string>();
   const discreteVarNames = new Set<string>();
   knowns.add("time");
@@ -469,6 +471,63 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
   const recordVars = getScalarizedRecordVarsMap(dae);
   const compositeMembers = new Map<string, string[]>();
 
+  const paramEvalBuf = initialValues
+    ? initialValues
+    : (() => {
+        const buf = new Float64Array(dae.interner.size + 64);
+        for (let i = 0; i < dae.varCount; i++) {
+          if (dae.isVarRemoved(i)) continue;
+          const v = dae.getVarVariability(i);
+          if (v === Variability.Parameter || v === Variability.Constant) {
+            buf[dae.getVarNameId(i)] = dae.getVarStartValue(i);
+          }
+        }
+        return buf;
+      })();
+
+  const explicitParamExprMap = new Map<string, number>();
+  for (const p of paramWithExprs) {
+    explicitParamExprMap.set(p.varName, p.exprId);
+  }
+
+  const isTrustedConstRef = (ref: string): boolean => {
+    const vIdx = dae.getVarIdxByName(ref);
+    if (vIdx < 0) return false;
+    const v = dae.getVarVariability(vIdx);
+    if (v === Variability.Constant) return knowns.has(ref) || initialValues !== undefined;
+    if (v === Variability.Parameter) {
+      if (knowns.has(ref) && initialValues !== undefined) return true;
+      if (explicitParamExprMap.has(ref)) {
+        const exprId = explicitParamExprMap.get(ref)!;
+        const val = safeEvalInitRuntime(dae, exprId, paramEvalBuf);
+        if (Number.isFinite(val)) {
+          paramEvalBuf[dae.interner.intern(ref)] = val;
+          return true;
+        }
+      }
+      return initialValues !== undefined && dae.isVarFixed(vIdx);
+    }
+    return false;
+  };
+
+  const evalStaticIfCondition = (condExprId: number): boolean | null => {
+    if (condExprId < 0 || condExprId >= dae.exprCount) return null;
+    const k = dae.getExprKind(condExprId);
+    if (k === ExprKind.BoolLiteral || k === ExprKind.IntLiteral) {
+      return dae.getExprData1(condExprId) !== 0;
+    }
+    if (k === ExprKind.RealLiteral) {
+      return dae.getExprRealValue(condExprId) !== 0;
+    }
+    const refs = new Set<string>();
+    collectExprVarNames(condExprId, dae, refs);
+    for (const r of refs) {
+      if (!isTrustedConstRef(r)) return null;
+    }
+    const val = safeEvalInitRuntime(dae, condExprId, paramEvalBuf);
+    return Number.isFinite(val) ? val !== 0 : null;
+  };
+
   for (let i = 0; i < dae.eqCount; i++) {
     if (dae.isEqRemoved(i)) continue;
     const kind = dae.getEqKind(i);
@@ -516,67 +575,215 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
       }
     } else if (kind === EqKind.If) {
       const meta = dae.getIfEquationMeta(i);
-      if (
-        meta &&
-        meta.thenEquations.length > 0 &&
-        meta.elseEquations &&
-        meta.elseEquations.length === meta.thenEquations.length
-      ) {
-        const elseIfs = meta.elseIfClauses ?? [];
-        if (elseIfs.every((c) => c.bodyEquations.length === meta.thenEquations.length)) {
-          const sameLhs = (a: number, b: number) =>
-            dae.getExprKind(a) === ExprKind.Name &&
-            dae.getExprKind(b) === ExprKind.Name &&
-            dae.getExprData1(a) === dae.getExprData1(b);
-          const toRes = (eq: { lhsExprId: number; rhsExprId: number }) =>
-            dae.addBinaryExpr(
-              BinOp.Sub,
-              canonicalizeScalarizedSubscripts(dae, eq.lhsExprId, canonMemo),
-              canonicalizeScalarizedSubscripts(dae, eq.rhsExprId, canonMemo),
-            );
-          for (let k = 0; k < meta.thenEquations.length; k++) {
-            const tEq = meta.thenEquations[k]!;
-            const eEq = meta.elseEquations[k]!;
-            if (tEq.kind !== EqKind.Simple || eEq.kind !== EqKind.Simple) continue;
-            const allSame =
-              sameLhs(tEq.lhsExprId, eEq.lhsExprId) &&
-              elseIfs.every((c) => sameLhs(tEq.lhsExprId, c.bodyEquations[k]!.lhsExprId));
-            let combinedLhs: number;
-            let combinedRhs: number;
-            if (allSame) {
-              let rhsChain = canonicalizeScalarizedSubscripts(dae, eEq.rhsExprId, canonMemo);
-              for (let ci = elseIfs.length - 1; ci >= 0; ci--) {
-                rhsChain = dae.addIfElseExpr(
-                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId, canonMemo),
-                  canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.bodyEquations[k]!.rhsExprId, canonMemo),
+      if (meta) {
+        const pushIfEq = (l: number, r: number) => {
+          collectExprVarNames(l, dae, derScanRefs, derScanVisited);
+          collectExprVarNames(r, dae, derScanRefs, derScanVisited);
+          initEquations.push({ lhs: l, rhs: r, source: "continuous" });
+        };
+        const emitBranchEqs = (branchEqs: typeof meta.thenEquations) => {
+          for (const bEq of branchEqs) {
+            if (bEq.kind === EqKind.Simple || bEq.kind === EqKind.Array) {
+              for (const pair of flattenEquationPair(
+                dae,
+                bEq.lhsExprId,
+                bEq.rhsExprId,
+                scalarShapes,
+                recordVars,
+                canonMemo,
+              )) {
+                pushIfEq(pair.lhs, pair.rhs);
+              }
+            }
+          }
+        };
+
+        const topStatic = evalStaticIfCondition(meta.conditionExprId);
+        let handledStatic = false;
+        if (topStatic === true) {
+          emitBranchEqs(meta.thenEquations);
+          handledStatic = true;
+        } else if (topStatic === false) {
+          const elseIfs = meta.elseIfClauses ?? [];
+          let resolved = true;
+          let matchedBranch: typeof meta.thenEquations | null = null;
+          for (const c of elseIfs) {
+            const cVal = evalStaticIfCondition(c.conditionExprId);
+            if (cVal === true) {
+              matchedBranch = c.bodyEquations;
+              break;
+            }
+            if (cVal === null) {
+              resolved = false;
+              break;
+            }
+          }
+          if (resolved) {
+            emitBranchEqs(matchedBranch ?? meta.elseEquations ?? []);
+            handledStatic = true;
+          }
+        }
+
+        if (
+          !handledStatic &&
+          meta.thenEquations.length > 0 &&
+          meta.elseEquations &&
+          meta.elseEquations.length === meta.thenEquations.length
+        ) {
+          const elseIfs = meta.elseIfClauses ?? [];
+          if (elseIfs.every((c) => c.bodyEquations.length === meta.thenEquations.length)) {
+            const sameLhs = (a: number, b: number) =>
+              dae.getExprKind(a) === ExprKind.Name &&
+              dae.getExprKind(b) === ExprKind.Name &&
+              dae.getExprData1(a) === dae.getExprData1(b);
+            const toRes = (lhsId: number, rhsId: number) =>
+              dae.addBinaryExpr(
+                BinOp.Sub,
+                canonicalizeScalarizedSubscripts(dae, lhsId, canonMemo),
+                canonicalizeScalarizedSubscripts(dae, rhsId, canonMemo),
+              );
+            const getCompositeInfo = (
+              exprId: number,
+            ): { prefix: string; fields?: string[]; shape?: number[] } | null => {
+              const name = extractSimpleName(exprId, dae);
+              if (!name) return null;
+              const vIdx = dae.getVarIdxByName(name);
+              const shape =
+                vIdx >= 0 ? dae.getVarShape(vIdx) : (dae.getNamedArrayShape?.(name) ?? scalarShapes.get(name));
+              if (shape && shape.length > 0) {
+                return { prefix: name, shape };
+              }
+              if (vIdx < 0) {
+                const fields = recordVars.get(name);
+                if (fields && fields.length > 0) {
+                  return { prefix: name, fields };
+                }
+              }
+              return null;
+            };
+            const isSupportedBranchEq = (eq: { kind: number }) =>
+              eq.kind === EqKind.Simple || eq.kind === EqKind.Array;
+            for (let k = 0; k < meta.thenEquations.length; k++) {
+              const tEq = meta.thenEquations[k]!;
+              const eEq = meta.elseEquations[k]!;
+              if (
+                !isSupportedBranchEq(tEq) ||
+                !isSupportedBranchEq(eEq) ||
+                elseIfs.some((c) => !isSupportedBranchEq(c.bodyEquations[k]!))
+              ) {
+                continue;
+              }
+              const allSame =
+                sameLhs(tEq.lhsExprId, eEq.lhsExprId) &&
+                elseIfs.every((c) => sameLhs(tEq.lhsExprId, c.bodyEquations[k]!.lhsExprId));
+              if (allSame) {
+                let rhsChain = canonicalizeScalarizedSubscripts(dae, eEq.rhsExprId, canonMemo);
+                for (let ci = elseIfs.length - 1; ci >= 0; ci--) {
+                  rhsChain = dae.addIfElseExpr(
+                    canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId, canonMemo),
+                    canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.bodyEquations[k]!.rhsExprId, canonMemo),
+                    rhsChain,
+                  );
+                }
+                const combinedLhs = canonicalizeScalarizedSubscripts(dae, tEq.lhsExprId, canonMemo);
+                const combinedRhs = dae.addIfElseExpr(
+                  canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo),
+                  canonicalizeScalarizedSubscripts(dae, tEq.rhsExprId, canonMemo),
                   rhsChain,
                 );
+                for (const pair of flattenEquationPair(
+                  dae,
+                  combinedLhs,
+                  combinedRhs,
+                  scalarShapes,
+                  recordVars,
+                  canonMemo,
+                )) {
+                  pushIfEq(pair.lhs, pair.rhs);
+                }
+                continue;
               }
-              combinedLhs = canonicalizeScalarizedSubscripts(dae, tEq.lhsExprId, canonMemo);
-              combinedRhs = dae.addIfElseExpr(
-                canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo),
-                canonicalizeScalarizedSubscripts(dae, tEq.rhsExprId, canonMemo),
-                rhsChain,
-              );
-            } else {
-              let resChain = toRes(eEq);
+
+              const compInfo =
+                getCompositeInfo(tEq.lhsExprId) ??
+                getCompositeInfo(eEq.lhsExprId) ??
+                getCompositeInfo(tEq.rhsExprId) ??
+                getCompositeInfo(eEq.rhsExprId);
+
+              if (compInfo?.fields && compInfo.fields.length > 0) {
+                const zeroLhs = dae.addRealLiteral(0.0);
+                for (const fieldVar of compInfo.fields) {
+                  const relPath = fieldVar.slice(compInfo.prefix.length + 1);
+                  const toFieldRes = (eq: { lhsExprId: number; rhsExprId: number }) =>
+                    toRes(
+                      buildRecordFieldRhs(dae, eq.lhsExprId, relPath),
+                      buildRecordFieldRhs(dae, eq.rhsExprId, relPath),
+                    );
+                  let resChain = toFieldRes(eEq);
+                  for (let ci = elseIfs.length - 1; ci >= 0; ci--) {
+                    resChain = dae.addIfElseExpr(
+                      canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId, canonMemo),
+                      toFieldRes(elseIfs[ci]!.bodyEquations[k]!),
+                      resChain,
+                    );
+                  }
+                  const combinedRhs = dae.addIfElseExpr(
+                    canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo),
+                    toFieldRes(tEq),
+                    resChain,
+                  );
+                  pushIfEq(zeroLhs, combinedRhs);
+                }
+                continue;
+              }
+
+              if (compInfo?.shape && compInfo.shape.length > 0) {
+                const count = compInfo.shape.reduce((a, b) => a * b, 1);
+                if (count > 1) {
+                  const tL = expandArrayExprForCount(tEq.lhsExprId, count, dae);
+                  const tR = expandArrayExprForCount(tEq.rhsExprId, count, dae);
+                  const eL = expandArrayExprForCount(eEq.lhsExprId, count, dae);
+                  const eR = expandArrayExprForCount(eEq.rhsExprId, count, dae);
+                  const elseIfElems = elseIfs.map((c) => {
+                    const bEq = c.bodyEquations[k]!;
+                    return {
+                      cond: canonicalizeScalarizedSubscripts(dae, c.conditionExprId, canonMemo),
+                      l: expandArrayExprForCount(bEq.lhsExprId, count, dae),
+                      r: expandArrayExprForCount(bEq.rhsExprId, count, dae),
+                    };
+                  });
+                  const zeroLhs = dae.addRealLiteral(0.0);
+                  const topCond = canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo);
+                  for (let j = 0; j < count; j++) {
+                    let resChain = toRes(eL[j] ?? eL[0]!, eR[j] ?? eR[0]!);
+                    for (let ci = elseIfElems.length - 1; ci >= 0; ci--) {
+                      const eItem = elseIfElems[ci]!;
+                      resChain = dae.addIfElseExpr(eItem.cond, toRes(eItem.l[j] ?? eItem.l[0]!, eItem.r[j] ?? eItem.r[0]!), resChain);
+                    }
+                    const combinedRhs = dae.addIfElseExpr(topCond, toRes(tL[j] ?? tL[0]!, tR[j] ?? tR[0]!), resChain);
+                    pushIfEq(zeroLhs, combinedRhs);
+                  }
+                  continue;
+                }
+              }
+
+              let resChain = toRes(eEq.lhsExprId, eEq.rhsExprId);
               for (let ci = elseIfs.length - 1; ci >= 0; ci--) {
+                const bEq = elseIfs[ci]!.bodyEquations[k]!;
                 resChain = dae.addIfElseExpr(
                   canonicalizeScalarizedSubscripts(dae, elseIfs[ci]!.conditionExprId, canonMemo),
-                  toRes(elseIfs[ci]!.bodyEquations[k]!),
+                  toRes(bEq.lhsExprId, bEq.rhsExprId),
                   resChain,
                 );
               }
-              combinedLhs = dae.addRealLiteral(0.0);
-              combinedRhs = dae.addIfElseExpr(
+              const combinedLhs = dae.addRealLiteral(0.0);
+              const combinedRhs = dae.addIfElseExpr(
                 canonicalizeScalarizedSubscripts(dae, meta.conditionExprId, canonMemo),
-                toRes(tEq),
+                toRes(tEq.lhsExprId, tEq.rhsExprId),
                 resChain,
               );
+              pushIfEq(combinedLhs, combinedRhs);
             }
-            collectExprVarNames(combinedLhs, dae, derScanRefs, derScanVisited);
-            collectExprVarNames(combinedRhs, dae, derScanRefs, derScanVisited);
-            initEquations.push({ lhs: combinedLhs, rhs: combinedRhs, source: "continuous" });
           }
         }
       }
@@ -760,6 +967,99 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
 
   const totalEffectiveEquations = initEquations.length + algTargetSlots.length;
 
+  const zeroParamExprCache = new Map<number, boolean>();
+  const isTrustedZeroParamExpr = (exprId: number): boolean => {
+    if (exprId < 0 || exprId >= dae.exprCount) return false;
+    const cached = zeroParamExprCache.get(exprId);
+    if (cached !== undefined) return cached;
+    const k = dae.getExprKind(exprId);
+    if (k === ExprKind.IntLiteral) {
+      const z = dae.getExprData1(exprId) === 0;
+      zeroParamExprCache.set(exprId, z);
+      return z;
+    }
+    if (k === ExprKind.RealLiteral) {
+      const z = dae.getExprRealValue(exprId) === 0;
+      zeroParamExprCache.set(exprId, z);
+      return z;
+    }
+    const refs = new Set<string>();
+    collectExprVarNames(exprId, dae, refs);
+    for (const r of refs) {
+      if (!isTrustedConstRef(r)) {
+        zeroParamExprCache.set(exprId, false);
+        return false;
+      }
+    }
+    const val = safeEvalInitRuntime(dae, exprId, paramEvalBuf);
+    const z = Number.isFinite(val) && val === 0;
+    zeroParamExprCache.set(exprId, z);
+    return z;
+  };
+
+  const subtreeHasTarget = (exprId: number, targetVar: string): boolean => {
+    const refs = new Set<string>();
+    collectExprVarNames(exprId, dae, refs);
+    if (refs.has(targetVar)) return true;
+    for (const r of refs) {
+      const members = compositeMembers.get(r);
+      if (members && members.includes(targetVar)) return true;
+    }
+    return false;
+  };
+
+  const exprHasNonZeroDep = (exprId: number, targetVar: string, depth = 0): boolean => {
+    if (exprId < 0 || exprId >= dae.exprCount || depth > 64) return false;
+    const k = dae.getExprKind(exprId);
+    const d1 = dae.getExprData1(exprId);
+    const l = dae.getExprLeft(exprId);
+    const r = dae.getExprRight(exprId);
+    switch (k) {
+      case ExprKind.Name: {
+        const nm = extractSimpleName(exprId, dae);
+        if (nm === targetVar) return true;
+        if (nm) {
+          const members = compositeMembers.get(nm);
+          if (members && members.includes(targetVar)) return true;
+        }
+        return false;
+      }
+      case ExprKind.IntLiteral:
+      case ExprKind.RealLiteral:
+      case ExprKind.BoolLiteral:
+      case ExprKind.StringLiteral:
+      case ExprKind.EnumLiteral:
+        return false;
+      case ExprKind.Der:
+        return extractDerName(exprId, dae) === targetVar;
+      case ExprKind.Pre:
+        return extractPreName(exprId, dae) === targetVar;
+      case ExprKind.Negate:
+      case ExprKind.Unary:
+        return exprHasNonZeroDep(l, targetVar, depth + 1);
+      case ExprKind.Binary: {
+        if (d1 === BinOp.Mul || d1 === BinOp.ElemMul) {
+          const lh = exprHasNonZeroDep(l, targetVar, depth + 1);
+          const rh = exprHasNonZeroDep(r, targetVar, depth + 1);
+          if (!lh && !rh) return false;
+          if (!lh && isTrustedZeroParamExpr(l)) return false;
+          if (!rh && isTrustedZeroParamExpr(r)) return false;
+          return true;
+        }
+        if (d1 === BinOp.Div || d1 === BinOp.ElemDiv) {
+          const lh = exprHasNonZeroDep(l, targetVar, depth + 1);
+          const rh = exprHasNonZeroDep(r, targetVar, depth + 1);
+          if (!lh && !rh) return false;
+          if (lh && !rh && isTrustedZeroParamExpr(l)) return false;
+          return true;
+        }
+        return exprHasNonZeroDep(l, targetVar, depth + 1) || exprHasNonZeroDep(r, targetVar, depth + 1);
+      }
+      default:
+        return subtreeHasTarget(exprId, targetVar);
+    }
+  };
+
   const buildEqDepsMap = (eqHasDerOut: Uint8Array): Map<number, Set<string>> => {
     const map = new Map<number, Set<string>>();
     for (let i = 0; i < initEquations.length; i++) {
@@ -779,7 +1079,9 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
             const members = compositeMembers.get(r);
             if (members) {
               for (const m of members) {
-                if (unknowns.has(m)) nonDer.push(m);
+                if (unknowns.has(m)) {
+                  nonDer.push(m);
+                }
               }
             }
           }
@@ -794,7 +1096,18 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
         collectExprVarNames(eq.rhs, dae, refs);
         addSideRefs(refs);
       }
-      map.set(i, new Set([...derFirst, ...nonDer]));
+      const combined = Array.from(new Set([...derFirst, ...nonDer]));
+      if (combined.length > 1) {
+        const nonZero: string[] = [];
+        for (const cand of combined) {
+          if (exprHasNonZeroDep(eq.lhs, cand) || exprHasNonZeroDep(eq.rhs, cand)) {
+            nonZero.push(cand);
+          }
+        }
+        map.set(i, new Set(nonZero.length > 0 ? nonZero : combined));
+      } else {
+        map.set(i, new Set(combined));
+      }
     }
     return map;
   };

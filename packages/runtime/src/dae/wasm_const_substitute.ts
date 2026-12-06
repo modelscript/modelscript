@@ -905,7 +905,21 @@ export function substituteArenaConstants(
         }
         const val = inConstMap ? constMap.get(varName)! : constMap._allParamMap!.get(varName);
         if (val !== undefined) {
-          if (varType === VarType.Integer && typeof val === "number") {
+          if (Array.isArray(val) && !arena.extensionMetadata?.["skipConstantTableInlining"]) {
+            let elemVarType = varType;
+            if (varIdx === undefined || varIdx < 0) {
+              const e1 = nameToIdx?.get(`${varName}[1]`) ?? arena.getVarIdxByName(`${varName}[1]`);
+              if (e1 >= 0) {
+                elemVarType = arena.getVarType(e1);
+              } else {
+                const e11 = nameToIdx?.get(`${varName}[1,1]`) ?? arena.getVarIdxByName(`${varName}[1,1]`);
+                if (e11 >= 0) elemVarType = arena.getVarType(e11);
+              }
+            }
+            if (elemVarType !== VarType.Enumeration) {
+              return arrayValueToArenaExpr(arena, val, elemVarType);
+            }
+          } else if (varType === VarType.Integer && typeof val === "number") {
             return arena.addIntLiteral(Math.trunc(val));
           } else if (varType === VarType.Boolean) {
             return arena.addBoolLiteral(Boolean(val));
@@ -1277,6 +1291,22 @@ export function substituteArenaConstants(
           fnName.endsWith(".Vectors.normalizeWithAssert"))
       ) {
         return arrayValueToArenaExpr(arena, folded, VarType.Real);
+      }
+      if (fnName === "cross" && args.length === 2) {
+        const isZeroVec3 = (aid: number): boolean => {
+          if (aid < 0 || arena.getExprKind(aid) !== ExprKind.ArrayCtor) return false;
+          if (arena.getExprData1(aid) !== 3) return false;
+          const redir = arena.getExprRight(aid);
+          const base = redir >= 0 ? redir : aid;
+          for (let ei = 0; ei < 3; ei++) {
+            const el = ei === 0 ? arena.getExprLeft(aid) : arena.getExprLeft(base + ei);
+            if (!isLiteralZero(arena, el)) return false;
+          }
+          return true;
+        };
+        if (isZeroVec3(args[0]!) || isZeroVec3(args[1]!)) {
+          return arena.addArrayCtorExpr([arena.addRealLiteral(0.0), arena.addRealLiteral(0.0), arena.addRealLiteral(0.0)]);
+        }
       }
       if (typeof folded === "number") {
         if (fnName === "/*Real*/" || fnName === "Real" || isRealTypedArenaExpr(arena, callId, nameToIdx)) {

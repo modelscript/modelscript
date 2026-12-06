@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { luFactorFlat, luSolveFlat } from "../../solvers/wasm_gaussian.js";
-import { BinOp, DAEBuilder, ExprKind, StmtKind, substituteArenaExpr } from "../wasm_dae.js";
-import { evaluateArenaRuntime } from "../wasm_evaluator.js";
+import { BinOp, DAEBuilder, ExprKind, StmtKind, UnaryOp, substituteArenaExpr } from "../wasm_dae.js";
+import {
+  arenaValueToScalar,
+  evaluateArenaArgValue,
+  evaluateArenaRuntime,
+  getSequenceElements,
+  isArenaObject,
+  type ArenaObjectValue,
+  type ArenaValue,
+} from "../wasm_evaluator.js";
+import { evaluateArenaFunctionCall } from "../wasm_statement_executor.js";
 import type { VariableBoundsAndNominal } from "./types.js";
 
 const multiDimIndicesCache = new Map<string, string[]>();
 const scalarizedShapeCache = new WeakMap<DAEBuilder, { varCount: number; shapes: Map<string, number[]> }>();
 const scalarizedRecordVarsCache = new WeakMap<DAEBuilder, { varCount: number; members: Map<string, string[]> }>();
 const resNeedsFdCache = new WeakMap<DAEBuilder, Map<number, boolean>>();
+const exprNeedsRichEvalCache = new WeakMap<DAEBuilder, Map<number, boolean>>();
 
 /** Expand a multi-dimensional shape (e.g. [2, 3]) into 1-based index strings ("1,1", "1,2", ...). */
 export function expandMultiDimIndices(shape: number[]): string[] {
@@ -1033,23 +1043,32 @@ export function solveLinearOrTikhonov(
     }
   }
 
-  // Tikhonov-regularized normal equations on row-equilibrated system
+  // Tikhonov-regularized normal equations on row-equilibrated system (sparse over nonzero entries)
   const A = new Float64Array(n * n);
   const b = new Float64Array(n);
+  const nzCols: number[] = [];
   for (let k = 0; k < n; k++) {
     const kOff = k * n;
     const rk = scaledRhs[k] ?? 0;
-    for (let i = 0; i < n; i++) {
-      const Jki = scaledJ[kOff + i] ?? 0;
-      if (Jki === 0) continue;
+    nzCols.length = 0;
+    for (let j = 0; j < n; j++) {
+      if ((scaledJ[kOff + j] ?? 0) !== 0) {
+        nzCols.push(j);
+      }
+    }
+    const nzLen = nzCols.length;
+    for (let ii = 0; ii < nzLen; ii++) {
+      const i = nzCols[ii]!;
+      const Jki = scaledJ[kOff + i]!;
       b[i] = (b[i] ?? 0) + Jki * rk;
       const iOff = i * n;
-      for (let j = 0; j < n; j++) {
-        A[iOff + j] = (A[iOff + j] ?? 0) + Jki * (scaledJ[kOff + j] ?? 0);
+      for (let jj = 0; jj < nzLen; jj++) {
+        const j = nzCols[jj]!;
+        A[iOff + j] = (A[iOff + j] ?? 0) + Jki * scaledJ[kOff + j]!;
       }
     }
   }
-  const lam = Math.max(tikLambda, 1e-8);
+  const lam = Math.max(tikLambda, 1e-10);
   for (let i = 0; i < n; i++) {
     const diag = A[i * n + i] ?? 0;
     A[i * n + i] = diag + lam * Math.max(diag, 1.0);
@@ -1060,6 +1079,87 @@ export function solveLinearOrTikhonov(
     if (!Number.isFinite(b[i] ?? NaN)) b[i] = 0;
   }
   return { solution: b, singular: true };
+}
+
+/**
+ * Builds the column sparsity pattern for an implicit block's residual expressions,
+ * expanding composite record/array variable references (e.g. `frame_a.R`, `r_rel_a`)
+ * into their active scalarized unknown column indices so FD Jacobian probes cover them.
+ */
+export function buildInitSparsityPattern(
+  arena: DAEBuilder,
+  residualExprIds: number[],
+  unknownList: number[],
+  nSolve: number,
+): Set<number>[] {
+  const unknownColById = new Map<number, number>();
+  for (let j = 0; j < nSolve; j++) {
+    unknownColById.set(unknownList[j]!, j);
+  }
+  const recordVars = getScalarizedRecordVarsMap(arena);
+  const scalarShapes = getScalarizedShapeMap(arena);
+  const expandedNameColsCache = new Map<number, number[]>();
+
+  const getColsForNameId = (nameId: number): number[] => {
+    const cached = expandedNameColsCache.get(nameId);
+    if (cached) return cached;
+    const cols: number[] = [];
+    const directCol = unknownColById.get(nameId);
+    if (directCol !== undefined) {
+      cols.push(directCol);
+    } else {
+      const name = arena.interner.resolve(nameId);
+      if (name) {
+        const fields = recordVars.get(name);
+        if (fields && fields.length > 0) {
+          for (const fieldVar of fields) {
+            const c = unknownColById.get(arena.interner.intern(fieldVar));
+            if (c !== undefined) cols.push(c);
+          }
+        } else {
+          const vIdx = arena.getVarIdxByName(name);
+          const shape =
+            (vIdx >= 0 ? arena.getVarShape(vIdx) : undefined) ??
+            arena.getNamedArrayShape?.(name) ??
+            scalarShapes.get(name);
+          if (shape && shape.length > 0) {
+            for (const idxStr of expandMultiDimIndices(shape)) {
+              const elemName = `${name}[${idxStr}]`;
+              const c = unknownColById.get(arena.interner.intern(elemName));
+              if (c !== undefined) {
+                cols.push(c);
+              } else {
+                const elemFields = recordVars.get(elemName);
+                if (elemFields) {
+                  for (const fv of elemFields) {
+                    const fc = unknownColById.get(arena.interner.intern(fv));
+                    if (fc !== undefined) cols.push(fc);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expandedNameColsCache.set(nameId, cols);
+    return cols;
+  };
+
+  const sparsityPattern: Set<number>[] = new Array(nSolve);
+  for (let i = 0; i < nSolve; i++) {
+    const exprId = residualExprIds[i] ?? -1;
+    const deps = new Set<number>();
+    collectExprNameIds(arena, exprId, deps);
+    const nonzeroCols = new Set<number>();
+    for (const depId of deps) {
+      for (const col of getColsForNameId(depId)) {
+        nonzeroCols.add(col);
+      }
+    }
+    sparsityPattern[i] = nonzeroCols;
+  }
+  return sparsityPattern;
 }
 
 export interface StmtSectionAnalysis {
@@ -1267,9 +1367,689 @@ export function analyzeAlgorithmSection(
   };
 }
 
+function isFastInitCallName(cleanName: string): boolean {
+  return isComplexInitCallName(cleanName) || isMultiBodyFramesInitCallName(cleanName);
+}
+
+function isMultiBodyFramesInitCallName(cleanName: string): boolean {
+  return (
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.Orientation" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.nullRotation" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.resolve1" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.resolve2" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.relativeRotation" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.absoluteRotation" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.from_Q" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.Quaternions.orientationConstraint" ||
+    cleanName === "cross" ||
+    cleanName === "Modelica.Math.Vectors.cross" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.TransformationMatrices.nullRotation" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.TransformationMatrices.resolve1" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.TransformationMatrices.resolve2" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.TransformationMatrices.relativeRotation" ||
+    cleanName === "Modelica.Mechanics.MultiBody.Frames.TransformationMatrices.absoluteRotation"
+  );
+}
+
+function extractMat3x3(val: ArenaValue): number[][] {
+  if (Array.isArray(val) && val.length >= 3) {
+    const out: number[][] = [];
+    for (let i = 0; i < 3; i++) {
+      const row = val[i];
+      if (Array.isArray(row) && row.length >= 3) {
+        out.push([arenaValueToScalar(row[0]), arenaValueToScalar(row[1]), arenaValueToScalar(row[2])]);
+      } else {
+        out.push([i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0]);
+      }
+    }
+    return out;
+  }
+  return [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+}
+
+function extractVec3(val: ArenaValue): [number, number, number] {
+  if (Array.isArray(val) && val.length >= 3) {
+    return [arenaValueToScalar(val[0]), arenaValueToScalar(val[1]), arenaValueToScalar(val[2])];
+  }
+  return [0, 0, 0];
+}
+
+function extractOrientationParts(val: ArenaValue): { T: number[][]; w: [number, number, number] } {
+  if (isArenaObject(val)) {
+    const tVal = val.fields.get("T");
+    const wVal = val.fields.get("w");
+    return {
+      T: tVal !== undefined ? extractMat3x3(tVal) : extractMat3x3([]),
+      w: wVal !== undefined ? extractVec3(wVal) : [0, 0, 0],
+    };
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 2 && Array.isArray(val[0]) && val[0].length === 3) {
+      return { T: extractMat3x3(val[0]), w: extractVec3(val[1]!) };
+    }
+    if (val.length === 3 && Array.isArray(val[0])) {
+      return { T: extractMat3x3(val), w: [0, 0, 0] };
+    }
+  }
+  return { T: extractMat3x3([]), w: [0, 0, 0] };
+}
+
+function makeOrientationObj(T: number[][], w: [number, number, number]): ArenaObjectValue {
+  return {
+    __kind: "object",
+    fields: new Map<string, ArenaValue>([
+      ["T", T],
+      ["w", w],
+    ]),
+  };
+}
+
+function mulMat3x3Vec3(T: number[][], v: [number, number, number]): [number, number, number] {
+  const r0 = T[0]!;
+  const r1 = T[1]!;
+  const r2 = T[2]!;
+  return [
+    r0[0]! * v[0] + r0[1]! * v[1] + r0[2]! * v[2],
+    r1[0]! * v[0] + r1[1]! * v[1] + r1[2]! * v[2],
+    r2[0]! * v[0] + r2[1]! * v[1] + r2[2]! * v[2],
+  ];
+}
+
+function mulMat3x3TransposeVec3(T: number[][], v: [number, number, number]): [number, number, number] {
+  const r0 = T[0]!;
+  const r1 = T[1]!;
+  const r2 = T[2]!;
+  return [
+    r0[0]! * v[0] + r1[0]! * v[1] + r2[0]! * v[2],
+    r0[1]! * v[0] + r1[1]! * v[1] + r2[1]! * v[2],
+    r0[2]! * v[0] + r1[2]! * v[1] + r2[2]! * v[2],
+  ];
+}
+
+function mulMat3x3(A: number[][], B: number[][]): number[][] {
+  const out: number[][] = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const ai = A[i]!;
+    const oi = out[i]!;
+    for (let j = 0; j < 3; j++) {
+      oi[j] = ai[0]! * B[0]![j]! + ai[1]! * B[1]![j]! + ai[2]! * B[2]![j]!;
+    }
+  }
+  return out;
+}
+
+function mulMat3x3TransposeB(A: number[][], B: number[][]): number[][] {
+  const out: number[][] = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const ai = A[i]!;
+    const oi = out[i]!;
+    for (let j = 0; j < 3; j++) {
+      const bj = B[j]!;
+      oi[j] = ai[0]! * bj[0]! + ai[1]! * bj[1]! + ai[2]! * bj[2]!;
+    }
+  }
+  return out;
+}
+
+function evalMultiBodyFramesInitCall(cleanName: string, args: ArenaValue[]): ArenaValue | undefined {
+  const isTMat = cleanName.includes(".TransformationMatrices.");
+  const short = cleanName.slice(cleanName.lastIndexOf(".") + 1);
+  if (short === "Orientation" && args.length >= 2) {
+    return makeOrientationObj(extractMat3x3(args[0]!), extractVec3(args[1]!));
+  }
+  if (short === "nullRotation") {
+    const idT = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
+    return isTMat ? idT : makeOrientationObj(idT, [0, 0, 0]);
+  }
+  if (short === "resolve1" && args.length >= 2) {
+    const { T } = extractOrientationParts(args[0]!);
+    return mulMat3x3TransposeVec3(T, extractVec3(args[1]!));
+  }
+  if (short === "resolve2" && args.length >= 2) {
+    const { T } = extractOrientationParts(args[0]!);
+    return mulMat3x3Vec3(T, extractVec3(args[1]!));
+  }
+  if (short === "relativeRotation" && args.length >= 2) {
+    const r1 = extractOrientationParts(args[0]!);
+    const r2 = extractOrientationParts(args[1]!);
+    const tRel = mulMat3x3TransposeB(r2.T, r1.T);
+    if (isTMat) return tRel;
+    const w1World = mulMat3x3TransposeVec3(r1.T, r1.w);
+    const w1In2 = mulMat3x3Vec3(r2.T, w1World);
+    return makeOrientationObj(tRel, [r2.w[0] - w1In2[0], r2.w[1] - w1In2[1], r2.w[2] - w1In2[2]]);
+  }
+  if (short === "absoluteRotation" && args.length >= 2) {
+    const r1 = extractOrientationParts(args[0]!);
+    const rRel = extractOrientationParts(args[1]!);
+    const t2 = mulMat3x3(rRel.T, r1.T);
+    if (isTMat) return t2;
+    const w1In2 = mulMat3x3Vec3(rRel.T, r1.w);
+    return makeOrientationObj(t2, [w1In2[0] + rRel.w[0], w1In2[1] + rRel.w[1], w1In2[2] + rRel.w[2]]);
+  }
+  if (short === "from_Q" && args.length >= 1) {
+    const qArr = Array.isArray(args[0]) ? args[0] : [];
+    const q1 = qArr.length > 0 ? arenaValueToScalar(qArr[0]) : 0;
+    const q2 = qArr.length > 1 ? arenaValueToScalar(qArr[1]) : 0;
+    const q3 = qArr.length > 2 ? arenaValueToScalar(qArr[2]) : 0;
+    const q4 = qArr.length > 3 ? arenaValueToScalar(qArr[3]) : 1;
+    const tMat = [
+      [2 * (q1 * q1 + q4 * q4) - 1, 2 * (q1 * q2 + q3 * q4), 2 * (q1 * q3 - q2 * q4)],
+      [2 * (q2 * q1 - q3 * q4), 2 * (q2 * q2 + q4 * q4) - 1, 2 * (q2 * q3 + q1 * q4)],
+      [2 * (q3 * q1 + q2 * q4), 2 * (q3 * q2 - q1 * q4), 2 * (q3 * q3 + q4 * q4) - 1],
+    ];
+    if (isTMat) return tMat;
+    const wVec: [number, number, number] = args.length >= 2 ? extractVec3(args[1]!) : [0, 0, 0];
+    return makeOrientationObj(tMat, wVec);
+  }
+  if (short === "orientationConstraint" && cleanName.includes(".Quaternions.") && args.length >= 1) {
+    const qArr = Array.isArray(args[0]) ? args[0] : [];
+    const q1 = qArr.length > 0 ? arenaValueToScalar(qArr[0]) : 0;
+    const q2 = qArr.length > 1 ? arenaValueToScalar(qArr[1]) : 0;
+    const q3 = qArr.length > 2 ? arenaValueToScalar(qArr[2]) : 0;
+    const q4 = qArr.length > 3 ? arenaValueToScalar(qArr[3]) : 1;
+    return [q1 * q1 + q2 * q2 + q3 * q3 + q4 * q4 - 1];
+  }
+  if (short === "cross" && args.length >= 2) {
+    const a = extractVec3(args[0]!);
+    const b = extractVec3(args[1]!);
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+  return undefined;
+}
+
+function isComplexInitCallName(cleanName: string): boolean {
+  return (
+    cleanName === "Complex" ||
+    cleanName === "fromReal" ||
+    cleanName === "fromPolar" ||
+    cleanName.startsWith("Complex.") ||
+    cleanName.startsWith("Modelica.ComplexMath.")
+  );
+}
+
+function getCallArgIds(arena: DAEBuilder, exprId: number): number[] {
+  const firstArg = arena.getExprLeft(exprId);
+  const argCount = arena.getExprRight(exprId);
+  const ids: number[] = [];
+  for (let i = 0; i < argCount; i++) {
+    if (i === 0) {
+      if (firstArg >= 0) ids.push(firstArg);
+    } else {
+      const slot = exprId + i;
+      if (slot < arena.exprCount && arena.getExprKind(slot) === ExprKind.Tuple) {
+        const arg = arena.getExprLeft(slot);
+        if (arg >= 0) ids.push(arg);
+      } else if (firstArg >= 0) {
+        ids.push(firstArg + i);
+      }
+    }
+  }
+  return ids;
+}
+
+function exprNeedsRichInitEval(arena: DAEBuilder, exprId: number): boolean {
+  if (exprId < 0 || exprId >= arena.exprCount) return false;
+  let cache = exprNeedsRichEvalCache.get(arena);
+  if (!cache) {
+    cache = new Map<number, boolean>();
+    exprNeedsRichEvalCache.set(arena, cache);
+  }
+  const cached = cache.get(exprId);
+  if (cached !== undefined) return cached;
+
+  let needs = false;
+  const visited = new Set<number>();
+  const stack: number[] = [exprId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (id < 0 || id >= arena.exprCount || visited.has(id)) continue;
+    visited.add(id);
+    const kind = arena.getExprKind(id);
+    if (kind === ExprKind.Call) {
+      const rawName = arena.interner.resolve(arena.getExprData1(id)) ?? "";
+      const cleanName = rawName.replace(/^\.+/, "");
+      if (isFastInitCallName(cleanName)) {
+        needs = true;
+        break;
+      }
+      for (const aId of getCallArgIds(arena, id)) stack.push(aId);
+    } else if (kind === ExprKind.Subscript) {
+      let curBase = arena.getExprData1(id);
+      let hasStringSub = false;
+      let checkNode = id;
+      while (checkNode >= 0 && arena.getExprKind(checkNode) === ExprKind.Subscript) {
+        const fSub = arena.getExprLeft(checkNode);
+        const sCnt = arena.getExprRight(checkNode);
+        for (let s = 0; s < sCnt; s++) {
+          const slotIdx = checkNode + s;
+          const sExpr =
+            s === 0
+              ? fSub
+              : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+                ? arena.getExprLeft(slotIdx)
+                : fSub + s;
+          if (sExpr >= 0 && arena.getExprKind(sExpr) === ExprKind.StringLiteral) {
+            hasStringSub = true;
+          } else if (sExpr >= 0) {
+            stack.push(sExpr);
+          }
+        }
+        checkNode = arena.getExprData1(checkNode);
+      }
+      curBase = checkNode;
+      if (hasStringSub && curBase >= 0 && arena.getExprKind(curBase) === ExprKind.Call) {
+        needs = true;
+        break;
+      }
+      if (curBase >= 0) stack.push(curBase);
+    } else if (kind === ExprKind.Binary || kind === ExprKind.Range) {
+      const d1 = arena.getExprData1(id);
+      const l = arena.getExprLeft(id);
+      const r = arena.getExprRight(id);
+      if (kind === ExprKind.Range && d1 >= 0) stack.push(d1);
+      if (l >= 0) stack.push(l);
+      if (r >= 0) stack.push(r);
+    } else if (kind === ExprKind.Unary || kind === ExprKind.Negate) {
+      const l = arena.getExprLeft(id);
+      if (l >= 0) stack.push(l);
+    } else if (kind === ExprKind.IfElse) {
+      stack.push(arena.getExprData1(id), arena.getExprLeft(id), arena.getExprRight(id));
+    } else if (kind === ExprKind.Der || kind === ExprKind.Pre) {
+      stack.push(arena.getExprData1(id));
+    } else if (kind === ExprKind.ArrayCtor) {
+      for (const eId of getSequenceElements(arena, id, arena.getExprData1(id), arena.getExprLeft(id))) {
+        stack.push(eId);
+      }
+    }
+  }
+  cache.set(exprId, needs);
+  return needs;
+}
+
+function makeComplexObj(re: number, im: number): ArenaObjectValue {
+  return {
+    __kind: "object",
+    fields: new Map<string, ArenaValue>([
+      ["re", re],
+      ["im", im],
+    ]),
+  };
+}
+
+function toComplexParts(val: ArenaValue): [number, number] {
+  if (typeof val === "number") return [val, 0];
+  if (typeof val === "boolean") return [val ? 1 : 0, 0];
+  if (isArenaObject(val)) {
+    const re = val.fields.get("re");
+    const im = val.fields.get("im");
+    return [typeof re === "number" ? re : arenaValueToScalar(re), typeof im === "number" ? im : arenaValueToScalar(im)];
+  }
+  if (Array.isArray(val)) {
+    if (val.length >= 2 && typeof val[0] === "number" && typeof val[1] === "number") {
+      return [val[0], val[1]];
+    }
+    if (val.length > 0) return [arenaValueToScalar(val[0]), 0];
+  }
+  return [0, 0];
+}
+
+function evalComplexInitCall(cleanName: string, args: ArenaValue[]): ArenaValue | undefined {
+  const short = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".") + 1) : cleanName;
+  if (cleanName === "Complex" || cleanName === "Complex.'constructor'.fromReal" || short === "fromReal") {
+    const re = args.length > 0 ? arenaValueToScalar(args[0]) : 0;
+    const im = args.length > 1 ? arenaValueToScalar(args[1]) : 0;
+    return makeComplexObj(re, im);
+  }
+  if (cleanName === "Complex.'constructor'.fromPolar" || short === "fromPolar") {
+    const len = args.length > 0 ? arenaValueToScalar(args[0]) : 0;
+    const phi = args.length > 1 ? arenaValueToScalar(args[1]) : 0;
+    return makeComplexObj(len * Math.cos(phi), len * Math.sin(phi));
+  }
+  if (cleanName === "Modelica.ComplexMath.j") {
+    return makeComplexObj(0, 1);
+  }
+  if (cleanName === "Modelica.ComplexMath.real" && args.length >= 1) {
+    return toComplexParts(args[0]!)[0];
+  }
+  if (cleanName === "Modelica.ComplexMath.imag" && args.length >= 1) {
+    return toComplexParts(args[0]!)[1];
+  }
+  if (cleanName === "Modelica.ComplexMath.conj" && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    return makeComplexObj(re, -im);
+  }
+  if (cleanName === "Modelica.ComplexMath.abs" && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    return Math.hypot(re, im);
+  }
+  if (cleanName === "Modelica.ComplexMath.arg" && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    return Math.atan2(im, re);
+  }
+  if (cleanName === "Modelica.ComplexMath.exp" && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    const r = Math.exp(re);
+    return makeComplexObj(r * Math.cos(im), r * Math.sin(im));
+  }
+  if (cleanName === "Modelica.ComplexMath.log" && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    return makeComplexObj(Math.log(Math.hypot(re, im)), Math.atan2(im, re));
+  }
+  if (cleanName === "Modelica.ComplexMath.sqrt" && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    const r = Math.hypot(re, im);
+    const phi = Math.atan2(im, re) * 0.5;
+    const sr = Math.sqrt(r);
+    return makeComplexObj(sr * Math.cos(phi), sr * Math.sin(phi));
+  }
+  if ((cleanName === "Modelica.ComplexMath.sin" || cleanName === "Modelica.ComplexMath.cos") && args.length >= 1) {
+    const [re, im] = toComplexParts(args[0]!);
+    if (cleanName.endsWith(".sin")) {
+      return makeComplexObj(Math.sin(re) * Math.cosh(im), Math.cos(re) * Math.sinh(im));
+    }
+    return makeComplexObj(Math.cos(re) * Math.cosh(im), -Math.sin(re) * Math.sinh(im));
+  }
+  if (cleanName === "Modelica.ComplexMath.sum" && args.length >= 1) {
+    let re = 0;
+    let im = 0;
+    const items = Array.isArray(args[0]) ? args[0] : args;
+    for (const item of items) {
+      const [r, m] = toComplexParts(item);
+      re += r;
+      im += m;
+    }
+    return makeComplexObj(re, im);
+  }
+  if (cleanName === "Modelica.ComplexMath.product" && args.length >= 1) {
+    let re = 1;
+    let im = 0;
+    const items = Array.isArray(args[0]) ? args[0] : args;
+    for (const item of items) {
+      const [r, m] = toComplexParts(item);
+      const nextRe = re * r - im * m;
+      const nextIm = re * m + im * r;
+      re = nextRe;
+      im = nextIm;
+    }
+    return makeComplexObj(re, im);
+  }
+  if (cleanName.startsWith("Complex.'+'") || cleanName === "Complex.add") {
+    if (args.length === 1) {
+      const [re, im] = toComplexParts(args[0]!);
+      return makeComplexObj(re, im);
+    }
+    if (args.length >= 2) {
+      const [ar, ai] = toComplexParts(args[0]!);
+      const [br, bi] = toComplexParts(args[1]!);
+      return makeComplexObj(ar + br, ai + bi);
+    }
+  }
+  if (cleanName.startsWith("Complex.'-'") || cleanName === "Complex.subtract" || cleanName === "Complex.negate") {
+    if (args.length === 1 || short === "negate") {
+      const [re, im] = toComplexParts(args[0]!);
+      return makeComplexObj(-re, -im);
+    }
+    if (args.length >= 2) {
+      const [ar, ai] = toComplexParts(args[0]!);
+      const [br, bi] = toComplexParts(args[1]!);
+      return makeComplexObj(ar - br, ai - bi);
+    }
+  }
+  if (cleanName.startsWith("Complex.'*'") || cleanName === "Complex.multiply") {
+    if (args.length >= 2) {
+      const [ar, ai] = toComplexParts(args[0]!);
+      const [br, bi] = toComplexParts(args[1]!);
+      return makeComplexObj(ar * br - ai * bi, ar * bi + ai * br);
+    }
+  }
+  if (cleanName.startsWith("Complex.'/'") || cleanName === "Complex.divide") {
+    if (args.length >= 2) {
+      const [ar, ai] = toComplexParts(args[0]!);
+      const [br, bi] = toComplexParts(args[1]!);
+      const d = br * br + bi * bi;
+      if (d === 0) return makeComplexObj(NaN, NaN);
+      return makeComplexObj((ar * br + ai * bi) / d, (ai * br - ar * bi) / d);
+    }
+  }
+  if (cleanName.startsWith("Complex.'^'") || cleanName === "Complex.power") {
+    if (args.length >= 2) {
+      const [ar, ai] = toComplexParts(args[0]!);
+      const [br, bi] = toComplexParts(args[1]!);
+      if (ai === 0 && bi === 0) return makeComplexObj(Math.pow(ar, br), 0);
+      const r = Math.hypot(ar, ai);
+      if (r === 0) return makeComplexObj(br === 0 && bi === 0 ? 1 : 0, 0);
+      const logR = Math.log(r);
+      const theta = Math.atan2(ai, ar);
+      const expRe = br * logR - bi * theta;
+      const expIm = br * theta + bi * logR;
+      const mag = Math.exp(expRe);
+      return makeComplexObj(mag * Math.cos(expIm), mag * Math.sin(expIm));
+    }
+  }
+  return undefined;
+}
+
+function lookupInitFunctionArena(arena: DAEBuilder, rawOrCleanName: string, nameId?: number): DAEBuilder | undefined {
+  const cleanName = rawOrCleanName.replace(/^\.+/, "");
+  const shortName = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".") + 1) : cleanName;
+  const root = arena.parentDae;
+  return (
+    (nameId !== undefined ? arena.functions?.get(nameId) ?? arena.getFunction?.(nameId) : undefined) ??
+    arena.getFunction?.(rawOrCleanName) ??
+    arena.getFunction?.(cleanName) ??
+    arena.getFunction?.(shortName) ??
+    (nameId !== undefined ? root?.functions?.get(nameId) ?? root?.getFunction?.(nameId) : undefined) ??
+    root?.getFunction?.(rawOrCleanName) ??
+    root?.getFunction?.(cleanName) ??
+    root?.getFunction?.(shortName)
+  );
+}
+
+function resolveRecordFieldIndex(
+  arena: DAEBuilder,
+  fnArena: DAEBuilder | undefined,
+  fieldKey: string,
+  arrLen: number,
+): number {
+  if (fnArena) {
+    const outputs: { idx: number; name: string }[] = [];
+    const inputs: { idx: number; name: string }[] = [];
+    for (let i = 0; i < fnArena.varCount; i++) {
+      if (fnArena.isVarRemoved(i)) continue;
+      const c = fnArena.getVarCausality(i);
+      const nm = fnArena.getVarName(i);
+      if (c === 2 /* Output */) outputs.push({ idx: i, name: nm });
+      else if (c === 1 /* Input */) inputs.push({ idx: i, name: nm });
+    }
+    if (outputs.length > 1) {
+      const idx = outputs.findIndex((o) => o.name === fieldKey);
+      if (idx >= 0 && idx < arrLen) return idx;
+    }
+    if (outputs.length === 1) {
+      const customType = fnArena.getVarCustomType(outputs[0]!.idx);
+      if (customType) {
+        const ctorArena = lookupInitFunctionArena(arena, customType);
+        if (ctorArena) {
+          let inIdx = 0;
+          for (let i = 0; i < ctorArena.varCount; i++) {
+            if (!ctorArena.isVarRemoved(i) && ctorArena.getVarCausality(i) === 1 /* Input */) {
+              if (ctorArena.getVarName(i) === fieldKey && inIdx < arrLen) return inIdx;
+              inIdx++;
+            }
+          }
+        }
+      }
+    }
+    const inIdx = inputs.findIndex((inp) => inp.name === fieldKey);
+    if (inIdx >= 0 && inIdx < arrLen) return inIdx;
+  }
+  if (arrLen === 2) {
+    if (fieldKey === "re" || fieldKey === "T") return 0;
+    if (fieldKey === "im" || fieldKey === "w") return 1;
+  }
+  return -1;
+}
+
+function evalRichInitValue(
+  arena: DAEBuilder,
+  exprId: number,
+  valuesByStringId: Float64Array,
+  depth: number,
+): ArenaValue {
+  if (exprId < 0 || exprId >= arena.exprCount || depth > 64) return 0;
+  if (!exprNeedsRichInitEval(arena, exprId)) {
+    return evaluateArenaArgValue(arena, exprId, valuesByStringId);
+  }
+  const kind = arena.getExprKind(exprId);
+  const d1 = arena.getExprData1(exprId);
+  const l = arena.getExprLeft(exprId);
+  const r = arena.getExprRight(exprId);
+
+  switch (kind) {
+    case ExprKind.Negate:
+      return -arenaValueToScalar(evalRichInitValue(arena, l, valuesByStringId, depth + 1));
+    case ExprKind.Unary: {
+      const v = arenaValueToScalar(evalRichInitValue(arena, l, valuesByStringId, depth + 1));
+      if (d1 === UnaryOp.Negate) return -v;
+      if (d1 === UnaryOp.Not) return v === 0 ? 1 : 0;
+      return v;
+    }
+    case ExprKind.Binary: {
+      const lv = arenaValueToScalar(evalRichInitValue(arena, l, valuesByStringId, depth + 1));
+      const rv = arenaValueToScalar(evalRichInitValue(arena, r, valuesByStringId, depth + 1));
+      switch (d1) {
+        case BinOp.Add:
+        case BinOp.ElemAdd:
+          return lv + rv;
+        case BinOp.Sub:
+        case BinOp.ElemSub:
+          return lv - rv;
+        case BinOp.Mul:
+        case BinOp.ElemMul:
+          return lv * rv;
+        case BinOp.Div:
+        case BinOp.ElemDiv:
+          return lv / rv;
+        case BinOp.Pow:
+        case BinOp.ElemPow:
+          return Math.pow(lv, rv);
+        case BinOp.And:
+          return lv !== 0 && rv !== 0 ? 1 : 0;
+        case BinOp.Or:
+          return lv !== 0 || rv !== 0 ? 1 : 0;
+        case BinOp.Eq:
+          return lv === rv ? 1 : 0;
+        case BinOp.Neq:
+          return lv !== rv ? 1 : 0;
+        case BinOp.Lt:
+          return lv < rv ? 1 : 0;
+        case BinOp.Gt:
+          return lv > rv ? 1 : 0;
+        case BinOp.Lte:
+          return lv <= rv ? 1 : 0;
+        case BinOp.Gte:
+          return lv >= rv ? 1 : 0;
+        default:
+          return 0;
+      }
+    }
+    case ExprKind.IfElse: {
+      const cond = arenaValueToScalar(evalRichInitValue(arena, d1, valuesByStringId, depth + 1));
+      return evalRichInitValue(arena, cond !== 0 ? l : r, valuesByStringId, depth + 1);
+    }
+    case ExprKind.ArrayCtor: {
+      const elems = getSequenceElements(arena, exprId, d1, l);
+      return elems.map((eid) => evalRichInitValue(arena, eid, valuesByStringId, depth + 1));
+    }
+    case ExprKind.Call: {
+      const rawName = arena.interner.resolve(d1) ?? "";
+      const cleanName = rawName.replace(/^\.+/, "");
+      const argIds = getCallArgIds(arena, exprId);
+      const richArgs = argIds.map((aid) => evalRichInitValue(arena, aid, valuesByStringId, depth + 1));
+      if (isComplexInitCallName(cleanName)) {
+        const cRes = evalComplexInitCall(cleanName, richArgs);
+        if (cRes !== undefined) return cRes;
+      }
+      if (isMultiBodyFramesInitCallName(cleanName)) {
+        const mbRes = evalMultiBodyFramesInitCall(cleanName, richArgs);
+        if (mbRes !== undefined) return mbRes;
+      }
+      const fnRes = evaluateArenaFunctionCall(arena.parentDae ?? arena, d1, richArgs);
+      if (fnRes !== null && fnRes !== undefined) return fnRes;
+      return evaluateArenaRuntime(arena, exprId, valuesByStringId);
+    }
+    case ExprKind.Subscript: {
+      let rootBaseId = d1;
+      const subChain: number[] = [exprId];
+      while (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.Subscript) {
+        subChain.unshift(rootBaseId);
+        rootBaseId = arena.getExprData1(rootBaseId);
+      }
+      if (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.Call) {
+        let cur: unknown = evalRichInitValue(arena, rootBaseId, valuesByStringId, depth + 1);
+        const fnNameId = arena.getExprData1(rootBaseId);
+        const fnName = arena.interner.resolve(fnNameId) ?? "";
+        const fnArena = lookupInitFunctionArena(arena, fnName, fnNameId);
+        for (const subNode of subChain) {
+          const fSub = arena.getExprLeft(subNode);
+          const sCnt = arena.getExprRight(subNode);
+          for (let s = 0; s < sCnt; s++) {
+            const slotIdx = subNode + s;
+            const sExpr =
+              s === 0
+                ? fSub
+                : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+                  ? arena.getExprLeft(slotIdx)
+                  : fSub + s;
+            if (sExpr >= 0 && arena.getExprKind(sExpr) === ExprKind.StringLiteral) {
+              const fieldKey = arena.interner.resolve(arena.getExprData1(sExpr)) ?? "";
+              if (isArenaObject(cur as ArenaValue)) {
+                cur = (cur as ArenaObjectValue).fields.get(fieldKey);
+              } else if (Array.isArray(cur)) {
+                const idx = resolveRecordFieldIndex(arena, fnArena, fieldKey, cur.length);
+                cur = idx >= 0 ? cur[idx] : undefined;
+              } else {
+                cur = undefined;
+              }
+            } else {
+              const idxVal = Math.round(
+                arenaValueToScalar(evalRichInitValue(arena, sExpr, valuesByStringId, depth + 1)),
+              );
+              cur = Array.isArray(cur) && idxVal >= 1 && idxVal <= cur.length ? cur[idxVal - 1] : undefined;
+            }
+          }
+        }
+        return (cur as ArenaValue) ?? 0;
+      }
+      return evaluateArenaArgValue(arena, exprId, valuesByStringId);
+    }
+    default:
+      return evaluateArenaArgValue(arena, exprId, valuesByStringId);
+  }
+}
+
 export function safeEvalInitRuntime(arena: DAEBuilder, exprId: number, valuesByStringId: Float64Array): number {
   if (exprId === -1) return 0;
   try {
+    if (exprNeedsRichInitEval(arena, exprId)) {
+      return arenaValueToScalar(evalRichInitValue(arena, exprId, valuesByStringId, 0));
+    }
     return evaluateArenaRuntime(arena, exprId, valuesByStringId);
   } catch {
     return NaN;
@@ -1326,7 +2106,7 @@ export function evaluateInitJacobianEntry(
     const eps = 1.4901161193847656e-8 * Math.max(Math.abs(orig), 1.0);
     valuesByStringId[zj] = orig + eps;
     try {
-      const rPert = evaluateArenaRuntime(arena, resExprId, valuesByStringId);
+      const rPert = safeEvalInitRuntime(arena, resExprId, valuesByStringId);
       if (Number.isFinite(rPert)) {
         val = (rPert - rBase) / eps;
       }

@@ -9,10 +9,16 @@ import {
   VarType,
   Variability,
   evaluateArenaExpression,
+  type ArenaExecutionBlock,
   type ArenaStateMachine,
 } from "@modelscript/runtime";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
-import { isClockedWhenCondition, isSynchronousSampleCall, type ArenaClockedRuntime } from "./arena-clocked-runtime.js";
+import {
+  isClockedWhenCondition,
+  isSynchronousSampleCall,
+  solveDiscretePreLoopEqs,
+  type ArenaClockedRuntime,
+} from "./arena-clocked-runtime.js";
 import type { ArenaDigitalRuntime } from "./arena-digital-runtime.js";
 import type {
   ArenaAssertion,
@@ -37,6 +43,48 @@ export interface ArenaHybridEventsHost {
   evaluateDerivativeEquations(valuesByStringId: Float64Array): void;
   executeStateMachines(valuesByStringId: Float64Array): void;
   stepFmuSubsystemsIfAny(valuesByStringId: Float64Array, currentTime: number, stepSize: number): void;
+}
+
+const hostPreBufferMirrorsMap = new WeakMap<ArenaHybridEventsHost, Float64Array[]>();
+
+/** Registers an active `preValuesByStringId` buffer reference so stale closure mirrors stay synced. */
+export function registerPreBufferMirror(host: ArenaHybridEventsHost, buf?: Float64Array): void {
+  const target = buf ?? host.preValuesByStringId;
+  if (!target || target.length === 0) return;
+  let list = hostPreBufferMirrorsMap.get(host);
+  if (!list) {
+    hostPreBufferMirrorsMap.set(host, [target]);
+  } else if (!list.includes(target)) {
+    list.push(target);
+  }
+}
+
+/** Copies the live `host.preValuesByStringId` into any earlier buffer references captured by compiled blocks. */
+export function syncPreBufferMirrors(host: ArenaHybridEventsHost): void {
+  const cur = host.preValuesByStringId;
+  if (!cur || cur.length === 0) return;
+  const list = hostPreBufferMirrorsMap.get(host);
+  if (!list) {
+    hostPreBufferMirrorsMap.set(host, [cur]);
+    return;
+  }
+  if (!list.includes(cur)) list.push(cur);
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i]!;
+    if (m === cur) continue;
+    const len = Math.min(m.length, cur.length);
+    m.set(len === cur.length ? cur : cur.subarray(0, len));
+  }
+}
+
+/**
+ * Evaluates continuous equation blocks and restores/propagates clocked `hold(...)`
+ * targets and dependent scalar blocks whenever WASM flat bytecode zeros hold outputs.
+ */
+export function evaluateArenaBlocks(host: ArenaHybridEventsHost, valuesByStringId: Float64Array): void {
+  syncPreBufferMirrors(host);
+  host.evaluateBlocks(valuesByStringId);
+  host.clockedRuntime?.syncHoldTargetsAndDependents(valuesByStringId, host.preValuesByStringId);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -336,6 +384,7 @@ interface EventIndicatorMeta {
 
 const indicatorMetaMap = new WeakMap<ArenaEventIndicator, EventIndicatorMeta>();
 const hostLatchedSignsMap = new WeakMap<ArenaHybridEventsHost, Int8Array>();
+const hostPendingCrossDirMap = new WeakMap<ArenaHybridEventsHost, Int8Array>();
 
 function signForRelationAtBoundary(raw: number, strictOp?: BinOp): 1 | -1 {
   if (strictOp === BinOp.Lt) return raw < 0 ? -1 : 1;
@@ -422,7 +471,15 @@ export function collectDiscreteEventVarIds(arena: DAEBuilder): number[] {
     if (exprId < 0 || visited.has(exprId)) return;
     visited.add(exprId);
     const kind = arena.getExprKind(exprId);
-    if (kind === ExprKind.Call) {
+    if (kind === ExprKind.Pre) {
+      const inner = arena.getExprData1(exprId);
+      if (inner >= 0) {
+        if (arena.getExprKind(inner) === ExprKind.Name) {
+          idSet.add(arena.getExprData1(inner));
+        }
+        scanForPre(inner, visited);
+      }
+    } else if (kind === ExprKind.Call) {
       const fnName = stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(exprId)));
       const argc = arena.getExprRight(exprId);
       const firstArg = arena.getExprLeft(exprId);
@@ -1193,22 +1250,26 @@ function exprHasInitialCall(arena: DAEBuilder, exprId: number): boolean {
 }
 
 function ensurePreBuffer(host: ArenaHybridEventsHost, valuesByStringId: Float64Array): Float64Array {
-  if (!host.preValuesByStringId || host.preValuesByStringId.length < valuesByStringId.length) {
-    const next = new Float64Array(valuesByStringId.length);
+  registerPreBufferMirror(host);
+  const minNeeded = Math.max(valuesByStringId.length, host.arena?.interner?.size ?? 0, 1);
+  if (!host.preValuesByStringId || host.preValuesByStringId.length < minNeeded) {
+    const next = new Float64Array(minNeeded);
     if (host.preValuesByStringId) {
       next.set(host.preValuesByStringId);
     }
     host.preValuesByStringId = next;
+    registerPreBufferMirror(host, next);
   }
   return host.preValuesByStringId;
 }
 
-function writePreBuffer(pre: Float64Array, valuesByStringId: Float64Array): void {
+function writePreBuffer(pre: Float64Array, valuesByStringId: Float64Array, host?: ArenaHybridEventsHost): void {
   if (pre.length >= valuesByStringId.length) {
     pre.set(valuesByStringId);
   } else {
     pre.set(valuesByStringId.subarray(0, pre.length));
   }
+  if (host) syncPreBufferMirrors(host);
 }
 
 /**
@@ -1223,7 +1284,7 @@ export function runInitialArenaEventIteration(
 ): void {
   const pre = ensurePreBuffer(host, valuesByStringId);
   host.digitalRuntime?.populateTables(valuesByStringId);
-  writePreBuffer(pre, valuesByStringId);
+  writePreBuffer(pre, valuesByStringId, host);
   const discreteVarIds = collectDiscreteEventVarIds(host.arena);
 
   setInitialPhase(true);
@@ -1232,7 +1293,7 @@ export function runInitialArenaEventIteration(
       clause.wasActive = false;
     }
     for (let iter = 0; iter < 20; iter++) {
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
       host.evaluateDerivativeEquations(valuesByStringId);
       host.executeStateMachines(valuesByStringId);
 
@@ -1260,7 +1321,7 @@ export function runInitialArenaEventIteration(
       }
 
       const discreteChanged = anyDiscreteVarChanged(valuesByStringId, pre, discreteVarIds);
-      writePreBuffer(pre, valuesByStringId);
+      writePreBuffer(pre, valuesByStringId, host);
       if (!anyInitWhenFired && !discreteChanged) {
         break;
       }
@@ -1273,9 +1334,9 @@ export function runInitialArenaEventIteration(
   // Re-evaluate once with `initial() = false` so variables containing `initial()` terms
   // (e.g. `startForward` / `startBackward` in PartialFriction) settle to their post-init values
   // while retaining initialized `pre()` modes before snapshot capture.
-  host.evaluateBlocks(valuesByStringId);
+  evaluateArenaBlocks(host, valuesByStringId);
   host.evaluateDerivativeEquations(valuesByStringId);
-  writePreBuffer(pre, valuesByStringId);
+  writePreBuffer(pre, valuesByStringId, host);
 
   for (const clause of host.whenClauses) {
     const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
@@ -1286,23 +1347,29 @@ export function runInitialArenaEventIteration(
   // clock initialization & tick so start-time snapshot guards (`installStartTimeSnapshotGuard`)
   // capture consistent post-tick-0 discrete/pre values rather than stale pre-init guesses.
   if (host.clockedRuntime?.hasClocks) {
+    const execBlocks = (host as { executionBlocks?: ArenaExecutionBlock[] }).executionBlocks;
+    if (execBlocks) host.clockedRuntime.registerExecutionBlocks(execBlocks);
     const timeId = host.arena.interner.intern("time");
     const startTime = timeId >= 0 && timeId < valuesByStringId.length ? (valuesByStringId[timeId] ?? 0) : 0;
     host.clockedRuntime.initialize(valuesByStringId, pre, startTime);
-    host.evaluateBlocks(valuesByStringId);
+    evaluateArenaBlocks(host, valuesByStringId);
+    solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
     host.evaluateDerivativeEquations(valuesByStringId);
-    writePreBuffer(pre, valuesByStringId);
+    writePreBuffer(pre, valuesByStringId, host);
     for (const clause of host.whenClauses) {
       const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
       clause.wasActive = condVal !== 0;
     }
     host.clockedRuntime.executeAtStart(startTime, valuesByStringId, pre, {
-      evaluateBlocks: (env) => host.evaluateBlocks(env),
+      evaluateBlocks: (env) => {
+        evaluateArenaBlocks(host, env);
+        solveDiscretePreLoopEqs(host.arena, env, pre);
+      },
       evaluateDerivativeEquations: (env) => host.evaluateDerivativeEquations(env),
       processWhenClauses: () => processArenaWhenClauses(host, valuesByStringId),
       bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
     });
-    writePreBuffer(pre, valuesByStringId);
+    writePreBuffer(pre, valuesByStringId, host);
     for (const clause of host.whenClauses) {
       const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
       clause.wasActive = condVal !== 0;
@@ -1313,9 +1380,10 @@ export function runInitialArenaEventIteration(
     const timeId = host.arena.interner.intern("time");
     const startTime = timeId >= 0 && timeId < valuesByStringId.length ? (valuesByStringId[timeId] ?? 0) : 0;
     host.digitalRuntime.initialize(startTime, valuesByStringId, pre);
-    host.evaluateBlocks(valuesByStringId);
+    evaluateArenaBlocks(host, valuesByStringId);
+    solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
     host.evaluateDerivativeEquations(valuesByStringId);
-    writePreBuffer(pre, valuesByStringId);
+    writePreBuffer(pre, valuesByStringId, host);
     for (const clause of host.whenClauses) {
       const condVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
       clause.wasActive = condVal !== 0;
@@ -1323,13 +1391,13 @@ export function runInitialArenaEventIteration(
     for (let dIter = 0; dIter < 12; dIter++) {
       const snapBefore = new Float64Array(valuesByStringId);
       const dChanged = host.digitalRuntime.stepAtEventTime(startTime, valuesByStringId, pre, {
-        evaluateBlocks: (env) => host.evaluateBlocks(env),
+        evaluateBlocks: (env) => evaluateArenaBlocks(host, env),
         processWhenClauses: () => processArenaWhenClauses(host, valuesByStringId),
         bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
       });
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
       const changed = anyDiscreteVarChanged(valuesByStringId, snapBefore, discreteVarIds);
-      writePreBuffer(pre, valuesByStringId);
+      writePreBuffer(pre, valuesByStringId, host);
       if (!dChanged && !changed) break;
     }
   }
@@ -1384,22 +1452,24 @@ export function processArenaWhenClauses(host: ArenaHybridEventsHost, valuesByStr
     }
     if (anyFired) {
       host.bumpDiscreteEventEpoch();
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
+      solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
     }
     const discreteChanged = anyDiscreteVarChanged(valuesByStringId, pre, discreteVarIds);
     if (!anyFired && !discreteChanged) break;
     totalChanged = true;
-    writePreBuffer(pre, valuesByStringId);
+    writePreBuffer(pre, valuesByStringId, host);
     if (!anyFired) {
       host.bumpDiscreteEventEpoch();
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
+      solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
     }
   }
   for (const clause of firedSampleClauses) {
     clause.wasActive = false;
   }
   if (totalChanged) {
-    writePreBuffer(pre, valuesByStringId);
+    writePreBuffer(pre, valuesByStringId, host);
   }
 }
 
@@ -1428,6 +1498,8 @@ export function buildArenaEventFunctions(
 
   const latchedSigns = new Int8Array(host.eventIndicators.length);
   hostLatchedSignsMap.set(host, latchedSigns);
+  const pendingCrossDir = new Int8Array(host.eventIndicators.length);
+  hostPendingCrossDirMap.set(host, pendingCrossDir);
 
   const syncEnv = (t: number, y: number[]): void => {
     let same = t === lastEvalT && lastEvalGen === host.getBlockEvalCount();
@@ -1447,7 +1519,7 @@ export function buildArenaEventFunctions(
         lastEvalY[i] = v;
         valuesByStringId[stateStringIds[i] ?? -1] = v;
       }
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
       host.evaluateDerivativeEquations(valuesByStringId);
       lastEvalGen = host.getBlockEvalCount();
     }
@@ -1481,7 +1553,9 @@ export function buildArenaEventFunctions(
           }
           host.sampleNextTimeByIdx.set(eiIdx, nextSample);
         }
-        return t - nextSample;
+        const sampleVal = t - nextSample;
+        if (sampleVal >= 0) pendingCrossDir[eiIdx] = 1;
+        return sampleVal;
       }
       const raw = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId, host.preValuesByStringId);
       if (!Number.isFinite(raw)) return raw;
@@ -1494,7 +1568,11 @@ export function buildArenaEventFunctions(
         }
         latchedSigns[eiIdx] = sign;
       }
-      return raw + sign * HYSTERESIS_EPS;
+      const val = raw + sign * HYSTERESIS_EPS;
+      if ((sign > 0 && val <= 0) || (sign < 0 && val >= 0)) {
+        pendingCrossDir[eiIdx] = val > 0 ? 1 : val < 0 ? -1 : (-sign as 1 | -1);
+      }
+      return val;
     };
   });
   if (hasScheduledClocks) {
@@ -1513,6 +1591,154 @@ export function buildArenaEventFunctions(
  * root is located, executing state machines, `when`-clause `reinit`/assignment actions,
  * bounded `pre()` fixed-point event iteration, and hysteresis latch updates.
  */
+interface IndicatorRelRef {
+  eiIdx: number;
+  leftId: number;
+  rightId: number;
+}
+
+interface CrossingBoolRule {
+  lhsNameId: number;
+  rhsExprId: number;
+  eiIndices: number[];
+}
+
+function exprUsesPre(arena: DAEBuilder, exprId: number, visited = new Set<number>()): boolean {
+  if (exprId < 0 || visited.has(exprId)) return false;
+  visited.add(exprId);
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Pre) return true;
+  if (k === ExprKind.Call) {
+    const fn = stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(exprId)));
+    if (fn === "pre") return true;
+    const argc = arena.getExprRight(exprId);
+    const first = arena.getExprLeft(exprId);
+    for (let a = 0; a < argc; a++) {
+      if (exprUsesPre(arena, a === 0 ? first : arena.getExprLeft(exprId + a), visited)) return true;
+    }
+    return false;
+  }
+  if (k === ExprKind.Binary) {
+    return exprUsesPre(arena, arena.getExprLeft(exprId), visited) || exprUsesPre(arena, arena.getExprRight(exprId), visited);
+  }
+  if (k === ExprKind.Unary || k === ExprKind.Negate) {
+    return exprUsesPre(arena, arena.getExprLeft(exprId), visited);
+  }
+  if (k === ExprKind.IfElse) {
+    return (
+      exprUsesPre(arena, arena.getExprData1(exprId), visited) ||
+      exprUsesPre(arena, arena.getExprLeft(exprId), visited) ||
+      exprUsesPre(arena, arena.getExprRight(exprId), visited)
+    );
+  }
+  return false;
+}
+
+function collectIndicatorRelRefs(arena: DAEBuilder, indicators: ArenaEventIndicator[]): IndicatorRelRef[] {
+  const refs: IndicatorRelRef[] = [];
+  for (let i = 0; i < indicators.length; i++) {
+    const ei = indicators[i]!;
+    if (arena.getExprKind(ei.exprId) === ExprKind.Binary && arena.getExprData1(ei.exprId) === BinOp.Sub) {
+      refs.push({
+        eiIdx: i,
+        leftId: arena.getExprLeft(ei.exprId),
+        rightId: arena.getExprRight(ei.exprId),
+      });
+    }
+  }
+  return refs;
+}
+
+function buildCrossingBoolPlan(
+  arena: DAEBuilder,
+  boolVarNameIds: Set<number>,
+  discreteDefMap: Map<number, number>,
+  relRefs: IndicatorRelRef[],
+): {
+  directRules: CrossingBoolRule[];
+  downstreamRules: Array<{ lhsNameId: number; rhsExprId: number; deps: number[] }>;
+} {
+  if (relRefs.length === 0 || boolVarNameIds.size === 0) {
+    return { directRules: [], downstreamRules: [] };
+  }
+  const directRules: CrossingBoolRule[] = [];
+  const directSet = new Set<number>();
+  const nonPreCandidates: Array<{ lhsNameId: number; rhsExprId: number; deps: number[] }> = [];
+
+  const scanExpr = (exprId: number, eiOut: Set<number>, depsOut: Set<number>, seen = new Set<number>()): void => {
+    if (exprId < 0 || seen.has(exprId)) return;
+    seen.add(exprId);
+    const k = arena.getExprKind(exprId);
+    if (k === ExprKind.Name) {
+      depsOut.add(arena.getExprData1(exprId));
+      return;
+    }
+    if (k === ExprKind.Binary) {
+      const op = arena.getExprData1(exprId) as BinOp;
+      const lhs = arena.getExprLeft(exprId);
+      const rhs = arena.getExprRight(exprId);
+      if (op === BinOp.Lt || op === BinOp.Lte || op === BinOp.Gt || op === BinOp.Gte) {
+        for (const r of relRefs) {
+          if (
+            (areArenaExprsEqual(arena, lhs, r.leftId) && areArenaExprsEqual(arena, rhs, r.rightId)) ||
+            (areArenaExprsEqual(arena, lhs, r.rightId) && areArenaExprsEqual(arena, rhs, r.leftId))
+          ) {
+            eiOut.add(r.eiIdx);
+          }
+        }
+      }
+      scanExpr(lhs, eiOut, depsOut, seen);
+      scanExpr(rhs, eiOut, depsOut, seen);
+      return;
+    }
+    if (k === ExprKind.Unary || k === ExprKind.Negate) {
+      scanExpr(arena.getExprLeft(exprId), eiOut, depsOut, seen);
+    } else if (k === ExprKind.IfElse) {
+      scanExpr(arena.getExprData1(exprId), eiOut, depsOut, seen);
+      scanExpr(arena.getExprLeft(exprId), eiOut, depsOut, seen);
+      scanExpr(arena.getExprRight(exprId), eiOut, depsOut, seen);
+    } else if (k === ExprKind.Call) {
+      const fn = stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(exprId)));
+      if (fn === "pre") return;
+      const argc = arena.getExprRight(exprId);
+      const first = arena.getExprLeft(exprId);
+      for (let a = 0; a < argc; a++) {
+        scanExpr(a === 0 ? first : arena.getExprLeft(exprId + a), eiOut, depsOut, seen);
+      }
+    }
+  };
+
+  for (const nameId of boolVarNameIds) {
+    const rhsId = discreteDefMap.get(nameId);
+    if (rhsId === undefined) continue;
+    const eiOut = new Set<number>();
+    const depsOut = new Set<number>();
+    scanExpr(rhsId, eiOut, depsOut);
+    if (eiOut.size > 0) {
+      directRules.push({ lhsNameId: nameId, rhsExprId: rhsId, eiIndices: Array.from(eiOut) });
+      directSet.add(nameId);
+    } else if (!exprUsesPre(arena, rhsId) && depsOut.size > 0) {
+      nonPreCandidates.push({ lhsNameId: nameId, rhsExprId: rhsId, deps: Array.from(depsOut) });
+    }
+  }
+
+  const tracked = new Set<number>(directSet);
+  const downstreamRules: Array<{ lhsNameId: number; rhsExprId: number; deps: number[] }> = [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const c of nonPreCandidates) {
+      if (tracked.has(c.lhsNameId)) continue;
+      if (c.deps.some((d) => tracked.has(d))) {
+        tracked.add(c.lhsNameId);
+        downstreamRules.push(c);
+        grew = true;
+      }
+    }
+  }
+  return { directRules, downstreamRules };
+}
+
 export function buildArenaEventCallback(
   host: ArenaHybridEventsHost,
   valuesByStringId: Float64Array,
@@ -1523,10 +1749,18 @@ export function buildArenaEventCallback(
   const n = stateStringIds.length;
   const stateIdSet = new Set<number>(stateStringIds);
   const discreteVarIds = collectDiscreteEventVarIds(host.arena);
-  const { discreteDefMap } = buildDiscreteDefMap(host.arena);
+  const { boolVarNameIds, discreteDefMap } = buildDiscreteDefMap(host.arena);
+  const relRefs = collectIndicatorRelRefs(host.arena, host.eventIndicators);
+  const crossingBoolPlan = buildCrossingBoolPlan(host.arena, boolVarNameIds, discreteDefMap, relRefs);
 
   return (t: number, y: number[], eventIdx: number, dir: 1 | -1): number[] => {
     const pre = ensurePreBuffer(host, valuesByStringId);
+    const pendingCrossDir = hostPendingCrossDirMap.get(host);
+    const entryPreDirect = new Float64Array(crossingBoolPlan.directRules.length);
+    for (let i = 0; i < crossingBoolPlan.directRules.length; i++) {
+      const lid = crossingBoolPlan.directRules[i]!.lhsNameId;
+      entryPreDirect[i] = lid >= 0 && lid < pre.length ? pre[lid]! : 0;
+    }
 
     // Write state at event time and restore pre-event values for discrete variables so
     // initial `pre(...)` references during event iteration see pre-event values rather
@@ -1542,21 +1776,150 @@ export function buildArenaEventCallback(
       }
     }
 
+    // Evaluate continuous blocks once at (t, y) to detect any simultaneous event crossings
+    // whose root sits within 1e-5 of tEvent (and will be latched past zero by the solver).
+    evaluateArenaBlocks(host, valuesByStringId);
+    const simultaneousDirs = new Int8Array(host.eventIndicators.length);
+    for (let eiIdx = 0; eiIdx < host.eventIndicators.length; eiIdx++) {
+      if (eiIdx === eventIdx) {
+        simultaneousDirs[eiIdx] = dir;
+        continue;
+      }
+      const pDir = pendingCrossDir?.[eiIdx] ?? 0;
+      if (pDir === 0) continue;
+      const ei = host.eventIndicators[eiIdx]!;
+      if (
+        host.arena.getExprKind(ei.exprId) === ExprKind.Call &&
+        host.arena.interner.resolve(host.arena.getExprData1(ei.exprId)) === "sample"
+      ) {
+        const nextSample = host.sampleNextTimeByIdx.get(eiIdx);
+        if (nextSample !== undefined && Math.abs(t - nextSample) < 1e-6) {
+          simultaneousDirs[eiIdx] = pDir;
+        }
+        continue;
+      }
+      const rawSim = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId, pre);
+      if (Number.isFinite(rawSim) && Math.abs(rawSim) < 1e-5) {
+        simultaneousDirs[eiIdx] = pDir;
+      }
+    }
+
     // Discrete event limit handling:
-    // Resolve relational atomic conditions at the zero-crossing boundary (|lhs - rhs| <= 1e-7)
-    // using the crossing direction `dir`, including `integer`/`floor`/`ceil` and discrete aliases.
-    let triggeredClauseIndices: number[] | undefined;
+    // Resolve relational atomic conditions at the zero-crossing boundary (|lhs - rhs| <= 1e-7,
+    // or <= 1e-5 when matching an actively crossing indicator) using the crossing direction,
+    // including `integer`/`floor`/`ceil` and discrete aliases.
     const triggeredClauseSet = new Set<number>();
+    let hasTriggeredContinuousWhen = false;
     const triggeredEi =
       eventIdx >= 0 && eventIdx < host.eventIndicators.length ? host.eventIndicators[eventIdx] : undefined;
-    if (triggeredEi) {
-      triggeredClauseIndices = triggeredEi.clauseIndices;
-      if (triggeredClauseIndices) {
-        for (const cIdx of triggeredClauseIndices) {
+    for (let eiIdx = 0; eiIdx < host.eventIndicators.length; eiIdx++) {
+      if ((simultaneousDirs[eiIdx] ?? 0) === 0) continue;
+      const cIndices = host.eventIndicators[eiIdx]?.clauseIndices;
+      if (cIndices && cIndices.length > 0) {
+        hasTriggeredContinuousWhen = true;
+        for (const cIdx of cIndices) {
           triggeredClauseSet.add(cIdx);
         }
       }
     }
+
+    const resolveActiveRelDir = (leftExprId: number, rightExprId: number): { matched: boolean; crossDir: 1 | -1 } => {
+      for (const r of relRefs) {
+        const sDir = simultaneousDirs[r.eiIdx] ?? 0;
+        if (sDir === 0) continue;
+        if (areArenaExprsEqual(host.arena, leftExprId, r.leftId) && areArenaExprsEqual(host.arena, rightExprId, r.rightId)) {
+          return { matched: true, crossDir: sDir as 1 | -1 };
+        }
+        if (areArenaExprsEqual(host.arena, leftExprId, r.rightId) && areArenaExprsEqual(host.arena, rightExprId, r.leftId)) {
+          return { matched: true, crossDir: (-sDir) as 1 | -1 };
+        }
+      }
+      return { matched: false, crossDir: dir };
+    };
+
+    const evalExprWithActiveCrossings = (exprId: number, seenNames?: Set<number>): number => {
+      if (exprId < 0) return 0;
+      const kind = host.arena.getExprKind(exprId);
+      if (kind === ExprKind.Unary) {
+        const op = host.arena.getExprData1(exprId) as UnaryOp;
+        if (op === UnaryOp.Not) {
+          return evalExprWithActiveCrossings(host.arena.getExprLeft(exprId), seenNames) === 0 ? 1 : 0;
+        }
+      }
+      if (kind === ExprKind.IfElse) {
+        const c = evalExprWithActiveCrossings(host.arena.getExprData1(exprId), seenNames);
+        return evalExprWithActiveCrossings(c !== 0 ? host.arena.getExprLeft(exprId) : host.arena.getExprRight(exprId), seenNames);
+      }
+      if (kind === ExprKind.Binary) {
+        const op = host.arena.getExprData1(exprId) as BinOp;
+        if (op === BinOp.And) {
+          return evalExprWithActiveCrossings(host.arena.getExprLeft(exprId), seenNames) !== 0 &&
+            evalExprWithActiveCrossings(host.arena.getExprRight(exprId), seenNames) !== 0
+            ? 1
+            : 0;
+        }
+        if (op === BinOp.Or) {
+          return evalExprWithActiveCrossings(host.arena.getExprLeft(exprId), seenNames) !== 0 ||
+            evalExprWithActiveCrossings(host.arena.getExprRight(exprId), seenNames) !== 0
+            ? 1
+            : 0;
+        }
+        if (
+          op === BinOp.Lt ||
+          op === BinOp.Lte ||
+          op === BinOp.Gt ||
+          op === BinOp.Gte ||
+          op === BinOp.Eq ||
+          op === BinOp.Neq
+        ) {
+          const leftExprId = host.arena.getExprLeft(exprId);
+          const rightExprId = host.arena.getExprRight(exprId);
+          const lhsVal = evaluateArenaRuntime(host.arena, leftExprId, valuesByStringId, pre);
+          const rhsVal = evaluateArenaRuntime(host.arena, rightExprId, valuesByStringId, pre);
+          const diff = lhsVal - rhsVal;
+          const relMatch = resolveActiveRelDir(leftExprId, rightExprId);
+          const boundTol = relMatch.matched ? 1e-5 : 1e-7;
+          if (Math.abs(diff) <= boundTol) {
+            const effDiff = relMatch.crossDir < 0 ? -1e-10 : 1e-10;
+            if (op === BinOp.Lt || op === BinOp.Lte) return effDiff < 0 ? 1 : 0;
+            if (op === BinOp.Gt || op === BinOp.Gte) return effDiff > 0 ? 1 : 0;
+            if (op === BinOp.Eq) return 1;
+            if (op === BinOp.Neq) return 0;
+          }
+          return evaluateArenaRuntime(host.arena, exprId, valuesByStringId, pre) !== 0 ? 1 : 0;
+        }
+      }
+      return evaluateArenaRuntime(host.arena, exprId, valuesByStringId, pre);
+    };
+
+    const applyCrossingBoolOverrides = (): void => {
+      if (crossingBoolPlan.directRules.length === 0) return;
+      const overridden = new Set<number>();
+      for (const rule of crossingBoolPlan.directRules) {
+        if (!rule.eiIndices.some((idx) => (simultaneousDirs[idx] ?? 0) !== 0)) continue;
+        const nextVal = evalExprWithActiveCrossings(rule.rhsExprId) !== 0 ? 1 : 0;
+        if (valuesByStringId[rule.lhsNameId] !== nextVal) {
+          valuesByStringId[rule.lhsNameId] = nextVal;
+          overridden.add(rule.lhsNameId);
+        }
+      }
+      if (overridden.size === 0 || crossingBoolPlan.downstreamRules.length === 0) return;
+      for (let sweep = 0; sweep < 4; sweep++) {
+        let progressed = false;
+        for (const ds of crossingBoolPlan.downstreamRules) {
+          if (!ds.deps.some((d) => overridden.has(d))) continue;
+          const nextVal = evaluateArenaRuntime(host.arena, ds.rhsExprId, valuesByStringId, pre) !== 0 ? 1 : 0;
+          if (valuesByStringId[ds.lhsNameId] !== nextVal || !overridden.has(ds.lhsNameId)) {
+            if (valuesByStringId[ds.lhsNameId] !== nextVal) {
+              valuesByStringId[ds.lhsNameId] = nextVal;
+              progressed = true;
+            }
+            overridden.add(ds.lhsNameId);
+          }
+        }
+        if (!progressed) break;
+      }
+    };
 
     const evalConditionAtEventRoot = (condExprId: number, seenNames?: Set<number>): number => {
       if (condExprId < 0) return 0;
@@ -1636,8 +1999,10 @@ export function buildArenaEventCallback(
           const lhsVal = evaluateArenaRuntime(host.arena, leftExprId, valuesByStringId, pre);
           const rhsVal = evaluateArenaRuntime(host.arena, rightExprId, valuesByStringId, pre);
           const diff = lhsVal - rhsVal;
-          if (Math.abs(diff) <= 1e-7) {
-            const effDiff = dir < 0 ? -1e-10 : 1e-10;
+          const relMatch = resolveActiveRelDir(leftExprId, rightExprId);
+          const boundTol = relMatch.matched ? 1e-5 : 1e-7;
+          if (Math.abs(diff) <= boundTol) {
+            const effDiff = relMatch.crossDir < 0 ? -1e-10 : 1e-10;
             if (op === BinOp.Lt || op === BinOp.Lte) return effDiff < 0 ? 1 : 0;
             if (op === BinOp.Gt || op === BinOp.Gte) return effDiff > 0 ? 1 : 0;
             if (op === BinOp.Eq) return 1;
@@ -1651,6 +2016,12 @@ export function buildArenaEventCallback(
         if (fnName === "sample") {
           if (triggeredEi && areArenaExprsEqual(host.arena, condExprId, triggeredEi.exprId)) {
             return 1;
+          }
+          for (let eiIdx = 0; eiIdx < host.eventIndicators.length; eiIdx++) {
+            if ((simultaneousDirs[eiIdx] ?? 0) !== 0) {
+              const sEi = host.eventIndicators[eiIdx]!;
+              if (areArenaExprsEqual(host.arena, condExprId, sEi.exprId)) return 1;
+            }
           }
           if (host.arena.getExprRight(condExprId) >= 2) {
             const sStart = evaluateArenaRuntime(host.arena, host.arena.getExprLeft(condExprId), valuesByStringId);
@@ -1667,11 +2038,12 @@ export function buildArenaEventCallback(
       return evaluateArenaRuntime(host.arena, condExprId, valuesByStringId, pre) !== 0 ? 1 : 0;
     };
 
-    // Reset wasActive flags ONLY for clauses participating in the triggered zero-crossing
-    if (Array.isArray(triggeredClauseIndices) && triggeredClauseIndices.length > 0) {
-      for (const cIdx of triggeredClauseIndices) {
-        const clause = host.whenClauses[cIdx];
-        if (clause) clause.wasActive = false;
+    // Reset wasActive flags only for sample()-based clauses participating in the triggered crossings;
+    // continuous relational when-clauses (e.g. Timer triggers) stay latched if already active.
+    for (const cIdx of triggeredClauseSet) {
+      const clause = host.whenClauses[cIdx];
+      if (clause && exprHasSampleCall(host.arena, clause.conditionExprId, discreteDefMap)) {
+        clause.wasActive = false;
       }
     }
 
@@ -1682,7 +2054,7 @@ export function buildArenaEventCallback(
       const firedGroups = new Set<number>();
       for (let iter = 0; iter < 10; iter++) {
         if (iter > 0) {
-          writePreBuffer(pre, valuesByStringId);
+          writePreBuffer(pre, valuesByStringId, host);
         }
         let anyFired = false;
         for (let cIdx = 0; cIdx < host.whenClauses.length; cIdx++) {
@@ -1709,7 +2081,16 @@ export function buildArenaEventCallback(
               valuesByStringId[action.targetNameId] = val;
               modifiedByWhen.add(action.targetNameId);
             }
-            const postCondVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+            let postCondVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+            if (
+              firstWhenPass &&
+              iter === 0 &&
+              postCondVal === 0 &&
+              triggeredClauseSet.has(cIdx) &&
+              !clause.actions.some((a) => a.type === "reinit")
+            ) {
+              postCondVal = evalConditionAtEventRoot(clause.conditionExprId);
+            }
             clause.wasActive = postCondVal !== 0;
           } else {
             clause.wasActive = isActive;
@@ -1717,7 +2098,9 @@ export function buildArenaEventCallback(
         }
         if (!anyFired) break;
         host.bumpDiscreteEventEpoch();
-        host.evaluateBlocks(valuesByStringId);
+        evaluateArenaBlocks(host, valuesByStringId);
+        applyCrossingBoolOverrides();
+        solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
       }
       firstWhenPass = false;
       return totalWhenFired;
@@ -1726,7 +2109,11 @@ export function buildArenaEventCallback(
     // Bounded fixed-point event iteration across continuous blocks, state machines,
     // when clauses, and pre() discrete variables before resuming time integration.
     for (let evIter = 0; evIter < 20; evIter++) {
-      host.evaluateBlocks(valuesByStringId);
+      if (evIter > 0) {
+        evaluateArenaBlocks(host, valuesByStringId);
+      }
+      applyCrossingBoolOverrides();
+      solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
       host.evaluateDerivativeEquations(valuesByStringId);
       host.executeStateMachines(valuesByStringId);
       if (evIter === 0 && (host.stateMachineRuntimes?.length ?? 0) > 0) {
@@ -1735,32 +2122,37 @@ export function buildArenaEventCallback(
 
       let anyWhenFired = false;
       if (evIter === 0 && host.clockedRuntime?.hasClocks) {
-        const triggeredContinuousWhen = Array.isArray(triggeredClauseIndices) && triggeredClauseIndices.length > 0;
         const hasPendingContinuousWhen =
-          triggeredContinuousWhen ||
+          hasTriggeredContinuousWhen ||
           host.whenClauses.some(
             (c) => !c.wasActive && evaluateArenaRuntime(host.arena, c.conditionExprId, valuesByStringId, pre) !== 0,
           );
         if (hasPendingContinuousWhen) {
           if (runContinuousWhenClauses()) anyWhenFired = true;
-          host.evaluateBlocks(valuesByStringId);
+          evaluateArenaBlocks(host, valuesByStringId);
+          applyCrossingBoolOverrides();
+          solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
           host.evaluateDerivativeEquations(valuesByStringId);
         }
         const triggeredIndicatorExprId =
-          !triggeredContinuousWhen && eventIdx >= 0 ? (host.eventIndicators[eventIdx]?.exprId ?? -1) : -1;
+          !hasTriggeredContinuousWhen && eventIdx >= 0 ? (host.eventIndicators[eventIdx]?.exprId ?? -1) : -1;
         host.clockedRuntime.stepAtEventTime(
           t,
           valuesByStringId,
           host.preValuesByStringId,
           {
-            evaluateBlocks: (env) => host.evaluateBlocks(env),
+            evaluateBlocks: (env) => {
+              evaluateArenaBlocks(host, env);
+              if (env === valuesByStringId) applyCrossingBoolOverrides();
+              solveDiscretePreLoopEqs(host.arena, env, host.preValuesByStringId ?? pre);
+            },
             evaluateDerivativeEquations: (env) => host.evaluateDerivativeEquations(env),
             processWhenClauses: () => {
               runContinuousWhenClauses();
             },
             bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
           },
-          triggeredContinuousWhen ? -1 : eventIdx,
+          hasTriggeredContinuousWhen ? -1 : eventIdx,
           dir,
           true,
           triggeredIndicatorExprId,
@@ -1770,14 +2162,19 @@ export function buildArenaEventCallback(
       }
 
       if (anyWhenFired) {
-        host.evaluateBlocks(valuesByStringId);
+        evaluateArenaBlocks(host, valuesByStringId);
+        applyCrossingBoolOverrides();
+        solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
         host.evaluateDerivativeEquations(valuesByStringId);
       }
 
       let digitalChanged = false;
       if (host.digitalRuntime) {
         digitalChanged = host.digitalRuntime.stepAtEventTime(t, valuesByStringId, pre, {
-          evaluateBlocks: (env) => host.evaluateBlocks(env),
+          evaluateBlocks: (env) => {
+            evaluateArenaBlocks(host, env);
+            if (env === valuesByStringId) applyCrossingBoolOverrides();
+          },
           processWhenClauses: () => {
             runContinuousWhenClauses();
           },
@@ -1786,7 +2183,7 @@ export function buildArenaEventCallback(
       }
 
       const discreteChanged = anyDiscreteVarChanged(valuesByStringId, pre, discreteVarIds);
-      writePreBuffer(pre, valuesByStringId);
+      writePreBuffer(pre, valuesByStringId, host);
       if (!anyWhenFired && !discreteChanged && !digitalChanged) {
         break;
       }
@@ -1808,15 +2205,29 @@ export function buildArenaEventCallback(
       }
     }
 
-    host.evaluateBlocks(valuesByStringId);
-    host.evaluateDerivativeEquations(valuesByStringId);
-    writePreBuffer(pre, valuesByStringId);
+    // Restore pre-event values for untriggered non-pre relational booleans so transient mid-iteration
+    // values do not poison `guardSubEpsBooleanRelations` when simultaneous resets settle to 0 == 0.
+    for (let i = 0; i < crossingBoolPlan.directRules.length; i++) {
+      const rule = crossingBoolPlan.directRules[i]!;
+      if (rule.eiIndices.some((idx) => (simultaneousDirs[idx] ?? 0) !== 0)) continue;
+      const lid = rule.lhsNameId;
+      if (lid >= 0 && lid < pre.length && !exprUsesPre(host.arena, rule.rhsExprId)) {
+        pre[lid] = entryPreDirect[i]!;
+      }
+    }
 
-    // Update hysteresis latches so the triggered indicator sits firmly on its post-crossing
-    // side (or reflects discrete resets such as `SawTooth` / `reinit`) without chattering.
+    evaluateArenaBlocks(host, valuesByStringId);
+    applyCrossingBoolOverrides();
+    solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
+    host.evaluateDerivativeEquations(valuesByStringId);
+    writePreBuffer(pre, valuesByStringId, host);
+
+    // Update hysteresis latches so all triggered/simultaneous indicators sit firmly on their post-crossing
+    // side (or reflect discrete resets such as `SawTooth` / `reinit`) without chattering.
     const latchedSigns = hostLatchedSignsMap.get(host);
     for (let eiIdx = 0; eiIdx < host.eventIndicators.length; eiIdx++) {
       const ei = host.eventIndicators[eiIdx]!;
+      const crossDir = simultaneousDirs[eiIdx] ?? 0;
       if (
         host.arena.getExprKind(ei.exprId) === ExprKind.Call &&
         host.arena.interner.resolve(host.arena.getExprData1(ei.exprId)) === "sample" &&
@@ -1826,8 +2237,8 @@ export function buildArenaEventCallback(
         const interval = evaluateArenaRuntime(host.arena, host.arena.getExprLeft(ei.exprId + 1), valuesByStringId);
         if (interval > 0) {
           const curNext = host.sampleNextTimeByIdx.get(eiIdx);
-          if (eiIdx === eventIdx || (curNext !== undefined && t >= curNext - 1e-6)) {
-            let allowAdvance = eiIdx === eventIdx || curNext === undefined || t >= curNext - 1e-9;
+          if (crossDir !== 0 || (curNext !== undefined && t >= curNext - 1e-6)) {
+            let allowAdvance = crossDir !== 0 || curNext === undefined || t >= curNext - 1e-9;
             if (!allowAdvance && ei.clauseIndices && ei.clauseIndices.length > 0) {
               allowAdvance = ei.clauseIndices.some((ci) => {
                 const clause = host.whenClauses[ci];
@@ -1847,8 +2258,9 @@ export function buildArenaEventCallback(
       if (latchedSigns && eiIdx < latchedSigns.length) {
         const rawAfter = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId, pre);
         if (Number.isFinite(rawAfter)) {
-          if (eiIdx === eventIdx) {
-            latchedSigns[eiIdx] = Math.abs(rawAfter) <= 1e-6 ? dir : rawAfter > 0 ? 1 : -1;
+          if (crossDir !== 0) {
+            const crossesPastHyst = crossDir > 0 ? rawAfter + HYSTERESIS_EPS > 0 : rawAfter - HYSTERESIS_EPS < 0;
+            latchedSigns[eiIdx] = crossesPastHyst ? (crossDir as 1 | -1) : rawAfter > 0 ? 1 : -1;
           } else if (Math.abs(rawAfter) > 1e-6) {
             latchedSigns[eiIdx] = rawAfter > 0 ? 1 : -1;
           } else {
@@ -1861,6 +2273,7 @@ export function buildArenaEventCallback(
       }
     }
 
+    pendingCrossDir?.fill(0);
     onEventCompleted?.(t);
 
     return yAfter;

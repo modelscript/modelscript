@@ -801,10 +801,139 @@ export function elaboratePrimitiveAndArray(
           const d = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", e.id);
           return Boolean(d && d.length > 0);
         });
+      } else if (resolved.includes(".") || targetName.includes(".")) {
+        const checkDottedPath = (pathStr: string, startClassId: SymbolId | null | undefined): boolean => {
+          if (startClassId == null) return false;
+          const segs = pathStr
+            .split(".")
+            .map((s) => s.replace(/\[[^\]]*\]/g, "").trim())
+            .filter(Boolean);
+          if (segs.length < 2) return false;
+          let curClassId: SymbolId | null = startClassId;
+          let leafSym: SymbolEntry | null = null;
+          for (let si = 0; si < segs.length; si++) {
+            if (curClassId == null) return false;
+            const seg = segs[si]!;
+            let sym: SymbolEntry | null = null;
+            if (si === 0) {
+              const resolver: ((n: string) => SymbolEntry | null) | null = flattener.db.query(
+                "resolveSimpleName",
+                curClassId,
+              );
+              sym = resolver ? resolver(seg) : null;
+            }
+            if (!sym) {
+              const elems = flattener.db.query<SymbolId[]>("instantiate", curClassId) ?? [];
+              for (const eid of elems) {
+                const es = flattener.db.symbol(eid);
+                if (es && es.kind === "Component" && es.name === seg) {
+                  sym = es;
+                  break;
+                }
+              }
+            }
+            if (!sym) {
+              for (const ch of flattener.db.childrenOf(curClassId)) {
+                if (ch.kind === "Component" && ch.name === seg) {
+                  sym = ch;
+                  break;
+                }
+              }
+            }
+            if (!sym) return false;
+            if (si === segs.length - 1) {
+              leafSym = sym;
+            } else {
+              curClassId = flattener.db.query<SymbolId | null>("classInstance", sym.id);
+            }
+          }
+          if (!leafSym) return false;
+          if (flattener.options.omcCompatibility && flattener.db.query("variability", leafSym.id) === "constant") {
+            return false;
+          }
+          const d = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", leafSym.id);
+          return Boolean(d && d.length > 0);
+        };
+        result =
+          checkDottedPath(resolved, flattener.currentRootClassId ?? flattener.currentClassId) ||
+          (resolved !== targetName &&
+            checkDottedPath(targetName, flattener.currentClassId ?? flattener.currentRootClassId));
       }
     }
     isArrayTargetCache.set(targetName, result);
     return result;
+  };
+  const collectDaeNameRefs = (eId: number, out: Set<string>, depth = 0): void => {
+    if (eId < 0 || depth > 48) return;
+    const ek = dae.getExprKind(eId);
+    switch (ek) {
+      case ExprKind.Name: {
+        const nm = dae.interner.resolve(dae.getExprData1(eId));
+        if (nm) out.add(nm);
+        break;
+      }
+      case ExprKind.Binary:
+        collectDaeNameRefs(dae.getExprLeft(eId), out, depth + 1);
+        collectDaeNameRefs(dae.getExprRight(eId), out, depth + 1);
+        break;
+      case ExprKind.Unary:
+      case ExprKind.Negate:
+        collectDaeNameRefs(dae.getExprLeft(eId), out, depth + 1);
+        break;
+      case ExprKind.IfElse:
+        collectDaeNameRefs(dae.getExprData1(eId), out, depth + 1);
+        collectDaeNameRefs(dae.getExprLeft(eId), out, depth + 1);
+        collectDaeNameRefs(dae.getExprRight(eId), out, depth + 1);
+        break;
+      case ExprKind.Call: {
+        const argc = dae.getExprRight(eId);
+        for (let ai = 0; ai < argc; ai++) {
+          const argId = ai === 0 ? dae.getExprLeft(eId) : dae.getExprLeft(eId + ai);
+          collectDaeNameRefs(argId, out, depth + 1);
+        }
+        break;
+      }
+      case ExprKind.Subscript: {
+        collectDaeNameRefs(dae.getExprData1(eId), out, depth + 1);
+        const subCount = dae.getExprRight(eId);
+        for (let si = 0; si < subCount; si++) {
+          const sId = si === 0 ? dae.getExprLeft(eId) : dae.getExprLeft(eId + si);
+          collectDaeNameRefs(sId, out, depth + 1);
+        }
+        break;
+      }
+      case ExprKind.ArrayCtor: {
+        const cnt = dae.getExprData1(eId);
+        const redir = dae.getExprRight(eId);
+        const base = redir >= 0 ? redir : eId;
+        for (let ei = 0; ei < cnt; ei++) {
+          const elId = ei === 0 ? dae.getExprLeft(eId) : dae.getExprLeft(base + ei);
+          collectDaeNameRefs(elId, out, depth + 1);
+        }
+        break;
+      }
+    }
+  };
+  const recordPreFoldParamDeps = (targetVarName: string, deps: Iterable<string>): void => {
+    if (variability !== Variability.Parameter) return;
+    let depMap: Map<string, Set<string>> | undefined;
+    for (const dep of deps) {
+      if (!dep || dep === targetVarName) continue;
+      if (!depMap) {
+        const extMeta = (dae.extensionMetadata ??= {});
+        depMap = extMeta["paramBindingDeps"] as Map<string, Set<string>> | undefined;
+        if (!depMap) {
+          depMap = new Map<string, Set<string>>();
+          extMeta["paramBindingDeps"] = depMap;
+        }
+      }
+      let set = depMap.get(targetVarName);
+      if (!set) {
+        set = new Set<string>();
+        depMap.set(targetVarName, set);
+      }
+      set.add(dep);
+    }
   };
   const combinedAttrArgs: ModArgData[] = [];
   const pushAttrArgs = (args: readonly ModArgData[] | undefined) => {
@@ -935,6 +1064,7 @@ export function elaboratePrimitiveAndArray(
         let bText = effectiveBinding.text.trim();
         let exprId: number | null = null;
         let slicedFromArrayLiteral = false;
+        const preFoldDeps = new Set<string>();
 
         if (idxTuple.length > 0) {
           const evaluatedKey = prefix ? `${prefix}.${name}` : name;
@@ -951,6 +1081,19 @@ export function elaboratePrimitiveAndArray(
             }
             if (typeof val === "number") {
               exprId = varType === VarType.Integer ? dae.addIntLiteral(val) : dae.addRealLiteral(val);
+              if (variability === Variability.Parameter) {
+                for (const ident of extractAsciiIdentifiers(bText)) {
+                  const cand = resolveScopedName(ident, bindingPrefix, dae);
+                  if (dae.getVarIdxByName(cand) >= 0 || dae.hasArrayElements(cand)) {
+                    preFoldDeps.add(cand);
+                  } else if (bindingPrefix) {
+                    const pCand = `${bindingPrefix}.${ident}`;
+                    if (dae.getVarIdxByName(pCand) >= 0 || dae.hasArrayElements(pCand)) {
+                      preFoldDeps.add(pCand);
+                    }
+                  }
+                }
+              }
             }
           }
           if (exprId !== null) {
@@ -1449,6 +1592,7 @@ export function elaboratePrimitiveAndArray(
                               dae.getExprKind(vExpr) === ExprKind.IntLiteral ||
                               dae.getExprKind(vExpr) === ExprKind.Negate)
                           ) {
+                            preFoldDeps.add(vName);
                             return vExpr;
                           }
                         }
@@ -1456,6 +1600,7 @@ export function elaboratePrimitiveAndArray(
                       if (isConstOrFinalParamTree(id)) {
                         const val = evalDaeExpr(id, dae);
                         if (typeof val === "number" && Number.isFinite(val)) {
+                          collectDaeNameRefs(id, preFoldDeps);
                           return dae.addRealLiteral(val);
                         }
                       }
@@ -1613,6 +1758,7 @@ export function elaboratePrimitiveAndArray(
                             return dae.addExpression(ExprKind.Name, dae.interner.intern(`${vName}[${rem.join(",")}]`));
                           }
                           if (ek === ExprKind.Call) {
+                            collectDaeNameRefs(eId, preFoldDeps);
                             let callVal: unknown;
                             if (evalCallCache.has(eId)) {
                               callVal = evalCallCache.get(eId);
@@ -1942,6 +2088,20 @@ export function elaboratePrimitiveAndArray(
           ) {
             const lhsExprId = dae.addNameExpr(dae.getVarName(varIdx));
             dae.addEquation(EqKind.Simple, lhsExprId, exprId);
+          } else if (
+            !prefix &&
+            flattener.options.omcCompatibility &&
+            variability === Variability.Continuous &&
+            varType === VarType.Real &&
+            effectiveBinding?.text &&
+            exprId !== null &&
+            exprId >= 0 &&
+            dae.getExprKind(exprId) === ExprKind.Name
+          ) {
+            // Top-level continuous array bindings can lose their deferred pendingArrayBindings entry
+            // if a nested function elaboration flushes `prefix=""` before the root equation section;
+            // keep the scalarized element binding on the variable so BLT/simulation always sees it.
+            dae.setVarExpression(varIdx, exprId);
           }
         } else {
           if (exprId !== null && (varType === VarType.Integer || varType === VarType.Real)) {
@@ -1958,7 +2118,52 @@ export function elaboratePrimitiveAndArray(
               }
             }
           }
-          if (exprId !== null) dae.setVarExpression(varIdx, exprId);
+          if (exprId !== null) {
+            dae.setVarExpression(varIdx, exprId);
+            if (variability === Variability.Parameter && !exprContainsNameRef(exprId, dae)) {
+              if (preFoldDeps.size === 0) {
+                const rawSrc = effectiveBinding?.text?.trim() ?? "";
+                const scanSrc = !/\bif\b/.test(bText) ? bText : !/\bif\b/.test(rawSrc) ? rawSrc : "";
+                if (scanSrc) {
+                  const isPureMulZero =
+                    dae.getExprKind(exprId) === ExprKind.RealLiteral &&
+                    dae.getExprRealValue(exprId) === 0 &&
+                    scanSrc.includes("*") &&
+                    !/[+\-/({]/.test(scanSrc);
+                  const mulCandidates: string[] = [];
+                  for (const ident of extractAsciiIdentifiers(scanSrc)) {
+                    const cand = resolveScopedName(ident, bindingPrefix, dae);
+                    if (dae.getVarIdxByName(cand) >= 0 || dae.hasArrayElements(cand)) {
+                      mulCandidates.push(cand);
+                    } else if (bindingPrefix) {
+                      const pCand = `${bindingPrefix}.${ident}`;
+                      if (dae.getVarIdxByName(pCand) >= 0 || dae.hasArrayElements(pCand)) {
+                        mulCandidates.push(pCand);
+                      }
+                    }
+                  }
+                  if (isPureMulZero && mulCandidates.length > 1) {
+                    const zeroOnly = mulCandidates.filter((cand) => {
+                      const cIdx = dae.getVarIdxByName(cand);
+                      if (cIdx < 0) return false;
+                      const cExpr = dae.getVarExpression(cIdx);
+                      return cExpr !== undefined && cExpr >= 0 && evalDaeExpr(cExpr, dae) === 0;
+                    });
+                    for (const cand of zeroOnly.length > 0 ? zeroOnly : mulCandidates) {
+                      preFoldDeps.add(cand);
+                    }
+                  } else {
+                    for (const cand of mulCandidates) {
+                      preFoldDeps.add(cand);
+                    }
+                  }
+                }
+              }
+              if (preFoldDeps.size > 0) {
+                recordPreFoldParamDeps(dae.getVarName(varIdx), preFoldDeps);
+              }
+            }
+          }
           if (
             !flattener.options.omcCompatibility &&
             !isRecordParamOrConst &&

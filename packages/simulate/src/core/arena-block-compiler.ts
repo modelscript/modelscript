@@ -6,6 +6,7 @@ import {
   EqKind,
   ExprKind,
   UnaryOp,
+  Variability,
   VarType,
   differentiateArenaExpression,
   evalTable1DValue,
@@ -14,6 +15,8 @@ import {
   evalTimeTableTmin,
   evalTimeTableValue,
   getOrCreateCachedTable,
+  isolateSymbolicallyArena,
+  performBltTransformationArena,
   type ArenaExecutionBlock,
 } from "@modelscript/runtime";
 import { evaluateArenaDualFlat, evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
@@ -41,7 +44,7 @@ import {
   type WasmEventLogEntry,
   type WasmZcfDescriptor,
 } from "./arena-sim-types.js";
-import { resolveArenaOutputs } from "./arena-structural-reduction.js";
+import { buildArenaExecutionBlocks, resolveArenaOutputs } from "./arena-structural-reduction.js";
 
 export interface ArenaBlockCompilerHost {
   arena: DAEBuilder;
@@ -1494,6 +1497,161 @@ function findDependentRowInSystemBlock(
   return zeroPivotCount === 1 ? depOrigRow : -1;
 }
 
+/**
+ * Lowers unhandled continuous `EqKind.If` equations (e.g. piecewise friction or pump curves) into scalar
+ * `EqKind.Simple` equations with `ExprKind.IfElse` expressions and rebuilds the BLT execution schedule so
+ * pressure/flow loops are coupled and torn in the proper hydraulic SCC.
+ */
+function repairIfEquationsInExecutionBlocks(host: ArenaBlockCompilerHost): void {
+  const arena = host.arena;
+  const coveredEqs = new Set<number>();
+  for (const b of host.executionBlocks) {
+    if (b.type === "system") {
+      for (const e of b.eqIdxs) coveredEqs.add(e);
+    }
+  }
+
+  const unhandledIfEqs: number[] = [];
+  for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+    if (arena.isEqRemoved(eqIdx) || arena.isEqInitial(eqIdx)) continue;
+    if (arena.getEqKind(eqIdx) !== EqKind.If) continue;
+    if (host.clockedRuntime?.clockedEqIndices.has(eqIdx)) continue;
+    if (!coveredEqs.has(eqIdx)) unhandledIfEqs.push(eqIdx);
+  }
+  if (unhandledIfEqs.length === 0) return;
+
+  const addEq = (arena as unknown as { addEquation?: (k: number, l: number, r: number) => number }).addEquation;
+  const markRemoved = (arena as unknown as { markEqRemoved?: (eqIdx: number) => void }).markEqRemoved;
+  if (typeof addEq !== "function" || typeof markRemoved !== "function") return;
+
+  let convertedAny = false;
+  for (const eqIdx of unhandledIfEqs) {
+    const meta = arena.getIfEquationMeta?.(eqIdx);
+    const elseEqs = meta?.elseEquations;
+    if (!meta || !elseEqs || meta.thenEquations.length === 0 || elseEqs.length !== meta.thenEquations.length) {
+      continue;
+    }
+    const rowCount = meta.thenEquations.length;
+    let convertible = true;
+    for (let r = 0; r < rowCount; r++) {
+      if (meta.thenEquations[r]!.kind !== EqKind.Simple || elseEqs[r]!.kind !== EqKind.Simple) {
+        convertible = false;
+        break;
+      }
+      for (const ec of meta.elseIfClauses) {
+        if (ec.bodyEquations.length !== rowCount || ec.bodyEquations[r]!.kind !== EqKind.Simple) {
+          convertible = false;
+          break;
+        }
+      }
+      if (!convertible) break;
+    }
+    if (!convertible) continue;
+
+    for (let r = 0; r < rowCount; r++) {
+      const branches: Array<{ condId: number; lhsId: number; rhsId: number }> = [
+        { condId: meta.conditionExprId, lhsId: meta.thenEquations[r]!.lhsExprId, rhsId: meta.thenEquations[r]!.rhsExprId },
+        ...meta.elseIfClauses.map((ec) => ({
+          condId: ec.conditionExprId,
+          lhsId: ec.bodyEquations[r]!.lhsExprId,
+          rhsId: ec.bodyEquations[r]!.rhsExprId,
+        })),
+      ];
+      const elseEq = elseEqs[r]!;
+      const sharedLhsNid =
+        arena.getExprKind(elseEq.lhsExprId) === ExprKind.Name ? arena.getExprData1(elseEq.lhsExprId) : -1;
+      const shareSameNameLhs =
+        sharedLhsNid >= 0 &&
+        branches.every((b) => arena.getExprKind(b.lhsId) === ExprKind.Name && arena.getExprData1(b.lhsId) === sharedLhsNid);
+
+      if (shareSameNameLhs) {
+        let rhsExpr = elseEq.rhsExprId;
+        for (let bi = branches.length - 1; bi >= 0; bi--) {
+          rhsExpr = arena.addIfElse(branches[bi]!.condId, branches[bi]!.rhsId, rhsExpr);
+        }
+        addEq.call(arena, EqKind.Simple, elseEq.lhsExprId, rhsExpr);
+      } else {
+        let resExpr = arena.addBinaryExpr(BinOp.Sub, elseEq.lhsExprId, elseEq.rhsExprId);
+        for (let bi = branches.length - 1; bi >= 0; bi--) {
+          const bRes = arena.addBinaryExpr(BinOp.Sub, branches[bi]!.lhsId, branches[bi]!.rhsId);
+          resExpr = arena.addIfElse(branches[bi]!.condId, bRes, resExpr);
+        }
+        addEq.call(arena, EqKind.Simple, resExpr, arena.addRealLiteral(0));
+      }
+    }
+    markRemoved.call(arena, eqIdx);
+    convertedAny = true;
+  }
+
+  if (!convertedAny) return;
+
+  const bltKnownVars = new Set<number>();
+  const derivativeVars = new Set<number>();
+  const timeNameId = arena.interner.intern("time");
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.isVarRemoved(v)) continue;
+    const vb = arena.getVarVariability(v);
+    if (vb === Variability.Parameter || vb === Variability.Constant) {
+      bltKnownVars.add(v);
+    }
+    if (arena.getVarName(v).startsWith("der(") && arena.getVarNameId(v) !== timeNameId) {
+      derivativeVars.add(v);
+    }
+  }
+  if (host.whenClauses) {
+    for (const w of host.whenClauses) {
+      if (!w.actions) continue;
+      for (const act of w.actions) {
+        if (act.type === "assign" && act.targetNameId >= 0) {
+          const tv = arena.lookupVariable(act.targetNameId);
+          if (tv >= 0 && !host.stateVars.has(tv)) {
+            bltKnownVars.add(tv);
+          }
+        }
+      }
+    }
+  }
+
+  const arenaExports = arena as unknown as {
+    exports?: { dae_setEqRemoved?: (ptr: number, eqIdx: number, removed: boolean) => void };
+    ptr?: number;
+    removedEquations?: Set<number>;
+  };
+  const hiddenClockedEqs: number[] = [];
+  if (host.clockedRuntime?.hasClocks) {
+    for (const cv of host.clockedRuntime.clockedVarIndices) {
+      bltKnownVars.add(cv);
+    }
+    for (const dd of host.clockedRuntime.discretizedDerVars) {
+      derivativeVars.delete(dd);
+    }
+    for (const cEq of host.clockedRuntime.clockedEqIndices) {
+      if (!arena.isEqRemoved(cEq)) {
+        hiddenClockedEqs.push(cEq);
+        markRemoved.call(arena, cEq);
+      }
+    }
+  }
+
+  const bltRes = performBltTransformationArena(arena, host.stateVars, new Set<number>(), bltKnownVars);
+  host.executionBlocks.length = 0;
+  buildArenaExecutionBlocks(
+    arena,
+    bltRes.blocks,
+    bltRes.sortedEquations,
+    host.stateVars,
+    derivativeVars,
+    host.executionBlocks,
+  );
+
+  for (const cEq of hiddenClockedEqs) {
+    if (typeof arenaExports.exports?.dae_setEqRemoved === "function" && arenaExports.ptr !== undefined) {
+      arenaExports.exports.dae_setEqRemoved(arenaExports.ptr, cEq, false);
+    }
+    arenaExports.removedEquations?.delete(cEq);
+  }
+}
+
 function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): void {
   if (!host.whenClauses || host.whenClauses.length === 0 || host.executionBlocks.length === 0) return;
   const arena = host.arena;
@@ -1572,18 +1730,60 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
       const forwardChain: Array<{ varIdx: number; exprId: number }> = [];
       let terminalSysIdx = -1;
       let donatedEqIdx = -1;
+      let terminalDerDone = false;
+      const timeNameId = arena.interner.intern("time");
+      const markRemoved = (arena as unknown as { markEqRemoved?: (eqIdx: number) => void }).markEqRemoved;
 
       for (let hop = 0; hop < 32; hop++) {
         const prevIdx = writerOfNid.get(curNid);
         if (prevIdx === undefined || consumed.has(prevIdx)) break;
         const prevBlk = blocks[prevIdx]!;
         if (prevBlk.type === "single") {
-          if (prevBlk.exprId < 0 || arena.getExprKind(prevBlk.exprId) !== ExprKind.Name) break;
-          const nextNid = arena.getExprData1(prevBlk.exprId);
-          forwardChain.push({ varIdx: prevBlk.varIdx, exprId: incomingExpr });
-          consumed.add(prevIdx);
-          incomingExpr = addNameIdExpr(curNid);
-          curNid = nextNid;
+          if (prevBlk.exprId < 0) break;
+          const pk = arena.getExprKind(prevBlk.exprId);
+          if (pk === ExprKind.Name) {
+            const nextNid = arena.getExprData1(prevBlk.exprId);
+            forwardChain.push({ varIdx: prevBlk.varIdx, exprId: incomingExpr });
+            consumed.add(prevIdx);
+            incomingExpr = addNameIdExpr(curNid);
+            curNid = nextNid;
+          } else if (pk === ExprKind.Der) {
+            const derInner = arena.getExprData1(prevBlk.exprId);
+            if (derInner < 0 || arena.getExprKind(derInner) !== ExprKind.Name) break;
+            const stName = arena.interner.resolve(arena.getExprData1(derInner));
+            const derVarIdx = stName ? arena.getVarIdxByName(`der(${stName})`) : -1;
+            if (derVarIdx < 0) break;
+            forwardChain.push({ varIdx: prevBlk.varIdx, exprId: incomingExpr });
+            forwardChain.push({ varIdx: derVarIdx, exprId: addNameIdExpr(curNid) });
+            consumed.add(prevIdx);
+            terminalDerDone = true;
+            break;
+          } else {
+            const reads = new Set<number>();
+            collectReads(prevBlk.exprId, reads);
+            const nonConstReads: number[] = [];
+            for (const r of reads) {
+              if (r === curNid || r === timeNameId) continue;
+              const rv = arena.lookupVariable(r);
+              if (rv < 0 || arena.isVarRemoved(rv)) continue;
+              const vb = arena.getVarVariability(rv);
+              if (vb !== Variability.Parameter && vb !== Variability.Constant) {
+                nonConstReads.push(r);
+              }
+            }
+            if (nonConstReads.length !== 1) break;
+            const nextNid = nonConstReads[0]!;
+            const nextVarIdx = arena.lookupVariable(nextNid);
+            if (nextVarIdx < 0 || host.stateVars.has(nextVarIdx)) break;
+            const eqTmp = addEq.call(arena, EqKind.Simple, addNameIdExpr(curNid), prevBlk.exprId);
+            const isoExpr = isolateSymbolicallyArena(arena, eqTmp, nextVarIdx);
+            if (typeof markRemoved === "function") markRemoved.call(arena, eqTmp);
+            if (isoExpr < 0) break;
+            forwardChain.push({ varIdx: prevBlk.varIdx, exprId: incomingExpr });
+            consumed.add(prevIdx);
+            incomingExpr = isoExpr;
+            curNid = nextNid;
+          }
         } else if (prevBlk.type === "system" && prevBlk.vars.length === 1 && prevBlk.eqIdxs.length === 1) {
           const eqJ = prevBlk.eqIdxs[0]!;
           if (arena.getEqKind(eqJ) !== EqKind.Simple) break;
@@ -1608,6 +1808,64 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
         } else {
           break;
         }
+      }
+
+      if (terminalDerDone && forwardChain.length > 0) {
+        let minConsumed = seedIdx;
+        let maxConsumed = seedIdx;
+        for (const cIdx of consumed) {
+          if (cIdx < minConsumed) minConsumed = cIdx;
+          if (cIdx > maxConsumed) maxConsumed = cIdx;
+        }
+        const forwardVarNids = new Set<number>(forwardChain.map((it) => arena.getVarNameId(it.varIdx)));
+        const neededNids = new Set<number>();
+        for (const item of forwardChain) collectReads(item.exprId, neededNids);
+        const pulledIdxSet = new Set<number>();
+        let addedPull = true;
+        while (addedPull) {
+          addedPull = false;
+          for (let idx = maxConsumed; idx >= minConsumed; idx--) {
+            if (consumed.has(idx) || pulledIdxSet.has(idx)) continue;
+            const b = blocks[idx]!;
+            if (b.type !== "single") continue;
+            const nid = arena.getVarNameId(b.varIdx);
+            if (!neededNids.has(nid)) continue;
+            const reads = new Set<number>();
+            collectReads(b.exprId, reads);
+            let dependsOnForward = false;
+            for (const r of reads) {
+              if (forwardVarNids.has(r)) {
+                dependsOnForward = true;
+                break;
+              }
+            }
+            if (!dependsOnForward) {
+              pulledIdxSet.add(idx);
+              for (const r of reads) neededNids.add(r);
+              addedPull = true;
+            }
+          }
+        }
+        const nextBlocks: ArenaExecutionBlock[] = [];
+        for (let idx = 0; idx < minConsumed; idx++) {
+          if (!consumed.has(idx)) nextBlocks.push(blocks[idx]!);
+        }
+        for (let idx = minConsumed; idx <= maxConsumed; idx++) {
+          if (pulledIdxSet.has(idx)) nextBlocks.push(blocks[idx]!);
+        }
+        for (const item of forwardChain) {
+          nextBlocks.push({ type: "single", varIdx: item.varIdx, exprId: item.exprId });
+        }
+        for (let idx = minConsumed; idx <= maxConsumed; idx++) {
+          if (!consumed.has(idx) && !pulledIdxSet.has(idx)) nextBlocks.push(blocks[idx]!);
+        }
+        for (let idx = maxConsumed + 1; idx < blocks.length; idx++) {
+          if (!consumed.has(idx)) nextBlocks.push(blocks[idx]!);
+        }
+        blocks = nextBlocks;
+        changed = true;
+        repairedThisPass = true;
+        break;
       }
 
       if (terminalSysIdx < 0 || donatedEqIdx < 0) continue;
@@ -1735,10 +1993,12 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
 export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64Array) => void) | null {
   try {
     const arena = host.arena;
+    repairIfEquationsInExecutionBlocks(host);
     repairInvertedWhenAndSingularKclBlocks(host);
     const hasTimeTables = Boolean(host.clockedRuntime?.hasTimeTables);
     const hasDigitalTables = Boolean(host.digitalRuntime?.hasDigitalTables);
-    const hasDigitalAlg = arena.algorithmSections.length > 0 && !host.clockedRuntime?.hasClocks;
+    const hasDigitalAlg =
+      arena.algorithmSections.length > 0 && !host.clockedRuntime?.hasClocks && Boolean(host.digitalRuntime);
     const hasUnhandledIfEq = (() => {
       const coveredEqs = new Set<number>();
       for (const b of host.executionBlocks) {

@@ -3,6 +3,7 @@
 import {
   BinOp,
   DAEBuilder,
+  EqKind,
   ExprKind,
   StmtKind,
   UnaryOp,
@@ -1931,6 +1932,15 @@ function executeStmtRangeWithPre(
           whenActive = new Map<number, boolean>();
           getArenaRuntimeState(arena).stmtWhenActive = whenActive;
         }
+        if ((digitalWhenFrozenDepth.get(arena) ?? 0) > 0) {
+          for (let b = 0; b < right; b++) {
+            const bCount = arena.getStmtLeft(cursor);
+            const bSlots = countStmtSlots(arena, cursor + 1, bCount);
+            cursor += 1 + bSlots;
+          }
+          nextIdx = cursor;
+          break;
+        }
         const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
         const exprHasInitial = (eid: number): boolean => {
           if (eid < 0) return false;
@@ -1992,11 +2002,255 @@ function executeStmtRangeWithPre(
   }
 }
 
+const digitalWhenFrozenDepth = new WeakMap<DAEBuilder, number>();
+
+/** Freezes stateful `StmtKind.When` execution inside digital algorithm sections during trial solver evaluations. */
+export function pushDigitalWhenFrozen(arena: DAEBuilder): void {
+  digitalWhenFrozenDepth.set(arena, (digitalWhenFrozenDepth.get(arena) ?? 0) + 1);
+}
+
+/** Unfreezes stateful `StmtKind.When` execution inside digital algorithm sections. */
+export function popDigitalWhenFrozen(arena: DAEBuilder): void {
+  const cur = digitalWhenFrozenDepth.get(arena) ?? 0;
+  if (cur <= 1) {
+    digitalWhenFrozenDepth.delete(arena);
+  } else {
+    digitalWhenFrozenDepth.set(arena, cur - 1);
+  }
+}
+
+interface MultiAlgSectionPlan {
+  secIdx: number;
+  start: number;
+  count: number;
+  /** Inter-section `Name = Name` propagation edges: `[srcNid, [dstNid, ...]]` */
+  propEdges: Array<{ src: number; dsts: number[] }>;
+}
+
+const multiAlgSyncCache = new WeakMap<DAEBuilder, MultiAlgSectionPlan[] | null>();
+
+function collectExprNameIds(arena: DAEBuilder, exprId: number, out: Set<number>): void {
+  if (exprId < 0) return;
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Name) {
+    out.add(arena.getExprData1(exprId));
+    return;
+  }
+  if (k === ExprKind.Binary) {
+    collectExprNameIds(arena, arena.getExprLeft(exprId), out);
+    collectExprNameIds(arena, arena.getExprRight(exprId), out);
+    return;
+  }
+  if (k === ExprKind.Unary || k === ExprKind.Negate || k === ExprKind.Der || k === ExprKind.Pre) {
+    collectExprNameIds(arena, arena.getExprLeft(exprId), out);
+    return;
+  }
+  if (k === ExprKind.IfElse) {
+    collectExprNameIds(arena, arena.getExprData1(exprId), out);
+    collectExprNameIds(arena, arena.getExprLeft(exprId), out);
+    collectExprNameIds(arena, arena.getExprRight(exprId), out);
+    return;
+  }
+  if (k === ExprKind.Call) {
+    const argc = arena.getExprRight(exprId);
+    const first = arena.getExprLeft(exprId);
+    for (let a = 0; a < argc; a++) {
+      collectExprNameIds(arena, a === 0 ? first : arena.getExprLeft(exprId + a), out);
+    }
+    return;
+  }
+  if (k === ExprKind.Subscript) {
+    const base = resolveSubscriptBaseName(arena, exprId);
+    if (base) out.add(arena.interner.intern(base));
+    const left = arena.getExprLeft(exprId);
+    if (left >= 0) collectExprNameIds(arena, left, out);
+  }
+}
+
+function getMultiAlgSyncPlan(arena: DAEBuilder): MultiAlgSectionPlan[] | null {
+  if (arena.algorithmSections.length <= 1) return null;
+  if (multiAlgSyncCache.has(arena)) return multiAlgSyncCache.get(arena) ?? null;
+
+  // Build undirected graph of continuous `Name = Name` Simple equations.
+  const adj = new Map<number, Set<number>>();
+  for (let e = 0; e < arena.eqCount; e++) {
+    if (arena.isEqRemoved(e) || arena.getEqKind(e) !== EqKind.Simple) continue;
+    const lhs = arena.getEqLhs(e);
+    const rhs = arena.getEqRhs(e);
+    if (lhs < 0 || rhs < 0) continue;
+    if (arena.getExprKind(lhs) !== ExprKind.Name || arena.getExprKind(rhs) !== ExprKind.Name) continue;
+    const a = arena.getExprData1(lhs);
+    const b = arena.getExprData1(rhs);
+    if (a === b) continue;
+    let sa = adj.get(a);
+    if (!sa) { sa = new Set(); adj.set(a, sa); }
+    sa.add(b);
+    let sb = adj.get(b);
+    if (!sb) { sb = new Set(); adj.set(b, sb); }
+    sb.add(a);
+  }
+
+  if (adj.size === 0) {
+    multiAlgSyncCache.set(arena, null);
+    return null;
+  }
+
+  // Group all NameId keys in `adj` by array base prefix (`foo[` -> `[nid1, nid2, ...]`).
+  const adjByBase = new Map<string, number[]>();
+  for (const nid of adj.keys()) {
+    const nm = arena.interner.resolve(nid);
+    const br = nm.indexOf("[");
+    if (br > 0) {
+      const base = nm.slice(0, br);
+      let list = adjByBase.get(base);
+      if (!list) { list = []; adjByBase.set(base, list); }
+      list.push(nid);
+    }
+  }
+
+  // Connected component lookup per `NameId` in `adj`.
+  const compMap = new Map<number, number[]>();
+  for (const nid of adj.keys()) {
+    if (compMap.has(nid)) continue;
+    const comp: number[] = [];
+    const queue = [nid];
+    const seen = new Set<number>([nid]);
+    while (queue.length > 0) {
+      const cur = queue.pop()!;
+      comp.push(cur);
+      const nbs = adj.get(cur);
+      if (nbs) {
+        for (const nb of nbs) {
+          if (!seen.has(nb)) { seen.add(nb); queue.push(nb); }
+        }
+      }
+    }
+    for (const m of comp) compMap.set(m, comp);
+  }
+
+  const expandAdjTargets = (rawSet: Set<number>): Set<number> => {
+    const out = new Set<number>();
+    for (const nid of rawSet) {
+      if (adj.has(nid)) {
+        out.add(nid);
+      } else {
+        const nm = arena.interner.resolve(nid);
+        const br = nm.indexOf("[");
+        const base = br > 0 ? nm.slice(0, br) : nm;
+        const subs = adjByBase.get(base);
+        if (subs) for (const s of subs) out.add(s);
+      }
+    }
+    return out;
+  };
+
+  const nSec = arena.algorithmSections.length;
+  const secWrites: Set<number>[] = [];
+  const secReads: Set<number>[] = [];
+
+  for (let idx = 0; idx < nSec; idx++) {
+    const sec = arena.algorithmSections[idx]!;
+    const rawW = new Set<number>();
+    const rawR = new Set<number>();
+    for (let s = sec.start; s < sec.start + sec.count; s++) {
+      const k = arena.getStmtKind(s);
+      if (k === StmtKind.Assignment) {
+        collectExprNameIds(arena, arena.getStmtData1(s), rawW);
+        collectExprNameIds(arena, arena.getStmtLeft(s), rawR);
+      } else if (k === StmtKind.If || k === StmtKind.When || k === StmtKind.While || k === StmtKind.Block) {
+        collectExprNameIds(arena, arena.getStmtData1(s), rawR);
+      }
+    }
+    secWrites.push(expandAdjTargets(rawW));
+    // Map reads through `Name = Name` components too so `sB` reading `x` matches `sA` writing `y`.
+    const expandedR = new Set<number>();
+    for (const rn of expandAdjTargets(rawR)) {
+      const comp = compMap.get(rn);
+      if (comp) for (const m of comp) expandedR.add(m);
+    }
+    secReads.push(expandedR);
+  }
+
+  // Topological sort over sections using write -> read dependencies across `Name = Name` links.
+  const deps = new Array<number>(nSec).fill(0);
+  const edges: number[][] = Array.from({ length: nSec }, () => []);
+  for (let a = 0; a < nSec; a++) {
+    const wA = secWrites[a]!;
+    if (wA.size === 0) continue;
+    for (let b = 0; b < nSec; b++) {
+      if (a === b) continue;
+      const rB = secReads[b]!;
+      const wB = secWrites[b]!;
+      let depends = false;
+      for (const wn of wA) {
+        const comp = compMap.get(wn);
+        if (!comp) continue;
+        for (const m of comp) {
+          if (rB.has(m) && !wB.has(wn)) { depends = true; break; }
+        }
+        if (depends) break;
+      }
+      if (depends) {
+        edges[a]!.push(b);
+        deps[b]!++;
+      }
+    }
+  }
+
+  const order: number[] = [];
+  const used = new Array<boolean>(nSec).fill(false);
+  while (order.length < nSec) {
+    let picked = -1;
+    for (let i = 0; i < nSec; i++) {
+      if (!used[i] && deps[i] === 0) { picked = i; break; }
+    }
+    if (picked < 0) {
+      // Cycle fallback: preserve original order for remaining sections.
+      for (let i = 0; i < nSec; i++) if (!used[i]) { picked = i; break; }
+    }
+    used[picked] = true;
+    order.push(picked);
+    for (const nxt of edges[picked]!) deps[nxt]!--;
+  }
+
+  const plans: MultiAlgSectionPlan[] = order.map((secIdx) => {
+    const sec = arena.algorithmSections[secIdx]!;
+    const w = secWrites[secIdx]!;
+    const propEdges: Array<{ src: number; dsts: number[] }> = [];
+    for (const wn of w) {
+      const comp = compMap.get(wn);
+      if (!comp) continue;
+      const dsts = comp.filter((m) => m !== wn && !w.has(m));
+      if (dsts.length > 0) propEdges.push({ src: wn, dsts });
+    }
+    return { secIdx, start: sec.start, count: sec.count, propEdges };
+  });
+
+  multiAlgSyncCache.set(arena, plans);
+  return plans;
+}
+
 /**
  * Executes all `arena.algorithmSections` passing `preValuesByStringId` so `change(...)`,
  * `pre(...)`, and `initial()` evaluate accurately inside Digital components (`DFFR`, `Sources.Table`, etc.).
  */
 export function executeDigitalAlgorithmSections(arena: DAEBuilder, env: Float64Array, preEnv: Float64Array): void {
+  const plan = getMultiAlgSyncPlan(arena);
+  if (plan) {
+    for (const item of plan) {
+      if (item.count <= 0) continue;
+      executeStmtRangeWithPre(arena, item.start, item.count, env, preEnv);
+      for (const edge of item.propEdges) {
+        const val = env[edge.src];
+        if (val !== undefined && Number.isFinite(val)) {
+          for (const dst of edge.dsts) {
+            if (dst < env.length) env[dst] = val;
+          }
+        }
+      }
+    }
+    return;
+  }
   for (const sec of arena.algorithmSections) {
     if (sec.count > 0) {
       executeStmtRangeWithPre(arena, sec.start, sec.count, env, preEnv);
@@ -2434,11 +2688,11 @@ export class ArenaDigitalRuntime {
       anyChanged = true;
       callbacks?.evaluateBlocks?.(valuesByStringId);
       callbacks?.processWhenClauses?.(valuesByStringId);
-      preValuesByStringId.set(valuesByStringId);
+      preValuesByStringId.set(valuesByStringId.subarray(0, Math.min(preValuesByStringId.length, valuesByStringId.length)));
     }
 
     if (anyChanged) {
-      preValuesByStringId.set(valuesByStringId);
+      preValuesByStringId.set(valuesByStringId.subarray(0, Math.min(preValuesByStringId.length, valuesByStringId.length)));
       callbacks?.evaluateBlocks?.(valuesByStringId);
       callbacks?.bumpDiscreteEventEpoch?.();
     }

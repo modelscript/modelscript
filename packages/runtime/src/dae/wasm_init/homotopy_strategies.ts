@@ -654,6 +654,8 @@ export function runArenaHomotopyFallback(
   tol: number,
   bounds?: VariableBoundsAndNominal[],
 ): boolean {
+  if (nSolve > 150) return false;
+  const homotopyStartMs = Date.now();
   const varBounds = bounds ?? extractVariableBoundsAndNominal(arena, unknownList, result.valuesByStringId);
   const z0 = new Float64Array(nSolve);
   const zSaved = new Float64Array(nSolve);
@@ -702,6 +704,7 @@ export function runArenaHomotopyFallback(
     let lmLambda = 1e-4;
 
     for (let iter = 0; iter < maxNewtonIter; iter++) {
+      if (Date.now() - homotopyStartMs > 1200) return false;
       result.iterations++;
       const H = new Float64Array(nSolve);
       const F = new Float64Array(nSolve);
@@ -756,6 +759,7 @@ export function runArenaHomotopyFallback(
         if (!Number.isFinite(u)) return false;
         if (Math.abs(u) > maxAbsDu) maxAbsDu = Math.abs(u);
       }
+      if (maxAbsDu === 0) return false;
 
       const origZ = new Float64Array(nSolve);
       for (let i = 0; i < nSolve; i++) origZ[i] = result.valuesByStringId[unknownList[i]!] ?? 0;
@@ -812,7 +816,9 @@ export function runArenaHomotopyFallback(
     return false;
   };
 
+  let failedAtOneCount = 0;
   while (lambda < 1.0 - 1e-12 && stepCount < maxSteps) {
+    if (Date.now() - homotopyStartMs > 1200) break;
     let targetLambda = Math.min(lambda + lambdaStep, 1.0);
     if (1.0 - targetLambda < 1e-6) targetLambda = 1.0;
     stepCount++;
@@ -824,6 +830,10 @@ export function runArenaHomotopyFallback(
       lambdaStep = Math.min(lambdaStep * 1.4, 0.4);
     } else {
       restoreSaved(zSaved);
+      if (targetLambda >= 1.0 - 1e-9) {
+        failedAtOneCount++;
+        if (failedAtOneCount >= 2 && lambda >= 0.9) break;
+      }
       lambdaStep *= 0.5;
       if (lambdaStep < 1e-5) break;
     }

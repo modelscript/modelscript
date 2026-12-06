@@ -27,9 +27,11 @@ import { trbdf2 } from "../solvers/trbdf2.js";
 import { tsit5 } from "../solvers/tsit5.js";
 import { vern7, vern9 } from "../solvers/verner.js";
 import { popMixedDiscreteFrozen, pushMixedDiscreteFrozen } from "./arena-block-compiler.js";
-import type { ArenaClockedRuntime } from "./arena-clocked-runtime.js";
+import { solveDiscretePreLoopEqs, type ArenaClockedRuntime } from "./arena-clocked-runtime.js";
 import {
   executeDigitalInitialAlgorithmSections,
+  popDigitalWhenFrozen,
+  pushDigitalWhenFrozen,
   restoreArenaStmtWhenActive,
   snapshotArenaStmtWhenActive,
   type ArenaDigitalRuntime,
@@ -38,6 +40,9 @@ import {
   buildArenaEventCallback,
   buildArenaEventFunctions,
   collectDiscreteEventVarIds,
+  evaluateArenaBlocks,
+  registerPreBufferMirror,
+  syncPreBufferMirrors,
   type ArenaHybridEventsHost,
 } from "./arena-hybrid-events.js";
 import type {
@@ -403,6 +408,7 @@ export function runArenaAdaptiveSimulation(
     stlMonitors?: OnlineSTLMonitor[] | undefined;
     earlyTerminateOnViolation?: boolean | undefined;
     intervalBarrierCheck?: boolean | undefined;
+    maxWallMs?: number | undefined;
     onStepViolation?:
       ((t: number, y: Float64Array, monitor: OnlineSTLMonitor, stepResult: STLStepResult) => void) | undefined;
   },
@@ -425,7 +431,8 @@ export function runArenaAdaptiveSimulation(
     y0[i] = valuesByStringId[stateStringIds[i] ?? -1] ?? 0;
   }
 
-  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, options?.outputStringIds ?? stateStringIds);
+  const rawOutIds = options?.outputStringIds ?? stateStringIds;
+  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, rawOutIds);
   const stateIdToIdx = new Map<number, number>();
   for (let i = 0; i < n; i++) {
     const sid = stateStringIds[i];
@@ -444,7 +451,24 @@ export function runArenaAdaptiveSimulation(
   if (hasDigitalInitAlgo) {
     const preInit = host.preValuesByStringId ?? valuesByStringId;
     executeDigitalInitialAlgorithmSections(host.arena, valuesByStringId, preInit);
-    if (host.preValuesByStringId) host.preValuesByStringId.set(valuesByStringId);
+    if (host.preValuesByStringId) {
+      const len = Math.min(host.preValuesByStringId.length, valuesByStringId.length);
+      host.preValuesByStringId.set(valuesByStringId.subarray(0, len));
+    }
+  }
+  registerPreBufferMirror(host);
+  syncPreBufferMirrors(host);
+
+  if (host.clockedRuntime?.hasClocks) {
+    host.clockedRuntime.registerExecutionBlocks(host.executionBlocks);
+    if (host.clockedRuntime.syncHoldTargetsAndDependents(valuesByStringId, host.preValuesByStringId)) {
+      host.evaluateDerivativeEquations(valuesByStringId);
+      if (host.preValuesByStringId) {
+        for (const tid of host.clockedRuntime.getHoldTargetNameIds()) {
+          host.preValuesByStringId[tid] = valuesByStringId[tid] ?? 0;
+        }
+      }
+    }
   }
 
   const initEnvSnapshot = new Float64Array(valuesByStringId);
@@ -460,6 +484,7 @@ export function runArenaAdaptiveSimulation(
     env: Float64Array;
     preEnv: Float64Array;
     stmtWhenSnap: Map<number, boolean> | null;
+    clockedTickCounts: Int32Array | null;
   }[] = needsFullEnvReconstruction
     ? [
         {
@@ -467,13 +492,17 @@ export function runArenaAdaptiveSimulation(
           env: new Float64Array(initEnvSnapshot),
           preEnv: new Float64Array(initPreEnvSnapshot),
           stmtWhenSnap: initStmtWhenSnap ? new Map(initStmtWhenSnap) : null,
+          clockedTickCounts: initClockedSnap ? new Int32Array(initClockedSnap.tickCounts) : null,
         },
       ]
     : [];
 
   const resetAdaptiveState = () => {
     valuesByStringId.set(initEnvSnapshot);
-    if (host.preValuesByStringId) host.preValuesByStringId.set(initPreEnvSnapshot);
+    if (host.preValuesByStringId) {
+      host.preValuesByStringId.set(initPreEnvSnapshot);
+      syncPreBufferMirrors(host);
+    }
     for (let i = 0; i < host.whenClauses.length; i++) {
       host.whenClauses[i]!.wasActive = initWhenWasActive[i]!;
     }
@@ -495,7 +524,20 @@ export function runArenaAdaptiveSimulation(
   };
 
   // Build RHS function
-  const rhsFn = host.buildRhsFunction(valuesByStringId, stateStringIds, derivStringIds, timeId);
+  const rawRhsFn = host.buildRhsFunction(valuesByStringId, stateStringIds, derivStringIds, timeId);
+  const needsHoldSync = Boolean(host.clockedRuntime?.hasClocks && host.clockedRuntime.hasHoldOps);
+  const rhsFn = needsHoldSync
+    ? (tEval: number, yEval: number[]): number[] => {
+        const dydt = rawRhsFn(tEval, yEval);
+        if (host.clockedRuntime!.syncHoldTargetsAndDependents(valuesByStringId, host.preValuesByStringId)) {
+          host.evaluateDerivativeEquations(valuesByStringId);
+          for (let i = 0; i < n; i++) {
+            dydt[i] = valuesByStringId[derivStringIds[i] ?? -1] ?? 0;
+          }
+        }
+        return dydt;
+      }
+    : rawRhsFn;
 
   // Build event functions, callback, and crossing directions
   const eventFns = buildArenaEventFunctions(host, valuesByStringId, stateStringIds, timeId);
@@ -513,6 +555,9 @@ export function runArenaAdaptiveSimulation(
                   env: new Float64Array(valuesByStringId),
                   preEnv: new Float64Array(host.preValuesByStringId ?? valuesByStringId),
                   stmtWhenSnap: snapshotArenaStmtWhenActive(host.arena),
+                  clockedTickCounts: host.clockedRuntime?.hasClocks
+                    ? Int32Array.from(host.clockedRuntime.partitions, (p) => p.tickCount)
+                    : null,
                 });
               }
             : undefined,
@@ -521,9 +566,11 @@ export function runArenaAdaptiveSimulation(
   const eventCb = rawEventCb
     ? (tEv: number, yEv: number[], evIdx: number, dir: 1 | -1) => {
         popMixedDiscreteFrozen(host);
+        popDigitalWhenFrozen(host.arena);
         try {
           return rawEventCb(tEv, yEv, evIdx, dir);
         } finally {
+          pushDigitalWhenFrozen(host.arena);
           pushMixedDiscreteFrozen(host);
         }
       }
@@ -684,7 +731,39 @@ export function runArenaAdaptiveSimulation(
 
   let rawResult: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number };
 
+  const makeWallGuardedRhs = (
+    baseRhs: (t: number, y: number[]) => number[],
+    solverTag: string,
+    checkpoints: Array<[number, number]>,
+    maxRhsEvals: number,
+  ) => {
+    let rhsEvals = 0;
+    const wallStartMs = Date.now();
+    const span = Math.abs(stopTime - startTime);
+    return (tEval: number, y: number[]): number[] => {
+      rhsEvals++;
+      if ((rhsEvals & 511) === 0) {
+        const elapsedMs = Date.now() - wallStartMs;
+        const progress = span > 0 ? Math.abs(tEval - startTime) / span : 1;
+        for (const [msLimit, minProg] of checkpoints) {
+          if (elapsedMs > msLimit && progress < minProg) {
+            throw new Error(
+              `${solverTag} stiffness bailout after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
+            );
+          }
+        }
+        if (rhsEvals > maxRhsEvals && progress < 0.5) {
+          throw new Error(
+            `${solverTag} stiffness bailout at ${rhsEvals} evals (progress=${(progress * 100).toFixed(1)}%)`,
+          );
+        }
+      }
+      return baseRhs(tEval, y);
+    };
+  };
+
   pushMixedDiscreteFrozen(host);
+  pushDigitalWhenFrozen(host.arena);
   try {
     if (solver === "bdf") {
     if (canUseWasmBytecodeLoop()) {
@@ -893,22 +972,40 @@ export function runArenaAdaptiveSimulation(
     if (canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("tsit5", 6);
     }
-    rawResult = dopri5(
+    const autoBudget =
+      options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0
+        ? options.maxWallMs
+        : 12000;
+    const autoDopriRhs = makeWallGuardedRhs(
       rhsFn,
-      startTime,
-      y0,
-      stopTime,
-      outputTimes,
-      {
-        atol,
-        rtol,
-        initialStep: step,
-        maxStep: adaptiveMaxStep,
-      },
-      eventFns.length > 0 ? eventFns : undefined,
-      eventCb,
-      eventDirs,
+      "dopri5(auto)",
+      [
+        [Math.min(1500, Math.round(autoBudget * 0.25)), 0.02],
+        [Math.min(4000, Math.round(autoBudget * 0.55)), 0.15],
+        [autoBudget, 0.85],
+      ],
+      600_000,
     );
+    try {
+      rawResult = dopri5(
+        autoDopriRhs,
+        startTime,
+        y0,
+        stopTime,
+        outputTimes,
+        {
+          atol,
+          rtol,
+          initialStep: step,
+          maxStep: adaptiveMaxStep,
+        },
+        eventFns.length > 0 ? eventFns : undefined,
+        eventCb,
+        eventDirs,
+      );
+    } catch {
+      rawResult = { times: [], states: [], converged: false };
+    }
     const isResultBad = (res: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number }) => {
       if (res.converged === false) return true;
       const lastT = res.times[res.times.length - 1] ?? startTime;
@@ -924,15 +1021,28 @@ export function runArenaAdaptiveSimulation(
     };
     if (isResultBad(rawResult)) {
       resetAdaptiveState();
-      rawResult = rodas4p(rhsFn, startTime, y0, stopTime, outputTimes, {
-        atol,
-        rtol,
-        initialStep: step,
-        maxStep: adaptiveMaxStep,
-        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-        eventCallback: eventCb,
-        eventDirections: eventDirs,
-      });
+      const autoRodasRhs = makeWallGuardedRhs(
+        rhsFn,
+        "rodas4p(auto)",
+        [
+          [2000, 0.05],
+          [6000, 0.5],
+        ],
+        400_000,
+      );
+      try {
+        rawResult = rodas4p(autoRodasRhs, startTime, y0, stopTime, outputTimes, {
+          atol,
+          rtol,
+          initialStep: step,
+          maxStep: adaptiveMaxStep,
+          eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+          eventCallback: eventCb,
+          eventDirections: eventDirs,
+        });
+      } catch {
+        rawResult = { times: [], states: [], converged: false };
+      }
       if (isResultBad(rawResult)) {
         resetAdaptiveState();
         rawResult = bdf(
@@ -949,34 +1059,23 @@ export function runArenaAdaptiveSimulation(
     }
     } else {
       // dopri5 (guard against stiff explicit blowup so callers can escalate to implicit solvers promptly)
-      let dopriRhs = rhsFn;
-      if (n > 0) {
-        let rhsEvals = 0;
-        const wallStartMs = Date.now();
-        const span = Math.abs(stopTime - startTime);
-        dopriRhs = (tEval: number, y: number[]) => {
-          rhsEvals++;
-          if ((rhsEvals & 511) === 0) {
-            const elapsedMs = Date.now() - wallStartMs;
-            const progress = span > 0 ? Math.abs(tEval - startTime) / span : 1;
-            if (
-              (elapsedMs > 1000 && progress < 0.02) ||
-              (elapsedMs > 4000 && progress < 0.75) ||
-              (elapsedMs > 7000 && progress < 0.99)
-            ) {
-              throw new Error(
-                `dopri5 stiffness bailout after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
-              );
-            }
-            if (rhsEvals > 600_000 && progress < 0.5) {
-              throw new Error(
-                `dopri5 stiffness bailout at ${rhsEvals} evals (progress=${(progress * 100).toFixed(1)}%)`,
-              );
-            }
-          }
-          return rhsFn(tEval, y);
-        };
-      }
+      const wallBudget =
+        options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0
+          ? options.maxWallMs
+          : 7000;
+      const dopriRhs =
+        n > 0
+          ? makeWallGuardedRhs(
+              rhsFn,
+              "dopri5",
+              [
+                [Math.round(wallBudget / 7), 0.02],
+                [Math.round((wallBudget * 4) / 7), 0.75],
+                [wallBudget, 0.99],
+              ],
+              600_000,
+            )
+          : rhsFn;
       rawResult = dopri5(
         dopriRhs,
         startTime,
@@ -995,6 +1094,7 @@ export function runArenaAdaptiveSimulation(
       );
     }
   } finally {
+    popDigitalWhenFrozen(host.arena);
     popMixedDiscreteFrozen(host);
   }
 
@@ -1037,7 +1137,7 @@ export function runArenaAdaptiveSimulation(
         valuesByStringId[stateStringIds[i] ?? -1] = lastRow[i] ?? 0;
       }
       valuesByStringId[timeId] = t_out[numRows - 1] ?? stopTime;
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
       host.evaluateDerivativeEquations(valuesByStringId);
       for (let i = 0; i < n; i++) {
         valuesByStringId[stateStringIds[i] ?? -1] = lastRow[i] ?? 0;
@@ -1047,6 +1147,8 @@ export function runArenaAdaptiveSimulation(
     let snapIdx = 0;
     let loadedSnapIdx = -1;
     const isContinuousOnly = !host.clockedRuntime?.hasClocks && host.whenClauses.length === 0 && !host.digitalRuntime?.hasDigitalEvents;
+    pushDigitalWhenFrozen(host.arena);
+    try {
     y_out = rawResult.states.map((row, rowIdx) => {
       const tSample = t_out[rowIdx] ?? startTime;
       while (snapIdx + 1 < envSnapshots.length && envSnapshots[snapIdx + 1]!.t <= tSample + 1e-8) {
@@ -1057,6 +1159,7 @@ export function runArenaAdaptiveSimulation(
         valuesByStringId.set(activeSnap.env);
         if (host.preValuesByStringId && host.preValuesByStringId.length === activeSnap.preEnv.length) {
           host.preValuesByStringId.set(activeSnap.preEnv);
+          syncPreBufferMirrors(host);
         }
         restoreArenaStmtWhenActive(host.arena, activeSnap.stmtWhenSnap);
         if (snapIdx !== loadedSnapIdx) {
@@ -1076,7 +1179,10 @@ export function runArenaAdaptiveSimulation(
           : tSample;
 
       // Re-evaluate algebraic variables for the recorded state
-      host.evaluateBlocks(valuesByStringId);
+      evaluateArenaBlocks(host, valuesByStringId);
+      if (host.clockedRuntime?.hasClocks || host.whenClauses.length > 0) {
+        solveDiscretePreLoopEqs(host.arena, valuesByStringId, host.preValuesByStringId ?? valuesByStringId);
+      }
       if (hasDigitalInitAlgo && rowIdx === 0 && Math.abs(tSample - startTime) <= 1e-12) {
         executeDigitalInitialAlgorithmSections(
           host.arena,
@@ -1087,7 +1193,7 @@ export function runArenaAdaptiveSimulation(
         const prevInitPhase = rtState.isInitialPhase;
         rtState.isInitialPhase = true;
         try {
-          host.evaluateBlocks(valuesByStringId);
+          evaluateArenaBlocks(host, valuesByStringId);
         } finally {
           rtState.isInitialPhase = prevInitPhase;
         }
@@ -1096,17 +1202,28 @@ export function runArenaAdaptiveSimulation(
       for (let i = 0; i < n; i++) {
         valuesByStringId[stateStringIds[i] ?? -1] = row[i] ?? 0;
       }
-      if (isContinuousOnly && host.preValuesByStringId && host.preValuesByStringId.length === valuesByStringId.length) {
-        host.preValuesByStringId.set(valuesByStringId);
+      if (isContinuousOnly && host.preValuesByStringId) {
+        const len = Math.min(host.preValuesByStringId.length, valuesByStringId.length);
+        host.preValuesByStringId.set(valuesByStringId.subarray(0, len));
+        syncPreBufferMirrors(host);
       }
 
       const fa = new Float64Array(outIds.length);
+      const activeTicks = activeSnap?.clockedTickCounts ?? undefined;
       for (let i = 0; i < outIds.length; i++) {
-        const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
-        fa[i] = outSigns ? raw * outSigns[i]! : raw;
+        const preTickZero = host.clockedRuntime?.getPreFirstTickOutputOverride(rawOutIds[i] ?? -1, activeTicks);
+        if (preTickZero !== undefined) {
+          fa[i] = preTickZero;
+        } else {
+          const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
+          fa[i] = outSigns ? raw * outSigns[i]! : raw;
+        }
       }
       return fa;
     });
+    } finally {
+      popDigitalWhenFrozen(host.arena);
+    }
   }
 
   host.safetyViolations = [];
@@ -1200,11 +1317,15 @@ export async function runArenaCvodeWasm(
     nnz?: number | undefined;
   },
 ): Promise<{ t: number[]; y: number[][] }> {
+  registerPreBufferMirror(host);
   host.preValuesByStringId = new Float64Array(valuesByStringId.length);
   host.preValuesByStringId.set(valuesByStringId);
+  registerPreBufferMirror(host);
+  syncPreBufferMirrors(host);
   const t = valuesByStringId[timeId] ?? 0;
   const n = stateStringIds.length;
-  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, options?.outputStringIds ?? stateStringIds);
+  const rawOutIds = options?.outputStringIds ?? stateStringIds;
+  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, rawOutIds);
   const outN = outIds.length;
 
   if (n === 0) {
@@ -1231,6 +1352,9 @@ export async function runArenaCvodeWasm(
     };
   }
 
+  if (host.clockedRuntime?.hasClocks) {
+    host.clockedRuntime.registerExecutionBlocks(host.executionBlocks);
+  }
   const y0 = new Array<number>(n);
   for (let i = 0; i < n; i++) y0[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
 
@@ -1242,17 +1366,29 @@ export async function runArenaCvodeWasm(
     }
     valuesByStringId[timeId] = t_eval;
     for (let i = 0; i < n; i++) valuesByStringId[stateStringIds[i] as number] = y[i] ?? 0;
-    host.evaluateBlocks(valuesByStringId);
+    evaluateArenaBlocks(host, valuesByStringId);
     host.evaluateDerivativeEquations(valuesByStringId);
     for (let i = 0; i < n; i++) ydot[i] = valuesByStringId[derivStringIds[i] as number] ?? 0;
     return 0;
   };
 
   const eventFns = buildArenaEventFunctions(host, valuesByStringId, stateStringIds, timeId);
-  const eventCb =
+  const rawCvodeEventCb =
     eventFns.length > 0
       ? buildArenaEventCallback(host, valuesByStringId, stateStringIds, timeId)
       : undefined;
+  const eventCb = rawCvodeEventCb
+    ? (tEv: number, yEv: number[], evIdx: number, dir: 1 | -1) => {
+        popMixedDiscreteFrozen(host);
+        popDigitalWhenFrozen(host.arena);
+        try {
+          return rawCvodeEventCb(tEv, yEv, evIdx, dir);
+        } finally {
+          pushDigitalWhenFrozen(host.arena);
+          pushMixedDiscreteFrozen(host);
+        }
+      }
+    : undefined;
   const nEvents = eventFns.length;
   const yEventBuf = new Array<number>(n);
   let eventFn: import("../solvers/sundials-wasm.js").EventFunction | undefined;
@@ -1321,14 +1457,20 @@ export async function runArenaCvodeWasm(
   const prevDiscreteSnapshot = discreteVarIds.length > 0 ? new Float64Array(discreteVarIds.length) : null;
 
   pushMixedDiscreteFrozen(host);
+  pushDigitalWhenFrozen(host.arena);
   try {
     resultT[0] = t;
-    host.evaluateBlocks(valuesByStringId);
+    evaluateArenaBlocks(host, valuesByStringId);
     host.evaluateDerivativeEquations(valuesByStringId);
     const y0_out = new Float64Array(outN);
     for (let i = 0; i < outN; i++) {
-      const raw = valuesByStringId[outIds[i] as number] ?? 0;
-      y0_out[i] = outSigns ? raw * outSigns[i]! : raw;
+      const preTickZero = host.clockedRuntime?.getPreFirstTickOutputOverride(rawOutIds[i] ?? -1);
+      if (preTickZero !== undefined) {
+        y0_out[i] = preTickZero;
+      } else {
+        const raw = valuesByStringId[outIds[i] as number] ?? 0;
+        y0_out[i] = outSigns ? raw * outSigns[i]! : raw;
+      }
     }
     resultY[0] = y0_out;
 
@@ -1478,14 +1620,19 @@ export async function runArenaCvodeWasm(
 
       // Re-evaluate algebraic variables unless eventFns already synced (t, stepResult.y) on this step end.
       if (!syncedAtStepEnd) {
-        host.evaluateBlocks(valuesByStringId);
+        evaluateArenaBlocks(host, valuesByStringId);
         host.evaluateDerivativeEquations(valuesByStringId);
       }
 
       const step_y = new Float64Array(outN);
       for (let i = 0; i < outN; i++) {
-        const raw = valuesByStringId[outIds[i] as number] ?? 0;
-        step_y[i] = outSigns ? raw * outSigns[i]! : raw;
+        const preTickZero = host.clockedRuntime?.getPreFirstTickOutputOverride(rawOutIds[i] ?? -1);
+        if (preTickZero !== undefined) {
+          step_y[i] = preTickZero;
+        } else {
+          const raw = valuesByStringId[outIds[i] as number] ?? 0;
+          step_y[i] = outSigns ? raw * outSigns[i]! : raw;
+        }
       }
       resultY[outIdx] = step_y;
       outIdx++;
@@ -1496,6 +1643,7 @@ export async function runArenaCvodeWasm(
       y: resultY.slice(0, outIdx).map((arr) => Array.from(arr)),
     };
   } finally {
+    popDigitalWhenFrozen(host.arena);
     popMixedDiscreteFrozen(host);
     solver.dispose();
   }

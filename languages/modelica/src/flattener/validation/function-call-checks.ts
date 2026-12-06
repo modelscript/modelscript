@@ -1195,13 +1195,33 @@ export function validateAlgorithmCallStatement(ctx: ClassValidationContext, node
           ) {
             const expSym = resolveClassSym(db, fnSym.id, expT);
             const gotSym = resolveClassSym(db, classId, gotT);
+            const isRecordSubtype = (childId: number, targetId: number): boolean => {
+              const queue = [childId];
+              const seen = new Set<number>();
+              while (queue.length > 0) {
+                const curId = queue.shift()!;
+                if (curId === targetId) return true;
+                if (seen.has(curId)) continue;
+                seen.add(curId);
+                const directBase = db.query<SymbolEntry | null>("resolvedBaseClass", curId);
+                if (directBase && !seen.has(directBase.id)) queue.push(directBase.id);
+                for (const ch of db.childrenOf(curId)) {
+                  if (ch.kind === "Extends") {
+                    const extBase =
+                      db.query<SymbolEntry | null>("resolvedBaseClass", ch.id) ?? resolveClassSym(db, curId, ch.name);
+                    if (extBase && !seen.has(extBase.id)) queue.push(extBase.id);
+                  }
+                }
+              }
+              return false;
+            };
             if (
               expSym &&
               gotSym &&
               expSym.id !== gotSym.id &&
               getClassSpecialization(expSym, cstOf(db, expSym.id)) === "record" &&
               getClassSpecialization(gotSym, cstOf(db, gotSym.id)) === "record" &&
-              !db.childrenOf(gotSym.id).some((c) => c.kind === "Extends" && c.name === expT)
+              !isRecordSubtype(gotSym.id, expSym.id)
             ) {
               pushErrorOnce(
                 3006,

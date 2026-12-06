@@ -17,6 +17,7 @@ import {
   getOrCreateCachedTable,
   getTableTimeEventInstants,
   isolateSymbolicallyArena,
+  type ArenaExecutionBlock,
   type CachedTable1D,
 } from "@modelscript/runtime";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
@@ -63,6 +64,224 @@ export function resolveRootVarIdx(arena: DAEBuilder, nameId: number): number {
     }
   }
   return vIdx;
+}
+
+interface DiscretePreEq {
+  lhsNameId: number;
+  rhsExprId: number;
+  hasPre: boolean;
+}
+
+interface DiscretePreLoopPlan {
+  eqs: DiscretePreEq[];
+  preAliasSyncs: Array<{ nameId: number; rootId: number; negated: boolean }>;
+}
+
+const arenaDiscretePreEqsCache = new WeakMap<DAEBuilder, DiscretePreLoopPlan>();
+
+function collectDiscretePreLoopEqs(arena: DAEBuilder): DiscretePreLoopPlan {
+  const cached = arenaDiscretePreEqsCache.get(arena);
+  if (cached) return cached;
+
+  const CLOCKED_FNS = new Set([
+    "sample",
+    "hold",
+    "previous",
+    "subSample",
+    "superSample",
+    "shiftSample",
+    "backSample",
+    "Clock",
+    "interval",
+    "firstTick",
+    "noClock",
+  ]);
+
+  const arenaAny = arena as unknown as {
+    getAlias?: (v: number) => number;
+    isAliasNegated?: (v: number) => boolean;
+    lookupVariable: (id: number) => number | undefined;
+  };
+  const removedAliasByNameId = new Map<number, number>();
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.isVarRemoved(v)) {
+      removedAliasByNameId.set(arena.getVarNameId(v), v);
+    }
+  }
+  const preAliasMap = new Map<number, { nameId: number; rootId: number; negated: boolean }>();
+  const recordPreAlias = (argExprId: number) => {
+    if (argExprId < 0 || arena.getExprKind(argExprId) !== ExprKind.Name) return;
+    const rawId = arena.getExprData1(argExprId);
+    if (preAliasMap.has(rawId) || typeof arenaAny.getAlias !== "function") return;
+    const remV = removedAliasByNameId.get(rawId);
+    let cur = remV !== undefined ? remV : arena.lookupVariable(rawId);
+    if (cur === undefined || cur < 0) return;
+    if (!arena.isVarRemoved(cur)) {
+      const rootId = arena.getVarNameId(cur);
+      if (rootId !== rawId) {
+        preAliasMap.set(rawId, { nameId: rawId, rootId, negated: false });
+      }
+      return;
+    }
+    let targetId = arenaAny.getAlias(cur);
+    let negated = typeof arenaAny.isAliasNegated === "function" ? arenaAny.isAliasNegated(cur) : false;
+    for (let hop = 0; targetId && hop < 64; hop++) {
+      const nvRem = removedAliasByNameId.get(targetId);
+      const nv = nvRem !== undefined ? nvRem : arena.lookupVariable(targetId);
+      if (nv === undefined || nv < 0) {
+        targetId = 0;
+        break;
+      }
+      if (!arena.isVarRemoved(nv)) {
+        targetId = arena.getVarNameId(nv);
+        break;
+      }
+      const nxt = arenaAny.getAlias(nv);
+      if (!nxt || nxt === targetId) break;
+      if (typeof arenaAny.isAliasNegated === "function" && arenaAny.isAliasNegated(nv)) {
+        negated = !negated;
+      }
+      targetId = nxt;
+    }
+    if (targetId && targetId !== rawId) {
+      preAliasMap.set(rawId, { nameId: rawId, rootId: targetId, negated });
+    }
+  };
+
+  const inspectExpr = (exprId: number): { hasPre: boolean; hasClocked: boolean; names: number[] } => {
+    let hasPre = false;
+    let hasClocked = false;
+    const names: number[] = [];
+    const seen = new Set<number>();
+    const walk = (id: number) => {
+      if (id < 0 || seen.has(id)) return;
+      seen.add(id);
+      const k = arena.getExprKind(id);
+      if (k === ExprKind.Name) {
+        names.push(arena.getExprData1(id));
+        return;
+      }
+      if (k === ExprKind.Pre) {
+        hasPre = true;
+        recordPreAlias(arena.getExprData1(id));
+        walk(arena.getExprData1(id));
+        return;
+      }
+      if (k === ExprKind.Call) {
+        const fn = arena.interner.resolve(arena.getExprData1(id));
+        const argc = arena.getExprRight(id);
+        const fst = arena.getExprLeft(id);
+        if (fn === "pre") {
+          hasPre = true;
+          if (argc >= 1) recordPreAlias(fst);
+        }
+        if (CLOCKED_FNS.has(fn)) hasClocked = true;
+        for (let a = 0; a < argc; a++) walk(a === 0 ? fst : arena.getExprLeft(id + a));
+        return;
+      }
+      if (k === ExprKind.Binary) {
+        walk(arena.getExprLeft(id));
+        walk(arena.getExprRight(id));
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        walk(arena.getExprLeft(id));
+      } else if (k === ExprKind.IfElse) {
+        walk(arena.getExprData1(id));
+        walk(arena.getExprLeft(id));
+        walk(arena.getExprRight(id));
+      }
+    };
+    walk(exprId);
+    return { hasPre, hasClocked, names };
+  };
+
+  const candidates: Array<DiscretePreEq & { deps: number[] }> = [];
+  const seedIds = new Set<number>();
+  for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+    if (arena.isEqRemoved(eqIdx) || arena.isEqInitial(eqIdx)) continue;
+    if (arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
+    const lhs = arena.getEqLhs(eqIdx);
+    const rhs = arena.getEqRhs(eqIdx);
+    if (lhs < 0 || rhs < 0 || arena.getExprKind(lhs) !== ExprKind.Name) continue;
+    const lhsNameId = arena.getExprData1(lhs);
+    const vIdx = arena.getVarIdxByName(arena.interner.resolve(lhsNameId));
+    if (vIdx < 0) continue;
+    const vt = arena.getVarType(vIdx);
+    const vr = arena.getVarVariability(vIdx);
+    if (vt !== VarType.Boolean && vt !== VarType.Integer && vr !== Variability.Discrete) continue;
+    const info = inspectExpr(rhs);
+    if (info.hasClocked) continue;
+    candidates.push({ lhsNameId, rhsExprId: rhs, hasPre: info.hasPre, deps: info.names });
+    if (info.hasPre) {
+      seedIds.add(lhsNameId);
+    }
+  }
+
+  if (seedIds.size === 0 && preAliasMap.size === 0) {
+    const emptyPlan: DiscretePreLoopPlan = { eqs: [], preAliasSyncs: [] };
+    arenaDiscretePreEqsCache.set(arena, emptyPlan);
+    return emptyPlan;
+  }
+
+  // Forward closure from `pre(...)`-assigned discrete variables across Boolean/Discrete simple eqs
+  const tracked = new Set<number>(seedIds);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const c of candidates) {
+      if (tracked.has(c.lhsNameId)) continue;
+      if (c.deps.some((d) => tracked.has(d))) {
+        tracked.add(c.lhsNameId);
+        grew = true;
+      }
+    }
+  }
+
+  const out: DiscretePreEq[] = [];
+  for (const c of candidates) {
+    if (c.hasPre) out.push({ lhsNameId: c.lhsNameId, rhsExprId: c.rhsExprId, hasPre: true });
+  }
+  for (const c of candidates) {
+    if (!c.hasPre && tracked.has(c.lhsNameId)) {
+      out.push({ lhsNameId: c.lhsNameId, rhsExprId: c.rhsExprId, hasPre: false });
+    }
+  }
+  const plan: DiscretePreLoopPlan = {
+    eqs: out,
+    preAliasSyncs: Array.from(preAliasMap.values()),
+  };
+  arenaDiscretePreEqsCache.set(arena, plan);
+  return plan;
+}
+
+/**
+ * Settles continuous discrete/Boolean algebraic equations coupled through `pre(...)` (e.g. SR flip-flops
+ * in `LogicalClock`) after discrete or clocked state updates, and mirrors surviving root values onto any
+ * removed `pre(...)`-referenced aliases.
+ */
+export function solveDiscretePreLoopEqs(
+  arena: DAEBuilder,
+  valuesByStringId: Float64Array,
+  preValuesByStringId: Float64Array,
+): void {
+  const { eqs, preAliasSyncs } = collectDiscretePreLoopEqs(arena);
+  if (eqs.length === 0 && preAliasSyncs.length === 0) return;
+  for (let sweep = 0; sweep < 4; sweep++) {
+    let changed = false;
+    for (let i = 0; i < eqs.length; i++) {
+      const eq = eqs[i]!;
+      const next = evaluateArenaRuntime(arena, eq.rhsExprId, valuesByStringId, preValuesByStringId);
+      if (valuesByStringId[eq.lhsNameId] !== next) {
+        valuesByStringId[eq.lhsNameId] = next;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  for (let i = 0; i < preAliasSyncs.length; i++) {
+    const s = preAliasSyncs[i]!;
+    const rv = valuesByStringId[s.rootId] ?? 0;
+    valuesByStringId[s.nameId] = s.negated ? -rv : rv;
+  }
 }
 
 /**
@@ -391,9 +610,9 @@ export class ArenaClockedRuntime {
   private readonly holdOps: HoldOpRecord[] = [];
   private readonly preInitialEqs: Array<{ nameId: number; exprId: number }> = [];
   private readonly eventCondBoolDefs = new Map<number, number[]>();
-  private readonly zeroInitVarIdxs: Set<number>;
   private readonly contStateDerPairs: Array<{ stateNameId: number; derNameId: number }> = [];
   private readonly timeTables: ClockedTimeTableBinding[] = [];
+  private readonly preFirstTickAliasZeros = new Map<number, number>();
   private readonly parameters: Map<string, number>;
   private readonly timeId: number;
   private startTime = 0;
@@ -401,6 +620,11 @@ export class ArenaClockedRuntime {
   // Scratch pre-tick continuous environment (avoid per-tick Float64Array allocations)
   private preTickContinuousEnv: Float64Array | null = null;
   private preValuesRef: Float64Array | undefined;
+  private activeCompPrefix = "";
+  private initialDiscreteSnapshot: Array<[number, number]> | null = null;
+  private executionBlocksRef: ArenaExecutionBlock[] | null = null;
+  private cachedHoldDepBlocks: Array<{ nameId: number; exprId: number }> | null = null;
+  private keepToAliasNameIds: Map<number, number[]> | null = null;
 
   private constructor(
     arena: DAEBuilder,
@@ -412,7 +636,6 @@ export class ArenaClockedRuntime {
     holdOps: HoldOpRecord[],
     preInitialEqs: Array<{ nameId: number; exprId: number }>,
     eventCondBoolDefs: Map<number, number[]>,
-    zeroInitVarIdxs: Set<number>,
     timeTables: ClockedTimeTableBinding[],
   ) {
     this.arena = arena;
@@ -428,7 +651,6 @@ export class ArenaClockedRuntime {
     }
     this.preInitialEqs = preInitialEqs;
     this.eventCondBoolDefs = eventCondBoolDefs;
-    this.zeroInitVarIdxs = zeroInitVarIdxs;
     this.timeTables = timeTables;
     this.timeId = arena.interner.intern("time");
     this.hasClocks = clockedVarIndices.size > 0 || clockedEqIndices.size > 0;
@@ -644,6 +866,7 @@ export class ArenaClockedRuntime {
         if (fn === "hold" && argc >= 1) {
           uf.union(enclosingNode, CONT_NODE);
           const uExpr = getArg(0);
+          markConsumedName(uExpr);
           let hRec = holdOpByExprId.get(exprId);
           if (!hRec) {
             const uNode = uf.alloc();
@@ -718,6 +941,7 @@ export class ArenaClockedRuntime {
         if (fn === "subSample" || fn === "superSample" || fn === "shiftSample" || fn === "backSample") {
           mustBeClockedNodes.add(enclosingNode);
           const uExpr = getArg(0);
+          if (fn === "backSample") markConsumedName(uExpr);
           let uNode = exprNodeMap.get(uExpr);
           if (uNode === undefined) {
             uNode = uf.alloc();
@@ -986,6 +1210,27 @@ export class ArenaClockedRuntime {
       }
     }
 
+    // Attach inlined Wichmann-Hill PRNG `seedState[k]` components (whose inline-expanded
+    // equations reference `seedIn[k]`) to their parent clocked `noise` partition and preserve starts.
+    const clockedRootsInit = new Set<number>();
+    for (const mn of mustBeClockedNodes) clockedRootsInit.add(uf.find(mn));
+    for (let v = 0; v < vc; v++) {
+      if (arena.isVarRemoved(v) || parameterVars.has(v)) continue;
+      const vName = arena.getVarName(v);
+      const ssIdx = vName.lastIndexOf(".seedState[");
+      if (ssIdx < 0) continue;
+      const compPrefix = vName.slice(0, ssIdx + 1);
+      const noiseIdx = arena.getVarIdxByName(`${compPrefix}noise`);
+      const yIdx = arena.getVarIdxByName(`${compPrefix}y`);
+      const mateIdx = noiseIdx >= 0 ? noiseIdx : yIdx;
+      if (mateIdx >= 0 && clockedRootsInit.has(uf.find(mateIdx))) {
+        uf.union(v, mateIdx);
+        clockedRootsInit.add(uf.find(v));
+        mustBeClockedNodes.add(v);
+        explicitStartConsumerVarIdxs.add(v);
+      }
+    }
+
     // Any node that touched `time` and is NOT `mustBeClocked` is continuous
     const clockedRootsPre = new Set<number>();
     for (const mn of mustBeClockedNodes) {
@@ -1152,7 +1397,11 @@ export class ArenaClockedRuntime {
         if (partId === undefined) continue;
         clockedEqIndices.add(eqIdx);
 
-        if (lhs >= 0 && arena.getExprKind(lhs) === ExprKind.Tuple) {
+        if (
+          lhs >= 0 &&
+          (arena.getExprKind(lhs) === ExprKind.Tuple ||
+            (arena.getExprKind(lhs) === ExprKind.ArrayCtor && rhs >= 0 && arena.getExprKind(rhs) === ExprKind.Call))
+        ) {
           const targetVarIdxs = collectLhsVarIndices(arena, lhs);
           const deps = collectClockedIntraDeps(arena, rhs, varToPartitionId, partId);
           addEqToPart(partId, { kind: "tuple", eqIdx, targetVarIdxs, rhsExprId: rhs, deps });
@@ -1354,7 +1603,6 @@ export class ArenaClockedRuntime {
       holdOps,
       preInitialEqs,
       eventCondBoolDefs,
-      zeroInitVarIdxs,
       timeTables,
     );
 
@@ -1379,6 +1627,42 @@ export class ArenaClockedRuntime {
         part.prevValues[i] = sv;
         part.latestValues[i] = sv;
       }
+      // Recover Xorshift64star.initialState(localSeed, globalSeed) warmup if scalarizeArena
+      // collapsed the start attribute to raw [localSeed, globalSeed].
+      for (let i = 0; i < nVars; i++) {
+        const vName = arena.getVarName(part.varIdxs[i]!);
+        if (!vName.endsWith(".state64[1]")) continue;
+        const prefix = vName.slice(0, vName.length - "state64[1]".length);
+        const s2Nid = arena.interner.intern(`${prefix}state64[2]`);
+        const j = part.varNameIds.indexOf(s2Nid);
+        if (j < 0) continue;
+        const localSeed = parameters.get(`${prefix}localSeed`);
+        const globalSeed = parameters.get(`${prefix}globalSeed`);
+        if (
+          localSeed !== undefined &&
+          globalSeed !== undefined &&
+          part.startValues[i] === localSeed &&
+          part.startValues[j] === globalSeed
+        ) {
+          let lo = Math.trunc(localSeed);
+          let hi = Math.trunc(globalSeed);
+          if (lo === 0 && hi === 0) {
+            lo = 126247697;
+            hi = 0;
+          }
+          for (let w = 0; w < 10; w++) {
+            const st = stepXorshift64star(lo, hi);
+            lo = st[1];
+            hi = st[2];
+          }
+          part.startValues[i] = lo;
+          part.prevValues[i] = lo;
+          part.latestValues[i] = lo;
+          part.startValues[j] = hi;
+          part.prevValues[j] = hi;
+          part.latestValues[j] = hi;
+        }
+      }
       part.prevDerValues = new Float64Array(part.discretizedStates.length);
       part.steps = buildPartitionExecutionPlan(arena, part, eqsByPartition.get(part.id) ?? []);
       runtime.partitions.push(part);
@@ -1392,6 +1676,28 @@ export class ArenaClockedRuntime {
 
     for (const [vIdx, pid] of varToPartitionId) {
       runtime.varToPartition.set(vIdx, pid);
+    }
+
+    // Track removed sampler output aliases (e.g. `shiftSample1.y` aliased to `hold1.u(start = y_start)`)
+    // whose own component has no explicit non-zero start, so pre-first-tick output sampling returns 0.
+    for (let v = 0; v < vc; v++) {
+      if (!arena.isVarRemoved(v)) continue;
+      const vNameId = arena.getVarNameId(v);
+      const rIdx = resolveRootVarIdx(arena, vNameId);
+      if (rIdx < 0 || rIdx === v || !samplerOutputVarIdxs.has(rIdx)) continue;
+      const pid = runtime.varToPartition.get(rIdx);
+      if (pid === undefined) continue;
+      const vName = arena.getVarName(v);
+      const rName = arena.getVarName(rIdx);
+      const vDot = vName.lastIndexOf(".");
+      const rDot = rName.lastIndexOf(".");
+      const vPrefix = vDot > 0 ? vName.slice(0, vDot + 1) : "";
+      const rPrefix = rDot > 0 ? rName.slice(0, rDot + 1) : "";
+      if (vPrefix === rPrefix) continue;
+      const vStartRef = getVarStartRefName(arena, v);
+      if (vStartRef && vPrefix && vStartRef.startsWith(vPrefix)) continue;
+      if (vPrefix && parameters.has(`${vPrefix}y_start`)) continue;
+      runtime.preFirstTickAliasZeros.set(vNameId, pid);
     }
 
     for (const e of interPartEdges) {
@@ -1483,6 +1789,28 @@ export class ArenaClockedRuntime {
     this.startTime = startTime;
     this.preValuesRef = preValuesByStringId;
 
+    // Preserve pristine post-initial discrete/Boolean/Integer state on first initialize()
+    // so subsequent initializeStartStateAndClocks() retries start from pre-tick-0 state.
+    if (this.initialDiscreteSnapshot === null) {
+      const snap: Array<[number, number]> = [];
+      for (let v = 0; v < this.arena.varCount; v++) {
+        if (this.arena.isVarRemoved(v)) continue;
+        const vt = this.arena.getVarType(v);
+        const vr = this.arena.getVarVariability(v);
+        if (vr === Variability.Parameter || vr === Variability.Constant) continue;
+        if (vt === VarType.Boolean || vt === VarType.Integer || vr === Variability.Discrete) {
+          const nid = this.arena.getVarNameId(v);
+          snap.push([nid, valuesByStringId[nid] ?? 0]);
+        }
+      }
+      this.initialDiscreteSnapshot = snap;
+    } else {
+      for (let i = 0; i < this.initialDiscreteSnapshot.length; i++) {
+        const [nid, val] = this.initialDiscreteSnapshot[i]!;
+        valuesByStringId[nid] = val;
+      }
+    }
+
     // 1. Restore exact start values for all clocked variables and discretized states
     for (const part of this.partitions) {
       part.tickCount = 0;
@@ -1490,10 +1818,8 @@ export class ArenaClockedRuntime {
       part.prevCondActive = false;
 
       for (let i = 0; i < part.varIdxs.length; i++) {
-        const vIdx = part.varIdxs[i]!;
         const nameId = part.varNameIds[i]!;
-        const sv = this.zeroInitVarIdxs.has(vIdx) ? 0 : evalVarStartValue(this.arena, vIdx, this.parameters);
-        part.startValues[i] = sv;
+        const sv = part.startValues[i]!;
         part.prevValues[i] = sv;
         part.latestValues[i] = sv;
         valuesByStringId[nameId] = sv;
@@ -1520,10 +1846,12 @@ export class ArenaClockedRuntime {
       }
     }
 
-    // 3. Respect initial `pre(v) = expr` equations
+    // 3. Respect initial `pre(v) = expr` equations (also reset valuesByStringId so `preBufferReady=false` re-init doesn't read stale post-tick-0 state)
     for (const peq of this.preInitialEqs) {
       const val = evaluateArenaRuntime(this.arena, peq.exprId, valuesByStringId, preValuesByStringId);
-      preValuesByStringId[peq.nameId] = Number.isFinite(val) ? val : 0;
+      const safeVal = Number.isFinite(val) ? val : 0;
+      preValuesByStringId[peq.nameId] = safeVal;
+      valuesByStringId[peq.nameId] = safeVal;
     }
 
     // 4. Initialize time-table breakpoints & outputs at startTime
@@ -1743,16 +2071,206 @@ export class ArenaClockedRuntime {
   // ───────────────────────────────────────────────────────────────────────
 
   /**
+   * Returns `0` for removed sampler output aliases (e.g. `shiftSample1.y`) whose clock partition
+   * has not ticked yet (`tickCount === 0`), preventing consumer `start` values from leaking before tick 0.
+   */
+  public getPreFirstTickOutputOverride(rawNameId: number, tickCounts?: Int32Array): number | undefined {
+    const pid = this.preFirstTickAliasZeros.get(rawNameId);
+    if (pid === undefined) return undefined;
+    const ticks = tickCounts ? (tickCounts[pid] ?? 0) : (this.partitions[pid]?.tickCount ?? 0);
+    return ticks === 0 ? 0 : undefined;
+  }
+
+  /**
    * Executes all periodic clocks scheduled at `startTime` and runs the initial
    * synchronous event-iteration loop (so `hold -> change -> when` chains like
-   * `AssignClockToTriggerHold` fire cleanly at `t = startTime`).
+   * `AssignClockToTriggerHold` fire cleanly at `t = startTime`), then latches initial
+   * EventClock conditions so conditions already `true` at `startTime` do not fire spuriously.
    */
+  public get hasHoldOps(): boolean {
+    return this.holdOps.length > 0;
+  }
+
+  public getHoldTargetNameIds(): number[] {
+    const out: number[] = [];
+    for (const h of this.holdOps) {
+      for (const tid of h.targetNameIds) out.push(tid);
+    }
+    return out;
+  }
+
+  public registerExecutionBlocks(blocks: ArenaExecutionBlock[]): void {
+    if (this.executionBlocksRef !== blocks) {
+      this.executionBlocksRef = blocks;
+      this.cachedHoldDepBlocks = null;
+    }
+  }
+
+  private addDirtyNameAndAliases(nid: number, dirty: Set<number>): void {
+    if (dirty.has(nid)) return;
+    dirty.add(nid);
+    if (!this.keepToAliasNameIds) {
+      this.keepToAliasNameIds = new Map();
+      for (let v = 0; v < this.arena.varCount; v++) {
+        if (!this.arena.isVarRemoved(v)) continue;
+        let keepId = this.arena.getAlias(v);
+        if (keepId <= 0) continue;
+        for (let hop = 0; hop < 8; hop++) {
+          const kn = this.arena.interner.resolve(keepId);
+          const kv = kn ? this.arena.getVarIdxByName(kn) : -1;
+          if (kv < 0 || !this.arena.isVarRemoved(kv)) break;
+          const next = this.arena.getAlias(kv);
+          if (next <= 0 || next === keepId) break;
+          keepId = next;
+        }
+        const aliasId = this.arena.getVarNameId(v);
+        if (aliasId >= 0) {
+          let arr = this.keepToAliasNameIds.get(keepId);
+          if (!arr) {
+            arr = [];
+            this.keepToAliasNameIds.set(keepId, arr);
+          }
+          arr.push(aliasId);
+        }
+      }
+    }
+    const aliases = this.keepToAliasNameIds.get(nid);
+    if (aliases) {
+      for (const a of aliases) dirty.add(a);
+    }
+  }
+
+  private exprDependsOnAny(exprId: number, dirty: Set<number>): boolean {
+    if (exprId < 0) return false;
+    const k = this.arena.getExprKind(exprId);
+    if (k === ExprKind.Name) return dirty.has(this.arena.getExprData1(exprId));
+    if (k === ExprKind.Pre) return this.exprDependsOnAny(this.arena.getExprData1(exprId), dirty);
+    if (k === ExprKind.Der) {
+      const inner = this.arena.getExprData1(exprId);
+      if (inner >= 0 && this.arena.getExprKind(inner) === ExprKind.Name) {
+        const innerName = this.arena.interner.resolve(this.arena.getExprData1(inner));
+        if (innerName) {
+          return dirty.has(this.arena.interner.intern(`der(${innerName})`));
+        }
+      }
+      return false;
+    }
+    if (k === ExprKind.Unary || k === ExprKind.Negate) {
+      return this.exprDependsOnAny(this.arena.getExprLeft(exprId), dirty);
+    }
+    if (k === ExprKind.Binary) {
+      return (
+        this.exprDependsOnAny(this.arena.getExprLeft(exprId), dirty) ||
+        this.exprDependsOnAny(this.arena.getExprRight(exprId), dirty)
+      );
+    }
+    if (k === ExprKind.IfElse) {
+      return (
+        this.exprDependsOnAny(this.arena.getExprData1(exprId), dirty) ||
+        this.exprDependsOnAny(this.arena.getExprLeft(exprId), dirty) ||
+        this.exprDependsOnAny(this.arena.getExprRight(exprId), dirty)
+      );
+    }
+    if (k === ExprKind.Call) {
+      const argc = this.arena.getExprRight(exprId);
+      const fst = this.arena.getExprLeft(exprId);
+      for (let a = 0; a < argc; a++) {
+        if (this.exprDependsOnAny(a === 0 ? fst : this.arena.getExprLeft(exprId + a), dirty)) return true;
+      }
+      return false;
+    }
+    if (k === ExprKind.Subscript) {
+      if (this.exprDependsOnAny(this.arena.getExprData1(exprId), dirty)) return true;
+      const fst = this.arena.getExprLeft(exprId);
+      const rawCnt = this.arena.getExprRight(exprId);
+      const argc = rawCnt > 0 && rawCnt !== 0xffffffff ? rawCnt : fst >= 0 && fst !== 0xffffffff ? 1 : 0;
+      for (let a = 0; a < argc; a++) {
+        if (this.exprDependsOnAny(a === 0 ? fst : this.arena.getExprLeft(exprId + a), dirty)) return true;
+      }
+      return false;
+    }
+    if (k === ExprKind.ArrayCtor || k === ExprKind.Tuple) {
+      const len = this.arena.getExprData1(exprId);
+      const fst = this.arena.getExprLeft(exprId);
+      for (let a = 0; a < len; a++) {
+        if (this.exprDependsOnAny(a === 0 ? fst : this.arena.getExprLeft(exprId + a), dirty)) return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  private getHoldDependentBlocks(): Array<{ nameId: number; exprId: number }> {
+    if (this.cachedHoldDepBlocks) return this.cachedHoldDepBlocks;
+    const deps: Array<{ nameId: number; exprId: number }> = [];
+    if (!this.executionBlocksRef || this.holdOps.length === 0) {
+      this.cachedHoldDepBlocks = deps;
+      return deps;
+    }
+    const dirty = new Set<number>();
+    const directHoldTargets = new Set<number>();
+    for (const h of this.holdOps) {
+      for (const tid of h.targetNameIds) {
+        directHoldTargets.add(tid);
+        this.addDirtyNameAndAliases(tid, dirty);
+      }
+    }
+    for (const blk of this.executionBlocksRef) {
+      if (blk.type !== "single") continue;
+      const nid = this.arena.getVarNameId(blk.varIdx);
+      if (directHoldTargets.has(nid) || this.holdExprIds.has(blk.exprId)) {
+        const slotId = this.holdSlotByExprId.get(blk.exprId);
+        if (slotId !== undefined && !directHoldTargets.has(nid)) {
+          directHoldTargets.add(nid);
+          this.addDirtyNameAndAliases(nid, dirty);
+        }
+        continue;
+      }
+      if (this.exprDependsOnAny(blk.exprId, dirty)) {
+        deps.push({ nameId: nid, exprId: blk.exprId });
+        this.addDirtyNameAndAliases(nid, dirty);
+      }
+    }
+    this.cachedHoldDepBlocks = deps;
+    return deps;
+  }
+
+  /**
+   * Restores any `hold(...)` target variables overwritten to `0` by WASM flat bytecode
+   * evaluation (`sim_evalFlatBytecode`) and re-evaluates topologically dependent continuous
+   * scalar blocks so downstream algebraics and `der(...)` inputs stay consistent.
+   */
+  public syncHoldTargetsAndDependents(
+    valuesByStringId: Float64Array,
+    preValuesByStringId?: Float64Array,
+  ): boolean {
+    if (this.holdOps.length === 0) return false;
+    let changed = false;
+    for (const h of this.holdOps) {
+      const heldVal = valuesByStringId[h.holdSlotId] ?? 0;
+      for (const tid of h.targetNameIds) {
+        if (valuesByStringId[tid] !== heldVal) {
+          valuesByStringId[tid] = heldVal;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return false;
+    const depBlocks = this.getHoldDependentBlocks();
+    const pre = preValuesByStringId ?? this.preValuesRef ?? valuesByStringId;
+    for (const b of depBlocks) {
+      valuesByStringId[b.nameId] = evaluateArenaRuntime(this.arena, b.exprId, valuesByStringId, pre);
+    }
+    return true;
+  }
+
   public executeAtStart(
     startTime: number,
     valuesByStringId: Float64Array,
     preValuesByStringId: Float64Array,
     callbacks: ClockedEventHostCallbacks,
   ): void {
+    this.syncHoldTargetsAndDependents(valuesByStringId, preValuesByStringId);
     this.stepAtEventTime(startTime, valuesByStringId, preValuesByStringId, callbacks, -1, 1, true);
   }
 
@@ -1764,6 +2282,34 @@ export class ArenaClockedRuntime {
    *
    * Returns `true` if any clock partition ticked.
    */
+  private shouldFireEventDerivedPartition(p: ClockPartition, duePartitionIds: Set<number>): boolean {
+    if (p.scheduleKind !== "eventDerived" || p.parentPartitionId === undefined) return false;
+    if (!duePartitionIds.has(p.parentPartitionId)) return false;
+    const parent = this.partitions[p.parentPartitionId]!;
+    // parent.tickCount hasn't incremented yet, so parent.tickCount is the 0-based index of this tick
+    if (p.parentOp === "subSample") {
+      const factor = Math.max(1, p.parentArg1);
+      return parent.tickCount % factor === 0;
+    }
+    if (p.parentOp === "shiftSample") {
+      const den = Math.max(1, p.parentArg2);
+      const shiftTicks = Math.floor(Math.max(0, p.parentArg1) / den);
+      return parent.tickCount >= shiftTicks;
+    }
+    return false;
+  }
+
+  private evalCallbacksBlocksAndPre(
+    callbacks: ClockedEventHostCallbacks,
+    valuesByStringId: Float64Array,
+    preValuesByStringId: Float64Array,
+  ): void {
+    callbacks.evaluateBlocks(valuesByStringId);
+    this.syncHoldTargetsAndDependents(valuesByStringId, preValuesByStringId);
+    solveDiscretePreLoopEqs(this.arena, valuesByStringId, preValuesByStringId);
+    callbacks.evaluateDerivativeEquations(valuesByStringId);
+  }
+
   public stepAtEventTime(
     t: number,
     valuesByStringId: Float64Array,
@@ -1789,6 +2335,7 @@ export class ArenaClockedRuntime {
         this.syncTimeTablesAtTime(t, valuesByStringId, true);
         if (hadDueTable) {
           callbacks.evaluateBlocks(valuesByStringId);
+          this.syncHoldTargetsAndDependents(valuesByStringId, preValuesByStringId);
           tableUpdatedOnBreak = true;
         }
       }
@@ -1819,7 +2366,14 @@ export class ArenaClockedRuntime {
               condActive = this.evalBooleanCondAtEventRoot(p.condExprId, valuesByStringId, preValuesByStringId, dir);
             }
           }
-          if (!condActive && !p.prevCondActive && !didProbeNearZero && triggeredEventIdx >= 0) {
+          if (
+            !condActive &&
+            !p.prevCondActive &&
+            !didProbeNearZero &&
+            triggeredEventIdx >= 0 &&
+            (this.condSharesVarsWithIndicator(p.condExprId, triggeredIndicatorExprId) ||
+              this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId))
+          ) {
             nearZeroCandidates.push(p);
           }
           if (condActive && !p.prevCondActive) {
@@ -1829,18 +2383,11 @@ export class ArenaClockedRuntime {
         }
       }
 
-      // 3. Propagate event-derived partitions (e.g. subSample(eventClock, factor))
+      // 3. Propagate event-derived partitions (e.g. subSample/shiftSample(eventClock, ...))
       for (const pid of this.topoOrder) {
         const p = this.partitions[pid]!;
-        if (p.scheduleKind === "eventDerived" && p.parentPartitionId !== undefined) {
-          if (duePartitionIds.has(p.parentPartitionId)) {
-            const parent = this.partitions[p.parentPartitionId]!;
-            // parent.tickCount hasn't incremented yet, so parent.tickCount is the 0-based index of this tick
-            const factor = Math.max(1, p.parentArg1);
-            if (p.parentOp === "subSample" && parent.tickCount % factor === 0) {
-              duePartitionIds.add(p.id);
-            }
-          }
+        if (this.shouldFireEventDerivedPartition(p, duePartitionIds)) {
+          duePartitionIds.add(p.id);
         }
       }
 
@@ -1861,14 +2408,8 @@ export class ArenaClockedRuntime {
         }
         for (const pid of this.topoOrder) {
           const p = this.partitions[pid]!;
-          if (p.scheduleKind === "eventDerived" && p.parentPartitionId !== undefined) {
-            if (duePartitionIds.has(p.parentPartitionId)) {
-              const parent = this.partitions[p.parentPartitionId]!;
-              const factor = Math.max(1, p.parentArg1);
-              if (p.parentOp === "subSample" && parent.tickCount % factor === 0) {
-                duePartitionIds.add(p.id);
-              }
-            }
+          if (this.shouldFireEventDerivedPartition(p, duePartitionIds)) {
+            duePartitionIds.add(p.id);
           }
         }
       }
@@ -1879,6 +2420,7 @@ export class ArenaClockedRuntime {
           callbacks.processWhenClauses(valuesByStringId);
           if (tableUpdatedOnBreak) {
             callbacks.evaluateBlocks(valuesByStringId);
+            this.syncHoldTargetsAndDependents(valuesByStringId, preValuesByStringId);
             callbacks.evaluateDerivativeEquations(valuesByStringId);
             callbacks.bumpDiscreteEventEpoch();
           }
@@ -1926,22 +2468,21 @@ export class ArenaClockedRuntime {
       }
 
       // 6. Re-evaluate continuous algebraic equations & derivatives with new hold values
-      callbacks.evaluateBlocks(valuesByStringId);
-      callbacks.evaluateDerivativeEquations(valuesByStringId);
+      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
 
       // 7. Process continuous when-clauses (e.g. TriggeredSampler in AssignClockToTriggerHold)
       callbacks.processWhenClauses(valuesByStringId);
-      callbacks.evaluateBlocks(valuesByStringId);
-      callbacks.evaluateDerivativeEquations(valuesByStringId);
+      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
 
       // 8. Commit pre-values and settle continuous pre()/change() feedback (e.g. InputMemory SR flip-flops
       //    in Logical clocks, and resetting change(hold) back to false before next event iteration)
-      preValuesByStringId.set(valuesByStringId);
-      callbacks.evaluateBlocks(valuesByStringId);
-      callbacks.evaluateDerivativeEquations(valuesByStringId);
+      const commitLen = Math.min(preValuesByStringId.length, valuesByStringId.length);
+      preValuesByStringId.set(
+        commitLen === valuesByStringId.length ? valuesByStringId : valuesByStringId.subarray(0, commitLen),
+      );
+      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
       callbacks.processWhenClauses(valuesByStringId);
-      callbacks.evaluateBlocks(valuesByStringId);
-      callbacks.evaluateDerivativeEquations(valuesByStringId);
+      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
     }
 
     return anyPartitionTicked;
@@ -2006,10 +2547,19 @@ export class ArenaClockedRuntime {
           continue;
         }
         const elemIdx0 = parseScalarArraySuffix0(this.arena, step.varNameId);
-        const val =
-          elemIdx0 >= 0 && exprHasVectorResult(this.arena, step.exprId)
-            ? this.evalClockedVectorElem(step.exprId, elemIdx0, p, valuesByStringId, preValuesByStringId)
-            : this.evalClockedExpr(step.exprId, p, valuesByStringId, preValuesByStringId);
+        const lhsName = this.arena.interner.resolve(step.varNameId) ?? "";
+        const dotIdx = lhsName.lastIndexOf(".");
+        const prevPrefix = this.activeCompPrefix;
+        this.activeCompPrefix = dotIdx >= 0 ? lhsName.slice(0, dotIdx + 1) : "";
+        let val = 0;
+        try {
+          val =
+            elemIdx0 >= 0 && exprHasVectorResult(this.arena, step.exprId)
+              ? this.evalClockedVectorElem(step.exprId, elemIdx0, p, valuesByStringId, preValuesByStringId)
+              : this.evalClockedExpr(step.exprId, p, valuesByStringId, preValuesByStringId);
+        } finally {
+          this.activeCompPrefix = prevPrefix;
+        }
         valuesByStringId[step.varNameId] = Number.isFinite(val) ? val : 0;
       } else if (step.kind === "tuple") {
         this.executeTupleCallStep(step.targetNameIds, step.rhsExprId, p, valuesByStringId, preValuesByStringId);
@@ -2098,6 +2648,33 @@ export class ArenaClockedRuntime {
     }
   }
 
+  private evalContinuousArgFlat(
+    exprId: number,
+    contEnv: Float64Array,
+    preEnv: Float64Array | undefined,
+    out: number[],
+  ): void {
+    if (exprId < 0) {
+      out.push(0);
+      return;
+    }
+    const k = this.arena.getExprKind(exprId);
+    if (k === ExprKind.Name) {
+      if (this.tryPushArrayName(this.arena.getExprData1(exprId), contEnv, out)) return;
+      out.push(this.evalContinuousArgExpr(exprId, contEnv, preEnv));
+      return;
+    }
+    if (k === ExprKind.ArrayCtor || k === ExprKind.Tuple) {
+      const count = this.arena.getExprData1(exprId);
+      const first = this.arena.getExprLeft(exprId);
+      for (let i = 0; i < count; i++) {
+        this.evalContinuousArgFlat(i === 0 ? first : this.arena.getExprLeft(exprId + i), contEnv, preEnv, out);
+      }
+      return;
+    }
+    out.push(this.evalContinuousArgExpr(exprId, contEnv, preEnv));
+  }
+
   private executeTupleCallStep(
     targetNameIds: number[],
     rhsExprId: number,
@@ -2110,16 +2687,49 @@ export class ArenaClockedRuntime {
     const rawName = this.arena.interner.resolve(funcNameId) ?? "";
     const cleanName = rawName.replace(/^\.+/, "");
     const shortName = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".") + 1) : cleanName;
+    const argc = this.arena.getExprRight(rhsExprId);
+    const firstArg = this.arena.getExprLeft(rhsExprId);
+
     const fnArena =
       this.arena.functions?.get(funcNameId) ??
       this.arena.getFunction?.(funcNameId) ??
       this.arena.getFunction?.(rawName) ??
       this.arena.getFunction?.(cleanName) ??
       this.arena.getFunction?.(shortName);
-    if (!fnArena) return;
 
-    const argc = this.arena.getExprRight(rhsExprId);
-    const firstArg = this.arena.getExprLeft(rhsExprId);
+    if (!fnArena) {
+      if (cleanName === "sample" && argc >= 1) {
+        const contEnv = this.preTickContinuousEnv ?? valuesByStringId;
+        const flatVals: number[] = [];
+        this.evalContinuousArgFlat(firstArg, contEnv, preValuesByStringId ?? this.preValuesRef, flatVals);
+        for (let k = 0; k < targetNameIds.length && k < flatVals.length; k++) {
+          const tId = targetNameIds[k]!;
+          if (tId >= 0) valuesByStringId[tId] = Number.isFinite(flatVals[k]) ? flatVals[k]! : 0;
+        }
+        return;
+      }
+      if (
+        (cleanName === "subSample" || cleanName === "superSample" || cleanName === "shiftSample" || cleanName === "backSample") &&
+        argc >= 1
+      ) {
+        const edge = this.edgeOpByExprId.get(rhsExprId);
+        if (edge && edge.op === "backSample" && this.partitions[edge.srcPartitionId]!.tickCount === 0) {
+          for (const tId of targetNameIds) {
+            if (tId >= 0) valuesByStringId[tId] = edge.defaultStart;
+          }
+          return;
+        }
+        const srcP = edge ? this.partitions[edge.srcPartitionId]! : p;
+        const flatVals: number[] = [];
+        this.evalClockedArgFlat(edge ? edge.arg0ExprId : firstArg, srcP, valuesByStringId, preValuesByStringId, flatVals);
+        for (let k = 0; k < targetNameIds.length && k < flatVals.length; k++) {
+          const tId = targetNameIds[k]!;
+          if (tId >= 0) valuesByStringId[tId] = Number.isFinite(flatVals[k]) ? flatVals[k]! : 0;
+        }
+      }
+      return;
+    }
+
     const flatArgs: number[] = [];
     for (let a = 0; a < argc; a++) {
       const argId = a === 0 ? firstArg : this.arena.getExprLeft(rhsExprId + a);
@@ -2297,6 +2907,17 @@ export class ArenaClockedRuntime {
         return 0;
       case ExprKind.Name: {
         const nid = this.arena.getExprData1(exprId);
+        if (this.activeCompPrefix) {
+          const nameStr = this.arena.interner.resolve(nid);
+          if (nameStr && nameStr.startsWith("seedIn[")) {
+            const suffix = nameStr.slice("seedIn".length);
+            const mappedNid = this.arena.interner.intern(`${this.activeCompPrefix}seedState${suffix}`);
+            const localIdx = p.varNameIds.indexOf(mappedNid);
+            if (localIdx >= 0) {
+              return p.tickCount === 0 ? p.startValues[localIdx]! : p.prevValues[localIdx]!;
+            }
+          }
+        }
         return valuesByStringId[nid] ?? 0;
       }
       case ExprKind.Der: {
@@ -2414,7 +3035,7 @@ export class ArenaClockedRuntime {
 
         // Standard math / builtins: evaluate children with `evalClockedExpr` if any sub-arg is clocked
         if (exprTreeHasClockedIntrinsic(this.arena, exprId)) {
-          const cleanFn = fnName.replace(/^(Modelica\.)?Math\./, "");
+          const cleanFn = fnName.replace(/^(Modelica\.)?Math\./, "").replace(/^\/\*(.+)\*\/$/, "$1");
           if (argc === 1) {
             const a0 = this.evalClockedExpr(firstArg, p, valuesByStringId, preValuesByStringId);
             switch (cleanFn) {
@@ -2442,8 +3063,11 @@ export class ArenaClockedRuntime {
               case "log":
                 return Math.log(a0);
               case "Real":
+              case "/*Real*/":
               case "Integer":
+              case "/*Integer*/":
               case "Boolean":
+              case "/*Boolean*/":
               case "noEvent":
                 return a0;
             }
@@ -2736,6 +3360,7 @@ export class ArenaClockedRuntime {
           (valuesByStringId[pair.stateNameId] ?? 0) + dt * (valuesByStringId[pair.derNameId] ?? 0);
       }
       callbacks.evaluateBlocks(probeEnv);
+      this.syncHoldTargetsAndDependents(probeEnv, preValuesByStringId);
       return {
         active: evaluateArenaRuntime(this.arena, condExprId, probeEnv, preValuesByStringId) !== 0,
         env: probeEnv,
@@ -2922,6 +3547,10 @@ function isBooleanConditionExpr(arena: DAEBuilder, exprId: number): boolean {
 function exprTreeHasClockedIntrinsic(arena: DAEBuilder, exprId: number): boolean {
   if (exprId < 0) return false;
   const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Name) {
+    const nm = arena.interner.resolve(arena.getExprData1(exprId));
+    return Boolean(nm && nm.startsWith("seedIn["));
+  }
   if (k === ExprKind.Call) {
     const fn = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
     if (CLOCKED_CALL_NAMES.has(fn) || isSynchronousSampleCall(arena, exprId)) return true;
@@ -3013,11 +3642,40 @@ function countStartFnStmtSlots(arena: DAEBuilder, startIdx: number, count: numbe
   return slots;
 }
 
+function stepXorshift64star(loIn: number, hiIn: number): [number, number, number] {
+  const inv2_64 = 5.42101086242752217004e-20;
+  const mask64 = 0xffffffffffffffffn;
+  const mask32 = 0xffffffffn;
+  const lo = BigInt(Math.trunc(loIn)) & mask32;
+  const hi = BigInt(Math.trunc(hiIn)) & mask32;
+  let x = (hi << 32n) | lo;
+  x ^= x >> 12n;
+  x ^= (x << 25n) & mask64;
+  x ^= x >> 27n;
+  x = (x * 2685821657736338717n) & mask64;
+  const y = Number(BigInt.asIntN(64, x)) * inv2_64 + 0.5;
+  return [y, Number(BigInt.asIntN(32, x)), Number(BigInt.asIntN(32, x >> 32n))];
+}
+
 function evalExternalRandomFunction(
   fnArena: DAEBuilder,
   flatArgs: number[],
   fnNameHint?: string,
 ): number[] | null {
+  if (Boolean(fnNameHint?.endsWith("Xorshift64star.initialState")) && flatArgs.length >= 2) {
+    let lo = Math.trunc(flatArgs[0] ?? 0);
+    let hi = Math.trunc(flatArgs[1] ?? 0);
+    if (lo === 0 && hi === 0) {
+      lo = 126247697;
+      hi = 0;
+    }
+    for (let iter = 0; iter < 10; iter++) {
+      const step = stepXorshift64star(lo, hi);
+      lo = step[1];
+      hi = step[2];
+    }
+    return [lo, hi];
+  }
   if (fnArena.stmtCount > 0) return null;
   const inv2_64 = 5.42101086242752217004e-20;
   const mask64 = 0xffffffffffffffffn;
@@ -3030,15 +3688,7 @@ function evalExternalRandomFunction(
       fnArena.getVarName(1) === "result" &&
       fnArena.getVarName(2) === "stateOut");
   if (isXor64) {
-    const lo = BigInt(Math.trunc(flatArgs[0] ?? 0)) & mask32;
-    const hi = BigInt(Math.trunc(flatArgs[1] ?? 0)) & mask32;
-    let x = (hi << 32n) | lo;
-    x ^= x >> 12n;
-    x ^= (x << 25n) & mask64;
-    x ^= x >> 27n;
-    x = (x * 2685821657736338717n) & mask64;
-    const y = Number(BigInt.asIntN(64, x)) * inv2_64 + 0.5;
-    return [y, Number(BigInt.asIntN(32, x)), Number(BigInt.asIntN(32, x >> 32n))];
+    return stepXorshift64star(flatArgs[0] ?? 0, flatArgs[1] ?? 0);
   }
   const isXor128 =
     Boolean(fnNameHint?.endsWith("Xorshift128plus.random")) ||
@@ -3590,11 +4240,11 @@ function resolvePartitionSchedules(
           continue;
         }
         if (src.scheduleKind === "event" || src.scheduleKind === "eventDerived") {
-          if (e.op === "subSample") {
+          if (e.op === "subSample" || e.op === "shiftSample") {
             dst.scheduleKind = "eventDerived";
             dst.parentPartitionId = src.id;
             dst.parentOp = e.op;
-            dst.parentArg1 = Math.max(1, e.arg1);
+            dst.parentArg1 = e.op === "subSample" ? Math.max(1, e.arg1) : Math.max(0, e.arg1);
             dst.parentArg2 = e.arg2;
             changed = true;
           }

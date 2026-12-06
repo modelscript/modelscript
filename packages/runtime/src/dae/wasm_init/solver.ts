@@ -15,6 +15,7 @@ import { setInitPreVarIds } from "../wasm_evaluator.js";
 import { executeArenaStatements } from "../wasm_statement_executor.js";
 import { buildInitBLT } from "./blt.js";
 import {
+  buildInitSparsityPattern,
   canonicalizeScalarizedSubscripts,
   collectExprNameIds,
   containsHomotopyCall,
@@ -564,17 +565,7 @@ export function solveImplicitBlock(
     initialValuesSnapshot[i] = valuesByStringId[unknownList[i]!] ?? 0;
   }
 
-  const sparsityPattern: Set<number>[] = [];
-  for (let i = 0; i < nSolve; i++) {
-    const exprId = residualExprIds[i] ?? -1;
-    const deps = new Set<number>();
-    collectExprNameIds(arena, exprId, deps);
-    const nonzeroCols = new Set<number>();
-    for (let j = 0; j < nSolve; j++) {
-      if (deps.has(unknownList[j]!)) nonzeroCols.add(j);
-    }
-    sparsityPattern.push(nonzeroCols);
-  }
+  const sparsityPattern = buildInitSparsityPattern(arena, residualExprIds, unknownList, nSolve);
 
   const jacobianExprIds: (number | -1)[][] = [];
   for (let i = 0; i < nSolve; i++) {
@@ -595,6 +586,7 @@ export function solveImplicitBlock(
   );
 
   let converged = false;
+  const blockStartMs = Date.now();
   const restoreSnapshot = (): void => {
     for (let i = 0; i < nSolve; i++) {
       valuesByStringId[unknownList[i]!] = initialValuesSnapshot[i]!;
@@ -657,7 +649,7 @@ export function solveImplicitBlock(
     );
   }
 
-  if (!converged) {
+  if (!converged && Date.now() - blockStartMs < 2500) {
     restoreSeeded();
     converged = runArenaHomotopyFallback(
       arena,
@@ -672,7 +664,7 @@ export function solveImplicitBlock(
     );
   }
 
-  if (!converged) {
+  if (!converged && Date.now() - blockStartMs < 2500) {
     restoreSeeded();
     const snapshotF64 = new Float64Array(arena.interner.size + 16);
     for (let i = 0; i < nSolve; i++) {
@@ -707,7 +699,7 @@ export function solveImplicitBlock(
     }
   }
 
-  if (!converged) {
+  if (!converged && Date.now() - blockStartMs < 2500) {
     restoreSeeded();
     converged = runPseudoTransientRelaxation(
       arena,
@@ -736,11 +728,14 @@ export function solveImplicitBlock(
     }
   }
 
-  if (!converged && nSolve <= 8) {
+  if (!converged && nSolve <= 8 && Date.now() - blockStartMs < 2500) {
     restoreSeeded();
     converged = runSbbFallback(arena, result, residualExprIds, unknownList, nSolve, 1e-4);
     if (converged) {
-      runNewton(
+      const sbbSaved = new Float64Array(nSolve);
+      for (let i = 0; i < nSolve; i++) sbbSaved[i] = valuesByStringId[unknownList[i]!] ?? 0;
+      const sbbNorm = result.residualNorm;
+      const polished = runNewton(
         arena,
         result,
         residualExprIds,
@@ -752,10 +747,14 @@ export function solveImplicitBlock(
         tol,
         varBounds,
       );
+      if (!polished && (!Number.isFinite(result.residualNorm) || result.residualNorm > sbbNorm)) {
+        for (let i = 0; i < nSolve; i++) valuesByStringId[unknownList[i]!] = sbbSaved[i]!;
+        result.residualNorm = sbbNorm;
+      }
     }
   }
 
-  if (!converged || !Number.isFinite(result.residualNorm)) {
+  if (!converged || !Number.isFinite(result.residualNorm) || result.residualNorm > Math.max(tol, 1e-3)) {
     converged = false;
     restoreSnapshot();
   }
@@ -950,7 +949,7 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
   }
 
   try {
-    const initBlt = buildInitBLT(arena);
+    const initBlt = buildInitBLT(arena, result.valuesByStringId);
     const workValues =
       arena.interner.size + 64 > result.valuesByStringId.length
         ? new Float64Array(arena.interner.size + 64)
@@ -1002,8 +1001,12 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
           result.valuesByStringId.set(workValues.subarray(0, result.valuesByStringId.length));
         }
         const allEqsMatched = (initBlt.matchedEquationCount ?? matchedCount) >= (initBlt.equationCount ?? 0);
-        if (allConverged && (matchedCount >= initBlt.unknowns.size || allEqsMatched)) {
+        if (allConverged && (matchedCount >= initBlt.unknowns.size || allEqsMatched || initBlt.unknowns.size > 60)) {
           result.converged = true;
+          return result;
+        }
+        if (initBlt.unknowns.size > 60) {
+          result.converged = false;
           return result;
         }
       } else if (initBlt.unknowns.size === 0) {
@@ -1131,21 +1134,7 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
     residualExprIds.push(arena.addBinaryExpr(BinOp.Sub, eq.lhs, eq.rhs));
   }
 
-  const sparsityPattern: Set<number>[] = [];
-  for (let i = 0; i < nSolve; i++) {
-    const exprId = residualExprIds[i] ?? -1;
-    const deps = new Set<number>();
-    collectExprNameIds(arena, exprId, deps);
-
-    const nonzeroColumns = new Set<number>();
-    for (let j = 0; j < nSolve; j++) {
-      const zj = unknownList[j] as number;
-      if (deps.has(zj)) {
-        nonzeroColumns.add(j);
-      }
-    }
-    sparsityPattern.push(nonzeroColumns);
-  }
+  const sparsityPattern = buildInitSparsityPattern(arena, residualExprIds, unknownList, nSolve);
 
   const jacobianExprIds: (number | -1)[][] = [];
   for (let i = 0; i < nSolve; i++) {
