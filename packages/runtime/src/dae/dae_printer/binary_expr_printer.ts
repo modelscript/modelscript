@@ -95,9 +95,11 @@ export function printBinaryExpr(
     if (
       !state.isOldFrontend &&
       isRhs &&
-      (op === BinOp.Add || op === BinOp.Sub || op === BinOp.ElemAdd || op === BinOp.ElemSub) &&
+      (op === BinOp.Add || op === BinOp.Sub || op === BinOp.ElemAdd || op === BinOp.ElemSub || isHigh) &&
       ck === ExprKind.Binary &&
       HIGH_PREC_OPS.has(a.getExprData1(childId) as BinOp) &&
+      a.getExprData1(childId) !== BinOp.Pow &&
+      a.getExprData1(childId) !== BinOp.ElemPow &&
       startsWithMinus(childId)
     ) {
       return true;
@@ -157,7 +159,9 @@ export function printBinaryExpr(
       const inner = a.getExprLeft(nid);
       const ik = inner >= 0 ? a.getExprKind(inner) : -1;
       const iNeedP =
-        (inMul && ik === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(inner) as BinOp)) ||
+        (inMul &&
+          ((ik === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(inner) as BinOp)) ||
+            (inner >= 0 && startsWithMinus(inner)))) ||
         ik === ExprKind.IfElse ||
         ik === ExprKind.Range;
       if (iNeedP) state.out.write("(");
@@ -705,7 +709,8 @@ export function printBinaryExpr(
         return (
           (ik === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(inner) as BinOp)) ||
           ik === ExprKind.IfElse ||
-          ik === ExprKind.Range
+          ik === ExprKind.Range ||
+          (inner >= 0 && startsWithMinus(inner))
         );
       };
       const printPosTerm = (posTerm: number) => {
@@ -797,7 +802,8 @@ export function printBinaryExpr(
           const uNeedP =
             (ik === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(inner) as BinOp)) ||
             ik === ExprKind.IfElse ||
-            ik === ExprKind.Range;
+            ik === ExprKind.Range ||
+            (inner >= 0 && startsWithMinus(inner));
           if (uNeedP) {
             state.out.write("(");
             printUnnegatedExpr(childId);

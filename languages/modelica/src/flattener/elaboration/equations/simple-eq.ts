@@ -91,6 +91,27 @@ function getSimpleEqBinOp(op: string | undefined): BinOp | null {
   }
 }
 
+function wrapIntegerCallReal(exprId: number, dae: DAEBuilder): number {
+  if (exprId < 0) return exprId;
+  const k = dae.getExprKind(exprId);
+  if (k === ExprKind.Call && dae.interner.resolve(dae.getExprData1(exprId)) === "Integer") {
+    return dae.addCallExpr("/*Real*/", [exprId]);
+  }
+  if (k === ExprKind.IfElse) {
+    const c = dae.getExprData1(exprId);
+    const l = dae.getExprLeft(exprId);
+    const r = dae.getExprRight(exprId);
+    const t = wrapIntegerCallReal(l, dae);
+    const f = wrapIntegerCallReal(r, dae);
+    return t !== l || f !== r ? dae.addIfElseExpr(c, t, f) : exprId;
+  }
+  return exprId;
+}
+
+function castToRealSafe(exprId: number, dae: DAEBuilder): number {
+  return wrapIntegerCallReal(castToRealExpr(exprId, dae), dae);
+}
+
 export function extractSimpleEquationSides(
   n: SyntaxNode,
   flattener: ModelicaFlattener,
@@ -390,6 +411,82 @@ export function lowerSimpleEquation(
       }
     }
     let rhsExprId = flattener.lowerExpr(expressions[1], dae, prefix, substitutions, isTupleLhs);
+    if (
+      rhsExprId >= 0 &&
+      dae.getExprKind(rhsExprId) === ExprKind.Call &&
+      dae.interner.resolve(dae.getExprData1(rhsExprId)) === "Clock" &&
+      dae.getExprRight(rhsExprId) === 1 &&
+      expressions[1]
+    ) {
+      const findTopClockSolverArg = (n: SyntaxNode | null | undefined): SyntaxNode | null => {
+        let cur: SyntaxNode | null | undefined = n;
+        while (cur && cur.type !== "function_call_args" && cur.type !== "primary") {
+          const cc = cur.childCount ?? 0;
+          if (cc === 1) {
+            cur = cur.child(0);
+            continue;
+          }
+          let found: SyntaxNode | null = null;
+          for (let i = 0; i < cc; i++) {
+            const ch = cur.child(i);
+            if (ch && (ch.type === "primary" || ch.type === "function_call_args" || ch.type.endsWith("expression"))) {
+              if (found) {
+                found = null;
+                break;
+              }
+              found = ch;
+            }
+          }
+          cur = found;
+        }
+        const walkArgs = (argNode: SyntaxNode | null | undefined): SyntaxNode | null => {
+          if (!argNode) return null;
+          if (argNode.type === "named_argument") {
+            const propName = argNode.child(0)?.text?.trim();
+            if (propName === "solverMethod") {
+              let exprChild = argNode.child(2) ?? argNode.child(1);
+              if (exprChild && exprChild.type === "function_argument" && exprChild.childCount === 1) {
+                exprChild = exprChild.child(0);
+              }
+              return exprChild ?? null;
+            }
+            return null;
+          }
+          const cc = argNode.childCount ?? 0;
+          for (let i = 0; i < cc; i++) {
+            const c = argNode.child(i);
+            if (!c) continue;
+            if (
+              c.type === "function_call_args" ||
+              c.type === "function_arguments" ||
+              c.type === "function_arguments_non_first" ||
+              c.type === "named_arguments" ||
+              c.type === "named_argument" ||
+              c.type === "function_argument"
+            ) {
+              const res = walkArgs(c);
+              if (res) return res;
+            }
+          }
+          return null;
+        };
+        if (!cur) return null;
+        if (cur.type === "function_call_args") return walkArgs(cur);
+        const cc = cur.childCount ?? 0;
+        for (let i = 0; i < cc; i++) {
+          const ch = cur.child(i);
+          if (ch?.type === "function_call_args") return walkArgs(ch);
+        }
+        return null;
+      };
+      const solverNode = findTopClockSolverArg(expressions[1]);
+      if (solverNode) {
+        const solverExprId = flattener.lowerExpr(solverNode, dae, prefix, substitutions, false);
+        if (solverExprId >= 0) {
+          rhsExprId = dae.addCallExpr("Clock", [dae.getExprLeft(rhsExprId), solverExprId]);
+        }
+      }
+    }
     const expRhs = expandColonToArrayCtor(rhsExprId, dae);
     if (expRhs !== null) rhsExprId = expRhs;
     if (lhsExprId < 0 || rhsExprId < 0) {
@@ -561,7 +658,7 @@ export function lowerSimpleEquation(
     }
     if (!isTupleLhs && dae.getExprKind(lhsExprId) !== ExprKind.Tuple && dae.getExprKind(rhsExprId) !== ExprKind.Tuple) {
       if (isRealExpr(lhsExprId, dae) && !isRealExpr(rhsExprId, dae)) {
-        rhsExprId = castToRealExpr(rhsExprId, dae);
+        rhsExprId = castToRealSafe(rhsExprId, dae);
       }
     }
     const lhsDims = getExprDims(lhsExprId, dae, flattener.db);
@@ -683,6 +780,63 @@ export function lowerSimpleEquation(
                 return dae.addArrayCtorExpr(children);
               };
               return buildFill(0);
+            }
+          }
+        } else if (fnName === "previous") {
+          const argCount = dae.getExprRight(id);
+          if (argCount === 1) {
+            const inner = resolveToArrayCtor(dae.getExprLeft(id));
+            if (dae.getExprKind(inner) === ExprKind.ArrayCtor) {
+              const distributePrev = (exprId: number): number => {
+                if (dae.getExprKind(exprId) === ExprKind.ArrayCtor) {
+                  return dae.addArrayCtorExpr(getArrayCtorElements(exprId, dae).map((e) => distributePrev(e)));
+                }
+                return dae.addCallExpr("previous", [exprId]);
+              };
+              return distributePrev(inner);
+            }
+          }
+        } else if (fnName === "cat") {
+          const argCount = dae.getExprRight(id);
+          if (argCount >= 2) {
+            const dimVal = evalDaeExpr(dae.getExprLeft(id), dae);
+            if (typeof dimVal === "number" && Number.isInteger(dimVal) && dimVal >= 1) {
+              const dim = Math.trunc(dimVal);
+              const resolvedArgs: number[] = [];
+              let allArr = true;
+              for (let i = 1; i < argCount; i++) {
+                const rArg = resolveToArrayCtor(dae.getExprLeft(id + i));
+                if (dae.getExprKind(rArg) !== ExprKind.ArrayCtor) {
+                  allArr = false;
+                  break;
+                }
+                resolvedArgs.push(rArg);
+              }
+              if (allArr) {
+                const concatAtDim = (d: number, arrs: number[]): number => {
+                  if (arrs.some((a) => dae.getExprKind(a) !== ExprKind.ArrayCtor)) return -1;
+                  if (d === 1) {
+                    const out: number[] = [];
+                    for (const a of arrs) out.push(...getArrayCtorElements(a, dae));
+                    return dae.addArrayCtorExpr(out);
+                  }
+                  const elemLists = arrs.map((a) => getArrayCtorElements(a, dae));
+                  const outerLen = elemLists[0]?.length ?? 0;
+                  if (outerLen === 0 || elemLists.some((l) => l.length !== outerLen)) return -1;
+                  const rows: number[] = [];
+                  for (let r = 0; r < outerLen; r++) {
+                    const sub = concatAtDim(
+                      d - 1,
+                      elemLists.map((l) => l[r]!),
+                    );
+                    if (sub < 0) return -1;
+                    rows.push(sub);
+                  }
+                  return dae.addArrayCtorExpr(rows);
+                };
+                const res = concatAtDim(dim, resolvedArgs);
+                if (res >= 0) return res;
+              }
             }
           }
         }
@@ -825,6 +979,23 @@ export function lowerSimpleEquation(
             }
           }
         }
+      } else if (k === ExprKind.IfElse) {
+        const condId = dae.getExprData1(id);
+        const tBranch = resolveToArrayCtor(dae.getExprLeft(id));
+        const fBranch = resolveToArrayCtor(dae.getExprRight(id));
+        if (dae.getExprKind(tBranch) === ExprKind.ArrayCtor && dae.getExprKind(fBranch) === ExprKind.ArrayCtor) {
+          const distributeIf = (tExpr: number, fExpr: number): number => {
+            if (dae.getExprKind(tExpr) === ExprKind.ArrayCtor && dae.getExprKind(fExpr) === ExprKind.ArrayCtor) {
+              const tElems = getArrayCtorElements(tExpr, dae);
+              const fElems = getArrayCtorElements(fExpr, dae);
+              if (tElems.length === fElems.length && tElems.length > 0) {
+                return dae.addArrayCtorExpr(tElems.map((te, i) => distributeIf(te, fElems[i]!)));
+              }
+            }
+            return dae.addIfElseExpr(condId, tExpr, fExpr);
+          };
+          return distributeIf(tBranch, fBranch);
+        }
       }
       return id;
     };
@@ -923,7 +1094,7 @@ export function lowerSimpleEquation(
       }
       if (dae.getExprKind(finalLhs) !== ExprKind.Tuple && dae.getExprKind(finalRhs) !== ExprKind.Tuple) {
         if (isRealExpr(finalLhs, dae) && !isRealExpr(finalRhs, dae)) {
-          finalRhs = castToRealExpr(finalRhs, dae);
+          finalRhs = castToRealSafe(finalRhs, dae);
         } else if (
           (flattener.isOldFrontend || dae.extensionMetadata?.["isOldFrontend"]) &&
           !isRealExpr(finalLhs, dae) &&
@@ -1029,13 +1200,13 @@ export function lowerSimpleEquation(
       }
       let finalRhs = rhsExprId;
       if (isRealExpr(finalLhs, dae) && !isRealExpr(finalRhs, dae)) {
-        finalRhs = castToRealExpr(finalRhs, dae);
+        finalRhs = castToRealSafe(finalRhs, dae);
       }
       const shape = effectiveLhsDims && effectiveLhsDims.length > 0 ? effectiveLhsDims : [1];
       const eqIdx =
-        typeof dae.addArrayEquation === "function"
+        !isInitial && typeof dae.addArrayEquation === "function"
           ? dae.addArrayEquation(finalLhs, finalRhs, shape)
-          : dae.addEquation(EqKind.Array, finalLhs, finalRhs);
+          : dae.addEquation(isInitial ? EqKind.InitialSimple : EqKind.Array, finalLhs, finalRhs);
       if (eqIdx >= 0) emittedEqIndices.push(eqIdx);
       const startB = node.startIndex ?? node.startOffset;
       const endB = node.endIndex ?? node.endOffset;

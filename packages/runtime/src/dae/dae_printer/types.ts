@@ -23,6 +23,7 @@ export interface PrinterState {
   insideState: boolean;
   isOldFrontend: boolean;
   insideDivLhs: boolean;
+  arenaPrefixes?: Set<string>;
 }
 
 /**

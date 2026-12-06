@@ -1151,6 +1151,8 @@ interface OperatorRecordInfo {
   isArray: boolean;
   arrayDim?: number | undefined;
   arrayDims?: number[] | undefined;
+  /** Dotted segment offset from end holding the unsubscripted array dim (0 = leaf segment). */
+  arraySegFromEnd?: number | undefined;
 }
 
 function getOperatorQualName(db: QueryDB, sym: SymbolEntry): string {
@@ -1232,12 +1234,13 @@ function toOperatorRecordInfo(
   arrayDims: number[] | undefined,
   db: QueryDB,
   flattener: FlattenerHostLike | null | undefined,
+  arraySegFromEnd?: number | undefined,
 ): OperatorRecordInfo | null {
   if (!rawClassSym) return null;
   const classSym = unwrapOperatorRecordSym(rawClassSym, db, flattener);
   if (!classSym) return null;
   const subtypeQual = rawClassSym.id !== classSym.id ? getOperatorQualName(db, rawClassSym) : undefined;
-  return { name: classSym.name, symId: classSym.id, subtypeQual, isArray, arrayDim, arrayDims };
+  return { name: classSym.name, symId: classSym.id, subtypeQual, isArray, arrayDim, arrayDims, arraySegFromEnd };
 }
 
 function qualifyOperatorFnName(
@@ -1459,21 +1462,32 @@ export function resolveOperatorRecord(
       }
       return null;
     };
-    const parts = pathStr
+    const rawParts = pathStr
       .split(".")
-      .map((p) => p.split("[")[0]!.trim())
+      .map((p) => p.trim())
       .filter(Boolean);
+    const parts = rawParts.map((p) => p.split("[")[0]!.trim()).filter(Boolean);
     if (parts.length === 0) return null;
+    const toSegDims = (compInst: ComponentInstanceData | null): number[] | undefined => {
+      const rawDims = compInst?.arrayDimensions as readonly RawArrayDimEntry[] | undefined;
+      return Array.isArray(rawDims) && rawDims.length > 0
+        ? rawDims.map((d) => (typeof d === "number" ? d : typeof d?.value === "number" ? d.value : 0))
+        : undefined;
+    };
     let curr: OperatorRecordInfo | null = findCompType(parts[0]!);
     if (!curr && parts.length > 1) {
-      // Walk regular component/connector hierarchy (e.g. `port_p.V_m` or `plug_p.pin[1].V_m`)
-      // to resolve the leaf type when the root segment is not itself an operator record.
+      // Walk regular component/connector hierarchy (e.g. `port_p.V_m` or `plug_p.pin[1].V_m` or `plug_p.pin.v`)
+      // to resolve the leaf type when the root segment is not itself an operator record, accumulating array dims
+      // across any unsubscripted intermediate segments (such as `plug_p.pin` in `plug_p.pin.v`).
       const candidateClassIds = [flattener?.currentClassId, flattener?.currentRootClassId].filter(
         (id, idx, arr): id is SymbolId => id != null && arr.indexOf(id) === idx,
       );
       for (const startClsId of candidateClassIds) {
         let clsId: SymbolId | undefined = startClsId;
         let leafInfo: OperatorRecordInfo | null = null;
+        const accumDims: number[] = [];
+        let accumIsArray = false;
+        let arraySegIdx = -1;
         for (let pi = 0; pi < parts.length && clsId !== undefined; pi++) {
           const segName = parts[pi]!;
           const els: SymbolId[] = db.query<SymbolId[]>("instantiate", clsId) ?? [];
@@ -1493,16 +1507,28 @@ export function resolveOperatorRecord(
             clsId = undefined;
             break;
           }
+          const compInst = db.query<ComponentInstanceData | null>("componentInstance", compSym.id);
+          const segMeta = compSym.metadata as ComponentMetaLike | undefined;
+          const segAlreadySubscripted = Boolean(rawParts[pi]?.includes("["));
+          if (!segAlreadySubscripted) {
+            const segDims = toSegDims(compInst);
+            const segIsArr = Boolean(
+              (segDims && segDims.length > 0) || segMeta?.isArray || compSym.name.includes("["),
+            );
+            if (segIsArr) {
+              accumIsArray = true;
+              arraySegIdx = pi;
+              if (segDims && segDims.length > 0) accumDims.push(...segDims);
+            }
+          }
           const nextCls: SymbolId | { id?: SymbolId | null } | null = db.query<
             SymbolId | { id?: SymbolId | null } | null
           >("classInstance", compSym.id);
           const nextClsId: SymbolId | undefined = typeof nextCls === "number" ? nextCls : (nextCls?.id ?? undefined);
           if (pi === parts.length - 1) {
-            const compInst = db.query<ComponentInstanceData | null>("componentInstance", compSym.id);
-            const fieldMeta = compSym.metadata as ComponentMetaLike | undefined;
             const typeSpec =
               compInst?.typeSpecifier ??
-              fieldMeta?.typeSpecifier ??
+              segMeta?.typeSpecifier ??
               db.query<string | null>("typeSpecifier", compSym.id);
             const resolvedT = db.query<SymbolEntry | null>("resolvedType", compSym.id);
             const nextClsSym = nextClsId !== undefined ? db.symbol(nextClsId) : undefined;
@@ -1512,16 +1538,18 @@ export function resolveOperatorRecord(
               (resolvedT && isOperatorRecordSubtypeSym(resolvedT, db, flattener) ? resolvedT : undefined) ??
               (typeSpec ? findOperatorRecordClassSym(typeSpec, db, flattener) : undefined);
             if (rawClassSym && isOperatorRecordSubtypeSym(rawClassSym, db, flattener)) {
-              const rawDims = compInst?.arrayDimensions as readonly RawArrayDimEntry[] | undefined;
-              const arrayDims =
-                Array.isArray(rawDims) && rawDims.length > 0
-                  ? rawDims.map((d) => (typeof d === "number" ? d : typeof d?.value === "number" ? d.value : 0))
-                  : undefined;
-              const isArray = Boolean(
-                (arrayDims && arrayDims.length > 0) || fieldMeta?.isArray || compSym.name.includes("["),
-              );
+              const arrayDims = accumDims.length > 0 ? accumDims : undefined;
               const arrayDim = arrayDims && arrayDims.length > 0 ? arrayDims[0] : 0;
-              leafInfo = toOperatorRecordInfo(rawClassSym, isArray, arrayDim, arrayDims, db, flattener);
+              const segFromEnd = accumIsArray && arraySegIdx >= 0 ? parts.length - 1 - arraySegIdx : undefined;
+              leafInfo = toOperatorRecordInfo(
+                rawClassSym,
+                accumIsArray,
+                arrayDim,
+                arrayDims,
+                db,
+                flattener,
+                segFromEnd,
+              );
             }
           } else {
             clsId = nextClsId;
@@ -1535,6 +1563,14 @@ export function resolveOperatorRecord(
       if (curr) return curr;
     }
     if (!curr) return checkComplexFieldsFallback();
+    if (rawParts[0]?.includes("[")) {
+      curr = { ...curr, isArray: false, arrayDim: 0, arrayDims: undefined, arraySegFromEnd: undefined };
+    } else if (curr.isArray) {
+      curr = { ...curr, arraySegFromEnd: parts.length - 1 };
+    }
+    const fieldAccumDims: number[] = curr.arrayDims ? [...curr.arrayDims] : [];
+    let fieldAccumIsArr = curr.isArray;
+    let fieldArrSegIdx = curr.isArray ? 0 : -1;
     for (let i = 1; i < parts.length; i++) {
       const fieldName = parts[i]!;
       const children: SymbolEntry[] = db.childrenOf(curr.symId).filter((c) => c.kind === "Component");
@@ -1551,16 +1587,21 @@ export function resolveOperatorRecord(
           ? resolvedT
           : findOperatorRecordClassSym(typeSpec, db, flattener);
       if (!rawClassSym) return checkComplexFieldsFallback();
-      const rawDims = compInst?.arrayDimensions as readonly RawArrayDimEntry[] | undefined;
-      const arrayDims: number[] | undefined =
-        Array.isArray(rawDims) && rawDims.length > 0
-          ? rawDims.map((d) => (typeof d === "number" ? d : typeof d?.value === "number" ? d.value : 0))
-          : undefined;
-      const isArray: boolean = Boolean(
-        (arrayDims && arrayDims.length > 0) || fieldMeta?.isArray || fieldSym.name.includes("["),
-      );
+      if (!rawParts[i]?.includes("[")) {
+        const segDims = toSegDims(compInst);
+        const segIsArr = Boolean(
+          (segDims && segDims.length > 0) || fieldMeta?.isArray || fieldSym.name.includes("["),
+        );
+        if (segIsArr) {
+          fieldAccumIsArr = true;
+          fieldArrSegIdx = i;
+          if (segDims && segDims.length > 0) fieldAccumDims.push(...segDims);
+        }
+      }
+      const arrayDims = fieldAccumDims.length > 0 ? fieldAccumDims : undefined;
       const arrayDim: number | undefined = arrayDims && arrayDims.length > 0 ? arrayDims[0] : 0;
-      const info = toOperatorRecordInfo(rawClassSym, isArray, arrayDim, arrayDims, db, flattener);
+      const segFromEnd = fieldAccumIsArr && fieldArrSegIdx >= 0 ? parts.length - 1 - fieldArrSegIdx : undefined;
+      const info = toOperatorRecordInfo(rawClassSym, fieldAccumIsArr, arrayDim, arrayDims, db, flattener, segFromEnd);
       if (!info) return checkComplexFieldsFallback();
       curr = info;
     }
@@ -1583,9 +1624,69 @@ export function resolveOperatorRecord(
           symId: res.symId,
           subtypeQual: res.subtypeQual,
           isArray: isSubscripted ? false : res.isArray,
-          arrayDim: res.arrayDim,
+          arrayDim: isSubscripted ? 0 : res.arrayDim,
           arrayDims: isSubscripted ? undefined : res.arrayDims,
+          arraySegFromEnd: isSubscripted ? undefined : res.arraySegFromEnd,
         };
+      }
+    } else if (
+      unwrapped &&
+      (nodeType === "if_expression" || unwrapped.children?.[0]?.text?.trim() === "if") &&
+      Array.isArray(unwrapped.children)
+    ) {
+      // Conditional expressions take the least-upper-bound operator record type across branches
+      // (e.g. `if c then ComplexMath.conj(u) else u` with Complex + ComplexInput -> base `Complex`).
+      const branchInfos: OperatorRecordInfo[] = [];
+      let expectBranch = false;
+      let allBranchesResolved = true;
+      for (const ch of unwrapped.children) {
+        const txt = ch.text?.trim();
+        if (expectBranch && ch.type !== "then" && ch.type !== "else") {
+          expectBranch = false;
+          const bInfo = resolveOperatorRecord(-1, ch, dae, db, flattener);
+          if (bInfo) {
+            branchInfos.push(bInfo);
+          } else {
+            allBranchesResolved = false;
+          }
+        }
+        if (txt === "then" || txt === "else") {
+          expectBranch = true;
+        }
+      }
+      if (allBranchesResolved && branchInfos.length > 0) {
+        const first = branchInfos[0]!;
+        if (branchInfos.every((b) => b.symId === first.symId)) {
+          const sameSubtype = branchInfos.every(
+            (b) => b.subtypeQual !== undefined && b.subtypeQual === first.subtypeQual,
+          );
+          return {
+            ...first,
+            subtypeQual: sameSubtype ? first.subtypeQual : undefined,
+          };
+        }
+      }
+    } else if (unwrapped && unwrapped.text) {
+      const bText = unwrapped.text.trim();
+      const parenIdx = bText.indexOf("(");
+      if (parenIdx > 0 && bText.endsWith(")")) {
+        const callee = stripLeadingDot(bText.slice(0, parenIdx).trim());
+        if (isValidDottedComponentPath(callee)) {
+          const shortFn = callee.split(".").pop() ?? callee;
+          const fnDae = dae.getFunction?.(callee) as FunctionDaeWithOutputs | undefined;
+          if (
+            callee === "Complex" ||
+            (callee.includes("ComplexMath.") && COMPLEX_MATH_COMPLEX_RETURN_FNS.has(shortFn)) ||
+            fnDae?.outputs?.[0]?.customType === "Complex"
+          ) {
+            const complexSym = db
+              .byName("Complex")
+              .find((e) => e.kind === "Class" && flattener?.isOperatorRecordSym?.(e));
+            if (complexSym) {
+              return { name: complexSym.name, symId: complexSym.id, isArray: false };
+            }
+          }
+        }
       }
     }
   }
@@ -1603,8 +1704,24 @@ export function resolveOperatorRecord(
             symId: res.symId,
             subtypeQual: res.subtypeQual,
             isArray: isSubscripted ? false : res.isArray,
-            arrayDim: res.arrayDim,
+            arrayDim: isSubscripted ? 0 : res.arrayDim,
             arrayDims: isSubscripted ? undefined : res.arrayDims,
+            arraySegFromEnd: isSubscripted ? undefined : res.arraySegFromEnd,
+          };
+        }
+      }
+    } else if (kind === ExprKind.ArrayCtor) {
+      const cnt = dae.getExprData1(exprId);
+      if (cnt > 0) {
+        const firstElemId = dae.getExprLeft(exprId);
+        const firstInfo = resolveOperatorRecord(firstElemId, undefined, dae, db, flattener);
+        if (firstInfo && !firstInfo.isArray) {
+          return {
+            ...firstInfo,
+            isArray: true,
+            arrayDim: cnt,
+            arrayDims: [cnt],
+            arraySegFromEnd: 0,
           };
         }
       }
@@ -1739,9 +1856,44 @@ export function dispatchBinaryOperator(
   const rightRec = isRightPrimitive ? null : resolveOperatorRecord(rightId, rightNode, dae, db, flattener);
   if (!leftRec && !rightRec) return null;
 
+  const cleanOp = stripOuterSingleQuotes(opName);
+  // In Modelica grammar, unary `-` has lower precedence than `*` and `/`, so `-a * b` means `-(a * b)`.
+  // Hoist unparenthesized left unary negation out of operator-record multiplication/division to match OMC.
+  const leftTrimmed = leftNode?.text?.trimStart() ?? "";
+  if ((cleanOp === "*" || cleanOp === "/") && leftTrimmed.startsWith("-") && leftId >= 0) {
+    let posLeftId = -1;
+    if (leftKind === ExprKind.Call && dae.getExprRight(leftId) === 1) {
+      const fn = dae.interner.resolve(dae.getExprData1(leftId)) || "";
+      if (fn.endsWith(".'-'.negate") || fn.endsWith(".'-'")) {
+        posLeftId = dae.getExprLeft(leftId);
+      }
+    } else if (
+      leftKind === ExprKind.Negate ||
+      (leftKind === ExprKind.Unary && (dae.getExprData1(leftId) as UnaryOp) === UnaryOp.Negate)
+    ) {
+      posLeftId = dae.getExprLeft(leftId);
+    } else if (leftKind === ExprKind.RealLiteral && dae.getExprRealValue(leftId) < 0) {
+      posLeftId = dae.addRealLiteral(-dae.getExprRealValue(leftId));
+    } else if (leftKind === ExprKind.IntLiteral && dae.getExprData1(leftId) < 0) {
+      posLeftId = dae.addIntLiteral(-dae.getExprData1(leftId));
+    }
+    if (posLeftId >= 0) {
+      const unnegLeftNode =
+        leftNode?.type === "unary_expression" && Array.isArray(leftNode.children) && leftNode.children.length > 0
+          ? leftNode.children[leftNode.children.length - 1]
+          : undefined;
+      const innerRes = dispatchBinaryOperator(opName, posLeftId, rightId, unnegLeftNode, rightNode, dae, db, flattener);
+      if (innerRes !== null && innerRes >= 0 && dae.getExprKind(innerRes) !== ExprKind.ArrayCtor) {
+        const negRes = dispatchUnaryOperator("'-'", innerRes, undefined, dae, db, flattener);
+        if (negRes !== null && negRes >= 0) {
+          return negRes;
+        }
+      }
+    }
+  }
+
   const recSym = (leftRec ?? rightRec)!;
   const ops = db.query<Map<string, OperatorOverloadInfo[]> | null>("operatorFunctions", recSym.symId);
-  const cleanOp = stripOuterSingleQuotes(opName);
   const rawCandidates: OperatorOverloadInfo[] = ops ? [...(ops.get(opName) ?? []), ...(ops.get(cleanOp) ?? [])] : [];
   if (rightRec && rightRec.symId !== leftRec?.symId) {
     const rOps = db.query<Map<string, OperatorOverloadInfo[]> | null>("operatorFunctions", rightRec.symId);
@@ -1976,20 +2128,75 @@ export function dispatchBinaryOperator(
       }
       flattener?.usedOperatorFunctions?.set(bestScalarOverload.qualifiedName, bestScalarOverload.funcSymId);
       const elemFnQual = qualifyOperatorFnName(bestScalarOverload.qualifiedName, recSym.name, leftRec, rightRec);
-      const leftBase = leftNode?.text?.trim() ?? "";
-      const rightBase = rightNode?.text?.trim() ?? "";
+      const getOperandBaseName = (id: number, node: FlattenerCstNode | null | undefined): string => {
+        if (id >= 0 && dae.getExprKind(id) === ExprKind.Name) {
+          return dae.interner.resolve(dae.getExprData1(id)) || node?.text?.trim() || "";
+        }
+        return node?.text?.trim() ?? "";
+      };
+      const splitDottedPath = (pathStr: string): string[] => {
+        const segs: string[] = [];
+        let depth = 0;
+        let last = 0;
+        for (let ci = 0; ci < pathStr.length; ci++) {
+          const ch = pathStr[ci];
+          if (ch === "[") depth++;
+          else if (ch === "]" && depth > 0) depth--;
+          else if (ch === "." && depth === 0) {
+            segs.push(pathStr.slice(last, ci));
+            last = ci + 1;
+          }
+        }
+        segs.push(pathStr.slice(last));
+        return segs;
+      };
+      const subscriptSegment = (base: string, idx: number, segFromEnd: number | undefined): string => {
+        if (segFromEnd && segFromEnd > 0) {
+          const segs = splitDottedPath(base);
+          const targetIdx = segs.length - 1 - segFromEnd;
+          if (targetIdx >= 0 && targetIdx < segs.length) {
+            segs[targetIdx] = `${segs[targetIdx]}[${idx}]`;
+            return segs.join(".");
+          }
+        }
+        return `${base}[${idx}]`;
+      };
+      const leftArrElems =
+        isLeftArr && leftId >= 0 && dae.getExprKind(leftId) === ExprKind.ArrayCtor
+          ? getArrayCtorElements(leftId, dae)
+          : null;
+      const rightArrElems =
+        isRightArr && rightId >= 0 && dae.getExprKind(rightId) === ExprKind.ArrayCtor
+          ? getArrayCtorElements(rightId, dae)
+          : null;
+      const leftBase = getOperandBaseName(leftId, leftNode);
+      const rightBase = getOperandBaseName(rightId, rightNode);
       const elemCallIds: number[] = [];
       for (let i = 1; i <= arrDim; i++) {
         let elLeftId = leftId;
         let elRightId = rightId;
         if (isLeftArr) {
-          elLeftId = dae.addExpression(ExprKind.Name, dae.interner.intern(`${leftBase}[${i}]`));
+          if (leftArrElems && i - 1 < leftArrElems.length) {
+            elLeftId = leftArrElems[i - 1]!;
+          } else {
+            elLeftId = dae.addExpression(
+              ExprKind.Name,
+              dae.interner.intern(subscriptSegment(leftBase, i, leftRec?.arraySegFromEnd)),
+            );
+          }
         } else if (leftRec === null) {
           const coerced = coerceToOperatorRecord(leftId, recSym.symId, recSym.name, dae, db, flattener);
           if (coerced !== null) elLeftId = coerced;
         }
         if (isRightArr) {
-          elRightId = dae.addExpression(ExprKind.Name, dae.interner.intern(`${rightBase}[${i}]`));
+          if (rightArrElems && i - 1 < rightArrElems.length) {
+            elRightId = rightArrElems[i - 1]!;
+          } else {
+            elRightId = dae.addExpression(
+              ExprKind.Name,
+              dae.interner.intern(subscriptSegment(rightBase, i, rightRec?.arraySegFromEnd)),
+            );
+          }
         } else if (rightRec === null) {
           const coerced = coerceToOperatorRecord(rightId, recSym.symId, recSym.name, dae, db, flattener);
           if (coerced !== null) elRightId = coerced;

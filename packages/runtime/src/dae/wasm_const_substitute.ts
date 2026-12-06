@@ -5,6 +5,7 @@
  * over {@link DAEBuilder} linear-memory arenas.
  */
 
+import type { QueryDB, SymbolEntry, SymbolId } from "../runtime.js";
 import {
   evaluateConstantArenaExpression,
   getArenaFoldDbContext,
@@ -22,6 +23,174 @@ import {
   isLiteralZero,
   isRealTypedArenaExpr,
 } from "./wasm_fold_helpers.js";
+
+type EnumDimInfo = { enumFqn: string; literals: string[] } | null;
+
+const dbTableDimEnumCache = new WeakMap<QueryDB, Map<string, EnumDimInfo[] | null>>();
+
+function getDbSymFqn(db: QueryDB, sym: SymbolEntry): string {
+  const parts: string[] = [sym.name];
+  let cur: SymbolEntry | undefined = sym;
+  for (let hop = 0; hop < 32 && cur?.parentId != null; hop++) {
+    const parent = db.symbol(cur.parentId);
+    if (!parent) break;
+    parts.push(parent.name);
+    cur = parent;
+  }
+  return parts.reverse().join(".");
+}
+
+function resolveDbSymPath(db: QueryDB, rawPath: string, scopeId: SymbolId, depth = 0): SymbolEntry | null {
+  if (depth > 8) return null;
+  const clean = rawPath.startsWith(".") ? rawPath.slice(1) : rawPath;
+  if (!clean || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(clean)) return null;
+  const rn = db.query<((q: string) => SymbolEntry | null) | null>("resolveName", scopeId);
+  const direct = rn?.(rawPath) ?? rn?.(clean) ?? null;
+  if (direct) return direct;
+
+  const segs = clean.split(".");
+  if (segs.length === 0) return null;
+  const firstSeg = segs[0]!;
+  let cur: SymbolEntry | null = rn?.(firstSeg) ?? null;
+  if (!cur) {
+    let scId: SymbolId | null | undefined = scopeId;
+    for (let hop = 0; hop < 16 && scId != null && !cur; hop++) {
+      const cstText = (db.cstNode(scId) as { text?: string } | null | undefined)?.text ?? "";
+      const impMatch = new RegExp(`\\bimport\\s+${firstSeg}\\s*=\\s*([A-Za-z_][A-Za-z0-9_.]*)\\s*;`).exec(cstText);
+      if (impMatch?.[1]) {
+        cur = resolveDbSymPath(db, impMatch[1], scId, depth + 1);
+        break;
+      }
+      scId = db.symbol(scId)?.parentId;
+    }
+  }
+  if (!cur) {
+    cur =
+      (db.byName(firstSeg) || []).find(
+        (s) => s.parentId == null && (s.kind === "Class" || s.kind === "Package" || s.kind === "Type"),
+      ) ?? null;
+  }
+  for (let i = 1; i < segs.length && cur; i++) {
+    const seg = segs[i]!;
+    let targetId: SymbolId | null = cur.id;
+    if (cur.kind === "Component") {
+      targetId = db.query<SymbolId | null>("classInstance", cur.id);
+    }
+    if (targetId == null) return null;
+    const kids: SymbolEntry[] = db.childrenOf(targetId) || [];
+    cur =
+      kids.find((c) => c.name === seg) ??
+      db.query<((q: string) => SymbolEntry | null) | null>("resolveName", targetId)?.(seg) ??
+      null;
+  }
+  return cur;
+}
+
+function splitTopLevelCommas(text: string): string[] {
+  const res: string[] = [];
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (!inSingle && !inDouble) {
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        res.push(text.slice(start, i));
+        start = i + 1;
+      }
+    }
+  }
+  res.push(text.slice(start));
+  return res;
+}
+
+function resolveDbEnumTypeInfo(db: QueryDB, scopeId: SymbolId, typeRef: string): EnumDimInfo {
+  let es = resolveDbSymPath(db, typeRef, scopeId);
+  for (let hop = 0; hop < 8 && es; hop++) {
+    const metaLits = (es.metadata as { literals?: unknown } | undefined)?.literals;
+    const cstText = (db.cstNode(es.id) as { text?: string } | null | undefined)?.text ?? "";
+    if (Array.isArray(metaLits) || /\benumeration\s*\(/.test(cstText)) break;
+    const nextBase = db.query<SymbolEntry | null>("resolvedBaseClass", es.id);
+    if (nextBase && nextBase.id !== es.id) {
+      es = nextBase;
+      continue;
+    }
+    break;
+  }
+  if (!es) return null;
+  let literals: string[] | null = null;
+  const cstText = (db.cstNode(es.id) as { text?: string } | null | undefined)?.text ?? "";
+  const m = /\benumeration\s*\(([^)]+)\)/.exec(cstText);
+  if (m) {
+    literals = splitTopLevelCommas(m[1]!).map((entry) => {
+      const t = entry.trim();
+      if (t.startsWith("'")) {
+        const endQ = t.indexOf("'", 1);
+        return endQ > 0 ? t.slice(0, endQ + 1) : t;
+      }
+      return t.split(/\s+/)[0] ?? t;
+    });
+  } else {
+    const metaLits = (es.metadata as { literals?: unknown } | undefined)?.literals;
+    if (Array.isArray(metaLits) && metaLits.length > 0) {
+      literals = metaLits.map((l) => String(l));
+    }
+  }
+  if (!literals || literals.length === 0) return null;
+  return { enumFqn: getDbSymFqn(db, es), literals };
+}
+
+function resolveDbTableEnumSubscripts(arena: DAEBuilder, baseName: string, subIds: number[]): number[] {
+  if (arena.extensionMetadata?.["skipConstantTableInlining"]) return subIds;
+  if (!subIds.some((id) => arena.getExprKind(id) === ExprKind.IntLiteral)) return subIds;
+  const dbCtx = getArenaFoldDbContext(arena);
+  if (!dbCtx) return subIds;
+
+  let cache = dbTableDimEnumCache.get(dbCtx.db);
+  if (!cache) {
+    cache = new Map();
+    dbTableDimEnumCache.set(dbCtx.db, cache);
+  }
+  const cacheKey = `${dbCtx.scopeId}:${baseName}`;
+  let dimEnums = cache.get(cacheKey);
+  if (dimEnums === undefined) {
+    dimEnums = null;
+    const sym = resolveDbSymPath(dbCtx.db, baseName, dbCtx.scopeId);
+    if (sym && sym.kind === "Component") {
+      const declDims = dbCtx.db.query<Array<{ kind?: string; text?: string }> | null>("arrayDimensions", sym.id);
+      if (Array.isArray(declDims) && declDims.length > 0) {
+        const evalScope = sym.parentId ?? dbCtx.scopeId;
+        const resolved = declDims.map((d) =>
+          d?.kind === "expression" && typeof d.text === "string"
+            ? resolveDbEnumTypeInfo(dbCtx.db, evalScope, d.text.trim())
+            : null,
+        );
+        if (resolved.some((e) => e !== null)) dimEnums = resolved;
+      }
+    }
+    cache.set(cacheKey, dimEnums);
+  }
+  if (!dimEnums) return subIds;
+
+  let changed = false;
+  const out = subIds.map((sId, idx) => {
+    const info = idx < dimEnums!.length ? dimEnums![idx] : null;
+    if (info && arena.getExprKind(sId) === ExprKind.IntLiteral) {
+      const ord = arena.getExprData1(sId);
+      if (ord >= 1 && ord <= info.literals.length) {
+        changed = true;
+        return arena.addEnumLiteral(ord, `${info.enumFqn}.${info.literals[ord - 1]}`);
+      }
+    }
+    return sId;
+  });
+  return changed ? out : subIds;
+}
 
 /**
  * Simplifies an expression by resolving IfElse branches whose condition evaluates to constant.
@@ -761,7 +930,8 @@ export function substituteArenaConstants(
             nameToIdx,
           );
           if (arrayExprId >= 0) {
-            const sliced = sliceArrayCtorConstSubs(arena, arrayExprId, subExprIds, constMap, nameToIdx);
+            const fixedSubIds = resolveDbTableEnumSubscripts(arena, parsed.baseName, subExprIds);
+            const sliced = sliceArrayCtorConstSubs(arena, arrayExprId, fixedSubIds, constMap, nameToIdx);
             if (sliced.remainingSubs.length === 0) {
               return sliced.baseExprId;
             }
@@ -1120,6 +1290,35 @@ export function substituteArenaConstants(
       if (typeof folded === "string") {
         return arena.addStringLiteral(folded);
       }
+      if (arena.extensionMetadata?.["omcCompatibility"] && fnName === "delay" && args.length >= 2) {
+        const delayTimeId = args[1]!;
+        let allowZeroSimplify = true;
+        if (arena.getExprKind(delayTimeId) === ExprKind.Name) {
+          const dtName = arena.interner.resolve(arena.getExprData1(delayTimeId));
+          const dtIdx = dtName ? (nameToIdx ? nameToIdx.get(dtName) : arena.getVarIdxByName(dtName)) : undefined;
+          if (dtIdx !== undefined && dtIdx >= 0) {
+            const vb = arena.getVarVariability(dtIdx);
+            if (vb !== Variability.Constant && !(vb === Variability.Parameter && arena.isVarFixed(dtIdx))) {
+              allowZeroSimplify = false;
+            }
+          }
+        }
+        if (allowZeroSimplify) {
+          const delayVal = evaluateConstantArenaExpression(
+            arena,
+            delayTimeId,
+            constMap._allParamMap ?? constMap,
+            nameToIdx,
+            0,
+            undefined,
+            undefined,
+            false,
+          );
+          if (typeof delayVal === "number" && delayVal === 0) {
+            return args[0]!;
+          }
+        }
+      }
       return callId;
     }
     case ExprKind.ArrayCtor: {
@@ -1168,6 +1367,11 @@ export function substituteArenaConstants(
           const resolved = resolveConstantTableArrayExpr(arena, baseName, subCount, constMap, nameToIdx);
           elemVarType = resolved.elemVarType;
           if (resolved.arrayExprId >= 0) {
+            const fixedSubs = resolveDbTableEnumSubscripts(arena, baseName, effectiveSubs);
+            if (fixedSubs !== effectiveSubs) {
+              effectiveSubs = fixedSubs;
+              anyChanged = true;
+            }
             newBase = resolved.arrayExprId;
             anyChanged = true;
           }

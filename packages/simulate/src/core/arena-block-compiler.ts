@@ -69,6 +69,239 @@ export interface ArenaBlockCompilerHost {
 }
 
 /**
+ * Resolves a constant integer subscripted variable name `base[i,j,...]` when all indices
+ * are numeric literals, returning `null` for dynamic or non-constant subscripts.
+ */
+function resolveConstSubscriptName(arena: DAEBuilder, exprId: number): string | null {
+  const baseId = arena.getExprData1(exprId);
+  if (baseId < 0 || arena.getExprKind(baseId) !== ExprKind.Name) return null;
+  const baseName = arena.interner.resolve(arena.getExprData1(baseId));
+  if (!baseName) return null;
+  const firstIdxId = arena.getExprLeft(exprId);
+  const rawCount = arena.getExprRight(exprId);
+  const idxCount =
+    rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstIdxId >= 0 && firstIdxId !== 0xffffffff ? 1 : 0;
+  if (idxCount <= 0) return null;
+  const parts: string[] = [];
+  for (let i = 0; i < idxCount; i++) {
+    const idxExprId = i === 0 ? firstIdxId : arena.getExprLeft(exprId + i);
+    if (idxExprId < 0) return null;
+    const ik = arena.getExprKind(idxExprId);
+    if (ik === ExprKind.IntLiteral || ik === ExprKind.BoolLiteral || ik === ExprKind.EnumLiteral) {
+      parts.push(String(arena.getExprData1(idxExprId)));
+    } else if (ik === ExprKind.RealLiteral) {
+      const rv = arena.getExprRealValue(idxExprId);
+      if (!Number.isInteger(rv)) return null;
+      parts.push(String(rv));
+    } else {
+      return null;
+    }
+  }
+  return `${baseName}[${parts.join(",")}]`;
+}
+
+/**
+ * Resolves a scalarized `Complex` record expression into `{ reJs, imJs }` JavaScript snippets
+ * reading the underlying `.re` / `.im` slots directly from `env`.
+ */
+function resolveComplexPartsJs(
+  arena: DAEBuilder,
+  exprId: number,
+  depth = 0,
+): { reJs: string; imJs: string } | null {
+  if (exprId < 0 || depth > 12) return null;
+  const kind = arena.getExprKind(exprId);
+  if (kind === ExprKind.Name || kind === ExprKind.Subscript) {
+    const baseName =
+      kind === ExprKind.Name
+        ? arena.interner.resolve(arena.getExprData1(exprId))
+        : resolveConstSubscriptName(arena, exprId);
+    if (!baseName) return null;
+    const reIdx = arena.getVarIdxByName(`${baseName}.re`);
+    const imIdx = arena.getVarIdxByName(`${baseName}.im`);
+    if (reIdx >= 0 && imIdx >= 0) {
+      return {
+        reJs: `env[${arena.getVarNameId(reIdx)}]`,
+        imJs: `env[${arena.getVarNameId(imIdx)}]`,
+      };
+    }
+    return null;
+  }
+  if (kind === ExprKind.Negate || (kind === ExprKind.Unary && arena.getExprData1(exprId) === UnaryOp.Negate)) {
+    const inner = resolveComplexPartsJs(arena, arena.getExprLeft(exprId), depth + 1);
+    return inner ? { reJs: `(-(${inner.reJs}))`, imJs: `(-(${inner.imJs}))` } : null;
+  }
+  if (kind === ExprKind.Binary) {
+    const op = arena.getExprData1(exprId);
+    const lId = arena.getExprLeft(exprId);
+    const rId = arena.getExprRight(exprId);
+    const lc = resolveComplexPartsJs(arena, lId, depth + 1);
+    const rc = resolveComplexPartsJs(arena, rId, depth + 1);
+    if (!lc && !rc) return null;
+    if (op === BinOp.Add || op === BinOp.ElemAdd) {
+      const lr = lc ? lc.reJs : arenaExprToJs(arena, lId);
+      const li = lc ? lc.imJs : "0";
+      const rr = rc ? rc.reJs : arenaExprToJs(arena, rId);
+      const ri = rc ? rc.imJs : "0";
+      return { reJs: `((${lr}) + (${rr}))`, imJs: `((${li}) + (${ri}))` };
+    }
+    if (op === BinOp.Sub || op === BinOp.ElemSub) {
+      const lr = lc ? lc.reJs : arenaExprToJs(arena, lId);
+      const li = lc ? lc.imJs : "0";
+      const rr = rc ? rc.reJs : arenaExprToJs(arena, rId);
+      const ri = rc ? rc.imJs : "0";
+      return { reJs: `((${lr}) - (${rr}))`, imJs: `((${li}) - (${ri}))` };
+    }
+    if (op === BinOp.Mul || op === BinOp.ElemMul) {
+      if (lc && rc) {
+        return {
+          reJs: `((${lc.reJs}) * (${rc.reJs}) - (${lc.imJs}) * (${rc.imJs}))`,
+          imJs: `((${lc.reJs}) * (${rc.imJs}) + (${lc.imJs}) * (${rc.reJs}))`,
+        };
+      }
+      const c = lc ?? rc!;
+      const s = arenaExprToJs(arena, lc ? rId : lId);
+      return { reJs: `((${c.reJs}) * (${s}))`, imJs: `((${c.imJs}) * (${s}))` };
+    }
+    if (op === BinOp.Div || op === BinOp.ElemDiv) {
+      if (lc && !rc) {
+        const s = arenaExprToJs(arena, rId);
+        return { reJs: `((${lc.reJs}) / (${s}))`, imJs: `((${lc.imJs}) / (${s}))` };
+      }
+      if (lc && rc) {
+        const den = `((${rc.reJs}) * (${rc.reJs}) + (${rc.imJs}) * (${rc.imJs}))`;
+        return {
+          reJs: `(((${lc.reJs}) * (${rc.reJs}) + (${lc.imJs}) * (${rc.imJs})) / ${den})`,
+          imJs: `(((${lc.imJs}) * (${rc.reJs}) - (${lc.reJs}) * (${rc.imJs})) / ${den})`,
+        };
+      }
+    }
+    return null;
+  }
+  if (kind === ExprKind.Call) {
+    const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+    const argc = arena.getExprRight(exprId);
+    const firstArg = arena.getExprLeft(exprId);
+    if (fnName === "Complex" || fnName.endsWith(".Complex") || fnName.endsWith(".'constructor'.fromReal")) {
+      if (argc >= 2) {
+        return {
+          reJs: arenaExprToJs(arena, firstArg),
+          imJs: arenaExprToJs(arena, arena.getExprLeft(exprId + 1)),
+        };
+      }
+      if (argc === 1) {
+        return { reJs: arenaExprToJs(arena, firstArg), imJs: "0" };
+      }
+    }
+    if (fnName === "Modelica.ComplexMath.conj" || fnName === "ComplexMath.conj" || fnName === "conj") {
+      const inner = argc >= 1 ? resolveComplexPartsJs(arena, firstArg, depth + 1) : null;
+      return inner ? { reJs: inner.reJs, imJs: `(-(${inner.imJs}))` } : null;
+    }
+    if (fnName === "Modelica.ComplexMath.fromPolar" || fnName === "ComplexMath.fromPolar") {
+      if (argc >= 2) {
+        const lenJs = arenaExprToJs(arena, firstArg);
+        const phiJs = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
+        return {
+          reJs: `((${lenJs}) * Math.cos(${phiJs}))`,
+          imJs: `((${lenJs}) * Math.sin(${phiJs}))`,
+        };
+      }
+    }
+    if (fnName === "noEvent" || fnName === "homotopy") {
+      return argc >= 1 ? resolveComplexPartsJs(arena, firstArg, depth + 1) : null;
+    }
+    if (fnName === "smooth") {
+      return argc > 1
+        ? resolveComplexPartsJs(arena, arena.getExprLeft(exprId + 1), depth + 1)
+        : argc >= 1
+          ? resolveComplexPartsJs(arena, firstArg, depth + 1)
+          : null;
+    }
+    if (fnName.endsWith(".'-'.negate") && argc >= 1) {
+      const inner = resolveComplexPartsJs(arena, firstArg, depth + 1);
+      return inner ? { reJs: `(-(${inner.reJs}))`, imJs: `(-(${inner.imJs}))` } : null;
+    }
+    if (fnName.endsWith(".'+'.add") && argc >= 2) {
+      const l = resolveComplexPartsJs(arena, firstArg, depth + 1);
+      const r = resolveComplexPartsJs(arena, arena.getExprLeft(exprId + 1), depth + 1);
+      if (l && r) return { reJs: `((${l.reJs}) + (${r.reJs}))`, imJs: `((${l.imJs}) + (${r.imJs}))` };
+    }
+    if (fnName.endsWith(".'-'.subtract") && argc >= 2) {
+      const l = resolveComplexPartsJs(arena, firstArg, depth + 1);
+      const r = resolveComplexPartsJs(arena, arena.getExprLeft(exprId + 1), depth + 1);
+      if (l && r) return { reJs: `((${l.reJs}) - (${r.reJs}))`, imJs: `((${l.imJs}) - (${r.imJs}))` };
+    }
+    if (fnName.endsWith(".'*'.multiply") && argc >= 2) {
+      const a0 = firstArg;
+      const a1 = arena.getExprLeft(exprId + 1);
+      const l = resolveComplexPartsJs(arena, a0, depth + 1);
+      const r = resolveComplexPartsJs(arena, a1, depth + 1);
+      if (l && r) {
+        return {
+          reJs: `((${l.reJs}) * (${r.reJs}) - (${l.imJs}) * (${r.imJs}))`,
+          imJs: `((${l.reJs}) * (${r.imJs}) + (${l.imJs}) * (${r.reJs}))`,
+        };
+      }
+      if (l || r) {
+        const c = l ?? r!;
+        const s = arenaExprToJs(arena, l ? a1 : a0);
+        return { reJs: `((${c.reJs}) * (${s}))`, imJs: `((${c.imJs}) * (${s}))` };
+      }
+    }
+    if (fnName.endsWith(".'/'.divide") && argc >= 2) {
+      const a0 = firstArg;
+      const a1 = arena.getExprLeft(exprId + 1);
+      const l = resolveComplexPartsJs(arena, a0, depth + 1);
+      const r = resolveComplexPartsJs(arena, a1, depth + 1);
+      if (l && !r) {
+        const s = arenaExprToJs(arena, a1);
+        return { reJs: `((${l.reJs}) / (${s}))`, imJs: `((${l.imJs}) / (${s}))` };
+      }
+      if (l && r) {
+        const den = `((${r.reJs}) * (${r.reJs}) + (${r.imJs}) * (${r.imJs}))`;
+        return {
+          reJs: `(((${l.reJs}) * (${r.reJs}) + (${l.imJs}) * (${r.imJs})) / ${den})`,
+          imJs: `(((${l.imJs}) * (${r.reJs}) - (${l.reJs}) * (${r.imJs})) / ${den})`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves a 1D scalarized array expression into an array of JS expressions reading each element.
+ */
+function resolveArrayElementsJs(arena: DAEBuilder, exprId: number): string[] | null {
+  if (exprId < 0) return null;
+  const kind = arena.getExprKind(exprId);
+  if (kind === ExprKind.Name) {
+    const name = arena.interner.resolve(arena.getExprData1(exprId));
+    if (!name) return null;
+    const elems: string[] = [];
+    for (let k = 1; k <= 64; k++) {
+      const vIdx = arena.getVarIdxByName(`${name}[${k}]`);
+      if (vIdx < 0) break;
+      elems.push(`env[${arena.getVarNameId(vIdx)}]`);
+    }
+    return elems.length > 0 ? elems : null;
+  }
+  if (kind === ExprKind.ArrayCtor) {
+    const count = arena.getExprData1(exprId);
+    if (count <= 0 || count > 64) return null;
+    const redirect = arena.getExprRight(exprId);
+    const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : exprId;
+    const elems: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const elemId = i === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(baseId + i);
+      elems.push(arenaExprToJs(arena, elemId));
+    }
+    return elems;
+  }
+  return null;
+}
+
+/**
  * Recursively lowers an arena expression (`exprId`) into a JavaScript expression string reading `env[nameId]`.
  */
 export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
@@ -212,6 +445,78 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
         return argCount > 0 ? `(${arenaExprToJs(arena, firstArg)})` : "0";
       }
 
+      if (
+        fnName === "Modelica.ComplexMath.abs" ||
+        fnName === "ComplexMath.abs" ||
+        cleanFn === "abs"
+      ) {
+        const cParts = argCount >= 1 ? resolveComplexPartsJs(arena, firstArg) : null;
+        if (cParts) return `Math.hypot(${cParts.reJs}, ${cParts.imJs})`;
+      }
+
+      if (
+        fnName === "Modelica.ComplexMath.arg" ||
+        fnName === "ComplexMath.arg" ||
+        cleanFn === "arg"
+      ) {
+        const cParts = argCount >= 1 ? resolveComplexPartsJs(arena, firstArg) : null;
+        if (cParts) {
+          if (argCount >= 2) {
+            const phi0 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
+            return `((w, p0) => p0 === 0 ? w : w + 6.283185307179586 * Math.floor((3.141592653589793 + p0 - w) / 6.283185307179586))(Math.atan2(${cParts.imJs}, ${cParts.reJs}), ${phi0})`;
+          }
+          return `Math.atan2(${cParts.imJs}, ${cParts.reJs})`;
+        }
+      }
+
+      if (
+        fnName === "Modelica.ComplexMath.real" ||
+        fnName === "ComplexMath.real" ||
+        cleanFn === "real"
+      ) {
+        const cParts = argCount >= 1 ? resolveComplexPartsJs(arena, firstArg) : null;
+        if (cParts) return `(${cParts.reJs})`;
+      }
+
+      if (
+        fnName === "Modelica.ComplexMath.imag" ||
+        fnName === "ComplexMath.imag" ||
+        cleanFn === "imag"
+      ) {
+        const cParts = argCount >= 1 ? resolveComplexPartsJs(arena, firstArg) : null;
+        if (cParts) return `(${cParts.imJs})`;
+      }
+
+      if (fnName === "Modelica.Electrical.Machines.SpacePhasors.Functions.activePower" && argCount === 2) {
+        const vElems = resolveArrayElementsJs(arena, firstArg);
+        const iElems = resolveArrayElementsJs(arena, arena.getExprLeft(exprId + 1));
+        if (vElems && iElems && vElems.length === 3 && iElems.length === 3) {
+          return `((v1, v2, v3, i1, i2, i3) => { const vx = v1 - 0.5 * (v2 + v3); const vy = 0.8660254037844386 * (v2 - v3); const ix = i1 - 0.5 * (i2 + i3); const iy = 0.8660254037844386 * (i2 - i3); return (2 / 3) * (vx * ix + vy * iy); })(${vElems[0]}, ${vElems[1]}, ${vElems[2]}, ${iElems[0]}, ${iElems[1]}, ${iElems[2]})`;
+        }
+      }
+
+      if (
+        (fnName === "Modelica.Electrical.Polyphase.Functions.activePower" ||
+          fnName === "Modelica.Electrical.QuasiStatic.Polyphase.Functions.activePower") &&
+        argCount === 2
+      ) {
+        const vElems = resolveArrayElementsJs(arena, firstArg);
+        const iElems = resolveArrayElementsJs(arena, arena.getExprLeft(exprId + 1));
+        if (vElems && iElems && vElems.length > 0 && vElems.length === iElems.length) {
+          return `(${vElems.map((ve, idx) => `(${ve}) * (${iElems[idx]})`).join(" + ")})`;
+        }
+      }
+
+      if (
+        (fnName.endsWith("Polyphase.Functions.quasiRMS") || fnName === "quasiRMS") &&
+        argCount === 1
+      ) {
+        const xElems = resolveArrayElementsJs(arena, firstArg);
+        if (xElems && xElems.length > 0) {
+          return `Math.sqrt((${xElems.map((xe) => `(${xe}) * (${xe})`).join(" + ")}) / ${xElems.length})`;
+        }
+      }
+
       const arg = arenaExprToJs(arena, firstArg);
 
       if (cleanFn === "sin") return `Math.sin(${arg})`;
@@ -231,20 +536,44 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
       if (cleanFn === "sign") return `Math.sign(${arg})`;
       if (cleanFn === "ceil") return `Math.ceil(${arg})`;
       if (cleanFn === "floor" || cleanFn === "integer") return `Math.floor(${arg})`;
+      if (cleanFn === "round") return `Math.round(${arg})`;
+      if (cleanFn === "wrapAngle") {
+        const pos = argCount >= 2 ? arenaExprToJs(arena, arena.getExprLeft(exprId + 1)) : "0";
+        return `((u, pos) => { const y = u - Math.floor(u / 6.283185307179586) * 6.283185307179586; return (y > 3.141592653589793 && pos === 0) ? y - 6.283185307179586 : y; })(${arg}, ${pos})`;
+      }
       if (
         cleanFn === "noEvent" ||
         cleanFn === "homotopy" ||
         cleanFn === "/*Real*/" ||
         cleanFn === "/*Integer*/" ||
-        cleanFn === "/*Boolean*/"
+        cleanFn === "/*Boolean*/" ||
+        cleanFn === "Real" ||
+        cleanFn === "Integer" ||
+        cleanFn === "Boolean"
       )
         return `(${arg})`;
 
       if (argCount === 2) {
         const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
-        if (cleanFn === "atan2") return `Math.atan2(${arg}, ${arg1})`;
-        if (cleanFn === "max") return `Math.max(${arg}, ${arg1})`;
+        if (cleanFn === "atan2" || cleanFn === "atan3") return `Math.atan2(${arg}, ${arg1})`;
+        if (cleanFn === "max" || cleanFn === "$OMC$PositiveMax") return `Math.max(${arg}, ${arg1})`;
         if (cleanFn === "min") return `Math.min(${arg}, ${arg1})`;
+        if (cleanFn === "mod") return `((a, b) => b !== 0 ? a - Math.floor(a / b) * b : 0)(${arg}, ${arg1})`;
+        if (cleanFn === "rem") return `((a, b) => b !== 0 ? a - Math.trunc(a / b) * b : 0)(${arg}, ${arg1})`;
+        if (cleanFn === "div") return `((a, b) => b !== 0 ? Math.trunc(a / b) : 0)(${arg}, ${arg1})`;
+        if (cleanFn === "pow") return `Math.pow(${arg}, ${arg1})`;
+      }
+
+      if (argCount >= 3 && cleanFn === "atan3") {
+        const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
+        const arg2 = arenaExprToJs(arena, arena.getExprLeft(exprId + 2));
+        return `((w, y0) => y0 === 0 ? w : w + 6.283185307179586 * Math.floor((3.141592653589793 + y0 - w) / 6.283185307179586))(Math.atan2(${arg}, ${arg1}), ${arg2})`;
+      }
+
+      if (argCount >= 3 && cleanFn === "semiLinear") {
+        const arg1 = arenaExprToJs(arena, arena.getExprLeft(exprId + 1));
+        const arg2 = arenaExprToJs(arena, arena.getExprLeft(exprId + 2));
+        return `((x, kp, kn) => x >= 0 ? kp * x : kn * x)(${arg}, ${arg1}, ${arg2})`;
       }
 
       if (fnName.includes("getTable1DValue") || fnName.includes("CombiTable1D_getValue")) {
@@ -280,6 +609,13 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
       return `helpers.evalExpr(${exprId}, env)`;
     }
     case ExprKind.Subscript: {
+      const constSubName = resolveConstSubscriptName(arena, exprId);
+      if (constSubName) {
+        const subVarIdx = arena.getVarIdxByName(constSubName);
+        if (subVarIdx >= 0) {
+          return `env[${arena.getVarNameId(subVarIdx)}]`;
+        }
+      }
       const baseId = arena.getExprData1(exprId);
       const firstIdxId = arena.getExprLeft(exprId);
       const rawCount = arena.getExprRight(exprId);
@@ -301,6 +637,413 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
     default:
       return `helpers.evalExpr(${exprId}, env)`;
   }
+}
+
+/**
+ * Builds the shared helper table passed into dynamically compiled residual, Jacobian,
+ * torn, and block evaluation closures.
+ */
+function createBlockEvalHelpers(
+  host: {
+    arena: DAEBuilder;
+    preValuesByStringId: Float64Array;
+    digitalRuntime?: ArenaBlockCompilerHost["digitalRuntime"];
+    clockedRuntime?: ArenaBlockCompilerHost["clockedRuntime"];
+    getNewtonScratchDualStack?: () => Float64Array;
+  },
+  solveSystemCb?: (sysIdx: number, env: Float64Array) => void,
+) {
+  const arena = host.arena;
+  const timeId = arena.interner.intern("time");
+  return {
+    getTimeTableValue: (tableIdStrId: number, icol: number, timeIn: number) => {
+      const cached = getOrCreateCachedTable(arena, tableIdStrId);
+      return evalTimeTableValue(cached, icol, timeIn);
+    },
+    getTable1DValue: (tableIdStrId: number, icol: number, uIn: number) => {
+      const cached = getOrCreateCachedTable(arena, tableIdStrId);
+      return evalTable1DValue(cached, icol, uIn);
+    },
+    getTimeTableTmin: (tableIdStrId: number) => {
+      const cached = getOrCreateCachedTable(arena, tableIdStrId);
+      return evalTimeTableTmin(cached);
+    },
+    getTimeTableTmax: (tableIdStrId: number) => {
+      const cached = getOrCreateCachedTable(arena, tableIdStrId);
+      return evalTimeTableTmax(cached);
+    },
+    getNextTimeEvent: (tableIdStrId: number, timeIn: number) => {
+      const cached = getOrCreateCachedTable(arena, tableIdStrId);
+      return evalTimeTableNextEvent(cached, timeIn);
+    },
+    evalDigitalTable: (exprId: number, tableName: string, indices: number[], env: Float64Array) => {
+      const res = evalDigitalTableByName(tableName, indices);
+      return res !== null ? res : evaluateArenaRuntime(arena, exprId, env, host.preValuesByStringId);
+    },
+    evalDynamicName: (rawName: string, env: Float64Array) => {
+      return evalDynamicDigitalNameStr(arena, rawName, env, host.preValuesByStringId);
+    },
+    ensureDigitalTables: (env: Float64Array) => {
+      host.digitalRuntime?.populateTables(env);
+    },
+    runDigitalAlgs: (env: Float64Array) => {
+      executeDigitalAlgorithmSections(arena, env, host.preValuesByStringId);
+    },
+    syncTimeTables: (env: Float64Array) => {
+      host.clockedRuntime?.syncTimeTablesForEval(env[timeId] ?? 0, env);
+    },
+    evalExpr: (exprId: number, env: Float64Array) => {
+      return evaluateArenaRuntime(arena, exprId, env, host.preValuesByStringId);
+    },
+    evalDual: (
+      resId: number,
+      nid: number,
+      env: Float64Array,
+      x: Float64Array,
+      R: Float64Array,
+      i: number,
+      j: number,
+    ) => {
+      const dualStack = host.getNewtonScratchDualStack?.();
+      if (dualStack) {
+        const ok = evaluateArenaDualFlat(arena, resId, env, nid, dualStack, 0);
+        if (ok && Number.isFinite(dualStack[1] as number)) {
+          return dualStack[1] as number;
+        }
+      }
+      const xj = x[j] as number;
+      const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+      env[nid] = xj + eps;
+      const perturbedVal = evaluateArenaRuntime(arena, resId, env, host.preValuesByStringId);
+      const R_perturbed = Number.isFinite(perturbedVal) ? perturbedVal : (R[i] as number);
+      env[nid] = xj;
+      return (R_perturbed - (R[i] as number)) / eps;
+    },
+    solveSystem: (sysIdx: number, env: Float64Array) => {
+      solveSystemCb?.(sysIdx, env);
+    },
+  };
+}
+
+/**
+ * Symbolically differentiates `exprId` with respect to `seedNameId` into a JS expression string.
+ * Returns `"0"` for constants/unrelated variables, or `null` if non-differentiable.
+ */
+function arenaDualToJs(arena: DAEBuilder, exprId: number, seedNameId: number): string | null {
+  if (exprId < 0) return "0";
+  const kind = arena.getExprKind(exprId);
+  switch (kind) {
+    case ExprKind.RealLiteral:
+    case ExprKind.IntLiteral:
+    case ExprKind.BoolLiteral:
+    case ExprKind.EnumLiteral:
+      return "0";
+    case ExprKind.Name:
+      return arena.getExprData1(exprId) === seedNameId ? "1" : "0";
+    case ExprKind.Der: {
+      const innerExprId = arena.getExprData1(exprId);
+      if (arena.getExprKind(innerExprId) === ExprKind.Name) {
+        const innerName = arena.interner.resolve(arena.getExprData1(innerExprId));
+        if (innerName) {
+          const derId = arena.interner.intern(`der(${innerName})`);
+          return derId === seedNameId ? "1" : "0";
+        }
+      }
+      return null;
+    }
+    case ExprKind.Negate: {
+      const dL = arenaDualToJs(arena, arena.getExprLeft(exprId), seedNameId);
+      if (dL === null) return null;
+      if (dL === "0") return "0";
+      return `(-(${dL}))`;
+    }
+    case ExprKind.Unary: {
+      const op = arena.getExprData1(exprId);
+      if (op === UnaryOp.Negate) {
+        const dL = arenaDualToJs(arena, arena.getExprLeft(exprId), seedNameId);
+        if (dL === null) return null;
+        if (dL === "0") return "0";
+        return `(-(${dL}))`;
+      }
+      if (op === UnaryOp.Not) return "0";
+      return null;
+    }
+    case ExprKind.Binary: {
+      const op = arena.getExprData1(exprId);
+      if (
+        op === BinOp.Lt ||
+        op === BinOp.Lte ||
+        op === BinOp.Gt ||
+        op === BinOp.Gte ||
+        op === BinOp.Eq ||
+        op === BinOp.Neq ||
+        op === BinOp.And ||
+        op === BinOp.Or
+      ) {
+        return "0";
+      }
+      const lId = arena.getExprLeft(exprId);
+      const rId = arena.getExprRight(exprId);
+      const dL = arenaDualToJs(arena, lId, seedNameId);
+      const dR = arenaDualToJs(arena, rId, seedNameId);
+      if (dL === null || dR === null) return null;
+      if (dL === "0" && dR === "0") return "0";
+      switch (op) {
+        case BinOp.Add:
+        case BinOp.ElemAdd:
+          if (dL === "0") return dR;
+          if (dR === "0") return dL;
+          return `((${dL}) + (${dR}))`;
+        case BinOp.Sub:
+        case BinOp.ElemSub:
+          if (dL === "0") return `(-(${dR}))`;
+          if (dR === "0") return dL;
+          return `((${dL}) - (${dR}))`;
+        case BinOp.Mul:
+        case BinOp.ElemMul: {
+          const vL = arenaExprToJs(arena, lId);
+          const vR = arenaExprToJs(arena, rId);
+          if (dL === "0") return `((${vL}) * (${dR}))`;
+          if (dR === "0") return `((${dL}) * (${vR}))`;
+          return `((${dL}) * (${vR}) + (${vL}) * (${dR}))`;
+        }
+        case BinOp.Div:
+        case BinOp.ElemDiv: {
+          const vL = arenaExprToJs(arena, lId);
+          const vR = arenaExprToJs(arena, rId);
+          if (dR === "0") return `((${dL}) / (${vR}))`;
+          if (dL === "0") return `(-((${vL}) * (${dR})) / ((${vR}) * (${vR})))`;
+          return `(((${dL}) * (${vR}) - (${vL}) * (${dR})) / ((${vR}) * (${vR})))`;
+        }
+        case BinOp.Pow:
+        case BinOp.ElemPow: {
+          const vL = arenaExprToJs(arena, lId);
+          const vR = arenaExprToJs(arena, rId);
+          if (dR === "0") {
+            return `((${vR}) * Math.pow(${vL}, (${vR}) - 1) * (${dL}))`;
+          }
+          if (dL === "0") {
+            return `(Math.pow(${vL}, ${vR}) * Math.log(${vL}) * (${dR}))`;
+          }
+          return `(Math.pow(${vL}, (${vR}) - 1) * ((${vR}) * (${dL}) + (${vL}) * Math.log(${vL}) * (${dR})))`;
+        }
+        default:
+          return null;
+      }
+    }
+    case ExprKind.IfElse: {
+      const condId = arena.getExprData1(exprId);
+      const tId = arena.getExprLeft(exprId);
+      const eId = arena.getExprRight(exprId);
+      const dT = arenaDualToJs(arena, tId, seedNameId);
+      const dE = arenaDualToJs(arena, eId, seedNameId);
+      if (dT === null || dE === null) return null;
+      if (dT === "0" && dE === "0") return "0";
+      const condJs = arenaExprToJs(arena, condId);
+      return `((${condJs}) !== 0 ? (${dT}) : (${dE}))`;
+    }
+    case ExprKind.Call: {
+      const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+      const cleanFn = fnName.replace(/^(Modelica\.(Math|ComplexMath)\.|Math\.)/, "");
+      const argCount = arena.getExprRight(exprId);
+      const firstArg = arena.getExprLeft(exprId);
+      if (cleanFn === "der" && argCount === 1 && arena.getExprKind(firstArg) === ExprKind.Name) {
+        const innerName = arena.interner.resolve(arena.getExprData1(firstArg));
+        if (innerName) {
+          const derId = arena.interner.intern(`der(${innerName})`);
+          return derId === seedNameId ? "1" : "0";
+        }
+      }
+      if (cleanFn === "hold") {
+        return "0";
+      }
+      if (
+        cleanFn === "noEvent" ||
+        cleanFn === "homotopy" ||
+        cleanFn === "/*Real*/" ||
+        cleanFn === "/*Integer*/" ||
+        cleanFn === "/*Boolean*/" ||
+        cleanFn === "Real" ||
+        cleanFn === "Integer" ||
+        cleanFn === "Boolean"
+      ) {
+        return argCount > 0 ? arenaDualToJs(arena, firstArg, seedNameId) : "0";
+      }
+      if (cleanFn === "smooth") {
+        if (argCount > 1) return arenaDualToJs(arena, arena.getExprLeft(exprId + 1), seedNameId);
+        return argCount > 0 ? arenaDualToJs(arena, firstArg, seedNameId) : "0";
+      }
+      if (argCount === 1) {
+        const dArg = arenaDualToJs(arena, firstArg, seedNameId);
+        if (dArg === null) return null;
+        if (dArg === "0") return "0";
+        const vArg = arenaExprToJs(arena, firstArg);
+        if (cleanFn === "sin") return `(Math.cos(${vArg}) * (${dArg}))`;
+        if (cleanFn === "cos") return `(-Math.sin(${vArg}) * (${dArg}))`;
+        if (cleanFn === "tan") return `((${dArg}) / (Math.cos(${vArg}) * Math.cos(${vArg})))`;
+        if (cleanFn === "asin") return `((${dArg}) / Math.sqrt(1 - (${vArg}) * (${vArg})))`;
+        if (cleanFn === "acos") return `(-(${dArg}) / Math.sqrt(1 - (${vArg}) * (${vArg})))`;
+        if (cleanFn === "atan") return `((${dArg}) / (1 + (${vArg}) * (${vArg})))`;
+        if (cleanFn === "sinh") return `(Math.cosh(${vArg}) * (${dArg}))`;
+        if (cleanFn === "cosh") return `(Math.sinh(${vArg}) * (${dArg}))`;
+        if (cleanFn === "tanh") return `((1 - Math.tanh(${vArg}) * Math.tanh(${vArg})) * (${dArg}))`;
+        if (cleanFn === "exp") return `(Math.exp(${vArg}) * (${dArg}))`;
+        if (cleanFn === "log") return `((${dArg}) / (${vArg}))`;
+        if (cleanFn === "log10") return `((${dArg}) / ((${vArg}) * Math.LN10))`;
+        if (cleanFn === "sqrt") return `((${dArg}) / (2 * Math.sqrt(${vArg})))`;
+        if (cleanFn === "abs") return `(((${vArg}) >= 0 ? 1 : -1) * (${dArg}))`;
+        if (cleanFn === "sign" || cleanFn === "ceil" || cleanFn === "floor" || cleanFn === "integer" || cleanFn === "round") {
+          return "0";
+        }
+      }
+      if (argCount === 2) {
+        const secondArg = arena.getExprLeft(exprId + 1);
+        const d0 = arenaDualToJs(arena, firstArg, seedNameId);
+        const d1 = arenaDualToJs(arena, secondArg, seedNameId);
+        if (d0 === null || d1 === null) return null;
+        if (d0 === "0" && d1 === "0") return "0";
+        const v0 = arenaExprToJs(arena, firstArg);
+        const v1 = arenaExprToJs(arena, secondArg);
+        if (cleanFn === "atan2" || cleanFn === "atan3") {
+          return `(((${v1}) * (${d0}) - (${v0}) * (${d1})) / ((${v0}) * (${v0}) + (${v1}) * (${v1})))`;
+        }
+        if (cleanFn === "max" || cleanFn === "$OMC$PositiveMax") {
+          return `((${v0}) >= (${v1}) ? (${d0}) : (${d1}))`;
+        }
+        if (cleanFn === "min") {
+          return `((${v0}) <= (${v1}) ? (${d0}) : (${d1}))`;
+        }
+        if (cleanFn === "pow") {
+          if (d1 === "0") return `((${v1}) * Math.pow(${v0}, (${v1}) - 1) * (${d0}))`;
+          if (d0 === "0") return `(Math.pow(${v0}, ${v1}) * Math.log(${v0}) * (${d1}))`;
+          return `(Math.pow(${v0}, (${v1}) - 1) * ((${v1}) * (${d0}) + (${v0}) * Math.log(${v0}) * (${d1})))`;
+        }
+      }
+      return null;
+    }
+    case ExprKind.Subscript: {
+      const constSubName = resolveConstSubscriptName(arena, exprId);
+      if (constSubName) {
+        const subVarIdx = arena.getVarIdxByName(constSubName);
+        if (subVarIdx >= 0) {
+          return arena.getVarNameId(subVarIdx) === seedNameId ? "1" : "0";
+        }
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * JIT-compiles continuous residual/Jacobian evaluators and discrete assignment sweep
+ * closures for decoupled mixed discrete-continuous algebraic blocks.
+ */
+export function compileMixedBlockFunctions(
+  host: {
+    arena: DAEBuilder;
+    preValuesByStringId: Float64Array;
+    digitalRuntime?: ArenaBlockCompilerHost["digitalRuntime"];
+    clockedRuntime?: ArenaBlockCompilerHost["clockedRuntime"];
+    getNewtonScratchDualStack?: () => Float64Array;
+  },
+  contNameIds: Int32Array,
+  contResIds: Int32Array,
+  discAssignments: Array<{ nameId: number; defExprId: number; isBool: boolean }>,
+): {
+  compiledContRes?: (env: Float64Array, x: Float64Array, R: Float64Array) => number;
+  compiledContJac?: (env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) => void;
+  compiledDiscSweep?: (env: Float64Array, nextDisc: Int32Array) => boolean;
+} {
+  const arena = host.arena;
+  const helpers = createBlockEvalHelpers(host);
+  const c = contNameIds.length;
+  const out: {
+    compiledContRes?: (env: Float64Array, x: Float64Array, R: Float64Array) => number;
+    compiledContJac?: (env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) => void;
+    compiledDiscSweep?: (env: Float64Array, nextDisc: Int32Array) => boolean;
+  } = {};
+
+  if (c > 0 && c <= 64) {
+    try {
+      const resLines: string[] = [];
+      for (let i = 0; i < c; i++) {
+        resLines.push(`env[${contNameIds[i]}] = x[${i}];`);
+      }
+      resLines.push("let maxR = 0, v = 0, ar = 0;");
+      for (let i = 0; i < c; i++) {
+        const rJs = arenaExprToJs(arena, contResIds[i]!);
+        resLines.push(
+          `v = ${rJs}; if (Number.isFinite(v)) { R[${i}] = v; ar = Math.abs(v); if (ar > maxR) maxR = ar; } else { R[${i}] = 1e10; maxR = Infinity; }`,
+        );
+      }
+      resLines.push("return maxR;");
+      const rawResFn = createDynamicFunction("env", "x", "R", "helpers", resLines.join("\n")) as (
+        env: Float64Array,
+        x: Float64Array,
+        R: Float64Array,
+        h: typeof helpers,
+      ) => number;
+      out.compiledContRes = (env: Float64Array, x: Float64Array, R: Float64Array) => rawResFn(env, x, R, helpers);
+
+      const jacLines: string[] = [`J.fill(0.0, 0, ${c * c}); let d = 0;`];
+      for (let j = 0; j < c; j++) {
+        const nid = contNameIds[j]!;
+        for (let i = 0; i < c; i++) {
+          const resId = contResIds[i]!;
+          const dJs = arenaDualToJs(arena, resId, nid);
+          if (dJs === "0") continue;
+          const idx = i * c + j;
+          if (dJs !== null) {
+            jacLines.push(
+              `d = ${dJs}; J[${idx}] = Number.isFinite(d) ? d : helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`,
+            );
+          } else {
+            jacLines.push(`J[${idx}] = helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`);
+          }
+        }
+      }
+      if (jacLines.length <= 3000) {
+        const rawJacFn = createDynamicFunction("env", "x", "R", "J", "helpers", jacLines.join("\n")) as (
+          env: Float64Array,
+          x: Float64Array,
+          R: Float64Array,
+          J: Float64Array,
+          h: typeof helpers,
+        ) => void;
+        out.compiledContJac = (env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) =>
+          rawJacFn(env, x, R, J, helpers);
+      }
+    } catch {
+      // Fall back to runtime interpreter if dynamic compilation fails
+    }
+  }
+
+  if (discAssignments.length > 0 && discAssignments.length <= 64) {
+    try {
+      const dLines: string[] = ["let changed = false, raw = 0, nv = 0;"];
+      for (let i = 0; i < discAssignments.length; i++) {
+        const da = discAssignments[i]!;
+        const exprJs = arenaExprToJs(arena, da.defExprId);
+        const normExpr = da.isBool ? "(raw >= 0.5 ? 1 : 0)" : "Math.round(raw)";
+        dLines.push(
+          `raw = ${exprJs}; nv = Number.isFinite(raw) ? ${normExpr} : 0; if (nv !== nextDisc[${i}]) { nextDisc[${i}] = nv; env[${da.nameId}] = nv; changed = true; }`,
+        );
+      }
+      dLines.push("return changed;");
+      const rawDiscFn = createDynamicFunction("env", "nextDisc", "helpers", dLines.join("\n")) as (
+        env: Float64Array,
+        nextDisc: Int32Array,
+        h: typeof helpers,
+      ) => boolean;
+      out.compiledDiscSweep = (env: Float64Array, nextDisc: Int32Array) => rawDiscFn(env, nextDisc, helpers);
+    } catch {
+      // Fall back to runtime interpreter if dynamic compilation fails
+    }
+  }
+
+  return out;
 }
 
 /**
@@ -334,38 +1077,7 @@ export function compileArenaTornPlan(
   lines.push("return maxR;");
 
   try {
-    const helpers = {
-      getTimeTableValue: (tableIdStrId: number, icol: number, timeIn: number) => {
-        const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
-        return evalTimeTableValue(cached, icol, timeIn);
-      },
-      getTable1DValue: (tableIdStrId: number, icol: number, uIn: number) => {
-        const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
-        return evalTable1DValue(cached, icol, uIn);
-      },
-      getTimeTableTmin: (tableIdStrId: number) => {
-        const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
-        return evalTimeTableTmin(cached);
-      },
-      getTimeTableTmax: (tableIdStrId: number) => {
-        const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
-        return evalTimeTableTmax(cached);
-      },
-      getNextTimeEvent: (tableIdStrId: number, timeIn: number) => {
-        const cached = getOrCreateCachedTable(host.arena, tableIdStrId);
-        return evalTimeTableNextEvent(cached, timeIn);
-      },
-      evalDigitalTable: (exprId: number, tableName: string, indices: number[], env: Float64Array) => {
-        const res = evalDigitalTableByName(tableName, indices);
-        return res !== null ? res : evaluateArenaRuntime(host.arena, exprId, env, host.preValuesByStringId);
-      },
-      evalDynamicName: (rawName: string, env: Float64Array) => {
-        return evalDynamicDigitalNameStr(host.arena, rawName, env, host.preValuesByStringId);
-      },
-      evalExpr: (exprId: number, env: Float64Array) => {
-        return evaluateArenaRuntime(host.arena, exprId, env, host.preValuesByStringId);
-      },
-    };
+    const helpers = createBlockEvalHelpers(host);
     const rawResFn = createDynamicFunction("env", "xTrial", "R_out", "helpers", lines.join("\n")) as (
       env: Float64Array,
       xTrial: Float64Array,
@@ -408,6 +1120,10 @@ interface ContSubMeta {
   jBuf: Float64Array;
   aBuf: Float64Array;
   bBuf: Float64Array;
+  luWork: Float64Array;
+  pivWork: Int32Array;
+  rhsWork: Float64Array;
+  cachedLuByMode: Map<string, { lu: Float64Array; piv: Int32Array }>;
 }
 
 const contSubMetaCache = new WeakMap<object, ContSubMeta | null>();
@@ -483,17 +1199,23 @@ function getOrBuildContSubMeta(
     jBuf,
     aBuf: c === m ? jBuf : new Float64Array(c * c),
     bBuf: new Float64Array(c),
+    luWork: new Float64Array(c * c),
+    pivWork: new Int32Array(c),
+    rhsWork: new Float64Array(c),
+    cachedLuByMode: new Map(),
   };
   contSubMetaCache.set(block, meta);
   return meta;
 }
 
-function solveDenseLinearInPlace(A: Float64Array, b: Float64Array, n: number): boolean {
+function factorDenseLu(A: Float64Array, luOut: Float64Array, pivOut: Int32Array, n: number): boolean {
+  luOut.set(A.subarray(0, n * n));
+  for (let i = 0; i < n; i++) pivOut[i] = i;
   for (let k = 0; k < n; k++) {
     let pivRow = k;
-    let pivVal = Math.abs(A[k * n + k]!);
+    let pivVal = Math.abs(luOut[k * n + k]!);
     for (let i = k + 1; i < n; i++) {
-      const v = Math.abs(A[i * n + k]!);
+      const v = Math.abs(luOut[i * n + k]!);
       if (v > pivVal) {
         pivVal = v;
         pivRow = i;
@@ -501,33 +1223,45 @@ function solveDenseLinearInPlace(A: Float64Array, b: Float64Array, n: number): b
     }
     if (pivVal < 1e-30 || !Number.isFinite(pivVal)) return false;
     if (pivRow !== k) {
-      for (let j = k; j < n; j++) {
-        const tmp = A[k * n + j]!;
-        A[k * n + j] = A[pivRow * n + j]!;
-        A[pivRow * n + j] = tmp;
+      for (let j = 0; j < n; j++) {
+        const tmp = luOut[k * n + j]!;
+        luOut[k * n + j] = luOut[pivRow * n + j]!;
+        luOut[pivRow * n + j] = tmp;
       }
-      const tmpB = b[k]!;
-      b[k] = b[pivRow]!;
-      b[pivRow] = tmpB;
+      const tp = pivOut[k]!;
+      pivOut[k] = pivOut[pivRow]!;
+      pivOut[pivRow] = tp;
     }
-    const diag = A[k * n + k]!;
+    const diag = luOut[k * n + k]!;
     for (let i = k + 1; i < n; i++) {
-      const f = A[i * n + k]! / diag;
+      const f = luOut[i * n + k]! / diag;
+      luOut[i * n + k] = f;
       if (f === 0) continue;
       for (let j = k + 1; j < n; j++) {
-        A[i * n + j] = A[i * n + j]! - f * A[k * n + j]!;
+        luOut[i * n + j] = luOut[i * n + j]! - f * luOut[k * n + j]!;
       }
-      b[i] = b[i]! - f * b[k]!;
     }
-  }
-  for (let i = n - 1; i >= 0; i--) {
-    let s = b[i]!;
-    for (let j = i + 1; j < n; j++) {
-      s -= A[i * n + j]! * b[j]!;
-    }
-    b[i] = s / A[i * n + i]!;
   }
   return true;
+}
+
+function solveDenseLuInPlace(lu: Float64Array, piv: Int32Array, rhsInOut: Float64Array, work: Float64Array, n: number): void {
+  for (let i = 0; i < n; i++) work[i] = rhsInOut[piv[i]!]!;
+  for (let i = 0; i < n; i++) {
+    let s = work[i]!;
+    for (let j = 0; j < i; j++) {
+      s -= lu[i * n + j]! * work[j]!;
+    }
+    work[i] = s;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let s = work[i]!;
+    for (let j = i + 1; j < n; j++) {
+      s -= lu[i * n + j]! * work[j]!;
+    }
+    work[i] = s / lu[i * n + i]!;
+  }
+  for (let i = 0; i < n; i++) rhsInOut[i] = work[i]!;
 }
 
 function polishContinuousSubBlock(
@@ -543,7 +1277,7 @@ function polishContinuousSubBlock(
   const compiledJac = sysBlock._compiledJacobian;
   if (!varIds || !compiledRes || !compiledJac) return false;
 
-  const { contIdx, contEqRows, xBuf: x, rBuf: R, jBuf: J, aBuf: A, bBuf: b } = meta;
+  const { contIdx, contEqRows, discIdx, xBuf: x, rBuf: R, jBuf: J, aBuf: A, bBuf: b, luWork, pivWork, rhsWork } = meta;
   const c = contIdx.length;
 
   for (let i = 0; i < m; i++) {
@@ -551,6 +1285,13 @@ function polishContinuousSubBlock(
     x[i] = Number.isFinite(val) ? val : 0;
   }
 
+  let modeKey = "";
+  for (let di = 0; di < discIdx.length; di++) {
+    const dv = env[varIds[discIdx[di]!]!] ?? 0;
+    modeKey += di === 0 ? `${dv}` : `,${dv}`;
+  }
+
+  let prevMaxR = Infinity;
   for (let iter = 0; iter < maxIters; iter++) {
     compiledRes(env, x, R);
     let maxContR = 0;
@@ -562,6 +1303,39 @@ function polishContinuousSubBlock(
     }
     if (maxContR === 0 || (allowEarlySkipOnZeroR && iter === 0 && maxContR < 1e-15)) {
       return true;
+    }
+
+    // Chord-Newton fast path using mode-cached LU (avoids full c×c Jacobian + LU factorization on linear/mildly nonlinear steps)
+    const cachedLu = iter < 3 ? meta.cachedLuByMode.get(modeKey) : undefined;
+    if (cachedLu && (iter === 0 || maxContR < prevMaxR * 0.25)) {
+      for (let ci = 0; ci < c; ci++) {
+        b[ci] = -R[contEqRows[ci]!]!;
+      }
+      solveDenseLuInPlace(cachedLu.lu, cachedLu.piv, b, rhsWork, c);
+      let chordFinite = true;
+      for (let cj = 0; cj < c; cj++) {
+        if (!Number.isFinite(b[cj]!)) {
+          chordFinite = false;
+          break;
+        }
+      }
+      if (chordFinite) {
+        let maxChordStep = 0;
+        for (let cj = 0; cj < c; cj++) {
+          const vPos = contIdx[cj]!;
+          const dx = b[cj]!;
+          const nextVal = x[vPos]! + dx;
+          x[vPos] = nextVal;
+          env[varIds[vPos]!] = nextVal;
+          const rel = Math.abs(dx) / Math.max(Math.abs(nextVal), 1);
+          if (rel > maxChordStep) maxChordStep = rel;
+        }
+        if (maxChordStep <= 1e-13) {
+          return true;
+        }
+        prevMaxR = maxContR;
+        continue;
+      }
     }
 
     compiledJac(env, x, R, J);
@@ -577,9 +1351,19 @@ function polishContinuousSubBlock(
       }
     }
 
-    if (!solveDenseLinearInPlace(A, b, c)) {
+    if (!factorDenseLu(A, luWork, pivWork, c)) {
       return false;
     }
+    if (meta.cachedLuByMode.size < 32) {
+      let entry = meta.cachedLuByMode.get(modeKey);
+      if (!entry) {
+        entry = { lu: new Float64Array(c * c), piv: new Int32Array(c) };
+        meta.cachedLuByMode.set(modeKey, entry);
+      }
+      entry.lu.set(luWork);
+      entry.piv.set(pivWork);
+    }
+    solveDenseLuInPlace(luWork, pivWork, b, rhsWork, c);
 
     let maxStep = 0;
     for (let cj = 0; cj < c; cj++) {
@@ -595,6 +1379,7 @@ function polishContinuousSubBlock(
     if (maxStep <= 1e-13) {
       return true;
     }
+    prevMaxR = maxContR;
   }
   return true;
 }
@@ -983,272 +1768,15 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
     const timeId = arena.interner.intern("time");
 
     // 1. Runtime helper table passed into compiled closures for external tables, fallback expressions, and Newton blocks
-    const helpers = {
-      getTimeTableValue: (tableIdStrId: number, icol: number, timeIn: number) => {
-        const cached = getOrCreateCachedTable(arena, tableIdStrId);
-        return evalTimeTableValue(cached, icol, timeIn);
-      },
-      getTable1DValue: (tableIdStrId: number, icol: number, uIn: number) => {
-        const cached = getOrCreateCachedTable(arena, tableIdStrId);
-        return evalTable1DValue(cached, icol, uIn);
-      },
-      getTimeTableTmin: (tableIdStrId: number) => {
-        const cached = getOrCreateCachedTable(arena, tableIdStrId);
-        return evalTimeTableTmin(cached);
-      },
-      getTimeTableTmax: (tableIdStrId: number) => {
-        const cached = getOrCreateCachedTable(arena, tableIdStrId);
-        return evalTimeTableTmax(cached);
-      },
-      getNextTimeEvent: (tableIdStrId: number, timeIn: number) => {
-        const cached = getOrCreateCachedTable(arena, tableIdStrId);
-        return evalTimeTableNextEvent(cached, timeIn);
-      },
-      evalDigitalTable: (exprId: number, tableName: string, indices: number[], env: Float64Array) => {
-        const res = evalDigitalTableByName(tableName, indices);
-        return res !== null ? res : evaluateArenaRuntime(arena, exprId, env, host.preValuesByStringId);
-      },
-      evalDynamicName: (rawName: string, env: Float64Array) => {
-        return evalDynamicDigitalNameStr(arena, rawName, env, host.preValuesByStringId);
-      },
-      ensureDigitalTables: (env: Float64Array) => {
-        host.digitalRuntime?.populateTables(env);
-      },
-      runDigitalAlgs: (env: Float64Array) => {
-        executeDigitalAlgorithmSections(arena, env, host.preValuesByStringId);
-      },
-      syncTimeTables: (env: Float64Array) => {
-        host.clockedRuntime?.syncTimeTablesForEval(env[timeId] ?? 0, env);
-      },
-      evalExpr: (exprId: number, env: Float64Array) => {
-        return evaluateArenaRuntime(arena, exprId, env, host.preValuesByStringId);
-      },
-      // Evaluates partial derivative d(resId)/d(nid) via flat dual-number AD, falling back to finite differences
-      evalDual: (
-        resId: number,
-        nid: number,
-        env: Float64Array,
-        x: Float64Array,
-        R: Float64Array,
-        i: number,
-        j: number,
-      ) => {
-        const dualStack = host.getNewtonScratchDualStack();
-        const ok = evaluateArenaDualFlat(arena, resId, env, nid, dualStack, 0);
-        if (ok && Number.isFinite(dualStack[1] as number)) {
-          return dualStack[1] as number;
-        }
-        const xj = x[j] as number;
-        const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
-        env[nid] = xj + eps;
-        const perturbedVal = evaluateArenaRuntime(arena, resId, env, host.preValuesByStringId);
-        const R_perturbed = Number.isFinite(perturbedVal) ? perturbedVal : (R[i] as number);
-        env[nid] = xj;
-        return (R_perturbed - (R[i] as number)) / eps;
-      },
-      solveSystem: (sysIdx: number, env: Float64Array) => {
-        const blk = systemBlocks[sysIdx];
-        if (blk) solveAndPolishSystemBlock(host, blk, env);
-      },
-    };
+    const helpers = createBlockEvalHelpers(host, (sysIdx, env) => {
+      const blk = systemBlocks[sysIdx];
+      if (blk) solveAndPolishSystemBlock(host, blk, env);
+    });
 
-    // 2. Delegate expression lowering to arenaExprToJs
+    // 2. Delegate expression and symbolic derivative lowering to shared top-level helpers
     const exprToJs = (exprId: number): string => arenaExprToJs(arena, exprId);
-
-    // 3. Symbolically differentiate `exprId` with respect to `seedNameId` into a JS expression string
-    //    (returns "0" for constants/unrelated variables, or `null` if non-differentiable)
-    function dualToJs(exprId: number, seedNameId: number): string | null {
-      if (exprId < 0) return "0";
-      const kind = arena.getExprKind(exprId);
-      switch (kind) {
-        case ExprKind.RealLiteral:
-        case ExprKind.IntLiteral:
-        case ExprKind.BoolLiteral:
-        case ExprKind.EnumLiteral:
-          return "0";
-        case ExprKind.Name:
-          return arena.getExprData1(exprId) === seedNameId ? "1" : "0";
-        case ExprKind.Der: {
-          const innerExprId = arena.getExprData1(exprId);
-          if (arena.getExprKind(innerExprId) === ExprKind.Name) {
-            const innerName = arena.interner.resolve(arena.getExprData1(innerExprId));
-            if (innerName) {
-              const derId = arena.interner.intern(`der(${innerName})`);
-              return derId === seedNameId ? "1" : "0";
-            }
-          }
-          return null;
-        }
-        case ExprKind.Negate: {
-          const dL = dualToJs(arena.getExprLeft(exprId), seedNameId);
-          if (dL === null) return null;
-          if (dL === "0") return "0";
-          return `(-(${dL}))`;
-        }
-        case ExprKind.Unary: {
-          const op = arena.getExprData1(exprId);
-          if (op === UnaryOp.Negate) {
-            const dL = dualToJs(arena.getExprLeft(exprId), seedNameId);
-            if (dL === null) return null;
-            if (dL === "0") return "0";
-            return `(-(${dL}))`;
-          }
-          if (op === UnaryOp.Not) return "0";
-          return null;
-        }
-        case ExprKind.Binary: {
-          const op = arena.getExprData1(exprId);
-          if (
-            op === BinOp.Lt ||
-            op === BinOp.Lte ||
-            op === BinOp.Gt ||
-            op === BinOp.Gte ||
-            op === BinOp.Eq ||
-            op === BinOp.Neq ||
-            op === BinOp.And ||
-            op === BinOp.Or
-          ) {
-            return "0";
-          }
-          const lId = arena.getExprLeft(exprId);
-          const rId = arena.getExprRight(exprId);
-          const dL = dualToJs(lId, seedNameId);
-          const dR = dualToJs(rId, seedNameId);
-          if (dL === null || dR === null) return null;
-          if (dL === "0" && dR === "0") return "0";
-          switch (op) {
-            case BinOp.Add:
-            case BinOp.ElemAdd:
-              if (dL === "0") return dR;
-              if (dR === "0") return dL;
-              return `((${dL}) + (${dR}))`;
-            case BinOp.Sub:
-            case BinOp.ElemSub:
-              if (dL === "0") return `(-(${dR}))`;
-              if (dR === "0") return dL;
-              return `((${dL}) - (${dR}))`;
-            case BinOp.Mul:
-            case BinOp.ElemMul: {
-              // Product rule: d(u * v) = du * v + u * dv
-              const vL = exprToJs(lId);
-              const vR = exprToJs(rId);
-              if (dL === "0") return `((${vL}) * (${dR}))`;
-              if (dR === "0") return `((${dL}) * (${vR}))`;
-              return `((${dL}) * (${vR}) + (${vL}) * (${dR}))`;
-            }
-            case BinOp.Div:
-            case BinOp.ElemDiv: {
-              // Quotient rule: d(u / v) = (du * v - u * dv) / (v * v)
-              const vL = exprToJs(lId);
-              const vR = exprToJs(rId);
-              if (dR === "0") return `((${dL}) / (${vR}))`;
-              if (dL === "0") return `(-((${vL}) * (${dR})) / ((${vR}) * (${vR})))`;
-              if (dR !== "0") return `(((${dL}) * (${vR}) - (${vL}) * (${dR})) / ((${vR}) * (${vR})))`;
-              return null;
-            }
-            case BinOp.Pow:
-            case BinOp.ElemPow: {
-              // Power rule: d(u^v) = v * u^(v-1) * du + u^v * ln(u) * dv
-              const vL = exprToJs(lId);
-              const vR = exprToJs(rId);
-              if (dR === "0") {
-                return `((${vR}) * Math.pow(${vL}, (${vR}) - 1) * (${dL}))`;
-              }
-              if (dL === "0") {
-                return `(Math.pow(${vL}, ${vR}) * Math.log(${vL}) * (${dR}))`;
-              }
-              return `(Math.pow(${vL}, (${vR}) - 1) * ((${vR}) * (${dL}) + (${vL}) * Math.log(${vL}) * (${dR})))`;
-            }
-            default:
-              return null;
-          }
-        }
-        case ExprKind.IfElse: {
-          const condId = arena.getExprData1(exprId);
-          const tId = arena.getExprLeft(exprId);
-          const eId = arena.getExprRight(exprId);
-          const dT = dualToJs(tId, seedNameId);
-          const dE = dualToJs(eId, seedNameId);
-          if (dT === null || dE === null) return null;
-          if (dT === "0" && dE === "0") return "0";
-          const condJs = exprToJs(condId);
-          return `((${condJs}) !== 0 ? (${dT}) : (${dE}))`;
-        }
-        case ExprKind.Call: {
-          const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
-          const cleanFn = fnName.replace(/^(Modelica\.(Math|ComplexMath)\.|Math\.)/, "");
-          const argCount = arena.getExprRight(exprId);
-          const firstArg = arena.getExprLeft(exprId);
-          if (cleanFn === "der" && argCount === 1 && arena.getExprKind(firstArg) === ExprKind.Name) {
-            const innerName = arena.interner.resolve(arena.getExprData1(firstArg));
-            if (innerName) {
-              const derId = arena.interner.intern(`der(${innerName})`);
-              return derId === seedNameId ? "1" : "0";
-            }
-          }
-          if (cleanFn === "hold") {
-            return "0";
-          }
-          if (
-            cleanFn === "noEvent" ||
-            cleanFn === "homotopy" ||
-            cleanFn === "/*Real*/" ||
-            cleanFn === "/*Integer*/" ||
-            cleanFn === "/*Boolean*/"
-          ) {
-            return argCount > 0 ? dualToJs(firstArg, seedNameId) : "0";
-          }
-          if (cleanFn === "smooth") {
-            if (argCount > 1) return dualToJs(arena.getExprLeft(exprId + 1), seedNameId);
-            return argCount > 0 ? dualToJs(firstArg, seedNameId) : "0";
-          }
-          if (argCount === 1) {
-            const dArg = dualToJs(firstArg, seedNameId);
-            if (dArg === null) return null;
-            if (dArg === "0") return "0";
-            const vArg = exprToJs(firstArg);
-            if (cleanFn === "sin") return `(Math.cos(${vArg}) * (${dArg}))`;
-            if (cleanFn === "cos") return `(-Math.sin(${vArg}) * (${dArg}))`;
-            if (cleanFn === "tan") return `((${dArg}) / (Math.cos(${vArg}) * Math.cos(${vArg})))`;
-            if (cleanFn === "asin") return `((${dArg}) / Math.sqrt(1 - (${vArg}) * (${vArg})))`;
-            if (cleanFn === "acos") return `(-(${dArg}) / Math.sqrt(1 - (${vArg}) * (${vArg})))`;
-            if (cleanFn === "atan") return `((${dArg}) / (1 + (${vArg}) * (${vArg})))`;
-            if (cleanFn === "sinh") return `(Math.cosh(${vArg}) * (${dArg}))`;
-            if (cleanFn === "cosh") return `(Math.sinh(${vArg}) * (${dArg}))`;
-            if (cleanFn === "tanh") return `((1 - Math.tanh(${vArg}) * Math.tanh(${vArg})) * (${dArg}))`;
-            if (cleanFn === "exp") return `(Math.exp(${vArg}) * (${dArg}))`;
-            if (cleanFn === "log") return `((${dArg}) / (${vArg}))`;
-            if (cleanFn === "log10") return `((${dArg}) / ((${vArg}) * Math.LN10))`;
-            if (cleanFn === "sqrt") return `((${dArg}) / (2 * Math.sqrt(${vArg})))`;
-            if (cleanFn === "abs") return `(((${vArg}) >= 0 ? 1 : -1) * (${dArg}))`;
-            if (cleanFn === "sign" || cleanFn === "ceil" || cleanFn === "floor" || cleanFn === "integer") {
-              return "0";
-            }
-          }
-          if (argCount === 2) {
-            const secondArg = arena.getExprLeft(exprId + 1);
-            const d0 = dualToJs(firstArg, seedNameId);
-            const d1 = dualToJs(secondArg, seedNameId);
-            if (d0 === null || d1 === null) return null;
-            if (d0 === "0" && d1 === "0") return "0";
-            const v0 = exprToJs(firstArg);
-            const v1 = exprToJs(secondArg);
-            if (cleanFn === "atan2") {
-              return `(((${v1}) * (${d0}) - (${v0}) * (${d1})) / ((${v0}) * (${v0}) + (${v1}) * (${v1})))`;
-            }
-            if (cleanFn === "max") {
-              return `((${v0}) >= (${v1}) ? (${d0}) : (${d1}))`;
-            }
-            if (cleanFn === "min") {
-              return `((${v0}) <= (${v1}) ? (${d0}) : (${d1}))`;
-            }
-          }
-          return null;
-        }
-        default:
-          return null;
-      }
-    }
+    const dualToJs = (exprId: number, seedNameId: number): string | null =>
+      arenaDualToJs(arena, exprId, seedNameId);
 
     // 4. For large models (> 4,000 blocks) or pure causal models when WASM linear bytecode runtime is available,
     // use the linear bytecode executor. When system blocks are present, prefer JS JIT compilation up to 4,000 blocks

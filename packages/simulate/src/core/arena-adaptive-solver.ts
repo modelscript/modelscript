@@ -774,10 +774,14 @@ export function runArenaAdaptiveSimulation(
       const span = Math.abs(stopTime - startTime);
       radauRhs = (_t: number, y: number[]) => {
         rhsEvals++;
-        if ((rhsEvals & 255) === 0) {
+        if ((rhsEvals & 63) === 0) {
           const elapsedMs = Date.now() - wallStartMs;
           const progress = span > 0 ? Math.abs(_t - startTime) / span : 1;
-          if (elapsedMs > 8000 && progress < 0.75) {
+          if (
+            (elapsedMs > 2000 && progress < 0.02) ||
+            (elapsedMs > 8000 && progress < 0.75) ||
+            (elapsedMs > 12000 && progress < 0.99)
+          ) {
             throw new Error(
               `radau${order} stiffness bailout after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
             );
@@ -952,10 +956,14 @@ export function runArenaAdaptiveSimulation(
         const span = Math.abs(stopTime - startTime);
         dopriRhs = (tEval: number, y: number[]) => {
           rhsEvals++;
-          if ((rhsEvals & 4095) === 0) {
+          if ((rhsEvals & 511) === 0) {
             const elapsedMs = Date.now() - wallStartMs;
             const progress = span > 0 ? Math.abs(tEval - startTime) / span : 1;
-            if (elapsedMs > 4000 && progress < 0.75) {
+            if (
+              (elapsedMs > 1000 && progress < 0.02) ||
+              (elapsedMs > 4000 && progress < 0.75) ||
+              (elapsedMs > 7000 && progress < 0.99)
+            ) {
               throw new Error(
                 `dopri5 stiffness bailout after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
               );
@@ -1226,7 +1234,12 @@ export async function runArenaCvodeWasm(
   const y0 = new Array<number>(n);
   for (let i = 0; i < n; i++) y0[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
 
+  let rhsCalls = 0;
+  let lastYieldMs = Date.now();
   const rhsFn = (t_eval: number, y: Float64Array, ydot: Float64Array) => {
+    if ((++rhsCalls & 127) === 0 && options?.signal?.aborted) {
+      throw new Error("Simulation aborted");
+    }
     valuesByStringId[timeId] = t_eval;
     for (let i = 0; i < n; i++) valuesByStringId[stateStringIds[i] as number] = y[i] ?? 0;
     host.evaluateBlocks(valuesByStringId);
@@ -1245,6 +1258,9 @@ export async function runArenaCvodeWasm(
   let eventFn: import("../solvers/sundials-wasm.js").EventFunction | undefined;
   if (nEvents > 0) {
     eventFn = (t_eval: number, y: Float64Array, gout: Float64Array) => {
+      if ((++rhsCalls & 127) === 0 && options?.signal?.aborted) {
+        throw new Error("Simulation aborted");
+      }
       for (let i = 0; i < n; i++) yEventBuf[i] = y[i] ?? 0;
       for (let i = 0; i < nEvents; i++) {
         gout[i] = eventFns[i]!(t_eval, yEventBuf);
@@ -1325,12 +1341,20 @@ export async function runArenaCvodeWasm(
       let stepCount = 0;
       let lastRootT = NaN;
       let sameTimeRootCount = 0;
+      let spuriousRootCount = 0;
+      let syncedAtStepEnd = false;
       while (!reachedTarget) {
+        const nowMs = Date.now();
+        if (nowMs - lastYieldMs >= 20) {
+          await new Promise<void>((r) => setTimeout(r, 0));
+          lastYieldMs = Date.now();
+        }
         if (options?.signal?.aborted) {
           throw new Error("Simulation aborted");
         }
 
         const stepResult = solver.step(targetT);
+        syncedAtStepEnd = false;
         const flag = stepResult.flag;
         currentT = stepResult.t;
 
@@ -1379,6 +1403,7 @@ export async function runArenaCvodeWasm(
           }
 
           if (triggeredIdx >= 0) {
+            spuriousRootCount = 0;
             if (prevDiscreteSnapshot) {
               for (let k = 0; k < discreteVarIds.length; k++) {
                 prevDiscreteSnapshot[k] = valuesByStringId[discreteVarIds[k]!] ?? 0;
@@ -1414,6 +1439,10 @@ export async function runArenaCvodeWasm(
               solver.reinit(currentT, y_new);
             }
           } else {
+            spuriousRootCount++;
+            if (spuriousRootCount > 25) {
+              throw new Error(`Spurious chattering root loop detected at t=${currentT}`);
+            }
             for (let i = 0; i < nEvents; i++) {
               prevG[i] = curG[i]!;
             }
@@ -1422,6 +1451,7 @@ export async function runArenaCvodeWasm(
           for (let i = 0; i < nEvents; i++) {
             prevG[i] = eventFns[i]!(currentT, stepResult.y);
           }
+          syncedAtStepEnd = true;
         }
 
         if (flag < 0) {
@@ -1446,10 +1476,11 @@ export async function runArenaCvodeWasm(
 
       resultT[outIdx] = currentT;
 
-      // We must re-evaluate algebraic variables for the recorded state because
-      // the solver may have last evaluated the RHS at an intermediate or extrapolated time!
-      host.evaluateBlocks(valuesByStringId);
-      host.evaluateDerivativeEquations(valuesByStringId);
+      // Re-evaluate algebraic variables unless eventFns already synced (t, stepResult.y) on this step end.
+      if (!syncedAtStepEnd) {
+        host.evaluateBlocks(valuesByStringId);
+        host.evaluateDerivativeEquations(valuesByStringId);
+      }
 
       const step_y = new Float64Array(outN);
       for (let i = 0; i < outN; i++) {

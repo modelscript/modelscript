@@ -1211,10 +1211,19 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     if (lhsElements && lhsElements.length > 0) {
       const N = lhsElements.length;
       for (let k = 0; k < N; k++) {
-        const newLhs = cloneExpr(lhsElements[k]!, "", null);
+        const lk_raw = lhsElements[k]!;
         const rk_raw = rhsElements && rhsElements.length === N ? rhsElements[k]! : getNthExpr(dae, rhsId, k, N);
+        if (
+          expandArrayEquations &&
+          !getArrayElements(dae, lk_raw) &&
+          (getRecordFields(dae, lk_raw, true, recordIndex) || getRecordFields(dae, rk_raw, true, recordIndex))
+        ) {
+          emitEquation(rawKind, lk_raw, rk_raw, eqFlags, targetList, origEqIdx);
+          continue;
+        }
+        const newLhs = cloneExpr(lk_raw, "", null);
         let newRhs = cloneExpr(rk_raw, "", null);
-        if (isRealType(dae, lhsElements[k]!)) {
+        if (isRealType(dae, lk_raw)) {
           if (dae.getExprKind(rk_raw) === ExprKind.IntLiteral) {
             newRhs = out.addRealLiteral(dae.getExprData1(rk_raw));
           } else if (dae.getExprKind(rk_raw) === ExprKind.Negate) {
@@ -1241,17 +1250,33 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     if (rhsElements && rhsElements.length > 0) {
       const N = rhsElements.length;
       for (let k = 0; k < N; k++) {
-        let newRhs = cloneExpr(rhsElements[k]!, "", null);
-        let newLhs: number;
+        const rk_raw = rhsElements[k]!;
         if (lhsRec && lhsRec.length === N) {
-          newLhs = getFieldExpr(dae, out, lhsId, lhsRec[k]!, cloneExpr, expandArrayEquations);
-          if (isRealType(dae, newLhs) && dae.getExprKind(rhsElements[k]!) === ExprKind.IntLiteral) {
-            newRhs = out.addRealLiteral(dae.getExprData1(rhsElements[k]!));
+          const newLhs = getFieldExpr(dae, out, lhsId, lhsRec[k]!, cloneExpr, expandArrayEquations);
+          let newRhs = cloneExpr(rk_raw, "", null);
+          if (isRealType(dae, newLhs) && dae.getExprKind(rk_raw) === ExprKind.IntLiteral) {
+            newRhs = out.addRealLiteral(dae.getExprData1(rk_raw));
+          }
+          if (targetList) {
+            targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
+          } else {
+            out.addEquation(kind, newLhs, newRhs, eqFlags);
+            recordEqMeta(out.eqCount - 1);
           }
         } else {
           const lk_raw = getNthExpr(dae, lhsId, k, N);
-          newLhs = cloneExpr(lk_raw, "", null);
-          if (isRealType(dae, rhsElements[k]!)) {
+          if (
+            expandArrayEquations &&
+            !getArrayElements(dae, lk_raw) &&
+            !getArrayElements(dae, rk_raw) &&
+            (getRecordFields(dae, lk_raw, true, recordIndex) || getRecordFields(dae, rk_raw, true, recordIndex))
+          ) {
+            emitEquation(rawKind, lk_raw, rk_raw, eqFlags, targetList, origEqIdx);
+            continue;
+          }
+          let newRhs = cloneExpr(rk_raw, "", null);
+          let newLhs = cloneExpr(lk_raw, "", null);
+          if (isRealType(dae, rk_raw)) {
             if (dae.getExprKind(lk_raw) === ExprKind.IntLiteral) {
               newLhs = out.addRealLiteral(dae.getExprData1(lk_raw));
             } else if (dae.getExprKind(lk_raw) === ExprKind.Negate) {
@@ -1262,12 +1287,12 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
               }
             }
           }
-        }
-        if (targetList) {
-          targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
-        } else {
-          out.addEquation(kind, newLhs, newRhs, eqFlags);
-          recordEqMeta(out.eqCount - 1);
+          if (targetList) {
+            targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
+          } else {
+            out.addEquation(kind, newLhs, newRhs, eqFlags);
+            recordEqMeta(out.eqCount - 1);
+          }
         }
       }
       return;

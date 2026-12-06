@@ -5,7 +5,7 @@
  * helpers supporting {@link scalarizeArena}.
  */
 
-import { matchVarPath } from "./path_index.js";
+import { matchVarPath, splitPath } from "./path_index.js";
 import { evaluateConstantArenaExpression } from "./wasm_const_eval.js";
 import { BinOp, Causality, DAEBuilder, EqKind, ExprKind, VarType } from "./wasm_dae.js";
 import {
@@ -111,6 +111,102 @@ export function hasArrayEquations(dae: DAEBuilder): boolean {
   return false;
 }
 
+const recordArrayElemsCache = new WeakMap<DAEBuilder, { varCount: number; map: Map<string, string[]> }>();
+
+function extractBracketIndices(path: string): number[] {
+  const idxs: number[] = [];
+  let i = 0;
+  while (i < path.length) {
+    if (path.charCodeAt(i) === 91 /* '[' */) {
+      const close = path.indexOf("]", i + 1);
+      if (close > i) {
+        const inner = path.slice(i + 1, close);
+        for (const p of inner.split(",")) {
+          const n = parseInt(p.trim(), 10);
+          idxs.push(Number.isFinite(n) ? n : 0);
+        }
+        i = close + 1;
+        continue;
+      }
+    }
+    i++;
+  }
+  return idxs;
+}
+
+function getRecordArrayElementsMap(dae: DAEBuilder): Map<string, string[]> {
+  const cached = recordArrayElemsCache.get(dae);
+  if (cached && cached.varCount === dae.varCount) return cached.map;
+  const rawMap = new Map<string, Set<string>>();
+  for (let i = 0; i < dae.varCount; i++) {
+    if (dae.isVarRemoved(i)) continue;
+    const vName = dae.getVarName(i);
+    if (!vName.includes("[")) continue;
+    const parts = splitPath(vName);
+    let rawPrefix = "";
+    let strippedPrefix = "";
+    let hasSubscript = false;
+    for (let pi = 0; pi < parts.length; pi++) {
+      const seg = parts[pi]!;
+      if (seg.includes("[")) hasSubscript = true;
+      const strippedSeg = seg.replace(/\[[^\][]*\]/g, "");
+      rawPrefix = pi === 0 ? seg : `${rawPrefix}.${seg}`;
+      strippedPrefix = pi === 0 ? strippedSeg : `${strippedPrefix}.${strippedSeg}`;
+      if (hasSubscript) {
+        let set = rawMap.get(strippedPrefix);
+        if (!set) {
+          set = new Set<string>();
+          rawMap.set(strippedPrefix, set);
+        }
+        set.add(rawPrefix);
+      }
+    }
+  }
+  const map = new Map<string, string[]>();
+  for (const [k, set] of rawMap) {
+    const arr = Array.from(set);
+    arr.sort((a, b) => {
+      const ia = extractBracketIndices(a);
+      const ib = extractBracketIndices(b);
+      for (let d = 0; d < Math.min(ia.length, ib.length); d++) {
+        if (ia[d] !== ib[d]) return ia[d]! - ib[d]!;
+      }
+      return a.localeCompare(b);
+    });
+    map.set(k, arr);
+  }
+  recordArrayElemsCache.set(dae, { varCount: dae.varCount, map });
+  return map;
+}
+
+function findRecordArrayElements(dae: DAEBuilder, name: string): string[] | null {
+  const recMap = getRecordArrayElementsMap(dae);
+  if (!name.includes("[")) {
+    const exact = recMap.get(name);
+    return exact && exact.length > 0 ? exact : null;
+  }
+  const stripped = name.replace(/\[[^\][]*\]/g, "");
+  const candidates = recMap.get(stripped);
+  if (!candidates || candidates.length === 0) return null;
+  const reqParts = splitPath(name);
+  const filtered = candidates.filter((cand) => {
+    const candParts = splitPath(cand);
+    if (candParts.length !== reqParts.length) return false;
+    let hasFreeDim = false;
+    for (let pi = 0; pi < reqParts.length; pi++) {
+      const rp = reqParts[pi]!;
+      const cp = candParts[pi]!;
+      if (rp.includes("[")) {
+        if (rp !== cp) return false;
+      } else if (cp.includes("[")) {
+        hasFreeDim = true;
+      }
+    }
+    return hasFreeDim;
+  });
+  return filtered.length > 0 ? filtered : null;
+}
+
 export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | null {
   if (exprId < 0) return null;
   const kind = dae.getExprKind(exprId);
@@ -208,6 +304,10 @@ export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | nu
             return matched.map((m) => dae.addExpression(ExprKind.Name, dae.interner.intern(m.vName)));
           }
         }
+      }
+      const recArrElems = findRecordArrayElements(dae, name);
+      if (recArrElems) {
+        return recArrElems.map((elName) => dae.addExpression(ExprKind.Name, dae.interner.intern(elName)));
       }
     }
   }
@@ -1032,7 +1132,11 @@ export function isArrayOfLength(dae: DAEBuilder, exprId: number, n: number): boo
         while (dae.getVarIdxByName(`${name}[1,${cols + 1}]`) >= 0) cols++;
         return rows * cols === n;
       }
-      return dae.getVarIdxByName(`${name}[${n}]`) >= 0 && dae.getVarIdxByName(`${name}[${n + 1}]`) < 0;
+      if (dae.getVarIdxByName(`${name}[${n}]`) >= 0 && dae.getVarIdxByName(`${name}[${n + 1}]`) < 0) {
+        return true;
+      }
+      const recArrElems = findRecordArrayElements(dae, name);
+      return Boolean(recArrElems && recArrElems.length === n);
     }
   }
   if (kind === ExprKind.Call) {
@@ -1294,6 +1398,10 @@ export function getNthExpr(dae: DAEBuilder, exprId: number, k: number, n: number
             const c = (k % cols) + 1;
             return dae.addExpression(ExprKind.Name, dae.interner.intern(`${name}[${r},${c}]`));
           }
+        }
+        const recArrElems = findRecordArrayElements(dae, name);
+        if (recArrElems && recArrElems.length === n) {
+          return dae.addExpression(ExprKind.Name, dae.interner.intern(recArrElems[k]!));
         }
         const indexedName = `${name}[${k + 1}]`;
         if (

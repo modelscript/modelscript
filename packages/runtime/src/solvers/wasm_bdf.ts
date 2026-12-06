@@ -266,6 +266,9 @@ export function bdf(
   }
 
   let totalSteps = 0;
+  const yPred = new Array(n).fill(0) as number[];
+  const residual = new Array(n) as number[];
+  const negResidualBuf = new Array(n) as number[];
 
   while (t < tEnd - 1e-14 && totalSteps < maxSteps) {
     totalSteps++;
@@ -322,7 +325,7 @@ export function bdf(
     const alpha0 = alpha[0] ?? 1;
 
     // ── Compute predictor (explicit polynomial extrapolation from history) ──
-    const yPred = new Array(n).fill(0) as number[];
+    yPred.fill(0);
     let usedPolyPred = false;
     if (effectiveOrder >= 2 && history.length >= effectiveOrder + 1) {
       const predPoints = effectiveOrder + 1;
@@ -462,16 +465,16 @@ export function bdf(
     const maxNewtonIter = 10;
     let newtonStepsTaken = 0;
     let finalResidualNorm = 0;
+    let lastFNew: number[] | null = null;
 
     for (let iter = 0; iter < maxNewtonIter; iter++) {
       result.newtonIters++;
 
       // Evaluate RHS at current Newton iterate
-      const fNew = f(t + h, yNewton);
+      const fNewIter = f(t + h, yNewton);
       result.fEvals++;
 
       // Compute residual: G(y) = α_0*y - h*f(t_new, y) + Σ_{j=1}^k α_j*y_{n+1-j}
-      const residual = new Array(n) as number[];
       for (let i = 0; i < n; i++) {
         let histSum = 0;
         for (let j = 1; j < alpha.length; j++) {
@@ -480,7 +483,7 @@ export function bdf(
             histSum += (alpha[j] ?? 0) * (histEntry.y[i] ?? 0);
           }
         }
-        residual[i] = (alpha[0] ?? 1) * (yNewton[i] ?? 0) - h * (fNew[i] ?? 0) + histSum;
+        residual[i] = (alpha[0] ?? 1) * (yNewton[i] ?? 0) - h * (fNewIter[i] ?? 0) + histSum;
       }
 
       // Check convergence
@@ -504,6 +507,7 @@ export function bdf(
       if ((iter > 0 && residualNorm < 1.0) || residualNorm < 1e-6) {
         converged = true;
         finalResidualNorm = residualNorm;
+        lastFNew = fNewIter;
         break;
       }
 
@@ -518,8 +522,8 @@ export function bdf(
         delta = sparseDelta;
       } else {
         if (!luMatrix) break;
-        const negResidual = residual.map((r) => -(r ?? 0));
-        delta = luSolve(luMatrix, negResidual, n);
+        for (let i = 0; i < n; i++) negResidualBuf[i] = -(residual[i] ?? 0);
+        delta = luSolve(luMatrix, negResidualBuf, n);
       }
 
       // Update Newton iterate
@@ -555,9 +559,9 @@ export function bdf(
       continue;
     }
 
-    // ── Error estimation ──
-    const fNew = f(t + h, yNewton);
-    result.fEvals++;
+    // ── Error estimation (reuse converged Newton RHS evaluation) ──
+    const fNew = lastFNew ?? f(t + h, yNewton);
+    if (!lastFNew) result.fEvals++;
 
     let err = 0;
     if (effectiveOrder === 1) {
@@ -689,7 +693,7 @@ export function bdf(
         jacobianMatrix = null;
         luMatrix = null;
         sparseJValues = null;
-        sparseLu = null;
+        // Keep sparseLu symbolic analysis so sparseLuRefactorize can update L/U in-place on next step
         stepsSinceJac = 0;
         prevEventValues = eventFunctions.map((g) => g(t, y));
         if (

@@ -735,8 +735,29 @@ export function tearBltBlock(arena: DAEBuilder, eqIdxs: number[], vars: number[]
     let bestScore = -Infinity;
     let bestDegree = -1;
 
+    const remainingVars: number[] = [];
     for (const v of vars) {
-      if (currentSim.knownVars.has(v)) continue;
+      if (!currentSim.knownVars.has(v)) {
+        remainingVars.push(v);
+      }
+    }
+    let candidates = remainingVars;
+    if (remainingVars.length > 48) {
+      // Bound lookahead work on very large SCCs to the top-32 highest active-degree variables
+      candidates = remainingVars
+        .map((v) => {
+          let deg = 0;
+          for (const eqIdx of varToEqs.get(v) ?? []) {
+            if (!currentSim.usedEqs.has(eqIdx)) deg++;
+          }
+          return { v, deg };
+        })
+        .sort((a, b) => b.deg - a.deg)
+        .slice(0, 32)
+        .map((entry) => entry.v);
+    }
+
+    for (const v of candidates) {
       const trial = simulateFromTearingSet([...tearingVars, v], 500, currentSim, v);
       let degree = 0;
       for (const eqIdx of varToEqs.get(v) ?? []) {
@@ -1039,9 +1060,15 @@ export function performBltTransformationArena(
       if (
         lhs >= 0 &&
         rhs >= 0 &&
-        arena.getExprKind(lhs) === ExprKind.Name &&
-        arena.getExprKind(rhs) === ExprKind.Name &&
-        arena.getExprData1(lhs) === arena.getExprData1(rhs)
+        ((arena.getExprKind(lhs) === ExprKind.Name &&
+          arena.getExprKind(rhs) === ExprKind.Name &&
+          arena.getExprData1(lhs) === arena.getExprData1(rhs)) ||
+          (arena.getExprKind(lhs) === ExprKind.RealLiteral &&
+            arena.getExprKind(rhs) === ExprKind.RealLiteral &&
+            arena.getExprRealValue(lhs) === arena.getExprRealValue(rhs)) ||
+          (arena.getExprKind(lhs) === ExprKind.IntLiteral &&
+            arena.getExprKind(rhs) === ExprKind.IntLiteral &&
+            arena.getExprData1(lhs) === arena.getExprData1(rhs)))
       ) {
         continue;
       }

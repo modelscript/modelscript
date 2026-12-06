@@ -724,10 +724,14 @@ export class ModelicaPortBalancer {
       }
 
       const ocParent = new Map<string, string>();
+      const ocHasRoot = new Map<string, boolean>();
       const ocFind = (x: string): string => {
         let p = ocParent.get(x);
         if (p === undefined) {
           ocParent.set(x, x);
+          if (ocGraphMeta.roots?.has(x)) {
+            ocHasRoot.set(x, true);
+          }
           return x;
         }
         if (p !== x) {
@@ -736,11 +740,20 @@ export class ModelicaPortBalancer {
         }
         return p;
       };
-      const ocUnion = (x: string, y: string): boolean => {
+      const ocUnion = (x: string, y: string, enforceSingleRoot = false): boolean => {
         const rx = ocFind(x);
         const ry = ocFind(y);
         if (rx === ry) return false;
+        const rootX = Boolean(ocHasRoot.get(rx));
+        const rootY = Boolean(ocHasRoot.get(ry));
+        // Per Modelica Spec 9.4, each spanning tree in an overconstrained graph can have at most one definite root.
+        if (enforceSingleRoot && rootX && rootY) {
+          return false;
+        }
         ocParent.set(ry, rx);
+        if (rootY) {
+          ocHasRoot.set(rx, true);
+        }
         return true;
       };
 
@@ -794,7 +807,7 @@ export class ModelicaPortBalancer {
           seenConnectEdges.add(edgeKey);
           ocNodes.add(u);
           ocNodes.add(v);
-          if (!ocUnion(u, v)) {
+          if (!ocUnion(u, v, true)) {
             if ((ocGraphMeta.branches?.length ?? 0) > 0) {
               brokenOverconstrainedConnections.push({ u, v, eqIdx });
             }

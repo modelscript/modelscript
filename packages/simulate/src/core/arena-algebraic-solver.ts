@@ -21,7 +21,7 @@ import {
 } from "@modelscript/runtime/wasm_evaluator.js";
 import { luFactorFlat, luSolveFlat, type LUFactorizationFlat } from "@modelscript/runtime/wasm_gaussian.js";
 import { sparseLuFactor, sparseLuSolve, type SparseCCSMatrix, type SparseLU } from "../solvers/sparse-solver-bridge.js";
-import { compileArenaTornPlan } from "./arena-block-compiler.js";
+import { compileArenaTornPlan, compileMixedBlockFunctions } from "./arena-block-compiler.js";
 import {
   NEWTON_MAX_ITER,
   NEWTON_TOL,
@@ -79,6 +79,9 @@ interface MixedBlockMeta {
   candNext: Int32Array;
   bestCont: Float64Array;
   modeLuCache: Map<string, MixedModeLuEntry>;
+  compiledContRes?: ((env: Float64Array, x: Float64Array, R: Float64Array) => number) | undefined;
+  compiledContJac?: ((env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) => void) | undefined;
+  compiledDiscSweep?: ((env: Float64Array, nextDisc: Int32Array) => boolean) | undefined;
 }
 
 const mixedBlockMetaMap = new WeakMap<SystemExecutionBlock, MixedBlockMeta | null>();
@@ -1200,22 +1203,29 @@ export class ArenaAlgebraicSolver {
             }
           }
 
+          let singular = false;
           if (m === 1 && !hasBoolVars && sysBlock._isJacInvariantBetweenEvents !== true) {
             const d0 = J[0] as number;
-            if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) throw new Error("Singular 1x1");
-            negR[0] = -(R[0] as number) / d0;
+            if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) {
+              singular = true;
+            } else {
+              negR[0] = -(R[0] as number) / d0;
+            }
           } else if (m === 2 && !hasBoolVars && sysBlock._isJacInvariantBetweenEvents !== true) {
             const j00 = J[0] as number,
               j01 = J[1] as number,
               j10 = J[2] as number,
               j11 = J[3] as number;
             const det = j00 * j11 - j01 * j10;
-            if (!Number.isFinite(det) || Math.abs(det) < 1e-15) throw new Error("Singular 2x2");
-            const invDet = 1.0 / det;
-            const r0 = R[0] as number,
-              r1 = R[1] as number;
-            negR[0] = (-r0 * j11 + r1 * j01) * invDet;
-            negR[1] = (-r1 * j00 + r0 * j10) * invDet;
+            if (!Number.isFinite(det) || Math.abs(det) < 1e-15) {
+              singular = true;
+            } else {
+              const invDet = 1.0 / det;
+              const r0 = R[0] as number,
+                r1 = R[1] as number;
+              negR[0] = (-r0 * j11 + r1 * j01) * invDet;
+              negR[1] = (-r1 * j00 + r0 * j10) * invDet;
+            }
           } else {
             let fact: LUFactorizationFlat;
             if (!hasBoolVars) {
@@ -1235,6 +1245,14 @@ export class ArenaAlgebraicSolver {
 
             for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
             luSolveFlat(fact, negR);
+          }
+          if (singular) {
+            sysBlock._cachedLuFact = undefined;
+            for (let i = 0; i < m; i++) {
+              x[i] = bestX[i]!;
+              valuesByStringId[varNameIds[i] as number] = bestX[i]!;
+            }
+            break;
           }
         }
         let stepFinite = true;
@@ -1577,6 +1595,16 @@ export class ArenaAlgebraicSolver {
 
     const cLen = contPosList.length;
     const dLen = discAssignments.length;
+    const compiled = compileMixedBlockFunctions(
+      {
+        arena,
+        preValuesByStringId: this.host.preValuesByStringId,
+        getNewtonScratchDualStack: () => this.newtonScratchDualStack,
+      },
+      contNameIds,
+      contResIds,
+      discAssignments,
+    );
     const meta: MixedBlockMeta = {
       canSolveDecoupled,
       contPositions,
@@ -1590,6 +1618,9 @@ export class ArenaAlgebraicSolver {
       candNext: new Int32Array(dLen),
       bestCont: new Float64Array(cLen),
       modeLuCache: new Map<string, MixedModeLuEntry>(),
+      compiledContRes: compiled.compiledContRes,
+      compiledContJac: compiled.compiledContJac,
+      compiledDiscSweep: compiled.compiledDiscSweep,
     };
     mixedBlockMetaMap.set(sysBlock, meta);
     return meta;
@@ -1652,22 +1683,25 @@ export class ArenaAlgebraicSolver {
         bestX[i] = finite;
       }
 
-      const evalContR = (xVec: Float64Array, RVec: Float64Array): number => {
-        for (let i = 0; i < c; i++) valuesByStringId[contNameIds[i]!] = xVec[i]!;
-        let mr = 0;
-        for (let i = 0; i < c; i++) {
-          const val = evaluateArenaRuntime(arena, contResIds[i]!, valuesByStringId, preEnv);
-          if (Number.isFinite(val)) {
-            RVec[i] = val;
-            const a = Math.abs(val);
-            if (a > mr) mr = a;
-          } else {
-            RVec[i] = 1e10;
-            mr = Infinity;
-          }
-        }
-        return mr;
-      };
+      const compiledContRes = meta.compiledContRes;
+      const evalContR = compiledContRes
+        ? (xVec: Float64Array, RVec: Float64Array): number => compiledContRes(valuesByStringId, xVec, RVec)
+        : (xVec: Float64Array, RVec: Float64Array): number => {
+            for (let i = 0; i < c; i++) valuesByStringId[contNameIds[i]!] = xVec[i]!;
+            let mr = 0;
+            for (let i = 0; i < c; i++) {
+              const val = evaluateArenaRuntime(arena, contResIds[i]!, valuesByStringId, preEnv);
+              if (Number.isFinite(val)) {
+                RVec[i] = val;
+                const a = Math.abs(val);
+                if (a > mr) mr = a;
+              } else {
+                RVec[i] = 1e10;
+                mr = Infinity;
+              }
+            }
+            return mr;
+          };
 
       let bestMaxR = Infinity;
       let haveR = false;
@@ -1699,9 +1733,12 @@ export class ArenaAlgebraicSolver {
         }
 
         // Mode-cached Chord-Newton fast path: reuse LU for this discrete mode across steps.
-        if (iter === 0) {
+        let prevChordMaxR = Infinity;
+        if (iter < 4) {
           const luEntry = meta.modeLuCache.get(mKey);
-          if (luEntry) {
+          const hasCachedLu = Boolean(luEntry && (c === 1 || c === 2 || luEntry.luFact));
+          if (luEntry && hasCachedLu && (iter === 0 || maxR < prevChordMaxR * 0.25)) {
+            prevChordMaxR = maxR;
             if (c === 1) {
               negR[0] = -R[0]! / luEntry.d0;
             } else if (c === 2) {
@@ -1738,6 +1775,10 @@ export class ArenaAlgebraicSolver {
                   R[i] = trialR[i]!;
                 }
                 maxR = trialMaxR;
+                if (trialMaxR < prevChordMaxR * 0.25 && iter < 3) {
+                  haveR = true;
+                  continue;
+                }
               } else {
                 for (let i = 0; i < c; i++) valuesByStringId[contNameIds[i]!] = x[i]!;
               }
@@ -1746,21 +1787,25 @@ export class ArenaAlgebraicSolver {
         }
 
         try {
-          for (let j = 0; j < c; j++) {
-            const nid = contNameIds[j]!;
-            const xj = x[j]!;
-            for (let i = 0; i < c; i++) {
-              const resId = contResIds[i]!;
-              const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
-              if (ok && Number.isFinite(dualStack[1]!)) {
-                J[i * c + j] = dualStack[1]!;
-              } else {
-                const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
-                valuesByStringId[nid] = xj + eps;
-                const pv = evaluateArenaRuntime(arena, resId, valuesByStringId, preEnv);
-                const rPert = Number.isFinite(pv) ? pv : R[i]!;
-                J[i * c + j] = (rPert - R[i]!) / eps;
-                valuesByStringId[nid] = xj;
+          if (meta.compiledContJac) {
+            meta.compiledContJac(valuesByStringId, x, R, J);
+          } else {
+            for (let j = 0; j < c; j++) {
+              const nid = contNameIds[j]!;
+              const xj = x[j]!;
+              for (let i = 0; i < c; i++) {
+                const resId = contResIds[i]!;
+                const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
+                if (ok && Number.isFinite(dualStack[1]!)) {
+                  J[i * c + j] = dualStack[1]!;
+                } else {
+                  const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+                  valuesByStringId[nid] = xj + eps;
+                  const pv = evaluateArenaRuntime(arena, resId, valuesByStringId, preEnv);
+                  const rPert = Number.isFinite(pv) ? pv : R[i]!;
+                  J[i * c + j] = (rPert - R[i]!) / eps;
+                  valuesByStringId[nid] = xj;
+                }
               }
             }
           }
@@ -1784,7 +1829,13 @@ export class ArenaAlgebraicSolver {
 
           if (c === 1) {
             const d0 = J[0]!;
-            if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) throw new Error("Singular 1x1");
+            if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) {
+              for (let i = 0; i < c; i++) {
+                x[i] = bestX[i]!;
+                valuesByStringId[contNameIds[i]!] = bestX[i]!;
+              }
+              return bestMaxR;
+            }
             negR[0] = -R[0]! / d0;
             if (luEntry) luEntry.d0 = d0;
           } else if (c === 2) {
@@ -1793,7 +1844,13 @@ export class ArenaAlgebraicSolver {
               j2 = J[2]!,
               j3 = J[3]!;
             const det = j0 * j3 - j1 * j2;
-            if (!Number.isFinite(det) || Math.abs(det) < 1e-15) throw new Error("Singular 2x2");
+            if (!Number.isFinite(det) || Math.abs(det) < 1e-15) {
+              for (let i = 0; i < c; i++) {
+                x[i] = bestX[i]!;
+                valuesByStringId[contNameIds[i]!] = bestX[i]!;
+              }
+              return bestMaxR;
+            }
             const invDet = 1.0 / det;
             negR[0] = (-R[0]! * j3 + R[1]! * j1) * invDet;
             negR[1] = (-R[1]! * j0 + R[0]! * j2) * invDet;
@@ -1934,16 +1991,21 @@ export class ArenaAlgebraicSolver {
       // Sweep discrete assignments (Gauss-Seidel up to min(d, 4) passes for chained discrete defs)
       for (let i = 0; i < d; i++) nextDisc[i] = curDisc[i]!;
       const gsPasses = Math.min(d, 4);
+      const compiledDiscSweep = meta.compiledDiscSweep;
       for (let pass = 0; pass < gsPasses; pass++) {
         let passChanged = false;
-        for (let i = 0; i < d; i++) {
-          const da = discAssignments[i]!;
-          const raw = evaluateArenaRuntime(arena, da.defExprId, valuesByStringId, preEnv);
-          const nv = normalizeDiscrete(raw, da.isBool);
-          if (nv !== nextDisc[i]!) {
-            nextDisc[i] = nv;
-            valuesByStringId[da.nameId] = nv;
-            passChanged = true;
+        if (compiledDiscSweep) {
+          passChanged = compiledDiscSweep(valuesByStringId, nextDisc);
+        } else {
+          for (let i = 0; i < d; i++) {
+            const da = discAssignments[i]!;
+            const raw = evaluateArenaRuntime(arena, da.defExprId, valuesByStringId, preEnv);
+            const nv = normalizeDiscrete(raw, da.isBool);
+            if (nv !== nextDisc[i]!) {
+              nextDisc[i] = nv;
+              valuesByStringId[da.nameId] = nv;
+              passChanged = true;
+            }
           }
         }
         if (!passChanged) break;

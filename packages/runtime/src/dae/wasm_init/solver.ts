@@ -49,50 +49,69 @@ function seedNonFiniteInitResiduals(
   nSolve: number,
   valuesByStringId: Float64Array,
   varBounds: VariableBoundsAndNominal[],
+  tol = 1e-10,
 ): void {
-  const areAllFinite = (): boolean => {
+  const computeMaxResidual = (): { finite: boolean; maxAbs: number } => {
+    let maxAbs = 0;
     for (let i = 0; i < nSolve; i++) {
       const exprId = residualExprIds[i] ?? -1;
-      if (!Number.isFinite(safeEvalInitRuntime(arena, exprId, valuesByStringId))) {
-        return false;
-      }
+      const v = safeEvalInitRuntime(arena, exprId, valuesByStringId);
+      if (!Number.isFinite(v)) return { finite: false, maxAbs: Infinity };
+      const av = Math.abs(v);
+      if (av > maxAbs) maxAbs = av;
     }
-    return true;
+    return { finite: true, maxAbs };
   };
-  if (areAllFinite()) return;
 
   const unknownSet = new Set(unknownList.slice(0, nSolve));
   const maxSeedPasses = Math.min(Math.max(eqPairs.length, 3), 10);
-  for (let pass = 0; pass < maxSeedPasses; pass++) {
-    let progress = false;
-    for (const eq of eqPairs) {
-      const lhsKind = eq.lhs >= 0 ? arena.getExprKind(eq.lhs) : -1;
-      const rhsKind = eq.rhs >= 0 ? arena.getExprKind(eq.rhs) : -1;
-      if (lhsKind === ExprKind.Name) {
-        const id = arena.getExprData1(eq.lhs);
-        if (unknownSet.has(id)) {
-          const val = safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
-          if (Number.isFinite(val) && valuesByStringId[id] !== val) {
-            valuesByStringId[id] = val;
-            progress = true;
-          }
-          continue;
-        }
-      }
-      if (rhsKind === ExprKind.Name) {
-        const id = arena.getExprData1(eq.rhs);
-        if (unknownSet.has(id)) {
-          const val = safeEvalInitRuntime(arena, eq.lhs, valuesByStringId);
-          if (Number.isFinite(val) && valuesByStringId[id] !== val) {
-            valuesByStringId[id] = val;
-            progress = true;
+  const propagateExplicitChain = (stopOnAllFinite: boolean): void => {
+    for (let pass = 0; pass < maxSeedPasses; pass++) {
+      let progress = false;
+      for (const eq of eqPairs) {
+        const lhsKind = eq.lhs >= 0 ? arena.getExprKind(eq.lhs) : -1;
+        const rhsKind = eq.rhs >= 0 ? arena.getExprKind(eq.rhs) : -1;
+        if (lhsKind === ExprKind.Name) {
+          const id = arena.getExprData1(eq.lhs);
+          if (unknownSet.has(id)) {
+            const val = safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
+            if (Number.isFinite(val) && valuesByStringId[id] !== val) {
+              valuesByStringId[id] = val;
+              progress = true;
+            }
+            continue;
           }
         }
+        if (rhsKind === ExprKind.Name) {
+          const id = arena.getExprData1(eq.rhs);
+          if (unknownSet.has(id)) {
+            const val = safeEvalInitRuntime(arena, eq.lhs, valuesByStringId);
+            if (Number.isFinite(val) && valuesByStringId[id] !== val) {
+              valuesByStringId[id] = val;
+              progress = true;
+            }
+          }
+        }
       }
+      if (!progress || (stopOnAllFinite && computeMaxResidual().finite)) break;
     }
-    if (areAllFinite() || !progress) break;
+  };
+
+  const initialStatus = computeMaxResidual();
+  if (initialStatus.finite) {
+    if (initialStatus.maxAbs <= tol) return;
+    const prev = new Float64Array(nSolve);
+    for (let i = 0; i < nSolve; i++) prev[i] = valuesByStringId[unknownList[i]!] ?? 0;
+    propagateExplicitChain(false);
+    const afterStatus = computeMaxResidual();
+    if (!afterStatus.finite || afterStatus.maxAbs >= initialStatus.maxAbs) {
+      for (let i = 0; i < nSolve; i++) valuesByStringId[unknownList[i]!] = prev[i]!;
+    }
+    return;
   }
-  if (areAllFinite()) return;
+
+  propagateExplicitChain(true);
+  if (computeMaxResidual().finite) return;
 
   // Break zero-division / domain singularities (e.g., p_s / (vps - vns) when vps=vns=0)
   // by assigning distinct positive nominal-scaled guesses to zero-valued unknowns.
@@ -114,7 +133,7 @@ function seedNonFiniteInitResiduals(
         }
       }
     }
-    if (areAllFinite() || !touched) break;
+    if (computeMaxResidual().finite || !touched) break;
   }
 }
 
@@ -582,7 +601,7 @@ export function solveImplicitBlock(
     }
   };
 
-  seedNonFiniteInitResiduals(arena, block.equations, residualExprIds, unknownList, nSolve, valuesByStringId, varBounds);
+  seedNonFiniteInitResiduals(arena, block.equations, residualExprIds, unknownList, nSolve, valuesByStringId, varBounds, tol);
 
   const seededSnapshot = new Float64Array(nSolve);
   for (let i = 0; i < nSolve; i++) {
@@ -807,6 +826,75 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
       const vId = arena.getExprData1(exprId);
       if (uId >= 0 && vId >= 0 && uId !== vId) {
         aliasPairs.push(uId, vId);
+      }
+    }
+  }
+
+  // Recover explicit start values from removed `fixed=true` alias variables whose canonical
+  // surviving representative retained only a default literal start attribute (e.g. SI.Temperature = 288.15).
+  const arenaWithAlias = arena as DAEBuilder & {
+    getAlias?: (v: number) => number;
+    isAliasNegated?: (v: number) => boolean;
+  };
+  if (typeof arenaWithAlias.getAlias === "function") {
+    const getStartAttrId = (varIdx: number): number => {
+      const mId = arena.getVarAttrExprId(varIdx, "start");
+      if (typeof mId === "number" && mId >= 0) return mId;
+      if (typeof arena.getVarAttrExpr === "function") {
+        const wId = arena.getVarAttrExpr(varIdx, VarAttrKind.Start);
+        if (typeof wId === "number" && wId > 0) return wId;
+      }
+      return -1;
+    };
+    const isScalarLiteralExpr = (eId: number): boolean => {
+      if (eId < 0) return true;
+      const k = arena.getExprKind(eId);
+      return k === ExprKind.RealLiteral || k === ExprKind.IntLiteral || k === ExprKind.BoolLiteral;
+    };
+    for (let r = 0; r < arena.varCount; r++) {
+      if (!arena.isVarRemoved(r) || !arena.isVarFixed(r)) continue;
+      let targetId = arenaWithAlias.getAlias(r);
+      let negated = typeof arenaWithAlias.isAliasNegated === "function" ? arenaWithAlias.isAliasNegated(r) : false;
+      let targetIdx = -1;
+      for (let hop = 0; targetId > 0 && hop < 32; hop++) {
+        const tv = arena.lookupVariable(targetId);
+        if (tv === undefined || tv < 0) {
+          targetId = 0;
+          break;
+        }
+        if (!arena.isVarRemoved(tv)) {
+          targetIdx = tv;
+          break;
+        }
+        const nextId = arenaWithAlias.getAlias(tv);
+        if (!nextId || nextId === targetId) break;
+        if (typeof arenaWithAlias.isAliasNegated === "function" && arenaWithAlias.isAliasNegated(tv)) {
+          negated = !negated;
+        }
+        targetId = nextId;
+      }
+      if (targetIdx < 0 || targetId <= 0 || targetId >= envLen) continue;
+      const rStartAttr = getStartAttrId(r);
+      const tStartAttr = getStartAttrId(targetIdx);
+      const rHasNonLiteralStart = rStartAttr >= 0 && !isScalarLiteralExpr(rStartAttr);
+      const tHasOnlyLiteralOrMissing = isScalarLiteralExpr(tStartAttr);
+      const rNonOutputOverOutput =
+        arena.getVarCausality(targetIdx) === 2 /* Output */ &&
+        arena.getVarCausality(r) !== 2 &&
+        rStartAttr >= 0;
+      if ((rHasNonLiteralStart && tHasOnlyLiteralOrMissing) || rNonOutputOverOutput) {
+        const rNameId = arena.getVarNameId(r);
+        let rVal = rStartAttr >= 0 ? safeEvalInitRuntime(arena, rStartAttr, result.valuesByStringId) : NaN;
+        if (!Number.isFinite(rVal)) {
+          rVal = arena.getVarStartValue(r);
+        }
+        if (Number.isFinite(rVal)) {
+          const signedVal = negated ? -rVal : rVal;
+          result.valuesByStringId[targetId] = signedVal;
+          if (rNameId >= 0 && rNameId < envLen) result.valuesByStringId[rNameId] = rVal;
+          isLocked[targetId] = 1;
+          hasExplicitStart[targetId] = 2;
+        }
       }
     }
   }

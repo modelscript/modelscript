@@ -455,6 +455,18 @@ export function evaluateArenaFunctionCall(
   });
 
   try {
+    type ScopeAnnotatedDae = DAEBuilder & { db?: QueryDB; enclosingScopeId?: SymbolId; symId?: SymbolId };
+    const fnExt = funcArena as ScopeAnnotatedDae;
+    const daeExt = dae as ScopeAnnotatedDae;
+    const parentExt = dae.parentDae as ScopeAnnotatedDae | undefined;
+    const effDb = db ?? fnExt.db ?? daeExt.db ?? parentExt?.db;
+    const effScopeId =
+      fnExt.enclosingScopeId ??
+      (fnExt.symId !== undefined ? (effDb?.symbol(fnExt.symId)?.parentId ?? fnExt.symId) : undefined) ??
+      scopeId ??
+      daeExt.enclosingScopeId ??
+      (daeExt.symId !== undefined ? (effDb?.symbol(daeExt.symId)?.parentId ?? daeExt.symId) : undefined);
+
     const env = new Map<string, ArenaValue>();
     const lastDot = funcName.lastIndexOf(".");
     const instancePrefix = lastDot > 0 ? funcName.slice(0, lastDot) : undefined;
@@ -469,7 +481,7 @@ export function evaluateArenaFunctionCall(
         const boundArgs = envBinding.fields.get("__boundArgs");
         if (typeof pfFnName === "string") {
           const fullArgs = Array.isArray(boundArgs) ? [...args, ...boundArgs] : args;
-          return evaluateArenaFunctionCall(dae, dae.interner.intern(pfFnName), fullArgs, db, scopeId);
+          return evaluateArenaFunctionCall(dae, dae.interner.intern(pfFnName), fullArgs, effDb, effScopeId);
         }
       }
       const candidates = [calledName, rawCalledName];
@@ -482,11 +494,11 @@ export function evaluateArenaFunctionCall(
         for (const sDae of searchDaes) {
           const found = sDae.getFunction(cand);
           if (found) {
-            return evaluateArenaFunctionCall(sDae, sDae.interner.intern(cand), args, db, scopeId);
+            return evaluateArenaFunctionCall(sDae, sDae.interner.intern(cand), args, effDb, effScopeId);
           }
         }
       }
-      return evaluateArenaFunctionCall(dae, dae.interner.intern(calledName), args, db, scopeId);
+      return evaluateArenaFunctionCall(dae, dae.interner.intern(calledName), args, effDb, effScopeId);
     };
 
     const outputs: string[] = [];
@@ -599,7 +611,7 @@ export function evaluateArenaFunctionCall(
             sliceArgs.push(val);
             argIdx++;
           }
-          return evaluateArenaFunctionCall(dae, funcNameId, sliceArgs, db, scopeId) as ArenaValue;
+          return evaluateArenaFunctionCall(dae, funcNameId, sliceArgs, effDb, effScopeId) as ArenaValue;
         }
 
         const count = vectorizedShape![dimIndex]!;
@@ -654,7 +666,16 @@ export function evaluateArenaFunctionCall(
         const concreteShape: number[] = [];
         for (let sIdx = 0; sIdx < shapeExprs.length; sIdx++) {
           const sId = shapeExprs[sIdx]!;
-          const dimVal = evaluateArenaExpression(funcArena, sId, env, db, scopeId, undefined, false, functionLookup);
+          const dimVal = evaluateArenaExpression(
+            funcArena,
+            sId,
+            env,
+            effDb,
+            effScopeId,
+            undefined,
+            false,
+            functionLookup,
+          );
           if (typeof dimVal === "number" && dimVal > 0) {
             concreteShape.push(dimVal);
           } else if (shape && shape[sIdx]! > 0) {
@@ -718,8 +739,8 @@ export function evaluateArenaFunctionCall(
                   ctorArena,
                   fExprId,
                   env,
-                  db,
-                  scopeId,
+                  effDb,
+                  effScopeId,
                   undefined,
                   false,
                   functionLookup,
@@ -826,8 +847,8 @@ export function evaluateArenaFunctionCall(
                     cArena,
                     fExprId,
                     env,
-                    db,
-                    scopeId,
+                    effDb,
+                    effScopeId,
                     undefined,
                     false,
                     functionLookup,
@@ -859,8 +880,8 @@ export function evaluateArenaFunctionCall(
                 funcArena,
                 startExprId,
                 env,
-                db,
-                scopeId,
+                effDb,
+                effScopeId,
                 undefined,
                 false,
                 functionLookup,
@@ -944,8 +965,8 @@ export function evaluateArenaFunctionCall(
               funcArena,
               info.exprId,
               env,
-              db,
-              scopeId,
+              effDb,
+              effScopeId,
               undefined,
               false,
               functionLookup,
@@ -1004,8 +1025,8 @@ export function evaluateArenaFunctionCall(
           funcArena,
           def.startExprId,
           env,
-          db,
-          scopeId,
+          effDb,
+          effScopeId,
           undefined,
           false,
           functionLookup,
@@ -1031,7 +1052,7 @@ export function evaluateArenaFunctionCall(
 
     for (const section of funcArena.algorithmSections) {
       try {
-        executeArenaCEvalStatements(funcArena, section.start, section.count, env, functionLookup, db, scopeId);
+        executeArenaCEvalStatements(funcArena, section.start, section.count, env, functionLookup, effDb, effScopeId);
       } catch (e) {
         if (e === ArenaCEvalReturnSignal || e === ArenaCEvalBreakSignal) break;
         throw e;
@@ -1051,8 +1072,8 @@ export function evaluateArenaFunctionCall(
             funcArena,
             fieldExprId,
             env,
-            db,
-            scopeId,
+            effDb,
+            effScopeId,
             undefined,
             false,
             functionLookup,

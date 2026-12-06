@@ -35,16 +35,17 @@ function augmentInit(
   matchVarToEq: Map<string, number>,
   matchEqToVar: Map<number, string>,
   visited: Set<string>,
+  blockedVars?: Set<string>,
 ): boolean {
   const deps = eqDeps.get(eqIdx);
   if (!deps) return false;
 
   for (const v of deps) {
-    if (visited.has(v)) continue;
+    if (visited.has(v) || blockedVars?.has(v)) continue;
     visited.add(v);
 
     const prevEq = matchVarToEq.get(v);
-    if (prevEq === undefined || augmentInit(prevEq, eqDeps, matchVarToEq, matchEqToVar, visited)) {
+    if (prevEq === undefined || augmentInit(prevEq, eqDeps, matchVarToEq, matchEqToVar, visited, blockedVars)) {
       matchVarToEq.set(v, eqIdx);
       matchEqToVar.set(eqIdx, v);
       return true;
@@ -255,7 +256,8 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
       if (startExprId >= 0) {
         const refs = new Set<string>();
         collectExprVarNames(startExprId, dae, refs);
-        if (refs.size > 0) {
+        const isPureSelfRef = refs.size === 1 && refs.has(varName) && dae.getExprKind(startExprId) === ExprKind.Name;
+        if (refs.size > 0 && !isPureSelfRef) {
           let allRefsActive = true;
           for (const r of refs) {
             if (r === "time") continue;
@@ -899,6 +901,50 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
             if (prelimMatchVarToEq.has(stateName)) continue;
             if (!allowExplicitFixedFalse && hasExplicitFixedFalseAttr(stateName)) continue;
             tryFreezeVar(stateName);
+          }
+        }
+      }
+    }
+
+    // Pass D: freeze unfixed states matched to continuous algebraic equations ONLY if
+    // the matched equation can re-match via an augmenting path without reducing matching cardinality.
+    if (unknowns.size > totalEffectiveEquations) {
+      const frozenBlocked = new Set<string>();
+      for (const k of knowns) frozenBlocked.add(k);
+      for (const allowExplicitFixedFalse of [false, true]) {
+        if (unknowns.size <= totalEffectiveEquations) break;
+        for (const ref of allDerRefs) {
+          if (unknowns.size <= totalEffectiveEquations) break;
+          if (!ref.startsWith("der(") || !ref.endsWith(")")) continue;
+          const stateName = ref.slice(4, -1);
+          if (initReferenced.has(stateName) || initReferenced.has(ref)) continue;
+          if (!unknowns.has(stateName)) continue;
+          if (!allowExplicitFixedFalse && hasExplicitFixedFalseAttr(stateName)) continue;
+
+          const matchedEq = prelimMatchVarToEq.get(stateName);
+          if (matchedEq === undefined) {
+            tryFreezeVar(stateName);
+            frozenBlocked.add(stateName);
+            continue;
+          }
+          if (matchedEq >= initEquations.length || initEquations[matchedEq]!.source !== "continuous") {
+            continue;
+          }
+          const savedV2E = new Map(prelimMatchVarToEq);
+          const savedE2V = new Map(prelimMatchEqToVar);
+          prelimMatchVarToEq.delete(stateName);
+          prelimMatchEqToVar.delete(matchedEq);
+          frozenBlocked.add(stateName);
+          if (
+            augmentInit(matchedEq, prelimEqDeps, prelimMatchVarToEq, prelimMatchEqToVar, new Set([stateName]), frozenBlocked)
+          ) {
+            tryFreezeVar(stateName);
+          } else {
+            frozenBlocked.delete(stateName);
+            prelimMatchVarToEq.clear();
+            for (const [k, v] of savedV2E) prelimMatchVarToEq.set(k, v);
+            prelimMatchEqToVar.clear();
+            for (const [k, v] of savedE2V) prelimMatchEqToVar.set(k, v);
           }
         }
       }

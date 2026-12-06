@@ -5,6 +5,17 @@ import { printBinaryExpr } from "./binary_expr_printer.js";
 import { isNegatedLiteral, isNumericLiteral, normalizeOmcFunctionName, printOmcRealValue } from "./expr_helpers.js";
 import { type PrinterState, unaryOpStr } from "./types.js";
 
+function startsWithMinusOperand(a: DAEBuilder, operand: number): boolean {
+  if (operand < 0) return false;
+  const k = a.getExprKind(operand);
+  return (
+    k === ExprKind.Negate ||
+    (k === ExprKind.Unary && a.getExprData1(operand) === UnaryOp.Negate) ||
+    (k === ExprKind.IntLiteral && a.getExprData1(operand) < 0) ||
+    (k === ExprKind.RealLiteral && a.getExprRealValue(operand) < 0)
+  );
+}
+
 function getArrayCtorElem(a: DAEBuilder, ctorId: number, idx: number): number {
   if (idx === 0) return a.getExprLeft(ctorId);
   const redirect = a.getExprRight(ctorId);
@@ -227,10 +238,12 @@ export function printExpr(state: PrinterState, id: number): void {
           a.getExprData1(operand) === BinOp.Lte ||
           a.getExprData1(operand) === BinOp.Gt ||
           a.getExprData1(operand) === BinOp.Gte);
+      const isNegStart = a.getExprData1(id) === UnaryOp.Negate && startsWithMinusOperand(a, operand);
       const needsP =
         operand >= 0 &&
         ((a.getExprKind(operand) === ExprKind.Binary && !isPow && !isRel) ||
-          a.getExprKind(operand) === ExprKind.IfElse);
+          a.getExprKind(operand) === ExprKind.IfElse ||
+          isNegStart);
       if (needsP) state.out.write("(");
       printExpr(state, operand);
       if (needsP) state.out.write(")");
@@ -246,7 +259,9 @@ export function printExpr(state: PrinterState, id: number): void {
         (a.getExprData1(operand) === BinOp.Pow || a.getExprData1(operand) === BinOp.ElemPow);
       const needsP =
         operand >= 0 &&
-        ((a.getExprKind(operand) === ExprKind.Binary && !isPow) || a.getExprKind(operand) === ExprKind.IfElse);
+        ((a.getExprKind(operand) === ExprKind.Binary && !isPow) ||
+          a.getExprKind(operand) === ExprKind.IfElse ||
+          startsWithMinusOperand(a, operand));
       if (needsP) state.out.write("(");
       printExpr(state, operand);
       if (needsP) state.out.write(")");
@@ -359,6 +374,17 @@ export function printExpr(state: PrinterState, id: number): void {
         }
         if (isZeroLengthArrayArg(argExprId, argIdx)) {
           state.out.write("{}");
+          return;
+        }
+        if (
+          state.omcCompatibility &&
+          !state.isOldFrontend &&
+          printFname === "reinit" &&
+          argIdx === 1 &&
+          argExprId >= 0 &&
+          a.getExprKind(argExprId) === ExprKind.IntLiteral
+        ) {
+          printOmcRealValue(state.out, a.getExprData1(argExprId));
           return;
         }
         printExpr(state, argExprId);

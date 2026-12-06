@@ -1180,7 +1180,177 @@ export function lowerAlgorithmSection(
             return;
           }
         }
-        dae.addStatement(StmtKind.Assignment, targetId, valId);
+        let normTargetId = targetId;
+        if (flattener.options.omcCompatibility && !flattener.isOldFrontend) {
+          const getArrDimSize = (arrName: string, dimIdx: number): number => {
+            const ns = getNamedArrayShape(dae, arrName);
+            if (ns && ns.length > dimIdx && ns[dimIdx]! > 0) return ns[dimIdx]!;
+            const vIdx = dae.getVarIdxByName(arrName);
+            if (vIdx >= 0) {
+              const sh = dae.getVarShape(vIdx);
+              if (sh && sh.length > dimIdx && sh[dimIdx]! > 0) return sh[dimIdx]!;
+            }
+            const arrPrefix = `${arrName}[`;
+            let maxIdx = 0;
+            for (let v = 0; v < dae.varCount; v++) {
+              const vName = dae.getVarName(v);
+              if (vName.startsWith(arrPrefix) && vName.endsWith("]")) {
+                const parts = vName.slice(arrPrefix.length, -1).split(",");
+                if (dimIdx < parts.length) {
+                  const num = Number(parts[dimIdx]!.trim());
+                  if (Number.isInteger(num) && num > maxIdx) maxIdx = num;
+                }
+              }
+            }
+            return maxIdx;
+          };
+
+          if (exprs[0]?.text?.includes(":") && dae.getExprKind(normTargetId) === ExprKind.Subscript) {
+            const baseId = dae.getExprData1(normTargetId);
+            const subCount = dae.getExprRight(normTargetId);
+            if (dae.getExprKind(baseId) === ExprKind.Name && subCount > 0) {
+              const baseName = dae.interner.resolve(dae.getExprData1(baseId));
+              if (baseName) {
+                let changed = false;
+                const newSubs: number[] = [];
+                for (let si = 0; si < subCount; si++) {
+                  const subId = dae.getExprLeft(normTargetId + si);
+                  if (dae.getExprKind(subId) === ExprKind.ArrayCtor) {
+                    const elems = getArrayCtorElements(subId, dae);
+                    const dimSize = getArrDimSize(baseName, si);
+                    if (
+                      dimSize > 0 &&
+                      elems.length === dimSize &&
+                      elems.every(
+                        (eId, k) => dae.getExprKind(eId) === ExprKind.IntLiteral && dae.getExprData1(eId) === k + 1,
+                      )
+                    ) {
+                      newSubs.push(dae.addColonExpr());
+                      changed = true;
+                      continue;
+                    }
+                  }
+                  newSubs.push(subId);
+                }
+                if (changed) {
+                  normTargetId = dae.addSubscriptExpr(baseId, newSubs);
+                }
+              }
+            }
+          }
+
+          if (exprs[1]?.text?.includes(":") && dae.getExprKind(valId) === ExprKind.ArrayCtor) {
+            const elems = getArrayCtorElements(valId, dae);
+            if (elems.length > 0) {
+              type ParsedSub = { baseName: string; args: (string | number)[] };
+              const findOpenBracket = (s: string): number => {
+                let depth = 0;
+                for (let i = s.length - 1; i >= 0; i--) {
+                  if (s[i] === "]") depth++;
+                  else if (s[i] === "[") {
+                    depth--;
+                    if (depth === 0) return i;
+                  }
+                }
+                return -1;
+              };
+              const parseSubArgsStr = (inside: string): string[] => {
+                const res: string[] = [];
+                let depth = 0;
+                let start = 0;
+                for (let ci = 0; ci < inside.length; ci++) {
+                  const ch = inside[ci]!;
+                  if (ch === "(" || ch === "[" || ch === "{") depth++;
+                  else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+                  else if (ch === "," && depth === 0) {
+                    res.push(inside.slice(start, ci).trim());
+                    start = ci + 1;
+                  }
+                }
+                res.push(inside.slice(start).trim());
+                return res;
+              };
+              const parsed: (ParsedSub | null)[] = elems.map((eId) => {
+                const ek = dae.getExprKind(eId);
+                if (ek === ExprKind.Name) {
+                  const nm = dae.interner.resolve(dae.getExprData1(eId));
+                  if (nm && nm.endsWith("]")) {
+                    const br = findOpenBracket(nm);
+                    if (br > 0) {
+                      return { baseName: nm.slice(0, br), args: parseSubArgsStr(nm.slice(br + 1, -1)) };
+                    }
+                  }
+                } else if (ek === ExprKind.Subscript) {
+                  const bId = dae.getExprData1(eId);
+                  const sc = dae.getExprRight(eId);
+                  if (dae.getExprKind(bId) === ExprKind.Name && sc > 0) {
+                    const bn = dae.interner.resolve(dae.getExprData1(bId));
+                    if (bn) {
+                      const subArgs: number[] = [];
+                      for (let si = 0; si < sc; si++) subArgs.push(dae.getExprLeft(eId + si));
+                      return { baseName: bn, args: subArgs };
+                    }
+                  }
+                }
+                return null;
+              });
+              const p0 = parsed[0];
+              if (
+                p0 &&
+                parsed.every(
+                  (p): p is ParsedSub => p !== null && p.baseName === p0.baseName && p.args.length === p0.args.length,
+                )
+              ) {
+                const rank = p0.args.length;
+                let sliceDim = -1;
+                for (let d = 0; d < rank; d++) {
+                  const isSeq = parsed.every((p, idx) => {
+                    const a = p.args[d]!;
+                    if (typeof a === "number") {
+                      return dae.getExprKind(a) === ExprKind.IntLiteral && dae.getExprData1(a) === idx + 1;
+                    }
+                    return a === String(idx + 1);
+                  });
+                  if (!isSeq) continue;
+                  const othersEqual = parsed.every((p) => {
+                    for (let od = 0; od < rank; od++) {
+                      if (od === d) continue;
+                      const a = p.args[od]!;
+                      const a0 = p0.args[od]!;
+                      if (typeof a === "number" && typeof a0 === "number") {
+                        if (a !== a0) {
+                          if (
+                            dae.getExprKind(a) !== dae.getExprKind(a0) ||
+                            dae.getExprData1(a) !== dae.getExprData1(a0)
+                          ) {
+                            return false;
+                          }
+                        }
+                      } else if (a !== a0) {
+                        return false;
+                      }
+                    }
+                    return true;
+                  });
+                  if (othersEqual && getArrDimSize(p0.baseName, d) === elems.length) {
+                    sliceDim = d;
+                    break;
+                  }
+                }
+                if (sliceDim >= 0) {
+                  const newSubs = p0.args.map((a, d) => {
+                    if (d === sliceDim) return dae.addColonExpr();
+                    if (typeof a === "number") return a;
+                    if (/^\d+$/.test(a)) return dae.addIntLiteral(parseInt(a, 10));
+                    return dae.addNameExpr(a);
+                  });
+                  valId = dae.addSubscriptExpr(dae.addNameExpr(p0.baseName), newSubs);
+                }
+              }
+            }
+          }
+        }
+        dae.addStatement(StmtKind.Assignment, normTargetId, valId);
         currentBlockCount++;
       }
       return;

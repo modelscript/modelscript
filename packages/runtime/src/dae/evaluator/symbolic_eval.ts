@@ -4,7 +4,7 @@
  * Compile-time symbolic expression evaluator (`evaluateArenaExpression`) over `DAEBuilder` arenas.
  */
 
-import type { QueryDB, SymbolEntry, SymbolId } from "../../runtime.js";
+import type { QueryDB, SymbolId } from "../../runtime.js";
 import { BinOp, type DAEBuilder, ExprKind, UnaryOp, Variability } from "../wasm_dae.js";
 import { executeArenaFunction } from "../wasm_statement_executor.js";
 import { evalReduction, evaluateArrayBuiltin, evaluateBuiltinMathFunction } from "./builtins.js";
@@ -12,6 +12,7 @@ import {
   applyArenaBinaryOp,
   evalRawSubscriptIndex,
   evaluateSizeOrNdimsCall,
+  resolveQueryDbSymbolValue,
   resolveRecordFieldAccess,
   resolveScalarizedArrayVariable,
 } from "./symbolic_helpers.js";
@@ -122,8 +123,27 @@ export function evaluateArenaExpression(
       if (match && match[1] && match[2]) {
         const root = match[1];
         const rawIndices = splitTopLevelIndices(match[2]);
-        const rootVal = parameters.get(root);
-        if (rootVal !== undefined && Array.isArray(rootVal)) {
+        let rootVal: ArenaValue | null | undefined = parameters.get(root);
+        if (rootVal === undefined && root.includes(".")) {
+          const recRes = resolveRecordFieldAccess(
+            dae,
+            root,
+            parameters,
+            db,
+            scopeId,
+            visitedVars,
+            onlyConstants,
+            functionLookup,
+            callerDae,
+            instancePrefix,
+            evaluateArenaExpression,
+          );
+          if (recRes.matched) rootVal = recRes.value;
+        }
+        if (rootVal === undefined && db && scopeId !== undefined) {
+          rootVal = resolveQueryDbSymbolValue(db, scopeId, root, onlyConstants);
+        }
+        if (rootVal !== undefined && rootVal !== null && Array.isArray(rootVal)) {
           let current: ArenaValue = rootVal;
           let ok = true;
           for (const rawIdx of rawIndices) {
@@ -230,32 +250,10 @@ export function evaluateArenaExpression(
         }
       }
 
-      // 2h. Fallback to Salsa `QueryDB` symbol resolution (e.g. `.csv` virtual components or effective modifications).
-      if (db && scopeId !== undefined) {
-        const resolveName = db.query<(q: string) => SymbolEntry | null>("resolveName", scopeId);
-        if (resolveName) {
-          const resolved = resolveName(name);
-          if (resolved) {
-            if (resolved.kind === "Component") {
-              if (resolved.metadata) {
-                const tabularValue = resolved.metadata["lasValue"] ?? resolved.metadata["csvValue"];
-                if (tabularValue !== undefined) {
-                  return tabularValue as ArenaValue;
-                }
-              }
-              const mod = db.query<{ bindingExpression?: unknown } | null>("effectiveModification", resolved.id);
-              if (mod && mod.bindingExpression) {
-                const variability = resolved.metadata?.["variability"];
-                if (variability === "constant" || (!onlyConstants && variability === "parameter")) {
-                  const val = db.evaluate(mod.bindingExpression, resolved.parentId);
-                  if (val !== null && val !== undefined) {
-                    return val as ArenaValue;
-                  }
-                }
-              }
-            }
-          }
-        }
+      // 2h. Fallback to Salsa `QueryDB` symbol resolution (constants, parameters, enums, extends overrides, records).
+      if (db) {
+        const qVal = resolveQueryDbSymbolValue(db, scopeId, name, onlyConstants);
+        if (qVal !== null) return qVal;
       }
 
       return null;
@@ -444,9 +442,31 @@ export function evaluateArenaExpression(
         if (dimRes.matched) return dimRes.value;
       }
 
-      // 4c. Eagerly evaluate all call arguments; abort if any argument cannot be reduced.
-      const args = argIds.map((id) =>
-        evaluateArenaExpression(
+      // 4c. Eagerly evaluate all call arguments; fall back to callee scope for inlined defaults when needed.
+      const cleanNamePre = funcName.replace(/^\.+/, "");
+      const shortNamePre = cleanNamePre.includes(".")
+        ? cleanNamePre.slice(cleanNamePre.lastIndexOf(".") + 1)
+        : cleanNamePre;
+      const rootDaePre = callerDae ?? dae.parentDae;
+      const calleeArenaPre =
+        dae.functions?.get(dae.getExprData1(exprId)) ??
+        dae.getFunction?.(dae.getExprData1(exprId)) ??
+        dae.getFunction?.(funcName) ??
+        dae.getFunction?.(cleanNamePre) ??
+        dae.getFunction?.(shortNamePre) ??
+        rootDaePre?.functions?.get(dae.getExprData1(exprId)) ??
+        rootDaePre?.getFunction?.(funcName) ??
+        rootDaePre?.getFunction?.(cleanNamePre) ??
+        rootDaePre?.getFunction?.(shortNamePre);
+      const calleeMeta = calleeArenaPre as
+        | (DAEBuilder & { db?: QueryDB; enclosingScopeId?: SymbolId; symId?: SymbolId })
+        | undefined;
+      const calleeDb = db ?? calleeMeta?.db;
+      const calleeScopeId =
+        calleeMeta?.enclosingScopeId ??
+        (calleeMeta?.symId !== undefined ? calleeDb?.symbol(calleeMeta.symId)?.parentId ?? calleeMeta.symId : undefined);
+      const args = argIds.map((id) => {
+        const v = evaluateArenaExpression(
           dae,
           id,
           parameters,
@@ -457,8 +477,23 @@ export function evaluateArenaExpression(
           functionLookup,
           callerDae,
           instancePrefix,
-        ),
-      );
+        );
+        if (v === null && calleeDb && calleeScopeId !== undefined && calleeScopeId !== scopeId) {
+          return evaluateArenaExpression(
+            dae,
+            id,
+            parameters,
+            calleeDb,
+            calleeScopeId,
+            visitedVars,
+            onlyConstants,
+            functionLookup,
+            callerDae,
+            instancePrefix,
+          );
+        }
+        return v;
+      });
       if (args.some((a) => a === null)) return null;
 
       // 4d. Dispatch to built-in math, integer division (`div`/`rem`/`mod`), type conversion,
@@ -533,26 +568,12 @@ export function evaluateArenaExpression(
         }
       }
 
-      const cleanName = funcName.replace(/^\.+/, "");
-      const shortName = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".") + 1) : cleanName;
-      const rootDae = callerDae ?? dae.parentDae;
-      const fnArena =
-        dae.functions?.get(funcNameId) ??
-        dae.getFunction?.(funcNameId) ??
-        dae.getFunction?.(funcName) ??
-        dae.getFunction?.(cleanName) ??
-        dae.getFunction?.(shortName) ??
-        rootDae?.functions?.get(funcNameId) ??
-        rootDae?.getFunction?.(funcNameId) ??
-        rootDae?.getFunction?.(funcName) ??
-        rootDae?.getFunction?.(cleanName) ??
-        rootDae?.getFunction?.(shortName);
-      if (fnArena && !fnArena.externalDecl && args.every((a) => typeof a === "number" || typeof a === "boolean")) {
-        if (!fnArena.parentDae) {
-          fnArena.parentDae = rootDae ?? dae;
+      if (calleeArenaPre && !calleeArenaPre.externalDecl && args.every((a) => typeof a === "number" || typeof a === "boolean")) {
+        if (!calleeArenaPre.parentDae) {
+          calleeArenaPre.parentDae = rootDaePre ?? dae;
         }
         const numArgs = args.map((a) => (typeof a === "boolean" ? (a ? 1 : 0) : (a as number)));
-        const res = executeArenaFunction(fnArena, numArgs);
+        const res = executeArenaFunction(calleeArenaPre, numArgs);
         if (res !== null && Number.isFinite(res)) return res;
       }
 

@@ -919,6 +919,7 @@ export class ArenaSimulator {
     // Identify velocity states (`der(q) = v`) so position constraints and velocity constraints
     // remain strictly partitioned into separate differential-level groups.
     const velocityStates = new Set<number>();
+    const velAliasesOfPosVar = new Map<number, number[]>();
     for (let eqIdx = 0; eqIdx < this.arena.eqCount; eqIdx++) {
       if (this.arena.isEqRemoved(eqIdx) || this.arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
       const lhs = this.arena.getEqLhs(eqIdx);
@@ -939,6 +940,12 @@ export class ArenaSimulator {
       const vIdx = this.arena.lookupVariable(this.arena.getExprData1(valSide));
       if (qIdx >= 0 && vIdx >= 0 && this.allDifferentialStates.has(qIdx) && this.allDifferentialStates.has(vIdx)) {
         velocityStates.add(vIdx);
+        let list = velAliasesOfPosVar.get(qIdx);
+        if (!list) {
+          list = [];
+          velAliasesOfPosVar.set(qIdx, list);
+        }
+        if (!list.includes(vIdx)) list.push(vIdx);
       }
     }
 
@@ -1018,7 +1025,21 @@ export class ArenaSimulator {
       visitedAlg: Set<number>,
       activeAlg: Set<number>,
       directOnly: { value: boolean },
+      includeDerVelAliases: boolean,
     ): void => {
+      if (includeDerVelAliases && velAliasesOfPosVar.size > 0 && exprId >= 0) {
+        const derDeps = new Set<number>();
+        collectArenaExprDeps(this.arena, exprId, derDeps, true);
+        const nonDerDeps = new Set<number>();
+        collectArenaExprDeps(this.arena, exprId, nonDerDeps, false);
+        for (const dv of derDeps) {
+          if (nonDerDeps.has(dv)) continue;
+          const vAliases = velAliasesOfPosVar.get(dv);
+          if (vAliases) {
+            for (const va of vAliases) outStates.add(va);
+          }
+        }
+      }
       const localDeps = new Set<number>();
       collectArenaExprDeps(this.arena, exprId, localDeps, false);
       for (const v of localDeps) {
@@ -1031,7 +1052,15 @@ export class ArenaSimulator {
             directOnly.value = false;
             if (!visitedAlg.has(nid) && !activeAlg.has(nid)) {
               activeAlg.add(nid);
-              collectTransitiveDeps(rhsAlg, outStates, outAlgOrder, visitedAlg, activeAlg, directOnly);
+              collectTransitiveDeps(
+                rhsAlg,
+                outStates,
+                outAlgOrder,
+                visitedAlg,
+                activeAlg,
+                directOnly,
+                includeDerVelAliases,
+              );
               activeAlg.delete(nid);
               visitedAlg.add(nid);
               outAlgOrder.push({ nameId: nid, exprId: rhsAlg });
@@ -1060,20 +1089,43 @@ export class ArenaSimulator {
       const activeAlg = new Set<number>();
       const directOnly = { value: true };
 
-      collectTransitiveDeps(this.arena.getEqLhs(eqIdx), transStates, algOrder, visitedAlg, activeAlg, directOnly);
-      collectTransitiveDeps(this.arena.getEqRhs(eqIdx), transStates, algOrder, visitedAlg, activeAlg, directOnly);
+      collectTransitiveDeps(
+        this.arena.getEqLhs(eqIdx),
+        transStates,
+        algOrder,
+        visitedAlg,
+        activeAlg,
+        directOnly,
+        isVelGroup,
+      );
+      collectTransitiveDeps(
+        this.arena.getEqRhs(eqIdx),
+        transStates,
+        algOrder,
+        visitedAlg,
+        activeAlg,
+        directOnly,
+        isVelGroup,
+      );
 
       const allStates = Array.from(transStates);
-      const sameLevel = allStates.filter((v) => velocityStates.has(v) === isVelGroup);
-      const eqStates = sameLevel.length >= 2 && sameLevel.includes(dummyVar) ? sameLevel : allStates;
-      const fresh = eqStates.filter((v) => !earlierCandidates.has(v));
-      const candidates = fresh.length >= 2 && fresh.includes(dummyVar) ? fresh : eqStates;
+      // Strictly keep candidates at the same differential level AND never pull in variables
+      // already committed as dummy derivatives in another equation outside this group.
+      const sameLevel = allStates.filter(
+        (v) => velocityStates.has(v) === isVelGroup && (!this.dummyDerivatives.has(v) || v === dummyVar),
+      );
+      if (sameLevel.length < 2 || !sameLevel.includes(dummyVar)) {
+        continue;
+      }
+      const fresh = sameLevel.filter((v) => !earlierCandidates.has(v));
+      const candidates = fresh.length >= 2 && fresh.includes(dummyVar) ? fresh : sameLevel;
+      if (candidates.length <= 1 || !candidates.includes(dummyVar)) {
+        continue;
+      }
       for (const c of candidates) {
         earlierCandidates.add(c);
       }
-      if (candidates.length > 1) {
-        rawEntries.push({ eqIdx, dummyVar, isVelGroup, candidates, algOrder, directOnly: directOnly.value });
-      }
+      rawEntries.push({ eqIdx, dummyVar, isVelGroup, candidates, algOrder, directOnly: directOnly.value });
     }
 
     const grouped: Array<{
@@ -1129,11 +1181,16 @@ export class ArenaSimulator {
 
     for (const g of grouped) {
       const m = g.eqIdxs.length;
+      if (g.dummySet.size !== m) continue;
       // Sort candidates so higher dummy-priority vars (never/avoid/unfixed) break QR ties before prefer/always
-      const candidateVarIdxs = Array.from(g.candSet).sort((a, b) => {
-        const diff = getStateDummyPriorityScore(this.arena, b) - getStateDummyPriorityScore(this.arena, a);
-        return diff !== 0 ? diff : a - b;
-      });
+      const candidateVarIdxs = Array.from(g.candSet)
+        .filter((v) => !this.dummyDerivatives.has(v) || g.dummySet.has(v))
+        .sort((a, b) => {
+          const diff =
+            getStateDummyPriorityScore(this.arena, b, this.parameters) -
+            getStateDummyPriorityScore(this.arena, a, this.parameters);
+          return diff !== 0 ? diff : a - b;
+        });
       const n = candidateVarIdxs.length;
       if (n <= m) continue;
       const resExprIds: number[] = [];

@@ -7,7 +7,7 @@
 import { evaluateMslCFunction, isMslCFunction } from "../../util/msl_ffi.js";
 import { getArenaRuntimeState } from "../arena_runtime_state.js";
 import { defaultUnboxedExternalFunctions } from "../polyglot_inliner.js";
-import { BinOp, type DAEBuilder, ExprKind, UnaryOp, VarType } from "../wasm_dae.js";
+import { BinOp, type DAEBuilder, ExprKind, StmtKind, UnaryOp, VarType } from "../wasm_dae.js";
 import { evaluateArenaFunctionCall, executeArenaFunction } from "../wasm_statement_executor.js";
 import {
   evalTable1DValue,
@@ -274,14 +274,25 @@ export function arenaValueToScalar(val: unknown): number {
   return 0;
 }
 
-/** Check whether a user function arena and call arguments are strictly scalar-only. */
-export function canUseScalarFastPath(arena: DAEBuilder, fnArena: DAEBuilder, argIds: number[]): boolean {
-  if (fnArena.externalDecl) return false;
-  let fnScalarOnly = fnArenaScalarOnlyCache.get(fnArena);
-  if (fnScalarOnly === undefined) {
-    fnScalarOnly = true;
+function isFunctionArenaScalarOnly(
+  rootArena: DAEBuilder,
+  fnArena: DAEBuilder,
+  visiting = new Set<DAEBuilder>(),
+): boolean {
+  const cached = fnArenaScalarOnlyCache.get(fnArena);
+  if (cached !== undefined) return cached;
+  if (fnArena.externalDecl) {
+    fnArenaScalarOnlyCache.set(fnArena, false);
+    return false;
+  }
+  if (visiting.has(fnArena)) return true;
+  visiting.add(fnArena);
+
+  const check = (): boolean => {
+    let outCount = 0;
     for (let i = 0; i < fnArena.varCount; i++) {
       if (fnArena.isVarRemoved(i)) continue;
+      if (fnArena.getVarCausality(i) === 2 /* Output */) outCount++;
       const shape = fnArena.getVarShape(i);
       const shapeExprs = fnArena.getVarShapeExprs(i);
       if (
@@ -290,13 +301,62 @@ export function canUseScalarFastPath(arena: DAEBuilder, fnArena: DAEBuilder, arg
         fnArena.getVarName(i).includes("[") ||
         Boolean(fnArena.getVarCustomType(i))
       ) {
-        fnScalarOnly = false;
-        break;
+        return false;
       }
     }
-    fnArenaScalarOnlyCache.set(fnArena, fnScalarOnly);
-  }
-  if (!fnScalarOnly) return false;
+    if (outCount > 1) return false;
+
+    for (let s = 0; s < fnArena.stmtCount; s++) {
+      if (fnArena.getStmtKind(s) === StmtKind.ComplexAssignment) {
+        return false;
+      }
+    }
+
+    const searchRoot = rootArena.parentDae ?? rootArena;
+    for (let eid = 0; eid < fnArena.exprCount; eid++) {
+      const k = fnArena.getExprKind(eid);
+      if (
+        k === ExprKind.Object ||
+        k === ExprKind.PartialFunc ||
+        k === ExprKind.ArrayCtor ||
+        k === ExprKind.StringLiteral ||
+        k === ExprKind.Range
+      ) {
+        return false;
+      }
+      if (k === ExprKind.Call) {
+        const calleeId = fnArena.getExprData1(eid);
+        const rawCallee = fnArena.interner.resolve(calleeId) ?? "";
+        const cleanCallee = rawCallee.replace(/^\.+/, "");
+        const shortCallee = cleanCallee.includes(".") ? cleanCallee.slice(cleanCallee.lastIndexOf(".") + 1) : cleanCallee;
+        const calleeArena =
+          fnArena.functions?.get(calleeId) ??
+          fnArena.getFunction?.(calleeId) ??
+          fnArena.getFunction?.(rawCallee) ??
+          fnArena.getFunction?.(cleanCallee) ??
+          rootArena.getFunction?.(rawCallee) ??
+          rootArena.getFunction?.(cleanCallee) ??
+          searchRoot.getFunction?.(rawCallee) ??
+          searchRoot.getFunction?.(cleanCallee) ??
+          rootArena.getFunction?.(shortCallee) ??
+          searchRoot.getFunction?.(shortCallee);
+        if (calleeArena && !isFunctionArenaScalarOnly(rootArena, calleeArena, visiting)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const res = check();
+  visiting.delete(fnArena);
+  fnArenaScalarOnlyCache.set(fnArena, res);
+  return res;
+}
+
+/** Check whether a user function arena and call arguments are strictly scalar-only. */
+export function canUseScalarFastPath(arena: DAEBuilder, fnArena: DAEBuilder, argIds: number[]): boolean {
+  if (!isFunctionArenaScalarOnly(arena, fnArena)) return false;
 
   const struct = getArenaStructureMap(arena);
   for (const id of argIds) {

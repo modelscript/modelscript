@@ -134,6 +134,39 @@ export function printOmcRealValue(out: Writer, v: number): void {
   out.write(s.replace(/e\+/g, "e"));
 }
 
+const TARGET_PACKAGE_PREFIXES = [
+  "Modelica.Fluid.",
+  "Modelica.Mechanics.",
+  "Modelica.Mechanics.MultiBody.",
+  "Modelica.Electrical.",
+  "Modelica.Electrical.Machines.",
+];
+
+function getArenaPrefixes(state: PrinterState): Set<string> {
+  if (state.arenaPrefixes) return state.arenaPrefixes;
+  const prefixes = new Set<string>();
+  const addFromName = (raw: string | null | undefined) => {
+    if (!raw) return;
+    const clean = raw.startsWith(".") ? raw.slice(1) : raw;
+    for (const p of TARGET_PACKAGE_PREFIXES) {
+      if (clean.startsWith(p)) prefixes.add(p);
+    }
+  };
+  const a = state.arena;
+  addFromName(a.name);
+  for (const k of a.functions.keys()) {
+    if (typeof k === "string") addFromName(k);
+  }
+  for (const fn of a.functions.values()) {
+    addFromName(fn.name);
+  }
+  for (let i = 0; i < a.varCount; i++) {
+    addFromName(a.getVarCustomType(i));
+  }
+  state.arenaPrefixes = prefixes;
+  return prefixes;
+}
+
 /**
  * Normalizes internal Modelica function FQN prefixes to match OpenModelica's canonical
  * package paths (e.g. `Modelica.Electrical.Analog.Examples.*.Semiconductors.*` ->
@@ -145,8 +178,20 @@ export function normalizeOmcFunctionName(state: PrinterState, fname: string): st
   if (semiMatch) {
     return `Modelica.Electrical.Analog.Semiconductors.${semiMatch[1]}`;
   }
-  if (fname === "Utilities.checkBoundary" && state.arena.name.startsWith("Modelica.Fluid.")) {
+  const prefixes = getArenaPrefixes(state);
+  if (fname === "Utilities.checkBoundary" && prefixes.has("Modelica.Fluid.")) {
     return "Modelica.Fluid.Utilities.checkBoundary";
+  }
+  if (!fname.startsWith("Modelica.")) {
+    if (fname.startsWith("Frames.") && prefixes.has("Modelica.Mechanics.MultiBody.")) {
+      return `Modelica.Mechanics.MultiBody.${fname}`;
+    }
+    if (fname.startsWith("MultiBody.") && prefixes.has("Modelica.Mechanics.")) {
+      return `Modelica.Mechanics.${fname}`;
+    }
+    if (fname.startsWith("Machines.") && prefixes.has("Modelica.Electrical.")) {
+      return `Modelica.Electrical.${fname}`;
+    }
   }
   return fname;
 }

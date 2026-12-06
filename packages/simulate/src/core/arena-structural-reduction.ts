@@ -24,6 +24,15 @@ import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 import { areArenaExprsEqual } from "./arena-hybrid-events.js";
 import type { FrictionStateMapping, SimDAEBuilder } from "./arena-sim-types.js";
 
+const parseStateSelectLiteral = (ssText: string): number | null => {
+  if (ssText.endsWith(".never") || ssText === "never") return 1;
+  if (ssText.endsWith(".avoid") || ssText === "avoid") return 2;
+  if (ssText.endsWith(".default") || ssText === "default") return 3;
+  if (ssText.endsWith(".prefer") || ssText === "prefer") return 4;
+  if (ssText.endsWith(".always") || ssText === "always") return 5;
+  return null;
+};
+
 /**
  * Scores a differential variable for dummy-derivative / kinematic-elimination priority.
  * Higher score means more eager to demote as dummy/secondary (`never` > `avoid` > `default` > `prefer` > `always`),
@@ -43,11 +52,38 @@ export function getStateDummyPriorityScore(
       ssOrd = arena.getExprData1(ssAttr);
     } else if (ssKind === ExprKind.Name) {
       const ssText = arena.interner.resolve(arena.getExprData1(ssAttr)) ?? "";
-      if (ssText.endsWith(".never") || ssText === "never") ssOrd = 1;
-      else if (ssText.endsWith(".avoid") || ssText === "avoid") ssOrd = 2;
-      else if (ssText.endsWith(".default") || ssText === "default") ssOrd = 3;
-      else if (ssText.endsWith(".prefer") || ssText === "prefer") ssOrd = 4;
-      else if (ssText.endsWith(".always") || ssText === "always") ssOrd = 5;
+      ssOrd = parseStateSelectLiteral(ssText);
+      if (ssOrd === null && parameters) {
+        const pVal = parameters.get(ssText);
+        if (typeof pVal === "number" && Number.isFinite(pVal)) {
+          ssOrd = Math.trunc(pVal);
+        } else {
+          const evalVal = evaluateArenaExpression(arena, ssAttr, parameters);
+          if (typeof evalVal === "number" && Number.isFinite(evalVal)) {
+            ssOrd = Math.trunc(evalVal);
+          }
+        }
+      }
+      if (ssOrd === null) {
+        const pIdx = arena.getVarIdxByName(ssText);
+        if (pIdx >= 0) {
+          const pExpr = arena.getVarExpression(pIdx);
+          if (pExpr !== undefined && pExpr >= 0) {
+            const pk = arena.getExprKind(pExpr);
+            if (pk === ExprKind.IntLiteral || pk === ExprKind.EnumLiteral) {
+              ssOrd = arena.getExprData1(pExpr);
+            } else if (pk === ExprKind.Name) {
+              ssOrd = parseStateSelectLiteral(arena.interner.resolve(arena.getExprData1(pExpr)) ?? "");
+            }
+          }
+          if (ssOrd === null) {
+            const pStart = arena.getVarStartValue(pIdx);
+            if (Number.isFinite(pStart) && pStart >= 1 && pStart <= 5) {
+              ssOrd = Math.trunc(pStart);
+            }
+          }
+        }
+      }
     } else if (parameters) {
       const evalVal = evaluateArenaExpression(arena, ssAttr, parameters);
       if (typeof evalVal === "number" && Number.isFinite(evalVal)) {
@@ -225,7 +261,46 @@ export function buildArenaExecutionBlocks(
       const activeVars = block.vars.filter((v) => !isTrueState(v));
       if (activeVars.length === 0) continue;
       const optimized = tryOptimizeLoopWithGroebner(arena, block.eqIdxs, activeVars);
-      if (optimized) {
+      const hasTimeVaryingDiv = (exprId: number, seen = new Set<number>()): boolean => {
+        if (exprId < 0 || seen.has(exprId)) return false;
+        seen.add(exprId);
+        const k = arena.getExprKind(exprId);
+        if (k === ExprKind.Binary) {
+          const op = arena.getExprData1(exprId) as BinOp;
+          const l = arena.getExprLeft(exprId);
+          const r = arena.getExprRight(exprId);
+          if (op === BinOp.Div || op === BinOp.ElemDiv) {
+            const deps = new Set<number>();
+            collectArenaExprDeps(arena, r, deps, true);
+            for (const dv of deps) {
+              const vb = arena.getVarVariability(dv);
+              if (vb !== Variability.Parameter && vb !== Variability.Constant) return true;
+            }
+          }
+          return hasTimeVaryingDiv(l, seen) || hasTimeVaryingDiv(r, seen);
+        }
+        if (k === ExprKind.Negate || k === ExprKind.Unary) {
+          return hasTimeVaryingDiv(arena.getExprLeft(exprId), seen);
+        }
+        if (k === ExprKind.IfElse) {
+          return (
+            hasTimeVaryingDiv(arena.getExprData1(exprId), seen) ||
+            hasTimeVaryingDiv(arena.getExprLeft(exprId), seen) ||
+            hasTimeVaryingDiv(arena.getExprRight(exprId), seen)
+          );
+        }
+        if (k === ExprKind.Call) {
+          const argc = arena.getExprRight(exprId);
+          for (let a = 0; a < argc; a++) {
+            if (hasTimeVaryingDiv(arena.getExprLeft(exprId + a), seen)) return true;
+          }
+        }
+        return false;
+      };
+      const safeOptimized =
+        optimized &&
+        !optimized.some((ob) => ob.type === "single" && typeof ob.exprId === "number" && hasTimeVaryingDiv(ob.exprId));
+      if (safeOptimized) {
         executionBlocks.push(...optimized);
       } else {
         executionBlocks.push({ type: "system", eqIdxs: block.eqIdxs, vars: activeVars, tearing: block.tearing });
@@ -420,7 +495,7 @@ function ensureSimpleBindingEquation(
 
 type StructuredVal =
   | { kind: "scalar"; exprId: number }
-  | { kind: "array"; elems: StructuredVal[] }
+  | { kind: "array"; elems: StructuredVal[]; shape?: number[] }
   | { kind: "record"; fields: Map<string, StructuredVal> };
 
 function generateShapeIndices(shape: number[]): number[][] {
@@ -753,6 +828,18 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
 
   const applyBinaryVal = (op: BinOp, l: StructuredVal, r: StructuredVal): StructuredVal => {
     if (l.kind === "scalar" && r.kind === "scalar") {
+      if (op === BinOp.Colon) {
+        const s = getScalarConst(l.exprId);
+        const e = getScalarConst(r.exprId);
+        if (typeof s === "number" && typeof e === "number") {
+          const real = isRealExpr(l.exprId) || isRealExpr(r.exprId);
+          const elems: StructuredVal[] = [];
+          for (let x = s; x <= e && elems.length < 1024; x += 1) {
+            elems.push({ kind: "scalar", exprId: mkNum(x, real || !Number.isInteger(x)) });
+          }
+          return { kind: "array", elems };
+        }
+      }
       return { kind: "scalar", exprId: mkBin(op, l.exprId, r.exprId) };
     }
     if (l.kind === "array" && r.kind === "scalar") {
@@ -1045,15 +1132,26 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
           const s = startV.kind === "scalar" ? getScalarConst(startV.exprId) : null;
           const st = stepV ? (stepV.kind === "scalar" ? getScalarConst(stepV.exprId) : null) : 1;
           const e = stopV.kind === "scalar" ? getScalarConst(stopV.exprId) : null;
-          if (typeof s === "number" && typeof st === "number" && typeof e === "number" && st !== 0) {
+          if (
+            startV.kind === "scalar" &&
+            stopV.kind === "scalar" &&
+            typeof s === "number" &&
+            typeof st === "number" &&
+            typeof e === "number" &&
+            st !== 0
+          ) {
             const elems: StructuredVal[] = [];
+            const real =
+              isRealExpr(startV.exprId) ||
+              (stepV && stepV.kind === "scalar" ? isRealExpr(stepV.exprId) : false) ||
+              isRealExpr(stopV.exprId);
             if (st > 0) {
-              for (let x = s; x <= e && elems.length < 256; x += st) {
-                elems.push({ kind: "scalar", exprId: mkNum(x, !Number.isInteger(x)) });
+              for (let x = s; x <= e && elems.length < 1024; x += st) {
+                elems.push({ kind: "scalar", exprId: mkNum(x, real || !Number.isInteger(x)) });
               }
             } else {
-              for (let x = s; x >= e && elems.length < 256; x += st) {
-                elems.push({ kind: "scalar", exprId: mkNum(x, !Number.isInteger(x)) });
+              for (let x = s; x >= e && elems.length < 1024; x += st) {
+                elems.push({ kind: "scalar", exprId: mkNum(x, real || !Number.isInteger(x)) });
               }
             }
             return { kind: "array", elems };
@@ -1267,6 +1365,93 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
         return { kind: "array", elems: out };
       }
     }
+    if (fnName === "promote" && argVals.length === 2 && argVals[1]!.kind === "scalar") {
+      const targetDimsRaw = getScalarConst(argVals[1]!.exprId);
+      if (typeof targetDimsRaw === "number" && targetDimsRaw >= 0 && targetDimsRaw <= 8) {
+        const targetDims = Math.trunc(targetDimsRaw);
+        const getNdims = (v: StructuredVal): number => {
+          if (v.kind === "array") {
+            if (v.elems.length > 0) return 1 + getNdims(v.elems[0]!);
+            if (v.shape && v.shape.length > 0) return v.shape.length;
+            return 1;
+          }
+          return 0;
+        };
+        const curDims = getNdims(argVals[0]!);
+        const extra = targetDims - curDims;
+        if (extra === 0) return argVals[0]!;
+        if (extra > 0) {
+          const addTrailingDims = (v: StructuredVal): StructuredVal => {
+            if (v.kind === "array") {
+              if (v.elems.length === 0 && v.shape) {
+                return { kind: "array", elems: [], shape: [...v.shape, ...new Array<number>(extra).fill(1)] };
+              }
+              return { kind: "array", elems: v.elems.map(addTrailingDims) };
+            }
+            let wrapped: StructuredVal = v;
+            for (let e = 0; e < extra; e++) wrapped = { kind: "array", elems: [wrapped] };
+            return wrapped;
+          };
+          return addTrailingDims(argVals[0]!);
+        }
+      }
+    }
+    if (fnName === "cat" && argVals.length >= 2 && argVals[0]!.kind === "scalar") {
+      const kRaw = getScalarConst(argVals[0]!.exprId);
+      if (typeof kRaw === "number" && kRaw >= 1 && kRaw <= 8) {
+        const axis = Math.trunc(kRaw);
+        const parts = argVals.slice(1);
+        const catAlong = (ax: number, vals: StructuredVal[]): StructuredVal | null => {
+          if (vals.length === 0 || !vals.every((v) => v.kind === "array")) return null;
+          const arrs = vals as Array<{ kind: "array"; elems: StructuredVal[]; shape?: number[] }>;
+          if (ax === 1) {
+            const merged: StructuredVal[] = [];
+            for (const a of arrs) merged.push(...a.elems);
+            if (merged.length === 0 && arrs[0]!.shape && arrs[0]!.shape.length > 0) {
+              let dim0 = 0;
+              for (const a of arrs) dim0 += a.shape ? (a.shape[0] ?? a.elems.length) : a.elems.length;
+              return { kind: "array", elems: [], shape: [dim0, ...arrs[0]!.shape.slice(1)] };
+            }
+            return { kind: "array", elems: merged };
+          }
+          const rowCount = arrs[0]!.elems.length;
+          if (!arrs.every((a) => a.elems.length === rowCount)) return null;
+          const outRows: StructuredVal[] = [];
+          for (let r = 0; r < rowCount; r++) {
+            const sub = catAlong(ax - 1, arrs.map((a) => a.elems[r]!));
+            if (!sub) return null;
+            outRows.push(sub);
+          }
+          return { kind: "array", elems: outRows };
+        };
+        const catted = catAlong(axis, parts);
+        if (catted) return catted;
+      }
+    }
+    if (fnName === "vector" && argVals.length === 1) {
+      const flat: StructuredVal[] = [];
+      const collectScalars = (v: StructuredVal): boolean => {
+        if (v.kind === "array") {
+          for (const el of v.elems) if (!collectScalars(el)) return false;
+          return true;
+        }
+        flat.push(v);
+        return v.kind === "scalar";
+      };
+      if (collectScalars(argVals[0]!)) return { kind: "array", elems: flat };
+    }
+    if (fnName === "matrix" && argVals.length === 1) {
+      const v0 = argVals[0]!;
+      if (v0.kind === "scalar") return { kind: "array", elems: [{ kind: "array", elems: [v0] }] };
+      if (v0.kind === "array") {
+        if (v0.elems.length > 0 && v0.elems[0]!.kind === "scalar") {
+          return { kind: "array", elems: v0.elems.map((el) => ({ kind: "array", elems: [el] })) };
+        }
+        if (v0.elems.length > 0 && v0.elems[0]!.kind === "array" && (v0.elems[0]!.elems.length === 0 || v0.elems[0]!.elems[0]!.kind === "scalar")) {
+          return v0;
+        }
+      }
+    }
     const cross3 = (a: StructuredVal[], b: StructuredVal[]): StructuredVal[] => [
       applyBinaryVal(BinOp.Sub, applyBinaryVal(BinOp.Mul, a[1]!, b[2]!), applyBinaryVal(BinOp.Mul, a[2]!, b[1]!)),
       applyBinaryVal(BinOp.Sub, applyBinaryVal(BinOp.Mul, a[2]!, b[0]!), applyBinaryVal(BinOp.Mul, a[0]!, b[2]!)),
@@ -1331,6 +1516,34 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
       for (let i = 1; i < elems.length; i++) acc = applyBinaryVal(BinOp.Mul, acc, elems[i]!);
       return acc;
     }
+    if ((fnName === "min" || fnName === "max") && argVals.length === 1 && argVals[0]!.kind === "array") {
+      const flattenVals = (v: StructuredVal): StructuredVal[] =>
+        v.kind === "array" ? v.elems.flatMap(flattenVals) : [v];
+      const flat = flattenVals(argVals[0]!);
+      if (flat.length > 0) {
+        let acc = flat[0]!;
+        for (let i = 1; i < flat.length; i++) acc = evalCallVal(fnName, [acc, flat[i]!], depth + 1);
+        return acc;
+      }
+    }
+    if (
+      (fnName === "Modelica.Math.BooleanVectors.countTrue" || fnName === "countTrue") &&
+      argVals.length === 1 &&
+      argVals[0]!.kind === "array"
+    ) {
+      const elems = argVals[0]!.elems;
+      if (elems.length === 0) return { kind: "scalar", exprId: arena.addIntLiteral(0) };
+      let acc: StructuredVal = { kind: "scalar", exprId: arena.addIntLiteral(0) };
+      for (let i = 0; i < elems.length; i++) {
+        const el = elems[i]!;
+        const term: StructuredVal =
+          el.kind === "scalar"
+            ? { kind: "scalar", exprId: mkIf(el.exprId, arena.addIntLiteral(1), arena.addIntLiteral(0)) }
+            : { kind: "scalar", exprId: arena.addIntLiteral(0) };
+        acc = i === 0 ? term : applyBinaryVal(BinOp.Add, acc, term);
+      }
+      return acc;
+    }
     if (fnName === "scalar" && argVals.length === 1 && argVals[0]!.kind === "array") {
       let cur: StructuredVal = argVals[0]!;
       while (cur.kind === "array" && cur.elems.length > 0) cur = cur.elems[0]!;
@@ -1340,10 +1553,19 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
       const dim = argVals[1]?.kind === "scalar" ? getScalarConst(argVals[1].exprId) : 1;
       if (typeof dim === "number") {
         let cur: StructuredVal = argVals[0]!;
-        for (let d = 1; d < Math.trunc(dim) && cur.kind === "array" && cur.elems.length > 0; d++) {
-          cur = cur.elems[0]!;
+        for (let d = 1; d < Math.trunc(dim) && cur.kind === "array"; d++) {
+          if (cur.elems.length > 0) {
+            cur = cur.elems[0]!;
+          } else if (cur.shape && d < cur.shape.length) {
+            return { kind: "scalar", exprId: arena.addIntLiteral(cur.shape[d]!) };
+          } else {
+            return { kind: "scalar", exprId: arena.addIntLiteral(0) };
+          }
         }
-        if (cur.kind === "array") return { kind: "scalar", exprId: arena.addIntLiteral(cur.elems.length) };
+        if (cur.kind === "array") {
+          const len = cur.elems.length === 0 && cur.shape && cur.shape.length > 0 ? cur.shape[0]! : cur.elems.length;
+          return { kind: "scalar", exprId: arena.addIntLiteral(len) };
+        }
       }
     }
 
@@ -1530,6 +1752,45 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
         activeCalls.add(fnName);
         try {
           const fnEnv = new Map<string, StructuredVal>();
+          const fnShapeExprs = (fn as { getVarShapeExprs?: (v: number) => number[] }).getVarShapeExprs?.bind(fn);
+          const mkDefaultScalar = (vt: VarType): StructuredVal => {
+            if (vt === VarType.Integer || vt === VarType.Enumeration) {
+              return { kind: "scalar", exprId: arena.addIntLiteral(0) };
+            }
+            if (vt === VarType.Boolean) {
+              return { kind: "scalar", exprId: arena.addBoolLiteral(false) };
+            }
+            return { kind: "scalar", exprId: arena.addRealLiteral(0.0) };
+          };
+          const buildZeroVal = (varIdx: number): StructuredVal => {
+            const vt = fn.getVarType(varIdx);
+            const rawShapeExprs = fnShapeExprs ? fnShapeExprs(varIdx) : undefined;
+            let dims: number[] = [];
+            if (rawShapeExprs && rawShapeExprs.length > 0) {
+              dims = rawShapeExprs.map((se) => {
+                if (se < 0) return 0;
+                const ev = evalInDae(fn, se, fnEnv, depth + 1);
+                const c = ev.kind === "scalar" ? getScalarConst(ev.exprId) : null;
+                return typeof c === "number" && Number.isFinite(c) ? Math.max(0, Math.trunc(c)) : 0;
+              });
+            } else {
+              dims = fn.getVarShape(varIdx).map((d) => (d > 0 ? d : 0));
+            }
+            if (dims.length === 0) return mkDefaultScalar(vt);
+            const buildDims = (dimIdx: number): StructuredVal => {
+              const d = dims[dimIdx]!;
+              if (d <= 0) return { kind: "array", elems: [], shape: dims.slice(dimIdx) };
+              const elems: StructuredVal[] = [];
+              if (dimIdx === dims.length - 1) {
+                for (let k = 0; k < d; k++) elems.push(mkDefaultScalar(vt));
+              } else {
+                for (let k = 0; k < d; k++) elems.push(buildDims(dimIdx + 1));
+              }
+              return { kind: "array", elems, shape: dims.slice(dimIdx) };
+            };
+            return buildDims(0);
+          };
+
           for (let i = 0; i < inputs.length; i++) {
             const inp = inputs[i]!;
             if (i < argVals.length) {
@@ -1541,6 +1802,14 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
               }
             }
           }
+          for (const out of outputs) {
+            const outBind = fn.getVarExpression(out.varIdx);
+            if (outBind !== undefined && outBind >= 0) {
+              fnEnv.set(out.name, evalInDae(fn, outBind, fnEnv, depth + 1));
+            } else {
+              fnEnv.set(out.name, buildZeroVal(out.varIdx));
+            }
+          }
           for (const loc of locals) {
             const locBind = fn.getVarExpression(loc.varIdx);
             if (locBind !== undefined && locBind >= 0) {
@@ -1549,6 +1818,8 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
                 locVal = materializeValAsTemp(locVal);
               }
               fnEnv.set(loc.name, locVal);
+            } else {
+              fnEnv.set(loc.name, buildZeroVal(loc.varIdx));
             }
           }
 
@@ -1560,6 +1831,9 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
           ): StructuredVal => {
             const curElems = arr && arr.kind === "array" ? [...arr.elems] : [];
             const idx = idxs[dim]!;
+            if (idx < 0 || idx >= 4096) {
+              return arr ?? { kind: "array", elems: curElems };
+            }
             if (dim === idxs.length - 1) {
               while (curElems.length <= idx) {
                 curElems.push({ kind: "scalar", exprId: arena.addRealLiteral(0.0) });
@@ -1583,7 +1857,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
             const tk = fn.getExprKind(targetExprId);
             if (tk === ExprKind.Name) {
               const tName = fn.interner.resolve(fn.getExprData1(targetExprId)) ?? "";
-              if (!tName) return;
+              if (!tName || tName === "_") return;
               const val =
                 activeTempKind !== null && locals.some((l) => l.name === tName) && countValNodes(rhsVal) > 10
                   ? materializeValAsTemp(rhsVal)
@@ -1622,6 +1896,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
             }
             if (tk === ExprKind.Subscript && fn.getExprKind(fn.getExprData1(targetExprId)) === ExprKind.Name) {
               const baseName = fn.interner.resolve(fn.getExprData1(fn.getExprData1(targetExprId))) ?? "";
+              if (!baseName || baseName === "_") return;
               const subCount = fn.getExprRight(targetExprId);
               const idxs: number[] = [];
               for (let s = 0; s < subCount; s++) {
@@ -1632,7 +1907,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
                   depth + 1,
                 );
                 const c = sv.kind === "scalar" ? getScalarConst(sv.exprId) : null;
-                if (typeof c === "number") idxs.push(Math.trunc(c) - 1);
+                if (typeof c === "number" && Math.trunc(c) >= 1) idxs.push(Math.trunc(c) - 1);
               }
               if (idxs.length === subCount && idxs.length > 0) {
                 env.set(baseName, setArrayPath(env.get(baseName), idxs, 0, rhsVal));
@@ -1640,7 +1915,15 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
             }
           };
 
-          const execStmts = (start: number, count: number, env: Map<string, StructuredVal>): void => {
+          type StmtOutcome = "normal" | "return" | "break";
+          const earlyReturns: Array<{ cond: number; env: Map<string, StructuredVal> }> = [];
+
+          const execStmts = (
+            start: number,
+            count: number,
+            env: Map<string, StructuredVal>,
+            pathCond: number | null,
+          ): StmtOutcome => {
             let i = start;
             const end = start + count;
             while (i < end) {
@@ -1652,6 +1935,28 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
               if (sk === StmtKind.Assignment) {
                 const rhsVal = evalInDae(fn, l, env, depth + 1);
                 assignTargetInEnv(env, d1, rhsVal);
+              } else if (sk === StmtKind.ComplexAssignment) {
+                const numTargets = d1;
+                nextIdx = i + 1 + numTargets;
+                const rhsVal = evalInDae(fn, l, env, depth + 1);
+                if (numTargets === 1) {
+                  assignTargetInEnv(env, fn.getStmtData1(i + 1), rhsVal);
+                } else if (rhsVal.kind === "array") {
+                  for (let t = 0; t < numTargets && t < rhsVal.elems.length; t++) {
+                    assignTargetInEnv(env, fn.getStmtData1(i + 1 + t), rhsVal.elems[t]!);
+                  }
+                }
+              } else if (sk === StmtKind.Return) {
+                if (pathCond !== null) {
+                  earlyReturns.push({ cond: pathCond, env: new Map(env) });
+                }
+                return "return";
+              } else if (sk === StmtKind.Break) {
+                return "break";
+              } else if (sk === StmtKind.ProcedureCall) {
+                if (d1 >= 0) {
+                  evalInDae(fn, d1, env, depth + 1);
+                }
               } else if (sk === StmtKind.If) {
                 const condVal = evalInDae(fn, d1, env, depth + 1);
                 const condExpr = condVal.kind === "scalar" ? condVal.exprId : valToExprId(condVal);
@@ -1677,68 +1982,149 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
                   // Static branch evaluation
                   for (const br of branches) {
                     if (br.cond === null) {
-                      execStmts(br.start, br.slots, env);
+                      const out = execStmts(br.start, br.slots, env, pathCond);
+                      if (out !== "normal") return out;
                       break;
                     }
                     const bc = getScalarConst(br.cond);
                     if (bc !== null) {
                       if (typeof bc === "boolean" ? bc : bc !== 0) {
-                        execStmts(br.start, br.slots, env);
+                        const out = execStmts(br.start, br.slots, env, pathCond);
+                        if (out !== "normal") return out;
                         break;
                       }
                     } else {
-                      execStmts(br.start, br.slots, env);
+                      const brPath = pathCond !== null ? mkBin(BinOp.And, pathCond, br.cond) : br.cond;
+                      const out = execStmts(br.start, br.slots, env, brPath);
+                      if (out !== "normal") return out;
                       break;
                     }
                   }
                 } else {
-                  // Symbolic branch merging
-                  const branchEnvs: Array<{ cond: number | null; env: Map<string, StructuredVal> }> = [];
+                  // Symbolic branch merging (preserving early return paths)
+                  const fallthroughBranches: Array<{ cond: number | null; env: Map<string, StructuredVal> }> = [];
+                  const hasElse = branches.some((br) => br.cond === null);
+                  let notPrev: number | null = null;
                   for (const br of branches) {
+                    const brGuard =
+                      br.cond !== null
+                        ? notPrev !== null
+                          ? mkBin(BinOp.And, notPrev, br.cond)
+                          : br.cond
+                        : notPrev;
+                    if (br.cond !== null) {
+                      const notBr = arena.addUnaryExpr(UnaryOp.Not, br.cond);
+                      notPrev = notPrev !== null ? mkBin(BinOp.And, notPrev, notBr) : notBr;
+                    }
+                    const childPath =
+                      brGuard !== null
+                        ? pathCond !== null
+                          ? mkBin(BinOp.And, pathCond, brGuard)
+                          : brGuard
+                        : pathCond;
                     const bEnv = new Map(env);
-                    execStmts(br.start, br.slots, bEnv);
-                    branchEnvs.push({ cond: br.cond, env: bEnv });
-                  }
-                  const allKeys = new Set<string>();
-                  for (const be of branchEnvs) {
-                    for (const k of be.env.keys()) allKeys.add(k);
-                  }
-                  for (const k of allKeys) {
-                    const orig = env.get(k);
-                    let anyDiff = false;
-                    for (const be of branchEnvs) {
-                      if (be.env.get(k) !== orig) {
-                        anyDiff = true;
-                        break;
-                      }
+                    const out = execStmts(br.start, br.slots, bEnv, childPath);
+                    if (out !== "return") {
+                      fallthroughBranches.push({ cond: br.cond, env: bEnv });
                     }
-                    if (!anyDiff) continue;
-                    const lastBe = branchEnvs[branchEnvs.length - 1]!;
-                    let merged = lastBe.cond === null ? (lastBe.env.get(k) ?? orig) : orig;
-                    const startMerge = lastBe.cond === null ? branchEnvs.length - 2 : branchEnvs.length - 1;
-                    for (let bi = startMerge; bi >= 0; bi--) {
-                      const be = branchEnvs[bi]!;
-                      const brVal = be.env.get(k) ?? orig;
-                      if (be.cond !== null && brVal) {
-                        merged = merged ? combineIfElseVal(be.cond, brVal, merged) : brVal;
-                      }
+                  }
+                  if (!hasElse) {
+                    fallthroughBranches.push({ cond: null, env });
+                  }
+                  if (fallthroughBranches.length === 0) {
+                    return "return";
+                  }
+                  if (fallthroughBranches.length === 1 && fallthroughBranches[0]!.env !== env) {
+                    for (const [k, v] of fallthroughBranches[0]!.env) env.set(k, v);
+                  } else if (fallthroughBranches.length > 1) {
+                    const allKeys = new Set<string>();
+                    for (const be of fallthroughBranches) {
+                      for (const k of be.env.keys()) allKeys.add(k);
                     }
-                    if (merged) env.set(k, merged);
+                    for (const k of allKeys) {
+                      const orig = env.get(k);
+                      let anyDiff = false;
+                      for (const be of fallthroughBranches) {
+                        if (be.env.get(k) !== orig) {
+                          anyDiff = true;
+                          break;
+                        }
+                      }
+                      if (!anyDiff) continue;
+                      const lastBe = fallthroughBranches[fallthroughBranches.length - 1]!;
+                      let merged = lastBe.cond === null ? (lastBe.env.get(k) ?? orig) : orig;
+                      const startMerge =
+                        lastBe.cond === null ? fallthroughBranches.length - 2 : fallthroughBranches.length - 1;
+                      for (let bi = startMerge; bi >= 0; bi--) {
+                        const be = fallthroughBranches[bi]!;
+                        const brVal = be.env.get(k) ?? orig;
+                        if (be.cond !== null && brVal) {
+                          merged = merged ? combineIfElseVal(be.cond, brVal, merged) : brVal;
+                        }
+                      }
+                      if (merged) env.set(k, merged);
+                    }
                   }
                 }
               } else if (sk === StmtKind.Block) {
                 const slots = countArenaStatementSlots(fn, i + 1, l);
-                execStmts(i + 1, slots, env);
+                const out = execStmts(i + 1, slots, env, pathCond);
+                if (out !== "normal") return out;
                 nextIdx = i + 1 + slots;
               } else if (sk === StmtKind.For) {
+                const rawVarName = fn.interner.resolve(d1) ?? "i";
+                const varName = rawVarName.startsWith("\0loop\0") ? rawVarName.slice(6) : rawVarName;
+                const rangeVal = evalInDae(fn, l, env, depth + 1);
                 const bodySlots = countArenaStatementSlots(fn, i + 1, r);
                 nextIdx = i + 1 + bodySlots;
+                if (rangeVal.kind === "array") {
+                  const hadPrev = env.has(varName);
+                  const prevVal = env.get(varName);
+                  for (const elem of rangeVal.elems) {
+                    env.set(varName, elem);
+                    const out = execStmts(i + 1, bodySlots, env, pathCond);
+                    if (out === "return") {
+                      if (hadPrev && prevVal) env.set(varName, prevVal);
+                      else env.delete(varName);
+                      return "return";
+                    }
+                    if (out === "break") break;
+                  }
+                  if (hadPrev && prevVal) env.set(varName, prevVal);
+                  else env.delete(varName);
+                }
+              } else if (sk === StmtKind.While) {
+                const bodySlots = countArenaStatementSlots(fn, i + 1, l);
+                nextIdx = i + 1 + bodySlots;
+                for (let iter = 0; iter < 4096; iter++) {
+                  const cv = evalInDae(fn, d1, env, depth + 1);
+                  const cExpr = cv.kind === "scalar" ? cv.exprId : valToExprId(cv);
+                  const cc = getScalarConst(cExpr);
+                  if (cc === null || !(typeof cc === "boolean" ? cc : cc !== 0)) break;
+                  const out = execStmts(i + 1, bodySlots, env, pathCond);
+                  if (out === "return") return "return";
+                  if (out === "break") break;
+                }
               }
               i = nextIdx;
             }
+            return "normal";
           };
 
-          execStmts(0, fn.stmtCount, fnEnv);
+          execStmts(0, fn.stmtCount, fnEnv, null);
+          if (earlyReturns.length > 0) {
+            for (const o of outputs) {
+              let merged = fnEnv.get(o.name);
+              for (let ei = earlyReturns.length - 1; ei >= 0; ei--) {
+                const er = earlyReturns[ei]!;
+                const erVal = er.env.get(o.name);
+                if (erVal) {
+                  merged = merged ? combineIfElseVal(er.cond, erVal, merged) : erVal;
+                }
+              }
+              if (merged) fnEnv.set(o.name, merged);
+            }
+          }
           if (outputs.length === 1) {
             const outVal = fnEnv.get(outputs[0]!.name);
             if (outVal) return outVal;
@@ -1755,23 +2141,44 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     }
 
     // 5. Built-in scalar math calls
+    const mathShortName = fnName.startsWith("Modelica.Math.")
+      ? fnName.slice("Modelica.Math.".length)
+      : fnName;
     if (argVals.length === 1 && argVals[0]!.kind === "scalar") {
       const c = getScalarConst(argVals[0]!.exprId);
       if (typeof c === "number") {
         let folded: number | null = null;
-        if (fnName === "sin") folded = Math.sin(c);
-        else if (fnName === "cos") folded = Math.cos(c);
-        else if (fnName === "tan") folded = Math.tan(c);
-        else if (fnName === "asin" && c >= -1 && c <= 1) folded = Math.asin(c);
-        else if (fnName === "acos" && c >= -1 && c <= 1) folded = Math.acos(c);
-        else if (fnName === "atan") folded = Math.atan(c);
-        else if (fnName === "sqrt" && c >= 0) folded = Math.sqrt(c);
-        else if (fnName === "abs") folded = Math.abs(c);
-        else if (fnName === "exp") folded = Math.exp(c);
-        else if (fnName === "log" && c > 0) folded = Math.log(c);
-        else if (fnName === "sign") folded = Math.sign(c);
+        let forceInt = false;
+        if (mathShortName === "sin") folded = Math.sin(c);
+        else if (mathShortName === "cos") folded = Math.cos(c);
+        else if (mathShortName === "tan") folded = Math.tan(c);
+        else if (mathShortName === "asin" && c >= -1 && c <= 1) folded = Math.asin(c);
+        else if (mathShortName === "acos" && c >= -1 && c <= 1) folded = Math.acos(c);
+        else if (mathShortName === "atan") folded = Math.atan(c);
+        else if (mathShortName === "sinh") folded = Math.sinh(c);
+        else if (mathShortName === "cosh") folded = Math.cosh(c);
+        else if (mathShortName === "tanh") folded = Math.tanh(c);
+        else if (mathShortName === "asinh") folded = Math.asinh(c);
+        else if (mathShortName === "acosh" && c >= 1) folded = Math.acosh(c);
+        else if (mathShortName === "atanh" && c > -1 && c < 1) folded = Math.atanh(c);
+        else if (mathShortName === "sqrt" && c >= 0) folded = Math.sqrt(c);
+        else if (mathShortName === "abs") {
+          folded = Math.abs(c);
+          forceInt = !isRealExpr(argVals[0]!.exprId) && Number.isInteger(folded);
+        } else if (mathShortName === "exp") folded = Math.exp(c);
+        else if (mathShortName === "log" && c > 0) folded = Math.log(c);
+        else if (mathShortName === "log10" && c > 0) folded = Math.log10(c);
+        else if (mathShortName === "sign") {
+          folded = Math.sign(c);
+          forceInt = true;
+        } else if (mathShortName === "floor") folded = Math.floor(c);
+        else if (mathShortName === "ceil") folded = Math.ceil(c);
+        else if (mathShortName === "integer") {
+          folded = Math.floor(c);
+          forceInt = true;
+        }
         if (folded !== null && Number.isFinite(folded)) {
-          return { kind: "scalar", exprId: arena.addRealLiteral(folded) };
+          return { kind: "scalar", exprId: forceInt ? arena.addIntLiteral(folded) : arena.addRealLiteral(folded) };
         }
       }
       return { kind: "scalar", exprId: arena.addCallExpr(fnName, [argVals[0]!.exprId]) };
@@ -1780,17 +2187,23 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
       const c0 = getScalarConst(argVals[0]!.exprId);
       const c1 = getScalarConst(argVals[1]!.exprId);
       if (typeof c0 === "number" && typeof c1 === "number") {
-        if (fnName === "atan2") return { kind: "scalar", exprId: arena.addRealLiteral(Math.atan2(c0, c1)) };
-        if (fnName === "min")
-          return {
-            kind: "scalar",
-            exprId: mkNum(Math.min(c0, c1), isRealExpr(argVals[0]!.exprId) || isRealExpr(argVals[1]!.exprId)),
-          };
-        if (fnName === "max")
-          return {
-            kind: "scalar",
-            exprId: mkNum(Math.max(c0, c1), isRealExpr(argVals[0]!.exprId) || isRealExpr(argVals[1]!.exprId)),
-          };
+        const eitherReal = isRealExpr(argVals[0]!.exprId) || isRealExpr(argVals[1]!.exprId);
+        if (mathShortName === "atan2") return { kind: "scalar", exprId: arena.addRealLiteral(Math.atan2(c0, c1)) };
+        if (mathShortName === "min") {
+          return { kind: "scalar", exprId: mkNum(Math.min(c0, c1), eitherReal) };
+        }
+        if (mathShortName === "max") {
+          return { kind: "scalar", exprId: mkNum(Math.max(c0, c1), eitherReal) };
+        }
+        if (mathShortName === "mod" && c1 !== 0) {
+          return { kind: "scalar", exprId: mkNum(c0 - Math.floor(c0 / c1) * c1, eitherReal) };
+        }
+        if (mathShortName === "rem" && c1 !== 0) {
+          return { kind: "scalar", exprId: mkNum(c0 - Math.trunc(c0 / c1) * c1, eitherReal) };
+        }
+        if (mathShortName === "div" && c1 !== 0) {
+          return { kind: "scalar", exprId: mkNum(Math.trunc(c0 / c1), eitherReal) };
+        }
       }
     }
 
@@ -1893,6 +2306,41 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     arena.addEquation(outKind, valToExprId(lhsV), valToExprId(rhsV), flags);
   };
 
+  const isLeakedInitialEqualityConstraint = (eqKind: number, lhsId: number, rhsId: number): boolean => {
+    if (eqKind !== EqKind.Array) return false;
+    const hasEqualityConstraintAndStart = (root: number): boolean => {
+      if (root < 0) return false;
+      let hasEqConstr = false;
+      let hasStart = false;
+      const stack = [root];
+      const seen = new Set<number>();
+      while (stack.length > 0) {
+        const eid = stack.pop()!;
+        if (eid < 0 || seen.has(eid)) continue;
+        seen.add(eid);
+        const k = arena.getExprKind(eid);
+        if (k === ExprKind.Name) {
+          const name = arena.interner.resolve(arena.getExprData1(eid)) ?? "";
+          if (name.endsWith("_start") || name.includes("_start[")) hasStart = true;
+        } else if (k === ExprKind.Call) {
+          const fn = arena.interner.resolve(arena.getExprData1(eid)) ?? "";
+          if (fn.endsWith(".equalityConstraint") || fn === "equalityConstraint") hasEqConstr = true;
+          const argc = arena.getExprRight(eid);
+          const firstArg = arena.getExprLeft(eid);
+          for (let a = 0; a < argc; a++) stack.push(a === 0 ? firstArg : arena.getExprLeft(eid + a));
+        } else if (k === ExprKind.Binary) {
+          stack.push(arena.getExprLeft(eid), arena.getExprRight(eid));
+        } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+          stack.push(arena.getExprLeft(eid));
+        } else if (k === ExprKind.IfElse) {
+          stack.push(arena.getExprData1(eid), arena.getExprLeft(eid), arena.getExprRight(eid));
+        }
+      }
+      return hasEqConstr && hasStart;
+    };
+    return hasEqualityConstraintAndStart(rhsId) || hasEqualityConstraintAndStart(lhsId);
+  };
+
   const origEqCount = arena.eqCount;
   for (let eqIdx = 0; eqIdx < origEqCount; eqIdx++) {
     if (arena.isEqRemoved(eqIdx)) continue;
@@ -1902,7 +2350,10 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     const rhsId = arena.getEqRhs(eqIdx);
     const flags = arena.getEqFlags(eqIdx);
     const cleanFlags = eqKind === EqKind.Array || flags === -1 || flags >>> 0 === 0xffffffff ? 0 : flags;
-    const isInitial = eqKind === EqKind.InitialSimple || (eqKind !== EqKind.Array && arena.isEqInitial(eqIdx));
+    const isInitial =
+      eqKind === EqKind.InitialSimple ||
+      (eqKind !== EqKind.Array && arena.isEqInitial(eqIdx)) ||
+      isLeakedInitialEqualityConstraint(eqKind, lhsId, rhsId);
     const outKind = isInitial ? EqKind.InitialSimple : EqKind.Simple;
 
     activeTempKind = outKind;
@@ -2071,7 +2522,7 @@ export function promoteInitialIfArrayEqsArena(arena: DAEBuilder): void {
   const visitBodyEqs = (eqs?: NestedEqNode[]) => {
     if (!eqs) return;
     for (const eq of eqs) {
-      if (eq.kind === EqKind.Array) {
+      if (eq.kind === EqKind.Array || eq.kind === EqKind.Simple) {
         eq.kind = EqKind.InitialSimple;
       } else if (eq.kind === EqKind.If) {
         visitBodyEqs(eq.thenEquations);
@@ -2121,6 +2572,8 @@ export function reduceArenaSparsePantelides(
     stateNameIdToIdx.set(arena.getVarNameId(s), s);
   }
   const derToStateNameIds = new Map<number, number[]>();
+  const derToPreferredVelNameIds = new Map<number, number[]>();
+  const preferredVelVars = new Set<number>();
   for (let i = 0; i < arena.eqCount; i++) {
     if (arena.isEqRemoved(i) || arena.isEqInitial(i) || arena.getEqKind(i) !== EqKind.Simple) continue;
     const lhs = arena.getEqLhs(i);
@@ -2141,13 +2594,26 @@ export function reduceArenaSparsePantelides(
     const qIdx = stateNameIdToIdx.get(qNameId);
     const vNameId = arena.getExprData1(valSide);
     const vIdx = arena.lookupVariable(vNameId);
-    if (qIdx !== undefined && vIdx >= 0 && vIdx !== qIdx && stateVars.has(vIdx)) {
-      let list = derToStateNameIds.get(qNameId);
-      if (!list) {
-        list = [];
-        derToStateNameIds.set(qNameId, list);
+    if (qIdx !== undefined && vIdx >= 0 && vIdx !== qIdx && !arena.isVarRemoved(vIdx)) {
+      if (stateVars.has(vIdx)) {
+        let list = derToStateNameIds.get(qNameId);
+        if (!list) {
+          list = [];
+          derToStateNameIds.set(qNameId, list);
+        }
+        if (!list.includes(vNameId)) list.push(vNameId);
+      } else if (
+        arena.getVarVariability(vIdx) === Variability.Continuous &&
+        getStateDummyPriorityScore(arena, vIdx, parameters) < -5000
+      ) {
+        let pList = derToPreferredVelNameIds.get(qNameId);
+        if (!pList) {
+          pList = [];
+          derToPreferredVelNameIds.set(qNameId, pList);
+        }
+        if (!pList.includes(vNameId)) pList.push(vNameId);
+        preferredVelVars.add(vIdx);
       }
-      if (!list.includes(vNameId)) list.push(vNameId);
     }
   }
 
@@ -2181,21 +2647,125 @@ export function reduceArenaSparsePantelides(
     }
   };
 
-  // Collect non-state continuous variables with a unique active equation `v = 0.0` (e.g., fixed world
-  // frame rotation entries `b3.frame_b.R.T[1,2] = 0.0`) so Pantelides prunes `0 * der(x)` terms
-  // without mutating any original equation.
-  const zeroContNameIds = new Set<number>();
+  // Collect non-state continuous variables whose unique active equation is literally `v = 0.0`
+  // for `timeVaryingNameIds`, and separately collect evaluated constant continuous variables
+  // (e.g., `world.frame_b.R.T[1,1] = 1.0`, or `(1 - e[3]^2)*cos(phi) + e[3]^2`) for `0 * der(x)`
+  // edge pruning in `collectActiveDeps` / `finalizeDiffExpr` without suppressing `der(v)` in `eq: v = expr`.
+  const zeroLitNameIds = new Set<number>();
+  const constContValues = new Map<number, number>();
+  const constContLhsAssigned = new Set<number>();
+  const varsWithExistingDer = new Set<number>();
+  {
+    const derScan = (eid: number, seen = new Set<number>()): void => {
+      if (eid < 0 || seen.has(eid)) return;
+      seen.add(eid);
+      const k = arena.getExprKind(eid);
+      if (k === ExprKind.Der) {
+        const inner = arena.getExprData1(eid);
+        if (inner >= 0 && arena.getExprKind(inner) === ExprKind.Name) {
+          varsWithExistingDer.add(arena.getExprData1(inner));
+        }
+        return;
+      }
+      if (k === ExprKind.Binary) {
+        derScan(arena.getExprLeft(eid), seen);
+        derScan(arena.getExprRight(eid), seen);
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        derScan(arena.getExprLeft(eid), seen);
+      } else if (k === ExprKind.IfElse) {
+        derScan(arena.getExprData1(eid), seen);
+        derScan(arena.getExprLeft(eid), seen);
+        derScan(arena.getExprRight(eid), seen);
+      } else if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(eid);
+        for (let a = 0; a < argc; a++) derScan(arena.getExprLeft(eid + a), seen);
+      }
+    };
+    const seenDerScan = new Set<number>();
+    for (let i = 0; i < arena.eqCount; i++) {
+      if (arena.isEqRemoved(i) || arena.isEqInitial(i) || arena.getEqKind(i) !== EqKind.Simple) continue;
+      derScan(arena.getEqLhs(i), seenDerScan);
+      derScan(arena.getEqRhs(i), seenDerScan);
+    }
+  }
+  let constExprCache = new Map<number, number | null>();
+  const evalConstVal = (exprId: number, visiting = new Set<number>()): number | null => {
+    if (exprId < 0) return null;
+    const cached = constExprCache.get(exprId);
+    if (cached !== undefined) return cached;
+    let res: number | null = null;
+    const k = arena.getExprKind(exprId);
+    if (k === ExprKind.RealLiteral) {
+      res = arena.getExprRealValue(exprId);
+    } else if (k === ExprKind.IntLiteral || k === ExprKind.BoolLiteral || k === ExprKind.EnumLiteral) {
+      res = arena.getExprData1(exprId);
+    } else if (k === ExprKind.Negate) {
+      const inner = evalConstVal(arena.getExprLeft(exprId), visiting);
+      res = inner !== null ? -inner : null;
+    } else if (k === ExprKind.Unary) {
+      const op = arena.getExprData1(exprId) as UnaryOp;
+      const inner = evalConstVal(arena.getExprLeft(exprId), visiting);
+      if (inner !== null) {
+        if (op === UnaryOp.Negate) res = -inner;
+        else if (op === UnaryOp.Not) res = inner === 0 ? 1 : 0;
+      }
+    } else if (k === ExprKind.Name) {
+      const nameId = arena.getExprData1(exprId);
+      if (constContValues.has(nameId)) {
+        res = constContValues.get(nameId)!;
+      } else {
+        const vIdx = arena.lookupVariable(nameId);
+        if (vIdx >= 0 && !visiting.has(vIdx)) {
+          const vb = arena.getVarVariability(vIdx);
+          if (vb === Variability.Constant || vb === Variability.Parameter) {
+            const nm = arena.getVarName(vIdx);
+            if (parameters?.has(nm)) {
+              const pv = parameters.get(nm)!;
+              if (Number.isFinite(pv)) res = pv;
+            } else {
+              const be = arena.getVarExpression(vIdx);
+              if (be !== undefined && be >= 0) {
+                visiting.add(vIdx);
+                res = evalConstVal(be, visiting);
+                visiting.delete(vIdx);
+              }
+              if (res === null && vb === Variability.Constant) {
+                const sv = arena.getVarStartValue(vIdx);
+                if (Number.isFinite(sv)) res = sv;
+              }
+            }
+          }
+        }
+      }
+    } else if (k === ExprKind.Binary) {
+      const op = arena.getExprData1(exprId) as BinOp;
+      const l = arena.getExprLeft(exprId);
+      const r = arena.getExprRight(exprId);
+      const lv = evalConstVal(l, visiting);
+      const rv = evalConstVal(r, visiting);
+      if (op === BinOp.Mul || op === BinOp.ElemMul) {
+        if (lv === 0 || rv === 0) res = 0;
+        else if (lv !== null && rv !== null) res = lv * rv;
+      } else if (op === BinOp.Div || op === BinOp.ElemDiv) {
+        if (lv === 0 && rv !== 0) res = 0;
+        else if (lv !== null && rv !== null && rv !== 0) res = lv / rv;
+      } else if (lv !== null && rv !== null) {
+        if (op === BinOp.Add || op === BinOp.ElemAdd) res = lv + rv;
+        else if (op === BinOp.Sub || op === BinOp.ElemSub) res = lv - rv;
+        else if (op === BinOp.Pow || op === BinOp.ElemPow) res = Math.pow(lv, rv);
+      }
+    }
+    if (res !== null && !Number.isFinite(res)) res = null;
+    if (visiting.size === 0) constExprCache.set(exprId, res);
+    return res;
+  };
   {
     const loneCount = new Map<number, number>();
-    const zeroEqCandidate = new Set<number>();
-    const isLitZero = (id: number): boolean => {
-      if (id < 0) return false;
-      const k = arena.getExprKind(id);
-      if (k === ExprKind.RealLiteral) return arena.getExprRealValue(id) === 0;
-      if (k === ExprKind.IntLiteral) return arena.getExprData1(id) === 0;
-      if (k === ExprKind.Negate) return isLitZero(arena.getExprLeft(id));
-      return false;
-    };
+    const defExprCandidate = new Map<number, number>();
+    const isLitZeroNode = (id: number): boolean =>
+      id >= 0 &&
+      ((arena.getExprKind(id) === ExprKind.RealLiteral && arena.getExprRealValue(id) === 0) ||
+        (arena.getExprKind(id) === ExprKind.IntLiteral && arena.getExprData1(id) === 0));
     for (let i = 0; i < arena.eqCount; i++) {
       if (arena.isEqRemoved(i) || arena.isEqInitial(i)) continue;
       if (arena.getEqKind(i) !== EqKind.Simple) continue;
@@ -2204,80 +2774,79 @@ export function reduceArenaSparsePantelides(
       if (lhs >= 0 && arena.getExprKind(lhs) === ExprKind.Name) {
         const nid = arena.getExprData1(lhs);
         loneCount.set(nid, (loneCount.get(nid) ?? 0) + 1);
-        if (isLitZero(rhs)) zeroEqCandidate.add(nid);
+        defExprCandidate.set(nid, rhs);
+        constContLhsAssigned.add(nid);
       }
       if (rhs >= 0 && arena.getExprKind(rhs) === ExprKind.Name) {
         const nid = arena.getExprData1(rhs);
         loneCount.set(nid, (loneCount.get(nid) ?? 0) + 1);
-        if (isLitZero(lhs)) zeroEqCandidate.add(nid);
+        defExprCandidate.set(nid, lhs);
       }
     }
-    for (const nid of zeroEqCandidate) {
+    for (const [nid, exprId] of defExprCandidate) {
       if (loneCount.get(nid) !== 1) continue;
       const vi = arena.lookupVariable(nid);
-      if (vi >= 0 && !stateVars.has(vi) && arena.getVarVariability(vi) === Variability.Continuous) {
-        zeroContNameIds.add(nid);
-      }
+      if (vi < 0 || stateVars.has(vi) || arena.getVarVariability(vi) !== Variability.Continuous) continue;
+      if (isLitZeroNode(exprId)) zeroLitNameIds.add(nid);
     }
-  }
-
-  // Check whether an expression is identically zero (literal 0 or parameter/constant equal to 0)
-  // matching `isZeroExpr` in `@modelscript/runtime/analysis/wasm_blt.ts`, so `0 * der(x)` is pruned
-  // before `buildInitBLT` sees un-differentiated `der(x)` dependencies.
-  const isZeroValExpr = (exprId: number): boolean => {
-    if (exprId < 0) return false;
-    const k = arena.getExprKind(exprId);
-    if (k === ExprKind.RealLiteral) return arena.getExprRealValue(exprId) === 0;
-    if (k === ExprKind.IntLiteral) return arena.getExprData1(exprId) === 0;
-    if (k === ExprKind.Negate) return isZeroValExpr(arena.getExprLeft(exprId));
-    if (k === ExprKind.Name) {
-      const nameId = arena.getExprData1(exprId);
-      if (zeroContNameIds.has(nameId)) return true;
-      const vIdx = arena.lookupVariable(nameId);
-      if (vIdx >= 0) {
-        const vb = arena.getVarVariability(vIdx);
-        // Never treat fixed=false parameters (e.g., solved by InitialSimple equations at t=0) as identically zero.
-        const isFixedParam = vb === Variability.Parameter && arena.isVarFixed(vIdx);
-        if (vb === Variability.Constant || isFixedParam || (knownVars.has(vIdx) && vb !== Variability.Parameter)) {
-          const nm = arena.getVarName(vIdx);
-          if (parameters?.has(nm)) {
-            if (parameters.get(nm) === 0) return true;
-          } else if (arena.getVarStartValue(vIdx) === 0) {
-            const be = arena.getVarExpression(vIdx);
-            if (be === undefined || be < 0) return true;
-            return isZeroValExpr(be);
-          }
+    for (let pass = 0; pass < 4; pass++) {
+      let added = false;
+      constExprCache = new Map<number, number | null>();
+      for (const [nid, exprId] of defExprCandidate) {
+        if (constContValues.has(nid) || loneCount.get(nid) !== 1) continue;
+        const vi = arena.lookupVariable(nid);
+        if (vi < 0 || stateVars.has(vi) || arena.getVarVariability(vi) !== Variability.Continuous) continue;
+        const val = evalConstVal(exprId);
+        if (val !== null) {
+          constContValues.set(nid, val);
+          added = true;
         }
       }
-      return false;
+      if (!added) break;
     }
-    if (k === ExprKind.Binary) {
-      const op = arena.getExprData1(exprId);
-      if (op === BinOp.Mul || op === BinOp.ElemMul) {
-        return isZeroValExpr(arena.getExprLeft(exprId)) || isZeroValExpr(arena.getExprRight(exprId));
-      }
-    }
-    return false;
-  };
+    constExprCache = new Map<number, number | null>();
+  }
+
+  // Check whether an expression is identically zero (literal 0 or parameter/constant expression equal to 0)
+  // matching `isZeroExpr` in `@modelscript/runtime/analysis/wasm_blt.ts`, so `0 * der(x)` is pruned
+  // before `buildInitBLT` sees un-differentiated `der(x)` dependencies.
+  const isZeroValExpr = (exprId: number): boolean => evalConstVal(exprId) === 0;
 
   // Build `timeVaryingNameIds` lazily or update when flattening new `der(...)` variables
   const extraTimeVaryingNameIds = new Set<number>();
+
+  const promotedPrefVels: Array<{ qNameId: number; vNameId: number; vIdx: number }> = [];
+  const promotePreferredVelForPos = (qNameId: number, activeKnownStates: Set<number>): number => {
+    const prefList = derToPreferredVelNameIds.get(qNameId);
+    if (prefList) {
+      for (const aliasVNameId of prefList) {
+        const aliasVIdx = arena.lookupVariable(aliasVNameId);
+        if (aliasVIdx >= 0 && !dummyDerivatives.has(aliasVIdx) && !knownVars.has(aliasVIdx)) {
+          if (!stateVars.has(aliasVIdx)) {
+            promotedPrefVels.push({ qNameId, vNameId: aliasVNameId, vIdx: aliasVIdx });
+          }
+          if (stateVars.has(aliasVIdx) && !activeKnownStates.has(aliasVIdx)) continue;
+          return arena.addExpression(ExprKind.Name, aliasVNameId);
+        }
+      }
+    }
+    return -1;
+  };
 
   // Flatten existing `ExprKind.Der(Name(v))` before differentiating again:
   // 1) If `v` has an active true-state velocity alias `w` (`der(v) = w` where both `v, w` remain states),
   //    substitute `Name(w)` so differentiation yields `der(w)` rather than nested `der(der(v))`.
   // 2) Otherwise promote `ExprKind.Der(Name(v))` to `ExprKind.Name("der(v)")` so differentiation
   //    yields `ExprKind.Der(ExprKind.Name("der(v)"))` (single Der wrapper) recognized by BLT.
-  const flattenNonStateDerExpr = (exprId: number, activeKnownStates: Set<number>): number => {
+  const flattenNonStateDerExpr = (exprId: number, activeKnownStates: Set<number>, skipAliasSub = false): number => {
     if (exprId < 0) return exprId;
-    if (isZeroValExpr(exprId)) return arena.addRealLiteral(0.0);
     const k = arena.getExprKind(exprId);
     if (k === ExprKind.Der) {
       const inner = arena.getExprData1(exprId);
       if (inner >= 0 && arena.getExprKind(inner) === ExprKind.Name) {
         const innerNameId = arena.getExprData1(inner);
         const innerIdx = arena.lookupVariable(innerNameId);
-        if (innerIdx >= 0 && activeKnownStates.has(innerIdx)) {
+        if (!skipAliasSub && innerIdx >= 0 && activeKnownStates.has(innerIdx)) {
           const aliases = derToStateNameIds.get(innerNameId);
           if (aliases) {
             for (const aliasVNameId of aliases) {
@@ -2287,6 +2856,8 @@ export function reduceArenaSparsePantelides(
               }
             }
           }
+          const promoted = promotePreferredVelForPos(innerNameId, activeKnownStates);
+          if (promoted >= 0) return promoted;
         }
         const innerName = arena.interner.resolve(innerNameId) ?? "";
         if (innerName) {
@@ -2351,9 +2922,13 @@ export function reduceArenaSparsePantelides(
   // 1) Prune `0 * expr` (including known-zero parameters) so `der(x)` nodes multiplied by zero do not leak into `buildInitBLT`.
   // 2) Replace `der(q)` -> `v` when both `q` and `v` remain true differential states.
   // 3) Materialize continuous variables `"der(alg)"` in the arena for any newly created `der(...)`.
+  const isLiteralZero = (eid: number): boolean =>
+    eid >= 0 &&
+    ((arena.getExprKind(eid) === ExprKind.RealLiteral && arena.getExprRealValue(eid) === 0) ||
+      (arena.getExprKind(eid) === ExprKind.IntLiteral && arena.getExprData1(eid) === 0));
+
   const finalizeDiffExpr = (exprId: number, activeKnownStates: Set<number>): number => {
     if (exprId < 0) return exprId;
-    if (isZeroValExpr(exprId)) return arena.addRealLiteral(0.0);
     const k = arena.getExprKind(exprId);
     if (k === ExprKind.Der) {
       const inner = arena.getExprData1(exprId);
@@ -2370,6 +2945,8 @@ export function reduceArenaSparsePantelides(
               }
             }
           }
+          const promoted = promotePreferredVelForPos(innerNameId, activeKnownStates);
+          if (promoted >= 0) return promoted;
         }
         const innerName = arena.interner.resolve(innerNameId) ?? "";
         if (innerName) {
@@ -2397,18 +2974,18 @@ export function reduceArenaSparsePantelides(
         return arena.addRealLiteral(0.0);
       }
       if (op === BinOp.Add || op === BinOp.ElemAdd) {
-        if (isZeroValExpr(nl)) return nr;
-        if (isZeroValExpr(nr)) return nl;
+        if (isLiteralZero(nl)) return nr;
+        if (isLiteralZero(nr)) return nl;
       } else if (op === BinOp.Sub || op === BinOp.ElemSub) {
-        if (isZeroValExpr(nr)) return nl;
-        if (isZeroValExpr(nl)) return arena.addNegateExpr(nr);
+        if (isLiteralZero(nr)) return nl;
+        if (isLiteralZero(nl)) return arena.addNegateExpr(nr);
       }
       return nl !== l || nr !== r ? arena.addBinaryExpr(op, nl, nr) : exprId;
     }
     if (k === ExprKind.Negate) {
       const l = arena.getExprLeft(exprId);
       const nl = finalizeDiffExpr(l, activeKnownStates);
-      if (isZeroValExpr(nl)) return arena.addRealLiteral(0.0);
+      if (isLiteralZero(nl)) return arena.addRealLiteral(0.0);
       return nl !== l ? arena.addNegateExpr(nl) : exprId;
     }
     if (k === ExprKind.Unary) {
@@ -2465,10 +3042,94 @@ export function reduceArenaSparsePantelides(
     const unknownVarSet = new Set<number>();
     for (let v = 0; v < arena.varCount; v++) {
       if (arena.isVarRemoved(v) || knownVars.has(v) || knownStates.has(v)) continue;
+      const nid = arena.getVarNameId(v);
+      if (zeroLitNameIds.has(nid) && constContLhsAssigned.has(nid) && !varsWithExistingDer.has(nid)) {
+        const vName = arena.getVarName(v);
+        if (/\.r_0\[\d+\]$/.test(vName) && !vName.includes("frame_resolve")) continue;
+      }
       const vb = arena.getVarVariability(v);
       if (vb === Variability.Parameter || vb === Variability.Constant || vb === Variability.Discrete) continue;
       unknownVarSet.add(v);
     }
+
+    const collectActiveDeps = (
+      exprId: number,
+      out: Set<number>,
+      includeDerVar: boolean,
+      seen: Set<number>,
+    ): void => {
+      if (exprId < 0 || seen.has(exprId)) return;
+      seen.add(exprId);
+      const k = arena.getExprKind(exprId);
+      if (k === ExprKind.Name) {
+        const nid = arena.getExprData1(exprId);
+        const vIdx = arena.lookupVariable(nid);
+        if (vIdx >= 0) {
+          out.add(vIdx);
+        } else {
+          const name = arena.interner.resolve(nid);
+          if (name) {
+            for (let idx = 1; idx <= 1024; idx++) {
+              const elemIdx = arena.getVarIdxByName(`${name}[${idx}]`);
+              if (elemIdx === -1) break;
+              if (!arena.isVarRemoved(elemIdx)) out.add(elemIdx);
+            }
+          }
+        }
+        return;
+      }
+      if (k === ExprKind.Der) {
+        if (includeDerVar) {
+          const inner = arena.getExprData1(exprId);
+          if (inner >= 0 && arena.getExprKind(inner) === ExprKind.Name) {
+            const innerName = arena.interner.resolve(arena.getExprData1(inner));
+            if (innerName) {
+              const derVarIdx = arena.getVarIdxByName(`der(${innerName})`);
+              if (derVarIdx !== -1) out.add(derVarIdx);
+            }
+          }
+        }
+        return;
+      }
+      if (k === ExprKind.Binary) {
+        const op = arena.getExprData1(exprId) as BinOp;
+        const l = arena.getExprLeft(exprId);
+        const r = arena.getExprRight(exprId);
+        if ((op === BinOp.Mul || op === BinOp.ElemMul) && (isZeroValExpr(l) || isZeroValExpr(r))) return;
+        if ((op === BinOp.Div || op === BinOp.ElemDiv) && isZeroValExpr(l)) return;
+        collectActiveDeps(l, out, includeDerVar, seen);
+        collectActiveDeps(r, out, includeDerVar, seen);
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        collectActiveDeps(arena.getExprLeft(exprId), out, includeDerVar, seen);
+      } else if (k === ExprKind.Pre) {
+        collectActiveDeps(arena.getExprData1(exprId), out, includeDerVar, seen);
+      } else if (k === ExprKind.IfElse) {
+        collectActiveDeps(arena.getExprData1(exprId), out, includeDerVar, seen);
+        collectActiveDeps(arena.getExprLeft(exprId), out, includeDerVar, seen);
+        collectActiveDeps(arena.getExprRight(exprId), out, includeDerVar, seen);
+      } else if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(exprId);
+        const first = arena.getExprLeft(exprId);
+        for (let a = 0; a < argc; a++) {
+          collectActiveDeps(a === 0 ? first : arena.getExprLeft(exprId + a), out, includeDerVar, seen);
+        }
+      } else if (k === ExprKind.Subscript) {
+        collectActiveDeps(arena.getExprData1(exprId), out, includeDerVar, seen);
+        const subCount = Math.max(1, arena.getExprRight(exprId));
+        const firstSub = arena.getExprLeft(exprId);
+        for (let a = 0; a < subCount; a++) {
+          const subExpr = a === 0 ? firstSub : arena.getExprLeft(exprId + a);
+          if (subExpr >= 0 && subExpr !== 0xffffffff) collectActiveDeps(subExpr, out, includeDerVar, seen);
+        }
+      } else if (k === ExprKind.ArrayCtor) {
+        const count = arena.getExprData1(exprId);
+        const firstElem = arena.getExprLeft(exprId);
+        for (let a = 0; a < count; a++) {
+          const elem = a === 0 ? firstElem : arena.getExprLeft(exprId + a);
+          if (elem >= 0) collectActiveDeps(elem, out, includeDerVar, seen);
+        }
+      }
+    };
 
     const activeEqs: number[] = [];
     const unknownAdj = new Map<number, number[]>();
@@ -2492,8 +3153,9 @@ export function reduceArenaSparsePantelides(
       }
 
       tmpDeps.clear();
-      collectArenaExprDeps(arena, lhs, tmpDeps, true);
-      collectArenaExprDeps(arena, rhs, tmpDeps, true);
+      tmpSeen.clear();
+      collectActiveDeps(lhs, tmpDeps, true, tmpSeen);
+      collectActiveDeps(rhs, tmpDeps, true, tmpSeen);
       const uList: number[] = [];
       for (const v of tmpDeps) {
         if (unknownVarSet.has(v)) uList.push(v);
@@ -2501,8 +3163,8 @@ export function reduceArenaSparsePantelides(
 
       tmpDeps.clear();
       tmpSeen.clear();
-      collectBareVars(lhs, tmpDeps, tmpSeen);
-      collectBareVars(rhs, tmpDeps, tmpSeen);
+      collectActiveDeps(lhs, tmpDeps, false, tmpSeen);
+      collectActiveDeps(rhs, tmpDeps, false, tmpSeen);
       const sList: number[] = [];
       for (const v of tmpDeps) {
         if (knownStates.has(v)) sList.push(v);
@@ -2692,7 +3354,7 @@ export function reduceArenaSparsePantelides(
         const vb = arena.getVarVariability(v);
         if (vb === Variability.Parameter || vb === Variability.Constant || vb === Variability.Discrete) continue;
         const nid = arena.getVarNameId(v);
-        if (zeroContNameIds.has(nid)) continue;
+        if (zeroLitNameIds.has(nid) || (constContValues.has(nid) && !varsWithExistingDer.has(nid))) continue;
         timeVaryingNameIds.add(nid);
       }
 
@@ -2768,8 +3430,19 @@ export function reduceArenaSparsePantelides(
 
       for (const eq of mssEqs) {
         if (diffedEqMap.has(eq)) continue;
-        const rawLhs = flattenNonStateDerExpr(arena.getEqLhs(eq), nextKnownStates);
-        const rawRhs = flattenNonStateDerExpr(arena.getEqRhs(eq), nextKnownStates);
+        const eqLhsOrig = arena.getEqLhs(eq);
+        const eqRhsOrig = arena.getEqRhs(eq);
+        const isKinematicDefEq =
+          (eqLhsOrig >= 0 &&
+            arena.getExprKind(eqLhsOrig) === ExprKind.Name &&
+            eqRhsOrig >= 0 &&
+            arena.getExprKind(eqRhsOrig) === ExprKind.Der) ||
+          (eqRhsOrig >= 0 &&
+            arena.getExprKind(eqRhsOrig) === ExprKind.Name &&
+            eqLhsOrig >= 0 &&
+            arena.getExprKind(eqLhsOrig) === ExprKind.Der);
+        const rawLhs = flattenNonStateDerExpr(eqLhsOrig, nextKnownStates, isKinematicDefEq);
+        const rawRhs = flattenNonStateDerExpr(eqRhsOrig, nextKnownStates, isKinematicDefEq);
         for (const id of extraTimeVaryingNameIds) timeVaryingNameIds.add(id);
         const dLhs = simplifyArenaExpression(arena, diffPreservingIfCond(rawLhs));
         const dRhs = simplifyArenaExpression(arena, diffPreservingIfCond(rawRhs));
@@ -2819,7 +3492,50 @@ export function reduceArenaSparsePantelides(
         }
         const newEqIdx = arena.addEquation(EqKind.Simple, finalLhs, finalRhs);
         diffedEqMap.set(eq, newEqIdx);
+
+        // Promote preferred velocity states (e.g. StateSelect.always `der_angles` coupled via `der(q) = v`)
+        // whose `der(v)` was introduced during index reduction so they compete cleanly against `avoid` body states.
+        const newDeps = new Set<number>();
+        collectArenaExprDeps(arena, finalLhs, newDeps, true);
+        collectArenaExprDeps(arena, finalRhs, newDeps, true);
+        for (const depVar of newDeps) {
+          if (
+            !knownVars.has(depVar) &&
+            !stateVars.has(depVar) &&
+            !dummyDerivatives.has(depVar) &&
+            preferredVelVars.has(depVar)
+          ) {
+            const dName = `der(${arena.getVarName(depVar)})`;
+            let dVarIdx = arena.getVarIdxByName(dName);
+            if (dVarIdx < 0) {
+              dVarIdx = arena.addVariable(dName, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+            }
+            stateVars.add(depVar);
+            _derivativeVars.add(dVarIdx);
+            stateNameIdToIdx.set(arena.getVarNameId(depVar), depVar);
+          }
+        }
       }
+
+      for (const pv of promotedPrefVels) {
+        if (!dummyDerivatives.has(pv.vIdx) && !knownVars.has(pv.vIdx)) {
+          const dName = `der(${arena.getVarName(pv.vIdx)})`;
+          let dVarIdx = arena.getVarIdxByName(dName);
+          if (dVarIdx < 0) {
+            dVarIdx = arena.addVariable(dName, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+          }
+          stateVars.add(pv.vIdx);
+          _derivativeVars.add(dVarIdx);
+          stateNameIdToIdx.set(pv.vNameId, pv.vIdx);
+          let list = derToStateNameIds.get(pv.qNameId);
+          if (!list) {
+            list = [];
+            derToStateNameIds.set(pv.qNameId, list);
+          }
+          if (!list.includes(pv.vNameId)) list.push(pv.vNameId);
+        }
+      }
+      promotedPrefVels.length = 0;
 
       repairedAny = true;
       break;
@@ -3297,8 +4013,12 @@ export function resolveArenaKinematicVelocities(
             if (root1 !== root2) {
               const p1 = coupledMassPos.get(root1) ?? id1;
               const p2 = coupledMassPos.get(root2) ?? id2;
-              const score1 = getStateDummyPriorityScore(arena, p1) + getStateDummyPriorityScore(arena, root1);
-              const score2 = getStateDummyPriorityScore(arena, p2) + getStateDummyPriorityScore(arena, root2);
+              const score1 =
+                getStateDummyPriorityScore(arena, p1, parameters) +
+                getStateDummyPriorityScore(arena, root1, parameters);
+              const score2 =
+                getStateDummyPriorityScore(arena, p2, parameters) +
+                getStateDummyPriorityScore(arena, root2, parameters);
               const pickFirstAsPrimary = score1 !== score2 ? score1 < score2 : root1 < root2;
               const primary = pickFirstAsPrimary ? root1 : root2;
               const secondary = pickFirstAsPrimary ? root2 : root1;
@@ -4083,7 +4803,7 @@ export function reduceArenaAffineStateConstraints(
           for (const [s, cs] of diff.coeffs) {
             if (Math.abs(cs) <= 1e-12) continue;
             const sName = arena.getVarName(s);
-            let score = getStateDummyPriorityScore(arena, s);
+            let score = getStateDummyPriorityScore(arena, s, parameters);
             const isRelativeCoordinate = (s === lhsVarIdx && diff.coeffs.size >= 3) || sName.endsWith("_rel");
             if (isRelativeCoordinate) {
               score += 1000;
@@ -4155,9 +4875,13 @@ export function reduceArenaAffineStateConstraints(
         }
       } else {
         const wIdx = derAliasOf.get(s);
-        const targetIdx = wIdx !== undefined ? wIdx : s;
-        const targetNameExpr = arena.addExpression(ExprKind.Name, arena.getVarNameId(targetIdx));
-        baseDerExpr = arena.addDerExpr(targetNameExpr);
+        if (wIdx !== undefined) {
+          const targetNameExpr = arena.addExpression(ExprKind.Name, arena.getVarNameId(wIdx));
+          baseDerExpr = arena.addDerExpr(targetNameExpr);
+        } else {
+          const sNameExpr = arena.addExpression(ExprKind.Name, arena.getVarNameId(s));
+          baseDerExpr = arena.addDerExpr(arena.addDerExpr(sNameExpr));
+        }
       }
 
       let termExpr: number;
@@ -4296,7 +5020,10 @@ export function reduceArenaAffineStateConstraints(
     }
 
     const wDep = derAliasOf.get(sDep);
-    if (wDep !== undefined && allDerVars.has(wDep)) {
+    const allHaveVelAlias = Array.from(finalComb.coeffs.entries()).every(
+      ([s, c]) => Math.abs(c) < 1e-14 || derAliasOf.has(s),
+    );
+    if (wDep !== undefined && allDerVars.has(wDep) && allHaveVelAlias) {
       eliminatedDerVars.add(wDep);
       const derExpr2 = buildLinearDerComboExpr(finalComb.coeffs, 2);
       recordEliminatedDer(wDep, finalComb.coeffs, 2, derExpr2);
