@@ -7,12 +7,13 @@ set -e
 pnpm run lint:repo
 
 # 2. Check Root TypeScript Config
-pnpm exec tsc --noEmit
+NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=16384}" pnpm exec tsc --noEmit
 
-# 3. Run Lint & Typecheck on affected packages
+# 3. Run Typecheck on affected packages (ESLint already ran in pre-commit; full docs builds & lint run in CI)
+PARALLEL="${NX_PARALLEL:-8}"
 CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'HEAD')"
 if [ "$CURRENT_BRANCH" != "main" ] && [ "$CURRENT_BRANCH" != "master" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
-  pnpm exec nx affected -t lint,typecheck --base=origin/main --parallel=4
+  NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=16384}" pnpm exec nx affected -t typecheck --exclude=@modelscript/docs --base=origin/main --parallel="$PARALLEL"
 else
-  pnpm exec nx affected -t lint,typecheck --base=HEAD~1 --parallel=4
+  NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=16384}" pnpm exec nx affected -t typecheck --exclude=@modelscript/docs --base=HEAD~1 --parallel="$PARALLEL"
 fi

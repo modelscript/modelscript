@@ -390,14 +390,17 @@ When generating git commit messages (including via the "generate git commit" but
 2. **Never commit and/or push changes without explicit authorization.**
 3. **Auto-generate commit messages.** After every successful fix or change, proactively generate a commit message without being asked.
 4. **Use conventional commit format** — `type: description`.
-5. **Valid types:** `feat`, `fix`, `refactor`, `chore`, `docs`, `build`, `ci`, `perf`, `test`, `style`.
-6. **All lowercase** — no capitalization in description, no title case.
-7. **No trailing period** — the message is a phrase, not a sentence.
-8. **Use scope when relevant** — `type(scope): description`, e.g. `fix(core): ...`, `feat(cli): ...`.
-9. **Comma-separated list for multiple changes in description** — group related changes.
-10. **Be terse but descriptive** — describe _what_ changed, not _why_.
-11. **Header length MUST NOT exceed 85 characters** — commitlint strictly rejects headers > 100 characters (`header-max-length`). Keep the header phrase concise (60–85 chars). Move extended descriptions into bullet points in the commit body separated by an empty line.
-12. **Pre-validate with commitlint** — always verify drafted commit messages using `echo "<message>" | npx commitlint` to prevent hook rejection.
+5. **Valid types (`type-enum`, error):** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+6. **Valid scopes (`scope-enum`, warning):** Any workspace directory under `packages/`, `languages/`, or `apps/`, plus `compiler`, `ide-client`, `ci`, `deps`, `repo`, `release`, `docker`, `ee`.
+7. **All lowercase** — no capitalization in description, no title case (`subject-case` is disabled in `commitlint.config.mjs`, but keep descriptions lowercase by convention).
+8. **No trailing period (`subject-full-stop`, error)** — the header is a phrase, not a sentence.
+9. **Use scope when relevant** — `type(scope): description`, e.g. `fix(core): ...`, `feat(cli): ...`.
+10. **Comma-separated list for multiple changes in description** — group related changes.
+11. **Be terse but descriptive** — describe _what_ changed, not _why_.
+12. **Header length MUST NOT exceed 100 characters (`header-max-length`, error)** — target 60–85 chars. Move extended descriptions into bullet points in the commit body.
+13. **Blank line required before body and footer (`body-leading-blank`, `footer-leading-blank`, error)** — always separate the header from the body (and body from footers) with an empty line.
+14. **Every body and footer line MUST NOT exceed 100 characters (`body-max-line-length`, `footer-max-line-length`, error)** — hard-wrap all bullet points and paragraphs in the commit body at **80–90 characters** (indent continuation lines by 2 spaces). Never write long unwrapped bullet lines; commitlint rejects any line > 100 characters.
+15. **Pre-validate with commitlint** — always verify drafted commit messages (including multi-line bodies) with `printf '%s\n' "<message>" | npx commitlint` before committing to avoid wasting time re-running `pre-commit` hooks.
 
 **Examples:**
 

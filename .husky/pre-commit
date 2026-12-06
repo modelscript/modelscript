@@ -3,8 +3,10 @@ set -e
 
 # Fast pre-commit checks (<10s). Heavy monorepo checks run in .husky/pre-push and CI.
 
-# 1. Lint root scripts
-pnpm run lint:scripts
+# 1. Lint root scripts only when scripts/ or eslint.config.ts are staged
+if git diff --cached --name-only | grep -Eq '^(scripts/|eslint\.config\.ts$)'; then
+  pnpm run lint:scripts
+fi
 
-# 2. Run filename lint, ESLint, and Prettier on staged files
+# 2. Run filename lint, cached batched ESLint, and cached Prettier on staged files
 NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=8192}" pnpm exec lint-staged

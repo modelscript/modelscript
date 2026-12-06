@@ -159,9 +159,9 @@
     "*.{ts,tsx}": [
       "npx tsx scripts/lint/lint-filenames.ts",
       "node scripts/lint/eslint-batched.mjs",
-      "prettier --write --ignore-unknown"
+      "prettier --write --ignore-unknown --cache --cache-location node_modules/.cache/prettier-ts"
     ],
-    "*.{js,mjs,cjs,json,md,yml,css}": "prettier --write --ignore-unknown"
+    "*.{js,mjs,cjs,json,md,yml,css}": "prettier --write --ignore-unknown --cache --cache-location node_modules/.cache/prettier-other"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const files = process.argv.slice(2);
@@ -10,8 +12,10 @@ if (files.length === 0) {
 
 const repoRoot = process.cwd();
 const eslintBin = path.join(repoRoot, "node_modules", ".bin", process.platform === "win32" ? "eslint.cmd" : "eslint");
+const cacheDir = path.join(repoRoot, "node_modules", ".cache", "eslint");
+fs.mkdirSync(cacheDir, { recursive: true });
 const CHUNK_SIZE = 40;
-const CONCURRENCY = 4;
+const CONCURRENCY = Math.min(Math.max(os.availableParallelism?.() ?? 4, 4), 10);
 
 /**
  * Derive a workspace grouping key so each ESLint process loads at most one workspace TS project.
@@ -42,25 +46,42 @@ for (const file of files) {
   list.push(file);
 }
 
-/** @type {string[][]} */
+/** @type {Array<{ cacheFile: string; files: string[] }>} */
 const chunks = [];
-for (const [, groupFiles] of groups) {
+for (const [key, groupFiles] of groups) {
+  const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "_");
   for (let i = 0; i < groupFiles.length; i += CHUNK_SIZE) {
-    chunks.push(groupFiles.slice(i, i + CHUNK_SIZE));
+    const chunkIdx = Math.floor(i / CHUNK_SIZE);
+    chunks.push({
+      cacheFile: path.join(cacheDir, `${safeKey}_${chunkIdx}.eslintcache`),
+      files: groupFiles.slice(i, i + CHUNK_SIZE),
+    });
   }
 }
 
 /**
- * Run ESLint on one chunk of files.
- * @param {string[]} chunk
+ * Run ESLint on one chunk of files with an isolated per-chunk cache file.
+ * @param {{ cacheFile: string; files: string[] }} chunk
  * @returns {Promise<number>}
  */
 function runEslintChunk(chunk) {
   return new Promise((resolve) => {
-    const child = spawn(eslintBin, ["--config", "eslint.config.ts", "--no-warn-ignored", ...chunk], {
-      cwd: repoRoot,
-      stdio: "inherit",
-    });
+    const child = spawn(
+      eslintBin,
+      [
+        "--config",
+        "eslint.config.ts",
+        "--no-warn-ignored",
+        "--cache",
+        "--cache-location",
+        chunk.cacheFile,
+        ...chunk.files,
+      ],
+      {
+        cwd: repoRoot,
+        stdio: "inherit",
+      },
+    );
     child.on("error", (err) => {
       console.error(err);
       resolve(1);
