@@ -1059,8 +1059,16 @@ function minTraceToPadClearance(trace: RenderTrace, pad: RenderPad): number {
         const d = segmentToSegmentDist(a, b, corners[e]!, corners[(e + 1) % 4]!) - halfTrace;
         if (d < minDist) minDist = d;
       }
-      const centerDist = pointToSegmentDist(pad.center, a, b) - halfTrace - Math.max(hx, hy);
-      if (centerDist < minDist) minDist = centerDist;
+      const minX = pad.center.x - hx;
+      const maxX = pad.center.x + hx;
+      const minY = pad.center.y - hy;
+      const maxY = pad.center.y + hy;
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5;
+      const isInsidePad = (px: number, py: number) => px >= minX && px <= maxX && py >= minY && py <= maxY;
+      if (isInsidePad(a.x, a.y) || isInsidePad(b.x, b.y) || isInsidePad(midX, midY)) {
+        minDist = Math.min(minDist, -halfTrace);
+      }
     }
   }
 

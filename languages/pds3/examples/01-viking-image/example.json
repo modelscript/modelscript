@@ -1,0 +1,12 @@
+{
+  "id": "pds3-01-viking-image",
+  "lang": "pds3",
+  "subFormats": ["pds3"],
+  "difficulty": 1,
+  "title": "Viking Orbiter 1 Mars Image Label",
+  "description": "Planetary Data System (PDS3) ODL detached/attached label describing a Viking Orbiter 1 Mars image frame, spacecraft slant geometry, and raster dimensions.",
+  "category": "Retro Engineering",
+  "tags": ["pds3", "viking", "mars", "imagery"],
+  "activeFile": "viking.lbl",
+  "isDefaultStarter": true
+}

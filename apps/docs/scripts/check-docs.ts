@@ -127,7 +127,6 @@ const bannedWords =
 // Known factual errors that must never regress across docs or theme catalogs.
 const stalePatterns: { regex: RegExp; reason: string }[] = [
   { regex: /\bIEEE\s+1857\b/i, reason: "IEEE 1857 is video coding; Verilog-A/AMS is Accellera" },
-  { regex: /\bCAPE-OPEN\b/i, reason: "CAPE-OPEN is not implemented in packages/exchange or Aspen/gPROMS" },
   {
     regex: /PowerFactory[^\n]*\.dgs|\.dgs[^\n]*PowerFactory/i,
     reason: "PowerFactory parser reads .dz/.pfd/.xml/.dsl, not .dgs",

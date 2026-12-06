@@ -77,12 +77,14 @@ import {
   type_fields as _type_fields,
   type_field_data as _type_field_data,
   type_is_list as _type_is_list,
+  type_semantics as _type_semantics,
   expected_tokens,
   currentScannerState,
   initExtras,
   inputLength,
   is_extra_token,
   invokeLexer,
+  MAX_SYMBOL_ID,
   MAX_TERMINAL_ID,
   START_SYMBOL_ID,
   MAX_FIELD_CURSOR_DEPTH,
@@ -973,12 +975,81 @@ export function getLoopIterations(): u32 {
   return globalLoopIterations;
 }
 
+export let p_elidableWrapperSym: usize = 0;
+export let elidableWrapperSymCount: i32 = 0;
+
+/**
+ * Precomputes which symbol IDs are provably safe to elide when reduced by a single-child
+ * invisible `_` wrapper rule (non-list, non-root, no field table entries, never expected by fields,
+ * and no `type_semantics` token metadata).
+ */
+export function initElidableWrappers(): void {
+  let symCount: i32 = MAX_SYMBOL_ID + 1;
+  if (symCount <= 0) {
+    elidableWrapperSymCount = 0;
+    return;
+  }
+  if (p_elidableWrapperSym == 0 || symCount > elidableWrapperSymCount) {
+    let cap: u32 = <u32>symCount < 256 ? 256 : <u32>symCount;
+    p_elidableWrapperSym = atomicChunkAlloc(cap);
+    elidableWrapperSymCount = <i32>cap;
+  }
+  memory.fill(p_elidableWrapperSym, 1, <usize>symCount);
+  store<u8>(p_elidableWrapperSym, 0);
+  if (START_SYMBOL_ID >= 0 && START_SYMBOL_ID < symCount) {
+    store<u8>(p_elidableWrapperSym + <usize>START_SYMBOL_ID, 0);
+  }
+  if (changetype<usize>(type_is_list) >= 4) {
+    let tilLen = type_is_list.length;
+    let limit = symCount < tilLen ? symCount : tilLen;
+    for (let s = 0; s < limit; s++) {
+      if (type_is_list[s] != 0) store<u8>(p_elidableWrapperSym + <usize>s, 0);
+    }
+  }
+  let tsPtr = changetype<usize>(_type_semantics);
+  if (tsPtr >= 4) {
+    let tsLen = load<i32>(tsPtr - 4);
+    let limit = symCount < tsLen ? symCount : tsLen;
+    for (let s = 0; s < limit; s++) {
+      if (load<i32>(tsPtr + ((s as usize) << 2)) >= 0) {
+        store<u8>(p_elidableWrapperSym + <usize>s, 0);
+      }
+    }
+  }
+  if (changetype<usize>(type_fields) >= 4 && changetype<usize>(type_field_data) >= 4) {
+    let tfLen = type_fields.length;
+    let tfdLen = type_field_data.length;
+    let limit = symCount < tfLen ? symCount : tfLen;
+    for (let s = 0; s < limit; s++) {
+      let off = type_fields[s];
+      if (off >= 0 && off < tfdLen) {
+        store<u8>(p_elidableWrapperSym + <usize>s, 0);
+        let fCount = type_field_data[off];
+        let cur = off + 1;
+        for (let f = 0; f < fCount && cur + 1 < tfdLen; f++) {
+          let iCount = type_field_data[cur + 1];
+          let idxPtr = cur + 2;
+          for (let j = 0; j < iCount && idxPtr + 1 < tfdLen; j++) {
+            let expType = type_field_data[idxPtr + 1];
+            if (expType > 0 && expType < symCount) {
+              store<u8>(p_elidableWrapperSym + <usize>expType, 0);
+            }
+            idxPtr += 2;
+          }
+          cur += 2 + iCount * 2;
+        }
+      }
+    }
+  }
+}
+
 /** Bootstraps the WASM memory arena with the requested byte capacity (default 96MB). */
 export function initCompiler(): void {
   initStaticTables();
   const ARENA_SIZE = 96 * 1024 * 1024;
   initArena(ARENA_SIZE);
   initExtras();
+  initElidableWrappers();
 }
 
 /**

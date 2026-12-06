@@ -1,0 +1,12 @@
+{
+  "id": "lisp-01-horner-poly",
+  "lang": "lisp",
+  "subFormats": ["lisp"],
+  "difficulty": 1,
+  "title": "LISP 1.5 Horner Polynomial Evaluation",
+  "description": "Evaluates a quadratic polynomial in Horner's nested form using LISP 1.5 SETQ bindings and DEFUN.",
+  "category": "Retro Engineering",
+  "tags": ["lisp"],
+  "activeFile": "poly.lsp",
+  "isDefaultStarter": true
+}

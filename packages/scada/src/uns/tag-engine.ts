@@ -23,6 +23,32 @@ export function buildElectricUnsTopic(addr: ElectricUnsAddress): string {
   );
 }
 
+export interface ManufacturingUnsAddress {
+  enterprise: string;
+  site: string;
+  area: string;
+  line: string;
+  cell: string;
+  ump: string;
+  metric: string;
+}
+
+/**
+ * Builds a canonical ISA-95 Manufacturing Unified Namespace (UNS) MQTT/event topic string.
+ */
+export function buildManufacturingUnsTopic(addr: ManufacturingUnsAddress): string {
+  const sanitize = (s: string): string => s.trim().replace(/[^a-zA-Z0-9._-]/g, "_");
+  return [
+    sanitize(addr.enterprise),
+    sanitize(addr.site),
+    sanitize(addr.area),
+    sanitize(addr.line),
+    sanitize(addr.cell),
+    sanitize(addr.ump),
+    sanitize(addr.metric),
+  ].join("/");
+}
+
 export type TagChangeListener = (tagId: string, vqt: VqtValue, def: ElectricTagDef) => void;
 
 export interface TagWriteOptions {

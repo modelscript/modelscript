@@ -1,0 +1,12 @@
+{
+  "id": "spice-kernels-02-spacecraft-frame",
+  "lang": "spice-kernels",
+  "subFormats": ["spice-kernels"],
+  "difficulty": 2,
+  "title": "Spacecraft Bus Reference Frame Kernel (FK)",
+  "description": "NASA JPL SPICE Frame Kernel declaring a spacecraft CK-based attitude reference frame ID, name, class, and center body.",
+  "category": "Retro Engineering",
+  "tags": ["spice-kernels"],
+  "activeFile": "bus.tf",
+  "isDefaultStarter": false
+}

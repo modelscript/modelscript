@@ -1,0 +1,12 @@
+{
+  "id": "blif-02-toggle-latch",
+  "lang": "blif",
+  "subFormats": ["blif"],
+  "difficulty": 2,
+  "title": "Edge-Triggered Toggle Flip-Flop",
+  "description": "Sequential toggle flip-flop with rising-edge clocked latch and XOR next-state feedback logic.",
+  "category": "Retro Engineering",
+  "tags": ["blif"],
+  "activeFile": "toggle.blif",
+  "isDefaultStarter": false
+}

@@ -39,6 +39,12 @@ import type { SpatialAuthoringHost, SpatialSourceDiffPayload } from "./spatial-a
 import type { SpatialNodePose3D } from "./spatial-diagram-state.js";
 import type { SpatialInteractionLock } from "./spatial-interaction.js";
 import { SpatialDiagramStage } from "./SpatialDiagramStage.js";
+import {
+  loadPersistedSplatPreferences,
+  resolveActiveSplatConfig,
+  savePersistedSplatPreferences,
+  type ResolvedSplatEnvironmentConfig,
+} from "./splat-environment.js";
 import { TurntableCarousel } from "./TurntableCarousel.js";
 import {
   buildDeskSpatialPlane,
@@ -62,6 +68,7 @@ import {
   type RotundaModelEntry,
   type RotundaScenarioPreset,
   type RotundaSimulationData,
+  type RotundaSplatLoadStatus,
   type RotundaState,
   type RotundaWorkspaceFile,
 } from "./types.js";
@@ -92,6 +99,7 @@ export interface RotundaRenderPolicy {
   readonly enableDynamicShadows: boolean;
   readonly calloutLabelMode: "dom" | "sprite";
   readonly jetParticleBudget: number;
+  readonly splatLodBudget: number;
 }
 
 export function resolveRotundaRenderPolicy(isInXr: boolean): RotundaRenderPolicy {
@@ -101,6 +109,7 @@ export function resolveRotundaRenderPolicy(isInXr: boolean): RotundaRenderPolicy
     enableDynamicShadows: !isInXr,
     calloutLabelMode: isInXr ? "sprite" : "dom",
     jetParticleBudget: isInXr ? 1000 : 3600,
+    splatLodBudget: isInXr ? 350_000 : 1_200_000,
   };
 }
 
@@ -286,6 +295,8 @@ interface RotundaSceneContentsProps {
   xrTourTeleportPose?: { position: [number, number, number]; nonce: number } | null | undefined;
   spatialAuthoringHost?: SpatialAuthoringHost | null | undefined;
   onSpatialAuthoringDiff?: ((diff: SpatialSourceDiffPayload) => void) | undefined;
+  splatConfig?: ResolvedSplatEnvironmentConfig | null | undefined;
+  onSplatStatusChange?: ((status: RotundaSplatLoadStatus, error?: string | null) => void) | undefined;
 }
 
 function RotundaSceneContents({
@@ -345,6 +356,8 @@ function RotundaSceneContents({
   xrTourTeleportPose = null,
   spatialAuthoringHost = null,
   onSpatialAuthoringDiff,
+  splatConfig = null,
+  onSplatStatusChange,
 }: RotundaSceneContentsProps): React.ReactElement {
   const isInXr = useXR((s) => Boolean(s.session));
   const isArSession = useXR((s) => s.mode === "immersive-ar");
@@ -594,8 +607,17 @@ function RotundaSceneContents({
         <StudioSsaoPass enabled={true} kernelRadius={0.22} minDistance={0.0015} maxDistance={0.09} />
       )}
 
-      {/* 6 Photoreal Procedural Environments (Future Atrium hero + 5 presets) with matched IBL */}
-      <RotundaEnvironment environment={state.environment} plinthCenter={plinthCenter} scaleMode={state.scaleMode} />
+      {/* 6 Photoreal Procedural / Spark 3DGS Environments (Future Atrium hero + 5 presets) with matched IBL */}
+      <RotundaEnvironment
+        environment={state.environment}
+        plinthCenter={plinthCenter}
+        scaleMode={state.scaleMode}
+        renderMode={state.environmentRenderMode}
+        splatConfig={splatConfig}
+        splatLodBudget={renderPolicy.splatLodBudget}
+        isInXr={isInXr}
+        onSplatStatusChange={onSplatStatusChange}
+      />
 
       {/* Rotating 180° Rotunda Mode Arena: 3D Plinth Stage at 0°, Dedicated 3D Diagram Stage at 180° */}
       <group ref={arenaGroupRef} name="rotunda-mode-arena">
@@ -961,6 +983,8 @@ export function EngineeringRotunda({
   onSelectScenario,
   mode = "spatial-3d",
   initialEnvironment = "atrium",
+  initialEnvironmentRenderMode,
+  splatEnvironments,
   initialDeskTheme = DEFAULT_DESK_THEME,
   simulationTime: controlledSimulationTime,
   onSimulationTimeChange,
@@ -1197,6 +1221,7 @@ export function EngineeringRotunda({
     rotundaReducer,
     {
       environment: initialEnvironment,
+      environmentRenderMode: initialEnvironmentRenderMode ?? "procedural",
       deskTheme: initialDeskTheme,
       simulationTime: controlledSimulationTime ?? 0,
       telemetryWingEnabled: initialTelemetryEnabled,
@@ -1209,7 +1234,89 @@ export function EngineeringRotunda({
       inspectorOverlayOpen: resolvedInitialView === "inspector",
       simulationPanelOpen: resolvedInitialView === "simulation",
     },
-    (init) => createInitialRotundaState(init),
+    (init) => {
+      const persisted = loadPersistedSplatPreferences();
+      return createInitialRotundaState({
+        ...init,
+        environmentRenderMode:
+          initialEnvironmentRenderMode ?? persisted?.environmentRenderMode ?? init.environmentRenderMode,
+        customSplatEnvironments: persisted?.customSplatEnvironments ?? {},
+      });
+    },
+  );
+
+  useEffect(() => {
+    savePersistedSplatPreferences({
+      environmentRenderMode: state.environmentRenderMode,
+      customSplatEnvironments: state.customSplatEnvironments,
+    });
+  }, [state.environmentRenderMode, state.customSplatEnvironments]);
+
+  const activeSplatConfig = useMemo(
+    () =>
+      resolveActiveSplatConfig(
+        state.environment,
+        state.environmentRenderMode,
+        state.customSplatEnvironments,
+        splatEnvironments,
+      ),
+    [state.environment, state.environmentRenderMode, state.customSplatEnvironments, splatEnvironments],
+  );
+  const [splatStatus, setSplatStatus] = useState<RotundaSplatLoadStatus>("idle");
+  const [splatError, setSplatError] = useState<string | null>(null);
+  const blobUrlsRef = useRef<Map<RotundaEnvironmentId, string>>(new Map());
+
+  useEffect(() => {
+    if (!activeSplatConfig) {
+      setSplatStatus("idle");
+      setSplatError(null);
+    }
+  }, [activeSplatConfig]);
+
+  useEffect(() => {
+    // Revoke any tracked blob URL that is no longer referenced in customSplatEnvironments
+    for (const [envKey, trackedUrl] of blobUrlsRef.current.entries()) {
+      const currentUrl = state.customSplatEnvironments[envKey]?.url;
+      if (currentUrl !== trackedUrl) {
+        URL.revokeObjectURL(trackedUrl);
+        blobUrlsRef.current.delete(envKey);
+      }
+    }
+  }, [state.customSplatEnvironments]);
+
+  useEffect(() => {
+    const tracked = blobUrlsRef.current;
+    return () => {
+      for (const url of tracked.values()) {
+        URL.revokeObjectURL(url);
+      }
+      tracked.clear();
+    };
+  }, []);
+
+  const handleSplatStatusChange = useCallback((nextStatus: RotundaSplatLoadStatus, nextError?: string | null) => {
+    setSplatStatus(nextStatus);
+    setSplatError(nextError ?? null);
+  }, []);
+
+  const handleUploadSplatFile = useCallback(
+    (file: File) => {
+      if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
+      const env = state.environment;
+      const prevUrl = blobUrlsRef.current.get(env);
+      if (prevUrl) {
+        URL.revokeObjectURL(prevUrl);
+      }
+      const objectUrl = URL.createObjectURL(file);
+      blobUrlsRef.current.set(env, objectUrl);
+      dispatch({
+        type: "setEnvironmentSplatConfig",
+        environment: env,
+        config: { url: objectUrl },
+      });
+      dispatch({ type: "setEnvironmentRenderMode", mode: "splat" });
+    },
+    [state.environment],
   );
 
   // Sync controlled activeView & splitCodeOpen 1:1 from the host workbench navbar
@@ -1832,6 +1939,8 @@ export function EngineeringRotunda({
                       xrTourTeleportPose={xrTourTeleportPose}
                       spatialAuthoringHost={spatialAuthoringHost}
                       onSpatialAuthoringDiff={onSpatialAuthoringDiff}
+                      splatConfig={activeSplatConfig}
+                      onSplatStatusChange={handleSplatStatusChange}
                     />
                   </Suspense>
                 </XR>
@@ -2288,6 +2397,11 @@ export function EngineeringRotunda({
           diagramHudApi={diagramHudApi}
           xrSupported={{ vr: xrCaps.vrSupported, ar: xrCaps.arSupported }}
           onSelectEnvironment={handleSelectEnvironment}
+          splatStatus={splatStatus}
+          splatError={splatError}
+          activeSplatUrl={activeSplatConfig?.url ?? null}
+          activeSplatConfig={activeSplatConfig}
+          onUploadSplatFile={handleUploadSplatFile}
           onSelectView={handleSelectView}
           onToggleSplitCode={handleToggleSplitCode}
           onToggleAmbientMuted={() => {

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import semver from "semver";
 import yauzl from "yauzl";
 
+import type { ManufacturingManifestSection } from "@modelscript/runtime";
 import type { LibraryDatabase } from "../database.js";
 import type { JobQueue } from "../jobs.js";
 import { matchesPackagePattern, requireAuth } from "../middleware/auth-middleware.js";
@@ -743,6 +744,17 @@ export function publishRouter(
           await indexDataPackageResources(database, versionId, libraryPath, initialManifestStr);
         } catch (dpErr) {
           console.warn("[publish] Non-fatal error indexing Data Package resources for %s@%s:", name, version, dpErr);
+        }
+
+        // 8.6 Synchronously index any declared manufacturing UMP/material/tool capability metadata
+        try {
+          const parsedMfgManifest = JSON.parse(initialManifestStr) as Record<string, unknown>;
+          const mfg = parsedMfgManifest["manufacturing"] as ManufacturingManifestSection | undefined;
+          if (mfg && typeof mfg === "object" && typeof mfg.kind === "string") {
+            database.upsertManufacturingCapability(name, version, mfg);
+          }
+        } catch (mfgErr) {
+          console.warn("[publish] Non-fatal error indexing manufacturing capability for %s@%s:", name, version, mfgErr);
         }
 
         // 9. Enqueue background processing in a child process.

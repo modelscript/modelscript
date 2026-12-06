@@ -124,4 +124,104 @@ int use_parity(int n) {
       `Expected C_VERIFY_DIV_BY_ZERO because is_even_val returns [0, 1], got: ${JSON.stringify(consumerDiags)}`,
     );
   });
+
+  test("propagates taint summaries across files (helper.c getenv -> main.c C_VERIFY_TAINT_FORMAT)", () => {
+    const helperC = `
+char *get_user() {
+  return getenv("USER");
+}
+`;
+    const mainC = `
+void greet_user() {
+  printf(get_user());
+}
+`;
+
+    const res = verifyCWorkspace([
+      { uri: "main.c", source: mainC },
+      { uri: "helper.c", source: helperC },
+    ]);
+
+    assert.equal(res.verified, false);
+    assert.ok(res.taintSummaries?.get("get_user")?.returnsTainted);
+    assert.ok(res.taintSummaries?.get("get_user")?.taintSources.includes("getenv"));
+
+    const mainDiags = res.diagnosticsByFile.get("main.c") ?? [];
+    assert.ok(
+      mainDiags.some((d) => d.code === "C_VERIFY_TAINT_FORMAT" && d.uri === "main.c"),
+      `Expected C_VERIFY_TAINT_FORMAT in main.c, got: ${JSON.stringify(res.diagnostics)}`,
+    );
+    assert.equal((res.diagnosticsByFile.get("helper.c") ?? []).length, 0);
+  });
+
+  test("propagates shape summaries across files (alloc.c make_node -> main.c avoids NULL deref & detects C_VERIFY_SHAPE_LEAK)", () => {
+    const allocC = `
+typedef struct Node {
+  int val;
+  struct Node *next;
+} Node;
+
+Node *make_node(int v) {
+  Node *n = malloc(sizeof(Node));
+  n->val = v;
+  n->next = NULL;
+  return n;
+}
+`;
+    const mainC = `
+typedef struct Node {
+  int val;
+  struct Node *next;
+} Node;
+
+void use_clean(void) {
+  Node *n = make_node(42);
+  n->val = 100;
+  free(n);
+}
+
+void drop_node(void) {
+  Node *n = make_node(7);
+  n->val = 8;
+  n = NULL;
+}
+`;
+
+    const res = verifyCWorkspace([
+      { uri: "main.c", source: mainC },
+      { uri: "alloc.c", source: allocC },
+    ]);
+
+    assert.equal(res.verified, false);
+    assert.equal(res.shapeSummaries?.get("make_node")?.returnsNonNull, true);
+    assert.equal(res.shapeSummaries?.get("make_node")?.returnsFreshAlloc, true);
+
+    const mainDiags = res.diagnosticsByFile.get("main.c") ?? [];
+    const falseShapeNull = mainDiags.filter((d) => d.code === "C_VERIFY_SHAPE_NULL_DEREF");
+    assert.equal(
+      falseShapeNull.length,
+      0,
+      `Expected no false-positive C_VERIFY_SHAPE_NULL_DEREF in main.c, got: ${JSON.stringify(falseShapeNull)}`,
+    );
+
+    const leakDiags = mainDiags.filter((d) => d.code === "C_VERIFY_SHAPE_LEAK" && d.functionName === "drop_node");
+    assert.ok(
+      leakDiags.length >= 1,
+      `Expected C_VERIFY_SHAPE_LEAK when drop_node drops n without free(n), got: ${JSON.stringify(mainDiags)}`,
+    );
+
+    const cleanShapeDiags = mainDiags.filter(
+      (d) =>
+        d.functionName === "use_clean" &&
+        (d.code === "C_VERIFY_SHAPE_NULL_DEREF" ||
+          d.code === "C_VERIFY_SHAPE_LEAK" ||
+          d.code === "C_VERIFY_SHAPE_CYCLE" ||
+          d.code === "C_VERIFY_DLSEG_SYMMETRY"),
+    );
+    assert.equal(
+      cleanShapeDiags.length,
+      0,
+      `Expected 0 shape diagnostics in use_clean, got: ${JSON.stringify(cleanShapeDiags)}`,
+    );
+  });
 });

@@ -39,6 +39,26 @@ function extractDocCommentBody(snippet: string): string | undefined {
 
 const MODELICA_CLASS_KINDS = new Set(["model", "block", "class"]);
 
+let cachedPscadCleanroomIcons: Map<string, string> | null = null;
+let cachedPscadCleanroomCount = -1;
+
+function getMemoizedPscadCleanroomIcons(
+  diagrams: ReadonlyArray<{ namePath: string; svg?: string | undefined }>,
+): Map<string, string> {
+  if (cachedPscadCleanroomIcons && cachedPscadCleanroomCount === diagrams.length) {
+    return cachedPscadCleanroomIcons;
+  }
+  const icons = new Map<string, string>();
+  for (const d of diagrams) {
+    if (!d.svg) continue;
+    icons.set(d.namePath, d.svg);
+    icons.set(d.namePath.toLowerCase(), d.svg);
+  }
+  cachedPscadCleanroomIcons = icons;
+  cachedPscadCleanroomCount = diagrams.length;
+  return icons;
+}
+
 function hasModelicaDiagramHint(text: string): boolean {
   let headerPos = -1;
   let i = 0;
@@ -600,15 +620,18 @@ export class DiagramService {
             return cachedPscad.data;
           }
 
-          const { parsePscx, PSCAD_MASTER_LIB_DIAGRAMS } = await import("@modelscript/pscad");
-          const { buildPscadDiagram } = await import("@modelscript/diagram/pscad-diagram-builder");
-          const project = parsePscx(text);
-          const cleanroomIcons = new Map<string, string>();
-          for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
-            if (!d.svg) continue;
-            cleanroomIcons.set(d.namePath, d.svg);
-            cleanroomIcons.set(d.namePath.toLowerCase(), d.svg);
-          }
+          const [{ parsePscx }, { PSCAD_MASTER_LIB_DIAGRAMS }, { buildPscadDiagram }] = await Promise.all([
+            import("@modelscript/pscad/parser"),
+            import("@modelscript/pscad/catalog/pscad-master-lib-data"),
+            import("@modelscript/diagram/pscad-diagram-builder"),
+          ]);
+          const cachedDoc = this.documentManager.documentTrees.get(params.uri);
+          const cachedProject =
+            cachedDoc && cachedDoc.text === text
+              ? (cachedDoc.tree?.rootNode as { data?: ReturnType<typeof parsePscx> } | undefined)?.data
+              : undefined;
+          const project = cachedProject ?? parsePscx(text);
+          const cleanroomIcons = getMemoizedPscadCleanroomIcons(PSCAD_MASTER_LIB_DIAGRAMS);
           const rawDiagram = buildPscadDiagram(project, targetModule, { cleanroomIcons });
           const nodes = rawDiagram.cells.filter((c) => c.shape !== "edge");
           const edges = rawDiagram.cells.filter((c) => c.shape === "edge");
@@ -979,7 +1002,7 @@ export class DiagramService {
 
       const sysml2Backend = createLazyServiceBackend(async () => {
         const [{ SysML2DiagramBackend }, sysmlOps] = await Promise.all([
-          import("@modelscript/sysml2"),
+          import("@modelscript/sysml2/diagram-backend"),
           resolveSysML2DiagramOps(this),
         ]);
         return new SysML2DiagramBackend({

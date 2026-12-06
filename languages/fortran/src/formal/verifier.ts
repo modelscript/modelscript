@@ -16,19 +16,28 @@ import {
   AiCegarRefiner,
   ArraySegmentState,
   CFGEdgeKind,
+  computeSourceFingerprint,
   CongruenceValue,
   DaeBltReachabilityEngine,
   FixpointSolver,
+  FloatErrorDomain,
+  FloatErrorEnv,
+  FloatErrorValue,
   FunctionSummaryRegistry,
   GenericCFG,
+  getSharedVerificationProofCache,
   MemoryStoreState,
+  parseUnitDimension,
   ptrTo,
   ReducedProductDomain,
   ReducedProductState,
+  verifyDimensionalConsistency,
+  type AiCegarAlarmOutcome,
   type AiCfgAlarmSpec,
   type CFGEdge,
   type CFGInstruction,
   type ExternalRoutineContract,
+  type FloatPrecision,
   type RelationalFunctionSummary,
   type RTECheckResult,
 } from "@modelscript/formal";
@@ -94,6 +103,29 @@ export interface FortranVerificationOptions {
   pscadCapacities?: PscadStorageCapacities | undefined;
   /** Relative error threshold for flagging potential floating-point cancellation */
   precisionLossRelThreshold?: number | undefined;
+  /** Enable shared VerificationProofCache memoization on unchanged source buffers (default: true) */
+  useProofCache?: boolean | undefined;
+}
+
+export interface FortranFloatErrorFinding {
+  readonly code: "F_VERIFY_NAN_INF" | "F_VERIFY_FLOAT_PRECISION";
+  readonly line: number;
+  readonly variable: string;
+  readonly verdict: "definite_bug" | "potential_bug";
+  readonly maxAbsError: number;
+  readonly maxRelError: number;
+  readonly canBeNaN: boolean;
+  readonly canBeInf: boolean;
+  readonly message: string;
+}
+
+export interface FortranUnitMismatchFinding {
+  readonly code: "F_VERIFY_UNIT_MISMATCH";
+  readonly line: number;
+  readonly target: string;
+  readonly expected?: string | undefined;
+  readonly actual?: string | undefined;
+  readonly message: string;
 }
 
 export interface FortranVerificationReport {
@@ -119,16 +151,21 @@ export interface FortranVerificationReport {
     | undefined;
   arrayAliasing?: FortranArrayAliasingReport | undefined;
   udmSafety?: UdmSafetyReport | undefined;
+  floatErrorFindings?: readonly FortranFloatErrorFinding[] | undefined;
+  unitFindings?: readonly FortranUnitMismatchFinding[] | undefined;
   cegarRefinement?:
     | {
         dischargedCount: number;
         witnessedCount: number;
         secondAiPassTriggered: boolean;
         extractedThresholds: number[];
+        outcomes?: readonly AiCegarAlarmOutcome[] | undefined;
       }
     | undefined;
   routineContract?: ExternalRoutineContract | undefined;
   relationalSummary?: RelationalFunctionSummary | undefined;
+  /** True when the result was served from VerificationProofCache without recomputing */
+  cacheHit?: boolean | undefined;
   formattedSummary: string;
 }
 
@@ -247,6 +284,78 @@ interface VerificationContext {
   callStack: Set<string>;
 }
 
+function extractAffineSubExpr(
+  expr: FortranExpr,
+): { varName: string; coeff: number; offset: number } | { constVal: number } | null {
+  switch (expr.kind) {
+    case "number":
+      return Number.isInteger(expr.value) ? { constVal: Math.trunc(expr.value) } : null;
+    case "var":
+      return { varName: expr.name.toUpperCase(), coeff: 1, offset: 0 };
+    case "unary": {
+      const inner = extractAffineSubExpr(expr.expr);
+      if (!inner) return null;
+      if ("constVal" in inner) return { constVal: expr.op === "-" ? -inner.constVal : inner.constVal };
+      return expr.op === "-" ? { varName: inner.varName, coeff: -inner.coeff, offset: -inner.offset } : inner;
+    }
+    case "binary": {
+      const l = extractAffineSubExpr(expr.left);
+      const r = extractAffineSubExpr(expr.right);
+      if (!l || !r) return null;
+      if ("constVal" in l && "constVal" in r) {
+        if (expr.op === "+") return { constVal: l.constVal + r.constVal };
+        if (expr.op === "-") return { constVal: l.constVal - r.constVal };
+        if (expr.op === "*") return { constVal: l.constVal * r.constVal };
+        return null;
+      }
+      if (!("constVal" in l) && "constVal" in r) {
+        if (expr.op === "+") return { varName: l.varName, coeff: l.coeff, offset: l.offset + r.constVal };
+        if (expr.op === "-") return { varName: l.varName, coeff: l.coeff, offset: l.offset - r.constVal };
+        if (expr.op === "*") return { varName: l.varName, coeff: l.coeff * r.constVal, offset: l.offset * r.constVal };
+        return null;
+      }
+      if ("constVal" in l && !("constVal" in r)) {
+        if (expr.op === "+") return { varName: r.varName, coeff: r.coeff, offset: r.offset + l.constVal };
+        if (expr.op === "-") return { varName: r.varName, coeff: -r.coeff, offset: l.constVal - r.offset };
+        if (expr.op === "*") return { varName: r.varName, coeff: r.coeff * l.constVal, offset: r.offset * l.constVal };
+        return null;
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+function relationalProvesLeq(
+  state: ReducedProductState,
+  lhsVar: string,
+  lhsOffset: number,
+  rhsVar: string,
+  rhsOffset: number,
+): boolean {
+  const lUp = lhsVar.toUpperCase();
+  const rUp = rhsVar.toUpperCase();
+  if (lUp === rUp) return lhsOffset <= rhsOffset;
+  const lIdx = state.varIndices.get(lUp);
+  const rIdx = state.varIndices.get(rUp);
+  if (lIdx !== undefined && rIdx !== undefined) {
+    if (state.octagon.checkDiff(lIdx, rIdx, rhsOffset - lhsOffset)) {
+      return true;
+    }
+  }
+  const { poly, swapped } = state.tvpi.getPolygon(lUp, rUp);
+  if (!poly.isBottomState && poly.constraints.length > 0) {
+    const dirA = swapped ? -1 : 1;
+    const dirB = swapped ? 1 : -1;
+    const maxDiff = poly.support(dirA, dirB);
+    if (Number.isFinite(maxDiff) && maxDiff <= rhsOffset - lhsOffset + 1e-7) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function verifyArraySubscripts(
   arrName: string,
   subscripts: FortranSubscript[],
@@ -265,11 +374,12 @@ function verifyArraySubscripts(
     highIv?: NumericalInterval | undefined;
     isFullRange?: boolean | undefined;
     isEmptySlice?: boolean | undefined;
+    rawExpr?: FortranExpr | undefined;
   }[] = [];
   for (const sub of subscripts) {
     if (sub.kind === "index") {
       const iv = evalAbstractExpr(sub.expr, state, inst, collector, ctx);
-      subIntervals.push({ lowIv: iv, highIv: iv });
+      subIntervals.push({ lowIv: iv, highIv: iv, rawExpr: sub.expr });
     } else {
       let lowIv = sub.start ? evalAbstractExpr(sub.start, state, inst, collector, ctx) : undefined;
       let highIv = sub.end ? evalAbstractExpr(sub.end, state, inst, collector, ctx) : undefined;
@@ -357,15 +467,45 @@ function verifyArraySubscripts(
         : combinedIv;
     const check = seg.checkInBounds(shiftedIv, d);
     const upperBound = lowerBound + check.validRange.high - 1;
-    if (check.inBounds === "out_of_bounds") {
+
+    let finalInBounds = check.inBounds;
+    let relationalReason = "";
+    const loSym = `__ALLOC_${arrUpper}_LO_${d}`;
+    const hiSym = `__ALLOC_${arrUpper}_HI_${d}`;
+    if (sub.rawExpr && (state.varIndices.has(hiSym) || state.varIndices.has(loSym))) {
+      const aff = extractAffineSubExpr(sub.rawExpr);
+      if (aff && !("constVal" in aff) && aff.coeff === 1) {
+        const lowerOk =
+          combinedIv.low >= lowerBound ||
+          (state.varIndices.has(loSym) && relationalProvesLeq(state, loSym, 0, aff.varName, aff.offset));
+        const upperOk = state.varIndices.has(hiSym) && relationalProvesLeq(state, aff.varName, aff.offset, hiSym, 0);
+        if (lowerOk && upperOk) {
+          finalInBounds = "safe";
+          relationalReason = " [OctagonDBM/ArraySegmentState proved relational bounds]";
+        } else if (
+          aff.offset > 0 &&
+          state.varIndices.has(hiSym) &&
+          relationalProvesLeq(state, aff.varName, 0, hiSym, 0)
+        ) {
+          // e.g. DO i = 1, n with a(i + 1) reaches n + 1 > n when n >= 1
+          const hiIv = state.intervals.get(hiSym);
+          if (!hiIv.isBottom() && hiIv.low >= 1 && combinedIv.low >= 1) {
+            finalInBounds = "out_of_bounds";
+            relationalReason = ` [OctagonDBM detected upper bound overrun +${aff.offset} past symbolic extent]`;
+          }
+        }
+      }
+    }
+
+    if (finalInBounds === "out_of_bounds") {
       collector({
         instId: inst.id,
         category: "array_out_of_bounds",
         verdict: "definite_bug",
-        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] is out of bounds [${lowerBound}, ${upperBound}].`,
+        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] is out of bounds [${lowerBound}, ${upperBound}].${relationalReason}`,
         astNodeId: inst.astNodeId,
       });
-    } else if (check.inBounds === "potential_out_of_bounds") {
+    } else if (finalInBounds === "potential_out_of_bounds") {
       collector({
         instId: inst.id,
         category: "array_out_of_bounds",
@@ -378,7 +518,7 @@ function verifyArraySubscripts(
         instId: inst.id,
         category: "array_out_of_bounds",
         verdict: "proven_safe",
-        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] proven within [${lowerBound}, ${upperBound}].`,
+        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] proven within [${lowerBound}, ${upperBound}].${relationalReason}`,
         astNodeId: inst.astNodeId,
       });
     }
@@ -917,9 +1057,11 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
         dims: { lower?: FortranExpr | undefined; upper: FortranExpr }[];
       }[];
       for (const item of allocs) {
+        const arrUpper = item.name.toUpperCase();
         const dimIvs: NumericalInterval[] = [];
         let totalLen = 1;
-        for (const d of item.dims) {
+        for (let dIdx = 0; dIdx < item.dims.length; dIdx++) {
+          const d = item.dims[dIdx]!;
           const lo = d.lower ? evalAbstractExpr(d.lower, next, inst, collector, ctx) : NumericalInterval.const(1);
           const hi = evalAbstractExpr(d.upper, next, inst, collector, ctx);
           const dimIv = hi.sub(lo).add(NumericalInterval.const(1));
@@ -936,6 +1078,50 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
           const safeLow = Math.max(1, Number.isFinite(dimIv.low) ? Math.floor(dimIv.low) : safeHigh);
           dimIvs.push(new NumericalInterval(safeLow, safeHigh));
           totalLen *= safeHigh;
+
+          // Seed symbolic OctagonDBM + TvpiState bounds for dynamic ALLOCATE(arr(lo:hi))
+          const loSym = `__ALLOC_${arrUpper}_LO_${dIdx}`;
+          const hiSym = `__ALLOC_${arrUpper}_HI_${dIdx}`;
+          next = setStateInterval(next, loSym, lo);
+          next = setStateInterval(next, hiSym, hi);
+          const loAff = d.lower ? extractAffineSubExpr(d.lower) : { constVal: 1 };
+          if (loAff) {
+            const loIdx = next.getVarIndex(loSym);
+            if ("constVal" in loAff) {
+              if (loIdx < next.octagon.numVars) {
+                next.octagon.assumeInterval(loIdx, loAff.constVal, loAff.constVal);
+              }
+            } else {
+              next.tvpi.addInequality(loSym, loAff.varName, 1, -loAff.coeff, loAff.offset);
+              next.tvpi.addInequality(loSym, loAff.varName, -1, loAff.coeff, -loAff.offset);
+              if (loAff.coeff === 1) {
+                const vIdx = next.getVarIndex(loAff.varName);
+                if (loIdx < next.octagon.numVars && vIdx < next.octagon.numVars) {
+                  next.octagon.assumeDiff(loIdx, vIdx, loAff.offset);
+                  next.octagon.assumeDiff(vIdx, loIdx, -loAff.offset);
+                }
+              }
+            }
+          }
+          const hiAff = extractAffineSubExpr(d.upper);
+          if (hiAff) {
+            const hiIdx = next.getVarIndex(hiSym);
+            if ("constVal" in hiAff) {
+              if (hiIdx < next.octagon.numVars) {
+                next.octagon.assumeInterval(hiIdx, hiAff.constVal, hiAff.constVal);
+              }
+            } else {
+              next.tvpi.addInequality(hiSym, hiAff.varName, 1, -hiAff.coeff, hiAff.offset);
+              next.tvpi.addInequality(hiSym, hiAff.varName, -1, hiAff.coeff, -hiAff.offset);
+              if (hiAff.coeff === 1) {
+                const vIdx = next.getVarIndex(hiAff.varName);
+                if (hiIdx < next.octagon.numVars && vIdx < next.octagon.numVars) {
+                  next.octagon.assumeDiff(hiIdx, vIdx, hiAff.offset);
+                  next.octagon.assumeDiff(vIdx, hiIdx, -hiAff.offset);
+                }
+              }
+            }
+          }
         }
         next = setArraySegment(
           next,
@@ -956,6 +1142,12 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
     if (inst.op === "deallocate" && inst.operands) {
       const names = inst.operands as string[];
       for (const name of names) {
+        const arrUpper = name.toUpperCase();
+        for (const [sym, idx] of next.varIndices.entries()) {
+          if (sym.startsWith(`__ALLOC_${arrUpper}_`) && idx < next.octagon.numVars) {
+            next.octagon.forget(idx);
+          }
+        }
         const unallocDim = NumericalInterval.const(0);
         next = setArraySegment(
           next,
@@ -1014,7 +1206,29 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
         }
         const valIval = evalAbstractExpr(expr, next, inst, collector, ctx);
         if (inst.targetVar) {
+          const targetUpper = inst.targetVar.toUpperCase();
+          const octIdx = next.varIndices.get(targetUpper);
+          if (octIdx !== undefined && octIdx < next.octagon.numVars) {
+            next.octagon.forget(octIdx);
+          }
+          for (const pairKey of Array.from(next.tvpi.pairs.keys())) {
+            const [u, v] = pairKey.split("|");
+            if (u === targetUpper || v === targetUpper) {
+              next.tvpi.pairs.delete(pairKey);
+            }
+          }
           next = setStateInterval(next, inst.targetVar, valIval);
+          const aff = extractAffineSubExpr(expr);
+          if (aff && !("constVal" in aff) && aff.varName !== targetUpper && aff.coeff === 1) {
+            const tIdx = next.getVarIndex(targetUpper);
+            const sIdx = next.getVarIndex(aff.varName);
+            if (tIdx < next.octagon.numVars && sIdx < next.octagon.numVars) {
+              next.octagon.assumeDiff(tIdx, sIdx, aff.offset);
+              next.octagon.assumeDiff(sIdx, tIdx, -aff.offset);
+            }
+            next.tvpi.addInequality(targetUpper, aff.varName, 1, -1, aff.offset);
+            next.tvpi.addInequality(targetUpper, aff.varName, -1, 1, -aff.offset);
+          }
         }
       } else if (target.type === "array") {
         const seg = verifyArraySubscripts(target.name, target.subscripts, next, inst, collector, ctx, "write");
@@ -1035,7 +1249,29 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
           );
         }
         if (inst.targetVar) {
+          const targetUpper = inst.targetVar.toUpperCase();
+          const octIdx = next.varIndices.get(targetUpper);
+          if (octIdx !== undefined && octIdx < next.octagon.numVars) {
+            next.octagon.forget(octIdx);
+          }
+          for (const pairKey of Array.from(next.tvpi.pairs.keys())) {
+            const [u, v] = pairKey.split("|");
+            if (u === targetUpper || v === targetUpper) {
+              next.tvpi.pairs.delete(pairKey);
+            }
+          }
           next = setStateInterval(next, inst.targetVar, valIval);
+          const aff = extractAffineSubExpr(expr);
+          if (aff && !("constVal" in aff) && aff.varName !== targetUpper && aff.coeff === 1) {
+            const tIdx = next.getVarIndex(targetUpper);
+            const sIdx = next.getVarIndex(aff.varName);
+            if (tIdx < next.octagon.numVars && sIdx < next.octagon.numVars) {
+              next.octagon.assumeDiff(tIdx, sIdx, aff.offset);
+              next.octagon.assumeDiff(sIdx, tIdx, -aff.offset);
+            }
+            next.tvpi.addInequality(targetUpper, aff.varName, 1, -1, aff.offset);
+            next.tvpi.addInequality(targetUpper, aff.varName, -1, 1, -aff.offset);
+          }
         }
       }
     } else if (inst.op === "call" && inst.operands) {
@@ -1131,11 +1367,20 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
     const cond = edge.conditionExpr as FortranExpr | undefined;
     if (!cond || cond.kind !== "binary") return refined;
 
+    // Preserve existing key casing in `intervals` when refining
+    const resolveIntervalKey = (upperName: string): string => {
+      for (const k of refined.intervals.keys()) {
+        if (k.toUpperCase() === upperName) return k;
+      }
+      return upperName;
+    };
+
     // Interval branch refinement: var <= const, var < const, var > const, var >= const
     if (cond.left.kind === "var" && cond.right.kind === "number") {
-      const vName = cond.left.name;
+      const vUpper = cond.left.name.toUpperCase();
+      const vKey = resolveIntervalKey(vUpper);
       const cVal = cond.right.value;
-      const cur = getStateInterval(refined, vName) ?? NumericalInterval.TOP;
+      const cur = getStateInterval(refined, vUpper) ?? NumericalInterval.TOP;
       const isTrue = edge.kind === CFGEdgeKind.TrueBranch;
       let mask = NumericalInterval.TOP;
       if ((cond.op === "<=" && isTrue) || (cond.op === ">" && !isTrue)) {
@@ -1147,28 +1392,57 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
       } else if ((cond.op === ">" && isTrue) || (cond.op === "<=" && !isTrue)) {
         mask = new NumericalInterval(cVal, Infinity);
       }
-      refined = setStateInterval(refined, vName, cur.meet(mask));
-    } else if (cond.left.kind === "var" && cond.right.kind === "var") {
-      // Symbolic loop/branch bound refinement (e.g. `I <= N` in `DO I = 1, N`)
-      const lName = cond.left.name;
-      const rName = cond.right.name;
-      const lCur = getStateInterval(refined, lName) ?? NumericalInterval.TOP;
-      const rCur = getStateInterval(refined, rName) ?? NumericalInterval.TOP;
-      const isTrue = edge.kind === CFGEdgeKind.TrueBranch;
-      if ((cond.op === "<=" && isTrue) || (cond.op === ">" && !isTrue)) {
-        refined.tvpi.addInequality(lName, rName, 1, -1, 0);
-        if (Number.isFinite(rCur.high)) {
-          refined = setStateInterval(refined, lName, lCur.meet(new NumericalInterval(-Infinity, rCur.high)));
+      refined = setStateInterval(refined, vKey, cur.meet(mask));
+      const vIdx = refined.getVarIndex(vUpper);
+      if (vIdx < refined.octagon.numVars) {
+        const met = getStateInterval(refined, vUpper) ?? NumericalInterval.TOP;
+        const lo = Number.isFinite(met.low) ? Math.floor(met.low) : -1e6;
+        const hi = Number.isFinite(met.high) ? Math.ceil(met.high) : 1e6;
+        if (lo <= hi) refined.octagon.assumeInterval(vIdx, lo, hi);
+      }
+    } else if (cond.left.kind === "var") {
+      // Symbolic loop/branch bound refinement (e.g. `I <= N` or `I <= N - 1` in `DO I = 1, N`)
+      const lName = cond.left.name.toUpperCase();
+      const lKey = resolveIntervalKey(lName);
+      const rAff = extractAffineSubExpr(cond.right);
+      if (rAff && !("constVal" in rAff) && rAff.coeff === 1) {
+        const rName = rAff.varName;
+        const off = rAff.offset;
+        const lCur = getStateInterval(refined, lName) ?? NumericalInterval.TOP;
+        const rCur = getStateInterval(refined, rName) ?? NumericalInterval.TOP;
+        const isTrue = edge.kind === CFGEdgeKind.TrueBranch;
+        const lIdx = refined.getVarIndex(lName);
+        const rIdx = refined.getVarIndex(rName);
+        if (lIdx < refined.octagon.numVars && Number.isFinite(lCur.low) && Number.isFinite(lCur.high)) {
+          refined.octagon.assumeInterval(lIdx, Math.floor(lCur.low), Math.ceil(lCur.high));
         }
-      } else if ((cond.op === "<" && isTrue) || (cond.op === ">=" && !isTrue)) {
-        refined.tvpi.addInequality(lName, rName, 1, -1, -1);
-        if (Number.isFinite(rCur.high)) {
-          refined = setStateInterval(refined, lName, lCur.meet(new NumericalInterval(-Infinity, rCur.high - 1)));
+        if (rIdx < refined.octagon.numVars && Number.isFinite(rCur.low) && Number.isFinite(rCur.high)) {
+          refined.octagon.assumeInterval(rIdx, Math.floor(rCur.low), Math.ceil(rCur.high));
         }
-      } else if ((cond.op === ">=" && isTrue) || (cond.op === "<" && !isTrue)) {
-        refined.tvpi.addInequality(rName, lName, 1, -1, 0);
-        if (Number.isFinite(rCur.low)) {
-          refined = setStateInterval(refined, lName, lCur.meet(new NumericalInterval(rCur.low, Infinity)));
+        if ((cond.op === "<=" && isTrue) || (cond.op === ">" && !isTrue)) {
+          refined.tvpi.addInequality(lName, rName, 1, -1, off);
+          if (lIdx < refined.octagon.numVars && rIdx < refined.octagon.numVars) {
+            refined.octagon.assumeDiff(lIdx, rIdx, off);
+          }
+          if (Number.isFinite(rCur.high)) {
+            refined = setStateInterval(refined, lKey, lCur.meet(new NumericalInterval(-Infinity, rCur.high + off)));
+          }
+        } else if ((cond.op === "<" && isTrue) || (cond.op === ">=" && !isTrue)) {
+          refined.tvpi.addInequality(lName, rName, 1, -1, off - 1);
+          if (lIdx < refined.octagon.numVars && rIdx < refined.octagon.numVars) {
+            refined.octagon.assumeDiff(lIdx, rIdx, off - 1);
+          }
+          if (Number.isFinite(rCur.high)) {
+            refined = setStateInterval(refined, lKey, lCur.meet(new NumericalInterval(-Infinity, rCur.high + off - 1)));
+          }
+        } else if ((cond.op === ">=" && isTrue) || (cond.op === "<" && !isTrue)) {
+          refined.tvpi.addInequality(rName, lName, 1, -1, -off);
+          if (lIdx < refined.octagon.numVars && rIdx < refined.octagon.numVars) {
+            refined.octagon.assumeDiff(rIdx, lIdx, -off);
+          }
+          if (Number.isFinite(rCur.low)) {
+            refined = setStateInterval(refined, lKey, lCur.meet(new NumericalInterval(rCur.low + off, Infinity)));
+          }
         }
       }
     }
@@ -1178,6 +1452,577 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
   return { transferFn, edgeTransferFn };
 }
 
+function analyzeFortranFloatErrors(
+  cleanSource: string,
+  stmts: readonly FortranStmt[],
+  sig: FortranRoutineSignature,
+  options: FortranVerificationOptions,
+): { findings: FortranFloatErrorFinding[]; checks: RTECheckResult[] } {
+  const domain = new FloatErrorDomain("float64");
+  const relThreshold = options.precisionLossRelThreshold ?? 1e-4;
+  const varPrecisions = new Map<string, "float32" | "float64" | "integer">();
+  let hasImplicitNone = false;
+
+  const lines = cleanSource.split(/\r?\n/);
+  const declaredInitVals = new Map<string, number>();
+
+  for (const raw of lines) {
+    const stripped = raw.replace(/!.*$/, "").trim();
+    if (!stripped) continue;
+    if (/^IMPLICIT\s+NONE\b/i.test(stripped)) {
+      hasImplicitNone = true;
+      continue;
+    }
+    const typeM =
+      /^((?:REAL|DOUBLE\s+PRECISION|INTEGER|LOGICAL|COMPLEX)\b(?:\s*(?:\*\s*\d+|\([^)]*\)))?)(?=\s|,|:|$)(.*)$/i.exec(
+        stripped,
+      );
+    if (typeM && !/^[A-Za-z_][A-Za-z0-9_]*\s*(?:\([^)]*\))?\s*=(?!=)/.test(stripped)) {
+      const prefix = typeM[1]!.toUpperCase().replace(/\s+/g, " ").trim();
+      let prec: "float32" | "float64" | "integer" | null = null;
+      if (/^DOUBLE\s+PRECISION\b/.test(prefix)) prec = "float64";
+      else {
+        const starM = /^(REAL|INTEGER)\s*\*\s*(\d+)/.exec(prefix);
+        const kindM = /^(REAL|INTEGER)\s*\(\s*(?:KIND\s*=\s*)?(\d+)\s*\)/.exec(prefix);
+        if (starM) {
+          prec = starM[1] === "INTEGER" ? "integer" : Number.parseInt(starM[2]!, 10) >= 8 ? "float64" : "float32";
+        } else if (kindM) {
+          prec = kindM[1] === "INTEGER" ? "integer" : Number.parseInt(kindM[2]!, 10) >= 8 ? "float64" : "float32";
+        } else if (/^REAL\b/.test(prefix)) prec = "float32";
+        else if (/^INTEGER\b/.test(prefix)) prec = "integer";
+      }
+      if (!prec) continue;
+      const rest = typeM[2]!;
+      const dcol = rest.indexOf("::");
+      const declPart = dcol !== -1 ? rest.slice(dcol + 2) : rest;
+      for (const item of declPart.split(",")) {
+        const nm = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(item);
+        if (!nm?.[1]) continue;
+        const up = nm[1].toUpperCase();
+        varPrecisions.set(up, prec);
+        const eqIdx = item.indexOf("=");
+        if (eqIdx !== -1 && item[eqIdx + 1] !== "=") {
+          const valNum = Number(
+            item
+              .slice(eqIdx + 1)
+              .trim()
+              .replace(/[dD]/g, "e")
+              .replace(/_[A-Za-z0-9_]+$/, ""),
+          );
+          if (Number.isFinite(valNum)) declaredInitVals.set(up, valNum);
+        }
+      }
+    }
+  }
+
+  const getVarPrec = (up: string): "float32" | "float64" | "integer" => {
+    const known = varPrecisions.get(up);
+    if (known) return known;
+    if (!hasImplicitNone) {
+      const ch = up.charCodeAt(0);
+      return ch >= 73 && ch <= 78 ? "integer" : "float32";
+    }
+    return "float64";
+  };
+
+  let env = FloatErrorEnv.top("float64");
+  for (const [k, v] of Object.entries(sig.constants)) {
+    const prec = getVarPrec(k.toUpperCase()) === "float32" ? "float32" : "float64";
+    env = env.set(k.toUpperCase(), FloatErrorValue.const(v, prec));
+  }
+  for (const [k, v] of declaredInitVals.entries()) {
+    const prec = getVarPrec(k) === "float32" ? "float32" : "float64";
+    env = env.set(k, FloatErrorValue.const(v, prec));
+  }
+  for (const inp of sig.inputs) {
+    const up = inp.toUpperCase();
+    const prec = getVarPrec(up);
+    if (prec === "integer") continue;
+    const custom = options.inputBounds?.[inp] ?? options.inputBounds?.[inp.toLowerCase()] ?? options.inputBounds?.[up];
+    const iv = custom ? new NumericalInterval(custom[0], custom[1]) : defaultInputInterval(inp);
+    env = env.set(up, FloatErrorValue.interval(iv.low, iv.high, prec));
+  }
+
+  const evalExpr = (expr: FortranExpr, curEnv: FloatErrorEnv, targetPrec: FloatPrecision): FloatErrorValue => {
+    switch (expr.kind) {
+      case "number":
+        return FloatErrorValue.const(expr.value, targetPrec);
+      case "boolean":
+        return FloatErrorValue.const(expr.value ? 1 : 0, targetPrec);
+      case "special":
+        return FloatErrorValue.interval(expr.name === "DELT" ? 1e-4 : 0, expr.name === "DELT" ? 0.05 : 10, "float64");
+      case "state":
+        return FloatErrorValue.interval(-1e3, 1e3, "float64");
+      case "port": {
+        const ex = curEnv.get(`$${expr.portName.toUpperCase()}`);
+        if (!ex.isTop()) return ex;
+        const iv = defaultInputInterval(expr.portName);
+        return FloatErrorValue.interval(iv.low, iv.high, "float64");
+      }
+      case "var": {
+        const up = expr.name.toUpperCase();
+        const ex = curEnv.get(up);
+        if (!ex.isTop()) return ex;
+        const vp = getVarPrec(up);
+        return FloatErrorValue.interval(1, 100, vp === "float32" ? "float32" : "float64");
+      }
+      case "arrayAccess": {
+        const up = expr.name.toUpperCase();
+        if (up === "REAL" || up === "DBLE" || up === "SNGL") {
+          const a0 =
+            expr.subscripts[0]?.kind === "index"
+              ? evalExpr(expr.subscripts[0].expr, curEnv, targetPrec)
+              : FloatErrorValue.const(1, "float64");
+          if (up === "DBLE") return a0.castTo("float64");
+          if (up === "SNGL") return a0.castTo("float32");
+          const a1 = expr.subscripts[1]?.kind === "index" ? expr.subscripts[1].expr : undefined;
+          const is8 = a1?.kind === "number" && Math.trunc(a1.value) >= 8;
+          return a0.castTo(is8 ? "float64" : "float32");
+        }
+        const ex = curEnv.get(up);
+        if (!ex.isTop()) return ex;
+        const vp = getVarPrec(up);
+        return FloatErrorValue.interval(-1e3, 1e3, vp === "float32" ? "float32" : "float64");
+      }
+      case "unary": {
+        const inner = evalExpr(expr.expr, curEnv, targetPrec);
+        return expr.op === "-" ? inner.neg() : inner;
+      }
+      case "binary": {
+        const l = evalExpr(expr.left, curEnv, targetPrec);
+        const r = evalExpr(expr.right, curEnv, targetPrec);
+        const prec: FloatPrecision = l.precision === "float64" || r.precision === "float64" ? "float64" : "float32";
+        const lc = l.castTo(prec);
+        const rc = r.castTo(prec);
+        if (expr.op === "+") return lc.add(rc);
+        if (expr.op === "-") return lc.sub(rc);
+        if (expr.op === "*") return lc.mul(rc);
+        if (expr.op === "/") return lc.div(rc);
+        if (expr.op === "^") {
+          if (rc.isBottom() || lc.isBottom()) return FloatErrorValue.bottom(prec);
+          if (!lc.hasFiniteRealRange() || !rc.hasFiniteRealRange()) {
+            return new FloatErrorValue({
+              precision: prec,
+              realLo: Infinity,
+              realHi: -Infinity,
+              canBeNaN: lc.canBeNaN || rc.canBeNaN,
+              canBeInf: lc.canBeInf || rc.canBeInf,
+            });
+          }
+          if (rc.realLo === rc.realHi && Number.isInteger(rc.realLo)) {
+            const exp = Math.trunc(rc.realLo);
+            if (exp === 2) {
+              const sq = lc.mul(lc);
+              const absMin = lc.realLo <= 0 && lc.realHi >= 0 ? 0 : Math.min(Math.abs(lc.realLo), Math.abs(lc.realHi));
+              const absMax = Math.max(Math.abs(lc.realLo), Math.abs(lc.realHi));
+              return FloatErrorValue.interval(absMin * absMin, absMax * absMax, prec, sq.maxAbsError);
+            }
+            if (exp === 0) return FloatErrorValue.const(1, prec);
+          }
+          return FloatErrorValue.interval(-1e6, 1e6, prec);
+        }
+        return FloatErrorValue.interval(0, 1, prec);
+      }
+      case "math": {
+        const fn = expr.func.toLowerCase();
+        const a0 = expr.args[0] ? evalExpr(expr.args[0], curEnv, targetPrec) : FloatErrorValue.const(1, targetPrec);
+        if (fn === "sqrt" || fn === "dsqrt") {
+          return (fn === "dsqrt" ? a0.castTo("float64") : a0).sqrt();
+        }
+        if (fn === "abs" || fn === "dabs") {
+          return (fn === "dabs" ? a0.castTo("float64") : a0).abs();
+        }
+        if (fn === "exp") {
+          if (a0.canBeNaN) {
+            return new FloatErrorValue({
+              precision: a0.precision,
+              realLo: Infinity,
+              realHi: -Infinity,
+              canBeNaN: true,
+              canBeInf: a0.canBeInf,
+            });
+          }
+          const limit = a0.precision === "float32" ? 88.72 : 709.78;
+          if (!a0.hasFiniteRealRange() || a0.floatHi > limit) {
+            return new FloatErrorValue({
+              precision: a0.precision,
+              realLo: Infinity,
+              realHi: -Infinity,
+              canBeNaN: a0.canBeNaN,
+              canBeInf: true,
+            });
+          }
+          const lo = Math.exp(Math.max(-500, a0.realLo));
+          const hi = Math.exp(Math.min(limit, a0.realHi));
+          return FloatErrorValue.interval(lo, hi, a0.precision, a0.maxAbsError * hi);
+        }
+        if (fn === "log" || fn === "log10") {
+          if (a0.canBeNaN || !a0.hasFiniteRealRange() || a0.realHi <= 0) {
+            return new FloatErrorValue({
+              precision: a0.precision,
+              realLo: Infinity,
+              realHi: -Infinity,
+              canBeNaN: true,
+              canBeInf: true,
+            });
+          }
+          const lo = a0.realLo > 0 ? Math.log(a0.realLo) : -Infinity;
+          const hi = Math.log(a0.realHi);
+          return FloatErrorValue.interval(lo, hi, a0.precision, a0.maxAbsError);
+        }
+        return FloatErrorValue.interval(-1, 1, a0.precision);
+      }
+      default:
+        return FloatErrorValue.interval(-100, 100, targetPrec);
+    }
+  };
+
+  const exprContainsVarWithNanOrInf = (expr: FortranExpr, curEnv: FloatErrorEnv): boolean => {
+    switch (expr.kind) {
+      case "var": {
+        const v = curEnv.get(expr.name.toUpperCase());
+        return !v.isTop() && (v.canBeNaN || v.canBeInf);
+      }
+      case "unary":
+        return exprContainsVarWithNanOrInf(expr.expr, curEnv);
+      case "binary":
+        return exprContainsVarWithNanOrInf(expr.left, curEnv) || exprContainsVarWithNanOrInf(expr.right, curEnv);
+      case "math":
+        return expr.args.some((a) => exprContainsVarWithNanOrInf(a, curEnv));
+      case "arrayAccess":
+        return expr.subscripts.some((s) => s.kind === "index" && exprContainsVarWithNanOrInf(s.expr, curEnv));
+      default:
+        return false;
+    }
+  };
+
+  const findings: FortranFloatErrorFinding[] = [];
+  const checks: RTECheckResult[] = [];
+  let nextInstId = 50000;
+  const seenKeys = new Set<string>();
+
+  const recordFinding = (f: FortranFloatErrorFinding): void => {
+    const key = `${f.code}:${f.line}:${f.variable}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    findings.push(f);
+    checks.push({
+      instId: nextInstId++,
+      category: "nan_propagation",
+      verdict: f.verdict,
+      description: `[${f.code}] ${f.message}`,
+      astNodeId: f.line,
+    });
+  };
+
+  const checkAssignedValue = (
+    targetVar: string,
+    targetPrec: FloatPrecision,
+    val: FloatErrorValue,
+    line: number,
+    propagatedSpecial: boolean,
+    stepBaseline?: { prevRealCenter: number; trips: number } | undefined,
+  ): void => {
+    const definiteSpecial = (val.canBeNaN || val.canBeInf) && !val.hasFiniteRealRange();
+    if (definiteSpecial || (propagatedSpecial && (val.canBeNaN || val.canBeInf))) {
+      const kindLabel = val.canBeNaN && val.canBeInf ? "NaN/±Inf" : val.canBeNaN ? "NaN" : "±Inf";
+      recordFinding({
+        code: "F_VERIFY_NAN_INF",
+        line,
+        variable: targetVar,
+        verdict: definiteSpecial || propagatedSpecial ? "definite_bug" : "potential_bug",
+        maxAbsError: val.maxAbsError,
+        maxRelError: val.maxRelError,
+        canBeNaN: val.canBeNaN,
+        canBeInf: val.canBeInf,
+        message: `Floating-point ${kindLabel} detected/propagated into '${targetVar}' on line ${line}.`,
+      });
+      return;
+    }
+
+    if (val.maxAbsError > 0 && Number.isFinite(val.maxAbsError) && val.hasFiniteRealRange()) {
+      const resultScale =
+        val.realLo <= 0 && val.realHi >= 0
+          ? Math.max(Math.abs(val.realLo), Math.abs(val.realHi))
+          : Math.min(Math.abs(val.realLo), Math.abs(val.realHi));
+      const relErr = resultScale > 0 ? val.maxAbsError / resultScale : Infinity;
+
+      const deltaMag = stepBaseline ? Math.abs(val.realCenter - stepBaseline.prevRealCenter) : 0;
+      const accumRelDrift =
+        targetPrec === "float32" && stepBaseline && stepBaseline.trips >= 10 && deltaMag > 0
+          ? val.maxAbsError / deltaMag
+          : 0;
+
+      if ((relErr > relThreshold && (targetPrec === "float32" || relErr < 1e6)) || accumRelDrift > relThreshold) {
+        const reportedRel = Math.max(Number.isFinite(relErr) ? relErr : 0, accumRelDrift);
+        recordFinding({
+          code: "F_VERIFY_FLOAT_PRECISION",
+          line,
+          variable: targetVar,
+          verdict: "potential_bug",
+          maxAbsError: val.maxAbsError,
+          maxRelError: reportedRel,
+          canBeNaN: val.canBeNaN,
+          canBeInf: val.canBeInf,
+          message: `Floating-point precision loss / cancellation in '${targetVar}' on line ${line} (${targetPrec}, maxAbsError=${val.maxAbsError.toExponential(2)}, relError=${reportedRel.toExponential(2)} > ${relThreshold}).`,
+        });
+      }
+    }
+  };
+
+  const stepStmtList = (list: readonly FortranStmt[], inEnv: FloatErrorEnv, inLoopTrips = 1): FloatErrorEnv => {
+    let cur = inEnv;
+    for (const s of list) {
+      if (s.kind === "assign") {
+        const line = s.line ?? 1;
+        const tName =
+          s.target.type === "var"
+            ? s.target.name.toUpperCase()
+            : s.target.type === "array"
+              ? s.target.name.toUpperCase()
+              : s.target.type === "state"
+                ? s.target.array.toUpperCase()
+                : `$${s.target.portName.toUpperCase()}`;
+        const vp = getVarPrec(tName);
+        if (vp === "integer") continue;
+        const tPrec: FloatPrecision = vp === "float32" ? "float32" : "float64";
+        const propagated = exprContainsVarWithNanOrInf(s.expr, cur);
+        const evaluated = evalExpr(s.expr, cur, tPrec).castTo(tPrec);
+        cur = cur.set(tName, evaluated);
+        checkAssignedValue(
+          tName,
+          tPrec,
+          evaluated,
+          line,
+          propagated,
+          inLoopTrips > 1 ? { prevRealCenter: evaluated.realCenter, trips: inLoopTrips } : undefined,
+        );
+      } else if (s.kind === "if") {
+        const thenEnv = stepStmtList(s.thenBody, cur, inLoopTrips);
+        const elseEnv = s.elseBody ? stepStmtList(s.elseBody, cur, inLoopTrips) : cur;
+        cur = domain.join(thenEnv, elseEnv);
+      } else if (s.kind === "do") {
+        const lv = s.loopVar.toUpperCase();
+        const sVal = evalExpr(s.startExpr, cur, "float64");
+        const eVal = evalExpr(s.endExpr, cur, "float64");
+        const stepVal = s.stepExpr ? evalExpr(s.stepExpr, cur, "float64") : FloatErrorValue.const(1, "float64");
+        const stepNum = stepVal.realLo === stepVal.realHi && stepVal.realLo !== 0 ? stepVal.realLo : 1;
+        let trips = 10;
+        if (sVal.hasFiniteRealRange() && eVal.hasFiniteRealRange()) {
+          trips = Math.max(0, Math.floor((eVal.realHi - sVal.realLo) / stepNum) + 1);
+        }
+        if (trips === 0) continue;
+
+        if (trips <= 256) {
+          let loopEnv = cur.clone();
+          const beforeCenters = new Map<string, number>();
+          for (const k of loopEnv.keys()) {
+            beforeCenters.set(k, loopEnv.get(k).realCenter);
+          }
+          for (let iter = 0; iter < trips; iter++) {
+            const iterVal = sVal.realLo + iter * stepNum;
+            loopEnv = loopEnv.set(lv, FloatErrorValue.const(iterVal, "float64"));
+            for (const bs of s.body) {
+              if (bs.kind === "assign") {
+                const tName =
+                  bs.target.type === "var"
+                    ? bs.target.name.toUpperCase()
+                    : bs.target.type === "array"
+                      ? bs.target.name.toUpperCase()
+                      : bs.target.type === "state"
+                        ? bs.target.array.toUpperCase()
+                        : `$${bs.target.portName.toUpperCase()}`;
+                const vp = getVarPrec(tName);
+                if (vp === "integer") continue;
+                const tPrec: FloatPrecision = vp === "float32" ? "float32" : "float64";
+                const propagated = exprContainsVarWithNanOrInf(bs.expr, loopEnv);
+                const ev = evalExpr(bs.expr, loopEnv, tPrec).castTo(tPrec);
+                loopEnv = loopEnv.set(tName, ev);
+                if (iter === trips - 1) {
+                  checkAssignedValue(tName, tPrec, ev, bs.line ?? s.line ?? 1, propagated, {
+                    prevRealCenter: beforeCenters.get(tName) ?? 0,
+                    trips,
+                  });
+                }
+              } else {
+                loopEnv = stepStmtList([bs], loopEnv, trips);
+              }
+            }
+          }
+          cur = loopEnv;
+        } else {
+          // Sample 8 iterations to measure per-step error & real growth, then extrapolate `trips`
+          const sampleN = 8;
+          let sampleEnv = cur.clone();
+          const initialVals = new Map<string, FloatErrorValue>();
+          for (const k of sampleEnv.keys()) initialVals.set(k, sampleEnv.get(k));
+          for (let iter = 0; iter < sampleN; iter++) {
+            sampleEnv = sampleEnv.set(lv, FloatErrorValue.const(sVal.realLo + iter * stepNum, "float64"));
+            sampleEnv = stepStmtList(s.body, sampleEnv, 1);
+          }
+          for (const bs of s.body) {
+            if (bs.kind !== "assign" || bs.target.type !== "var") continue;
+            const tName = bs.target.name.toUpperCase();
+            const vp = getVarPrec(tName);
+            if (vp === "integer") continue;
+            const tPrec: FloatPrecision = vp === "float32" ? "float32" : "float64";
+            const initV = initialVals.get(tName);
+            const afterV = sampleEnv.get(tName);
+            if (initV && initV.hasFiniteRealRange() && afterV.hasFiniteRealRange()) {
+              const dErr = Math.max(0, afterV.maxAbsError - initV.maxAbsError) / sampleN;
+              const dRealLo = (afterV.realLo - initV.realLo) / sampleN;
+              const dRealHi = (afterV.realHi - initV.realHi) / sampleN;
+              const projLo = initV.realLo + dRealLo * trips;
+              const projHi = initV.realHi + dRealHi * trips;
+              const projErr = initV.maxAbsError + dErr * trips;
+              const projVal = FloatErrorValue.interval(
+                Math.min(projLo, projHi),
+                Math.max(projLo, projHi),
+                tPrec,
+                projErr,
+              );
+              sampleEnv = sampleEnv.set(tName, projVal);
+              checkAssignedValue(tName, tPrec, projVal, bs.line ?? s.line ?? 1, false, {
+                prevRealCenter: initV.realCenter,
+                trips,
+              });
+            }
+          }
+          cur = sampleEnv;
+        }
+      }
+    }
+    return cur;
+  };
+
+  stepStmtList(stmts, env);
+  return { findings, checks };
+}
+
+function analyzeFortranUnitAnnotations(
+  source: string,
+  stmts: readonly FortranStmt[],
+): { findings: FortranUnitMismatchFinding[]; checks: RTECheckResult[] } {
+  const unitDecls = new Map<string, string>();
+  const rawLines = source.split(/\r?\n/);
+  const findings: FortranUnitMismatchFinding[] = [];
+  const checks: RTECheckResult[] = [];
+  let nextInstId = 55000;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const lineText = rawLines[i] ?? "";
+    const m = /!@\s*unit\s*\(([^)]+)\)\s*=\s*(.+)$/i.exec(lineText);
+    if (!m?.[1] || !m[2]) continue;
+    const unitSpec = m[2].trim();
+    const parsed = parseUnitDimension(unitSpec);
+    for (const rawVar of m[1].split(",")) {
+      const vUpper = rawVar.trim().toUpperCase();
+      if (!vUpper) continue;
+      if (!parsed) {
+        const msg = `Invalid unit specification '${unitSpec}' in !@ unit annotation for '${rawVar.trim()}' on line ${i + 1}.`;
+        findings.push({ code: "F_VERIFY_UNIT_MISMATCH", line: i + 1, target: vUpper, message: msg });
+        checks.push({
+          instId: nextInstId++,
+          category: "math_domain",
+          verdict: "definite_bug",
+          description: `[F_VERIFY_UNIT_MISMATCH] ${msg}`,
+          astNodeId: i + 1,
+        });
+      } else {
+        unitDecls.set(vUpper, unitSpec);
+      }
+    }
+  }
+
+  if (unitDecls.size === 0) {
+    return { findings, checks };
+  }
+
+  const exprToUnitString = (expr: FortranExpr): { text: string; vars: string[] } | null => {
+    switch (expr.kind) {
+      case "number":
+        return { text: String(expr.value), vars: [] };
+      case "var":
+        return { text: expr.name.toUpperCase(), vars: [expr.name.toUpperCase()] };
+      case "unary": {
+        const inner = exprToUnitString(expr.expr);
+        if (!inner) return null;
+        return { text: expr.op === "-" ? `(-(${inner.text}))` : inner.text, vars: inner.vars };
+      }
+      case "binary": {
+        const l = exprToUnitString(expr.left);
+        const r = exprToUnitString(expr.right);
+        if (!l || !r) return null;
+        if (expr.op !== "+" && expr.op !== "-" && expr.op !== "*" && expr.op !== "/" && expr.op !== "^") {
+          return null;
+        }
+        return {
+          text: `(${l.text} ${expr.op} ${r.text})`,
+          vars: [...l.vars, ...r.vars],
+        };
+      }
+      case "math": {
+        const fn = expr.func.toLowerCase();
+        if (expr.args.length === 1) {
+          const a0 = exprToUnitString(expr.args[0]!);
+          if (!a0) return null;
+          return { text: `${fn}(${a0.text})`, vars: a0.vars };
+        }
+        return null;
+      }
+      default:
+        return null;
+    }
+  };
+
+  const equations: { target: string; expr: string; line: number }[] = [];
+  const collectEqs = (list: readonly FortranStmt[]): void => {
+    for (const s of list) {
+      if (s.kind === "assign" && s.target.type === "var") {
+        const tUpper = s.target.name.toUpperCase();
+        const rhs = exprToUnitString(s.expr);
+        if (rhs && (unitDecls.has(tUpper) || rhs.vars.some((v) => unitDecls.has(v)))) {
+          if (rhs.vars.every((v) => unitDecls.has(v))) {
+            equations.push({ target: tUpper, expr: rhs.text, line: s.line ?? 1 });
+          }
+        }
+      } else if (s.kind === "if") {
+        collectEqs(s.thenBody);
+        if (s.elseBody) collectEqs(s.elseBody);
+      } else if (s.kind === "do" || s.kind === "doWhile") {
+        collectEqs(s.body);
+      }
+    }
+  };
+  collectEqs(stmts);
+
+  if (equations.length === 0) {
+    return { findings, checks };
+  }
+
+  const dimResult = verifyDimensionalConsistency(unitDecls, equations);
+  for (const mm of dimResult.mismatches) {
+    if (mm.code === "DIM_MISMATCH") {
+      findings.push({
+        code: "F_VERIFY_UNIT_MISMATCH",
+        line: mm.line,
+        target: mm.target,
+        ...(mm.expected ? { expected: mm.expected } : {}),
+        ...(mm.actual ? { actual: mm.actual } : {}),
+        message: mm.message,
+      });
+      checks.push({
+        instId: nextInstId++,
+        category: "math_domain",
+        verdict: "definite_bug",
+        description: `[F_VERIFY_UNIT_MISMATCH] ${mm.message}`,
+        astNodeId: mm.line,
+      });
+    }
+  }
+
+  return { findings, checks };
+}
 function toChcExprNode(expr: FortranExpr): ExprNode | null {
   switch (expr.kind) {
     case "number":
@@ -1529,12 +2374,89 @@ function findCheckExprOnLine(
   return visitList(stmts);
 }
 
+const fortranReportMemoByFingerprint = new Map<string, FortranVerificationReport>();
+
+function buildFortranCacheSalt(options: FortranVerificationOptions): string {
+  return JSON.stringify({
+    inputBounds: options.inputBounds ?? null,
+    numRealStates: options.numRealStates ?? null,
+    numIntStates: options.numIntStates ?? null,
+    moduleConstants: options.moduleConstants ?? null,
+    enableCegarRefinement: options.enableCegarRefinement ?? true,
+    enableArrayAliasing: options.enableArrayAliasing ?? true,
+    enableUdmSafety: options.enableUdmSafety ?? true,
+    udmKind: options.udmKind ?? "auto",
+    psseCapacities: options.psseCapacities ?? null,
+    pscadCapacities: options.pscadCapacities ?? null,
+    precisionLossRelThreshold: options.precisionLossRelThreshold ?? null,
+  });
+}
+
 /**
  * Runs both Abstract Interpretation (`GenericCFG` + `FixpointSolver`) with `AiCegarRefiner`,
  * multi-D/strided/COMMON-EQUIVALENCE array aliasing verification, PSS/E & PSCAD UDM safety
  * auditing, and DAE BLT Reachability on a Fortran source file.
+ * Memoizes unchanged source buffers via `computeSourceFingerprint` and `getSharedVerificationProofCache`
+ * unless `options.useProofCache === false`.
  */
 export function verifyFortranSource(
+  source: string,
+  options: FortranVerificationOptions = {},
+): FortranVerificationReport {
+  const canUseCache =
+    options.useProofCache !== false &&
+    options.onCallSite === undefined &&
+    options.summaries === undefined &&
+    options.externalUnits === undefined &&
+    options.subroutineOutputIntervals === undefined;
+
+  if (!canUseCache) {
+    return verifyFortranSourceUncached(source, options);
+  }
+
+  const fingerprint = computeSourceFingerprint(source, buildFortranCacheSalt(options));
+  const cache = getSharedVerificationProofCache();
+  let computedFresh = false;
+  let freshReport: FortranVerificationReport | undefined;
+
+  cache.getOrCompute(fingerprint, "fortran_verify", () => {
+    computedFresh = true;
+    const report = verifyFortranSourceUncached(source, options);
+    freshReport = report;
+    fortranReportMemoByFingerprint.set(fingerprint, report);
+
+    const enclosures: Record<string, { lo: number; hi: number; name: string }> = {};
+    for (const [k, iv] of Object.entries(report.variableIntervals)) {
+      if (Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
+        enclosures[k] = { lo: iv.low, hi: iv.high, name: k };
+      }
+    }
+
+    return {
+      status: report.isCertifiedSafe ? ("CERTIFIED_SAFE" as const) : ("FALSIFIED" as const),
+      invariantOrCertificate: report.formattedSummary,
+      intervalEnclosures: enclosures,
+      rigor: "float-sound" as const,
+      domain: "formal_proof" as const,
+      identifier: `Fortran::${report.routineName}`,
+    };
+  });
+
+  if (computedFresh && freshReport) {
+    return { ...freshReport, cacheHit: false };
+  }
+
+  const memoized = fortranReportMemoByFingerprint.get(fingerprint);
+  if (memoized) {
+    return { ...memoized, cacheHit: true };
+  }
+
+  const recomputed = verifyFortranSourceUncached(source, options);
+  fortranReportMemoByFingerprint.set(fingerprint, recomputed);
+  return { ...recomputed, cacheHit: false };
+}
+
+function verifyFortranSourceUncached(
   source: string,
   options: FortranVerificationOptions = {},
 ): FortranVerificationReport {
@@ -1710,7 +2632,28 @@ export function verifyFortranSource(
       );
 
       if (cegarReport.outcomes.length > 0) {
-        const refinedChecks = cegarReport.refinedChecks;
+        const outcomeByInstId = new Map<number, AiCegarAlarmOutcome>();
+        const outcomeByLine = new Map<number, AiCegarAlarmOutcome>();
+        for (const oc of cegarReport.outcomes) {
+          if (oc.instId !== undefined) outcomeByInstId.set(oc.instId, oc);
+          if (oc.alarmId.startsWith("line_")) {
+            const ln = Number(oc.alarmId.slice(5));
+            if (Number.isFinite(ln)) outcomeByLine.set(ln, oc);
+          }
+        }
+        const refinedChecks = cegarReport.refinedChecks.map((chk) => {
+          const oc =
+            outcomeByInstId.get(chk.instId) ??
+            (chk.astNodeId !== undefined ? outcomeByLine.get(chk.astNodeId) : undefined);
+          if (oc?.counterexample && !chk.witnessValues) {
+            const strWitness: Record<string, string> = {};
+            for (const [k, v] of Object.entries(oc.counterexample)) {
+              strWitness[k] = String(v);
+            }
+            return { ...chk, witnessValues: strWitness };
+          }
+          return chk;
+        });
         let provenSafeCount = 0;
         let definiteBugCount = 0;
         let potentialBugCount = 0;
@@ -1731,6 +2674,7 @@ export function verifyFortranSource(
           witnessedCount: cegarReport.witnessedCount,
           secondAiPassTriggered: cegarReport.secondAiPassTriggered,
           extractedThresholds: cegarReport.extractedThresholds,
+          outcomes: cegarReport.outcomes,
         };
       }
     }
@@ -1852,15 +2796,21 @@ export function verifyFortranSource(
         })
       : undefined;
 
-  // Merge non-duplicate checks from arrayAliasing and udmSafety
+  // Stage 1d: FloatErrorDomain rounding/NaN/Inf & !@ unit(...) dimensional consistency
+  const floatAnalysis = analyzeFortranFloatErrors(cleanSource, stmts, sig, options);
+  const unitAnalysis = analyzeFortranUnitAnnotations(source, stmts);
+
+  // Merge non-duplicate checks from arrayAliasing, udmSafety, floatAnalysis, and unitAnalysis
   const seenCheckKey = new Set<string>(
     [...summary.checks, ...memoryChecks].map((c) => `${c.astNodeId ?? 0}:${c.category}`),
   );
   const extraExtensionChecks: RTECheckResult[] = [];
   const pushExtraCheck = (c: RTECheckResult) => {
     if (c.verdict !== "definite_bug" && c.verdict !== "potential_bug") return;
-    const key = `${c.astNodeId ?? 0}:${c.category}`;
+    const tagMatch = /^\[([A-Z0-9_]+)\]/.exec(c.description);
+    const key = tagMatch?.[1] ? `${c.astNodeId ?? 0}:${tagMatch[1]}` : `${c.astNodeId ?? 0}:${c.category}`;
     if (c.category === "array_out_of_bounds" && seenCheckKey.has(key)) return;
+    if (tagMatch?.[1] && seenCheckKey.has(key)) return;
     if (c.description.includes("implicit SAVE") && memoryChecks.some((m) => m.description.includes("Implicit SAVE"))) {
       return;
     }
@@ -1874,6 +2824,8 @@ export function verifyFortranSource(
   if (udmSafety) {
     for (const c of udmSafety.checks) pushExtraCheck(c);
   }
+  for (const c of floatAnalysis.checks) pushExtraCheck(c);
+  for (const c of unitAnalysis.checks) pushExtraCheck(c);
 
   const allChecks: RTECheckResult[] = [...summary.checks, ...memoryChecks, ...extraExtensionChecks];
   let extraDefinite = 0;
@@ -1918,6 +2870,8 @@ export function verifyFortranSource(
     daeReachability,
     ...(arrayAliasing !== undefined ? { arrayAliasing } : {}),
     ...(udmSafety !== undefined ? { udmSafety } : {}),
+    floatErrorFindings: floatAnalysis.findings,
+    unitFindings: unitAnalysis.findings,
     ...(cegarRefinement !== undefined ? { cegarRefinement } : {}),
     ...(udmSafety !== undefined
       ? { routineContract: udmSafety.contract, relationalSummary: udmSafety.relationalSummary }
@@ -2042,10 +2996,29 @@ export function analyzeFortranMemoryAndContracts(source: string): RTECheckResult
 
     const allocMatch = /^\s*ALLOCATE\s*\((.+)\)\s*$/i.exec(stmt);
     if (allocMatch) {
-      const argList = allocMatch[1]!;
-      const nameMatches = argList.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g);
-      for (const m of nameMatches) {
-        const v = m[1]!.toUpperCase();
+      let argList = allocMatch[1]!.trim();
+      const dcol = argList.indexOf("::");
+      if (dcol !== -1) argList = argList.slice(dcol + 2).trim();
+      const parts: string[] = [];
+      let cur = "";
+      let depth = 0;
+      for (let ci = 0; ci < argList.length; ci++) {
+        const ch = argList[ci]!;
+        if (ch === "(") depth++;
+        else if (ch === ")") depth = Math.max(0, depth - 1);
+        else if (ch === "," && depth === 0) {
+          if (cur.trim()) parts.push(cur.trim());
+          cur = "";
+          continue;
+        }
+        cur += ch;
+      }
+      if (cur.trim()) parts.push(cur.trim());
+      for (const part of parts) {
+        if (/^(?:STAT|ERRMSG|SOURCE|MOLD)\s*=/i.test(part)) continue;
+        const m = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(part);
+        if (!m?.[1]) continue;
+        const v = m[1].toUpperCase();
         if (allocatables.has(v)) {
           mem = mem.allocLocation(`alloc:${v}`, "heap", { liveness: "alive" });
           assignedVars.add(v);
@@ -2249,12 +3222,12 @@ export function analyzeFortranMemoryAndContracts(source: string): RTECheckResult
       continue;
     }
 
-    // 4. Track IF (ALLOCATED(x)) / IF (.NOT. ALLOCATED(x)) block & inline guards
+    // 4. Track IF (ALLOCATED(x)|ASSOCIATED(x)) / IF (.NOT. ALLOCATED(x)|ASSOCIATED(x)) block & inline guards
     const blockIfMatch = /^\s*IF\s*\((.*)\)\s*THEN\s*$/i.exec(stripped);
     if (blockIfMatch) {
       const cond = blockIfMatch[1]!;
-      const notAlloc = /^\s*\.NOT\.\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
-      const posAlloc = /^\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const notAlloc = /^\s*\.NOT\.\s*(?:ALLOCATED|ASSOCIATED)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const posAlloc = /^\s*(?:ALLOCATED|ASSOCIATED)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
       const savedState = mem;
       if (posAlloc) {
         const gv = posAlloc[1]!.toUpperCase();
@@ -2306,13 +3279,13 @@ export function analyzeFortranMemoryAndContracts(source: string): RTECheckResult
       continue;
     }
 
-    // Inline IF (ALLOCATED(x)) <stmt> or IF (.NOT. ALLOCATED(x)) <stmt>
+    // Inline IF (ALLOCATED(x)|ASSOCIATED(x)) <stmt> or IF (.NOT. ALLOCATED(x)|ASSOCIATED(x)) <stmt>
     const inlineIfMatch = /^\s*IF\s*\(([^)]*(?:\([^)]*\)[^)]*)?)\)\s*(.+)$/i.exec(stripped);
     if (inlineIfMatch) {
       const cond = inlineIfMatch[1]!;
       const action = inlineIfMatch[2]!;
-      const posAlloc = /^\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
-      const notAlloc = /^\s*\.NOT\.\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const posAlloc = /^\s*(?:ALLOCATED|ASSOCIATED)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const notAlloc = /^\s*\.NOT\.\s*(?:ALLOCATED|ASSOCIATED)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
       if (posAlloc) {
         const gv = posAlloc[1]!.toUpperCase();
         processAllocStatement(action, i + 1, gv);

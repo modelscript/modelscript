@@ -370,9 +370,9 @@ export interface LiveTggContext {
 }
 
 /**
- * Evaluates live read-only TGG structural correspondence diagnostics on `@twin` / `implements`
+ * Evaluates live read-only TGG structural correspondence diagnostics on `@thread` / `implements`
  * links in `effectiveUri`, reporting missing ports/components/type mismatches (`warning`) and
- * unresolved explicit twin targets (`error`).
+ * unresolved explicit thread targets (`error`).
  */
 export function collectLiveTggCorrespondenceDiagnosticsImpl(
   ctx: LiveTggContext,
@@ -405,7 +405,7 @@ export function collectLiveTggCorrespondenceDiagnosticsImpl(
   } catch {
     return;
   }
-  const explicitLinks = links.filter((l) => l.relationKind === "twin" || l.relationKind === "implements");
+  const explicitLinks = links.filter((l) => l.relationKind === "thread" || l.relationKind === "implements");
 
   const dbView = {
     symbol: (id: number) => uIdx.symbols.get(id),
@@ -474,13 +474,13 @@ export function collectLiveTggCorrespondenceDiagnosticsImpl(
     const tgtLang = (tgtEntry.language ?? inferTargetLang(targetNameHint, normLang)).toLowerCase();
     if (tgtLang === normLang) return;
 
-    const isContainerTwin =
+    const isContainerThread =
       isTypeLikeSymbol(srcEntry) ||
       srcEntry.ruleName === "psse_model" ||
       srcEntry.ruleName === "psse_dyr_record" ||
       srcEntry.ruleName === "pscad_component" ||
       srcEntry.ruleName === "ModuleDeclaration";
-    if (!isContainerTwin) return;
+    if (!isContainerThread) return;
 
     const tgtNode = symbolEntryToPolyglotNode(dbView, tgtEntry);
     const seenCorr = new Set<string>();

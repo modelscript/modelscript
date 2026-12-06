@@ -894,9 +894,12 @@ export function extractDbConstantValue(c: SymbolEntry, db: QueryDB, ownerScopeId
         };
       }
     }
-    const knownVal = evalKnownConstantExprText(str, db, evalScope);
-    if (knownVal !== null) {
-      return { value: knownVal, isInteger: isInteger && Number.isInteger(knownVal) };
+    const referencesEpsOrSmall = /\b(?:eps|small)\b/.test(str);
+    if (!referencesEpsOrSmall) {
+      const knownVal = evalKnownConstantExprText(str, db, evalScope);
+      if (knownVal !== null) {
+        return { value: knownVal, isInteger: isInteger && Number.isInteger(knownVal) };
+      }
     }
     const mediumConst = evaluateMediumPropertyConstant(str, db, evalScope, isInteger, evalExprStr);
     if (mediumConst !== null) {
@@ -916,6 +919,12 @@ export function extractDbConstantValue(c: SymbolEntry, db: QueryDB, ownerScopeId
         }
       } finally {
         guardSet.delete(c.id);
+      }
+    }
+    if (referencesEpsOrSmall) {
+      const knownVal = evalKnownConstantExprText(str, db, evalScope);
+      if (knownVal !== null) {
+        return { value: knownVal, isInteger: isInteger && Number.isInteger(knownVal) };
       }
     }
     return null;
@@ -1366,7 +1375,15 @@ export function lookupDbConstant(fullName: string, db: QueryDB, rawScopeId?: Sym
     return null;
   };
 
-  const result = compute();
+  let result = compute();
+  if (!result) {
+    const cleanTarget = stripLeadingDot(rawFullName);
+    if (cleanTarget === "ModelicaServices.Machine.eps") {
+      result = { value: MODELICA_EPS, isInteger: false };
+    } else if (cleanTarget === "ModelicaServices.Machine.small") {
+      result = { value: MODELICA_SMALL, isInteger: false };
+    }
+  }
   cache.set(cacheKey, result);
   return result;
 }

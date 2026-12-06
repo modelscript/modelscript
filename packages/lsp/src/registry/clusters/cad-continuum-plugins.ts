@@ -17,6 +17,21 @@ import {
   validateFea,
 } from "@modelscript/fea";
 import {
+  compileIfcDocument,
+  formatIfcDocument,
+  getIfcCodeActions,
+  getIfcCodeLenses,
+  getIfcCompletions,
+  getIfcDefinition,
+  getIfcDocumentSymbols,
+  getIfcHover,
+  getIfcReferences,
+  getIfcSignatureHelp,
+  ifcLanguage,
+  indexIfcDocument,
+  lintIfcContent,
+} from "@modelscript/ifc";
+import {
   executeQifAction,
   formatQifDocument,
   getQifCodeActions,
@@ -58,7 +73,7 @@ type CadHandlerContext =
   | undefined;
 type CadHandlerParams = { documentText?: string; text?: string; uri?: string } | null | undefined;
 
-export const CAD_CONTINUUM_PLUGIN_IDS: readonly string[] = ["cfd", "fea", "qif", "three-mf", "usd"];
+export const CAD_CONTINUUM_PLUGIN_IDS: readonly string[] = ["cfd", "fea", "qif", "three-mf", "usd", "ifc"];
 
 /**
  * Registers the 5 3D CAD, digital metrology, and continuum physics language plugins.
@@ -316,6 +331,94 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
       },
     },
     disposables: [],
+  });
+
+  // 6. IFC (ISO 16739 BIM)
+  registerStandardPlugin({
+    id: "ifc",
+    name: "IFC",
+    extensions: [".ifc", ".ifcspf"],
+    languageDef: ifcLanguage,
+    symbols: getIfcDocumentSymbols,
+    hoverOffset: (text: string, offset: number) => getIfcHover(offset, text),
+    validate: (text: string) =>
+      lintIfcContent(text).map((d) => ({
+        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+        code: d.code,
+        source: "ifc",
+        message: d.message,
+        range: {
+          start: { line: Math.max(0, d.line - 1), character: Math.max(0, d.column - 1) },
+          end: {
+            line: Math.max(0, (d.endLine ?? d.line) - 1),
+            character: Math.max(0, (d.endColumn ?? d.column + 1) - 1),
+          },
+        },
+      })),
+    customHandlers: {
+      complete: (offset: number, text: string) => toCompletionItems(getIfcCompletions(text, offset)),
+      definition: (offset: number, text: string, uri?: string) =>
+        getIfcDefinition(text, offset, uri ?? "file:///model.ifc"),
+      references: (offset: number, text: string, uri?: string) =>
+        getIfcReferences(text, offset, uri ?? "file:///model.ifc"),
+      signatureHelp: (doc: DocInput, position: import("vscode-languageserver").Position) =>
+        getIfcSignatureHelp(
+          {
+            getText: () => docText(doc),
+            offsetAt: (pos) =>
+              typeof doc === "object" && doc !== null && typeof doc.offsetAt === "function" ? doc.offsetAt(pos) : 0,
+          },
+          position,
+        ) as unknown as import("vscode-languageserver").SignatureHelp | null,
+      format: (doc: DocInput) =>
+        formatIfcDocument({
+          getText: () => docText(doc),
+        }) as unknown as import("vscode-languageserver").TextEdit[],
+      codeLens: (doc: DocInput, ctx?: PluginCodeLensContext) =>
+        toCodeLenses(
+          getIfcCodeLenses(
+            ctx?.text ?? docText(doc),
+            ctx?.uri ?? docUri(doc),
+            ctx as Parameters<typeof getIfcCodeLenses>[2],
+          ),
+        ),
+      codeActions: (
+        doc: DocInput,
+        _range: import("vscode-languageserver").Range,
+        diagnostics: import("vscode-languageserver").Diagnostic[],
+      ) =>
+        getIfcCodeActions(
+          docText(doc),
+          diagnostics,
+          docUri(doc) || undefined,
+        ) as unknown as import("vscode-languageserver").CodeAction[],
+    },
+    handlers: {
+      "modelscript/getCadComponents": (context: CadHandlerContext, params: CadHandlerParams) => {
+        const text =
+          params?.documentText ??
+          params?.text ??
+          context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+          "";
+        if (typeof text !== "string" || !text.trim()) return [];
+        const docIndex = indexIfcDocument(text);
+        const meshes = compileIfcDocument(docIndex, { applyVoids: true });
+        return meshes.map((m) => ({
+          name: m.name,
+          shapeType: m.ifcType,
+          cad: {
+            uri: params?.uri ?? "ifc://model",
+            position: [0, 0, 0] as [number, number, number],
+          },
+          proceduralMesh: {
+            vertices: m.vertices,
+            indices: m.indices,
+            normals: m.normals,
+            color: [...m.color, 1] as [number, number, number, number],
+          },
+        }));
+      },
+    },
   });
 
   if (

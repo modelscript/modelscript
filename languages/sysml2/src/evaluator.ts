@@ -37,7 +37,12 @@ export type SysML2ExprAst =
   | { kind: "QuantityExpr"; expr: SysML2ExprAst; unitText: string }
   | { kind: "SequenceExpr"; items: SysML2ExprAst[] }
   | { kind: "RangeExpr"; start: SysML2ExprAst; end: SysML2ExprAst }
-  | { kind: "LambdaExpr"; params: string[]; body: SysML2ExprAst }
+  | {
+      kind: "LambdaExpr";
+      params: string[];
+      localBindings?: Array<{ name: string; expr: SysML2ExprAst }> | undefined;
+      body: SysML2ExprAst;
+    }
   | {
       kind: "ArrowExpr";
       target: SysML2ExprAst;
@@ -53,6 +58,13 @@ export type SysML2ExprAst =
       op: "istype" | "hastype" | "as" | "meta" | "@" | "@@";
       expr: SysML2ExprAst;
       targetType: string;
+    }
+  | {
+      kind: "QuantifiedExpr";
+      quantifier: "forall" | "exists";
+      varName: string;
+      varType?: "Real" | "Integer" | "Boolean" | undefined;
+      body: SysML2ExprAst;
     };
 
 export type ConstraintVerdict = "satisfied" | "violated" | "undecided";
@@ -115,7 +127,11 @@ export function unwrapConstraintBody(rawText: string): string {
  * using the native WebAssembly GLR parser (`@modelscript/sysml2/parser`).
  */
 export function parseSysML2Expression(exprText: string, kermlMode = false): SysML2ExprAst {
-  const cleaned = unwrapConstraintBody(exprText);
+  const normalizedQuantifierSemi = exprText.replace(
+    /\b(forall|forAll|exists)\s+(\([^)]+\)|[A-Za-z_]\w*(?:\s*:\s*[A-Za-z_:]+)?)\s*;/g,
+    "$1 $2 ,",
+  );
+  const cleaned = unwrapConstraintBody(normalizedQuantifierSemi);
   const tokens: SysmlExprToken[] = tokenizeSysmlExpressionCst(cleaned, kermlMode);
   let pos = 0;
 
@@ -291,6 +307,61 @@ export function parseSysML2Expression(exprText: string, kermlMode = false): SysM
     return { args, namedArgs };
   }
 
+  const NON_LOCAL_BINDING_NAMES = new Set([
+    "if",
+    "then",
+    "else",
+    "new",
+    "in",
+    "null",
+    "true",
+    "false",
+    "TRUE",
+    "FALSE",
+  ]);
+  const VISIBILITY_KEYWORDS = new Set(["private", "public", "protected"]);
+
+  function skipTypeAnnotationUntil(stopTokens: ReadonlySet<string>): void {
+    let depth = 0;
+    while (peek().type !== "eof") {
+      const t = peek().text;
+      if (depth === 0 && stopTokens.has(t)) break;
+      if (t === "(" || t === "[" || t === "{") depth++;
+      else if ((t === ")" || t === "]" || t === "}") && depth > 0) depth--;
+      next();
+    }
+  }
+
+  function tryParseLambdaLocalBinding(): { name: string; expr: SysML2ExprAst } | null {
+    const savedPos = pos;
+    if (peek().type === "ident" && VISIBILITY_KEYWORDS.has(peek().text)) {
+      next();
+    }
+    if (peek().type === "ident" && peek().text === "attribute") {
+      next();
+    }
+    if (peek().type !== "ident" || NON_LOCAL_BINDING_NAMES.has(peek().text)) {
+      pos = savedPos;
+      return null;
+    }
+    const name = next().text;
+    if (peek().text === ":") {
+      next();
+      skipTypeAnnotationUntil(new Set(["=", ";", "}"]));
+    }
+    if (!(peek().type === "op" && peek().text === "=")) {
+      pos = savedPos;
+      return null;
+    }
+    next(); // consume '='
+    const expr = parseImplies();
+    if (!match(";")) {
+      pos = savedPos;
+      return null;
+    }
+    return { name, expr };
+  }
+
   function parseLambdaBlock(): Extract<SysML2ExprAst, { kind: "LambdaExpr" }> {
     match("{");
     const params: string[] = [];
@@ -301,16 +372,36 @@ export function parseSysML2Expression(exprText: string, kermlMode = false): SysM
       }
       if (peek().text === ":") {
         next();
-        if (peek().type === "ident") next(); // skip optional param type
+        skipTypeAnnotationUntil(new Set([";", ",", "}"]));
       }
       if (!match(";")) {
         match(",");
       }
     }
-    const body = parseImplies();
+    const localBindings: Array<{ name: string; expr: SysML2ExprAst }> = [];
+    while (peek().type !== "eof" && peek().text !== "}") {
+      while (match(";")) {
+        // skip empty statements
+      }
+      if (peek().text === "}" || peek().type === "eof") break;
+      const binding = tryParseLambdaLocalBinding();
+      if (!binding) break;
+      localBindings.push(binding);
+    }
+    const body =
+      peek().text !== "}" && peek().type !== "eof"
+        ? parseImplies()
+        : localBindings.length > 0
+          ? ({ kind: "Identifier", name: localBindings[localBindings.length - 1]!.name } satisfies SysML2ExprAst)
+          : ({ kind: "NullLiteral" } satisfies SysML2ExprAst);
     match(";");
     match("}");
-    return { kind: "LambdaExpr", params, body };
+    return {
+      kind: "LambdaExpr",
+      params,
+      ...(localBindings.length > 0 ? { localBindings } : {}),
+      body,
+    };
   }
 
   function readBracketTokensAsText(): { tokens: SysmlExprToken[]; raw: string } {
@@ -382,6 +473,134 @@ export function parseSysML2Expression(exprText: string, kermlMode = false): SysM
     return expr;
   }
 
+  function normalizeQuantifierVarType(raw: string): "Real" | "Integer" | "Boolean" | undefined {
+    const idx = raw.lastIndexOf("::");
+    const base = idx !== -1 ? raw.slice(idx + 2) : raw;
+    if (base === "Real") return "Real";
+    if (base === "Integer" || base === "Natural" || base === "Positive") return "Integer";
+    if (base === "Boolean") return "Boolean";
+    return undefined;
+  }
+
+  function tryParseQuantifiedExpr(quantifier: "forall" | "exists"): SysML2ExprAst | null {
+    const savedPos = pos;
+    const isPipeSep = (): boolean => peek().text === "|" || (kermlMode && peek().type === "op" && peek().text === "or");
+
+    if (match("(")) {
+      const binders: Array<{ varName: string; varType?: "Real" | "Integer" | "Boolean" | undefined }> = [];
+      let sawColon = false;
+      while (peek().type !== "eof" && peek().text !== ")") {
+        if (peek().type !== "ident" || NON_LOCAL_BINDING_NAMES.has(peek().text)) {
+          binders.length = 0;
+          break;
+        }
+        const varName = next().text;
+        let varType: "Real" | "Integer" | "Boolean" | undefined;
+        if (match(":")) {
+          sawColon = true;
+          if (peek().type !== "ident") {
+            binders.length = 0;
+            break;
+          }
+          varType = normalizeQuantifierVarType(next().text);
+        }
+        binders.push({ varName, varType });
+        if (!match(",") && !match(";")) break;
+      }
+      if (binders.length > 0 && match(")")) {
+        const hasSep = isPipeSep() || peek().text === ";" || peek().text === ",";
+        const nextTok = peek();
+        const startsBodyWithoutSep =
+          sawColon &&
+          nextTok.type !== "eof" &&
+          nextTok.text !== ")" &&
+          nextTok.text !== "," &&
+          nextTok.text !== ";" &&
+          !(nextTok.type === "op" && nextTok.text !== "not" && nextTok.text !== "-" && nextTok.text !== "+");
+        if (hasSep || startsBodyWithoutSep) {
+          if (hasSep) next();
+          let body = parseImplies();
+          for (let i = binders.length - 1; i >= 0; i--) {
+            const b = binders[i]!;
+            body = {
+              kind: "QuantifiedExpr",
+              quantifier,
+              varName: b.varName,
+              ...(b.varType ? { varType: b.varType } : {}),
+              body,
+            };
+          }
+          return body;
+        }
+      }
+      pos = savedPos;
+      return null;
+    }
+
+    if (peek().type === "ident" && !NON_LOCAL_BINDING_NAMES.has(peek().text)) {
+      const binders: Array<{ varName: string; varType?: "Real" | "Integer" | "Boolean" | undefined }> = [];
+      let valid = false;
+      const firstVar = next().text;
+      if (match(":")) {
+        if (peek().type === "ident") {
+          const firstType = normalizeQuantifierVarType(next().text);
+          binders.push({ varName: firstVar, varType: firstType });
+          valid = true;
+          while (peek().text === ",") {
+            if (
+              peek(1).type === "ident" &&
+              !NON_LOCAL_BINDING_NAMES.has(peek(1).text) &&
+              (peek(2).text === ":" ||
+                peek(2).text === "|" ||
+                peek(2).text === ";" ||
+                (kermlMode && peek(2).type === "op" && peek(2).text === "or"))
+            ) {
+              next();
+              const nextVar = next().text;
+              let nextType: "Real" | "Integer" | "Boolean" | undefined;
+              if (match(":")) {
+                if (peek().type === "ident") {
+                  nextType = normalizeQuantifierVarType(next().text);
+                } else {
+                  valid = false;
+                  break;
+                }
+              }
+              binders.push({ varName: nextVar, varType: nextType });
+            } else {
+              break;
+            }
+          }
+          if (valid && (isPipeSep() || peek().text === ";" || peek().text === ",")) {
+            next();
+          }
+        }
+      } else if (isPipeSep() || peek().text === ";") {
+        next();
+        binders.push({ varName: firstVar });
+        valid = true;
+      }
+
+      if (valid && binders.length > 0) {
+        let body = parseImplies();
+        for (let i = binders.length - 1; i >= 0; i--) {
+          const b = binders[i]!;
+          body = {
+            kind: "QuantifiedExpr",
+            quantifier,
+            varName: b.varName,
+            ...(b.varType ? { varType: b.varType } : {}),
+            body,
+          };
+        }
+        return body;
+      }
+      pos = savedPos;
+    }
+
+    return null;
+  }
+
   function parsePrimary(): SysML2ExprAst {
     const tok = peek();
     if (tok.type === "number") {
@@ -418,6 +637,10 @@ export function parseSysML2Expression(exprText: string, kermlMode = false): SysM
         if (peek().text === "else") next();
         const elseExpr = parseImplies();
         return { kind: "ConditionalExpr", condition: cond, thenExpr, elseExpr };
+      }
+      if (tok.text === "forall" || tok.text === "forAll" || tok.text === "exists") {
+        const quantified = tryParseQuantifiedExpr(tok.text === "exists" ? "exists" : "forall");
+        if (quantified) return quantified;
       }
       if (match("(")) {
         const { args, namedArgs } = parseCallArguments();
@@ -487,8 +710,13 @@ export function formatSysML2Expr(ast: SysML2ExprAst): string {
       return `(${ast.items.map(formatSysML2Expr).join(", ")})`;
     case "RangeExpr":
       return `${formatSysML2Expr(ast.start)}..${formatSysML2Expr(ast.end)}`;
-    case "LambdaExpr":
-      return `{ ${ast.params.map((p) => `in ${p}; `).join("")}${formatSysML2Expr(ast.body)} }`;
+    case "LambdaExpr": {
+      const paramStr = ast.params.map((p) => `in ${p}; `).join("");
+      const localStr = (ast.localBindings ?? [])
+        .map((b) => `attribute ${b.name} = ${formatSysML2Expr(b.expr)}; `)
+        .join("");
+      return `{ ${paramStr}${localStr}${formatSysML2Expr(ast.body)} }`;
+    }
     case "ArrowExpr":
       if (ast.lambda) return `${formatSysML2Expr(ast.target)}->${ast.fn} ${formatSysML2Expr(ast.lambda)}`;
       if (ast.args) return `${formatSysML2Expr(ast.target)}->${ast.fn}(${ast.args.map(formatSysML2Expr).join(", ")})`;
@@ -501,6 +729,8 @@ export function formatSysML2Expr(ast: SysML2ExprAst): string {
       return `new ${ast.typeName}(${ast.args.map((a) => (a.name ? `${a.name} = ${formatSysML2Expr(a.value)}` : formatSysML2Expr(a.value))).join(", ")})`;
     case "TypeOpExpr":
       return `${formatSysML2Expr(ast.expr)} ${ast.op} ${ast.targetType}`;
+    case "QuantifiedExpr":
+      return `${ast.quantifier} ${ast.varName}${ast.varType ? ` : ${ast.varType}` : ""} | ${formatSysML2Expr(ast.body)}`;
   }
 }
 
@@ -541,7 +771,9 @@ export function sysmlAstSome(ast: SysML2ExprAst, predicate: (node: SysML2ExprAst
     case "SequenceExpr":
       return ast.items.some((i) => sysmlAstSome(i, predicate));
     case "LambdaExpr":
-      return sysmlAstSome(ast.body, predicate);
+      return (
+        (ast.localBindings?.some((b) => sysmlAstSome(b.expr, predicate)) ?? false) || sysmlAstSome(ast.body, predicate)
+      );
     case "ArrowExpr":
       return (
         sysmlAstSome(ast.target, predicate) ||
@@ -550,6 +782,8 @@ export function sysmlAstSome(ast: SysML2ExprAst, predicate: (node: SysML2ExprAst
       );
     case "NewExpr":
       return ast.args.some((a) => sysmlAstSome(a.value, predicate));
+    case "QuantifiedExpr":
+      return sysmlAstSome(ast.body, predicate);
     default:
       return false;
   }
@@ -585,9 +819,16 @@ export function collectExpressionIdentifiers(node: SysML2ExprAst, out = new Set<
     collectExpressionIdentifiers(node.start, out);
     collectExpressionIdentifiers(node.end, out);
   } else if (node.kind === "LambdaExpr") {
+    const bound = new Set(node.params);
+    for (const b of node.localBindings ?? []) {
+      for (const id of collectExpressionIdentifiers(b.expr, new Set())) {
+        if (!bound.has(id)) out.add(id);
+      }
+      bound.add(b.name);
+    }
     const inner = collectExpressionIdentifiers(node.body, new Set());
     for (const id of inner) {
-      if (!node.params.includes(id)) out.add(id);
+      if (!bound.has(id)) out.add(id);
     }
   } else if (node.kind === "ArrowExpr") {
     collectExpressionIdentifiers(node.target, out);
@@ -597,6 +838,13 @@ export function collectExpressionIdentifiers(node: SysML2ExprAst, out = new Set<
     }
   } else if (node.kind === "NewExpr") {
     for (const a of node.args) collectExpressionIdentifiers(a.value, out);
+  } else if (node.kind === "QuantifiedExpr") {
+    const inner = collectExpressionIdentifiers(node.body, new Set());
+    for (const id of inner) {
+      if (id !== node.varName && !id.startsWith(`${node.varName}.`)) {
+        out.add(id);
+      }
+    }
   }
   return out;
 }
@@ -667,8 +915,19 @@ export function rewriteExpressionIdentifiers(
         index: rewriteExpressionIdentifiers(node.index, renames),
       };
     case "LambdaExpr": {
-      const filtered = renames.filter(([src]) => !node.params.includes(src));
-      return { ...node, body: rewriteExpressionIdentifiers(node.body, filtered) };
+      const bound = new Set(node.params);
+      const localBindings = node.localBindings?.map((b) => {
+        const filtered = renames.filter(([src]) => !bound.has(src));
+        const expr = rewriteExpressionIdentifiers(b.expr, filtered);
+        bound.add(b.name);
+        return { name: b.name, expr };
+      });
+      const filtered = renames.filter(([src]) => !bound.has(src));
+      return {
+        ...node,
+        ...(localBindings ? { localBindings } : {}),
+        body: rewriteExpressionIdentifiers(node.body, filtered),
+      };
     }
     case "ArrowExpr":
       return {
@@ -691,6 +950,10 @@ export function rewriteExpressionIdentifiers(
       };
     case "TypeOpExpr":
       return { ...node, expr: rewriteExpressionIdentifiers(node.expr, renames) };
+    case "QuantifiedExpr": {
+      const filtered = renames.filter(([src]) => src !== node.varName && !src.startsWith(`${node.varName}.`));
+      return { ...node, body: rewriteExpressionIdentifiers(node.body, filtered) };
+    }
     default:
       return node;
   }
@@ -726,7 +989,7 @@ function resolveIdentifierInEnv(name: string, env: SysML2Env): number | boolean 
 function evalBuiltinCallValue(
   callee: string,
   args: SysML2Value[],
-  lambda?: { params: string[]; body: SysML2ExprAst },
+  lambda?: Extract<SysML2ExprAst, { kind: "LambdaExpr" }>,
   evalWithEnv?: (node: SysML2ExprAst, extra: Record<string, SysML2Value>) => SysML2Value,
 ): SysML2Value {
   const calleeIdx = callee.lastIndexOf("::");
@@ -738,10 +1001,19 @@ function evalBuiltinCallValue(
     if (seqVal.kind === "undecided") return seqVal;
     const items = seqVal.kind === "sequence" ? seqVal.items : [seqVal];
     const paramName = lambda.params[0] ?? "x";
+    const evalLambdaWithBindings = (paramEnv: Record<string, SysML2Value>): SysML2Value => {
+      const bound: Record<string, SysML2Value> = { ...paramEnv };
+      if (lambda.localBindings) {
+        for (const b of lambda.localBindings) {
+          bound[b.name] = evalWithEnv(b.expr, bound);
+        }
+      }
+      return evalWithEnv(lambda.body, bound);
+    };
     if (fnName === "select" || fnName === "reject") {
       const kept: SysML2Value[] = [];
       for (const item of items) {
-        const res = unwrapSingletonSequence(evalWithEnv(lambda.body, { [paramName]: item }));
+        const res = unwrapSingletonSequence(evalLambdaWithBindings({ [paramName]: item }));
         if (res.kind === "undecided") return res;
         if (res.kind !== "boolean") {
           return makeUndecided("unsupported_construct", `${fnName} predicate did not evaluate to Boolean`);
@@ -755,13 +1027,13 @@ function evalBuiltinCallValue(
     if (fnName === "collect") {
       return {
         kind: "sequence",
-        items: items.map((item) => evalWithEnv(lambda.body, { [paramName]: item })),
+        items: items.map((item) => evalLambdaWithBindings({ [paramName]: item })),
       };
     }
     if (fnName === "forall") {
       let hasUndecided: SysML2Value | null = null;
       for (const item of items) {
-        const res = unwrapSingletonSequence(evalWithEnv(lambda.body, { [paramName]: item }));
+        const res = unwrapSingletonSequence(evalLambdaWithBindings({ [paramName]: item }));
         if (res.kind === "boolean" && !res.value) return { kind: "boolean", value: false };
         if (res.kind === "undecided") hasUndecided = res;
       }
@@ -770,7 +1042,7 @@ function evalBuiltinCallValue(
     if (fnName === "exists") {
       let hasUndecided: SysML2Value | null = null;
       for (const item of items) {
-        const res = unwrapSingletonSequence(evalWithEnv(lambda.body, { [paramName]: item }));
+        const res = unwrapSingletonSequence(evalLambdaWithBindings({ [paramName]: item }));
         if (res.kind === "boolean" && res.value) return { kind: "boolean", value: true };
         if (res.kind === "undecided") hasUndecided = res;
       }
@@ -782,7 +1054,7 @@ function evalBuiltinCallValue(
       const p2 = lambda.params[1] ?? "x";
       let acc = items[0]!;
       for (let i = 1; i < items.length; i++) {
-        acc = evalWithEnv(lambda.body, { [p1]: acc, [p2]: items[i]! });
+        acc = evalLambdaWithBindings({ [p1]: acc, [p2]: items[i]! });
         if (acc.kind === "undecided") return acc;
       }
       return acc;
@@ -1131,6 +1403,40 @@ export function evaluateSysML2Value(
       case "NewExpr":
       case "TypeOpExpr":
         return makeUndecided("unsupported_construct", `Model-level evaluator required for '${node.kind}'`);
+      case "QuantifiedExpr": {
+        if (node.varType === "Boolean") {
+          const evalBool = (b: boolean): SysML2Value =>
+            unwrapSingletonSequence(
+              evalNode(node.body, { ...localEnv, [node.varName]: { kind: "boolean", value: b } }),
+            );
+          const tVal = evalBool(true);
+          const fVal = evalBool(false);
+          if (tVal.kind === "boolean" && fVal.kind === "boolean") {
+            return {
+              kind: "boolean",
+              value: node.quantifier === "forall" ? tVal.value && fVal.value : tVal.value || fVal.value,
+            };
+          }
+          if (node.quantifier === "forall") {
+            if ((tVal.kind === "boolean" && !tVal.value) || (fVal.kind === "boolean" && !fVal.value)) {
+              return { kind: "boolean", value: false };
+            }
+          } else {
+            if ((tVal.kind === "boolean" && tVal.value) || (fVal.kind === "boolean" && fVal.value)) {
+              return { kind: "boolean", value: true };
+            }
+          }
+          return tVal.kind === "undecided"
+            ? tVal
+            : fVal.kind === "undecided"
+              ? fVal
+              : makeUndecided("unsupported_construct", "Quantified Boolean expression could not be decided");
+        }
+        return makeUndecided(
+          "unsupported_construct",
+          `Quantified expression '${node.quantifier} ${node.varName}' over infinite domain requires symbolic quantifier verification`,
+        );
+      }
     }
   };
 

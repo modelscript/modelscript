@@ -93,6 +93,10 @@ export interface ReasonerState {
   objectOneOfMap: Map<string, Set<string>>;
   differentIndividualPairs: Set<string>;
   swrlRules: OWL2SwrlRule[];
+  classToIndividuals: Map<string, Set<string>>;
+  objectPropBySubj: Map<string, Map<string, Set<string>>>;
+  objectPropByObj: Map<string, Map<string, Set<string>>>;
+  dataPropBySubj: Map<string, Map<string, Set<string>>>;
 }
 
 /** Retrieves or creates a `ClassNode` entry for `iri` in `classes`. */
@@ -134,12 +138,104 @@ export function computeAllSuperClassesInState(classes: Map<string, ClassNode>, i
   return node.allSuperClasses;
 }
 
+/** Adds `cls` to `ind`'s type set and keeps `classToIndividuals` in sync, returning true if newly added. */
+export function addIndividualTypeInState(state: ReasonerState, ind: string, cls: string): boolean {
+  let types = state.individualTypes.get(ind);
+  if (!types) {
+    types = new Set<string>();
+    state.individualTypes.set(ind, types);
+  }
+  const added = !types.has(cls);
+  if (added) {
+    types.add(cls);
+  }
+  let inds = state.classToIndividuals.get(cls);
+  if (!inds) {
+    inds = new Set<string>();
+    state.classToIndividuals.set(cls, inds);
+  }
+  inds.add(ind);
+  return added;
+}
+
+/**
+ * Adds a deduplicated object property edge `(subj, prop, obj)` in O(1) via `objectPropBySubj`,
+ * updating `objectPropertyAssertions`, `objectPropBySubj`, and `objectPropByObj`.
+ */
+export function addObjectPropertyEdgeInState(state: ReasonerState, prop: string, subj: string, obj: string): boolean {
+  let bySubj = state.objectPropBySubj.get(prop);
+  if (!bySubj) {
+    bySubj = new Map<string, Set<string>>();
+    state.objectPropBySubj.set(prop, bySubj);
+  }
+  let objs = bySubj.get(subj);
+  if (objs && objs.has(obj)) return false;
+  if (!objs) {
+    objs = new Set<string>();
+    bySubj.set(subj, objs);
+  }
+  objs.add(obj);
+
+  let byObj = state.objectPropByObj.get(prop);
+  if (!byObj) {
+    byObj = new Map<string, Set<string>>();
+    state.objectPropByObj.set(prop, byObj);
+  }
+  let subjs = byObj.get(obj);
+  if (!subjs) {
+    subjs = new Set<string>();
+    byObj.set(obj, subjs);
+  }
+  subjs.add(subj);
+
+  let edges = state.objectPropertyAssertions.get(prop);
+  if (!edges) {
+    edges = [];
+    state.objectPropertyAssertions.set(prop, edges);
+  }
+  edges.push({ subjectIri: subj, objectIri: obj });
+  return true;
+}
+
+/**
+ * Adds a deduplicated data property assertion `(subj, prop, value)` in O(1) via `dataPropBySubj`,
+ * updating `dataPropertyAssertions` and `dataPropBySubj`.
+ */
+export function addDataPropertyAssertionInState(
+  state: ReasonerState,
+  prop: string,
+  subj: string,
+  value: string,
+): boolean {
+  let bySubj = state.dataPropBySubj.get(prop);
+  if (!bySubj) {
+    bySubj = new Map<string, Set<string>>();
+    state.dataPropBySubj.set(prop, bySubj);
+  }
+  let vals = bySubj.get(subj);
+  if (vals && vals.has(value)) return false;
+  if (!vals) {
+    vals = new Set<string>();
+    bySubj.set(subj, vals);
+  }
+  vals.add(value);
+
+  let asserts = state.dataPropertyAssertions.get(prop);
+  if (!asserts) {
+    asserts = [];
+    state.dataPropertyAssertions.set(prop, asserts);
+  }
+  asserts.push({ subjectIri: subj, value });
+  return true;
+}
+
 /** Unifies two individuals via `SameIndividual` equivalence and merges their inferred class memberships. */
 export function unifyIndividualsInState(
   sameIndividualGroups: Map<string, Set<string>>,
   individualTypes: Map<string, Set<string>>,
   ind1: string,
   ind2: string,
+  classToIndividuals?: Map<string, Set<string>>,
 ): boolean {
   if (ind1 === ind2) return false;
   const group1 = sameIndividualGroups.get(ind1) ?? new Set([ind1]);
@@ -165,7 +261,17 @@ export function unifyIndividualsInState(
       t = new Set<string>();
       individualTypes.set(m, t);
     }
-    for (const cls of mergedTypes) t.add(cls);
+    for (const cls of mergedTypes) {
+      t.add(cls);
+      if (classToIndividuals) {
+        let inds = classToIndividuals.get(cls);
+        if (!inds) {
+          inds = new Set<string>();
+          classToIndividuals.set(cls, inds);
+        }
+        inds.add(m);
+      }
+    }
   }
   return true;
 }

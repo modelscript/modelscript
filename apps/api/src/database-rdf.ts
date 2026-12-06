@@ -10,6 +10,8 @@ import type { ClassRow, ComponentRow, ModifierRow } from "./database.js";
 const { namedNode, literal, quad } = DataFactory;
 
 const NS = "https://modelica.org/ontology#";
+const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const IOF_MFG_NS = "https://spec.industrialontologies.org/ontology/mfg/";
 
 /**
  * An RDF/JS Source that executes bulk JOIN SQLite queries once per source instance
@@ -62,6 +64,98 @@ export class SqliteRdfSource implements Source {
     const bySubject = new Map<string, Quad[]>();
     const byPredicate = new Map<string, Quad[]>();
     const byObject = new Map<string, Quad[]>();
+
+    const addQuad = (s: string, p: string, o: NamedNode | Literal) => {
+      const q = quad(namedNode(s), namedNode(p), o);
+      allQuads.push(q);
+      const sList = bySubject.get(s);
+      if (sList) sList.push(q);
+      else bySubject.set(s, [q]);
+      const pList = byPredicate.get(p);
+      if (pList) pList.push(q);
+      else byPredicate.set(p, [q]);
+      const oList = byObject.get(o.value);
+      if (oList) oList.push(q);
+      else byObject.set(o.value, [q]);
+    };
+
+    const emitUri = (s: string, p: string, oStr: string) => addQuad(s, p, namedNode(oStr));
+    const emitLit = (s: string, p: string, oStr: string) => addQuad(s, p, literal(oStr));
+
+    // Emit manufacturing capability triples (independent of Modelica classes)
+    try {
+      const mfgRow = this.#db
+        .prepare(
+          `SELECT kind, taxonomy_json, provides_json, targets_json, tolerance_min_mm, roughness_min_um, max_power_kw, max_temp_k, max_spindle_rpm, certified
+           FROM manufacturing_capabilities
+           WHERE package_name = ? AND version = ?`,
+        )
+        .get(this.#libraryName, this.#libraryVersion) as
+        | {
+            kind: string;
+            taxonomy_json: string | null;
+            provides_json: string | null;
+            targets_json: string | null;
+            tolerance_min_mm: number | null;
+            roughness_min_um: number | null;
+            max_power_kw: number | null;
+            max_temp_k: number | null;
+            max_spindle_rpm: number | null;
+            certified: number;
+          }
+        | undefined;
+
+      if (mfgRow) {
+        const pkgUri = `${this.#libPrefix}package`;
+        const typeMap: Record<string, string> = {
+          ump: `${IOF_MFG_NS}UnitManufacturingProcess`,
+          material: `${IOF_MFG_NS}RawMaterial`,
+          tool: `${IOF_MFG_NS}ManufacturingResource`,
+          "process-plan": `${IOF_MFG_NS}ProcessPlan`,
+        };
+        emitUri(pkgUri, RDF_TYPE, typeMap[mfgRow.kind] ?? `${IOF_MFG_NS}UnitManufacturingProcess`);
+
+        const parseStrArr = (raw: string | null): string[] => {
+          if (!raw) return [];
+          try {
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+          } catch {
+            return [];
+          }
+        };
+
+        for (const trait of parseStrArr(mfgRow.provides_json)) {
+          emitLit(pkgUri, `${IOF_MFG_NS}provides_trait`, trait);
+        }
+        for (const code of parseStrArr(mfgRow.taxonomy_json)) {
+          emitLit(pkgUri, `${IOF_MFG_NS}taxonomy_code`, code);
+        }
+        for (const target of parseStrArr(mfgRow.targets_json)) {
+          emitLit(pkgUri, `${IOF_MFG_NS}execution_target`, target);
+        }
+        if (mfgRow.tolerance_min_mm !== null) {
+          emitLit(pkgUri, `${IOF_MFG_NS}tolerance_min_mm`, String(mfgRow.tolerance_min_mm));
+        }
+        if (mfgRow.roughness_min_um !== null) {
+          emitLit(pkgUri, `${IOF_MFG_NS}roughness_min_um`, String(mfgRow.roughness_min_um));
+        }
+        if (mfgRow.max_power_kw !== null) {
+          emitLit(pkgUri, `${IOF_MFG_NS}max_power_kw`, String(mfgRow.max_power_kw));
+        }
+        if (mfgRow.max_temp_k !== null) {
+          emitLit(pkgUri, `${IOF_MFG_NS}max_temp_k`, String(mfgRow.max_temp_k));
+        }
+        if (mfgRow.max_spindle_rpm !== null) {
+          emitLit(pkgUri, `${IOF_MFG_NS}max_spindle_rpm`, String(mfgRow.max_spindle_rpm));
+        }
+        if (mfgRow.certified === 1) {
+          emitLit(pkgUri, `${IOF_MFG_NS}certified`, "true");
+        }
+      }
+    } catch {
+      // manufacturing_capabilities table may not exist in legacy unit-test DBs
+    }
 
     const classes = this.#db
       .prepare(
@@ -127,23 +221,6 @@ export class SqliteRdfSource implements Source {
       if (list) list.push(row);
       else compsByClass.set(row.class_id, [row]);
     }
-
-    const addQuad = (s: string, p: string, o: NamedNode | Literal) => {
-      const q = quad(namedNode(s), namedNode(p), o);
-      allQuads.push(q);
-      const sList = bySubject.get(s);
-      if (sList) sList.push(q);
-      else bySubject.set(s, [q]);
-      const pList = byPredicate.get(p);
-      if (pList) pList.push(q);
-      else byPredicate.set(p, [q]);
-      const oList = byObject.get(o.value);
-      if (oList) oList.push(q);
-      else byObject.set(o.value, [q]);
-    };
-
-    const emitUri = (s: string, p: string, oStr: string) => addQuad(s, p, namedNode(oStr));
-    const emitLit = (s: string, p: string, oStr: string) => addQuad(s, p, literal(oStr));
 
     for (const cls of classes) {
       const classUri = `${this.#libPrefix}${cls.class_name}`;

@@ -153,6 +153,42 @@
       "types": "./dist/src/layout/autoroute-board.d.ts",
       "default": "./dist/src/layout/autoroute-board.js"
     },
+    "./autoplace": {
+      "types": "./dist/src/layout/autoplace-board.d.ts",
+      "default": "./dist/src/layout/autoplace-board.js"
+    },
+    "./board-builder": {
+      "types": "./dist/src/board-builder.d.ts",
+      "default": "./dist/src/board-builder.js"
+    },
+    "./live-providers": {
+      "types": "./dist/src/live-providers.d.ts",
+      "default": "./dist/src/live-providers.js"
+    },
+    "./local-sync": {
+      "types": "./dist/src/local-sync.d.ts",
+      "default": "./dist/src/local-sync.js"
+    },
+    "./hardware-synthesizer": {
+      "types": "./dist/src/hardware-synthesizer.d.ts",
+      "default": "./dist/src/hardware-synthesizer.js"
+    },
+    "./asset-fetcher-and-order": {
+      "types": "./dist/src/asset-fetcher-and-order.d.ts",
+      "default": "./dist/src/asset-fetcher-and-order.js"
+    },
+    "./rl-placer-policy": {
+      "types": "./dist/src/ml/rl-placer-policy.d.ts",
+      "default": "./dist/src/ml/rl-placer-policy.js"
+    },
+    "./rl-placer-trainer": {
+      "types": "./dist/src/ml/rl-placer-trainer.d.ts",
+      "default": "./dist/src/ml/rl-placer-trainer.js"
+    },
+    "./bridge-server": {
+      "types": "./dist/src/bridge-server.d.ts",
+      "default": "./dist/src/bridge-server.js"
+    },
     "./schematic-editor": {
       "types": "./dist/src/layout/schematic-editor-controller.d.ts",
       "default": "./dist/src/layout/schematic-editor-controller.js"

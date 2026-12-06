@@ -36,11 +36,7 @@ interface DynamicSubNameInfo {
 }
 const dynamicSubNameCache = new WeakMap<DAEBuilder, Map<number, DynamicSubNameInfo | false>>();
 
-function readDynamicSubscriptNameFallback(
-  arena: DAEBuilder,
-  nameId: number,
-  valuesByStringId: Float64Array,
-): number {
+function readDynamicSubscriptNameFallback(arena: DAEBuilder, nameId: number, valuesByStringId: Float64Array): number {
   let cache = dynamicSubNameCache.get(arena);
   if (!cache) {
     cache = new Map();
@@ -251,7 +247,14 @@ function readScalarizedRecord(
     } else if (struct.recordFields.has(childName)) {
       map.set(
         f,
-        readScalarizedRecord(arena, childName, struct.recordFields.get(childName)!, struct, valuesByStringId, depth + 1),
+        readScalarizedRecord(
+          arena,
+          childName,
+          struct.recordFields.get(childName)!,
+          struct,
+          valuesByStringId,
+          depth + 1,
+        ),
       );
     }
   }
@@ -334,6 +337,50 @@ export function canUseScalarFastPath(arena: DAEBuilder, fnArena: DAEBuilder, arg
   return true;
 }
 
+function resolveArrayCtorSubscriptExprId(
+  arena: DAEBuilder,
+  exprId: number,
+  evalScalar: (id: number) => number,
+): number {
+  let rootBaseId = arena.getExprData1(exprId);
+  const subExprChain: number[] = [exprId];
+  while (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.Subscript) {
+    subExprChain.unshift(rootBaseId);
+    rootBaseId = arena.getExprData1(rootBaseId);
+  }
+  if (rootBaseId < 0 || arena.getExprKind(rootBaseId) !== ExprKind.ArrayCtor) {
+    return -1;
+  }
+  let curId = rootBaseId;
+  for (const subNodeId of subExprChain) {
+    const firstSub = arena.getExprLeft(subNodeId);
+    const rawCount = arena.getExprRight(subNodeId);
+    const subCount =
+      rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstSub >= 0 && firstSub !== 0xffffffff ? 1 : 0;
+    for (let s = 0; s < subCount; s++) {
+      if (curId < 0 || arena.getExprKind(curId) !== ExprKind.ArrayCtor) {
+        return -1;
+      }
+      const slotIdx = subNodeId + s;
+      const sExpr =
+        s === 0
+          ? firstSub
+          : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+            ? arena.getExprLeft(slotIdx)
+            : firstSub + s;
+      const idx0 = Math.round(evalScalar(sExpr)) - 1;
+      const count = arena.getExprData1(curId);
+      if (!Number.isFinite(idx0) || idx0 < 0 || idx0 >= count) {
+        return -1;
+      }
+      const redirect = arena.getExprRight(curId);
+      const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : curId;
+      curId = idx0 === 0 ? arena.getExprLeft(curId) : arena.getExprLeft(baseId + idx0);
+    }
+  }
+  return curId;
+}
+
 /**
  * Evaluate a runtime argument expression preserving `ArrayCtor`, scalarized arrays, array slices,
  * and scalarized record objects as rich `ArenaValue`s for `evaluateArenaFunctionCall`.
@@ -354,9 +401,7 @@ export function evaluateArenaArgValue(
       const firstArg = arena.getExprLeft(exprId);
       const argCount = arena.getExprRight(exprId);
       const argIds = argCount > 0 && firstArg >= 0 ? collectArgIds(arena, exprId, firstArg, argCount) : [];
-      const boundArgs = argIds.map((id) =>
-        evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId),
-      );
+      const boundArgs = argIds.map((id) => evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId));
       return {
         __kind: "object",
         fields: new Map<string, ArenaValue>([
@@ -421,6 +466,15 @@ export function evaluateArenaArgValue(
         subIdList.unshift(...chunk);
         curBase = arena.getExprData1(curBase);
       }
+      if (curBase >= 0 && arena.getExprKind(curBase) === ExprKind.ArrayCtor) {
+        const targetId = resolveArrayCtorSubscriptExprId(arena, exprId, (id) =>
+          evaluateArenaRuntime(arena, id, valuesByStringId, preValuesByStringId),
+        );
+        if (targetId >= 0) {
+          return evaluateArenaArgValue(arena, targetId, valuesByStringId, preValuesByStringId);
+        }
+        return 0;
+      }
       if (curBase >= 0 && arena.getExprKind(curBase) === ExprKind.Name) {
         const baseName = arena.interner.resolve(arena.getExprData1(curBase)) ?? "";
         const struct = getArenaStructureMap(arena);
@@ -444,7 +498,9 @@ export function evaluateArenaArgValue(
               );
               const stepId = arena.getExprLeft(sid);
               const stepVal =
-                stepId >= 0 ? Math.round(evaluateArenaRuntime(arena, stepId, valuesByStringId, preValuesByStringId)) : 1;
+                stepId >= 0
+                  ? Math.round(evaluateArenaRuntime(arena, stepId, valuesByStringId, preValuesByStringId))
+                  : 1;
               const stopVal = Math.round(
                 evaluateArenaRuntime(arena, arena.getExprRight(sid), valuesByStringId, preValuesByStringId),
               );
@@ -500,9 +556,7 @@ export function evaluateArenaArgValue(
       if (fnArena) {
         const argIds = collectArgIds(arena, exprId, arena.getExprLeft(exprId), arena.getExprRight(exprId));
         if (!canUseScalarFastPath(arena, fnArena, argIds)) {
-          const richArgs = argIds.map((id) =>
-            evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId),
-          );
+          const richArgs = argIds.map((id) => evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId));
           const res = evaluateArenaFunctionCall(rootArena ?? arena, funcNameId, richArgs);
           if (res !== null && res !== undefined) return res;
         }
@@ -759,6 +813,12 @@ export function evaluateArenaRuntime(
           }
         }
         return firstVal;
+      }
+      if (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.ArrayCtor) {
+        const targetId = resolveArrayCtorSubscriptExprId(arena, exprId, (id) =>
+          evaluateArenaRuntime(arena, id, valuesByStringId, preValuesByStringId),
+        );
+        return targetId >= 0 ? evaluateArenaRuntime(arena, targetId, valuesByStringId, preValuesByStringId) : 0;
       }
       const subName = resolveSubscriptNameRuntime(arena, exprId, valuesByStringId, preValuesByStringId);
       if (subName) {
@@ -1359,9 +1419,7 @@ export function evaluateArenaRuntime(
           }
           if (res !== null && Number.isFinite(res)) return res;
         }
-        const richArgVals = argIds.map((id) =>
-          evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId),
-        );
+        const richArgVals = argIds.map((id) => evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId));
         const cevalRes = evaluateArenaFunctionCall(rootArena ?? arena, funcNameId, richArgVals);
         if (cevalRes !== null && cevalRes !== undefined) {
           lastComplexCallOutputMap.set(arena, cevalRes);

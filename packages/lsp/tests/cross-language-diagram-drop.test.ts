@@ -266,7 +266,7 @@ describe("Cross-Language Diagram Component Drops & Parity Fallback Removal", () 
     let parsed = parsePscx(updated);
 
     assert.ok(!updated.includes("BlackBox_"), "Must not synthesize BlackBox_ UserCmpDefn stubs");
-    assert.ok(!updated.includes("@twin"), "Must not synthesize @twin markers");
+    assert.ok(!updated.includes("@thread"), "Must not synthesize @thread markers");
 
     const userMatches = updated.match(/<User\b[^>]*defn="Controller\.MotorController"/g) ?? [];
     assert.strictEqual(userMatches.length, 2, "Expected two UserCmp instances referencing Controller.MotorController");

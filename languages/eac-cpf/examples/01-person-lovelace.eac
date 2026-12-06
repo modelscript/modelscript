@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<eac-cpf xmlns="urn:isbn:1-931666-33-4">
+  <control>
+    <recordId>EAC-PERSON-1815-LOVELACE</recordId>
+    <maintenanceStatus>revised</maintenanceStatus>
+    <maintenanceAgency>
+      <agencyName>Science Museum Archive</agencyName>
+    </maintenanceAgency>
+  </control>
+  <cpfDescription>
+    <identity>
+      <entityType>person</entityType>
+      <nameEntry>
+        <part localType="surname">Lovelace</part>
+        <part localType="forename">Augusta Ada King, Countess of</part>
+      </nameEntry>
+    </identity>
+    <description>
+      <existDates>
+        <dateRange>
+          <fromDate standardDate="1815-12-10">10 December 1815</fromDate>
+          <toDate standardDate="1852-11-27">27 November 1852</toDate>
+        </dateRange>
+      </existDates>
+      <biogHist>
+        <p>English mathematician and writer chiefly known for her work on Charles Babbage's Analytical Engine.</p>
+      </biogHist>
+    </description>
+  </cpfDescription>
+</eac-cpf>

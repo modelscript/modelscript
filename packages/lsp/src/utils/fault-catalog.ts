@@ -126,14 +126,14 @@ function buildFallbackCatalog(langSlug: string): readonly FaultDefinition[] {
         },
       },
       {
-        id: "ini-twin-drift",
-        title: "@twin cross-file parameter drift",
+        id: "ini-thread-drift",
+        title: "@thread cross-file parameter drift",
         description: "Injects a cross-file digital-thread mismatch (T2001)",
         category: "digital-thread",
         code: "T2001",
         anchor: {
           position: "after",
-          snippet: `\n; @twin: missing_param <-> SysML::Missing.param`,
+          snippet: `\n; @thread: missing_param <-> SysML::Missing.param`,
         },
       },
       {
@@ -152,14 +152,14 @@ function buildFallbackCatalog(langSlug: string): readonly FaultDefinition[] {
 
   return [
     {
-      id: "twin-drift",
-      title: "@twin cross-file parameter drift",
-      description: `Injects an unresolved digital-thread @twin binding for ${upper} (T2001)`,
+      id: "thread-drift",
+      title: "@thread cross-file parameter drift",
+      description: `Injects an unresolved digital-thread @thread binding for ${upper} (T2001)`,
       category: "digital-thread",
       code: "T2001",
       anchor: {
         position: "after",
-        snippet: `\n// @twin: missing_param <-> SysML::Missing.param`,
+        snippet: `\n// @thread: missing_param <-> SysML::Missing.param`,
       },
     },
     {

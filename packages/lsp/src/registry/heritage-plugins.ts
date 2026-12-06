@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { acslLanguage, getAcslDocumentSymbols, getAcslHover, validateAcsl } from "@modelscript/acsl";
+import { adaLanguage, getAdaDocumentSymbols, getAdaHover, validateAda } from "@modelscript/ada";
+import { algol60Language, getAlgol60DocumentSymbols, getAlgol60Hover, validateAlgol60 } from "@modelscript/algol60";
 import { apdlLanguage, getApdlDocumentSymbols, getApdlHover, validateApdl } from "@modelscript/apdl";
+import { aplLanguage, getAplDocumentSymbols, getAplHover, validateApl } from "@modelscript/apl";
 import { aptLanguage, getAptDocumentSymbols, getAptHover, validateApt } from "@modelscript/apt";
 import {
   arinc429Language,
@@ -9,7 +12,16 @@ import {
   getArinc429Hover,
   validateArinc429,
 } from "@modelscript/arinc429";
+import { ascendLanguage, getAscendDocumentSymbols, getAscendHover, validateAscend } from "@modelscript/ascend";
 import { asn1Language, getAsn1DocumentSymbols, getAsn1Hover, validateAsn1 } from "@modelscript/asn1";
+import { avlLanguage, getAvlDocumentSymbols, getAvlHover, validateAvl } from "@modelscript/avl";
+import { blifLanguage, getBlifDocumentSymbols, getBlifHover, validateBlif } from "@modelscript/blif";
+import {
+  bondgraphLanguage,
+  getBondgraphDocumentSymbols,
+  getBondgraphHover,
+  validateBondgraph,
+} from "@modelscript/bondgraph";
 import { bufrLanguage, getBufrDocumentSymbols, getBufrHover, validateBufr } from "@modelscript/bufr";
 import { ceaLanguage, getCeaDocumentSymbols, getCeaHover, validateCea } from "@modelscript/cea";
 import { chemkinLanguage, getChemkinDocumentSymbols, getChemkinHover, validateChemkin } from "@modelscript/chemkin";
@@ -23,6 +35,7 @@ import {
   validateCplexLp,
 } from "@modelscript/cplex-lp";
 import { csmpLanguage, getCsmpDocumentSymbols, getCsmpHover, validateCsmp } from "@modelscript/csmp";
+import { csoundLanguage, getCsoundDocumentSymbols, getCsoundHover, validateCsound } from "@modelscript/csound";
 import { datcomLanguage, getDatcomDocumentSymbols, getDatcomHover, validateDatcom } from "@modelscript/datcom";
 import { doe2Language, getDoe2DocumentSymbols, getDoe2Hover, validateDoe2 } from "@modelscript/doe2";
 import { dxfLanguage, getDxfDocumentSymbols, getDxfHover, validateDxf } from "@modelscript/dxf";
@@ -31,8 +44,18 @@ import { edifLanguage, getEdifDocumentSymbols, getEdifHover, validateEdif } from
 import { endf6Language, getEndf6DocumentSymbols, getEndf6Hover, validateEndf6 } from "@modelscript/endf6";
 import { eslLanguage, getEslDocumentSymbols, getEslHover, validateEsl } from "@modelscript/esl";
 import { esterelLanguage, getEsterelDocumentSymbols, getEsterelHover, validateEsterel } from "@modelscript/esterel";
+import {
+  excellonLanguage,
+  getExcellonDocumentSymbols,
+  getExcellonHover,
+  validateExcellon,
+} from "@modelscript/excellon";
+import { fastaLanguage, getFastaDocumentSymbols, getFastaHover, validateFasta } from "@modelscript/fasta";
 import { fitsLanguage, getFitsDocumentSymbols, getFitsHover, validateFits } from "@modelscript/fits";
+import { forthLanguage, getForthDocumentSymbols, getForthHover, validateForth } from "@modelscript/forth";
+import { gamessLanguage, getGamessDocumentSymbols, getGamessHover, validateGamess } from "@modelscript/gamess";
 import { gamsLanguage, getGamsDocumentSymbols, getGamsHover, solveGams, validateGams } from "@modelscript/gams";
+import { gasp4Language, getGasp4DocumentSymbols, getGasp4Hover, validateGasp4 } from "@modelscript/gasp4";
 import {
   gaussianLanguage,
   getGaussianDocumentSymbols,
@@ -52,6 +75,8 @@ import {
   validateHec1,
 } from "@modelscript/hec1";
 import { getHec2Diagnostics, getHec2DocumentSymbols, getHec2Hover, hec2Language } from "@modelscript/hec2";
+import { getHpglDocumentSymbols, getHpglHover, hpglLanguage, validateHpgl } from "@modelscript/hpgl";
+import { getIdlDocumentSymbols, getIdlHover, idlLanguage, validateIdl } from "@modelscript/idl";
 import { getIeeeCdfDocumentSymbols, getIeeeCdfHover, ieeeCdfLanguage, validateIeeeCdf } from "@modelscript/ieee-cdf";
 import { getIgesDocumentSymbols, getIgesHover, igesLanguage, validateIges } from "@modelscript/iges";
 import { getIhexDocumentSymbols, getIhexHover, ihexLanguage, validateIhex } from "@modelscript/ihex";
@@ -59,10 +84,14 @@ import { getIrig106DocumentSymbols, getIrig106Hover, irig106Language, validateIr
 import { getIucrCifDocumentSymbols, getIucrCifHover, iucrCifLanguage, validateIucrCif } from "@modelscript/iucr-cif";
 import { getJcampDxDocumentSymbols, getJcampDxHover, jcampDxLanguage, validateJcampDx } from "@modelscript/jcamp-dx";
 import { getJedecDocumentSymbols, getJedecHover, jedecLanguage, validateJedec } from "@modelscript/jedec";
+import { getLefDefDocumentSymbols, getLefDefHover, lefDefLanguage, validateLefDef } from "@modelscript/lef-def";
+import { getLispDocumentSymbols, getLispHover, lispLanguage, validateLisp } from "@modelscript/lisp";
 import { getLsDynaDocumentSymbols, getLsDynaHover, lsdynaLanguage, validateLsDyna } from "@modelscript/lsdyna";
 import { getLustreDocumentSymbols, getLustreHover, lustreLanguage, validateLustre } from "@modelscript/lustre";
+import { getMatlabDocumentSymbols, getMatlabHover, matlabLanguage, validateMatlab } from "@modelscript/matlab";
 import { getMcnpDocumentSymbols, getMcnpHover, mcnpLanguage, validateMcnp } from "@modelscript/mcnp";
 import { getMelcorDocumentSymbols, getMelcorHover, melcorLanguage, validateMelcor } from "@modelscript/melcor";
+import { getMimicDocumentSymbols, getMimicHover, mimicLanguage, validateMimic } from "@modelscript/mimic";
 import { getMolfileDocumentSymbols, getMolfileHover, molfileLanguage, validateMolfile } from "@modelscript/molfile";
 import { getMpsDocumentSymbols, getMpsHover, mpsLanguage, validateMps } from "@modelscript/mps";
 import { getNasaCdfDocumentSymbols, getNasaCdfHover, nasaCdfLanguage, validateNasaCdf } from "@modelscript/nasa-cdf";
@@ -75,9 +104,22 @@ import {
   validateNmea0183,
 } from "@modelscript/nmea0183";
 import { getObjDocumentSymbols, getObjHover, objLanguage, validateObj } from "@modelscript/obj";
+import { getOmolaDocumentSymbols, getOmolaHover, omolaLanguage, validateOmola } from "@modelscript/omola";
+import { getOrigenDocumentSymbols, getOrigenHover, origenLanguage, validateOrigen } from "@modelscript/origen";
+import { getPalasmDocumentSymbols, getPalasmHover, palasmLanguage, validatePalasm } from "@modelscript/palasm";
+import { getPds3DocumentSymbols, getPds3Hover, pds3Language, validatePds3 } from "@modelscript/pds3";
+import {
+  getPlankalkulDocumentSymbols,
+  getPlankalkulHover,
+  plankalkulLanguage,
+  validatePlankalkul,
+} from "@modelscript/plankalkul";
 import { getPlot3dDocumentSymbols, getPlot3dHover, plot3dLanguage, validatePlot3d } from "@modelscript/plot3d";
 import { getRinexDocumentSymbols, getRinexHover, rinexLanguage, validateRinex } from "@modelscript/rinex";
+import { getSapDocumentSymbols, getSapHover, sapLanguage, validateSap } from "@modelscript/sap";
 import { getScaleDocumentSymbols, getScaleHover, scaleLanguage, validateScale } from "@modelscript/scale";
+import { getScpiDocumentSymbols, getScpiHover, scpiLanguage, validateScpi } from "@modelscript/scpi";
+import { getSdfDocumentSymbols, getSdfHover, sdfLanguage, validateSdf } from "@modelscript/sdf";
 import { getSdlDocumentSymbols, getSdlHover, sdlLanguage, validateSdl } from "@modelscript/sdl";
 import { getSegyDocumentSymbols, getSegyHover, segyLanguage, validateSegy } from "@modelscript/segy";
 import {
@@ -86,15 +128,31 @@ import {
   simscriptLanguage,
   validateSimscript,
 } from "@modelscript/simscript";
+import {
+  getSimula67DocumentSymbols,
+  getSimula67Hover,
+  simula67Language,
+  validateSimula67,
+} from "@modelscript/simula67";
 import { getSindaDocumentSymbols, getSindaHover, sindaLanguage, validateSinda } from "@modelscript/sinda";
 import { getSlamDocumentSymbols, getSlamHover, slamLanguage, validateSlam } from "@modelscript/slam";
+import {
+  getSpiceKernelsDocumentSymbols,
+  getSpiceKernelsHover,
+  spiceKernelsLanguage,
+  validateSpiceKernels,
+} from "@modelscript/spice-kernels";
 import { getSrecDocumentSymbols, getSrecHover, srecLanguage, validateSrec } from "@modelscript/srec";
 import { getStlDocumentSymbols, getStlHover, stlLanguage, validateStl } from "@modelscript/stl";
+import { getStrudlDocumentSymbols, getStrudlHover, strudlLanguage, validateStrudl } from "@modelscript/strudl";
+import { getTleDocumentSymbols, getTleHover, tleLanguage, validateTle } from "@modelscript/tle";
 import { getTrasysDocumentSymbols, getTrasysHover, trasysLanguage, validateTrasys } from "@modelscript/trasys";
 import { getTrnsysDocumentSymbols, getTrnsysHover, trnsysLanguage, validateTrnsys } from "@modelscript/trnsys";
 import { getUsgsDemDocumentSymbols, getUsgsDemHover, usgsDemLanguage, validateUsgsDem } from "@modelscript/usgs-dem";
 import { getVerilogDocumentSymbols, getVerilogHover, validateVerilog, verilogLanguage } from "@modelscript/verilog";
 import { getVhdlDocumentSymbols, getVhdlHover, validateVhdl, vhdlLanguage } from "@modelscript/vhdl";
+import { getVtkDocumentSymbols, getVtkHover, validateVtk, vtkLanguage } from "@modelscript/vtk";
+import { getZemaxDocumentSymbols, getZemaxHover, validateZemax, zemaxLanguage } from "@modelscript/zemax";
 import type { WorkspaceManager } from "../services/workspace-manager.js";
 import type { LanguageDefLike, PluginCustomHandlers } from "./LanguageRegistry.js";
 import { registerStandardPlugin } from "./standard-plugin.js";
@@ -116,7 +174,7 @@ export interface HeritagePluginSpec {
 }
 
 /**
- * Registers all 63 heritage 1960s–1980s Beta engineering language and data-format plugins with the LSP server.
+ * Registers all 96 heritage 1940s–1990s engineering language and data-format plugins with the LSP server.
  */
 export function registerHeritageLanguagePlugins(
   register: (spec: HeritagePluginSpec) => void = registerStandardPlugin,
@@ -728,6 +786,303 @@ export function registerHeritageLanguagePlugins(
       symbols: getAsn1DocumentSymbols,
       hoverPos: getAsn1Hover,
       validate: validateAsn1,
+    },
+    {
+      id: "simula67",
+      name: "SIMULA 67",
+      extensions: [".sim67", ".sim"],
+      languageDef: simula67Language,
+      symbols: getSimula67DocumentSymbols,
+      hoverPos: getSimula67Hover,
+      validate: validateSimula67,
+    },
+    {
+      id: "mimic",
+      name: "MIMIC / MIDAS",
+      extensions: [".mim", ".mimic", ".midas"],
+      languageDef: mimicLanguage,
+      symbols: getMimicDocumentSymbols,
+      hoverPos: getMimicHover,
+      validate: validateMimic,
+    },
+    {
+      id: "ascend",
+      name: "ASCEND",
+      extensions: [".a4c", ".a4l", ".asc"],
+      languageDef: ascendLanguage,
+      symbols: getAscendDocumentSymbols,
+      hoverPos: getAscendHover,
+      validate: validateAscend,
+    },
+    {
+      id: "omola",
+      name: "OMOLA",
+      extensions: [".om", ".omola"],
+      languageDef: omolaLanguage,
+      symbols: getOmolaDocumentSymbols,
+      hoverPos: getOmolaHover,
+      validate: validateOmola,
+    },
+    {
+      id: "bondgraph",
+      name: "ENPORT / Bond Graph",
+      extensions: [".bg", ".enp", ".enport"],
+      languageDef: bondgraphLanguage,
+      symbols: getBondgraphDocumentSymbols,
+      hoverPos: getBondgraphHover,
+      validate: validateBondgraph,
+    },
+    {
+      id: "gasp4",
+      name: "GASP IV",
+      extensions: [".gasp", ".g4"],
+      languageDef: gasp4Language,
+      symbols: getGasp4DocumentSymbols,
+      hoverPos: getGasp4Hover,
+      validate: validateGasp4,
+    },
+    {
+      id: "matlab",
+      name: "Classic MATLAB M-File",
+      extensions: [".m"],
+      languageDef: matlabLanguage,
+      symbols: getMatlabDocumentSymbols,
+      hoverPos: getMatlabHover,
+      validate: validateMatlab,
+    },
+    {
+      id: "ada",
+      name: "Ada 83 / Ada 95",
+      extensions: [".adb", ".ads", ".ada"],
+      languageDef: adaLanguage,
+      symbols: getAdaDocumentSymbols,
+      hoverPos: getAdaHover,
+      validate: validateAda,
+    },
+    {
+      id: "algol60",
+      name: "ALGOL 60",
+      extensions: [".alg", ".a60", ".algol"],
+      languageDef: algol60Language,
+      symbols: getAlgol60DocumentSymbols,
+      hoverPos: getAlgol60Hover,
+      validate: validateAlgol60,
+    },
+    {
+      id: "apl",
+      name: "APL",
+      extensions: [".apl", ".aplf", ".dyalog"],
+      languageDef: aplLanguage,
+      symbols: getAplDocumentSymbols,
+      hoverPos: getAplHover,
+      validate: validateApl,
+    },
+    {
+      id: "forth",
+      name: "Forth",
+      extensions: [".fth", ".4th", ".forth", ".fs"],
+      languageDef: forthLanguage,
+      symbols: getForthDocumentSymbols,
+      hoverPos: getForthHover,
+      validate: validateForth,
+    },
+    {
+      id: "idl",
+      name: "IDL (Interactive Data Language)",
+      extensions: [".pro", ".idl"],
+      languageDef: idlLanguage,
+      symbols: getIdlDocumentSymbols,
+      hoverPos: getIdlHover,
+      validate: validateIdl,
+    },
+    {
+      id: "plankalkul",
+      name: "Plankalkul",
+      extensions: [".pk", ".plk", ".plankalkul"],
+      languageDef: plankalkulLanguage,
+      symbols: getPlankalkulDocumentSymbols,
+      hoverPos: getPlankalkulHover,
+      validate: validatePlankalkul,
+    },
+    {
+      id: "lisp",
+      name: "LISP 1.5 / Macsyma",
+      extensions: [".lsp", ".lisp", ".mac", ".max"],
+      languageDef: lispLanguage,
+      symbols: getLispDocumentSymbols,
+      hoverPos: getLispHover,
+      validate: validateLisp,
+    },
+    {
+      id: "tle",
+      name: "NORAD TLE",
+      extensions: [".tle", ".3le"],
+      languageDef: tleLanguage,
+      symbols: getTleDocumentSymbols,
+      hoverPos: getTleHover,
+      validate: validateTle,
+    },
+    {
+      id: "spice-kernels",
+      name: "NASA JPL SPICE Text Kernels",
+      extensions: [".tf", ".tpc", ".tls", ".tm", ".ti", ".tsc"],
+      languageDef: spiceKernelsLanguage,
+      symbols: getSpiceKernelsDocumentSymbols,
+      hoverPos: getSpiceKernelsHover,
+      validate: validateSpiceKernels,
+    },
+    {
+      id: "avl",
+      name: "Athena Vortex Lattice & XFOIL",
+      extensions: [".avl", ".mass", ".run", ".airfoil"],
+      languageDef: avlLanguage,
+      symbols: getAvlDocumentSymbols,
+      hoverPos: getAvlHover,
+      validate: validateAvl,
+    },
+    {
+      id: "origen",
+      name: "ORNL ORIGEN / ORIGEN2",
+      extensions: [".ori", ".origen", ".o2"],
+      languageDef: origenLanguage,
+      symbols: getOrigenDocumentSymbols,
+      hoverPos: getOrigenHover,
+      validate: validateOrigen,
+    },
+    {
+      id: "pds3",
+      name: "NASA PDS3 ODL",
+      extensions: [".lbl", ".pds", ".odl"],
+      languageDef: pds3Language,
+      symbols: getPds3DocumentSymbols,
+      hoverPos: getPds3Hover,
+      validate: validatePds3,
+    },
+    {
+      id: "palasm",
+      name: "PALASM / ABEL / CUPL",
+      extensions: [".pal", ".abl", ".pld", ".cupl"],
+      languageDef: palasmLanguage,
+      symbols: getPalasmDocumentSymbols,
+      hoverPos: getPalasmHover,
+      validate: validatePalasm,
+    },
+    {
+      id: "blif",
+      name: "BLIF",
+      extensions: [".blif", ".mv"],
+      languageDef: blifLanguage,
+      symbols: getBlifDocumentSymbols,
+      hoverPos: getBlifHover,
+      validate: validateBlif,
+    },
+    {
+      id: "sdf",
+      name: "IEEE 1497 SDF",
+      extensions: [".sdf", ".sdf3"],
+      languageDef: sdfLanguage,
+      symbols: getSdfDocumentSymbols,
+      hoverPos: getSdfHover,
+      validate: validateSdf,
+    },
+    {
+      id: "lef-def",
+      name: "Cadence LEF / DEF",
+      extensions: [".lef", ".def"],
+      languageDef: lefDefLanguage,
+      symbols: getLefDefDocumentSymbols,
+      hoverPos: getLefDefHover,
+      validate: validateLefDef,
+    },
+    {
+      id: "excellon",
+      name: "Excellon NC Drill",
+      extensions: [".drl", ".xln", ".exc"],
+      languageDef: excellonLanguage,
+      symbols: getExcellonDocumentSymbols,
+      hoverPos: getExcellonHover,
+      validate: validateExcellon,
+    },
+    {
+      id: "hpgl",
+      name: "HP-GL / HP-GL/2",
+      extensions: [".hpgl", ".plt", ".hpg"],
+      languageDef: hpglLanguage,
+      symbols: getHpglDocumentSymbols,
+      hoverPos: getHpglHover,
+      validate: validateHpgl,
+    },
+    {
+      id: "scpi",
+      name: "SCPI / IEEE-488.2 GPIB",
+      extensions: [".scpi", ".gpib"],
+      languageDef: scpiLanguage,
+      symbols: getScpiDocumentSymbols,
+      hoverPos: getScpiHover,
+      validate: validateScpi,
+    },
+    {
+      id: "strudl",
+      name: "MIT ICES STRUDL / GT STRUDL",
+      extensions: [".strudl", ".gti"],
+      languageDef: strudlLanguage,
+      symbols: getStrudlDocumentSymbols,
+      hoverPos: getStrudlHover,
+      validate: validateStrudl,
+    },
+    {
+      id: "sap",
+      name: "UC Berkeley SAP IV / SAP2000",
+      extensions: [".s2k", ".sap", ".sap4"],
+      languageDef: sapLanguage,
+      symbols: getSapDocumentSymbols,
+      hoverPos: getSapHover,
+      validate: validateSap,
+    },
+    {
+      id: "vtk",
+      name: "Legacy ASCII VTK",
+      extensions: [".vtk"],
+      languageDef: vtkLanguage,
+      symbols: getVtkDocumentSymbols,
+      hoverPos: getVtkHover,
+      validate: validateVtk,
+    },
+    {
+      id: "csound",
+      name: "Csound / MUSIC-N",
+      extensions: [".orc", ".sco", ".csd"],
+      languageDef: csoundLanguage,
+      symbols: getCsoundDocumentSymbols,
+      hoverPos: getCsoundHover,
+      validate: validateCsound,
+    },
+    {
+      id: "zemax",
+      name: "Zemax / CODE V",
+      extensions: [".zmx", ".len", ".seq"],
+      languageDef: zemaxLanguage,
+      symbols: getZemaxDocumentSymbols,
+      hoverPos: getZemaxHover,
+      validate: validateZemax,
+    },
+    {
+      id: "gamess",
+      name: "GAMESS / MOPAC",
+      extensions: [".gms", ".mop", ".zmat"],
+      languageDef: gamessLanguage,
+      symbols: getGamessDocumentSymbols,
+      hoverPos: getGamessHover,
+      validate: validateGamess,
+    },
+    {
+      id: "fasta",
+      name: "FASTA / FASTQ",
+      extensions: [".fastq", ".fna", ".faa", ".fasta", ".fa"],
+      languageDef: fastaLanguage,
+      symbols: getFastaDocumentSymbols,
+      hoverPos: getFastaHover,
+      validate: validateFasta,
     },
   ];
 

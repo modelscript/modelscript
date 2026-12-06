@@ -1,0 +1,12 @@
+{
+  "id": "avl-01-rectangular-wing",
+  "lang": "avl",
+  "subFormats": ["avl"],
+  "difficulty": 1,
+  "title": "Rectangular Wing (AVL)",
+  "description": "Subsonic rectangular wing with NACA 2412 airfoil sections and spanwise YDUPLICATE symmetry in Athena Vortex Lattice format.",
+  "category": "Retro Engineering",
+  "tags": ["avl"],
+  "activeFile": "wing.avl",
+  "isDefaultStarter": true
+}

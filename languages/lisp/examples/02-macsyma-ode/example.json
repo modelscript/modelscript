@@ -1,0 +1,12 @@
+{
+  "id": "lisp-02-macsyma-ode",
+  "lang": "lisp",
+  "subFormats": ["lisp"],
+  "difficulty": 2,
+  "title": "Macsyma Symbolic Harmonic Oscillator ODE",
+  "description": "Formulates a second-order harmonic oscillator differential equation in Macsyma using quoted 'diff and ode2.",
+  "category": "Retro Engineering",
+  "tags": ["lisp"],
+  "activeFile": "harmonic.mac",
+  "isDefaultStarter": false
+}

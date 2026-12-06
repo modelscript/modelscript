@@ -6,7 +6,14 @@
 
 import { axiomEqual } from "./axiom-utils.js";
 import type { OWL2Axiom } from "./owl2-types.js";
-import { ensureClassInState, unifyIndividualsInState, type ReasonerState } from "./reasoner-state.js";
+import {
+  addDataPropertyAssertionInState,
+  addIndividualTypeInState,
+  addObjectPropertyEdgeInState,
+  ensureClassInState,
+  unifyIndividualsInState,
+  type ReasonerState,
+} from "./reasoner-state.js";
 
 /** Indexes a single OWL 2 axiom into the reasoner's internal class, property, and individual tables. */
 export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): void {
@@ -77,25 +84,13 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
     }
 
     case "ObjectPropertyAssertion": {
-      const edges = state.objectPropertyAssertions.get(axiom.propertyIri);
-      const edge = { subjectIri: axiom.subjectIri, objectIri: axiom.objectIri };
-      if (edges) {
-        edges.push(edge);
-      } else {
-        state.objectPropertyAssertions.set(axiom.propertyIri, [edge]);
-      }
+      addObjectPropertyEdgeInState(state, axiom.propertyIri, axiom.subjectIri, axiom.objectIri);
       break;
     }
 
     case "DataPropertyAssertion": {
       state.rawDataPropertyAssertions.push(axiom);
-      const assertions = state.dataPropertyAssertions.get(axiom.propertyIri);
-      const assertion = { subjectIri: axiom.subjectIri, value: axiom.value };
-      if (assertions) {
-        assertions.push(assertion);
-      } else {
-        state.dataPropertyAssertions.set(axiom.propertyIri, [assertion]);
-      }
+      addDataPropertyAssertionInState(state, axiom.propertyIri, axiom.subjectIri, axiom.value);
       break;
     }
 
@@ -107,12 +102,7 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
     }
 
     case "ClassAssertion": {
-      const types = state.individualTypes.get(axiom.individualIri);
-      if (types) {
-        types.add(axiom.classIri);
-      } else {
-        state.individualTypes.set(axiom.individualIri, new Set([axiom.classIri]));
-      }
+      addIndividualTypeInState(state, axiom.individualIri, axiom.classIri);
       break;
     }
 
@@ -130,9 +120,11 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
     case "SameIndividual": {
       for (let i = 0; i < axiom.individualIris.length; i++) {
         for (let j = i + 1; j < axiom.individualIris.length; j++) {
-          const a = axiom.individualIris[i]!;
-          const b = axiom.individualIris[j]!;
-          unifyIndividualsInState(state.sameIndividualGroups, state.individualTypes, a, b);
+          const a = axiom.individualIris[i];
+          const b = axiom.individualIris[j];
+          if (a !== undefined && b !== undefined) {
+            unifyIndividualsInState(state.sameIndividualGroups, state.individualTypes, a, b, state.classToIndividuals);
+          }
         }
       }
       break;
@@ -251,43 +243,50 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
     }
 
     case "SymmetricObjectProperty": {
-      const edges = state.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-      const toAdd: { subjectIri: string; objectIri: string }[] = [];
-      for (const e of edges) {
-        if (!edges.some((ex) => ex.subjectIri === e.objectIri && ex.objectIri === e.subjectIri)) {
-          toAdd.push({ subjectIri: e.objectIri, objectIri: e.subjectIri });
+      const edges = state.objectPropertyAssertions.get(axiom.propertyIri);
+      if (edges) {
+        const len = edges.length;
+        for (let i = 0; i < len; i++) {
+          const e = edges[i];
+          if (e) {
+            addObjectPropertyEdgeInState(state, axiom.propertyIri, e.objectIri, e.subjectIri);
+          }
         }
       }
-      for (const add of toAdd) edges.push(add);
-      state.objectPropertyAssertions.set(axiom.propertyIri, edges);
       break;
     }
 
     case "InverseObjectProperty": {
-      const edgesR = state.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-      const edgesS = state.objectPropertyAssertions.get(axiom.inversePropertyIri) ?? [];
-      for (const e of edgesR) {
-        if (!edgesS.some((ex) => ex.subjectIri === e.objectIri && ex.objectIri === e.subjectIri)) {
-          edgesS.push({ subjectIri: e.objectIri, objectIri: e.subjectIri });
+      const edgesR = state.objectPropertyAssertions.get(axiom.propertyIri);
+      const lenR = edgesR ? edgesR.length : 0;
+      const edgesS = state.objectPropertyAssertions.get(axiom.inversePropertyIri);
+      const lenS = edgesS ? edgesS.length : 0;
+      if (edgesR) {
+        for (let i = 0; i < lenR; i++) {
+          const e = edgesR[i];
+          if (e) {
+            addObjectPropertyEdgeInState(state, axiom.inversePropertyIri, e.objectIri, e.subjectIri);
+          }
         }
       }
-      for (const e of edgesS) {
-        if (!edgesR.some((ex) => ex.subjectIri === e.objectIri && ex.objectIri === e.subjectIri)) {
-          edgesR.push({ subjectIri: e.objectIri, objectIri: e.subjectIri });
+      if (edgesS) {
+        for (let i = 0; i < lenS; i++) {
+          const e = edgesS[i];
+          if (e) {
+            addObjectPropertyEdgeInState(state, axiom.propertyIri, e.objectIri, e.subjectIri);
+          }
         }
       }
-      state.objectPropertyAssertions.set(axiom.propertyIri, edgesR);
-      state.objectPropertyAssertions.set(axiom.inversePropertyIri, edgesS);
       break;
     }
 
     case "UniversalRestriction": {
-      const edges = state.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-      for (const e of edges) {
-        if (!axiom.classIri || (state.individualTypes.get(e.subjectIri)?.has(axiom.classIri) ?? false)) {
-          const types = state.individualTypes.get(e.objectIri) ?? new Set();
-          types.add(axiom.targetClassIri);
-          state.individualTypes.set(e.objectIri, types);
+      const edges = state.objectPropertyAssertions.get(axiom.propertyIri);
+      if (edges) {
+        for (const e of edges) {
+          if (!axiom.classIri || (state.individualTypes.get(e.subjectIri)?.has(axiom.classIri) ?? false)) {
+            addIndividualTypeInState(state, e.objectIri, axiom.targetClassIri);
+          }
         }
       }
       break;
@@ -304,13 +303,10 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
     }
 
     case "SelfRestriction": {
-      for (const [indIri, types] of state.individualTypes) {
-        if (types.has(axiom.classIri)) {
-          const edges = state.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-          if (!edges.some((e) => e.subjectIri === indIri && e.objectIri === indIri)) {
-            edges.push({ subjectIri: indIri, objectIri: indIri });
-            state.objectPropertyAssertions.set(axiom.propertyIri, edges);
-          }
+      const inds = state.classToIndividuals.get(axiom.classIri);
+      if (inds) {
+        for (const indIri of inds) {
+          addObjectPropertyEdgeInState(state, axiom.propertyIri, indIri, indIri);
         }
       }
       break;
@@ -326,9 +322,7 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
       }
       for (const ind of axiom.individualIris) {
         nomSet.add(ind);
-        const types = state.individualTypes.get(ind) ?? new Set();
-        types.add(axiom.classIri);
-        state.individualTypes.set(ind, types);
+        addIndividualTypeInState(state, ind, axiom.classIri);
       }
       break;
     }
@@ -407,8 +401,17 @@ export function indexAxiomIntoState(state: ReasonerState, axiom: OWL2Axiom): voi
 
 /** Retracts a single OWL 2 axiom from the reasoner's internal tables. */
 export function removeAxiomFromState(state: ReasonerState, axiom: OWL2Axiom): void {
-  const idx = state.axioms.findIndex((a) => axiomEqual(a, axiom));
-  if (idx !== -1) state.axioms.splice(idx, 1);
+  // Reverse scan + swap-and-pop makes removing recently asserted axioms O(1)
+  for (let i = state.axioms.length - 1; i >= 0; i--) {
+    const candidate = state.axioms[i];
+    if (candidate && axiomEqual(candidate, axiom)) {
+      const last = state.axioms.pop();
+      if (i < state.axioms.length && last !== undefined) {
+        state.axioms[i] = last;
+      }
+      break;
+    }
+  }
 
   switch (axiom.type) {
     case "SubClassOf": {
@@ -450,8 +453,29 @@ export function removeAxiomFromState(state: ReasonerState, axiom: OWL2Axiom): vo
     case "ObjectPropertyAssertion": {
       const edges = state.objectPropertyAssertions.get(axiom.propertyIri);
       if (edges) {
-        const edgeIdx = edges.findIndex((e) => e.subjectIri === axiom.subjectIri && e.objectIri === axiom.objectIri);
-        if (edgeIdx !== -1) edges.splice(edgeIdx, 1);
+        let edgeIdx = -1;
+        for (let i = edges.length - 1; i >= 0; i--) {
+          const e = edges[i];
+          if (e && e.subjectIri === axiom.subjectIri && e.objectIri === axiom.objectIri) {
+            edgeIdx = i;
+            break;
+          }
+        }
+        if (edgeIdx !== -1) {
+          const last = edges.pop();
+          if (edgeIdx < edges.length && last !== undefined) {
+            edges[edgeIdx] = last;
+          }
+          const bySubj = state.objectPropBySubj.get(axiom.propertyIri);
+          const objs = bySubj?.get(axiom.subjectIri);
+          objs?.delete(axiom.objectIri);
+          if (objs && objs.size === 0) bySubj?.delete(axiom.subjectIri);
+
+          const byObj = state.objectPropByObj.get(axiom.propertyIri);
+          const subjs = byObj?.get(axiom.objectIri);
+          subjs?.delete(axiom.subjectIri);
+          if (subjs && subjs.size === 0) byObj?.delete(axiom.objectIri);
+        }
       }
       break;
     }
@@ -459,6 +483,9 @@ export function removeAxiomFromState(state: ReasonerState, axiom: OWL2Axiom): vo
     case "ClassAssertion": {
       const types = state.individualTypes.get(axiom.individualIri);
       types?.delete(axiom.classIri);
+      const inds = state.classToIndividuals.get(axiom.classIri);
+      inds?.delete(axiom.individualIri);
+      if (inds && inds.size === 0) state.classToIndividuals.delete(axiom.classIri);
       break;
     }
 
@@ -552,7 +579,13 @@ export function removeAxiomFromState(state: ReasonerState, axiom: OWL2Axiom): vo
       const assertions = state.dataPropertyAssertions.get(axiom.propertyIri);
       if (assertions) {
         const aIdx = assertions.findIndex((a) => a.subjectIri === axiom.subjectIri && a.value === axiom.value);
-        if (aIdx !== -1) assertions.splice(aIdx, 1);
+        if (aIdx !== -1) {
+          assertions.splice(aIdx, 1);
+          const bySubj = state.dataPropBySubj.get(axiom.propertyIri);
+          const vals = bySubj?.get(axiom.subjectIri);
+          vals?.delete(axiom.value);
+          if (vals && vals.size === 0) bySubj?.delete(axiom.subjectIri);
+        }
       }
       break;
     }
@@ -638,4 +671,8 @@ export function clearReasonerState(state: ReasonerState): void {
   state.individualTypes.clear();
   state.objectPropertyAssertions.clear();
   state.dataPropertyAssertions.clear();
+  state.classToIndividuals.clear();
+  state.objectPropBySubj.clear();
+  state.objectPropByObj.clear();
+  state.dataPropBySubj.clear();
 }

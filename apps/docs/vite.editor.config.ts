@@ -512,6 +512,66 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
   };
 }
 
+/**
+ * Replaces multi-megabyte static catalog JSON/snapshot tables (kerml-snapshot, PSCAD Master Library)
+ * with empty mutable arrays in the docs-editor client & worker bundles. PscadPanel hydrates diagram
+ * SVGs lazily on demand from `/lsp/server/dist/pscad-master-lib-diagrams.json.gz`.
+ */
+function createExternalizeHeavyCatalogsPlugin() {
+  const VIRTUAL_IDS = {
+    kerml: "\0ext-catalog:sysml2-kerml-snapshot",
+    pscadSymbols: "\0ext-catalog:pscad-master-lib-symbols",
+    pscadDiagrams: "\0ext-catalog:pscad-master-lib-diagrams",
+  } as const;
+
+  const RE_KERML = /[/\\]languages[/\\]sysml2[/\\](?:src-gen|dist[/\\]src-gen)[/\\]kerml-snapshot\.(?:ts|js)$/;
+  const RE_PSCAD_SYMBOLS =
+    /[/\\]languages[/\\]pscad[/\\](?:src|dist(?:[/\\]src)?)[/\\]catalog[/\\]pscad-master-lib-symbols\.json$/;
+  const RE_PSCAD_DIAGRAMS =
+    /[/\\]languages[/\\]pscad[/\\](?:src|dist(?:[/\\]src)?)[/\\]catalog[/\\]pscad-master-lib-diagrams\.json$/;
+
+  function matchVirtual(resolvedId: string | undefined): string | null {
+    if (!resolvedId) return null;
+    const clean = resolvedId.split("?")[0];
+    if (RE_KERML.test(clean)) return VIRTUAL_IDS.kerml;
+    if (RE_PSCAD_SYMBOLS.test(clean)) return VIRTUAL_IDS.pscadSymbols;
+    if (RE_PSCAD_DIAGRAMS.test(clean)) return VIRTUAL_IDS.pscadDiagrams;
+    return null;
+  }
+
+  return {
+    name: "externalize-heavy-catalogs",
+    enforce: "pre" as const,
+    async resolveId(
+      this: { resolve: (s: string, imp?: string, opts?: { skipSelf?: boolean }) => Promise<{ id: string } | null> },
+      source: string,
+      importer?: string,
+    ) {
+      if (source.startsWith("\0ext-catalog:")) return source;
+      const direct = matchVirtual(source);
+      if (direct) return direct;
+      if (
+        source.includes("kerml-snapshot") ||
+        source.includes("pscad-master-lib-symbols") ||
+        source.includes("pscad-master-lib-diagrams")
+      ) {
+        const resolved = await this.resolve(source, importer, { skipSelf: true });
+        return matchVirtual(resolved?.id);
+      }
+      return null;
+    },
+    load(id: string) {
+      if (id === VIRTUAL_IDS.kerml) {
+        return 'export const KERML_STDLIB_URI = "sysml2://stdlib/KerML.sysml";\nexport const kermlStdlibEntries = [];\n';
+      }
+      if (id === VIRTUAL_IDS.pscadSymbols || id === VIRTUAL_IDS.pscadDiagrams) {
+        return "export default [];\n";
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
   publicDir: false,
@@ -525,11 +585,16 @@ export default defineConfig({
     react(),
     createBrowserNodeBuiltinsShimPlugin(),
     createDisabledDocsModulesStubPlugin(),
+    createExternalizeHeavyCatalogsPlugin(),
     modelscriptLanguageUiPlugin(),
   ],
   worker: {
     format: "es",
-    plugins: () => [createBrowserNodeBuiltinsShimPlugin(), createDisabledDocsModulesStubPlugin()],
+    plugins: () => [
+      createBrowserNodeBuiltinsShimPlugin(),
+      createDisabledDocsModulesStubPlugin(),
+      createExternalizeHeavyCatalogsPlugin(),
+    ],
   },
   resolve: {
     dedupe: ["react", "react-dom", "@primer/react", "three"],

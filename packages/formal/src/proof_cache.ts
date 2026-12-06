@@ -294,3 +294,25 @@ export class VerificationProofCache {
     return cache;
   }
 }
+
+let sharedProofCacheInstance: VerificationProofCache | undefined;
+
+/**
+ * Computes a deterministic content-addressed SHA-256 fingerprint for C/Fortran
+ * source buffers and optional analysis salt (browser- and Node-safe).
+ */
+export function computeSourceFingerprint(source: string, salt?: string): string {
+  const payload = salt !== undefined ? `${salt}\0${source}` : source;
+  return ProofManifestGenerator.hashContent(payload);
+}
+
+/**
+ * Returns the process-wide shared {@link VerificationProofCache} for memoizing
+ * expensive fixpoint and CEGAR verification results across LSP validations.
+ */
+export function getSharedVerificationProofCache(): VerificationProofCache {
+  if (!sharedProofCacheInstance) {
+    sharedProofCacheInstance = new VerificationProofCache();
+  }
+  return sharedProofCacheInstance;
+}

@@ -28,9 +28,11 @@ export {
 } from "./EngineeringRotunda.js";
 export {
   RotundaEnvironment,
+  SceneBackdropAndHdriSync,
   getEnvironmentSceneBackdrop,
   type EnvironmentSceneBackdrop,
   type RotundaEnvironmentProps,
+  type SceneBackdropSyncProps,
 } from "./environments.js";
 export {
   FloatingLibraryPanel3D,
@@ -364,6 +366,17 @@ export {
   type SpatialMagneticWiresProps,
 } from "./SpatialMagneticWires.js";
 export {
+  ROTUNDA_SPLAT_PREFS_STORAGE_KEY,
+  SparkSplatEnvironment,
+  isSupportedSplatUrl,
+  loadPersistedSplatPreferences,
+  resolveActiveSplatConfig,
+  savePersistedSplatPreferences,
+  type ResolvedSplatEnvironmentConfig,
+  type RotundaPersistedSplatPrefs,
+  type SparkSplatEnvironmentProps,
+} from "./splat-environment.js";
+export {
   ExtrudedIconCache,
   buildExtrudedIconBundle,
   createChamferedWaferGeometry,
@@ -452,6 +465,8 @@ export {
   type RotundaDeskLayout,
   type RotundaEnvironmentId,
   type RotundaEnvironmentMeta,
+  type RotundaEnvironmentRenderMode,
+  type RotundaEnvironmentSplatConfig,
   type RotundaInspectorData,
   type RotundaModelEntry,
   type RotundaModelKind,
@@ -460,6 +475,8 @@ export {
   type RotundaScaleMode,
   type RotundaScenarioPreset,
   type RotundaSimulationData,
+  type RotundaSplatEnvironmentMap,
+  type RotundaSplatLoadStatus,
   type RotundaState,
   type RotundaWorkspaceFile,
 } from "./types.js";

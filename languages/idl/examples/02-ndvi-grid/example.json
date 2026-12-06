@@ -1,0 +1,12 @@
+{
+  "id": "idl-02-ndvi-grid",
+  "lang": "idl",
+  "subFormats": ["idl"],
+  "difficulty": 2,
+  "title": "Remote-Sensing NDVI Spectral Index",
+  "description": "Computes the Normalized Difference Vegetation Index (NDVI) from Red and Near-Infrared reflectance bands.",
+  "category": "Retro Engineering",
+  "tags": ["idl", "remote-sensing", "ndvi"],
+  "activeFile": "ndvi.idl",
+  "isDefaultStarter": false
+}

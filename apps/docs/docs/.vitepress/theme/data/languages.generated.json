@@ -113,7 +113,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 119
+    "ruleCount": 121
   },
   {
     "slug": "reqif",
@@ -354,6 +354,59 @@
     "ruleCount": 14
   },
   {
+    "slug": "ifc",
+    "name": "IFC (ISO 16739)",
+    "sidebar": "IFC BIM (ISO 16739)",
+    "ext": ".ifc, .ifcspf",
+    "role": "BIM geometry, IDS/Z3 code compliance, 4D/5D/6D & multi-physics",
+    "group": "geometry",
+    "pkgName": "@modelscript/ifc",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx ifc",
+    "actions": [
+      "inspect",
+      "lint",
+      "ids",
+      "clash",
+      "verify",
+      "floorplan",
+      "dae",
+      "tgg",
+      "repair",
+      "optimize",
+      "diff",
+      "bcf",
+      "fea",
+      "cfd",
+      "campus",
+      "lifecycle",
+      "to-usd",
+      "to-json",
+      "from-json",
+      "to-xml",
+      "from-xml",
+      "to-zip",
+      "from-zip",
+      "where-check"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "code"
+    },
+    "ruleCount": 22
+  },
+  {
     "slug": "qif",
     "name": "QIF (ISO 23952)",
     "sidebar": "QIF Digital Metrology",
@@ -559,8 +612,8 @@
       "diagram": false,
       "simulation": false,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 7
   },
@@ -662,7 +715,7 @@
       "diagram": true,
       "simulation": true,
       "threeD": false,
-      "inspector": false,
+      "inspector": true,
       "defaultView": "diagram"
     },
     "ruleCount": 10
@@ -978,7 +1031,7 @@
       "diagram": true,
       "simulation": true,
       "threeD": true,
-      "inspector": false,
+      "inspector": true,
       "defaultView": "diagram"
     },
     "ruleCount": 11
@@ -1017,7 +1070,7 @@
       "diagram": true,
       "simulation": true,
       "threeD": false,
-      "inspector": false,
+      "inspector": true,
       "defaultView": "diagram"
     },
     "ruleCount": 13
@@ -1182,8 +1235,8 @@
       "diagram": false,
       "simulation": false,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 7
   },
@@ -1503,8 +1556,8 @@
       "diagram": false,
       "simulation": true,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 10
   },
@@ -1589,8 +1642,8 @@
       "diagram": false,
       "simulation": false,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 5
   },
@@ -1627,8 +1680,8 @@
       "diagram": false,
       "simulation": false,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 4
   },
@@ -2286,8 +2339,8 @@
       "diagram": false,
       "simulation": false,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 7
   },
@@ -2483,7 +2536,8 @@
       "from-ipc2581",
       "to-idx",
       "to-specctra",
-      "to-spice"
+      "to-spice",
+      "bridge"
     ],
     "capabilities": {
       "parse": true,
@@ -3054,8 +3108,8 @@
       "diagram": false,
       "simulation": true,
       "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 8
   },
@@ -3400,6 +3454,202 @@
     "ruleCount": 10
   },
   {
+    "slug": "dexpi",
+    "name": "DEXPI / Proteus XML",
+    "sidebar": "DEXPI P&ID (.dexpi)",
+    "ext": ".dexpi, .pid.xml",
+    "role": "Process plant P&ID equipment, piping topology & ISA-5.1 schematics",
+    "group": "process",
+    "pkgName": "@modelscript/dexpi",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "batchml",
+    "name": "ISA-88 BatchML",
+    "sidebar": "ISA-88 BatchML (.batchml)",
+    "ext": ".batchml, .b2mml.xml",
+    "role": "B2MML master recipes, procedural state machines & equipment bindings",
+    "group": "process",
+    "pkgName": "@modelscript/batchml",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "dwsim",
+    "name": "DWSIM",
+    "sidebar": "DWSIM Flowsheets",
+    "ext": ".dwxmz, .dwsim.xml",
+    "role": "Chemical process flowsheets, thermodynamic flash & DEXPI bridging",
+    "group": "process",
+    "pkgName": "@modelscript/dwsim",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "thermoml",
+    "name": "ThermoML",
+    "sidebar": "ThermoML Property Data",
+    "ext": ".thermoml, .tml.xml",
+    "role": "IUPAC experimental thermophysical & phase-equilibrium property XML",
+    "group": "process",
+    "pkgName": "@modelscript/thermoml",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "lammps",
+    "name": "LAMMPS",
+    "sidebar": "LAMMPS Molecular Dynamics",
+    "ext": ".in, .lmp, .lammps",
+    "role": "Molecular dynamics input scripts, force fields & ensemble observables",
+    "group": "process",
+    "pkgName": "@modelscript/lammps",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "gromacs",
+    "name": "GROMACS",
+    "sidebar": "GROMACS MD & Topologies",
+    "ext": ".mdp, .top, .itp",
+    "role": "Biomolecular MD parameters, topologies & thermostat/barostat ODEs",
+    "group": "process",
+    "pkgName": "@modelscript/gromacs",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "inchi",
+    "name": "InChI / SMARTS / SMIRKS",
+    "sidebar": "InChI, SMARTS & SMIRKS",
+    "ext": ".inchi, .smarts, .smirks",
+    "role": "IUPAC layered chemical identifiers, substructure queries & reaction stoichiometry",
+    "group": "process",
+    "pkgName": "@modelscript/inchi",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
     "slug": "sbml",
     "name": "SBML",
     "sidebar": "SBML Systems Biology",
@@ -3434,7 +3684,7 @@
       "inspector": false,
       "defaultView": "diagram"
     },
-    "ruleCount": 10
+    "ruleCount": 13
   },
   {
     "slug": "antimony",
@@ -3623,6 +3873,34 @@
     "ruleCount": 10
   },
   {
+    "slug": "pharmml",
+    "name": "PharmML",
+    "sidebar": "PharmML Pharmacometrics",
+    "ext": ".pharmml, .xml",
+    "role": "DDMoRe NLME variability, structural PK/PD ODEs & trial designs",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/pharmml",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
     "slug": "pdb",
     "name": "PDB / mmCIF",
     "sidebar": "PDB Macromolecular 3D",
@@ -3652,6 +3930,174 @@
       "defaultView": "diagram"
     },
     "ruleCount": 10
+  },
+  {
+    "slug": "mmcif",
+    "name": "PDBx / mmCIF",
+    "sidebar": "PDBx / mmCIF Structures",
+    "ext": ".cif, .mmcif",
+    "role": "Macromolecular crystallographic loop tables, radius of gyration & DAE observables",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/mmcif",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "cobra",
+    "name": "COBRA / Escher",
+    "sidebar": "COBRA / Escher GEMs",
+    "ext": ".cobra.json, .escher.json",
+    "role": "Genome-scale metabolic reconstructions, flux bounds & stoichiometric ODEs",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/cobra",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "kappa",
+    "name": "Kappa",
+    "sidebar": "Kappa Rule Networks",
+    "ext": ".ka",
+    "role": "Site-graph rule-based biochemical signaling & mass-action ODE expansion",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/kappa",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "autoprotocol",
+    "name": "Autoprotocol",
+    "sidebar": "Autoprotocol Lab Robotics",
+    "ext": ".ap.json, .autoprotocol.json",
+    "role": "Automated liquid-handling, thermocycling & container volume/thermal DAEs",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/autoprotocol",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "allotrope",
+    "name": "Allotrope ASM",
+    "sidebar": "Allotrope ASM Analytics",
+    "ext": ".asm.json, .allotrope.json",
+    "role": "Analytical chemistry & chromatography ASM JSON channels and peak reconstructions",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/allotrope",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "physicell",
+    "name": "PhysiCell / MultiCellDS",
+    "sidebar": "PhysiCell Multicellular",
+    "ext": ".physicell.xml, .multicellds.xml",
+    "role": "Multicellular agent-based tissue microenvironments & substrate diffusion DAEs",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/physicell",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": "msx lint",
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
   },
   {
     "slug": "genbank",
@@ -5786,5 +6232,1741 @@
       "defaultView": "inspector"
     },
     "ruleCount": 17
+  },
+  {
+    "slug": "ada",
+    "name": "Ada 83/2012",
+    "sidebar": "Ada",
+    "ext": ".adb",
+    "role": "Safety-critical Ada packages, tasks, contracts & DAE lowering",
+    "group": "aerospace",
+    "pkgName": "@modelscript/ada",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "algol60",
+    "name": "ALGOL 60",
+    "sidebar": "ALGOL 60",
+    "ext": ".alg",
+    "role": "Historical ALGOL 60 block-structured numerical algorithms",
+    "group": "core",
+    "pkgName": "@modelscript/algol60",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "apl",
+    "name": "APL",
+    "sidebar": "APL Array Language",
+    "ext": ".apl",
+    "role": "Interactive array-oriented mathematical notation & tensor kernels",
+    "group": "core",
+    "pkgName": "@modelscript/apl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "ascend",
+    "name": "ASCEND",
+    "sidebar": "ASCEND Equation Models",
+    "ext": ".a4c",
+    "role": "Declarative equation-based process & engineering modeling",
+    "group": "process",
+    "pkgName": "@modelscript/ascend",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "avl",
+    "name": "MIT AVL",
+    "sidebar": "MIT AVL Aerodynamics",
+    "ext": ".avl",
+    "role": "Athena Vortex Lattice aerodynamic stability & trim analysis",
+    "group": "aerospace",
+    "pkgName": "@modelscript/avl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 12
+  },
+  {
+    "slug": "blif",
+    "name": "Berkeley BLIF",
+    "sidebar": "Berkeley BLIF",
+    "ext": ".blif",
+    "role": "Berkeley Logic Interchange Format gate-level netlists & FSMs",
+    "group": "electronics",
+    "pkgName": "@modelscript/blif",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 11
+  },
+  {
+    "slug": "bondgraph",
+    "name": "Bond Graph",
+    "sidebar": "Bond Graph",
+    "ext": ".bg",
+    "role": "Multi-domain power-port bond graph causality & state-space DAE",
+    "group": "core",
+    "pkgName": "@modelscript/bondgraph",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "csound",
+    "name": "Csound",
+    "sidebar": "Csound Audio DSP",
+    "ext": ".csd",
+    "role": "Audio synthesis & signal-processing orchestra/score DSL",
+    "group": "integration",
+    "pkgName": "@modelscript/csound",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "excellon",
+    "name": "Excellon NC Drill",
+    "sidebar": "Excellon NC Drill",
+    "ext": ".drl",
+    "role": "PCB CNC drill & routing coordinate files & tool tables",
+    "group": "electronics",
+    "pkgName": "@modelscript/excellon",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "fasta",
+    "name": "FASTA",
+    "sidebar": "FASTA Sequences",
+    "ext": ".fasta",
+    "role": "Nucleotide & protein sequence alignment and bioinformatics records",
+    "group": "life-sciences",
+    "pkgName": "@modelscript/fasta",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 11
+  },
+  {
+    "slug": "forth",
+    "name": "ANS Forth",
+    "sidebar": "Forth",
+    "ext": ".fth",
+    "role": "Stack-based embedded control & real-time instrumentation language",
+    "group": "electronics",
+    "pkgName": "@modelscript/forth",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "gamess",
+    "name": "GAMESS-US",
+    "sidebar": "GAMESS Quantum Chem",
+    "ext": ".inp",
+    "role": "Ab-initio quantum chemistry deck parsing & molecular geometry",
+    "group": "process",
+    "pkgName": "@modelscript/gamess",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "gasp4",
+    "name": "GASP IV",
+    "sidebar": "GASP IV Hybrid Sim",
+    "ext": ".g4",
+    "role": "Combined continuous and discrete-event simulation language",
+    "group": "core",
+    "pkgName": "@modelscript/gasp4",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "hpgl",
+    "name": "HP-GL / HP-GL/2",
+    "sidebar": "HP-GL Plotter",
+    "ext": ".hpgl",
+    "role": "Vector plotter & CNC pen-movement graphics command stream",
+    "group": "geometry",
+    "pkgName": "@modelscript/hpgl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 12
+  },
+  {
+    "slug": "idl",
+    "name": "OMG IDL / Interactive Data",
+    "sidebar": "IDL",
+    "ext": ".idl",
+    "role": "Interface definition & scientific array data analysis language",
+    "group": "integration",
+    "pkgName": "@modelscript/idl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "lef-def",
+    "name": "Cadence LEF / DEF",
+    "sidebar": "LEF / DEF Physical IC",
+    "ext": ".lef",
+    "role": "IC physical design library exchange & routed netlist layout",
+    "group": "electronics",
+    "pkgName": "@modelscript/lef-def",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "lisp",
+    "name": "Common Lisp",
+    "sidebar": "Common Lisp",
+    "ext": ".lisp",
+    "role": "Symbolic computation, S-expression macros & CAD/AI scripting",
+    "group": "core",
+    "pkgName": "@modelscript/lisp",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "matlab",
+    "name": "MATLAB / Octave",
+    "sidebar": "MATLAB / Octave",
+    "ext": ".m",
+    "role": "Matrix-oriented numerical computing, control & signal scripts",
+    "group": "core",
+    "pkgName": "@modelscript/matlab",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "mimic",
+    "name": "MIMIC",
+    "sidebar": "MIMIC Continuous Sim",
+    "ext": ".mim",
+    "role": "Early continuous-system differential equation simulation language",
+    "group": "core",
+    "pkgName": "@modelscript/mimic",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "omola",
+    "name": "Omola",
+    "sidebar": "Omola",
+    "ext": ".omo",
+    "role": "Object-oriented modeling language precursor to Modelica",
+    "group": "core",
+    "pkgName": "@modelscript/omola",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "origen",
+    "name": "ORNL ORIGEN",
+    "sidebar": "ORNL ORIGEN",
+    "ext": ".ori",
+    "role": "Isotope generation, radioactive decay & nuclear depletion decks",
+    "group": "nuclear",
+    "pkgName": "@modelscript/origen",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "palasm",
+    "name": "PALASM",
+    "sidebar": "PALASM PLD",
+    "ext": ".pds",
+    "role": "Programmable Array Logic Boolean equation & pinout compiler",
+    "group": "electronics",
+    "pkgName": "@modelscript/palasm",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "pds3",
+    "name": "NASA PDS3",
+    "sidebar": "NASA PDS3 Planetary",
+    "ext": ".lbl",
+    "role": "Planetary Data System v3 ODL metadata labels & spacecraft tables",
+    "group": "aerospace",
+    "pkgName": "@modelscript/pds3",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "plankalkul",
+    "name": "Plankalkül",
+    "sidebar": "Plankalkül",
+    "ext": ".pk",
+    "role": "Konrad Zuse's historical algorithmic & relational specification",
+    "group": "core",
+    "pkgName": "@modelscript/plankalkul",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "sap",
+    "name": "SAP IV / SAP2000",
+    "sidebar": "SAP Structural FEA",
+    "ext": ".sap",
+    "role": "Structural Analysis Program frame/shell finite-element decks",
+    "group": "buildings",
+    "pkgName": "@modelscript/sap",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 13
+  },
+  {
+    "slug": "scpi",
+    "name": "SCPI (IEEE 488.2)",
+    "sidebar": "SCPI Instruments",
+    "ext": ".scpi",
+    "role": "Standard Commands for Programmable Instruments test sequences",
+    "group": "electronics",
+    "pkgName": "@modelscript/scpi",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "sdf",
+    "name": "SDFormat (Gazebo)",
+    "sidebar": "SDFormat Robotics",
+    "ext": ".sdf",
+    "role": "Simulation Description Format robots, sensors & physics worlds",
+    "group": "robotics",
+    "pkgName": "@modelscript/sdf",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "simula67",
+    "name": "Simula 67",
+    "sidebar": "Simula 67",
+    "ext": ".sim",
+    "role": "Object-oriented discrete-event process simulation language",
+    "group": "core",
+    "pkgName": "@modelscript/simula67",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 11
+  },
+  {
+    "slug": "spice-kernels",
+    "name": "NAIF SPICE Kernels",
+    "sidebar": "NAIF SPICE Kernels",
+    "ext": ".tf",
+    "role": "NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels",
+    "group": "aerospace",
+    "pkgName": "@modelscript/spice-kernels",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "strudl",
+    "name": "ICES STRUDL",
+    "sidebar": "ICES STRUDL",
+    "ext": ".strudl",
+    "role": "MIT Structural Design Language truss, frame & load analysis",
+    "group": "buildings",
+    "pkgName": "@modelscript/strudl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "tle",
+    "name": "NORAD TLE / 3LE",
+    "sidebar": "NORAD TLE Orbits",
+    "ext": ".tle",
+    "role": "Two-Line Element orbital ephemeris & SGP4 propagation checks",
+    "group": "aerospace",
+    "pkgName": "@modelscript/tle",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "vtk",
+    "name": "VTK Legacy",
+    "sidebar": "VTK Scientific Mesh",
+    "ext": ".vtk",
+    "role": "Visualization Toolkit unstructured/structured grids & field data",
+    "group": "geometry",
+    "pkgName": "@modelscript/vtk",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "zemax",
+    "name": "Zemax ZMX",
+    "sidebar": "Zemax Optical Design",
+    "ext": ".zmx",
+    "role": "Sequential optical prescription, paraxial ray tracing & lens data",
+    "group": "electronics",
+    "pkgName": "@modelscript/zemax",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "citygml",
+    "name": "OGC CityGML",
+    "sidebar": "OGC CityGML 2/3",
+    "ext": ".citygml",
+    "role": "3D urban & heritage BIM semantic city modeling and CAD projection",
+    "group": "buildings",
+    "pkgName": "@modelscript/citygml",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "cidoc-crm",
+    "name": "CIDOC-CRM",
+    "sidebar": "CIDOC-CRM Ontology",
+    "ext": ".crm",
+    "role": "ISO 21127 cultural heritage conceptual reference model & events",
+    "group": "integration",
+    "pkgName": "@modelscript/cidoc-crm",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 9
+  },
+  {
+    "slug": "conllu",
+    "name": "CoNLL-U",
+    "sidebar": "CoNLL-U Dependencies",
+    "ext": ".conllu",
+    "role": "Universal Dependencies morphological & syntactic treebank format",
+    "group": "integration",
+    "pkgName": "@modelscript/conllu",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "tei",
+    "name": "TEI P5 / EpiDoc",
+    "sidebar": "TEI P5 / EpiDoc",
+    "ext": ".tei",
+    "role": "Text Encoding Initiative scholarly editions & standoff markup",
+    "group": "integration",
+    "pkgName": "@modelscript/tei",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "mei",
+    "name": "MEI XML",
+    "sidebar": "MEI Music Encoding",
+    "ext": ".mei",
+    "role": "Music Encoding Initiative XML scores, meter & counterpoint lints",
+    "group": "integration",
+    "pkgName": "@modelscript/mei",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "abc",
+    "name": "ABC Notation",
+    "sidebar": "ABC Music Notation",
+    "ext": ".abc",
+    "role": "Compact text music notation with rational barline balance checks",
+    "group": "integration",
+    "pkgName": "@modelscript/abc",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "humdrum",
+    "name": "Humdrum **kern",
+    "sidebar": "Humdrum **kern",
+    "ext": ".krn",
+    "role": "Symbolic music analysis spines, voice-leading & counterpoint",
+    "group": "integration",
+    "pkgName": "@modelscript/humdrum",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "lilypond",
+    "name": "GNU LilyPond",
+    "sidebar": "GNU LilyPond",
+    "ext": ".ly",
+    "role": "Music engraving DSL with rational meter and bar-check validation",
+    "group": "integration",
+    "pkgName": "@modelscript/lilypond",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "musicxml",
+    "name": "MusicXML",
+    "sidebar": "MusicXML",
+    "ext": ".musicxml",
+    "role": "Standard sheet-music interchange with exact rational measure checks",
+    "group": "integration",
+    "pkgName": "@modelscript/musicxml",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "annisql",
+    "name": "ANNIS Query Language",
+    "sidebar": "ANNIS AQL",
+    "ext": ".aql",
+    "role": "Multilevel linguistic corpus query DSL & span evaluator",
+    "group": "integration",
+    "pkgName": "@modelscript/annisql",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 4
+  },
+  {
+    "slug": "cqp",
+    "name": "CQP Corpus Query",
+    "sidebar": "CQP Corpus Query",
+    "ext": ".cqp",
+    "role": "Corpus Query Processor token-sequence pattern matching DSL",
+    "group": "integration",
+    "pkgName": "@modelscript/cqp",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "cldf",
+    "name": "CLDF",
+    "sidebar": "CLDF Linguistics",
+    "ext": ".json",
+    "role": "Cross-Linguistic Data Format frictionless comparative datasets",
+    "group": "integration",
+    "pkgName": "@modelscript/cldf",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "elan",
+    "name": "ELAN EAF",
+    "sidebar": "ELAN EAF",
+    "ext": ".eaf",
+    "role": "Multimodal linguistic annotation XML with time-aligned tiers",
+    "group": "integration",
+    "pkgName": "@modelscript/elan",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 8
+  },
+  {
+    "slug": "textgrid",
+    "name": "Praat TextGrid",
+    "sidebar": "Praat TextGrid",
+    "ext": ".textgrid",
+    "role": "Phonetic speech interval and point-tier annotation format",
+    "group": "integration",
+    "pkgName": "@modelscript/textgrid",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "ontolex",
+    "name": "OntoLex-Lemon",
+    "sidebar": "OntoLex-Lemon",
+    "ext": ".ontolex",
+    "role": "W3C lexical-ontology interface & OWL 2 semantic projection",
+    "group": "integration",
+    "pkgName": "@modelscript/ontolex",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "lmnl",
+    "name": "LMNL",
+    "sidebar": "LMNL Markup",
+    "ext": ".lmnl",
+    "role": "Layered Markup and Annotation Language for overlapping ranges",
+    "group": "integration",
+    "pkgName": "@modelscript/lmnl",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 4
+  },
+  {
+    "slug": "tagml",
+    "name": "TAGML",
+    "sidebar": "TAGML Markup",
+    "ext": ".tagml",
+    "role": "Text-As-Graph markup for overlapping document hierarchies",
+    "group": "integration",
+    "pkgName": "@modelscript/tagml",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "cts",
+    "name": "CITE / CTS Exchange",
+    "sidebar": "CITE / CTS (.cex)",
+    "ext": ".cex",
+    "role": "Canonical Text Services URNs, corpora and scholarly catalogs",
+    "group": "integration",
+    "pkgName": "@modelscript/cts",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "bibtex",
+    "name": "BibTeX / BibLaTeX",
+    "sidebar": "BibTeX / BibLaTeX",
+    "ext": ".bib",
+    "role": "Bibliographic citation database linting & CSL-JSON projection",
+    "group": "integration",
+    "pkgName": "@modelscript/bibtex",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "ris",
+    "name": "RIS Citations",
+    "sidebar": "RIS Citations",
+    "ext": ".ris",
+    "role": "Tagged bibliographic reference interchange & CSL-JSON projection",
+    "group": "integration",
+    "pkgName": "@modelscript/ris",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "mods",
+    "name": "LOC MODS XML",
+    "sidebar": "LOC MODS XML",
+    "ext": ".mods",
+    "role": "Library of Congress bibliographic metadata schema & validation",
+    "group": "integration",
+    "pkgName": "@modelscript/mods",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "eac-cpf",
+    "name": "EAC-CPF",
+    "sidebar": "EAC-CPF Archives",
+    "ext": ".eac",
+    "role": "Encoded Archival Context for corporate bodies, persons & families",
+    "group": "integration",
+    "pkgName": "@modelscript/eac-cpf",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "ead3",
+    "name": "EAD3",
+    "sidebar": "EAD3 Finding Aids",
+    "ext": ".ead",
+    "role": "Encoded Archival Description v3 hierarchical finding aids",
+    "group": "integration",
+    "pkgName": "@modelscript/ead3",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "edtf",
+    "name": "ISO 8601-2 EDTF",
+    "sidebar": "ISO EDTF Dates",
+    "ext": ".edtf",
+    "role": "Extended Date/Time Format for uncertain & historical chronology",
+    "group": "integration",
+    "pkgName": "@modelscript/edtf",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "fountain",
+    "name": "Fountain",
+    "sidebar": "Fountain Scripts",
+    "ext": ".fountain",
+    "role": "Plain-text screenplay & drama markup with speaker graph extraction",
+    "group": "integration",
+    "pkgName": "@modelscript/fountain",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 4
+  },
+  {
+    "slug": "gedcom",
+    "name": "GEDCOM 5.5/7.0",
+    "sidebar": "GEDCOM Genealogy",
+    "ext": ".ged",
+    "role": "Genealogical data interchange with kinship & chronology checks",
+    "group": "integration",
+    "pkgName": "@modelscript/gedcom",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
+  },
+  {
+    "slug": "harris-matrix",
+    "name": "Harris Matrix",
+    "sidebar": "Harris Matrix",
+    "ext": ".hm",
+    "role": "Archaeological stratigraphy DAG, cycle & EDTF chronology checks",
+    "group": "integration",
+    "pkgName": "@modelscript/harris-matrix",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 6
+  },
+  {
+    "slug": "iiif",
+    "name": "IIIF Presentation",
+    "sidebar": "IIIF Manifests",
+    "ext": ".json",
+    "role": "International Image Interoperability Framework manifests & canvases",
+    "group": "integration",
+    "pkgName": "@modelscript/iiif",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 7
+  },
+  {
+    "slug": "lpf",
+    "name": "Linked Places (LPF)",
+    "sidebar": "Linked Places LPF",
+    "ext": ".json",
+    "role": "GeoJSON-T historical gazetteer & spatio-temporal place validation",
+    "group": "integration",
+    "pkgName": "@modelscript/lpf",
+    "version": "0.1.0",
+    "tier": "pre-alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": false,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 5
   }
 ]

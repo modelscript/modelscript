@@ -11,7 +11,12 @@
  */
 
 import { createWasmParser } from "@modelscript/dsl";
-import { QueryEngine, UnifiedWorkspace, type MemoryShardContract } from "@modelscript/runtime";
+import {
+  QueryEngine,
+  UnifiedWorkspace,
+  type ManufacturingManifestSection,
+  type MemoryShardContract,
+} from "@modelscript/runtime";
 import { indexStepDocument, stepLanguage } from "@modelscript/step";
 import {
   createSysML2WorkspaceIndex,
@@ -715,6 +720,10 @@ process.on(
       // Index published package docs/models/OWL2 axioms into DiskANN Vector Memory & compile ML dataset / memory shards
       try {
         const parsedManifest = manifestStr ? (JSON.parse(manifestStr) as Record<string, unknown>) : {};
+        const mfgSection = parsedManifest["manufacturing"] as ManufacturingManifestSection | undefined;
+        if (mfgSection && typeof mfgSection === "object" && typeof mfgSection.kind === "string") {
+          database.upsertManufacturingCapability(name, version, mfgSection);
+        }
         const msMeta = (parsedManifest["modelscript"] as Record<string, unknown> | undefined) ?? parsedManifest;
         const category =
           typeof msMeta["category"] === "string"

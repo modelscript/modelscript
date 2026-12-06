@@ -1,0 +1,2 @@
+// Multilevel ANNIS Query Language example: NP dominating a noun token aligned with a lemma
+cat="NP" & tok="fox", pos=/NN.*/ & pos="DET" & #1 > #2 & #3 . #2 & #1 _i_ #2

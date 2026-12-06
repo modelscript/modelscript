@@ -11,6 +11,7 @@ import {
   getNodeNextSibling,
   getNodePadding,
   getNodeType,
+  isLeafNode,
   setNodeFlags,
   ast_getTextSpan,
   ast_hashSpan,
@@ -28,6 +29,7 @@ import {
   registerRoot,
   dropRoot,
   cloneNode,
+  computeNodeMerkleHash,
   getNodeMerkleHash,
   getNodeMerkleHashAt,
   stringArenaPtr,
@@ -38,7 +40,7 @@ import {
   setAllocDocument,
   getAllocDocument,
 } from "../arena";
-import { NODE_TYPE_ERROR, errorCount, t_errorStarts, t_errorEnds, t_errorArg0, t_errorArg1, t_errorArg2, t_errorArg3, getExpectedTokensPoolPtr, getExpectedTokensPoolLen, resetExpectedTokensPool, setAncestorCacheEnabled } from "./engine";
+import { NODE_TYPE_ERROR, errorCount, t_errorStarts, t_errorEnds, t_errorArg0, t_errorArg1, t_errorArg2, t_errorArg3, getExpectedTokensPoolPtr, getExpectedTokensPoolLen, resetExpectedTokensPool, setAncestorCacheEnabled, getFieldIdForChild } from "./engine";
 import { inputLength, inputEncoding, HAS_COMPILED_LINTS } from "../parser";
 import { UnmanagedMap64To64, createMap64To64, UnmanagedMap64 } from "../core/hashmap";
 import { stub_getDefinition, stub_getBinaryBuffer } from "../indexing/stub";
@@ -1195,4 +1197,419 @@ export function lsp_getExpectedPool(): u32 {
 
 export function lsp_getExpectedPoolLen(): u32 {
   return getExpectedTokensPoolLen();
+}
+
+// ============================================================================
+// High-speed WASM CST Symbol Scanner (Pillar 2)
+// ============================================================================
+// Layout of config buffer (`g_symScanConfigPtr`, aligned to 4 bytes):
+//   hookMask:      u8[typeCount]   @ +0
+//   skipMask:      u8[typeCount]   @ +typeCount
+//   invisMask:     u8[typeCount]   @ +typeCount*2   (bit 0: invisible, bit 1: quote token)
+//   nameFieldIds:  i32[typeCount]  @ +((typeCount*3 + 3) & ~3)
+//
+// Layout of each 12-u32 (48-byte) output record in `g_symScanOutPtr`:
+//   [0] ptr          [1] rawOffset    [2] pad          [3] len
+//   [4] flagsWord = (typeId & 0xffff) | (isLeaf ? 0x10000 : 0) | (nameFound ? 0x20000 : 0)
+//   [5] parentRecIdx (i32; -1 = top-level under root)
+//   [6] merkleLow    [7] merkleHigh
+//   [8] nameRawOff   [9] namePad      [10] nameLen     [11] reserved (0)
+
+const SYMSCAN_REC_WORDS: u32 = 12;
+const SYMSCAN_REC_BYTES: u32 = SYMSCAN_REC_WORDS * 4;
+const SYMSCAN_DC_WORDS: u32 = 6;
+const SYMSCAN_DC_BYTES: u32 = SYMSCAN_DC_WORDS * 4;
+const SYMSCAN_FCACHE_SLOTS: u32 = 4096;
+const SYMSCAN_FCACHE_MASK: u32 = SYMSCAN_FCACHE_SLOTS - 1;
+
+let g_symScanTypeCount: u32 = 0;
+let g_symScanConfigPtr: usize = 0;
+let g_symScanConfigCapBytes: u32 = 0;
+
+let g_symScanOutPtr: usize = 0;
+let g_symScanOutCap: u32 = 0;
+let g_symScanOutCount: u32 = 0;
+
+let g_symDcOutPtr: usize = 0;
+let g_symDcOutCap: u32 = 0;
+
+let g_symFldCacheKeyPtr: usize = 0;
+let g_symFldCacheValPtr: usize = 0;
+
+let g_symScanStackPtr: usize = 0; // 16 bytes per entry: ptr(0), rawOffset(4), parentRecIdx(8)
+let g_symScanStackCap: u32 = 0;
+
+let g_symFldStackPtr: usize = 0; // 20 bytes per entry: ptr(0), off(4), parentType(8), childIdx(12), inheritedFid(16)
+let g_symFldStackCap: u32 = 0;
+
+let g_symFoundNameRawOff: u32 = 0;
+let g_symFoundNamePad: u32 = 0;
+let g_symFoundNameLen: u32 = 0;
+
+function growBuf(oldPtr: usize, oldBytes: u32, newBytes: u32): usize {
+  let newPtr = heap.alloc(newBytes as usize);
+  if (oldPtr != 0 && oldBytes > 0) {
+    memory.copy(newPtr, oldPtr, oldBytes as usize);
+    heap.free(oldPtr);
+  }
+  return newPtr;
+}
+
+export function wasm_symscan_alloc_config(typeCount: u32): usize {
+  if (g_symFldCacheKeyPtr == 0) {
+    g_symFldCacheKeyPtr = heap.alloc((SYMSCAN_FCACHE_SLOTS as usize) * 8);
+    g_symFldCacheValPtr = heap.alloc((SYMSCAN_FCACHE_SLOTS as usize) * 4);
+  }
+  memory.fill(g_symFldCacheKeyPtr, 0, (SYMSCAN_FCACHE_SLOTS as usize) * 8);
+
+  if (typeCount == 0) {
+    g_symScanTypeCount = 0;
+    return 0;
+  }
+  let nameOff = (typeCount * 3 + 3) & ~3;
+  let totalBytes = nameOff + typeCount * 4;
+  if (totalBytes > g_symScanConfigCapBytes) {
+    if (g_symScanConfigPtr != 0) heap.free(g_symScanConfigPtr);
+    g_symScanConfigPtr = heap.alloc(totalBytes as usize);
+    g_symScanConfigCapBytes = totalBytes;
+  }
+  g_symScanTypeCount = typeCount;
+  memory.fill(g_symScanConfigPtr, 0, totalBytes as usize);
+  return g_symScanConfigPtr;
+}
+
+export function wasm_symscan_get_buf_ptr(): usize {
+  return g_symScanOutPtr;
+}
+
+export function wasm_symscan_get_dc_buf_ptr(): usize {
+  return g_symDcOutPtr;
+}
+
+@inline
+function symScanEnsureOutCap(needed: u32): void {
+  if (needed <= g_symScanOutCap) return;
+  let newCap: u32 = g_symScanOutCap == 0 ? 512 : g_symScanOutCap * 2;
+  if (newCap < needed) newCap = needed;
+  g_symScanOutPtr = growBuf(g_symScanOutPtr, g_symScanOutCap * SYMSCAN_REC_BYTES, newCap * SYMSCAN_REC_BYTES);
+  g_symScanOutCap = newCap;
+}
+
+@inline
+function symScanEnsureDcCap(needed: u32): void {
+  if (needed <= g_symDcOutCap) return;
+  let newCap: u32 = g_symDcOutCap == 0 ? 128 : g_symDcOutCap * 2;
+  if (newCap < needed) newCap = needed;
+  g_symDcOutPtr = growBuf(g_symDcOutPtr, g_symDcOutCap * SYMSCAN_DC_BYTES, newCap * SYMSCAN_DC_BYTES);
+  g_symDcOutCap = newCap;
+}
+
+@inline
+function symScanEnsureStackCap(needed: u32): void {
+  if (needed <= g_symScanStackCap) return;
+  let newCap: u32 = g_symScanStackCap == 0 ? 1024 : g_symScanStackCap * 2;
+  if (newCap < needed) newCap = needed;
+  g_symScanStackPtr = growBuf(g_symScanStackPtr, g_symScanStackCap * 16, newCap * 16);
+  g_symScanStackCap = newCap;
+}
+
+@inline
+function symScanEnsureFldCap(needed: u32): void {
+  if (needed <= g_symFldStackCap) return;
+  let newCap: u32 = g_symFldStackCap == 0 ? 64 : g_symFldStackCap * 2;
+  if (newCap < needed) newCap = needed;
+  g_symFldStackPtr = growBuf(g_symFldStackPtr, g_symFldStackCap * 20, newCap * 20);
+  g_symFldStackCap = newCap;
+}
+
+@inline
+function lookupFieldIdCached(parentTypeId: u32, childIndex: i32, childTypeId: u32): i32 {
+  if (parentTypeId == 0) return -1;
+  if (childIndex >= 0 && childIndex < 65536 && g_symFldCacheKeyPtr != 0) {
+    let key: u64 = ((parentTypeId as u64) + 1) | ((childTypeId as u64) << 16) | ((childIndex as u64) << 32);
+    let slot = ((parentTypeId * 0x9e3779b1) ^ (childTypeId * 0x85ebca6b) ^ (childIndex as u32)) & SYMSCAN_FCACHE_MASK;
+    if (load<u64>(g_symFldCacheKeyPtr + ((slot as usize) << 3)) == key) {
+      return load<i32>(g_symFldCacheValPtr + ((slot as usize) << 2));
+    }
+    let fid = getFieldIdForChild(parentTypeId as u16, childIndex as u16, childTypeId as u16, 0);
+    store<u64>(g_symFldCacheKeyPtr + ((slot as usize) << 3), key);
+    store<i32>(g_symFldCacheValPtr + ((slot as usize) << 2), fid);
+    return fid;
+  }
+  return getFieldIdForChild(parentTypeId as u16, childIndex as u16, childTypeId as u16, 0);
+}
+
+function findDirectFieldChildSpanWasm(
+  ptr: u32,
+  childBaseRawOffset: u32,
+  parentNodeTypeId: u32,
+  targetFieldId: i32,
+  invisMaskPtr: usize,
+  typeCount: u32
+): bool {
+  let firstChild = getNodeFirstChild(ptr);
+  if (firstChild == 0) return false;
+
+  if (g_symFldStackCap == 0) symScanEnsureFldCap(64);
+  let fldTop: u32 = 0;
+
+  let currentChildPtr = firstChild;
+  let currentOffset = childBaseRawOffset;
+  let curParentTypeId = parentNodeTypeId;
+  let childIndex: i32 = 0;
+  let inheritedFieldId: i32 = -1;
+
+  while (true) {
+    if (currentChildPtr != 0) {
+      let cIsLeaf = isLeafNode(currentChildPtr);
+      let cTypeId = getNodeType(currentChildPtr) as u32;
+      let cLen = getNodeByteLength(currentChildPtr);
+      let cPad = getNodePadding(currentChildPtr);
+      let cNext = getNodeNextSibling(currentChildPtr);
+      let cMask: u8 = cTypeId < typeCount ? load<u8>(invisMaskPtr + (cTypeId as usize)) : 0;
+      let cIsInvisible = (cMask & 1) != 0 || (getNodeFlags(currentChildPtr) & FLAG_INVISIBLE) != 0;
+
+      let directFieldId = lookupFieldIdCached(curParentTypeId, childIndex, cTypeId);
+      let fieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+      if (directFieldId <= 0 && fieldId > 0 && (cMask & 2) != 0) {
+        fieldId = -1;
+      }
+
+      if (cIsInvisible) {
+        if (cNext != 0) {
+          symScanEnsureFldCap(fldTop + 1);
+          let fOff = g_symFldStackPtr + ((fldTop as usize) * 20);
+          store<u32>(fOff, cNext);
+          store<u32>(fOff + 4, currentOffset + cPad + cLen);
+          store<u32>(fOff + 8, curParentTypeId);
+          store<i32>(fOff + 12, childIndex + 1);
+          store<i32>(fOff + 16, inheritedFieldId);
+          fldTop++;
+        }
+        currentChildPtr = cIsLeaf ? 0 : getNodeFirstChild(currentChildPtr);
+        currentOffset = currentOffset + cPad;
+        curParentTypeId = cTypeId;
+        childIndex = 0;
+        inheritedFieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+        continue;
+      }
+
+      if (fieldId == targetFieldId) {
+        g_symFoundNameRawOff = currentOffset;
+        g_symFoundNamePad = cPad;
+        g_symFoundNameLen = cLen;
+        return true;
+      }
+      childIndex++;
+      currentOffset = currentOffset + cPad + cLen;
+      currentChildPtr = cNext;
+    } else {
+      if (fldTop == 0) break;
+      fldTop--;
+      let fOff = g_symFldStackPtr + ((fldTop as usize) * 20);
+      currentChildPtr = load<u32>(fOff);
+      currentOffset = load<u32>(fOff + 4);
+      curParentTypeId = load<u32>(fOff + 8);
+      childIndex = load<i32>(fOff + 12);
+      inheritedFieldId = load<i32>(fOff + 16);
+    }
+  }
+  return false;
+}
+
+export function wasm_symscan_collect_direct_children(ptr: u32, childBaseRawOffset: u32, parentNodeTypeId: u32): u32 {
+  if (ptr == 0 || g_symScanConfigPtr == 0 || g_symScanTypeCount == 0) return 0;
+  let firstChild = isLeafNode(ptr) ? 0 : getNodeFirstChild(ptr);
+  if (firstChild == 0) return 0;
+
+  let typeCount = g_symScanTypeCount;
+  let invisMaskPtr = g_symScanConfigPtr + ((typeCount as usize) * 2);
+
+  if (g_symDcOutCap == 0) symScanEnsureDcCap(128);
+  if (g_symFldStackCap == 0) symScanEnsureFldCap(64);
+  let count: u32 = 0;
+  let fldTop: u32 = 0;
+
+  let currentChildPtr = firstChild;
+  let currentOffset = childBaseRawOffset;
+  let curParentTypeId = parentNodeTypeId;
+  let childIndex: i32 = 0;
+  let inheritedFieldId: i32 = -1;
+
+  while (true) {
+    if (currentChildPtr != 0) {
+      let cIsLeaf = isLeafNode(currentChildPtr);
+      let cTypeId = getNodeType(currentChildPtr) as u32;
+      let cLen = getNodeByteLength(currentChildPtr);
+      let cPad = getNodePadding(currentChildPtr);
+      let cNext = getNodeNextSibling(currentChildPtr);
+      let cMask: u8 = cTypeId < typeCount ? load<u8>(invisMaskPtr + (cTypeId as usize)) : 0;
+      let cIsInvisible = (cMask & 1) != 0 || (getNodeFlags(currentChildPtr) & FLAG_INVISIBLE) != 0;
+
+      let directFieldId = lookupFieldIdCached(curParentTypeId, childIndex, cTypeId);
+      let fieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+      if (directFieldId <= 0 && fieldId > 0 && (cMask & 2) != 0) {
+        fieldId = -1;
+      }
+
+      if (cIsInvisible) {
+        if (cNext != 0) {
+          symScanEnsureFldCap(fldTop + 1);
+          let fOff = g_symFldStackPtr + ((fldTop as usize) * 20);
+          store<u32>(fOff, cNext);
+          store<u32>(fOff + 4, currentOffset + cPad + cLen);
+          store<u32>(fOff + 8, curParentTypeId);
+          store<i32>(fOff + 12, childIndex + 1);
+          store<i32>(fOff + 16, inheritedFieldId);
+          fldTop++;
+        }
+        currentChildPtr = cIsLeaf ? 0 : getNodeFirstChild(currentChildPtr);
+        currentOffset = currentOffset + cPad;
+        curParentTypeId = cTypeId;
+        childIndex = 0;
+        inheritedFieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+        continue;
+      }
+
+      symScanEnsureDcCap(count + 1);
+      let dOff = g_symDcOutPtr + ((count as usize) * (SYMSCAN_DC_BYTES as usize));
+      store<u32>(dOff, currentChildPtr);
+      store<u32>(dOff + 4, currentOffset);
+      store<u32>(dOff + 8, cPad);
+      store<u32>(dOff + 12, cLen);
+      store<u32>(dOff + 16, cTypeId);
+      store<i32>(dOff + 20, fieldId);
+      count++;
+
+      childIndex++;
+      currentOffset = currentOffset + cPad + cLen;
+      currentChildPtr = cNext;
+    } else {
+      if (fldTop == 0) break;
+      fldTop--;
+      let fOff = g_symFldStackPtr + ((fldTop as usize) * 20);
+      currentChildPtr = load<u32>(fOff);
+      currentOffset = load<u32>(fOff + 4);
+      curParentTypeId = load<u32>(fOff + 8);
+      childIndex = load<i32>(fOff + 12);
+      inheritedFieldId = load<i32>(fOff + 16);
+    }
+  }
+  return count;
+}
+
+export function wasm_symscan_walk(firstChildPtr: u32, startRawOffset: u32, computeMerkle: u32): u32 {
+  g_symScanOutCount = 0;
+  if (firstChildPtr == 0 || g_symScanConfigPtr == 0 || g_symScanTypeCount == 0) return 0;
+
+  let typeCount = g_symScanTypeCount;
+  let hookMaskPtr = g_symScanConfigPtr;
+  let skipMaskPtr = g_symScanConfigPtr + (typeCount as usize);
+  let invisMaskPtr = g_symScanConfigPtr + ((typeCount as usize) * 2);
+  let nameFieldPtr = g_symScanConfigPtr + (((typeCount * 3 + 3) & ~3) as usize);
+
+  if (g_symScanOutCap == 0) symScanEnsureOutCap(512);
+  if (g_symScanStackCap == 0) symScanEnsureStackCap(1024);
+
+  let stackTop: u32 = 0;
+  let ptr: u32 = firstChildPtr;
+  let rawOffset: u32 = startRawOffset;
+  let parentRecIdx: i32 = -1;
+
+  while (true) {
+    if (ptr != 0) {
+      let isLeaf = isLeafNode(ptr);
+      let typeId = getNodeType(ptr) as u32;
+      let len = getNodeByteLength(ptr);
+      let pad = getNodePadding(ptr);
+      let nextSibling = getNodeNextSibling(ptr);
+      let inBounds = typeId < typeCount;
+      let isSkip: u8 = inBounds ? load<u8>(skipMaskPtr + (typeId as usize)) : 0;
+      let firstChild: u32 = (isLeaf || isSkip != 0) ? 0 : getNodeFirstChild(ptr);
+      let invisByte: u8 = inBounds ? load<u8>(invisMaskPtr + (typeId as usize)) : 0;
+      let isInvisible = (invisByte & 1) != 0 || (getNodeFlags(ptr) & FLAG_INVISIBLE) != 0;
+
+      let nextParentRecIdx = parentRecIdx;
+      if (!isInvisible && inBounds && load<u8>(hookMaskPtr + (typeId as usize)) != 0) {
+        let recIdx = g_symScanOutCount++;
+        symScanEnsureOutCap(g_symScanOutCount);
+
+        let mLow: u32 = 0;
+        let mHigh: u32 = 0;
+        if (computeMerkle != 0) {
+          let mh = getNodeMerkleHashAt(ptr, rawOffset + pad);
+          mLow = (mh & 0xffffffff) as u32;
+          mHigh = (mh >> 32) as u32;
+        }
+
+        let nameFound: u32 = 0;
+        let nameRawOff: u32 = 0;
+        let namePad: u32 = 0;
+        let nameLen: u32 = 0;
+        let nfId = load<i32>(nameFieldPtr + ((typeId as usize) << 2));
+        if (nfId >= 0 && !isLeaf && getNodeFirstChild(ptr) != 0) {
+          if (findDirectFieldChildSpanWasm(ptr, rawOffset + pad, typeId, nfId, invisMaskPtr, typeCount)) {
+            nameFound = 1;
+            nameRawOff = g_symFoundNameRawOff;
+            namePad = g_symFoundNamePad;
+            nameLen = g_symFoundNameLen;
+          }
+        }
+
+        let recOff = g_symScanOutPtr + ((recIdx as usize) * (SYMSCAN_REC_BYTES as usize));
+        store<u32>(recOff, ptr);
+        store<u32>(recOff + 4, rawOffset);
+        store<u32>(recOff + 8, pad);
+        store<u32>(recOff + 12, len);
+        let flagsWord: u32 = (typeId & 0xffff) | (isLeaf ? 0x10000 : 0) | (nameFound != 0 ? 0x20000 : 0);
+        store<u32>(recOff + 16, flagsWord);
+        store<i32>(recOff + 20, parentRecIdx);
+        store<u32>(recOff + 24, mLow);
+        store<u32>(recOff + 28, mHigh);
+        store<u32>(recOff + 32, nameRawOff);
+        store<u32>(recOff + 36, namePad);
+        store<u32>(recOff + 40, nameLen);
+        store<u32>(recOff + 44, 0);
+
+        nextParentRecIdx = recIdx as i32;
+      }
+
+      if (firstChild != 0) {
+        if (nextSibling != 0) {
+          symScanEnsureStackCap(stackTop + 1);
+          let sOff = g_symScanStackPtr + ((stackTop as usize) << 4);
+          store<u32>(sOff, nextSibling);
+          store<u32>(sOff + 4, rawOffset + pad + len);
+          store<i32>(sOff + 8, parentRecIdx);
+          stackTop++;
+        }
+        ptr = firstChild;
+        rawOffset = rawOffset + pad;
+        parentRecIdx = nextParentRecIdx;
+        continue;
+      }
+
+      rawOffset = rawOffset + pad + len;
+      ptr = nextSibling;
+    } else {
+      if (stackTop == 0) break;
+      stackTop--;
+      let sOff = g_symScanStackPtr + ((stackTop as usize) << 4);
+      ptr = load<u32>(sOff);
+      rawOffset = load<u32>(sOff + 4);
+      parentRecIdx = load<i32>(sOff + 8);
+    }
+  }
+
+  return g_symScanOutCount;
+}
+
+/**
+ * Eagerly materializes and caches Merkle structural hashes (including leaf text hashes) across
+ * `nodeId`'s subtree while its corresponding source text still resides in the WASM input buffer.
+ */
+export function lsp_computeNodeMerkleHash(nodeId: u32): void {
+  if (nodeId != 0) {
+    computeNodeMerkleHash(nodeId);
+  }
 }

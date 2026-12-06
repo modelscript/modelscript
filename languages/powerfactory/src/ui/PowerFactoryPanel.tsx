@@ -514,7 +514,9 @@ export const PowerFactoryPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen,
   host,
 }) => {
-  const [tab, setTab] = useState<PfTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<PfTab>(() => (isInspectorMode ? "terminals" : "diagram"));
+  const effectiveTab: PfTab = isInspectorMode && tab === "diagram" ? "terminals" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"dark" | "light" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -605,7 +607,7 @@ export const PowerFactoryPanel: React.FC<LanguagePanelProps> = ({
         subtitle={`${terminals.length} terminals · ${lines.length} lines · ${generators.length} generators`}
         actions={
           <>
-            {tab === "diagram" && host.exportFile && (
+            {effectiveTab === "diagram" && host.exportFile && (
               <PanelButton
                 onClick={() => host.exportFile?.("powerfactory-single-line.svg", diagramSvg, "image/svg+xml")}
                 disabled={!diagramSvg}
@@ -638,16 +640,24 @@ export const PowerFactoryPanel: React.FC<LanguagePanelProps> = ({
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as PfTab)}
-        tabs={[
-          { id: "diagram", label: "Single-Line Grid" },
-          { id: "terminals", label: `Terminals (${terminals.length})` },
-          { id: "lines", label: `Lines (${lines.length})` },
-          { id: "machines", label: `Generators & Loads (${machines.length})` },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "terminals", label: `Terminals (${terminals.length})` },
+                { id: "lines", label: `Lines (${lines.length})` },
+                { id: "machines", label: `Generators & Loads (${machines.length})` },
+              ]
+            : [
+                { id: "diagram", label: "Single-Line Grid" },
+                { id: "terminals", label: `Terminals (${terminals.length})` },
+                { id: "lines", label: `Lines (${lines.length})` },
+                { id: "machines", label: `Generators & Loads (${machines.length})` },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={diagramSvg}
           canvasTheme={canvasTheme}
@@ -658,7 +668,7 @@ export const PowerFactoryPanel: React.FC<LanguagePanelProps> = ({
           emptyMessage="No ElmTerm busbars or grid elements parsed in this PowerFactory network."
         />
       )}
-      {tab === "terminals" && (
+      {effectiveTab === "terminals" && (
         <PanelDataGrid
           rows={terminals}
           columns={terminalColumns}
@@ -667,7 +677,7 @@ export const PowerFactoryPanel: React.FC<LanguagePanelProps> = ({
           emptyMessage="No ElmTerm busbars parsed in this PowerFactory network."
         />
       )}
-      {tab === "lines" && (
+      {effectiveTab === "lines" && (
         <PanelDataGrid
           rows={lines}
           columns={lineColumns}
@@ -676,7 +686,7 @@ export const PowerFactoryPanel: React.FC<LanguagePanelProps> = ({
           emptyMessage="No ElmLne transmission lines parsed."
         />
       )}
-      {tab === "machines" && (
+      {effectiveTab === "machines" && (
         <PanelDataGrid
           rows={machines}
           columns={machineColumns}

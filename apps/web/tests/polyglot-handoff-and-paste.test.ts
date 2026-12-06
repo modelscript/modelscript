@@ -131,7 +131,7 @@ describe("Polyglot Paste Auto-Detection, Fault Injection & Docs-to-ModelScript H
       {
         fileName: "FilterStage.sp",
         langSlug: "spice",
-        code: "* @twin: v_out <-> PowerSupply::FilterStage.v_out\n.param v_out=3300",
+        code: "* @thread: v_out <-> PowerSupply::FilterStage.v_out\n.param v_out=3300",
       },
     ];
 
@@ -166,7 +166,7 @@ describe("Polyglot Paste Auto-Detection, Fault Injection & Docs-to-ModelScript H
         colorMode: "dark",
         projectFiles: {
           "PowerSupply.sysml": "package PowerSupply {\n  part def FilterStage { attribute v_out = 5.0 [V]; }\n}",
-          "FilterStage.sp": "* @twin: v_out <-> PowerSupply::FilterStage.v_out\n.param v_out=3300",
+          "FilterStage.sp": "* @thread: v_out <-> PowerSupply::FilterStage.v_out\n.param v_out=3300",
         },
       }),
     );

@@ -222,4 +222,152 @@ describe("Model-Level KerML / SysML v2 Evaluator", () => {
     }
     assert.strictEqual(bindingEv.evaluateExpression("includes((10, 20), 20)").kind, "boolean");
   });
+
+  it("evaluates block-body lambda local attribute declarations in forAll, select, collect, reject, exists, and reduce", async () => {
+    const db = await loadModelDb(`
+      package LambdaLocalsTest {
+        private import ScalarValues::*;
+        part def Dummy { attribute n : Natural = 1; }
+      }
+    `);
+    const ev = new SysML2ModelEvaluator(db);
+
+    const forAllRes = ev.evaluateExpression(
+      "(1..3)->forAll { in i : Natural; private attribute doubled = i * 2; doubled >= 2 }",
+    );
+    assert.deepStrictEqual(forAllRes, { kind: "boolean", value: true });
+
+    const selectSizeRes = ev.evaluateExpression(
+      "(1..4)->select { in x : Natural; private attribute sq = x * x; sq > 4 }->size()",
+    );
+    assert.deepStrictEqual(selectSizeRes, { kind: "integer", value: 2n });
+
+    const collectRes = ev.evaluateExpression(
+      "(1..3)->collect { in x : Natural; attribute a = x + 1; private attribute b : Natural = a * 2; b }",
+    );
+    assert.deepStrictEqual(collectRes, {
+      kind: "sequence",
+      items: [
+        { kind: "integer", value: 4n },
+        { kind: "integer", value: 6n },
+        { kind: "integer", value: 8n },
+      ],
+    });
+
+    const rejectRes = ev.evaluateExpression(
+      "(1..4)->reject { in x; protected attribute 'sq val' : Integer = x * x; 'sq val' <= 4 }->size()",
+    );
+    assert.deepStrictEqual(rejectRes, { kind: "integer", value: 2n });
+
+    const existsRes = ev.evaluateExpression(
+      "(1..3)->exists { in i; public attribute shifted = i + 10; shifted == 12 }",
+    );
+    assert.deepStrictEqual(existsRes, { kind: "boolean", value: true });
+
+    const reduceRes = ev.evaluateExpression("(1..4)->reduce { in acc; in x; attribute stepSum = acc + x; stepSum }");
+    assert.deepStrictEqual(reduceRes, { kind: "integer", value: 10n });
+  });
+
+  it("evaluates TimeOf, DurationOf, and exact/approx vector geometry intrinsics (dot, cross, norm)", async () => {
+    const src = `
+      package GeometryAndTimeDemo {
+        private import ScalarValues::*;
+        metadata def Time {
+          attribute start : Real;
+          attribute duration : Real;
+        }
+        action def Maintenance {
+          attribute startTime = 10;
+          attribute endTime = 25;
+        }
+        action maintenance : Maintenance[1];
+        action explicitDur {
+          attribute startTime = 5;
+          attribute duration = 12;
+        }
+        action metaAnnotated {
+          @Time {
+            start = 100;
+            duration = 30;
+          }
+        }
+        action unboundTask;
+
+        attribute maintStart = TimeOf(maintenance);
+        attribute maintDur = DurationOf(maintenance);
+        attribute expDur = DurationOf(explicitDur);
+        attribute metaStart = TimeOf(metaAnnotated);
+        attribute metaDur = DurationOf(metaAnnotated);
+
+        attribute dotVal = dot((1, 2, 3), (4, 5, 6));
+        attribute crossVal = cross((1, 0, 0), (0, 1, 0));
+        attribute normExact = norm((3, 4));
+        attribute normRat = norm((3.0 / 2.0, 2.0));
+        attribute normApprox = norm((1, 1));
+      }
+    `;
+    const db = await loadModelDb(src);
+    const ev = new SysML2ModelEvaluator(db);
+
+    assert.strictEqual(
+      formatSysML2Value(ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::maintStart")!)),
+      "10",
+    );
+    assert.strictEqual(
+      formatSysML2Value(ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::maintDur")!)),
+      "15",
+    );
+    assert.strictEqual(
+      formatSysML2Value(ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::expDur")!)),
+      "12",
+    );
+    assert.strictEqual(
+      formatSysML2Value(ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::metaStart")!)),
+      "100",
+    );
+    assert.strictEqual(
+      formatSysML2Value(ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::metaDur")!)),
+      "30",
+    );
+
+    const unboundTime = ev.evaluateExpression("TimeOf(unboundTask)", ev.resolveQualified("GeometryAndTimeDemo")!);
+    assert.strictEqual(unboundTime.kind, "undecided");
+    if (unboundTime.kind === "undecided") {
+      assert.strictEqual(unboundTime.reason, "unbound_feature");
+    }
+
+    const dotVal = ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::dotVal")!);
+    assert.deepStrictEqual(dotVal, { kind: "integer", value: 32n });
+
+    const crossVal = ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::crossVal")!);
+    assert.strictEqual(formatSysML2Value(crossVal), "(0, 0, 1)");
+
+    const normExact = ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::normExact")!);
+    assert.deepStrictEqual(normExact, { kind: "integer", value: 5n });
+
+    const normRat = ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::normRat")!);
+    assert.strictEqual(normRat.kind, "rational");
+    if (normRat.kind === "rational") {
+      assert.strictEqual(normRat.value.num, 5n);
+      assert.strictEqual(normRat.value.den, 2n);
+    }
+    assert.strictEqual(formatSysML2Value(normRat), "2.5");
+
+    const normApprox = ev.evaluateFeature(ev.resolveQualified("GeometryAndTimeDemo::normApprox")!);
+    assert.strictEqual(normApprox.kind, "approx");
+    if (normApprox.kind === "approx") {
+      assert.ok(Math.abs(normApprox.value - Math.SQRT2) < 1e-12);
+    }
+
+    // Mismatched vector lengths stay conservatively undecided
+    const badDot = ev.evaluateExpression("dot((1, 2), (1, 2, 3))");
+    assert.strictEqual(badDot.kind, "undecided");
+
+    // Unit-scaled quantity dot product
+    const qtyDot = ev.evaluateExpression("dot((1 [m], 200 [cm]), (3 [N], 4 [N]))");
+    assert.strictEqual(qtyDot.kind, "quantity");
+    if (qtyDot.kind === "quantity") {
+      assert.strictEqual(formatSysML2Value(qtyDot), "11 [m^2*kg*s^-2]");
+    }
+  });
 });

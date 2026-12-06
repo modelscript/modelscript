@@ -39,6 +39,14 @@ import { extractBodyResultExpressionText, SysML2ModelEvaluator } from "./model-e
 import { SysML2NRASolver, type NRAPolynomialConstraint, type NRAPredicateOp } from "./nra-solver.js";
 import { getConstraintKind } from "./queries.js";
 import { RealSimplexSolver, type LinearTerm } from "./real-simplex.js";
+import { solveSysmlQfNia } from "./sysml-nia-omt-bridge.js";
+import { verifyQuantifiedSysmlConstraint } from "./sysml-quantifier-engine.js";
+import { containsMultiTheoryConstruct, solveSysmlMultiTheoryConstraint } from "./sysml-theory-dispatcher.js";
+import {
+  extractMinimalUnsatCore,
+  solveSysmlDisjunctiveCdclT,
+  type MinimalUnsatCoreResult,
+} from "./sysml-unsat-core.js";
 import { verifySatisfactionClaims, type SatisfactionClaimReport } from "./verification.js";
 export { parseLinearExpression, RealSimplexSolver, type LinearConstraint } from "./real-simplex.js";
 export { OCTAGON_INF, OctagonDBMF64 };
@@ -1247,6 +1255,7 @@ export interface SolvedConstraintReport {
 export interface ModelVerifyOptions {
   ranges?: boolean | undefined;
   solve?: boolean | undefined;
+  unsatCore?: boolean | undefined;
   backend?: "in-process" | "z3" | undefined;
   z3Path?: string | undefined;
   timeoutMs?: number | undefined;
@@ -1261,6 +1270,7 @@ export interface ModelVerifyReport {
   satisfiedCount: number;
   violatedCount: number;
   undecidedCount: number;
+  unsatCore?: MinimalUnsatCoreResult | undefined;
 }
 
 function attachWitnessUnit(
@@ -2169,8 +2179,51 @@ export async function verifyModelConstraints(
     for (const rep of constraintReports) {
       if (rep.verdict !== "undecided") continue;
       const scope = scopeById.get(rep.id) ?? null;
+      const rawAst = astById.get(rep.id) ?? parseKermlExpression(rep.expression);
+
+      // Quantified formulas (`forall` / `exists` over unbounded Real/Integer domains)
+      if (!useZ3 && rawAst.kind === "QuantifiedExpr") {
+        const qRes = verifyQuantifiedSysmlConstraint(db, rawAst, scope ?? undefined, narrowedRanges);
+        if (qRes.verdict === "satisfied") {
+          rep.verdict = "satisfied";
+          rep.reason = qRes.reason ?? "quantifier verification: formula holds over quantified domain";
+          rep.solve = qRes.witness ? { status: "satisfiable", witness: qRes.witness } : { status: "valid" };
+          continue;
+        }
+        if (qRes.verdict === "violated") {
+          rep.verdict = "violated";
+          rep.reason = qRes.reason ?? "quantifier refutation: counterexample violates formula";
+          rep.solve = { status: "unsatisfiable" };
+          continue;
+        }
+        rep.solve = { status: "unknown", reason: qRes.reason ?? "quantified constraint undecidable within budget" };
+        continue;
+      }
+
       const trans = translateConstraintToSmtLib(db, rep.expression, scope);
       if (!trans.ok) {
+        if (!useZ3 && containsMultiTheoryConstruct(rawAst, db, scope ?? undefined)) {
+          const mtRes = solveSysmlMultiTheoryConstraint(db, rawAst, scope ?? undefined, narrowedRanges);
+          if (mtRes.handled && mtRes.status === "unsatisfiable") {
+            rep.solve = { status: "unsatisfiable" };
+            continue;
+          }
+          if (mtRes.handled && mtRes.status === "satisfiable") {
+            rep.solve = { status: "satisfiable", witness: mtRes.witness ?? {} };
+            continue;
+          }
+        }
+        if (!useZ3) {
+          const niaRes = solveSysmlQfNia(db, rawAst, scope ?? undefined, narrowedRanges);
+          if (niaRes.status === "unsatisfiable") {
+            rep.solve = { status: "unsatisfiable" };
+            continue;
+          }
+          if (niaRes.status === "satisfiable") {
+            rep.solve = { status: "satisfiable", witness: niaRes.witness };
+            continue;
+          }
+        }
         rep.solve = { status: "unknown", reason: trans.reason };
         continue;
       }
@@ -2286,6 +2339,50 @@ export async function verifyModelConstraints(
           continue;
         }
 
+        if (containsMultiTheoryConstruct(ast, db, scope ?? undefined)) {
+          const mtRes = solveSysmlMultiTheoryConstraint(db, ast, scope ?? undefined, narrowedRanges);
+          if (mtRes.handled && mtRes.status === "unsatisfiable") {
+            rep.solve = { status: "unsatisfiable" };
+            continue;
+          }
+          if (mtRes.handled && mtRes.status === "satisfiable") {
+            rep.solve = { status: "satisfiable", witness: mtRes.witness ?? {} };
+            continue;
+          }
+        }
+
+        if (!trans.requiresNonlinear) {
+          const cdclRes = solveSysmlDisjunctiveCdclT(db, ast, scope ?? undefined, narrowedRanges);
+          if (cdclRes.status === "unsatisfiable") {
+            rep.solve = { status: "unsatisfiable" };
+            continue;
+          }
+          if (cdclRes.status === "satisfiable") {
+            const witness: Record<string, SysML2Value> = {};
+            for (const [k, rawVal] of Object.entries(cdclRes.witness)) {
+              witness[k] = formatWitnessValue(rawVal, localVarMap.get(k), options.valueUnits);
+            }
+            rep.solve = { status: "satisfiable", witness };
+            continue;
+          }
+        }
+
+        if (trans.requiresInt && trans.requiresNonlinear) {
+          const niaRes = solveSysmlQfNia(db, ast, scope ?? undefined, narrowedRanges);
+          if (niaRes.status === "unsatisfiable") {
+            rep.solve = { status: "unsatisfiable" };
+            continue;
+          }
+          if (niaRes.status === "satisfiable") {
+            const witness: Record<string, SysML2Value> = {};
+            for (const [k, rawVal] of Object.entries(niaRes.witness)) {
+              witness[k] = formatWitnessValue(rawVal, localVarMap.get(k), options.valueUnits);
+            }
+            rep.solve = { status: "satisfiable", witness };
+            continue;
+          }
+        }
+
         const witness = tryInProcessWitness(ast, narrowedRanges, unitMap);
         if (witness) {
           const formattedWitness: Record<string, SysML2Value> = {};
@@ -2334,6 +2431,19 @@ export async function verifyModelConstraints(
     else undecidedCount++;
   }
 
+  let unsatCore: MinimalUnsatCoreResult | undefined;
+  if (options.unsatCore && propInputs.length > 0) {
+    const assertedInputs = propInputs.filter((p) => p.asserted);
+    const coreCandidates = (assertedInputs.length > 0 ? assertedInputs : propInputs).map((p) => ({
+      id: p.id,
+      name: p.name,
+      expr: p.expression,
+      ast: p.ast,
+      ...(scopeById.get(p.id) ? { scopeSym: scopeById.get(p.id)! } : {}),
+    }));
+    unsatCore = extractMinimalUnsatCore(db, coreCandidates, undefined);
+  }
+
   return {
     constraints: constraintReports,
     claims,
@@ -2341,5 +2451,6 @@ export async function verifyModelConstraints(
     satisfiedCount,
     violatedCount,
     undecidedCount,
+    ...(unsatCore ? { unsatCore } : {}),
   };
 }

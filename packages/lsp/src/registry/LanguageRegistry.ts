@@ -378,6 +378,35 @@ export interface LanguagePlugin {
   /** Optional typed Nelson-Oppen theory constraint extractor for digital thread verification */
   extractTheoryConstraints?:
     BivariantCallback<[text: string, uri?: string, symbolIndex?: unknown], Promise<unknown> | unknown> | undefined;
+  /** Optional declarative BFO/IOF semantic projection adapter for cross-language ontology reasoning */
+  semanticProjection?:
+    | {
+        readonly langId: string;
+        readonly classifySymbol?:
+          | ((entry: {
+              id: number;
+              kind: string;
+              name: string;
+              ruleName: string;
+              namePath: string;
+              startOffset: number;
+              endOffset: number;
+              parentId: number | null;
+              exports: string[];
+              inherits: string[];
+              metadata: Record<string, unknown>;
+              fieldName: string | null;
+            }) =>
+              | {
+                  readonly superClassIri?: string | undefined;
+                  readonly isIndividual?: boolean | undefined;
+                  readonly physicalDomainPortIri?: string | undefined;
+                  readonly extraAxioms?: readonly unknown[] | undefined;
+                }
+              | undefined)
+          | undefined;
+      }
+    | undefined;
   /** Diagram backend instance */
   diagramBackend?: unknown;
   /** Annotation evaluator class or constructor */
@@ -466,6 +495,7 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   hec2: "pre-alpha",
   ibis: "pre-alpha",
   "ieee-cdf": "pre-alpha",
+  ifc: "alpha",
   iges: "pre-alpha",
   ihex: "pre-alpha",
   irig106: "pre-alpha",
@@ -591,6 +621,37 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   topas: "pre-alpha",
   "verilog-a": "pre-alpha",
 
+  // Digital Humanities & Cultural Heritage
+  abc: "pre-alpha",
+  annisql: "pre-alpha",
+  bibtex: "pre-alpha",
+  "cidoc-crm": "alpha",
+  citygml: "pre-alpha",
+  cldf: "pre-alpha",
+  conllu: "alpha",
+  cqp: "pre-alpha",
+  cts: "pre-alpha",
+  "eac-cpf": "pre-alpha",
+  ead3: "pre-alpha",
+  edtf: "pre-alpha",
+  elan: "pre-alpha",
+  fountain: "pre-alpha",
+  gedcom: "pre-alpha",
+  "harris-matrix": "pre-alpha",
+  humdrum: "pre-alpha",
+  iiif: "pre-alpha",
+  lilypond: "pre-alpha",
+  lmnl: "pre-alpha",
+  lpf: "pre-alpha",
+  mei: "alpha",
+  mods: "pre-alpha",
+  musicxml: "pre-alpha",
+  ontolex: "pre-alpha",
+  ris: "pre-alpha",
+  tagml: "pre-alpha",
+  tei: "alpha",
+  textgrid: "pre-alpha",
+
   // Aliases & domain variants
   sysml: "alpha",
   openscad: "alpha",
@@ -635,6 +696,40 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   trace32: "pre-alpha",
   urbansim: "pre-alpha",
   yys: "pre-alpha",
+
+  // Retro 1940s–1990s Engineering, Scientific & Programming Languages
+  simula67: "pre-alpha",
+  mimic: "pre-alpha",
+  ascend: "pre-alpha",
+  omola: "pre-alpha",
+  gasp4: "pre-alpha",
+  matlab: "pre-alpha",
+  ada: "pre-alpha",
+  algol60: "pre-alpha",
+  apl: "pre-alpha",
+  forth: "pre-alpha",
+  idl: "pre-alpha",
+  plankalkul: "pre-alpha",
+  lisp: "pre-alpha",
+  tle: "pre-alpha",
+  "spice-kernels": "pre-alpha",
+  avl: "pre-alpha",
+  origen: "pre-alpha",
+  pds3: "pre-alpha",
+  palasm: "pre-alpha",
+  blif: "pre-alpha",
+  sdf: "pre-alpha",
+  "lef-def": "pre-alpha",
+  excellon: "pre-alpha",
+  hpgl: "pre-alpha",
+  scpi: "pre-alpha",
+  strudl: "pre-alpha",
+  sap: "pre-alpha",
+  vtk: "pre-alpha",
+  csound: "pre-alpha",
+  zemax: "pre-alpha",
+  gamess: "pre-alpha",
+  fasta: "pre-alpha",
 };
 
 export const DEFAULT_LANGUAGE_MATURITY: Record<string, "stable" | "beta" | "experimental"> = Object.fromEntries(

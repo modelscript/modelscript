@@ -1,0 +1,12 @@
+{
+  "id": "mimic-02-damped-spring",
+  "lang": "mimic",
+  "subFormats": ["mimic"],
+  "difficulty": 2,
+  "title": "Damped Spring-Mass System",
+  "description": "Second-order damped harmonic oscillator expressed in MIMIC algebraic equation form with CON, PAR, INT, FIN, HDR, and OUT cards.",
+  "category": "Retro Engineering",
+  "tags": ["mimic"],
+  "activeFile": "spring.mimic",
+  "isDefaultStarter": false
+}

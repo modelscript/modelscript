@@ -893,19 +893,29 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
   const rootSym = db.symbol(rootClassId);
   const childEntries = db.childrenOf(rootClassId);
   const candidates: SymbolEntry[] = [];
-  for (const sym of childEntries) {
-    if (sym && sym.kind === "Class" && sym.id !== rootClassId) candidates.push(sym);
-  }
-  const fileSymbols: SymbolEntry[] = flattener.getFileSymbols(rootSym?.resourceId);
-  const fileClasses = fileSymbols.filter((s) => s.kind === "Class" && s.id !== rootClassId);
-  for (const fc of fileClasses) {
-    if (!candidates.some((c) => c.id === fc.id)) candidates.push(fc);
-  }
-
+  const candidateIds = new Set<SymbolId>();
+  const recordCandidates: SymbolEntry[] = [];
+  const recordCandidateIds = new Set<SymbolId>();
   const isRecordSym = (sym: SymbolEntry): boolean => {
     if (sym.id === rootClassId) return false;
     return flattener.isRecordSym(sym);
   };
+  const pushCandidate = (sym: SymbolEntry): void => {
+    if (candidateIds.has(sym.id)) return;
+    candidateIds.add(sym.id);
+    candidates.push(sym);
+    if (isRecordSym(sym) && !recordCandidateIds.has(sym.id)) {
+      recordCandidateIds.add(sym.id);
+      recordCandidates.push(sym);
+    }
+  };
+  for (const sym of childEntries) {
+    if (sym && sym.kind === "Class" && sym.id !== rootClassId) pushCandidate(sym);
+  }
+  const fileSymbols: SymbolEntry[] = flattener.getFileSymbols(rootSym?.resourceId);
+  for (const s of fileSymbols) {
+    if (s.kind === "Class" && s.id !== rootClassId) pushCandidate(s);
+  }
 
   const usedRecordNames = new Set<string>();
   if (dae.classKind !== "function" && flattener.usedRecordNames) {
@@ -921,7 +931,7 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
         if (s.name) usedRecordNames.add(s.name);
         const q = getSymbolQualifiedName(db, s.id);
         if (q) usedRecordNames.add(q);
-        if (s.resourceId === rootSym?.resourceId && !candidates.some((c) => c.id === s.id)) candidates.push(s);
+        if (s.resourceId === rootSym?.resourceId) pushCandidate(s);
       }
     }
   }
@@ -963,11 +973,8 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
       }
       if (compTarget && isRecordSym(compTarget)) {
         directCompRecordIds.add(compTarget.id);
-        if (
-          (dae.classKind === "function" || compTarget.resourceId === rootSym?.resourceId) &&
-          !candidates.some((c) => c.id === compTarget!.id)
-        ) {
-          candidates.push(compTarget);
+        if (dae.classKind === "function" || compTarget.resourceId === rootSym?.resourceId) {
+          pushCandidate(compTarget);
         }
       } else if (compTarget && !isRecordSym(compTarget) && dae.classKind !== "function") {
         // Recursively collect nested record-typed components (e.g. flow R r inside connector C)
@@ -1004,8 +1011,8 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
               const qSub = getSymbolQualifiedName(db, subTarget.id);
               if (qSub) usedRecordNames.add(qSub);
               directCompRecordIds.add(subTarget.id);
-              if (subTarget.resourceId === rootSym?.resourceId && !candidates.some((c) => c.id === subTarget!.id)) {
-                candidates.push(subTarget);
+              if (subTarget.resourceId === rootSym?.resourceId) {
+                pushCandidate(subTarget);
               }
             }
             walkNested(subTarget.id, depth + 1);
@@ -1060,19 +1067,21 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
       }
     }
   }
-  const rootCst = db.cstNode(rootClassId) as CstNodeLike | null;
+  const rootCst =
+    recordCandidates.length > 0 ||
+    fileSymbols.some((s) => s.kind === "Component" && s.parentId && s.parentId !== rootClassId)
+      ? (db.cstNode(rootClassId) as CstNodeLike | null)
+      : null;
   if (rootCst) {
     const { calledNames, referencedPaths } = collectCstFunctionRefs(rootCst);
-    for (const sym of candidates) {
-      if (isRecordSym(sym)) {
-        const name = sym.name;
-        const qName = getSymbolQualifiedName(db, sym.id);
-        if (qName && calledNames.has(qName)) {
-          usedRecordNames.add(name);
-          usedRecordNames.add(qName);
-        } else if (calledNames.has(name)) {
-          usedRecordNames.add(name);
-        }
+    for (const sym of recordCandidates) {
+      const name = sym.name;
+      const qName = getSymbolQualifiedName(db, sym.id);
+      if (qName && calledNames.has(qName)) {
+        usedRecordNames.add(name);
+        usedRecordNames.add(qName);
+      } else if (calledNames.has(name)) {
+        usedRecordNames.add(name);
       }
     }
     for (const fsym of fileSymbols) {
@@ -1125,11 +1134,12 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
     }
   }
 
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const sym of candidates) {
-      if (isRecordSym(sym)) {
+  if (recordCandidates.length > 0 && usedRecordNames.size > 0) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let rIdx = 0; rIdx < recordCandidates.length; rIdx++) {
+        const sym = recordCandidates[rIdx]!;
         const name = sym.name;
         const qName = getSymbolQualifiedName(db, sym.id);
         if (usedRecordNames.has(name) || (qName && usedRecordNames.has(qName))) {
@@ -1158,8 +1168,8 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
               }
               if (dae.classKind === "function") {
                 const subTarget = db.byName(cleanType).find((t) => isRecordSym(t)) ?? null;
-                if (subTarget && !candidates.some((c) => c.id === subTarget.id)) {
-                  candidates.push(subTarget);
+                if (subTarget && !candidateIds.has(subTarget.id)) {
+                  pushCandidate(subTarget);
                   directCompRecordIds.add(subTarget.id);
                   changed = true;
                 }
@@ -1171,9 +1181,11 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
     }
   }
 
+  if (recordCandidates.length === 0 || usedRecordNames.size === 0) return;
+
   const recordNameCounts = new Map<string, number>();
-  for (const sym of candidates) {
-    if (isRecordSym(sym) && sym.name) {
+  for (const sym of recordCandidates) {
+    if (sym.name) {
       recordNameCounts.set(sym.name, (recordNameCounts.get(sym.name) ?? 0) + 1);
     }
   }
@@ -1201,8 +1213,8 @@ export function generateRecordConstructors(flattener: ModelicaFlattener, rootCla
     return usedRecordNames.has(name) || (Boolean(qName) && usedRecordNames.has(qName!));
   };
 
-  for (const sym of candidates) {
-    if (isRecordSym(sym) && isRecordUsed(sym)) {
+  for (const sym of recordCandidates) {
+    if (isRecordUsed(sym)) {
       const specOverrideName =
         daeFn.specializedPrefix &&
         sym.parentId &&
@@ -1313,16 +1325,29 @@ export function flattenFunction(
   const parentFnDae = parentDae as FlattenedFunctionDae | undefined;
   const db: QueryDB = flattener.db;
   const cleanFnName = stripLeadingDots(fnName);
-  const fnParentId = db.symbol(fnSymId)?.parentId;
+  const fnSym = db.symbol(fnSymId);
+  const fnParentId = fnSym?.parentId;
   const compModsArgs = ((
     parentFnDae?.componentParentMods ?? (parentDae?.classKind !== "function" ? flattener.currentParentMods : undefined)
   )?.args ?? []) as ModArgLike[];
-  const redeclSig = compModsArgs
-    .filter((a) => a && !a.isBreak && (a.isRedeclaration || a.redeclaredTypeSpecifier))
-    .map((a) => `${a.name}=${a.redeclaredTypeSpecifier}`)
-    .join(",");
+  const rawRedeclArgs = compModsArgs.filter((a) => a && !a.isBreak && (a.isRedeclaration || a.redeclaredTypeSpecifier));
+  let redeclSig = "";
+  if (rawRedeclArgs.length > 0) {
+    const fnChildren = db.childrenOf(fnSymId);
+    const hasExtends = fnChildren.some((c) => c.kind === "Extends");
+    const fnText = !hasExtends ? ((db.cstNode(fnSymId) as { text?: string } | null)?.text ?? "") : "";
+    redeclSig = rawRedeclArgs
+      .filter((a) => !fnText || a.name === fnSym?.name || fnText.includes(a.name))
+      .map((a) => `${a.name}=${a.redeclaredTypeSpecifier}`)
+      .join(",");
+  }
+  const hasChildFuncs = db.childrenOf(fnSymId).some((c) => c.kind === "Class" && isFunctionSym(db, c));
+  const qualFnName = !hasChildFuncs ? getSymbolQualifiedName(db, fnSymId) : undefined;
+  const canonicalCacheName =
+    qualFnName && (cleanFnName === qualFnName || qualFnName.endsWith(`.${cleanFnName}`)) ? qualFnName : cleanFnName;
+  const effCacheScope = enclosingScopeId ?? fnParentId ?? "";
   const canCache = !modifiers || modifiers.length === 0;
-  const fnCacheKey = canCache ? `${fnSymId}:${cleanFnName}:${enclosingScopeId ?? ""}:${redeclSig}` : "";
+  const fnCacheKey = canCache ? `${fnSymId}:${canonicalCacheName}:${effCacheScope}:${redeclSig}` : "";
   if (fnCacheKey) {
     const cache = (rt._flattenedFunctionCache ??= new Map<string, DAEBuilder>());
     const cachedFn = cache.get(fnCacheKey) as FlattenedFunctionDae | undefined;
@@ -2008,7 +2033,14 @@ export function flattenFunction(
         if (compSym) {
           const compInst = db.query<ComponentInstanceData>("componentInstance", compSym.id);
           const typeName = compInst?.typeSpecifier;
-          if (typeName) {
+          if (
+            typeName &&
+            typeName !== "Real" &&
+            typeName !== "Integer" &&
+            typeName !== "Boolean" &&
+            typeName !== "String" &&
+            typeName !== "Clock"
+          ) {
             const resolver =
               db.query<NameResolverFn | null>("resolveName", targetSymId) ??
               db.query<NameResolverFn | null>("resolveSimpleName", targetSymId);
@@ -2362,11 +2394,20 @@ function addNormalizedRefVariants(rawRef: string | undefined, referencedPaths: S
   }
 }
 
+const cstFunctionRefsCache = new WeakMap<
+  object,
+  { calledNames: Set<string>; shortFuncTargets: Set<string>; referencedPaths: Set<string> }
+>();
+
 function collectCstFunctionRefs(rootCst: CstNodeLike | null | undefined): {
   calledNames: Set<string>;
   shortFuncTargets: Set<string>;
   referencedPaths: Set<string>;
 } {
+  if (rootCst && typeof rootCst === "object") {
+    const cached = cstFunctionRefsCache.get(rootCst);
+    if (cached) return cached;
+  }
   const calledNames = new Set<string>();
   const shortFuncTargets = new Set<string>();
   const referencedPaths = new Set<string>();
@@ -2429,7 +2470,11 @@ function collectCstFunctionRefs(rootCst: CstNodeLike | null | undefined): {
     }
   }
 
-  return { calledNames, shortFuncTargets, referencedPaths };
+  const result = { calledNames, shortFuncTargets, referencedPaths };
+  if (typeof rootCst === "object") {
+    cstFunctionRefsCache.set(rootCst, result);
+  }
+  return result;
 }
 
 export function generateExternalObjectFunctions(

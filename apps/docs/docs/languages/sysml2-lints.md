@@ -45,7 +45,7 @@ msx lint ./architecture/FlightControl.sysml
 # Run Tier 1 + Tier 2 + Tier 3 deep formal certification (S7001–S7006)
 msx lint --formal ./architecture/FlightControl.sysml
 
-# Validate cross-language @twin correspondence & parameter drift across SysML v2 + Modelica
+# Validate cross-language @thread correspondence & parameter drift across SysML v2 + Modelica
 msx lint ./architecture/PumpSpec.sysml ./physics/DriftedPump.mo
 
 # Export machine-readable JSON or GitHub Code Scanning SARIF reports
@@ -108,12 +108,12 @@ Rule `S3010` (`usage-definition-kind-mismatch`) enforces OMG SysML v2 metaclass 
 
 ### Bidirectional TGG Conformance (`S4080`–`S4083`)
 
-When a SysML v2 `part def` is linked to an implementation model via `@twin { target = "Modelica::ClassName"; }`, `SysML(implements = "...")`, or zero-annotation Triple Graph Grammar (TGG) name alignment, both the LSP server and `msx lint` validate structural correspondence across languages:
+When a SysML v2 `part def` is linked to an implementation model via `@thread { target = "Modelica::ClassName"; }`, `SysML(implements = "...")`, or zero-annotation Triple Graph Grammar (TGG) name alignment, both the LSP server and `msx lint` validate structural correspondence across languages:
 
 - **`S4080`** (`tgg-conformance-missing-port`): Counterpart model is missing a port declared on the SysML v2 definition.
 - **`S4081`** (`tgg-conformance-param-mismatch`): Shared parameter or port has incompatible types across domains (e.g., `Boolean` vs `String`).
 - **`S4082`** (`tgg-conformance-missing-component`): Counterpart model is missing an expected sub-component instance.
-- **`S4083`** (`tgg-conformance-unresolved-target`): Explicit `@twin` or `implements` target could not be resolved in the target domain.
+- **`S4083`** (`tgg-conformance-unresolved-target`): Explicit `@thread` or `implements` target could not be resolved in the target domain.
 
 ---
 
@@ -243,10 +243,10 @@ package BrakeCertificationExample {
 | `S4024` | `incose-requirement-quality`        |   Tier 2   | `info`    | Requirement `doc` text contains ambiguous terms (`TBD`, `TBC`, `approximately`, `as appropriate`, `etc.`) per INCOSE GtWR.     |
 | `S4025` | `individual-or-portion-misuse`      |   Tier 2   | `error`   | Invalid `individual`, `snapshot`, or `timeslice` portion ownership or specialization.                                          |
 | `S4026` | `metadata-annotation-invalid`       |   Tier 2   | `error`   | Metadata annotation references a non-metadata definition or supplies invalid attribute fields.                                 |
-| `S4080` | `tgg-conformance-missing-port`      |   Tier 2   | `warning` | Cross-language `@twin` counterpart is missing an expected port.                                                                |
-| `S4081` | `tgg-conformance-param-mismatch`    |   Tier 2   | `warning` | Cross-language `@twin` counterpart parameter or port has an incompatible type.                                                 |
-| `S4082` | `tgg-conformance-missing-component` |   Tier 2   | `warning` | Cross-language `@twin` counterpart is missing an expected sub-component.                                                       |
-| `S4083` | `tgg-conformance-unresolved-target` |   Tier 2   | `error`   | Explicit `@twin` or `implements` target could not be resolved in the target language workspace.                                |
+| `S4080` | `tgg-conformance-missing-port`      |   Tier 2   | `warning` | Cross-language `@thread` counterpart is missing an expected port.                                                              |
+| `S4081` | `tgg-conformance-param-mismatch`    |   Tier 2   | `warning` | Cross-language `@thread` counterpart parameter or port has an incompatible type.                                               |
+| `S4082` | `tgg-conformance-missing-component` |   Tier 2   | `warning` | Cross-language `@thread` counterpart is missing an expected sub-component.                                                     |
+| `S4083` | `tgg-conformance-unresolved-target` |   Tier 2   | `error`   | Explicit `@thread` or `implements` target could not be resolved in the target language workspace.                              |
 
 ### `S5xxx` — Behavior, Activities, State Machines & Standards Compliance
 

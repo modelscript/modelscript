@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ead xmlns="http://ead3.archivists.org/schema/">
+  <control>
+    <recordid>ARC-2026-04</recordid>
+    <filedesc>
+      <titlestmt>
+        <titleproper>MIT Project MAC Symbolic Computation Records</titleproper>
+      </titlestmt>
+    </filedesc>
+  </control>
+  <archdesc level="collection">
+    <did>
+      <unittitle>Project MAC Records</unittitle>
+      <unitdate normal="1963/1975">1963-1975</unitdate>
+    </did>
+    <dsc>
+      <c01 level="recordgrp">
+        <did>
+          <unittitle>Macsyma Design Memoranda</unittitle>
+        </did>
+        <c02 level="subseries">
+          <did>
+            <unittitle>Integration and Simplification Algorithms</unittitle>
+            <unitdate normal="1968/1971">1968-1971</unitdate>
+          </did>
+          <c03 level="file">
+            <did>
+              <unittitle>Risch Algorithm Working Notes</unittitle>
+              <unitdate normal="1969">1969</unitdate>
+            </did>
+            <c04 level="item">
+              <did>
+                <unittitle>Internal Memo MAC-M-412</unittitle>
+                <unitdate normal="1969-05-12">1969-05-12</unitdate>
+              </did>
+            </c04>
+          </c03>
+        </c02>
+      </c01>
+    </dsc>
+  </archdesc>
+</ead>

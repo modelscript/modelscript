@@ -203,9 +203,15 @@ importers:
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/lps':
         specifier: workspace:*
         version: link:../../languages/lps
+      '@modelscript/manufacturing':
+        specifier: workspace:*
+        version: link:../../packages/manufacturing
       '@modelscript/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
@@ -553,6 +559,9 @@ importers:
       '@modelscript/ide-packager':
         specifier: workspace:*
         version: link:../../packages/ide-packager
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/kicad':
         specifier: workspace:*
         version: link:../../languages/kicad
@@ -565,6 +574,9 @@ importers:
       '@modelscript/lsp':
         specifier: workspace:*
         version: link:../../packages/lsp
+      '@modelscript/manufacturing':
+        specifier: workspace:*
+        version: link:../../packages/manufacturing
       '@modelscript/ml':
         specifier: workspace:*
         version: link:../../packages/ml
@@ -1171,6 +1183,9 @@ importers:
       '@modelscript/ide-packager':
         specifier: workspace:*
         version: link:../../packages/ide-packager
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/las':
         specifier: workspace:*
         version: link:../../languages/las
@@ -1292,6 +1307,9 @@ importers:
       '@modelscript/ide-packager':
         specifier: workspace:*
         version: link:../../packages/ide-packager
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/igtl':
         specifier: workspace:*
         version: link:../../languages/igtl
@@ -1595,7 +1613,32 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/abc:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/acsl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/ada:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -1642,6 +1685,38 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/algol60:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/allotrope:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/ampl:
     dependencies:
       '@modelscript/design-tokens':
@@ -1679,6 +1754,15 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/annisql:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/antimony:
     dependencies:
       '@modelscript/dsl':
@@ -1696,6 +1780,22 @@ importers:
         version: 5.9.3
 
   languages/apdl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/apl:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -1766,6 +1866,22 @@ importers:
       '@modelscript/openscenario':
         specifier: workspace:*
         version: link:../openscenario
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/ascend:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1912,6 +2028,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/autoprotocol:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/autosar:
     dependencies:
       '@modelscript/dsl':
@@ -1928,7 +2060,80 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/avl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/batchml:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/bibtex:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/blif:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/bngl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/bondgraph:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -2162,6 +2367,12 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/cidoc-crm:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+
   languages/cif:
     dependencies:
       '@modelscript/cad':
@@ -2181,7 +2392,57 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/citygml:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/cldf:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/cobra:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/comtrade:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/conllu:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -2213,7 +2474,32 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/cqp:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/csmp:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/csound:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -2245,6 +2531,15 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/cts:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/cyme:
     dependencies:
       '@modelscript/dsl':
@@ -2262,6 +2557,22 @@ importers:
         version: 5.9.3
 
   languages/datcom:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/dexpi:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -2337,6 +2648,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/dwsim:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/dxf:
     dependencies:
       '@modelscript/cad':
@@ -2371,6 +2698,24 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/eac-cpf:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/ead3:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   languages/easy5:
     dependencies:
@@ -2437,6 +2782,24 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/edtf:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/elan:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   languages/endf6:
     dependencies:
@@ -2542,6 +2905,38 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/excellon:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/fasta:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/fea:
     dependencies:
       '@modelscript/design-tokens':
@@ -2615,6 +3010,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/forth:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/fortran:
     dependencies:
       '@modelscript/dsl':
@@ -2634,7 +3045,48 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/fountain:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/gamess:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/gams:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/gasp4:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -2709,6 +3161,15 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/gedcom:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   languages/genbank:
     dependencies:
@@ -2849,6 +3310,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/gromacs:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/gtfs:
     dependencies:
       '@modelscript/dsl':
@@ -2883,6 +3360,19 @@ importers:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/harris-matrix:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+    devDependencies:
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -2982,7 +3472,48 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/hpgl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/humdrum:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/ibis:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/idl:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -3029,6 +3560,31 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/ifc:
+    dependencies:
+      '@modelscript/cad':
+        specifier: workspace:*
+        version: link:../../packages/cad
+      '@modelscript/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/modelica':
+        specifier: workspace:*
+        version: link:../modelica
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      react:
+        specifier: ^18.0.0 || ^19.0.0
+        version: 19.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
 
   languages/iges:
     dependencies:
@@ -3095,6 +3651,28 @@ importers:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/iiif:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+
+  languages/inchi:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -3218,6 +3796,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/kappa:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/kicad:
     dependencies:
       '@modelscript/cad':
@@ -3232,6 +3826,22 @@ importers:
       '@modelscript/ml':
         specifier: workspace:*
         version: link:../../packages/ml
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/lammps:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3277,6 +3887,65 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/lef-def:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/lilypond:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/lisp:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/lmnl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/lpf:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   languages/lps:
     dependencies:
@@ -3366,6 +4035,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/matlab:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/matpower:
     dependencies:
       '@modelscript/dsl':
@@ -3442,6 +4127,19 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/mei:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/melcor:
     dependencies:
       '@modelscript/dsl':
@@ -3458,7 +4156,39 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/mimic:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/mlxtran:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/mmcif:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -3570,6 +4300,15 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/mods:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/molfile:
     dependencies:
       '@modelscript/dsl':
@@ -3601,6 +4340,15 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/musicxml:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   languages/nasa-cdf:
     dependencies:
@@ -3825,6 +4573,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/omola:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/oneliner:
     dependencies:
       '@modelscript/dsl':
@@ -3840,6 +4604,15 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  languages/ontolex:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   languages/openadr:
     dependencies:
@@ -3973,6 +4746,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/origen:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/oscal:
     dependencies:
       '@modelscript/design-tokens':
@@ -4035,6 +4824,22 @@ importers:
         specifier: ^19.3.3
         version: 19.3.3
 
+  languages/palasm:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/pdb:
     dependencies:
       '@modelscript/design-tokens':
@@ -4060,7 +4865,71 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/pds3:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/pharmml:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/phreeqc:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/physicell:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/plankalkul:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -4423,6 +5292,15 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/ris:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   languages/rocets:
     dependencies:
       '@modelscript/design-tokens':
@@ -4458,6 +5336,22 @@ importers:
         version: 5.9.3
 
   languages/rtds:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/sap:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -4564,6 +5458,38 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/scpi:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/sdf:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -4707,6 +5633,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/simula67:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/simulink:
     dependencies:
       '@modelscript/diagram':
@@ -4832,6 +5774,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/spice-kernels:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/srec:
     dependencies:
       '@modelscript/design-tokens':
@@ -4928,6 +5886,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/strudl:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/swmm:
     dependencies:
       '@modelscript/design-tokens':
@@ -5002,7 +5976,66 @@ importers:
         specifier: ^19.3.3
         version: 19.3.3
 
+  languages/tagml:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/tei:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/textgrid:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
+  languages/thermoml:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/three-mf:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/tle:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -5276,6 +6309,22 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/vtk:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/waterml:
     dependencies:
       '@modelscript/dsl':
@@ -5288,6 +6337,22 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/zemax:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -5849,6 +6914,9 @@ importers:
       '@modelscript/fea':
         specifier: workspace:*
         version: link:../../languages/fea
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/las':
         specifier: workspace:*
         version: link:../../languages/las
@@ -5959,15 +7027,24 @@ importers:
 
   packages/lsp:
     dependencies:
+      '@modelscript/abc':
+        specifier: workspace:*
+        version: link:../../languages/abc
       '@modelscript/adams':
         specifier: workspace:*
         version: link:../../languages/adams
       '@modelscript/ampl':
         specifier: workspace:*
         version: link:../../languages/ampl
+      '@modelscript/annisql':
+        specifier: workspace:*
+        version: link:../../languages/annisql
       '@modelscript/asam-osi':
         specifier: workspace:*
         version: link:../../languages/asam-osi
+      '@modelscript/bibtex':
+        specifier: workspace:*
+        version: link:../../languages/bibtex
       '@modelscript/c':
         specifier: workspace:*
         version: link:../../languages/c
@@ -5983,9 +7060,27 @@ importers:
       '@modelscript/cgmes':
         specifier: workspace:*
         version: link:../../languages/cgmes
+      '@modelscript/cidoc-crm':
+        specifier: workspace:*
+        version: link:../../languages/cidoc-crm
+      '@modelscript/citygml':
+        specifier: workspace:*
+        version: link:../../languages/citygml
+      '@modelscript/cldf':
+        specifier: workspace:*
+        version: link:../../languages/cldf
+      '@modelscript/conllu':
+        specifier: workspace:*
+        version: link:../../languages/conllu
+      '@modelscript/cqp':
+        specifier: workspace:*
+        version: link:../../languages/cqp
       '@modelscript/csv':
         specifier: workspace:*
         version: link:../../languages/csv
+      '@modelscript/cts':
+        specifier: workspace:*
+        version: link:../../languages/cts
       '@modelscript/diagram':
         specifier: workspace:*
         version: link:../diagram
@@ -5995,12 +7090,24 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../dsl
+      '@modelscript/eac-cpf':
+        specifier: workspace:*
+        version: link:../../languages/eac-cpf
+      '@modelscript/ead3':
+        specifier: workspace:*
+        version: link:../../languages/ead3
       '@modelscript/eda':
         specifier: workspace:*
         version: link:../eda
       '@modelscript/edif':
         specifier: workspace:*
         version: link:../../languages/edif
+      '@modelscript/edtf':
+        specifier: workspace:*
+        version: link:../../languages/edtf
+      '@modelscript/elan':
+        specifier: workspace:*
+        version: link:../../languages/elan
       '@modelscript/epanet':
         specifier: workspace:*
         version: link:../../languages/epanet
@@ -6016,33 +7123,69 @@ importers:
       '@modelscript/fortran':
         specifier: workspace:*
         version: link:../../languages/fortran
+      '@modelscript/fountain':
+        specifier: workspace:*
+        version: link:../../languages/fountain
       '@modelscript/gdsii':
         specifier: workspace:*
         version: link:../../languages/gdsii
+      '@modelscript/gedcom':
+        specifier: workspace:*
+        version: link:../../languages/gedcom
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
+      '@modelscript/harris-matrix':
+        specifier: workspace:*
+        version: link:../../languages/harris-matrix
+      '@modelscript/humdrum':
+        specifier: workspace:*
+        version: link:../../languages/humdrum
+      '@modelscript/iiif':
+        specifier: workspace:*
+        version: link:../../languages/iiif
       '@modelscript/kicad':
         specifier: workspace:*
         version: link:../../languages/kicad
       '@modelscript/las':
         specifier: workspace:*
         version: link:../../languages/las
+      '@modelscript/lilypond':
+        specifier: workspace:*
+        version: link:../../languages/lilypond
+      '@modelscript/lmnl':
+        specifier: workspace:*
+        version: link:../../languages/lmnl
+      '@modelscript/lpf':
+        specifier: workspace:*
+        version: link:../../languages/lpf
       '@modelscript/lps':
         specifier: workspace:*
         version: link:../../languages/lps
+      '@modelscript/mei':
+        specifier: workspace:*
+        version: link:../../languages/mei
       '@modelscript/ml':
         specifier: workspace:*
         version: link:../ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../../languages/modelica
+      '@modelscript/mods':
+        specifier: workspace:*
+        version: link:../../languages/mods
       '@modelscript/mps':
         specifier: workspace:*
         version: link:../../languages/mps
+      '@modelscript/musicxml':
+        specifier: workspace:*
+        version: link:../../languages/musicxml
       '@modelscript/olga':
         specifier: workspace:*
         version: link:../../languages/olga
+      '@modelscript/ontolex':
+        specifier: workspace:*
+        version: link:../../languages/ontolex
       '@modelscript/ontology':
         specifier: workspace:*
         version: link:../ontology
@@ -6067,6 +7210,9 @@ importers:
       '@modelscript/reqif':
         specifier: workspace:*
         version: link:../../languages/reqif
+      '@modelscript/ris':
+        specifier: workspace:*
+        version: link:../../languages/ris
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -6094,6 +7240,15 @@ importers:
       '@modelscript/sysml2':
         specifier: workspace:*
         version: link:../../languages/sysml2
+      '@modelscript/tagml':
+        specifier: workspace:*
+        version: link:../../languages/tagml
+      '@modelscript/tei':
+        specifier: workspace:*
+        version: link:../../languages/tei
+      '@modelscript/textgrid':
+        specifier: workspace:*
+        version: link:../../languages/textgrid
       '@modelscript/urdf':
         specifier: workspace:*
         version: link:../../languages/urdf
@@ -6147,18 +7302,30 @@ importers:
       '@modelscript/acsl':
         specifier: workspace:*
         version: link:../../languages/acsl
+      '@modelscript/ada':
+        specifier: workspace:*
+        version: link:../../languages/ada
+      '@modelscript/algol60':
+        specifier: workspace:*
+        version: link:../../languages/algol60
       '@modelscript/antimony':
         specifier: workspace:*
         version: link:../../languages/antimony
       '@modelscript/apdl':
         specifier: workspace:*
         version: link:../../languages/apdl
+      '@modelscript/apl':
+        specifier: workspace:*
+        version: link:../../languages/apl
       '@modelscript/apt':
         specifier: workspace:*
         version: link:../../languages/apt
       '@modelscript/arinc429':
         specifier: workspace:*
         version: link:../../languages/arinc429
+      '@modelscript/ascend':
+        specifier: workspace:*
+        version: link:../../languages/ascend
       '@modelscript/asm':
         specifier: workspace:*
         version: link:../../languages/asm
@@ -6180,9 +7347,18 @@ importers:
       '@modelscript/autosar':
         specifier: workspace:*
         version: link:../../languages/autosar
+      '@modelscript/avl':
+        specifier: workspace:*
+        version: link:../../languages/avl
+      '@modelscript/blif':
+        specifier: workspace:*
+        version: link:../../languages/blif
       '@modelscript/bngl':
         specifier: workspace:*
         version: link:../../languages/bngl
+      '@modelscript/bondgraph':
+        specifier: workspace:*
+        version: link:../../languages/bondgraph
       '@modelscript/bufr':
         specifier: workspace:*
         version: link:../../languages/bufr
@@ -6219,6 +7395,9 @@ importers:
       '@modelscript/csmp':
         specifier: workspace:*
         version: link:../../languages/csmp
+      '@modelscript/csound':
+        specifier: workspace:*
+        version: link:../../languages/csound
       '@modelscript/cyme':
         specifier: workspace:*
         version: link:../../languages/cyme
@@ -6255,6 +7434,12 @@ importers:
       '@modelscript/esterel':
         specifier: workspace:*
         version: link:../../languages/esterel
+      '@modelscript/excellon':
+        specifier: workspace:*
+        version: link:../../languages/excellon
+      '@modelscript/fasta':
+        specifier: workspace:*
+        version: link:../../languages/fasta
       '@modelscript/febio':
         specifier: workspace:*
         version: link:../../languages/febio
@@ -6264,9 +7449,18 @@ importers:
       '@modelscript/fits':
         specifier: workspace:*
         version: link:../../languages/fits
+      '@modelscript/forth':
+        specifier: workspace:*
+        version: link:../../languages/forth
+      '@modelscript/gamess':
+        specifier: workspace:*
+        version: link:../../languages/gamess
       '@modelscript/gams':
         specifier: workspace:*
         version: link:../../languages/gams
+      '@modelscript/gasp4':
+        specifier: workspace:*
+        version: link:../../languages/gasp4
       '@modelscript/gaussian':
         specifier: workspace:*
         version: link:../../languages/gaussian
@@ -6312,15 +7506,24 @@ importers:
       '@modelscript/hec2':
         specifier: workspace:*
         version: link:../../languages/hec2
+      '@modelscript/hpgl':
+        specifier: workspace:*
+        version: link:../../languages/hpgl
       '@modelscript/ibis':
         specifier: workspace:*
         version: link:../../languages/ibis
+      '@modelscript/idl':
+        specifier: workspace:*
+        version: link:../../languages/idl
       '@modelscript/iec104':
         specifier: workspace:*
         version: link:../../languages/iec104
       '@modelscript/ieee-cdf':
         specifier: workspace:*
         version: link:../../languages/ieee-cdf
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/iges':
         specifier: workspace:*
         version: link:../../languages/iges
@@ -6348,6 +7551,12 @@ importers:
       '@modelscript/landgem':
         specifier: workspace:*
         version: link:../../languages/landgem
+      '@modelscript/lef-def':
+        specifier: workspace:*
+        version: link:../../languages/lef-def
+      '@modelscript/lisp':
+        specifier: workspace:*
+        version: link:../../languages/lisp
       '@modelscript/lsdyna':
         specifier: workspace:*
         version: link:../../languages/lsdyna
@@ -6357,6 +7566,9 @@ importers:
       '@modelscript/magicdraw':
         specifier: workspace:*
         version: link:../../languages/magicdraw
+      '@modelscript/matlab':
+        specifier: workspace:*
+        version: link:../../languages/matlab
       '@modelscript/matpower':
         specifier: workspace:*
         version: link:../../languages/matpower
@@ -6372,6 +7584,9 @@ importers:
       '@modelscript/melcor':
         specifier: workspace:*
         version: link:../../languages/melcor
+      '@modelscript/mimic':
+        specifier: workspace:*
+        version: link:../../languages/mimic
       '@modelscript/mlxtran':
         specifier: workspace:*
         version: link:../../languages/mlxtran
@@ -6411,6 +7626,9 @@ importers:
       '@modelscript/ocpp':
         specifier: workspace:*
         version: link:../../languages/ocpp
+      '@modelscript/omola':
+        specifier: workspace:*
+        version: link:../../languages/omola
       '@modelscript/oneliner':
         specifier: workspace:*
         version: link:../../languages/oneliner
@@ -6426,15 +7644,27 @@ importers:
       '@modelscript/optical':
         specifier: workspace:*
         version: link:../../languages/optical
+      '@modelscript/origen':
+        specifier: workspace:*
+        version: link:../../languages/origen
       '@modelscript/oscal':
         specifier: workspace:*
         version: link:../../languages/oscal
+      '@modelscript/palasm':
+        specifier: workspace:*
+        version: link:../../languages/palasm
       '@modelscript/pdb':
         specifier: workspace:*
         version: link:../../languages/pdb
+      '@modelscript/pds3':
+        specifier: workspace:*
+        version: link:../../languages/pds3
       '@modelscript/phreeqc':
         specifier: workspace:*
         version: link:../../languages/phreeqc
+      '@modelscript/plankalkul':
+        specifier: workspace:*
+        version: link:../../languages/plankalkul
       '@modelscript/plcopen':
         specifier: workspace:*
         version: link:../../languages/plcopen
@@ -6471,6 +7701,9 @@ importers:
       '@modelscript/rtds':
         specifier: workspace:*
         version: link:../../languages/rtds
+      '@modelscript/sap':
+        specifier: workspace:*
+        version: link:../../languages/sap
       '@modelscript/sbml':
         specifier: workspace:*
         version: link:../../languages/sbml
@@ -6480,6 +7713,12 @@ importers:
       '@modelscript/scale':
         specifier: workspace:*
         version: link:../../languages/scale
+      '@modelscript/scpi':
+        specifier: workspace:*
+        version: link:../../languages/scpi
+      '@modelscript/sdf':
+        specifier: workspace:*
+        version: link:../../languages/sdf
       '@modelscript/sdl':
         specifier: workspace:*
         version: link:../../languages/sdl
@@ -6498,6 +7737,9 @@ importers:
       '@modelscript/simscript':
         specifier: workspace:*
         version: link:../../languages/simscript
+      '@modelscript/simula67':
+        specifier: workspace:*
+        version: link:../../languages/simula67
       '@modelscript/simulink':
         specifier: workspace:*
         version: link:../../languages/simulink
@@ -6510,6 +7752,9 @@ importers:
       '@modelscript/smiles':
         specifier: workspace:*
         version: link:../../languages/smiles
+      '@modelscript/spice-kernels':
+        specifier: workspace:*
+        version: link:../../languages/spice-kernels
       '@modelscript/srec':
         specifier: workspace:*
         version: link:../../languages/srec
@@ -6519,12 +7764,18 @@ importers:
       '@modelscript/stl':
         specifier: workspace:*
         version: link:../../languages/stl
+      '@modelscript/strudl':
+        specifier: workspace:*
+        version: link:../../languages/strudl
       '@modelscript/swmm':
         specifier: workspace:*
         version: link:../../languages/swmm
       '@modelscript/three-mf':
         specifier: workspace:*
         version: link:../../languages/three-mf
+      '@modelscript/tle':
+        specifier: workspace:*
+        version: link:../../languages/tle
       '@modelscript/topas':
         specifier: workspace:*
         version: link:../../languages/topas
@@ -6549,9 +7800,34 @@ importers:
       '@modelscript/verilog-a':
         specifier: workspace:*
         version: link:../../languages/verilog-a
+      '@modelscript/vtk':
+        specifier: workspace:*
+        version: link:../../languages/vtk
       '@modelscript/waterml':
         specifier: workspace:*
         version: link:../../languages/waterml
+      '@modelscript/zemax':
+        specifier: workspace:*
+        version: link:../../languages/zemax
+
+  packages/manufacturing:
+    dependencies:
+      '@modelscript/ontology':
+        specifier: workspace:*
+        version: link:../ontology
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
   packages/mcp:
     dependencies:
@@ -6594,12 +7870,18 @@ importers:
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
+      '@modelscript/ifc':
+        specifier: workspace:*
+        version: link:../../languages/ifc
       '@modelscript/kicad':
         specifier: workspace:*
         version: link:../../languages/kicad
       '@modelscript/lsp':
         specifier: workspace:*
         version: link:../lsp
+      '@modelscript/manufacturing':
+        specifier: workspace:*
+        version: link:../manufacturing
       '@modelscript/ml':
         specifier: workspace:*
         version: link:../ml
@@ -6870,6 +8152,9 @@ importers:
       '@react-three/xr':
         specifier: ^6.6.29
         version: 6.6.32(@react-three/fiber@9.8.2(@types/react@19.3.3)(immer@11.2.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0))(@types/react@19.3.3)(immer@11.2.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
+      '@sparkjsdev/spark':
+        specifier: ^2.4.0
+        version: 2.4.0(three@0.187.0)
       three:
         specifier: ^0.187.0
         version: 0.187.0
@@ -9203,6 +10488,11 @@ packages:
 
   '@sinclair/typebox@0.34.52':
     resolution: {integrity: sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==}
+
+  '@sparkjsdev/spark@2.4.0':
+    resolution: {integrity: sha512-aUjgBfhwDRcF3nUwiAD6Nh7IwvxEmW9liz2qrAXIm2BlPYBmn81QbXIpGFLBSr/o0TKGvEXbNIsKujgPGV/7QQ==}
+    peerDependencies:
+      three: ^0.187.0
 
   '@stackline/deepmerge@1.1.2':
     resolution: {integrity: sha512-jJIukhO8oDuqYZ/LEcnfB3gFem15gv+0jxSWVWad+c9bEP2pL5SzU2PAlQKHHGKw0qddTGpclgnZUaY3CMukxg==}
@@ -16717,6 +18007,10 @@ snapshots:
   '@simple-libs/stream-utils@2.0.0': {}
 
   '@sinclair/typebox@0.34.52': {}
+
+  '@sparkjsdev/spark@2.4.0(three@0.187.0)':
+    dependencies:
+      three: 0.187.0
 
   '@stackline/deepmerge@1.1.2': {}
 

@@ -88,6 +88,7 @@ describe("Workspace Language Discovery & Extension Generator", () => {
     assert.ok(customEditorTypes.has("modelica.diagramEditor"));
     assert.ok(customEditorTypes.has("sysml2.diagramEditor"));
     assert.ok(customEditorTypes.has("modelscript.lpsEditor"));
+    assert.ok(customEditorTypes.has("modelscript.ifcEditor"));
     assert.ok(customEditorTypes.has("modelscript.simaEditor"));
     assert.ok(customEditorTypes.has("modelscript.gtsuiteEditor"));
     assert.ok(customEditorTypes.has("touchstone.diagramEditor"));

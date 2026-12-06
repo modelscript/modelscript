@@ -85,6 +85,12 @@ export interface CHeaderSymbols {
   includedStdHeaders?: Set<string> | undefined;
 }
 
+export interface FormalCAnalysisFacts {
+  intervals?: Map<string, { min: number; max: number }> | undefined;
+  unreachableLines?: Set<number> | undefined;
+  intervalsByLine?: Map<number, Map<string, { min: number; max: number }>> | undefined;
+}
+
 export interface CLintOptions {
   declaredBounds?: Record<string, number> | undefined;
   externalTypes?: CExternalTypes | Map<string, CTypeInfo> | undefined;
@@ -94,6 +100,7 @@ export interface CLintOptions {
   externalFuncMacros?: Map<string, CFuncMacroDef> | Record<string, CFuncMacroDef> | undefined;
   includedStdHeaders?: Set<string> | string[] | undefined;
   freestanding?: boolean | undefined;
+  formalFacts?: FormalCAnalysisFacts | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -617,6 +624,7 @@ class CSourceLinter {
   private readonly declaredBounds: Record<string, number>;
   private readonly source: string;
   private readonly suppressDiags: boolean;
+  private readonly formalFacts?: FormalCAnalysisFacts | undefined;
 
   private currentFunctionName: string | null = null;
   private currentReturnType: CTypeInfo | null = null;
@@ -639,6 +647,7 @@ class CSourceLinter {
     this.includedStdHeaders = includedStdHeaders;
     this.declaredBounds = { ...(options.declaredBounds ?? {}) };
     this.suppressDiags = suppressDiags;
+    this.formalFacts = options.formalFacts;
     this.seedStdlibHeaders(includedStdHeaders);
     this.seedExternalSymbols(options);
     if (options.freestanding && !suppressDiags) {
@@ -1367,6 +1376,119 @@ class CSourceLinter {
     }
   }
 
+  private getFormalInterval(node: SyntaxNode | null): { min: number; max: number } | undefined {
+    const n = unwrapParensAndExpr(node);
+    if (!n) return undefined;
+
+    if (n.type === "PrimaryExpression") {
+      const nameNode = n.childForFieldName("name");
+      if (nameNode) {
+        const id = nameNode.text.trim();
+        const line = n.startPosition.row + 1;
+        const lineIv = this.formalFacts?.intervalsByLine?.get(line)?.get(id);
+        if (lineIv && Number.isFinite(lineIv.min) && Number.isFinite(lineIv.max)) {
+          return lineIv;
+        }
+        const globalIv = this.formalFacts?.intervals?.get(id);
+        if (globalIv && Number.isFinite(globalIv.min) && Number.isFinite(globalIv.max)) {
+          return globalIv;
+        }
+      }
+      const cval = this.evalConstExpr(n);
+      if (cval !== null && Number.isFinite(cval)) {
+        return { min: cval, max: cval };
+      }
+      return undefined;
+    }
+
+    if (n.type === "NUMBER") {
+      const cval = this.evalConstExpr(n);
+      return cval !== null && Number.isFinite(cval) ? { min: cval, max: cval } : undefined;
+    }
+
+    if (n.type === "CastExpression") {
+      return this.getFormalInterval(n.childForFieldName("value"));
+    }
+
+    if (n.type === "UnaryExpression") {
+      const op = getUnaryOperator(n);
+      const inner = this.getFormalInterval(n.childForFieldName("operand"));
+      if (!inner) return undefined;
+      if (op === "-") return { min: -inner.max, max: -inner.min };
+      if (op === "+") return inner;
+      return undefined;
+    }
+
+    if (n.type === "BinaryExpression") {
+      const op = getBinaryOperator(n);
+      const l = this.getFormalInterval(n.childForFieldName("left"));
+      const r = this.getFormalInterval(n.childForFieldName("right"));
+      if (!l || !r) return undefined;
+      switch (op) {
+        case "+":
+          return { min: l.min + r.min, max: l.max + r.max };
+        case "-":
+          return { min: l.min - r.max, max: l.max - r.min };
+        case "*": {
+          const prods = [l.min * r.min, l.min * r.max, l.max * r.min, l.max * r.max];
+          return { min: Math.min(...prods), max: Math.max(...prods) };
+        }
+        case "/": {
+          if (r.min <= 0 && r.max >= 0) return undefined;
+          const quots = [l.min / r.min, l.min / r.max, l.max / r.min, l.max / r.max];
+          return { min: Math.min(...quots), max: Math.max(...quots) };
+        }
+        default:
+          return undefined;
+      }
+    }
+
+    return undefined;
+  }
+
+  private emitSemanticUnreachableDiags(): void {
+    const unreachable = this.formalFacts?.unreachableLines;
+    if (!unreachable || unreachable.size === 0) return;
+
+    const lines = this.source.split("\n");
+    const lineOffsets: number[] = [];
+    let offset = 0;
+    for (const l of lines) {
+      lineOffsets.push(offset);
+      offset += l.length + 1;
+    }
+
+    const sortedLines = [...unreachable].sort((a, b) => a - b);
+    for (const lineNum of sortedLines) {
+      if (lineNum < 1 || lineNum > lines.length) continue;
+      const alreadyFlagged = this.diagnostics.some(
+        (d) =>
+          d.code === CErrorCode.UNREACHABLE_CODE.code &&
+          d.line !== undefined &&
+          lineNum >= d.line &&
+          lineNum <= (d.endLine ?? d.line),
+      );
+      if (alreadyFlagged) continue;
+
+      const rawLine = lines[lineNum - 1] ?? "";
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed === "{" || trimmed === "}" || trimmed === "};") continue;
+
+      const firstNonWs = rawLine.search(/\S/);
+      const col = firstNonWs >= 0 ? firstNonWs + 1 : 1;
+      const endCol = rawLine.length + 1;
+      const lineStart = lineOffsets[lineNum - 1] ?? 0;
+
+      this.emit(CErrorCode.UNREACHABLE_CODE, CErrorCode.UNREACHABLE_CODE.message(), null, lineNum, col, {
+        endLine: lineNum,
+        endCol,
+        startOffset: lineStart + Math.max(0, firstNonWs),
+        endOffset: lineStart + rawLine.length,
+        tags: ["unnecessary"],
+      });
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Constant expression evaluation (for M8402, M8403, M8418)
   // -------------------------------------------------------------------------
@@ -1656,6 +1778,8 @@ class CSourceLinter {
         );
       }
     }
+
+    this.emitSemanticUnreachableDiags();
   }
 
   private checkAlgebraicCycles(depGraph: Map<string, Set<string>>): void {
@@ -2740,10 +2864,20 @@ class CSourceLinter {
           if (cval !== null) coveredVals.add(cval);
         }
         const missing: string[] = [];
+        const condIv = this.getFormalInterval(switchNode?.childForFieldName("condition") ?? null);
         for (const m of members) {
           if (coveredNames.has(m)) continue;
           const mVal = this.enumConstants.get(m);
           if (mVal !== undefined && coveredVals.has(mVal)) continue;
+          if (
+            condIv &&
+            mVal !== undefined &&
+            Number.isFinite(condIv.min) &&
+            Number.isFinite(condIv.max) &&
+            (mVal < condIv.min || mVal > condIv.max)
+          ) {
+            continue;
+          }
           missing.push(m);
         }
         if (missing.length > 0) {
@@ -3718,6 +3852,36 @@ class CSourceLinter {
       isFloatingType(rhsType) &&
       !this.isExplicitCast(rhsNode)
     ) {
+      const rhsIv = this.getFormalInterval(rhsNode);
+      if (rhsIv && Number.isFinite(rhsIv.min) && rhsIv.min === rhsIv.max && Number.isInteger(rhsIv.min)) {
+        const minAllowed = lhsType.isUnsigned
+          ? 0
+          : lhsType.bits === 8
+            ? -128
+            : lhsType.bits === 16
+              ? -32768
+              : lhsType.bits === 32
+                ? -2147483648
+                : Number.MIN_SAFE_INTEGER;
+        const maxAllowed = lhsType.isUnsigned
+          ? lhsType.bits === 8
+            ? 255
+            : lhsType.bits === 16
+              ? 65535
+              : lhsType.bits === 32
+                ? 4294967295
+                : Number.MAX_SAFE_INTEGER
+          : lhsType.bits === 8
+            ? 127
+            : lhsType.bits === 16
+              ? 32767
+              : lhsType.bits === 32
+                ? 2147483647
+                : Number.MAX_SAFE_INTEGER;
+        if (rhsIv.min >= minAllowed && rhsIv.min <= maxAllowed) {
+          return;
+        }
+      }
       this.emit(
         CErrorCode.IMPLICIT_LOSSY_CONVERSION,
         CErrorCode.IMPLICIT_LOSSY_CONVERSION.message(rhsType.name, lhsType.name),
@@ -4073,6 +4237,25 @@ class CSourceLinter {
     const rightUnsigned = rt.isUnsigned && rt.bits >= 32;
     const leftSigned = lt.isSigned;
     const rightSigned = rt.isSigned;
+
+    if ((leftUnsigned && rightSigned) || (rightUnsigned && leftSigned)) {
+      const lIv = this.getFormalInterval(leftNode);
+      const rIv = this.getFormalInterval(rightNode);
+      if (
+        lIv &&
+        rIv &&
+        Number.isFinite(lIv.min) &&
+        Number.isFinite(lIv.max) &&
+        Number.isFinite(rIv.min) &&
+        Number.isFinite(rIv.max) &&
+        lIv.min >= 0 &&
+        lIv.max <= 2147483647 &&
+        rIv.min >= 0 &&
+        rIv.max <= 2147483647
+      ) {
+        return;
+      }
+    }
 
     if (leftUnsigned && rightSigned) {
       if (this.isNonNegativeIntConstantExpr(rightNode)) return;

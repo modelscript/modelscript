@@ -117,8 +117,27 @@ export function runRecordCallFoldingPass(
       return cur;
     };
     const recNameToIdx = new Map<string, number>();
+    // Pre-index constant/parameter variables by every dot/bracket prefix to avoid O(eqCount * varCount) scans.
+    const fieldVarsByPrefix = new Map<string, { vIdx: number; relSuffix: string }[]>();
     for (let v = 0; v < dae.varCount; v++) {
-      if (!dae.isVarRemoved(v)) recNameToIdx.set(dae.getVarName(v), v);
+      if (dae.isVarRemoved(v)) continue;
+      const vn = dae.getVarName(v);
+      recNameToIdx.set(vn, v);
+      const vb = dae.getVarVariability(v);
+      if (vb === Variability.Constant || vb === Variability.Parameter) {
+        for (let i = 0; i < vn.length; i++) {
+          const ch = vn.charCodeAt(i);
+          if (ch === 46 /* . */ || ch === 91 /* [ */) {
+            const prefix = vn.slice(0, i);
+            let bucket = fieldVarsByPrefix.get(prefix);
+            if (!bucket) {
+              bucket = [];
+              fieldVarsByPrefix.set(prefix, bucket);
+            }
+            bucket.push({ vIdx: v, relSuffix: ch === 46 ? vn.slice(i + 1) : vn.slice(i) });
+          }
+        }
+      }
     }
     const markExprParamArgsEvaluated = (exprId: number, depth = 0): void => {
       if (exprId < 0 || depth > 24) return;
@@ -136,16 +155,18 @@ export function runRecordCallFoldingPass(
           if (!dae.isVarEvaluate(vIdx)) dae.setVarEvaluate(vIdx, true);
           if (!dae.isVarFinal(vIdx)) dae.setVarFinal(vIdx, true);
         } else if (vIdx === undefined) {
-          const pfx = `${nm}.`;
-          for (const [k, cIdx] of recNameToIdx) {
-            if (
-              k.startsWith(pfx) &&
-              !dae.isVarRemoved(cIdx) &&
-              dae.getVarVariability(cIdx) === Variability.Parameter &&
-              dae.isVarFixed(cIdx)
-            ) {
-              if (!dae.isVarEvaluate(cIdx)) dae.setVarEvaluate(cIdx, true);
-              if (!dae.isVarFinal(cIdx)) dae.setVarFinal(cIdx, true);
+          const children = fieldVarsByPrefix.get(nm);
+          if (children) {
+            for (const { vIdx: cIdx, relSuffix } of children) {
+              if (
+                !relSuffix.startsWith("[") &&
+                !dae.isVarRemoved(cIdx) &&
+                dae.getVarVariability(cIdx) === Variability.Parameter &&
+                dae.isVarFixed(cIdx)
+              ) {
+                if (!dae.isVarEvaluate(cIdx)) dae.setVarEvaluate(cIdx, true);
+                if (!dae.isVarFinal(cIdx)) dae.setVarFinal(cIdx, true);
+              }
             }
           }
         }
@@ -181,21 +202,8 @@ export function runRecordCallFoldingPass(
         if (dae.getExprKind(l) !== ExprKind.Name || (rKind !== ExprKind.Call && rKind !== ExprKind.ArrayCtor)) continue;
         const recName = dae.interner.resolve(dae.getExprData1(l));
         if (!recName) continue;
-        const dotPrefix = `${recName}.`;
-        const arrPrefix = `${recName}[`;
-        const fieldVars: { vIdx: number; relSuffix: string }[] = [];
-        for (let v = 0; v < dae.varCount; v++) {
-          if (dae.isVarRemoved(v)) continue;
-          const vn = dae.getVarName(v);
-          if (!vn.startsWith(dotPrefix) && !vn.startsWith(arrPrefix)) continue;
-          const vb = dae.getVarVariability(v);
-          if (vb !== Variability.Constant && vb !== Variability.Parameter) continue;
-          fieldVars.push({
-            vIdx: v,
-            relSuffix: vn.startsWith(dotPrefix) ? vn.slice(dotPrefix.length) : vn.slice(recName.length),
-          });
-        }
-        if (fieldVars.length === 0) continue;
+        const fieldVars = fieldVarsByPrefix.get(recName);
+        if (!fieldVars || fieldVars.length === 0) continue;
         if (rKind === ExprKind.ArrayCtor && !fieldVars.some((fv) => fv.relSuffix.includes("."))) continue;
         const evalRes = evaluateConstantArenaExpression(dae, r, new Map(), recNameToIdx, 0, ctx.db, rootClassId, false);
         if (evalRes === null || evalRes === undefined) continue;
@@ -258,6 +266,13 @@ export function runRecordCallFoldingPass(
     if (anyRecordFolded) {
       foldArenaConstants(dae, ctx.db, rootClassId, evalAllParams ? false : ctx.options.omcCompatibility);
     }
+    const evalTupleCache = new Map<number, unknown>();
+    const evalConstCall = (exprId: number): unknown => {
+      if (evalTupleCache.has(exprId)) return evalTupleCache.get(exprId);
+      const res = evaluateConstantArenaExpression(dae, exprId, new Map(), new Map(), 0, ctx.db, rootClassId, false);
+      evalTupleCache.set(exprId, res);
+      return res;
+    };
     for (const sec of dae.algorithmSections) {
       const end = sec.start + sec.count;
       let hasFoldableTuple = false;
@@ -267,16 +282,7 @@ export function runRecordCallFoldingPass(
           const tcount = dae.getStmtData1(s);
           const rhs = dae.getStmtLeft(s);
           if (rhs >= 0 && dae.getExprKind(rhs) === ExprKind.Call) {
-            const evalRes = evaluateConstantArenaExpression(
-              dae,
-              rhs,
-              new Map(),
-              new Map(),
-              0,
-              ctx.db,
-              rootClassId,
-              false,
-            );
+            const evalRes = evalConstCall(rhs);
             if (Array.isArray(evalRes) && evalRes.length === tcount) {
               hasFoldableTuple = true;
               break;
@@ -289,16 +295,7 @@ export function runRecordCallFoldingPass(
         const lhs = dae.getStmtData1(s);
         const rhs = dae.getStmtLeft(s);
         if (lhs >= 0 && rhs >= 0 && dae.getExprKind(lhs) === ExprKind.Tuple && dae.getExprKind(rhs) === ExprKind.Call) {
-          const evalRes = evaluateConstantArenaExpression(
-            dae,
-            rhs,
-            new Map(),
-            new Map(),
-            0,
-            ctx.db,
-            rootClassId,
-            false,
-          );
+          const evalRes = evalConstCall(rhs);
           if (Array.isArray(evalRes) && evalRes.length === dae.getExprData1(lhs)) {
             hasFoldableTuple = true;
             break;
@@ -315,7 +312,7 @@ export function runRecordCallFoldingPass(
         const sr = dae.getStmtRight(s);
         if (sk === StmtKind.ComplexAssignment && sl >= 0 && dae.getExprKind(sl) === ExprKind.Call) {
           const tcount = d1;
-          const evalRes = evaluateConstantArenaExpression(dae, sl, new Map(), new Map(), 0, ctx.db, rootClassId, false);
+          const evalRes = evalConstCall(sl);
           if (Array.isArray(evalRes) && evalRes.length === tcount) {
             let expandedAny = false;
             for (let k = 0; k < tcount; k++) {
@@ -355,7 +352,7 @@ export function runRecordCallFoldingPass(
           dae.getExprKind(d1) === ExprKind.Tuple &&
           dae.getExprKind(sl) === ExprKind.Call
         ) {
-          const evalRes = evaluateConstantArenaExpression(dae, sl, new Map(), new Map(), 0, ctx.db, rootClassId, false);
+          const evalRes = evalConstCall(sl);
           const tCount = dae.getExprData1(d1);
           if (Array.isArray(evalRes) && evalRes.length === tCount) {
             let expandedAny = false;

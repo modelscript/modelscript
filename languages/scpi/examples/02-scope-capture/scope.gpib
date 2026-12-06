@@ -1,0 +1,5 @@
+*IDN?
+:TIMebase:SCALe 0.001
+:CHANnel1:SCALe 2.0
+:TRIGger:EDGE:LEVel 1.25
+:DIGitize CHANnel1

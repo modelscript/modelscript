@@ -14,6 +14,7 @@ import { FitsImageViewerEditorProvider } from "../fits-image-panel.js";
 import { FMU_VIEW_SCHEME, FmuContentProvider, FmuEditorProvider } from "../fmu-document-provider.js";
 import { GCodeEditorProvider } from "../gcode-editor-provider.js";
 import { HepEventViewerEditorProvider } from "../hep-event-panel.js";
+import { IfcEditorProvider } from "../ifc-editor-provider.js";
 import { KiCadCustomEditorProvider } from "../kicad-editor-panel.js";
 import { NeuralSpikeViewerEditorProvider } from "../neural-spike-panel.js";
 import { OpticalBenchEditorProvider } from "../optical-bench-panel.js";
@@ -266,6 +267,13 @@ export function registerCustomEditors(
   const stepEditor = new StepEditorProvider(context, client, stepCompilationService);
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(StepEditorProvider.viewType, withVrHandoffProvider(stepEditor, "step"), {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+  );
+
+  const ifcEditor = new IfcEditorProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerCustomEditorProvider(IfcEditorProvider.viewType, withVrHandoffProvider(ifcEditor, "ifc"), {
       webviewOptions: { retainContextWhenHidden: true },
     }),
   );

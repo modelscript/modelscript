@@ -1,0 +1,12 @@
+{
+  "id": "forth-01-telescope-stepper",
+  "lang": "forth",
+  "subFormats": ["forth"],
+  "difficulty": 1,
+  "title": "Telescope Azimuth Stepper Slewing",
+  "description": "Chuck Moore's classic telescope azimuth control loop in Forth using CONSTANT limits, VARIABLE state registers, and clamped proportional slewing.",
+  "category": "Retro Engineering",
+  "tags": ["forth"],
+  "activeFile": "slew.fth",
+  "isDefaultStarter": true
+}

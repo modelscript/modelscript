@@ -1,0 +1,12 @@
+{
+  "id": "simula67-01-single-server-queue",
+  "lang": "simula67",
+  "subFormats": ["simula67"],
+  "difficulty": 1,
+  "title": "Single-Server Queue (M/M/1)",
+  "description": "Classic SIMULA 67 discrete-event M/M/1 queueing model using PROCESS CLASS Customer, ACTIVATE NEW, and HOLD.",
+  "category": "Retro Engineering",
+  "tags": ["simula67"],
+  "activeFile": "queue.sim67",
+  "isDefaultStarter": true
+}

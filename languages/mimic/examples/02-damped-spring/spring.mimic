@@ -1,0 +1,10 @@
+* MIMIC DAMPED SPRING MASS
+  CON(M, 2.0, K, 8.0, C, 0.4)
+  PAR(X0, 1.0, V0, 0.0)
+  XDD = (-C * V - K * X) / M
+  V = INT(XDD, V0)
+  X = INT(V, X0)
+  FIN(T, 10.0)
+  HDR(T, X, V)
+  OUT(T, X, V)
+  END

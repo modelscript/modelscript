@@ -1,0 +1,11 @@
+TABLE:  "JOINT COORDINATES"
+   Joint=1   XorR=0   Y=0   Z=0
+   Joint=2   XorR=0   Y=0   Z=3.5
+   Joint=3   XorR=6   Y=0   Z=3.5
+   Joint=4   XorR=6   Y=0   Z=0
+
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=1   JointI=1   JointJ=2
+   Frame=2   JointI=2   JointJ=3
+   Frame=3   JointI=3   JointJ=4
+END TABLE DATA

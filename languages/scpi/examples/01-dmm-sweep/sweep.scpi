@@ -1,0 +1,9 @@
+# SCPI Automated Bench Test
+*RST
+*CLS
+:SOURce:VOLTage 5.0
+:SOURce:CURRent:LIMit 0.5
+:CONFigure:VOLTage:DC 10, 0.001
+:TRIGger:SOURce IMMediate
+:MEASure:VOLTage:DC?
+*OPC?

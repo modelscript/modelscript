@@ -63,6 +63,7 @@ import {
   InstanceAdminRepository,
   JobsRepository,
   LibraryRegistryRepository,
+  ManufacturingCapabilityRepository,
   MemoryRepository,
   ModelsAndRunsRepository,
   ModerationSafetyRepository,
@@ -231,6 +232,7 @@ export class LibraryDatabase extends LibraryDatabaseSpacesFacade {
   override readonly social: SocialRepository;
   override readonly discoveryFeed: DiscoveryFeedRepository;
   override readonly libraryRegistry: LibraryRegistryRepository;
+  override readonly manufacturing: ManufacturingCapabilityRepository;
   override readonly instanceAdmin: InstanceAdminRepository;
   override readonly emailConfig: EmailConfigRepository;
   override readonly scholarlyCitations: ScholarlyCitationRepository;
@@ -272,6 +274,7 @@ export class LibraryDatabase extends LibraryDatabaseSpacesFacade {
     this.social = new SocialRepository(db, this);
     this.discoveryFeed = new DiscoveryFeedRepository(db, this);
     this.libraryRegistry = new LibraryRegistryRepository(db, this);
+    this.manufacturing = new ManufacturingCapabilityRepository(db, this);
     this.instanceAdmin = new InstanceAdminRepository(db, this);
     this.emailConfig = new EmailConfigRepository(db, this);
     this.scholarlyCitations = new ScholarlyCitationRepository(db, this);

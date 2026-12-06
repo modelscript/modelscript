@@ -1,0 +1,12 @@
+{
+  "id": "ascend-01-flash-drum",
+  "lang": "ascend",
+  "subFormats": ["ascend"],
+  "difficulty": 1,
+  "title": "Isothermal Flash Drum Balance",
+  "description": "Classic ASCEND chemical engineering flash separator mass balance and equilibrium relation with FIX specifications.",
+  "category": "Retro Engineering",
+  "tags": ["ascend"],
+  "activeFile": "flash.a4c",
+  "isDefaultStarter": true
+}

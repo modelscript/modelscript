@@ -1,0 +1,12 @@
+{
+  "id": "sap-02-two-story-frame",
+  "lang": "sap",
+  "subFormats": ["sap"],
+  "difficulty": 2,
+  "title": "Portal Frame (.sap)",
+  "description": "6 m x 3.5 m structural portal frame with four joints and three connected beam-column frame elements.",
+  "category": "Retro Engineering",
+  "tags": ["sap"],
+  "activeFile": "frame.sap",
+  "isDefaultStarter": false
+}

@@ -74,7 +74,7 @@ function createMockPolyglotWorkspace(): SymbolIndex {
     parentId: null,
     exports: [],
     inherits: [],
-    metadata: { twin: "CAD::AirframeAssembly" },
+    metadata: { thread: "CAD::AirframeAssembly" },
   });
 
   // 3. STEP CAD symbols (Domain 0x03)

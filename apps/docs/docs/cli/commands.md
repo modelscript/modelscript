@@ -432,14 +432,14 @@ Queries the unified multi-language `WorkspaceIndex`, verifies cross-domain trace
 
 <CliCommand name="polyglot" :show-actions="false" />
 
-| Subcommand          | Description                                                                                                                                                                                 |
-| :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `project [dir]`     | Summarize all indexed languages, files, symbols, and cross-language bindings in a workspace.                                                                                                |
-| `verify [dir]`      | Verify cross-language dimensional consistency, port types, requirement satisfaction, and digital thread integrity.                                                                          |
-| `thread <symbol>`   | Trace the upstream/downstream polyglot digital thread for a symbol (from OWL2 ontology $\to$ SysML v2 requirement $\to$ Modelica equation $\to$ STEP CAD geometry $\to$ ReqIF/DHF dossier). |
-| `query <expr>`      | Execute a cross-language symbol or FLWOR query against the unified `WorkspaceIndex`.                                                                                                        |
-| `check-twins [dir]` | Compare live telemetry streams or CSV logs against nominal model predictions to detect parameter drift and anomalies.                                                                       |
-| `index [dir]`       | Build and serialize the workspace-wide polyglot symbol and dependency index (`polyglot-index.json`).                                                                                        |
+| Subcommand            | Description                                                                                                                                                                                 |
+| :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `project [dir]`       | Summarize all indexed languages, files, symbols, and cross-language bindings in a workspace.                                                                                                |
+| `verify [dir]`        | Verify cross-language dimensional consistency, port types, requirement satisfaction, and digital thread integrity.                                                                          |
+| `thread <symbol>`     | Trace the upstream/downstream polyglot digital thread for a symbol (from OWL2 ontology $\to$ SysML v2 requirement $\to$ Modelica equation $\to$ STEP CAD geometry $\to$ ReqIF/DHF dossier). |
+| `query <expr>`        | Execute a cross-language symbol or FLWOR query against the unified `WorkspaceIndex`.                                                                                                        |
+| `check-threads [dir]` | Validate digital thread consistency and physical quantity parity across models.                                                                                                             |
+| `index [dir]`         | Build and serialize the workspace-wide polyglot symbol and dependency index (`polyglot-index.json`).                                                                                        |
 
 ---
 

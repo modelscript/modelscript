@@ -306,7 +306,7 @@ export const DigitalThreadExplorer: React.FC<DigitalThreadExplorerProps> = ({
     }
   };
 
-  // Synthesize digital thread twins
+  // Synthesize digital thread links
   const synthesizedTwins = useMemo(() => {
     return extractDigitalThreadTwins(packageName, resolvedVersion, classes, rootClass, resolvedArtifactViewers);
   }, [packageName, resolvedVersion, classes, rootClass, resolvedArtifactViewers]);
@@ -333,30 +333,24 @@ export const DigitalThreadExplorer: React.FC<DigitalThreadExplorerProps> = ({
 
       // Domain filter
       if (domainFilter === "modelica-sysml") {
-        if (
-          !(
-            (twin.source.domain === "modelica" && twin.target.domain === "sysml2") ||
-            (twin.source.domain === "sysml2" && twin.target.domain === "modelica")
-          )
-        ) {
+        if (!(
+          (twin.source.domain === "modelica" && twin.target.domain === "sysml2") ||
+          (twin.source.domain === "sysml2" && twin.target.domain === "modelica")
+        )) {
           return false;
         }
       } else if (domainFilter === "modelica-cad") {
-        if (
-          !(
-            (twin.source.domain === "modelica" && twin.target.domain === "cad") ||
-            (twin.source.domain === "cad" && twin.target.domain === "modelica")
-          )
-        ) {
+        if (!(
+          (twin.source.domain === "modelica" && twin.target.domain === "cad") ||
+          (twin.source.domain === "cad" && twin.target.domain === "modelica")
+        )) {
           return false;
         }
       } else if (domainFilter === "sysml-cad") {
-        if (
-          !(
-            (twin.source.domain === "sysml2" && twin.target.domain === "cad") ||
-            (twin.source.domain === "cad" && twin.target.domain === "sysml2")
-          )
-        ) {
+        if (!(
+          (twin.source.domain === "sysml2" && twin.target.domain === "cad") ||
+          (twin.source.domain === "cad" && twin.target.domain === "sysml2")
+        )) {
           return false;
         }
       }

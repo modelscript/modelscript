@@ -129,4 +129,18 @@ flowchart TB
 ```bash
 # Run multi-domain formal verification across Modelica, SysML v2, and STEP artifacts
 msx verify SystemRequirement model.mo architecture.sysml chassis.step
+
+# Run BFO 2020 / IOF Core + SWRL + SHACL cross-language semantic audit
+msx verify --ontology --shacl=advisory model.mo architecture.sysml circuit.cir
 ```
+
+---
+
+## BFO 2020 & IOF Core Cross-Language Semantic Integration
+
+`OntologyTheoryOracle` is backed by ModelScript's unified BFO 2020 (ISO/IEC 21838-2) + IOF Core ontological backbone (`@modelscript/ontology`):
+
+- **Hypergraph → OWL 2 Bridge (`projectHypergraphThreadsToAxioms`)**: Digital Thread correspondences (`@thread`, `aligned`, `satisfies`, `verifies`, `allocatesTo`) are projected into `EquivalentClasses`, `SameIndividual`, and `ObjectPropertyAssertion` axioms so cross-language category mismatches (e.g., equating a `bfo:Process` action with an `iof:Component` block) trigger `M4102` diagnostics with QuickXplain minimal proof chains and authority-aware quick fixes.
+- **Built-in Language Projection Adapters & Source Enricher**: Declarative `SemanticProjectionAdapter`s for 8 priority languages (`modelica`, `sysml2`, `spice`, `urdf`, `step`, `sbml`, `pscad`, `ifc`) plus `enrichSymbolIndexFromSource()` map connectors, `connect()` edges, `satisfy`/`verify`/`perform` links, `timeslice`/`snapshot` occurrences, and QUDT units directly into BFO/IOF axioms.
+- **SWRL Physical Port Domain Rules & SHACL Closed-World Completeness**: Built-in SWRL rules propagate mutually disjoint physical port classes (`iof:ElectricalPort`, `iof:ThermalPort`, `iof:HydraulicPort`, `iof:MechanicalRotationalPort`, `iof:MechanicalTranslationalPort`, `iof:PneumaticPort`, `iof:SignalPort`) across `iof:connected_to` edges, while SHACL shapes emit non-blocking `M4103` completeness hints (`advisory` or `strict` profile).
+- **Live Nelson-Oppen Sync**: `ReasonerService.syncToTheoryOracle()` continuously synchronizes `WasmOntologyStore` deltas into `SemanticTheoryCoordinator`'s `OntologyTheoryOracle`, enabling semantic equalities and TBox/ABox disjointness to co-reason with numeric, dimensional, and spatial oracles.

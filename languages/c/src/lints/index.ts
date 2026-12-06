@@ -15,6 +15,7 @@ export {
   type CHeaderSymbols,
   type CLintOptions,
   type CTypeInfo,
+  type FormalCAnalysisFacts,
   type FuncSig,
   type VarSymbol,
 } from "./rules.js";

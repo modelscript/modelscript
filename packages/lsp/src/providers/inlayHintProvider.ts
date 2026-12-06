@@ -3,6 +3,7 @@
 import { InlayHint, InlayHintKind, Position, Range } from "vscode-languageserver";
 import type { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { getThreadsInlayHints, type ThreadDocumentLike } from "./threads-language-support.js";
 
 export function registerInlayHintProvider(context: LspContext) {
   context.connection.onRequest(
@@ -21,6 +22,27 @@ export function registerInlayHintProvider(context: LspContext) {
 
       const document = context.documents.get(uri);
       if (!document) return hints;
+
+      if (uri.toLowerCase().endsWith(".threads")) {
+        const docsByUri = new Map<string, ThreadDocumentLike>();
+        const addDoc = (d: ThreadDocumentLike | undefined | null) => {
+          if (!d?.uri) return;
+          if (!docsByUri.has(d.uri)) docsByUri.set(d.uri, d);
+        };
+        addDoc(document);
+        if (typeof context.documents.all === "function") {
+          for (const d of context.documents.all()) addDoc(d);
+        }
+        if (typeof context.documentManager?.documents?.all === "function") {
+          for (const d of context.documentManager.documents.all()) addDoc(d);
+        }
+        if (context.documentManager?.documentTrees) {
+          for (const [tUri, tEntry] of context.documentManager.documentTrees.entries()) {
+            if (tEntry?.text) addDoc({ uri: tUri, text: tEntry.text });
+          }
+        }
+        return getThreadsInlayHints(uri, document.getText(), Array.from(docsByUri.values()), params.range);
+      }
 
       const plugin = globalLanguageRegistry.getPluginForLanguageIdOrUri(document.languageId, uri);
       if (plugin && !globalLanguageRegistry.isLanguageEnabled(plugin.id)) {

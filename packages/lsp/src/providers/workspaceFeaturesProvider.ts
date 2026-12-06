@@ -2,6 +2,7 @@
 
 import { CstUnparser, type SyntaxNode } from "@modelscript/dsl";
 import type { Tree } from "@modelscript/dsl/utils";
+import { synthesizeSemanticRepairs, type OWL2Axiom } from "@modelscript/ontology";
 import {
   CodeAction,
   CodeActionKind,
@@ -31,6 +32,7 @@ import {
   type NumericSpan,
 } from "../utils/lexical-utils.js";
 import { getAlmCodeActions } from "./almHover.js";
+import { collectThreadRenameEdits, type ThreadDocumentLike } from "./threads-language-support.js";
 import { getWasmCstReferences } from "./wasm-cst-intelligence.js";
 
 function extractSysmlNodeName(node: CstNodeLike | null | undefined): string | undefined {
@@ -689,6 +691,10 @@ interface ReasonerDiagnosticData {
   provenBound?: number | string | undefined;
   standardClause?: string | undefined;
   varName?: string | undefined;
+  authoritativeLang?: string | undefined;
+  authoritativeUri?: string | undefined;
+  proofChain?: string[] | undefined;
+  minimalConflictCore?: readonly OWL2Axiom[] | undefined;
 }
 
 function parseNonlinearSimplification(
@@ -995,43 +1001,101 @@ export function registerWorkspaceFeaturesProvider(
     if (!document) return null;
 
     const offset = document.offsetAt(params.position);
+    const docText = document.getText();
+    let adjOffset = offset;
+    if (
+      adjOffset > 0 &&
+      !isIdentContCode(docText.charCodeAt(adjOffset)) &&
+      isIdentContCode(docText.charCodeAt(adjOffset - 1))
+    ) {
+      adjOffset--;
+    }
+    const wordInfo = extractWordAtOffset(docText, adjOffset);
+    const oldName = wordInfo.token;
+
+    const openDocs: ThreadDocumentLike[] =
+      typeof documents.all === "function" ? Array.from(documents.all()) : [document];
+    if (!openDocs.some((d) => d.uri === document.uri)) {
+      openDocs.push(document);
+    }
+    const workspaceRootDocs: ThreadDocumentLike[] = [];
+    for (const [tUri, tEntry] of documentTrees.entries()) {
+      if (tEntry?.text) workspaceRootDocs.push({ uri: tUri, text: tEntry.text });
+    }
+
+    const mergeThreadEdits = (targetChanges: NonNullable<WorkspaceEdit["changes"]>) => {
+      if (!oldName || /^\d+$/.test(oldName)) return targetChanges;
+      const threadEdits = collectThreadRenameEdits(
+        oldName,
+        params.newName,
+        params.textDocument.uri,
+        openDocs,
+        workspaceRootDocs,
+      );
+      for (const [tUri, edits] of Object.entries(threadEdits)) {
+        if (!targetChanges[tUri]) targetChanges[tUri] = [];
+        const existing = new Set(
+          targetChanges[tUri]!.map(
+            (e) => `${e.range.start.line}:${e.range.start.character}:${e.range.end.line}:${e.range.end.character}`,
+          ),
+        );
+        for (const ed of edits) {
+          const k = `${ed.range.start.line}:${ed.range.start.character}:${ed.range.end.line}:${ed.range.end.character}`;
+          if (!existing.has(k)) {
+            existing.add(k);
+            targetChanges[tUri]!.push(ed);
+          }
+        }
+      }
+      return targetChanges;
+    };
+
     const { globalLanguageRegistry } = await import("../registry/LanguageRegistry.js");
-    const renamePlugin = globalLanguageRegistry.getPluginForUri(params.textDocument.uri, document.getText());
+    const renamePlugin = globalLanguageRegistry.getPluginForUri(params.textDocument.uri, docText);
     if (renamePlugin?.customHandlers?.rename) {
       const customRename = await renamePlugin.customHandlers.rename(document, params.position, params.newName);
-      if (customRename) return customRename;
+      if (customRename) {
+        if (!customRename.changes) customRename.changes = {};
+        mergeThreadEdits(customRename.changes);
+        return customRename;
+      }
     }
 
     const isSysML2 = /\.(sysml|sysml2|kerml)$/i.test(params.textDocument.uri);
-    const unifiedIndex = isSysML2 ? await getUnifiedIndex(true) : await getUnifiedIndex(false);
-    if (!unifiedIndex?.symbols) return null;
-    let targetEntry: SymbolEntryLike | null = null;
+    let unifiedIndex: WorkspaceSymbolIndexLike | null | undefined = null;
+    if (renamePlugin?.id && renamePlugin.id !== "modelica" && !isSysML2) {
+      const pluginWsIdx =
+        (renamePlugin.workspaceIndex as WorkspaceIndexSourceLike | undefined) ??
+        workspaceManager?.getWorkspaceIndex?.(renamePlugin.id);
+      if (pluginWsIdx) {
+        unifiedIndex =
+          typeof pluginWsIdx.getIndexAsync === "function"
+            ? await pluginWsIdx.getIndexAsync()
+            : typeof pluginWsIdx.getIndex === "function"
+              ? pluginWsIdx.getIndex()
+              : (pluginWsIdx as WorkspaceSymbolIndexLike);
+      }
+    }
+    if (!unifiedIndex) {
+      unifiedIndex = isSysML2 ? await getUnifiedIndex(true) : await getUnifiedIndex(false);
+    }
 
-    for (const entry of unifiedIndex.symbols.values()) {
-      const eStart = entry.startOffset;
-      const eEnd = entry.endOffset;
-      if (entry.resourceId === params.textDocument.uri && eStart <= offset && offset < eEnd) {
-        const targetStart = targetEntry ? targetEntry.startOffset : 0;
-        const targetEnd = targetEntry ? targetEntry.endOffset : 0;
-        if (!targetEntry || eEnd - eStart < targetEnd - targetStart) {
-          targetEntry = entry;
+    let targetEntry: SymbolEntryLike | null = null;
+    if (unifiedIndex?.symbols) {
+      for (const entry of unifiedIndex.symbols.values()) {
+        const eStart = entry.startOffset;
+        const eEnd = entry.endOffset;
+        if (entry.resourceId === params.textDocument.uri && eStart <= offset && offset < eEnd) {
+          const targetStart = targetEntry ? targetEntry.startOffset : 0;
+          const targetEnd = targetEntry ? targetEntry.endOffset : 0;
+          if (!targetEntry || eEnd - eStart < targetEnd - targetStart) {
+            targetEntry = entry;
+          }
         }
       }
     }
 
-    if (!targetEntry) return null;
-
-    let declarationIds: number[] = [];
-    if (isDecl(targetEntry)) {
-      declarationIds = [targetEntry.id];
-    } else {
-      const decls = resolveRef(targetEntry, unifiedIndex);
-      declarationIds = decls.map((d) => d.id);
-    }
-
-    if (declarationIds.length === 0) return null;
-
-    const changes: WorkspaceEdit["changes"] = {};
+    const changes: NonNullable<WorkspaceEdit["changes"]> = {};
     const seen = new Set<string>();
     const isNonIdentifierUri = (u: string) => /\.(step|stp|p21|raw|dyr|seq|reqif|reqifz|qif|xml)$/i.test(u);
 
@@ -1061,26 +1125,93 @@ export function registerWorkspaceFeaturesProvider(
       }
     };
 
-    for (const declId of declarationIds) {
-      // Include declaration
-      const declEntry = unifiedIndex.symbols.get(declId);
-      if (declEntry && declEntry.resourceId && declEntry.name && !declEntry.name.startsWith("#")) {
-        const declTree = documentTrees.get(declEntry.resourceId)?.tree;
-        const cstSpan = resolveCstNameSpan(declEntry as Parameters<typeof resolveCstNameSpan>[0], declTree);
-        if (cstSpan) {
-          addEdit(declEntry.resourceId, cstSpan.startOffset, cstSpan.endOffset);
+    if (unifiedIndex && targetEntry) {
+      let declarationIds: number[] = [];
+      if (isDecl(targetEntry)) {
+        declarationIds = [targetEntry.id];
+      } else {
+        const decls = resolveRef(targetEntry, unifiedIndex);
+        declarationIds = decls.map((d) => d.id);
+      }
+
+      for (const declId of declarationIds) {
+        // Include declaration
+        const declEntry = unifiedIndex.symbols.get(declId);
+        if (declEntry && declEntry.resourceId && declEntry.name && !declEntry.name.startsWith("#")) {
+          const declTree = documentTrees.get(declEntry.resourceId)?.tree;
+          const cstSpan = resolveCstNameSpan(declEntry as Parameters<typeof resolveCstNameSpan>[0], declTree);
+          if (cstSpan) {
+            addEdit(declEntry.resourceId, cstSpan.startOffset, cstSpan.endOffset);
+          }
+        }
+        // Include references
+        const refs = findRefs(declId, unifiedIndex);
+        for (const ref of refs) {
+          if (ref.resourceId) {
+            addEdit(ref.resourceId, ref.startOffset, ref.endOffset);
+          }
         }
       }
-      // Include references
-      const refs = findRefs(declId, unifiedIndex);
-      for (const ref of refs) {
-        if (ref.resourceId) {
-          addEdit(ref.resourceId, ref.startOffset, ref.endOffset);
+    } else if (oldName && !/^\d+$/.test(oldName) && wordInfo.start <= offset && offset <= wordInfo.end) {
+      // Fallback for unindexed languages (e.g. `.scad` or `.threads`): use plugin references or local identifier scan
+      const pluginRefs = renamePlugin?.customHandlers?.references?.(offset, docText, params.textDocument.uri);
+      if (Array.isArray(pluginRefs) && pluginRefs.length > 0) {
+        for (const refLoc of pluginRefs) {
+          const rUri = refLoc.uri || params.textDocument.uri;
+          if (!changes[rUri]) changes[rUri] = [];
+          const key = `${rUri}:${refLoc.range.start.line}:${refLoc.range.start.character}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            changes[rUri]!.push({ range: refLoc.range, newText: params.newName });
+          }
+        }
+      } else if (!params.textDocument.uri.toLowerCase().endsWith(".threads")) {
+        // Scan non-comment, non-string whole-word identifier occurrences in current document
+        let inString: string | null = null;
+        let i = 0;
+        while (i < docText.length) {
+          const ch = docText[i]!;
+          if (inString) {
+            if (ch === "\\" && i + 1 < docText.length) {
+              i += 2;
+              continue;
+            }
+            if (ch === inString) inString = null;
+            i++;
+            continue;
+          }
+          if (ch === '"' || ch === "'") {
+            inString = ch;
+            i++;
+            continue;
+          }
+          if (ch === "/" && docText[i + 1] === "/") {
+            while (i < docText.length && docText[i] !== "\n") i++;
+            continue;
+          }
+          if (ch === "/" && docText[i + 1] === "*") {
+            i += 2;
+            while (i < docText.length && !(docText[i] === "*" && docText[i + 1] === "/")) i++;
+            i += 2;
+            continue;
+          }
+          if (isIdentStartCode(ch.charCodeAt(0))) {
+            const ident = readIdentAt(docText, i);
+            if (ident) {
+              if (ident.token === oldName) {
+                addEdit(params.textDocument.uri, i, ident.next);
+              }
+              i = ident.next;
+              continue;
+            }
+          }
+          i++;
         }
       }
     }
 
-    return { changes };
+    mergeThreadEdits(changes);
+    return Object.keys(changes).length > 0 ? { changes } : null;
   });
 
   connection.onCodeAction((params) => {
@@ -1247,6 +1378,22 @@ export function registerWorkspaceFeaturesProvider(
         newText: string;
         description?: string;
       }>;
+      revertEdit?: {
+        uri?: string;
+        fileName?: string;
+        line?: number;
+        startOffset?: number;
+        endOffset?: number;
+        newText: string;
+        description?: string;
+      };
+      promoteEdit?: {
+        uri?: string;
+        fileName?: string;
+        line?: number;
+        direction?: "->" | "<-" | "<->";
+        rawText?: string;
+      };
     };
     const batchDriftEdits: Array<{ range: LspRange; newText: string }> = [];
     const batchDriftDiags: typeof params.context.diagnostics = [];
@@ -1395,9 +1542,195 @@ export function registerWorkspaceFeaturesProvider(
           });
         }
 
-        // 2b. Polyglot Digital Thread Generic Drift QuickFix (POLYGLOT_TWIN_DRIFT / suggestedEdits)
+        const readTargetUriText = (
+          uri: string,
+        ): { targetDoc: TextDocument | undefined; targetText: string | undefined } => {
+          const targetDoc = documents.get(uri);
+          let targetText = targetDoc?.getText();
+          if (targetText === undefined && /^file:\/\//i.test(uri) && typeof process !== "undefined") {
+            try {
+              const procBuiltin = process as unknown as {
+                getBuiltinModule?: (id: string) => Record<string, (...a: string[]) => unknown>;
+              };
+              const nodeFs = procBuiltin.getBuiltinModule?.("node:fs") as
+                { existsSync: (p: string) => boolean; readFileSync: (p: string, enc: string) => string } | undefined;
+              const nodeUrl = procBuiltin.getBuiltinModule?.("node:url") as
+                { fileURLToPath: (u: string) => string } | undefined;
+              if (nodeFs && nodeUrl) {
+                const fsPath = nodeUrl.fileURLToPath(uri);
+                if (nodeFs.existsSync(fsPath)) {
+                  targetText = nodeFs.readFileSync(fsPath, "utf-8");
+                }
+              }
+            } catch {
+              // Ignore unreadable external URI
+            }
+          }
+          return { targetDoc, targetText };
+        };
+
+        const resolveNumericEditRange = (se: {
+          uri: string;
+          line?: number | undefined;
+          startOffset?: number | undefined;
+          endOffset?: number | undefined;
+          newText: string;
+        }): LspRange | undefined => {
+          const { targetDoc, targetText } = readTargetUriText(se.uri);
+          if (targetDoc && se.startOffset !== undefined && se.endOffset !== undefined) {
+            return {
+              start: targetDoc.positionAt(se.startOffset),
+              end: targetDoc.positionAt(se.endOffset),
+            };
+          }
+          if (targetText !== undefined && se.startOffset !== undefined && se.endOffset !== undefined) {
+            const offsetToPos = (txt: string, utf16Off: number) => {
+              const clamped = Math.max(0, Math.min(utf16Off, txt.length));
+              const sub = txt.slice(0, clamped);
+              const lines = splitLines(sub);
+              return { line: lines.length - 1, character: lines[lines.length - 1]!.length };
+            };
+            return {
+              start: offsetToPos(targetText, se.startOffset),
+              end: offsetToPos(targetText, se.endOffset),
+            };
+          }
+          if (targetText !== undefined) {
+            const zeroLine = Math.max(0, (se.line ?? 1) - 1);
+            const targetRoot = documentTrees.get(se.uri)?.tree?.rootNode;
+            const targetLines = splitLines(targetText);
+            const lText = targetLines[zeroLine] ?? "";
+            if (targetRoot) {
+              const tDoc = targetDoc ?? TextDocument.create(se.uri, "temp", 1, targetText);
+              const tLineStart = tDoc.offsetAt({ line: zeroLine, character: 0 });
+              const tLineEnd = tDoc.offsetAt({ line: zeroLine + 1, character: 0 });
+              const cstNumNode = findAssignedNumericNodeInCst(targetRoot, tLineStart, tLineEnd, zeroLine, {
+                allowSign: true,
+              });
+              if (cstNumNode) {
+                const patched = patchCstNodeValue(cstNumNode, se.newText, tDoc);
+                if (patched) {
+                  return patched.range;
+                }
+              }
+            }
+            const mVal = findAssignedNumberInLine(lText, { allowSign: true, allowExponent: true });
+            if (mVal) {
+              return {
+                start: { line: zeroLine, character: mVal.start },
+                end: { line: zeroLine, character: mVal.end },
+              };
+            }
+          }
+          return undefined;
+        };
+
+        const findArrowEditRange = (
+          uri: string,
+          line: number,
+          direction: "->" | "<-",
+          rawText?: string,
+        ): LspRange | undefined => {
+          const { targetText } = readTargetUriText(uri);
+          if (targetText === undefined) return undefined;
+          const zeroLine = Math.max(0, line - 1);
+          const lText = splitLines(targetText)[zeroLine];
+          if (lText === undefined) return undefined;
+
+          const findStandaloneArrow = (startFrom: number): number => {
+            let pos = Math.max(0, startFrom);
+            while (pos <= lText.length - direction.length) {
+              const idx = lText.indexOf(direction, pos);
+              if (idx < 0) return -1;
+              if (direction === "->" && idx > 0 && lText[idx - 1] === "<") {
+                pos = idx + direction.length;
+                continue;
+              }
+              if (direction === "<-" && lText[idx + 2] === ">") {
+                pos = idx + direction.length;
+                continue;
+              }
+              return idx;
+            }
+            return -1;
+          };
+
+          const quotedMatch = rawText ? /\("([^"]+)"\)$/.exec(rawText) : null;
+          const hintIdx = quotedMatch?.[1] ? lText.indexOf(quotedMatch[1]) : -1;
+          const arrowIdx = hintIdx >= 0 ? findStandaloneArrow(hintIdx) : findStandaloneArrow(0);
+          if (arrowIdx < 0) return undefined;
+          return {
+            start: { line: zeroLine, character: arrowIdx },
+            end: { line: zeroLine, character: arrowIdx + direction.length },
+          };
+        };
+
+        // 2a. Tailored Quick-Fixes for POLYGLOT_THREAD_DERIVED_EDIT (revert derived edit or promote to <->)
+        let handledDerivedEdit = false;
+        if (diagnostic.code === "POLYGLOT_THREAD_DERIVED_EDIT") {
+          const revertEdit = data?.revertEdit;
+          if (revertEdit?.uri && revertEdit.newText !== undefined) {
+            const revertNewText = String(revertEdit.newText);
+            const revertRange = resolveNumericEditRange({
+              uri: revertEdit.uri,
+              line: revertEdit.line,
+              startOffset: revertEdit.startOffset,
+              endOffset: revertEdit.endOffset,
+              newText: revertNewText,
+            });
+            if (revertRange) {
+              actions.push({
+                title: String(revertEdit.description || "Revert derived value to match authoritative source"),
+                kind: CodeActionKind.QuickFix,
+                isPreferred: true,
+                diagnostics: [diagnostic],
+                edit: {
+                  changes: {
+                    [revertEdit.uri]: [{ range: revertRange, newText: revertNewText }],
+                  },
+                },
+              });
+              handledDerivedEdit = true;
+            }
+          }
+
+          const promoteEdit = data?.promoteEdit;
+          if (
+            promoteEdit?.uri &&
+            typeof promoteEdit.line === "number" &&
+            (promoteEdit.direction === "->" || promoteEdit.direction === "<-")
+          ) {
+            const arrowRange = findArrowEditRange(
+              promoteEdit.uri,
+              promoteEdit.line,
+              promoteEdit.direction,
+              promoteEdit.rawText,
+            );
+            if (arrowRange) {
+              actions.push({
+                title: "Promote digital thread link to bidirectional (<->)",
+                kind: CodeActionKind.QuickFix,
+                diagnostics: [diagnostic],
+                edit: {
+                  changes: {
+                    [promoteEdit.uri]: [{ range: arrowRange, newText: "<->" }],
+                  },
+                },
+              });
+              handledDerivedEdit = true;
+            }
+          }
+        }
+
+        // 2b. Polyglot Digital Thread Generic Drift QuickFix (POLYGLOT_THREAD_DRIFT / suggestedEdits)
         if (
-          (diagnostic.code === "POLYGLOT_TWIN_DRIFT" || data?.targetUri || Array.isArray(data?.suggestedEdits)) &&
+          !handledDerivedEdit &&
+          (diagnostic.code === "POLYGLOT_THREAD_DRIFT" ||
+            diagnostic.code === "POLYGLOT_THREAD_DERIVED_EDIT" ||
+            diagnostic.code === "POLYGLOT_THREAD_CYCLE" ||
+            diagnostic.code === "POLYGLOT_THREAD_CONFLICTING_DRIVERS" ||
+            data?.targetUri ||
+            Array.isArray(data?.suggestedEdits)) &&
           (Array.isArray(data?.suggestedEdits) || (data?.targetUri && data?.newText !== undefined))
         ) {
           const editsList =
@@ -1416,74 +1749,13 @@ export function registerWorkspaceFeaturesProvider(
           const wsChanges: Record<string, Array<{ range: LspRange; newText: string }>> = {};
           for (const se of editsList) {
             if (!se.uri) continue;
-            const targetDoc = documents.get(se.uri);
-            let targetText = targetDoc?.getText();
-            if (targetText === undefined && /^file:\/\//i.test(se.uri) && typeof process !== "undefined") {
-              try {
-                const procBuiltin = process as unknown as {
-                  getBuiltinModule?: (id: string) => Record<string, (...a: string[]) => unknown>;
-                };
-                const nodeFs = procBuiltin.getBuiltinModule?.("node:fs") as
-                  { existsSync: (p: string) => boolean; readFileSync: (p: string, enc: string) => string } | undefined;
-                const nodeUrl = procBuiltin.getBuiltinModule?.("node:url") as
-                  { fileURLToPath: (u: string) => string } | undefined;
-                if (nodeFs && nodeUrl) {
-                  const fsPath = nodeUrl.fileURLToPath(se.uri);
-                  if (nodeFs.existsSync(fsPath)) {
-                    targetText = nodeFs.readFileSync(fsPath, "utf-8");
-                  }
-                }
-              } catch {
-                // Ignore unreadable external URI
-              }
-            }
-
-            let editRange: LspRange | undefined;
-            if (targetDoc && se.startOffset !== undefined && se.endOffset !== undefined) {
-              editRange = {
-                start: targetDoc.positionAt(se.startOffset),
-                end: targetDoc.positionAt(se.endOffset),
-              };
-            } else if (targetText !== undefined && se.startOffset !== undefined && se.endOffset !== undefined) {
-              const offsetToPos = (txt: string, utf16Off: number) => {
-                const clamped = Math.max(0, Math.min(utf16Off, txt.length));
-                const sub = txt.slice(0, clamped);
-                const lines = splitLines(sub);
-                return { line: lines.length - 1, character: lines[lines.length - 1]!.length };
-              };
-              editRange = {
-                start: offsetToPos(targetText, se.startOffset),
-                end: offsetToPos(targetText, se.endOffset),
-              };
-            } else if (targetText !== undefined) {
-              const zeroLine = Math.max(0, (se.line ?? 1) - 1);
-              const targetRoot = documentTrees.get(se.uri)?.tree?.rootNode;
-              const targetLines = splitLines(targetText);
-              const lText = targetLines[zeroLine] ?? "";
-              if (targetRoot) {
-                const tDoc = targetDoc ?? TextDocument.create(se.uri, "temp", 1, targetText);
-                const tLineStart = tDoc.offsetAt({ line: zeroLine, character: 0 });
-                const tLineEnd = tDoc.offsetAt({ line: zeroLine + 1, character: 0 });
-                const cstNumNode = findAssignedNumericNodeInCst(targetRoot, tLineStart, tLineEnd, zeroLine, {
-                  allowSign: true,
-                });
-                if (cstNumNode) {
-                  const patched = patchCstNodeValue(cstNumNode, se.newText, tDoc);
-                  if (patched) {
-                    editRange = patched.range;
-                  }
-                }
-              }
-              if (!editRange) {
-                const mVal = findAssignedNumberInLine(lText, { allowSign: true, allowExponent: true });
-                if (mVal) {
-                  editRange = {
-                    start: { line: zeroLine, character: mVal.start },
-                    end: { line: zeroLine, character: mVal.end },
-                  };
-                }
-              }
-            }
+            const editRange = resolveNumericEditRange({
+              uri: se.uri,
+              line: se.line,
+              startOffset: se.startOffset,
+              endOffset: se.endOffset,
+              newText: se.newText,
+            });
             if (editRange) {
               wsChanges[se.uri] ??= [];
               wsChanges[se.uri]!.push({ range: editRange, newText: se.newText });
@@ -1927,9 +2199,19 @@ export function registerWorkspaceFeaturesProvider(
             commentPrefix = "! ";
           }
 
+          const docLang = document.languageId?.toLowerCase();
+          const authLang = data?.authoritativeLang?.toLowerCase();
+          const isNonAuthoritative = Boolean(authLang && docLang && authLang !== docLang);
+          const authoritySuffix = authLang
+            ? isNonAuthoritative
+              ? ` (aligns with authoritative ${authLang.toUpperCase()})`
+              : ` (authoritative source)`
+            : "";
+
           actions.push({
-            title: `Comment out conflicting assertion (Restores local consistency)`,
+            title: `Comment out conflicting assertion (Restores local consistency)${authoritySuffix}`,
             kind: CodeActionKind.QuickFix,
+            isPreferred: isNonAuthoritative,
             diagnostics: [diagnostic],
             edit: {
               changes: {
@@ -1945,6 +2227,36 @@ export function registerWorkspaceFeaturesProvider(
               },
             },
           });
+
+          // 6b. MCS-Driven Constructive Semantic Repairs (Transducer insertion / @thread split)
+          if (Array.isArray(data?.minimalConflictCore) && data.minimalConflictCore.length > 0) {
+            const repairs = synthesizeSemanticRepairs({
+              minimalConflictCore: data.minimalConflictCore,
+              authoritativeLang: data.authoritativeLang,
+              currentLang: document.languageId,
+            });
+            for (const rep of repairs) {
+              actions.push({
+                title: rep.title,
+                kind: CodeActionKind.QuickFix,
+                isPreferred: rep.isPreferred,
+                diagnostics: [diagnostic],
+                edit: {
+                  changes: {
+                    [params.textDocument.uri]: [
+                      {
+                        range: {
+                          start: { line: diagnostic.range.start.line, character: 0 },
+                          end: { line: diagnostic.range.start.line, character: 0 },
+                        },
+                        newText: `${rep.suggestedSnippet}\n`,
+                      },
+                    ],
+                  },
+                },
+              });
+            }
+          }
         }
 
         continue;

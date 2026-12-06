@@ -22,11 +22,11 @@ const expect = (val: any) => ({
 describe("Multi-Domain Drone Reachability: LSP CodeLens & Lint Verification", () => {
   const moCode = `model DroneSimulation "Drone flight dynamics linked to SysML v2, CAD, FEA, and CFD"
   parameter Real m = 1.2 "Total mass [kg] (FEA structural oracle)"
-    annotation(twin = "SysML2::DroneReachabilitySystem::DroneAssembly.totalMass");
+    annotation(__modelscript(thread = "SysML2::DroneReachabilitySystem::DroneAssembly.totalMass"));
   parameter Real A = 0.03 "Frontal area [m²] (CAD procedural geometry)"
-    annotation(twin = "SysML2::DroneReachabilitySystem::DroneAssembly.totalFrontalArea");
+    annotation(__modelscript(thread = "SysML2::DroneReachabilitySystem::DroneAssembly.totalFrontalArea"));
   parameter Real Cd = 0.80 "Drag coefficient (CFD surface pressure simulation)"
-    annotation(twin = "SysML2::DroneReachabilitySystem::DroneAssembly.aeroDragCoeff");
+    annotation(__modelscript(thread = "SysML2::DroneReachabilitySystem::DroneAssembly.aeroDragCoeff"));
   parameter Real rho = 1.225 "Air density [kg/m³]";
   parameter Real z_target = 11.0 "Ceiling altitude setpoint [m]";
   parameter Real kz = 3.1 "Altitude feedback gain [N/m]";
@@ -172,7 +172,7 @@ END-ISO-10303-21;
     expect(moTitles.some((t: string) => /\b11\.42\b/.test(t))).toBe(false);
     expect(moTitles.some((t: string) => t.includes("Simulate Model"))).toBe(true);
     expect(moTitles.some((t: string) => t.includes("Digital Thread Parity: m = 1.20 kg"))).toBe(true);
-    expect(moTitles.some((t: string) => t.includes("Aerodynamic Twin: Cd = 0.80"))).toBe(true);
+    expect(moTitles.some((t: string) => t.includes("Aerodynamic Thread: Cd = 0.80"))).toBe(true);
 
     // 1.2 SysML v2 CodeLens
     const sysmlLenses = capturedHandler({ textDocument: { uri: "file:///workspace/sysml/drone_specs.sysml" } });

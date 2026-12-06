@@ -1072,6 +1072,9 @@ export function FloatingToolWings({
       zones.push({ id: pill.zoneId, x: pill.x, y: pill.y, w: pill.w, h: pill.h, kind: "button" });
     }
     zones.push({ id: "studio:diagram3d", x: 472, y: 38, w: 286, h: 62, kind: "button" });
+    if (state.environment !== "passthrough") {
+      zones.push({ id: "env:renderMode", x: 676, y: 114, w: 296, h: 42, kind: "button" });
+    }
     if (hasScenarioCycle && showExitVrButton) {
       zones.push({
         id: "scenario:cycle",
@@ -1109,7 +1112,7 @@ export function FloatingToolWings({
       });
     }
     return zones;
-  }, [hasScenarioCycle, showExitVrButton]);
+  }, [hasScenarioCycle, showExitVrButton, state.environment]);
 
   const rightHitZones = useMemo<readonly TabletHitZone[]>(
     () => [
@@ -1178,6 +1181,20 @@ export function FloatingToolWings({
       });
 
       paintSectionEyebrow(ctx, "ENVIRONMENT", 144);
+      if (state.environment !== "passthrough") {
+        paintPill(ctx, {
+          x: 676,
+          y: 114,
+          w: 296,
+          h: 42,
+          label: state.environmentRenderMode === "splat" ? "✦ Spark 3DGS" : "◈ Procedural",
+          active: state.environmentRenderMode === "splat",
+          hovered: hoveredId === "env:renderMode",
+          activeBg: "#9333ea",
+          fontSize: 20,
+          radius: 14,
+        });
+      }
       for (const pill of LEFT_ENV_PILLS) {
         const zoneId = `env:${pill.id}`;
         paintPill(ctx, {
@@ -1316,6 +1333,7 @@ export function FloatingToolWings({
     },
     [
       state.environment,
+      state.environmentRenderMode,
       state.caeOverlay,
       state.renderStyle,
       state.ghostShellEnabled,
@@ -1549,6 +1567,14 @@ export function FloatingToolWings({
 
   const handleLeftPress = useCallback(
     (zoneId: string) => {
+      if (zoneId === "env:renderMode") {
+        dispatch({
+          type: "setEnvironmentRenderMode",
+          mode: state.environmentRenderMode === "splat" ? "procedural" : "splat",
+        });
+        onPlayCue?.("env");
+        return;
+      }
       if (zoneId.startsWith("env:")) {
         const envId = zoneId.slice(4) as RotundaEnvironmentId;
         if (onSelectEnvironment) {
@@ -1606,7 +1632,7 @@ export function FloatingToolWings({
         onExitVr?.();
       }
     },
-    [dispatch, onCycleScenario, onExitVr, onPlayCue, onSelectEnvironment],
+    [dispatch, onCycleScenario, onExitVr, onPlayCue, onSelectEnvironment, state.environmentRenderMode],
   );
 
   const handleRightPress = useCallback(

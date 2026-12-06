@@ -7,6 +7,7 @@
  * individuals, and automated package bundle closures.
  */
 
+import { axiomKey, getBfoIofCoreAxioms, type OWL2Axiom } from "@modelscript/ontology";
 import type {
   ConflictClause,
   FiniteDomainConstraint,
@@ -21,6 +22,11 @@ import { UndoTrail } from "./undo_trail.js";
 export interface ScopedBundleDef {
   packageIri: string;
   classes: string[];
+}
+
+export interface OntologyLiteralSink {
+  assertLiteral(lit: Omit<TheoryLiteral, "id"> & { id?: number | undefined }): unknown;
+  retractLiteral?(litId: number): void;
 }
 
 export class OntologyTheoryOracle implements TheoryOracle {
@@ -45,6 +51,10 @@ export class OntologyTheoryOracle implements TheoryOracle {
   private propagatedDisequalities = new Set<string>();
   private sharedEqualities: SharedEquality[] = [];
   private individualJustifications = new Map<string, Set<number>>();
+  private syncedPropertyDomains = new Map<string, Set<string>>();
+  private syncedPropertyRanges = new Map<string, Set<string>>();
+  private syncedAxiomKeyToLiteralIds = new Map<string, number[]>();
+  private nextSyncedLiteralId = 900_000;
   private trail = new UndoTrail();
 
   constructor() {
@@ -63,6 +73,10 @@ export class OntologyTheoryOracle implements TheoryOracle {
     this.propagatedDisequalities.clear();
     this.sharedEqualities = [];
     this.individualJustifications.clear();
+    this.syncedPropertyDomains.clear();
+    this.syncedPropertyRanges.clear();
+    this.syncedAxiomKeyToLiteralIds.clear();
+    this.nextSyncedLiteralId = 900_000;
     this.trail.reset();
   }
 
@@ -336,6 +350,7 @@ export class OntologyTheoryOracle implements TheoryOracle {
         }
         if (newTypes.size === 0) this.individualTypes.delete(root);
         else this.individualTypes.set(root, newTypes);
+        this.cleanupSyncedAxiomLiteralIds(new Set([litId]));
         return;
       }
       if (
@@ -355,6 +370,7 @@ export class OntologyTheoryOracle implements TheoryOracle {
           const key = indA < indB ? `${indA}!=${indB}` : `${indB}!=${indA}`;
           this.propagatedDisequalities.delete(key);
         }
+        this.cleanupSyncedAxiomLiteralIds(new Set([litId]));
         return;
       }
     }
@@ -362,7 +378,16 @@ export class OntologyTheoryOracle implements TheoryOracle {
     const savedTrail = this.trail;
     const remaining = Array.from(this.assertedLiterals.values());
     const savedShared = retainSharedEqualitiesWithoutLiteral(this.sharedEqualities, litId);
+    const savedSyncedAxioms = new Map(this.syncedAxiomKeyToLiteralIds);
+    const savedNextSyncedId = this.nextSyncedLiteralId;
+    const savedSyncedPropertyDomains = new Map(this.syncedPropertyDomains);
+    const savedSyncedPropertyRanges = new Map(this.syncedPropertyRanges);
     this.reset();
+    this.syncedAxiomKeyToLiteralIds = savedSyncedAxioms;
+    this.nextSyncedLiteralId = savedNextSyncedId;
+    this.syncedPropertyDomains = savedSyncedPropertyDomains;
+    this.syncedPropertyRanges = savedSyncedPropertyRanges;
+    this.cleanupSyncedAxiomLiteralIds(new Set([litId]));
     for (const lit of remaining) {
       this.assertLiteral(lit);
     }
@@ -374,11 +399,38 @@ export class OntologyTheoryOracle implements TheoryOracle {
 
   /**
    * Checks for ontological consistency:
-   *   1. No individual has multiple types that are disjoint.
-   *   2. No individuals that are marked different are inferred to be the same.
+   *   1. No class inherits from multiple classes that are declared disjoint.
+   *   2. No individual has multiple types that are disjoint.
+   *   3. No individuals that are marked different are inferred to be the same.
    */
   public checkSat(): { isSat: boolean; conflict?: ConflictClause | undefined } {
-    // 1. Check disjointness violation across all individuals
+    // 1. Check TBox class-level disjointness across subClasses
+    for (const subCls of this.subClasses.keys()) {
+      const supers = this.getSuperClasses(subCls);
+      for (const t1 of supers) {
+        const disj = this.disjointClasses.get(t1);
+        if (!disj) continue;
+        for (const t2 of supers) {
+          if (disj.has(t2)) {
+            const culpritLiterals = Array.from(this.assertedLiterals.values()).filter((lit) => {
+              const args = lit.args as string[];
+              return args.includes(subCls) || args.includes(t1) || args.includes(t2);
+            });
+            return {
+              isSat: false,
+              conflict: {
+                literals: culpritLiterals,
+                explanation: `Ontological Conflict: Class '${subCls}' cannot inherit from both '${t1}' and '${t2}' (classes are disjoint).`,
+                culpritEntities: [subCls, t1, t2],
+                theoryName: this.name,
+              },
+            };
+          }
+        }
+      }
+    }
+
+    // 2. Check disjointness violation across all individuals
     const checkedRoots = new Set<string>();
     for (const ind of this.sameIndividualMap.keys()) {
       const root = this.findRootIndividual(ind);
@@ -557,5 +609,205 @@ export class OntologyTheoryOracle implements TheoryOracle {
    */
   public getFiniteDomainConstraints(): FiniteDomainConstraint[] {
     return this.finiteDomains;
+  }
+
+  /**
+   * Synchronizes OWL 2 axioms (e.g., from `WasmOntologyStore` or `SemanticAxiomProjector`)
+   * into `OntologyTheoryOracle` (or an owning `SemanticTheoryCoordinator` so shared interface
+   * variables are tracked across domains) and returns the allocated literal IDs.
+   */
+  public syncAxioms(axioms: readonly OWL2Axiom[], startLiteralId?: number, sink?: OntologyLiteralSink): number[] {
+    let nextId = startLiteralId !== undefined ? startLiteralId : this.nextSyncedLiteralId;
+    const allocatedIds: number[] = [];
+    let currentAxiomIds: number[] | null = null;
+
+    const emit = (predicate: string, args: unknown[]): void => {
+      while (this.assertedLiterals.has(nextId)) nextId++;
+      const id = nextId++;
+      let emittedId: number;
+      if (sink) {
+        const ret = sink.assertLiteral({ id, predicate, args, domain: this.domain });
+        emittedId = typeof ret === "number" ? ret : id;
+      } else {
+        this.assertLiteral({ id, predicate, args, domain: this.domain });
+        emittedId = id;
+      }
+      allocatedIds.push(emittedId);
+      if (currentAxiomIds !== null) {
+        currentAxiomIds.push(emittedId);
+      }
+    };
+
+    // Pass 1: Register ObjectPropertyDomain / ObjectPropertyRange axioms
+    for (const ax of axioms) {
+      if (ax.type === "ObjectPropertyDomain") {
+        let doms = this.syncedPropertyDomains.get(ax.propertyIri);
+        if (!doms) {
+          doms = new Set();
+          this.trail.mapSet(this.syncedPropertyDomains, ax.propertyIri, doms);
+        }
+        this.trail.setAdd(doms, ax.domainIri);
+      } else if (ax.type === "ObjectPropertyRange") {
+        let rngs = this.syncedPropertyRanges.get(ax.propertyIri);
+        if (!rngs) {
+          rngs = new Set();
+          this.trail.mapSet(this.syncedPropertyRanges, ax.propertyIri, rngs);
+        }
+        this.trail.setAdd(rngs, ax.rangeIri);
+      }
+    }
+
+    // Pass 2: Assert class/individual/property axioms
+    for (const ax of axioms) {
+      const axIds: number[] = [];
+      currentAxiomIds = axIds;
+      switch (ax.type) {
+        case "SubClassOf":
+          emit("subClassOf", [ax.subClassIri, ax.superClassIri]);
+          break;
+        case "DisjointClasses":
+          for (let i = 0; i < ax.classIris.length; i++) {
+            for (let j = i + 1; j < ax.classIris.length; j++) {
+              emit("disjoint", [ax.classIris[i]!, ax.classIris[j]!]);
+            }
+          }
+          break;
+        case "ClassAssertion":
+          emit("classAssertion", [ax.individualIri, ax.classIri]);
+          break;
+        case "EquivalentClasses":
+          for (let i = 0; i < ax.classIris.length; i++) {
+            const cA = ax.classIris[i]!;
+            const cB = ax.classIris[(i + 1) % ax.classIris.length]!;
+            if (cA !== cB) {
+              emit("subClassOf", [cA, cB]);
+            }
+          }
+          break;
+        case "SameIndividual":
+          for (let i = 1; i < ax.individualIris.length; i++) {
+            emit("sameIndividual", [ax.individualIris[0]!, ax.individualIris[i]!]);
+          }
+          break;
+        case "DifferentIndividuals":
+          for (let i = 0; i < ax.individualIris.length; i++) {
+            for (let j = i + 1; j < ax.individualIris.length; j++) {
+              emit("differentIndividuals", [ax.individualIris[i]!, ax.individualIris[j]!]);
+            }
+          }
+          break;
+        case "ObjectPropertyAssertion": {
+          const doms = this.syncedPropertyDomains.get(ax.propertyIri);
+          if (doms) {
+            for (const domIri of doms) {
+              emit("classAssertion", [ax.subjectIri, domIri]);
+            }
+          }
+          const rngs = this.syncedPropertyRanges.get(ax.propertyIri);
+          if (rngs) {
+            for (const rngIri of rngs) {
+              emit("classAssertion", [ax.objectIri, rngIri]);
+            }
+          }
+          break;
+        }
+        default:
+          break;
+      }
+      currentAxiomIds = null;
+      if (axIds.length > 0) {
+        const key = axiomKey(ax);
+        const existing = this.syncedAxiomKeyToLiteralIds.get(key);
+        if (existing) {
+          for (const id of axIds) {
+            if (!existing.includes(id)) {
+              existing.push(id);
+            }
+          }
+        } else {
+          this.syncedAxiomKeyToLiteralIds.set(key, axIds);
+        }
+      }
+    }
+
+    if (startLiteralId === undefined && nextId > this.nextSyncedLiteralId) {
+      this.nextSyncedLiteralId = nextId;
+    }
+    return allocatedIds;
+  }
+
+  private cleanupSyncedAxiomLiteralIds(retractedIds: ReadonlySet<number>): void {
+    if (retractedIds.size === 0 || this.syncedAxiomKeyToLiteralIds.size === 0) return;
+    for (const [key, ids] of this.syncedAxiomKeyToLiteralIds.entries()) {
+      let changed = false;
+      const remaining: number[] = [];
+      for (const id of ids) {
+        if (retractedIds.has(id)) {
+          changed = true;
+        } else {
+          remaining.push(id);
+        }
+      }
+      if (changed) {
+        if (remaining.length === 0) {
+          this.syncedAxiomKeyToLiteralIds.delete(key);
+        } else {
+          this.syncedAxiomKeyToLiteralIds.set(key, remaining);
+        }
+      }
+    }
+  }
+
+  /**
+   * Retracts a batch of previously synced literal IDs.
+   */
+  public retractSyncedAxioms(literalIds: readonly number[], sink?: OntologyLiteralSink): void {
+    for (const id of literalIds) {
+      if (sink?.retractLiteral) {
+        sink.retractLiteral(id);
+      } else {
+        this.retractLiteral(id);
+      }
+    }
+    this.cleanupSyncedAxiomLiteralIds(new Set(literalIds));
+  }
+
+  /**
+   * Incrementally applies an OWL 2 axiom delta (retractions then new assertions),
+   * skipping already-synced axioms and returning the newly asserted and retracted literal IDs.
+   */
+  public applyAxiomDelta(
+    delta: { assertions: readonly OWL2Axiom[]; retractions: readonly OWL2Axiom[] },
+    sink?: OntologyLiteralSink,
+  ): { assertedIds: number[]; retractedIds: number[] } {
+    const retractedIds: number[] = [];
+    for (const ax of delta.retractions) {
+      const key = axiomKey(ax);
+      const ids = this.syncedAxiomKeyToLiteralIds.get(key);
+      if (ids) {
+        retractedIds.push(...ids);
+        this.syncedAxiomKeyToLiteralIds.delete(key);
+      }
+    }
+    if (retractedIds.length > 0) {
+      this.retractSyncedAxioms(retractedIds, sink);
+    }
+
+    const assertedIds: number[] = [];
+    for (const ax of delta.assertions) {
+      const key = axiomKey(ax);
+      if (this.syncedAxiomKeyToLiteralIds.has(key)) continue;
+      const newIds = this.syncAxioms([ax], undefined, sink);
+      assertedIds.push(...newIds);
+    }
+
+    return { assertedIds, retractedIds };
+  }
+
+  /**
+   * Seeds the oracle with BFO 2020 + IOF Core foundational axioms.
+   */
+  public seedBfoIofCore(startLiteralId?: number, sink?: OntologyLiteralSink): number[] {
+    return this.syncAxioms(getBfoIofCoreAxioms(), startLiteralId, sink);
   }
 }

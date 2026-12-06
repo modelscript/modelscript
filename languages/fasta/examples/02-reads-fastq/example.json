@@ -1,0 +1,12 @@
+{
+  "id": "fasta-02-reads-fastq",
+  "lang": "fasta",
+  "subFormats": ["fastq"],
+  "difficulty": 2,
+  "title": "Paired Sequencing Reads (FASTQ)",
+  "description": "Sanger Phred+33 FASTQ sequencing reads with nucleotide base calls and per-base ASCII quality score strings.",
+  "category": "Retro Engineering",
+  "tags": ["fasta", "fastq"],
+  "activeFile": "reads.fastq",
+  "isDefaultStarter": false
+}

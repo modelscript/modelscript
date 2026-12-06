@@ -1205,12 +1205,12 @@ export class TggCorrespondenceIndexer {
         }
       }
 
-      // 1e. Explicit Tier-3 overrides (`twin`, `implements`, `counterpart`) preserved for backwards compatibility
+      // 1e. Explicit Tier-3 overrides (`thread`, `implements`, `counterpart`) preserved for backwards compatibility
       const explicitTarget =
         typeof meta["implements"] === "string"
           ? meta["implements"]
-          : typeof meta["twin"] === "string"
-            ? meta["twin"]
+          : typeof meta["thread"] === "string"
+            ? meta["thread"]
             : typeof meta["counterpart"] === "string"
               ? meta["counterpart"]
               : undefined;

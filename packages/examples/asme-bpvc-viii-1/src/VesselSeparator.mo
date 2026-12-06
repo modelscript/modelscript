@@ -22,7 +22,7 @@ equation
   der(pressureTransient) = 0.4 * (P - pressureTransient);
 
   annotation (
-    twin = "ASME_BPVC_VIII_1::UG27_ShellThickness",
+    __modelscript(thread = "-> ASME_BPVC_VIII_1::UG27_ShellThickness"),
     ComplianceProfile = "ASME-BPVC-VIII-1"
   );
 end VesselSeparator;

@@ -70,7 +70,7 @@ C1 out 0 1u`;
       {
         uri: "file:///filter.sp",
         fileName: "filter.sp",
-        content: `* @twin: R1 <-> Spec::FilterSpec.r_target\n${spiceText}`,
+        content: `* @thread: R1 <-> Spec::FilterSpec.r_target\n${spiceText}`,
         theoryConstraints: spiceConstraints,
       },
     ]);

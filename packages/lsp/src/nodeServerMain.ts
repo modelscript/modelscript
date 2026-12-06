@@ -123,6 +123,7 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
     { id: "sysml", pkg: "@modelscript/sysml2", name: "SysML v2" },
     { id: "sysml2", pkg: "@modelscript/sysml2", name: "SysML v2" },
     { id: "step", pkg: "@modelscript/step", name: "STEP" },
+    { id: "ifc", pkg: "@modelscript/ifc", name: "IFC" },
     { id: "owl2", pkg: "@modelscript/owl2", name: "OWL2" },
     { id: "csv", pkg: "@modelscript/csv", name: "CSV" },
     { id: "las", pkg: "@modelscript/las", name: "LAS Well Log" },

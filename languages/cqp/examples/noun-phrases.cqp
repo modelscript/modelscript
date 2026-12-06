@@ -1,0 +1,2 @@
+# Simple noun phrase concordance query in CQP
+det:[pos="DET"]? adj:[pos="ADJ"]{0,3} head:[pos="NOUN|PROPN" & !word="thing"] within s;

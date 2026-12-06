@@ -2,13 +2,16 @@
 
 import { compileTGGRules } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
 import { runCPA } from "@modelscript/dsl/codegen/rewriting/cpa.js";
-import type { PolyglotNode } from "@modelscript/runtime";
+import type { GenericWorkspaceFile, PolyglotNode, ThreadLockfile } from "@modelscript/runtime";
 import {
   DigitalThreadHypergraph,
   LanguageDomainId,
   PolyglotTransformer,
   QueryEngine,
   ThreadDomain,
+  createThreadLockfile,
+  diffThreadLockfile,
+  evaluateGenericDigitalThread,
   getLanguageDomainId,
   getSymbolDomain,
   makePolyglotSymbolId,
@@ -686,20 +689,58 @@ const VerifyCommand: CommandModule<{}, VerifyArgs> = {
 // ── Subcommand: thread ──
 
 interface ThreadArgs {
-  sourceFile: string;
+  sourceFile?: string | undefined;
+  workspace?: string | undefined;
+  snapshot?: string | undefined;
 }
 
 const ThreadCommand: CommandModule<{}, ThreadArgs> = {
-  command: "thread <sourceFile>",
+  command: "thread [sourceFile]",
   describe: "Inspect active digital thread alignment graph and multi-domain bindings",
   builder: (yargs) => {
-    return yargs.positional("sourceFile", {
-      demandOption: true,
-      description: "Path to engineering asset (.mo, .sysml, .scad, .step, .reqif)",
-      type: "string",
-    }) as unknown as Argv<ThreadArgs>;
+    return yargs
+      .positional("sourceFile", {
+        demandOption: false,
+        description: "Path to engineering asset (.mo, .sysml, .scad, .step, .reqif)",
+        type: "string",
+      })
+      .option("workspace", {
+        description: "Workspace root directory (used with --snapshot)",
+        type: "string",
+      })
+      .option("snapshot", {
+        description: "Snapshot current workspace digital thread links and hashes to a JSON lockfile",
+        type: "string",
+      }) as unknown as Argv<ThreadArgs>;
   },
   handler: async (args) => {
+    if (args.snapshot) {
+      const inputPaths = args.sourceFile ? [args.sourceFile] : [];
+      const workspaceDir = args.workspace || process.cwd();
+      const files = collectWorkspaceThreadFiles(inputPaths, workspaceDir);
+      if (files.length === 0) {
+        console.error(`Error: no supported workspace files found under ${path.resolve(process.cwd(), workspaceDir)}`);
+        process.exitCode = 1;
+        return;
+      }
+
+      const result = evaluateGenericDigitalThread(files);
+      const lockfile = createThreadLockfile(files, result);
+      const outPath = path.resolve(process.cwd(), args.snapshot);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, JSON.stringify(lockfile, null, 2) + "\n", "utf-8");
+      console.log(
+        `Saved digital thread lockfile (${lockfile.links.length} links, hash=${lockfile.workspaceHash}) -> ${outPath}`,
+      );
+      return;
+    }
+
+    if (!args.sourceFile) {
+      console.error("Error: <sourceFile> is required unless --snapshot is provided.");
+      process.exitCode = 1;
+      return;
+    }
+
     const resolved = path.resolve(process.cwd(), args.sourceFile);
     if (!fs.existsSync(resolved)) {
       console.error(`Error: file not found: ${resolved}`);
@@ -780,6 +821,116 @@ export interface PolyglotWorkspaceData {
   queryEngine: QueryEngine;
   files: string[];
   symbolsByDomain: Map<LanguageDomainId, SymbolEntry[]>;
+}
+
+const DIGITAL_THREAD_EXTS = new Set([
+  ".sysml",
+  ".kerml",
+  ".sysml2",
+  ".mo",
+  ".scad",
+  ".inp",
+  ".bdf",
+  ".cfd",
+  ".foam",
+  ".urdf",
+  ".step",
+  ".stp",
+  ".p21",
+  ".reqif",
+  ".sp",
+  ".raw",
+  ".dyr",
+  ".seq",
+  ".cgmes",
+  ".pscx",
+  ".dss",
+  ".olr",
+  ".p3743",
+  ".cfg",
+  ".dat",
+  ".cff",
+  ".soe",
+  ".comfede",
+  ".cir",
+  ".va",
+  ".owl",
+  ".omn",
+  ".owl2",
+  ".ofn",
+  ".fmu",
+  ".ssp",
+  ".oscal",
+  ".csv",
+  ".las",
+  ".sbml",
+  ".cellml",
+  ".c",
+  ".h",
+  ".threads",
+]);
+
+function collectWorkspaceThreadFiles(
+  inputPaths: string[] = [],
+  workspaceDir: string = process.cwd(),
+): GenericWorkspaceFile[] {
+  const resolvedWorkspace = path.resolve(process.cwd(), workspaceDir);
+  const discoveredSet = new Set<string>();
+
+  function collect(targetPath: string) {
+    if (!fs.existsSync(targetPath)) return;
+    const stat = fs.statSync(targetPath);
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(targetPath)) {
+        if (entry === ".modelscript") {
+          const pkgsDir = path.join(targetPath, ".modelscript", "packages");
+          if (fs.existsSync(pkgsDir)) collect(pkgsDir);
+          continue;
+        }
+        if (entry.startsWith(".") || entry === "node_modules" || entry === "dist") continue;
+        collect(path.join(targetPath, entry));
+      }
+    } else if (stat.isFile()) {
+      const ext = path.extname(targetPath).toLowerCase();
+      if (DIGITAL_THREAD_EXTS.has(ext)) {
+        discoveredSet.add(path.resolve(targetPath));
+      }
+    }
+  }
+
+  let rootDir = resolvedWorkspace;
+  if (inputPaths.length === 0) {
+    collect(resolvedWorkspace);
+  } else {
+    const firstResolved = path.resolve(process.cwd(), inputPaths[0]!);
+    if (fs.existsSync(firstResolved)) {
+      rootDir = fs.statSync(firstResolved).isDirectory() ? firstResolved : path.dirname(firstResolved);
+    }
+    for (const p of inputPaths) {
+      const resolved = path.resolve(process.cwd(), p);
+      if (!fs.existsSync(resolved)) continue;
+      const stat = fs.statSync(resolved);
+      if (stat.isDirectory()) {
+        collect(resolved);
+      } else {
+        collect(resolved);
+        if (inputPaths.length === 1) {
+          collect(path.dirname(resolved));
+        }
+      }
+    }
+  }
+
+  const sortedPaths = Array.from(discoveredSet).sort();
+  return sortedPaths.map((absPath) => {
+    const rel = path.relative(rootDir, absPath).replace(/\\/g, "/");
+    const fileName = rel && !rel.startsWith("..") ? rel : path.basename(absPath);
+    return {
+      uri: "file://" + absPath,
+      fileName,
+      content: fs.readFileSync(absPath, "utf-8"),
+    };
+  });
 }
 
 export function buildPolyglotIndex(
@@ -936,8 +1087,12 @@ export function buildPolyglotIndex(
           continue;
         }
 
-        const twinMatch =
-          annot.match(/twin\s*=\s*"([^"]+)"/i) || content.match(new RegExp(`${compName}[^;]*twin\\s*=\\s*"([^"]+)"`));
+        const threadMatch =
+          annot.match(/__modelscript\s*\([^)]*\bthread\s*=\s*"([^"]+)"/i) ||
+          annot.match(/\b(?:thread|twin)\s*=\s*"([^"]+)"/i) ||
+          content.match(new RegExp(`${compName}[^;]*__modelscript\\s*\\([^)]*\\bthread\\s*=\\s*"([^"]+)"`, "i")) ||
+          content.match(new RegExp(`${compName}[^;]*\\b(?:thread|twin)\\s*=\\s*"([^"]+)"`, "i"));
+        const threadTarget = threadMatch?.[1]?.replace(/^(?:<->|->|<-)\s*/, "").trim();
         const cadMatch = annot.match(/CAD\([^)]*?(?:part|feature)\s*=\s*"([^"]+)"/i);
         const cadUriMatch = annot.match(/CAD\([^)]*?uri\s*=\s*"([^"]+)"/i);
 
@@ -976,7 +1131,7 @@ export function buildPolyglotIndex(
             typeSpecifier: typeSpec,
             value: valStr,
             unit,
-            twin: twinMatch ? twinMatch[1] : undefined,
+            thread: threadTarget || undefined,
             cadBinding: cadUriMatch ? cadUriMatch[1] : undefined,
             cadPart: cadMatch ? cadMatch[1] : undefined,
           },
@@ -1190,7 +1345,7 @@ interface QueryArgs {
 
 const QueryCommand: CommandModule<{}, QueryArgs> = {
   command: ["query <target>", "inspect <target>", "cross-query <target>"],
-  describe: "Query cross-domain symbol resolution, digital thread twins, and unit parity in Salsa",
+  describe: "Query cross-domain symbol resolution, digital thread links, and unit parity in Salsa",
   builder: (yargs) => {
     return yargs
       .positional("target", {
@@ -1337,7 +1492,7 @@ const QueryCommand: CommandModule<{}, QueryArgs> = {
     if (entry.metadata?.["unit"]) console.log(`Unit:            ${entry.metadata["unit"]}`);
     if (entry.metadata?.["value"]) console.log(`Value:           ${entry.metadata["value"]}`);
 
-    console.log(`\n--- 🔀 Digital Thread Twins & Counterparts (${twinReports.length}) ---`);
+    console.log(`\n--- 🔀 Digital Thread Links & Counterparts (${twinReports.length}) ---`);
     if (twinReports.length === 0) {
       console.log(`  (No cross-domain bindings registered for this symbol)`);
     } else {
@@ -1352,18 +1507,51 @@ const QueryCommand: CommandModule<{}, QueryArgs> = {
   },
 };
 
-// ── Subcommand: check-twins (Milestone 4) ──
+// ── Subcommand: check-threads (Milestone 4) ──
 
-interface CheckTwinsArgs {
+interface CheckThreadsArgs {
   paths?: string[] | undefined;
   workspace?: string | undefined;
+  baseline?: string | undefined;
   strict: boolean;
   json: boolean;
 }
 
-const CheckTwinsCommand: CommandModule<{}, CheckTwinsArgs> = {
-  command: ["check-twins [paths..]", "verify-twins [paths..]", "parity [paths..]"],
-  describe: "Validate digital thread twin consistency and physical quantity parity across models",
+function formatLockfileDiffItem(item: unknown): string {
+  if (typeof item === "string") return item;
+  if (item && typeof item === "object") {
+    const rec = item as Record<string, unknown>;
+    const name =
+      (typeof rec["canonicalFqn"] === "string" && rec["canonicalFqn"]) ||
+      (typeof rec["symbol"] === "string" && rec["symbol"]) ||
+      (typeof rec["fileName"] === "string" && rec["fileName"]) ||
+      (typeof rec["label"] === "string" && rec["label"]) ||
+      (typeof rec["id"] === "string" && rec["id"]);
+    const beforeObj =
+      rec["before"] && typeof rec["before"] === "object" ? (rec["before"] as Record<string, unknown>) : undefined;
+    const afterObj =
+      rec["after"] && typeof rec["after"] === "object" ? (rec["after"] as Record<string, unknown>) : undefined;
+    const detail =
+      beforeObj && afterObj
+        ? `${String(beforeObj["status"] ?? "")} (${String(beforeObj["valueFormatted"] ?? "")}) -> ${String(afterObj["status"] ?? "")} (${String(afterObj["valueFormatted"] ?? "")})`.trim()
+        : typeof rec["from"] === "string" && typeof rec["to"] === "string"
+          ? `${rec["from"]} -> ${rec["to"]}`
+          : typeof rec["previousStatus"] === "string" && typeof rec["currentStatus"] === "string"
+            ? `${rec["previousStatus"]} -> ${rec["currentStatus"]}`
+            : typeof rec["status"] === "string"
+              ? rec["status"]
+              : typeof rec["reason"] === "string"
+                ? rec["reason"]
+                : "";
+    if (name && detail) return `${name} (${detail})`;
+    if (name) return name;
+  }
+  return JSON.stringify(item);
+}
+
+const CheckThreadsCommand: CommandModule<{}, CheckThreadsArgs> = {
+  command: ["check-threads [paths..]", "verify-threads [paths..]", "parity [paths..]"],
+  describe: "Validate digital thread consistency and physical quantity parity across models",
   builder: (yargs) => {
     return yargs
       .positional("paths", {
@@ -1375,6 +1563,10 @@ const CheckTwinsCommand: CommandModule<{}, CheckTwinsArgs> = {
         description: "Workspace root directory",
         type: "string",
       })
+      .option("baseline", {
+        description: "Baseline digital thread lockfile JSON to compare against",
+        type: "string",
+      })
       .option("strict", {
         description: "Exit with code 1 if any twin is broken or unit parity fails",
         type: "boolean",
@@ -1384,9 +1576,64 @@ const CheckTwinsCommand: CommandModule<{}, CheckTwinsArgs> = {
         description: "Output results in JSON format",
         type: "boolean",
         default: false,
-      }) as unknown as Argv<CheckTwinsArgs>;
+      }) as unknown as Argv<CheckThreadsArgs>;
   },
   handler: async (args) => {
+    if (args.baseline) {
+      const baselinePath = path.resolve(process.cwd(), args.baseline);
+      if (!fs.existsSync(baselinePath)) {
+        console.error(`Error: baseline lockfile not found: ${baselinePath}`);
+        process.exitCode = 1;
+        return;
+      }
+
+      const baseline = JSON.parse(fs.readFileSync(baselinePath, "utf-8")) as ThreadLockfile;
+      const files = collectWorkspaceThreadFiles(args.paths || [], args.workspace || process.cwd());
+      const result = evaluateGenericDigitalThread(files);
+      const current = createThreadLockfile(files, result);
+      const diff = diffThreadLockfile(baseline, current);
+
+      if (args.json) {
+        console.log(
+          JSON.stringify(
+            {
+              baseline: baselinePath,
+              baselineHash: baseline.workspaceHash,
+              currentHash: current.workspaceHash,
+              scannedFiles: files.length,
+              diff,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(`\n=== Digital Thread Lockfile Verification ===`);
+        console.log(`Baseline:         ${baselinePath} (hash=${baseline.workspaceHash})`);
+        console.log(`Current:          ${files.length} files (hash=${current.workspaceHash})`);
+        console.log(`Clean:            ${diff.isClean ? "YES" : "NO"}`);
+        console.log(`Added links:      ${diff.added.length}`);
+        for (const item of diff.added) console.log(`  + ${formatLockfileDiffItem(item)}`);
+        console.log(`Removed links:    ${diff.removed.length}`);
+        for (const item of diff.removed) console.log(`  - ${formatLockfileDiffItem(item)}`);
+        console.log(`Changed links:    ${diff.changed.length}`);
+        for (const item of diff.changed) console.log(`  ~ ${formatLockfileDiffItem(item)}`);
+        console.log(`File hash drift:  ${diff.fileHashChanges.length}`);
+        for (const item of diff.fileHashChanges) console.log(`  * ${formatLockfileDiffItem(item)}`);
+        console.log(`Regressed UNSAT:  ${diff.regressedToUnsat.length}`);
+        for (const item of diff.regressedToUnsat) console.log(`  ✖ ${formatLockfileDiffItem(item)}`);
+        console.log("");
+      }
+
+      if (diff.regressedToUnsat.length > 0 || (args.strict && !diff.isClean)) {
+        console.error(
+          `✖ Digital thread baseline check failed: ${diff.regressedToUnsat.length} regression(s) to UNSAT, ${diff.fileHashChanges.length} file hash change(s), ${diff.changed.length} changed link(s).`,
+        );
+        process.exitCode = 1;
+      }
+      return;
+    }
+
     const ws = buildPolyglotIndex(args.paths || [], args.workspace || process.cwd());
 
     interface TwinVerificationResult {
@@ -1406,7 +1653,7 @@ const CheckTwinsCommand: CommandModule<{}, CheckTwinsArgs> = {
       const meta = sym.metadata;
       if (!meta) continue;
 
-      const twinTarget = meta["twin"] || meta["counterpart"] || meta["cadBinding"];
+      const twinTarget = meta["thread"] || meta["twin"] || meta["counterpart"] || meta["cadBinding"];
       if (!twinTarget || typeof twinTarget !== "string") continue;
 
       const symDomain = getSymbolDomain(sym.id);
@@ -1480,7 +1727,7 @@ const CheckTwinsCommand: CommandModule<{}, CheckTwinsArgs> = {
         ),
       );
     } else {
-      console.log(`\n=== 🌐 Polyglot Digital Thread Twin & Parity Verification ===`);
+      console.log(`\n=== 🌐 Polyglot Digital Thread & Parity Verification ===`);
       console.log(`Scanned ${ws.files.length} files across ${ws.symbolsByDomain.size} engineering domains.`);
       console.log(`Indexed ${ws.symbolIndex.symbols.size} total symbols.\n`);
 
@@ -1744,12 +1991,12 @@ export const Polyglot: CommandModule<{}, {}> = {
       .command(VerifyCommand)
       .command(ThreadCommand)
       .command(QueryCommand)
-      .command(CheckTwinsCommand)
+      .command(CheckThreadsCommand)
       .command(IndexCommand)
       .command(InspectCommand)
       .demandCommand(
         1,
-        "Please specify a polyglot subcommand: project, verify, thread, query, check-twins, index, or inspect",
+        "Please specify a polyglot subcommand: project, verify, thread, query, check-threads, index, or inspect",
       );
   },
   handler: () => {

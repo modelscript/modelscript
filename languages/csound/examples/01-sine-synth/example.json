@@ -1,0 +1,12 @@
+{
+  "id": "csound-01-sine-synth",
+  "lang": "csound",
+  "subFormats": ["csound"],
+  "difficulty": 1,
+  "title": "Sine Wave Unit-Generator Orchestra",
+  "description": "Classic MUSIC-N / Csound orchestra defining sample/control rates and a linen-enveloped sine oscillator instrument.",
+  "category": "Retro Engineering",
+  "tags": ["csound", "music-n", "dsp", "oscillator"],
+  "activeFile": "sine.orc",
+  "isDefaultStarter": true
+}

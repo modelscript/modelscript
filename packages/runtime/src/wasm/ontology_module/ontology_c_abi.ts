@@ -3,6 +3,7 @@
 import { createChunkedUint32Array } from "../core/array";
 import { UnmanagedMap64 } from "../core/hashmap";
 import { AXIOM_STRIDE } from "./ontology_constants";
+import { clearFactSupportCounts, getFactSupportCount, recordFactSupport } from "./ontology_dred";
 import {
   ensureOntologyStore,
   flushQueryBufferToFlat,
@@ -124,6 +125,7 @@ export function ontology_getAxiomCount(): u32 {
 
 /** C-ABI export: Clears all axioms, indices, and dictionaries from the global ontology store. */
 export function ontology_clear(): void {
+  clearFactSupportCounts();
   if (changetype<usize>(t_ontologyStore) != 0) {
     t_ontologyStore.clear();
   }
@@ -370,4 +372,16 @@ export function ontology_getRoaringCardinality(indexType: u32, keyHash: u32): u3
   let bm = t_ontologyStore.getRoaring(map, keyHash as u64);
   if (changetype<usize>(bm) == 0) return 0;
   return bm.cardinality();
+}
+
+/** C-ABI export: Returns the derivation support refcount for the triple `(sId, pId, oId)`. */
+export function ontology_getFactSupportCount(sId: u32, pId: u32, oId: u32): u32 {
+  ensureOntologyStore();
+  return getFactSupportCount(sId, pId, oId);
+}
+
+/** C-ABI export: Increments and returns the derivation support refcount for the triple `(sId, pId, oId)`. */
+export function ontology_recordFactSupport(sId: u32, pId: u32, oId: u32): u32 {
+  ensureOntologyStore();
+  return recordFactSupport(sId, pId, oId);
 }

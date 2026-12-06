@@ -4,6 +4,7 @@ import { CANVAS_BOARD_THEMES } from "@modelscript/canvas";
 import React, { useEffect, useRef, useState } from "react";
 import type { DiagramLanguageTheme } from "./diagram-language-theme.js";
 import type { SpatialAlignmentMode, VrIconPrimitiveKind } from "./spatial-diagram-state.js";
+import { isSupportedSplatUrl, type ResolvedSplatEnvironmentConfig } from "./splat-environment.js";
 import {
   deskScaleLabel,
   ROTUNDA_ENVIRONMENTS,
@@ -12,6 +13,7 @@ import {
   type RotundaActiveView,
   type RotundaCaeOverlay,
   type RotundaEnvironmentId,
+  type RotundaSplatLoadStatus,
   type RotundaState,
 } from "./types.js";
 import type { RotundaCueKind } from "./xr-session.js";
@@ -52,6 +54,11 @@ export interface RotundaContextDockProps {
   diagramHudApi: DiagramHudApi | null;
   xrSupported: { vr: boolean; ar: boolean };
   onSelectEnvironment: (env: RotundaEnvironmentId) => void;
+  splatStatus?: RotundaSplatLoadStatus | undefined;
+  splatError?: string | null | undefined;
+  activeSplatUrl?: string | null | undefined;
+  activeSplatConfig?: ResolvedSplatEnvironmentConfig | null | undefined;
+  onUploadSplatFile?: ((file: File) => void) | undefined;
   onSelectView: (view: RotundaActiveView) => void;
   onToggleSplitCode: () => void;
   onToggleAmbientMuted: () => void;
@@ -96,6 +103,11 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
   diagramHudApi,
   xrSupported,
   onSelectEnvironment,
+  splatStatus = "idle",
+  splatError = null,
+  activeSplatUrl = null,
+  activeSplatConfig = null,
+  onUploadSplatFile,
   onSelectView,
   onToggleSplitCode,
   onToggleAmbientMuted,
@@ -116,7 +128,13 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
   onCue,
 }) => {
   const [openPopover, setOpenPopover] = useState<DockPopover>(null);
+  const [splatUrlDraft, setSplatUrlDraft] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSplatUrlDraft(activeSplatUrl && !activeSplatUrl.startsWith("blob:") ? activeSplatUrl : "");
+  }, [state.environment, activeSplatUrl]);
 
   useEffect(() => {
     if (!openPopover) return;
@@ -490,6 +508,297 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
                 );
               })}
             </div>
+            {state.environment !== "passthrough" && (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  marginTop: 4,
+                  paddingTop: 8,
+                  borderTop: "1px solid rgba(148, 163, 184, 0.18)",
+                }}
+              >
+                <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.04em", color: "#94a3b8" }}>
+                  BACKDROP MODE
+                </span>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                  <button
+                    type="button"
+                    data-testid="rotunda-env-mode-procedural"
+                    onClick={() => {
+                      dispatch({ type: "setEnvironmentRenderMode", mode: "procedural" });
+                      onCue("click");
+                    }}
+                    style={pillBtn(state.environmentRenderMode === "procedural")}
+                  >
+                    Procedural
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="rotunda-env-mode-splat"
+                    onClick={() => {
+                      dispatch({ type: "setEnvironmentRenderMode", mode: "splat" });
+                      onCue("click");
+                    }}
+                    style={pillBtn(state.environmentRenderMode === "splat", "#a855f7")}
+                  >
+                    3D Splat (Spark)
+                  </button>
+                </div>
+                {state.environmentRenderMode === "splat" && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span
+                      data-testid="rotunda-splat-status"
+                      style={{
+                        fontSize: 10.5,
+                        color:
+                          splatStatus === "error"
+                            ? "#fca5a5"
+                            : splatStatus === "ready"
+                              ? "#86efac"
+                              : splatStatus === "loading"
+                                ? "#7dd3fc"
+                                : "#94a3b8",
+                      }}
+                    >
+                      {splatStatus === "ready"
+                        ? "Spark 3DGS active"
+                        : splatStatus === "loading"
+                          ? "Loading splat…"
+                          : splatStatus === "error"
+                            ? `Error: ${splatError ?? "Failed to load"} (procedural fallback)`
+                            : "Add a .spz / .ply / .splat / .rad URL or file"}
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="url"
+                        data-testid="rotunda-splat-url-input"
+                        value={splatUrlDraft}
+                        onChange={(e) => setSplatUrlDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && isSupportedSplatUrl(splatUrlDraft)) {
+                            dispatch({
+                              type: "setEnvironmentSplatConfig",
+                              environment: state.environment,
+                              config: { url: splatUrlDraft.trim() },
+                            });
+                            onCue("env");
+                          }
+                        }}
+                        placeholder="https://…/office.spz"
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          padding: "4px 7px",
+                          borderRadius: 6,
+                          border: "1px solid rgba(148, 163, 184, 0.28)",
+                          background: "rgba(15, 23, 42, 0.85)",
+                          color: "#f8fafc",
+                          fontSize: 11,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        data-testid="rotunda-splat-load-btn"
+                        disabled={!isSupportedSplatUrl(splatUrlDraft)}
+                        onClick={() => {
+                          if (!isSupportedSplatUrl(splatUrlDraft)) return;
+                          dispatch({
+                            type: "setEnvironmentSplatConfig",
+                            environment: state.environment,
+                            config: { url: splatUrlDraft.trim() },
+                          });
+                          onCue("env");
+                        }}
+                        style={{
+                          ...pillBtn(false, "#a855f7"),
+                          opacity: isSupportedSplatUrl(splatUrlDraft) ? 1 : 0.45,
+                          cursor: isSupportedSplatUrl(splatUrlDraft) ? "pointer" : "not-allowed",
+                        }}
+                      >
+                        Load
+                      </button>
+                      {onUploadSplatFile && (
+                        <>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".spz,.ply,.splat,.ksplat,.rad"
+                            style={{ display: "none" }}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                onUploadSplatFile(file);
+                                onCue("env");
+                              }
+                              e.target.value = "";
+                            }}
+                          />
+                          <button
+                            type="button"
+                            data-testid="rotunda-splat-file-btn"
+                            title="Load local .spz / .ply / .splat / .ksplat / .rad file"
+                            onClick={() => fileInputRef.current?.click()}
+                            style={pillBtn(false)}
+                          >
+                            File
+                          </button>
+                        </>
+                      )}
+                      {Boolean(state.customSplatEnvironments[state.environment]) && (
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-clear-btn"
+                          onClick={() => {
+                            dispatch({ type: "clearEnvironmentSplatConfig", environment: state.environment });
+                            setSplatUrlDraft("");
+                            onCue("click");
+                          }}
+                          style={pillBtn(false, "#f43f5e")}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {activeSplatConfig && (
+                      <div
+                        data-testid="rotunda-splat-calibration"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 4,
+                          paddingTop: 2,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-flip-y"
+                          title="Flip Y-down captures 180° around X axis"
+                          onClick={() => {
+                            const flipped = Math.abs(activeSplatConfig.rotation[0]) > 1.5;
+                            dispatch({
+                              type: "updateEnvironmentSplatTransform",
+                              environment: state.environment,
+                              url: activeSplatConfig.url,
+                              rotation: [
+                                flipped ? 0 : Math.PI,
+                                activeSplatConfig.rotation[1],
+                                activeSplatConfig.rotation[2],
+                              ],
+                            });
+                            onCue("click");
+                          }}
+                          style={pillBtn(Math.abs(activeSplatConfig.rotation[0]) > 1.5, "#a855f7")}
+                        >
+                          Flip Y
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-floor-down"
+                          title="Lower splat floor by 0.25 m"
+                          onClick={() => {
+                            dispatch({
+                              type: "updateEnvironmentSplatTransform",
+                              environment: state.environment,
+                              url: activeSplatConfig.url,
+                              position: [
+                                activeSplatConfig.position[0],
+                                Number((activeSplatConfig.position[1] - 0.25).toFixed(2)),
+                                activeSplatConfig.position[2],
+                              ],
+                            });
+                            onCue("tick");
+                          }}
+                          style={pillBtn(false)}
+                        >
+                          Y−
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-floor-up"
+                          title="Raise splat floor by 0.25 m"
+                          onClick={() => {
+                            dispatch({
+                              type: "updateEnvironmentSplatTransform",
+                              environment: state.environment,
+                              url: activeSplatConfig.url,
+                              position: [
+                                activeSplatConfig.position[0],
+                                Number((activeSplatConfig.position[1] + 0.25).toFixed(2)),
+                                activeSplatConfig.position[2],
+                              ],
+                            });
+                            onCue("tick");
+                          }}
+                          style={pillBtn(false)}
+                        >
+                          Y+
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-scale-down"
+                          title="Scale splat down"
+                          onClick={() => {
+                            const cur = activeSplatConfig.scale[0];
+                            const next = Math.max(0.25, Number((cur - 0.25).toFixed(2)));
+                            dispatch({
+                              type: "updateEnvironmentSplatTransform",
+                              environment: state.environment,
+                              url: activeSplatConfig.url,
+                              scale: next,
+                            });
+                            onCue("tick");
+                          }}
+                          style={pillBtn(false)}
+                        >
+                          Scale−
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-scale-up"
+                          title="Scale splat up"
+                          onClick={() => {
+                            const cur = activeSplatConfig.scale[0];
+                            const next = Math.min(4.0, Number((cur + 0.25).toFixed(2)));
+                            dispatch({
+                              type: "updateEnvironmentSplatTransform",
+                              environment: state.environment,
+                              url: activeSplatConfig.url,
+                              scale: next,
+                            });
+                            onCue("tick");
+                          }}
+                          style={pillBtn(false)}
+                        >
+                          Scale+
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rotunda-splat-reset-transform"
+                          title="Reset splat position, rotation, and scale"
+                          onClick={() => {
+                            dispatch({
+                              type: "updateEnvironmentSplatTransform",
+                              environment: state.environment,
+                              url: activeSplatConfig.url,
+                              position: [0, 0, 0],
+                              rotation: [0, 0, 0],
+                              scale: 1,
+                            });
+                            onCue("click");
+                          }}
+                          style={pillBtn(false)}
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -976,6 +1285,33 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
               </button>
             );
           })}
+          {state.environment !== "passthrough" && (
+            <button
+              type="button"
+              data-testid="rotunda-standalone-splat-toggle"
+              title="Toggle between Procedural environment and Spark 3D Gaussian Splat backdrop"
+              onClick={() => {
+                dispatch({
+                  type: "setEnvironmentRenderMode",
+                  mode: state.environmentRenderMode === "splat" ? "procedural" : "splat",
+                });
+                onCue("env");
+              }}
+              style={{
+                padding: "3px 8px",
+                borderRadius: 999,
+                border: state.environmentRenderMode === "splat" ? "1px solid #a855f7" : "1px solid #334155",
+                background:
+                  state.environmentRenderMode === "splat" ? "rgba(168, 85, 247, 0.22)" : "rgba(15, 23, 42, 0.7)",
+                color: state.environmentRenderMode === "splat" ? "#f8fafc" : "#94a3b8",
+                fontSize: 11,
+                fontWeight: state.environmentRenderMode === "splat" ? 700 : 500,
+                cursor: "pointer",
+              }}
+            >
+              {state.environmentRenderMode === "splat" ? "✦ 3DGS" : "3DGS"}
+            </button>
+          )}
         </div>
 
         {divider}

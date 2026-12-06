@@ -1,0 +1,5 @@
+/* Macsyma Symbolic Differential Equation */
+omega : 2.5;
+z0 : 1.0;
+eq : 'diff(x, t, 2) + omega^2 * x = 0;
+sol : ode2(eq, x, t);

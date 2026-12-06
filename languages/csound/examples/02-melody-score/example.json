@@ -1,0 +1,12 @@
+{
+  "id": "csound-02-melody-score",
+  "lang": "csound",
+  "subFormats": ["csound"],
+  "difficulty": 2,
+  "title": "GEN10 Sine Table & Melody Score",
+  "description": "Csound numeric score declaring a GEN10 sine wavetable, 120 BPM tempo card, and three arpeggiated note events.",
+  "category": "Retro Engineering",
+  "tags": ["csound", "score", "wavetable"],
+  "activeFile": "melody.sco",
+  "isDefaultStarter": false
+}

@@ -32,7 +32,9 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<LpsTabId>("schematic");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<LpsTabId>(() => (isInspectorMode ? "pipes" : "schematic"));
+  const effectiveTab: LpsTabId = isInspectorMode && activeTab === "schematic" ? "pipes" : activeTab;
 
   const computed = useMemo(() => {
     if (!code.trim()) {
@@ -68,11 +70,13 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
     try {
       const mLike = computed.model as unknown as LpsModelLike;
       const sLike = (computed.steady ?? undefined) as unknown as LpsSteadyResultLike | undefined;
-      return activeTab === "profile" ? renderLpsPressureProfileSvg(mLike, sLike) : renderLpsSchematicSvg(mLike, sLike);
+      return effectiveTab === "profile"
+        ? renderLpsPressureProfileSvg(mLike, sLike)
+        : renderLpsSchematicSvg(mLike, sLike);
     } catch {
       return "";
     }
-  }, [computed.model, computed.steady, activeTab]);
+  }, [computed.model, computed.steady, effectiveTab]);
 
   const pipes = computed.model?.pipes ?? [];
   const codeLines = useMemo(() => code.split(/\r?\n/), [code]);
@@ -145,9 +149,9 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "LPS", tone: "info" }}
         actions={
           <>
-            {(activeTab === "schematic" || activeTab === "profile") && host.exportFile && (
+            {(effectiveTab === "schematic" || effectiveTab === "profile") && host.exportFile && (
               <PanelButton
-                onClick={() => host.exportFile?.(`lps-${activeTab}.svg`, svg, "image/svg+xml")}
+                onClick={() => host.exportFile?.(`lps-${effectiveTab}.svg`, svg, "image/svg+xml")}
                 disabled={!svg}
               >
                 Export SVG
@@ -168,17 +172,25 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<LpsTabId>
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelect={setActiveTab}
-        tabs={[
-          { id: "schematic", label: "Network Schematic" },
-          { id: "profile", label: "Pressure Profile" },
-          { id: "pipes", label: "Pipes", count: computed.model?.pipes?.length ?? 0 },
-          { id: "lints", label: "Lints", count: computed.lints.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "pipes", label: "Pipes", count: computed.model?.pipes?.length ?? 0 },
+                { id: "profile", label: "Pressure Profile" },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+            : [
+                { id: "schematic", label: "Network Schematic" },
+                { id: "profile", label: "Pressure Profile" },
+                { id: "pipes", label: "Pipes", count: computed.model?.pipes?.length ?? 0 },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+        }
       />
 
-      {(activeTab === "schematic" || activeTab === "profile") && (
+      {(effectiveTab === "schematic" || effectiveTab === "profile") && (
         <PanelSvgStage
           svg={svg}
           onRevealLine={host.onRevealLine}
@@ -186,7 +198,7 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "pipes" && (
+      {effectiveTab === "pipes" && (
         <PanelDataGrid
           rows={pipes}
           columns={pipeColumns}
@@ -204,7 +216,7 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "lints" && (
+      {effectiveTab === "lints" && (
         <div
           style={{
             flex: 1,

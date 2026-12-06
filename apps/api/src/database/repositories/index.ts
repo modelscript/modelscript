@@ -14,6 +14,7 @@ export * from "./federation.js";
 export * from "./instance-admin.js";
 export * from "./jobs.js";
 export * from "./library-registry.js";
+export * from "./manufacturing.js";
 export * from "./memory.js";
 export * from "./models-and-runs.js";
 export * from "./moderation-safety.js";

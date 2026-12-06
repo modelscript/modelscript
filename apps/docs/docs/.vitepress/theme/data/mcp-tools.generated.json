@@ -1,5 +1,5 @@
 {
-  "toolCount": 191,
+  "toolCount": 242,
   "tools": [
     {
       "name": "cad_scad_evaluate",
@@ -25,6 +25,96 @@
       "name": "cad_scad_verify_dfm",
       "description": "Verifies manufacturability (DFM) of OpenSCAD geometry: watertightness, 2-manifoldness, build-volume envelope fit, volume budget, and minimum wall/feature span.",
       "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "ecad_search_parts",
+      "description": "Search distributor parts (offline/live catalog) and verified reusable Atopile hardware circuit blocks by keyword, category, or package.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_create_board",
+      "description": "Create an empty KiCad 8 .kicad_pcb board with 2 or 4 copper layers, FR4 stackup, net 0, and rectangular or polygonal Edge.Cuts outline.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_add_parts",
+      "description": "Instantiate standard SMD/THT footprints (0402/0603/0805/1206, SOT-23, SOT-223, SOIC-8/16, QFN-32, USB-C, PinHeader, SW_Push, MountingHole_M3, DIP) onto a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_connect_nets",
+      "description": "Declare nets and wire REF.PIN pad connections inside a KiCad .kicad_pcb S-expression.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_set_outline",
+      "description": "Replace the Edge.Cuts board outline in a KiCad .kicad_pcb S-expression with a rectangle or custom polygon.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_move_parts",
+      "description": "Move, rotate, or flip (F.Cu / B.Cu) footprints in a KiCad .kicad_pcb S-expression.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_place_parts",
+      "description": "Run constraint-aware simulated-annealing auto-placement on a KiCad .kicad_pcb board, minimizing HPWL and eliminating overlaps.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_pour_zones",
+      "description": "Add a copper pour zone covering the board outline and fill it using pourBoardCopperZones.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_atopile_to_pcb",
+      "description": "Compile an Atopile (.ato) source or verified hardware block ID directly into a placed, autorouted, DRC-verified KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_generate_enclosure",
+      "description": "Generate a parametric 3D mechanical enclosure (with standoffs, optional lid, auto-detected port cutouts, clearance report, and ISO STEP models) from a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_fab_quote",
+      "description": "Estimate multi-vendor PCB fabrication and optional SMT assembly quotes (JLCPCB, PCBWay, OSH Park) for a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_parse_datasheet",
+      "description": "Extract IC MPN, package footprint, supply voltage, pin roles, and recommended decoupling/pull-up passives from datasheet text.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_synthesize_board",
+      "description": "Synthesize a complete KiCad schematic (.kicad_sch), placed/routed/poured PCB (.kicad_pcb), BOM, DRC report, optional 3D STEP enclosure, and fab quote from a natural-language prompt and optional datasheet texts.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_local_kicad_sync",
+      "description": "Compute KiCad before/after diff cards, generate a native KiCad ActionPlugin Python script, or manage local KiCad project open/stage/apply/rollback/check/export workflows.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_pcb_collab",
+      "description": "Run multiplayer CRDT PCB collaboration operations (merge peer ops, move components, add tracks/vias/pinned comments, create Time Machine snapshots) and export converged KiCad .kicad_pcb.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_simulate_firmware",
+      "description": "Simulate an Arduino/C-subset firmware sketch directly against a KiCad PCBLayout's MCU, LEDs, buttons, virtual 128x64 OLED, and net waveforms (returning VCD).",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_atopile_incremental_eco",
+      "description": "Apply an incremental Engineering Change Order (ECO) from updated .ato source onto an existing .kicad_pcb, preserving existing placements & traces while placing/routing new components and exporting updated .kicad_sch and .kicad_pcb.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_fab_order",
+      "description": "Build a turnkey PCB fabrication/SMT assembly order payload (Gerbers, Excellon, BOM, CPL, quote) for JLCPCB, PCBWay, or MacroFab and run a dry-run validation or live submission.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "ecad_dfm_audit",
@@ -154,6 +244,31 @@
     {
       "name": "fpga_parse_timing_report",
       "description": "Parses Vivado timing summary (WNS, TNS, WHS, THS, failing endpoints, clocks) and/or utilization report (LUT, FF, BRAM, DSP, IO) from inline text or workspace files.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "factory_design_from_assembly",
+      "description": "Extracts features from 'reference', STEP/QIF, or SysML/BOM inputs, synthesizes a DIN 8580 / QIF abstract process plan, and specializes it into validated machine allocations.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "factory_place_and_route",
+      "description": "Places factory cells in topological flow order, routes Fanuc tending robots & collision-free AGV paths, checks physical/power/aisle DRC rules, and optionally exports USDA/AML.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "factory_simulate_hybrid",
+      "description": "Runs a coupled discrete-event (DES) and UMP physics factory simulation with configurable horizon, flow control policy (PUSH/KANBAN/CONWIP), WIP cap, dispatch rule, and fidelity.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "factory_optimize_capacity",
+      "description": "Compares PUSH vs CONWIP WIP-cap and machine capacity configurations using adaptive replicated experiments (runReplicatedExperiment) and fits a parametric throughput distribution (fitDistribution).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "factory_export_usd_animation",
+      "description": "Places & routes a factory layout, simulates hybrid production events, compiles 3D keyframe tracks, and exports a time-sampled OpenUSD (.usda) animation stage.",
       "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
@@ -290,6 +405,96 @@
       "name": "asm_evaluate_biokinetics",
       "description": "Evaluate IWA Activated Sludge Model (ASM1) biological process rates and net substrate/biomass conversion rates.",
       "category": "Municipal Water, Stormwater, Hydrology & Wastewater"
+    },
+    {
+      "name": "verify_chronology",
+      "description": "Verify chronological consistency of historical entities (via EDTF strings or numeric year bounds) and Allen temporal relations ('before', 'during', 'withinLifespan') using ChronologyTheoryOracle.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "verify_harris_matrix",
+      "description": "Verify archaeological stratigraphic consistency (cycles, cuts, equalities, and dating bounds) using StratigraphyTheoryOracle and compute the Harris Matrix transitive reduction.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "verify_stemma_apparatus",
+      "description": "Verify textual stemma DAG acyclicity, critical apparatus span bounds, and horizontal contamination across manuscript witnesses using TextualCriticismOracle.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "verify_music_counterpoint",
+      "description": "Verify exact rational measure durations against time signatures and first-species voice-leading counterpoint rules (parallel fifths/octaves) using MusicTheoryOracle.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "query_standoff_spans",
+      "description": "Populate a linear-memory StandoffGraphArena with multi-layer standoff annotations and execute overlap or containment interval queries.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_inspect_model",
+      "description": "Parses and indexes an IFC4 / STEP-21 BIM file or source string, returning the spatial hierarchy tree, storeys, entity counts by type, property sets, base quantities, and unit scales.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_lint_and_ids",
+      "description": "Runs IFC STEP-21 schema/semantic linting (syntax, GUID uniqueness, dangling references, orphaned elements, space boundaries, fire/thermal properties) and optional buildingSMART IDS XML conformance validation.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_detect_clashes",
+      "description": "Compiles IFC building and MEP elements to 3D world-space triangle meshes and detects hard geometric intersections and soft clearance violations using BVH broad-phase and triangle narrow-phase.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_verify_building_codes",
+      "description": "Formally verifies an IFC BIM model against ADA/IBC egress, fire compartmentation, thermal envelope (ASHRAE/IECC), and headroom clearance rules using QF_LRA SMT-LIB 2 / Z3.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_lower_thermal_dae",
+      "description": "Lowers IFC4 spaces, space boundaries, and envelope thermal transmittances directly into a ModelScript DAEBuilder thermal network arena, returning per-zone thermal capacitances, heat-balance equations, and variable/equation counts.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_auto_repair",
+      "description": "Runs closed-loop autonomous BIM repair across egress, fire rating, thermal envelope, headroom clearance, and 3D MEP-vs-structural clashes using lossless SPF writeback.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_semantic_diff",
+      "description": "Computes a GlobalId-keyed semantic diff between two IFC models (immune to #id renumbering), including geometry AABB/volume deltas, Pset/Qto changes, and introduced/resolved clashes.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_export_bcf",
+      "description": "Exports 3D clashes and building-code verification witnesses as a buildingSMART BCF 2.1 archive (.bcfzip) with 3D camera viewpoints and element GUID selections.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_lifecycle_4d5d6d",
+      "description": "Computes 4D CPM schedule & spatio-temporal clashes, 5D quantity/cost takeoff, and 6D A1-A5 + B6 whole-life carbon (LCA) from an IFC model.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_to_ifc5_usd",
+      "description": "Compiles an IFC4/IFC4X3 SPF building model into IFC5 ECS OpenUSD (.usda) scene graph with meshes, GlobalIds, and Pset/Qto attributes.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_multiphysics_export",
+      "description": "Exports IFC building geometry and MEP systems to CalculiX structural FEA (.inp), SU2/OpenFOAM indoor CFD, and EPANET/OpenDSS/SWMM/SSP campus utility co-simulation.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_convert_format",
+      "description": "Converts IFC models bidirectionally between STEP-21 SPF, ifcJSON 4, ifcXML4, IFC5 OpenUSD (.usda), and IFCZIP (.ifczip, base64).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ifc_check_where_rules",
+      "description": "Evaluates normative IFC4/IFC4X3 EXPRESS WHERE semantic rules across all entities in an IFC model.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "mfg_slice_model",
@@ -515,6 +720,31 @@
       "name": "rtm_diagnose_suspect",
       "description": "Diagnose why a trace link was marked as suspect and suggest remediation actions.",
       "category": "Digital Thread (TGG & RTM)"
+    },
+    {
+      "name": "audit_semantic_ontology",
+      "description": "Runs a BFO 2020 / IOF Core OWL 2 + SWRL + SHACL cross-language semantic consistency and completeness audit over symbol tables and Digital Thread links.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "query_verification_graph",
+      "description": "Projects formal/simulation verification verdicts into the BFO/IOF knowledge graph and answers BGP queries by verification status, safety margin, and requirement coverage.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "register_workspace_shacl_policy",
+      "description": "Authors and optionally persists a project-specific SHACL compliance policy into .modelscript/policies.shacl.json.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "discover_semantic_adapters",
+      "description": "Discovers single- or multi-hop engineering transducer chains bridging incompatible physical port domains (e.g. iof:ElectricalPort -> iof:HydraulicPort).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "run_bfo_iof_conformance",
+      "description": "Runs the 12-case BFO 2020 (ISO/IEC 21838-2) & IOF Core formal conformance benchmark against TableauReasoner.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "ecad_easyeda_import",
@@ -760,6 +990,31 @@
       "name": "telecom_evaluate_nors_outage",
       "description": "Evaluates whether a telecom network outage meets mandatory FCC Part 4 (47 CFR § 4.9) NORS reporting thresholds (900,000 user-minutes, 911/PSAP facility impact, or major transport cut) and generates an automated electronic filing dossier.",
       "category": "Telecom, DWDM Optical, 5G RAN & Outside-Plant Fiber"
+    },
+    {
+      "name": "mfg_search_catalog",
+      "description": "Searches available UMP, material, tool, and process-plan packages by kind, keyword, trait, material compatibility, tolerance, target, or certification.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_validate_binding",
+      "description": "Validates a (UMP, material, tool) binding across required traits, capability envelopes, qualified materials, and ASTM E3012 / IOF SHACL shapes.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_simulate_plan",
+      "description": "Executes a multi-step Unit Manufacturing Process plan at selectable fidelity (L0-dae, L1-cosim, L2-continuum, L3-surrogate), with optional safety verification and SSP .ssd export.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_optimize_and_uq",
+      "description": "Runs Pareto parameter optimization for CNC milling and/or seeded Monte Carlo UQ (yield, Cp/Cpk) across the 4-stage bracket process plan.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_compile_artifacts",
+      "description": "Compiles a Process Plan into shop-floor execution artifacts (gcode, plcopen, ros2, qif, aasx) and optionally calibrates a drift overlay from simulated live telemetry.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "modelscript_closed_loop_synthesize",

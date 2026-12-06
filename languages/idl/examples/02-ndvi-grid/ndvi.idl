@@ -1,0 +1,5 @@
+FUNCTION compute_ndvi, red, nir
+  denom = nir + red
+  ndvi = (nir - red) / denom
+  RETURN, ndvi
+END

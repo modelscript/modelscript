@@ -1,0 +1,5 @@
+( Stack-based Integer PID )
+4 CONSTANT KP
+1 CONSTANT KI
+VARIABLE INTEGRAL
+: PID-OUT ( err -- u ) DUP INTEGRAL +! INTEGRAL @ KI * SWAP KP * + ;

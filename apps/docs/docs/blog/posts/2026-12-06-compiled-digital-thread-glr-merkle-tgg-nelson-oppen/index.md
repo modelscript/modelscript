@@ -79,7 +79,7 @@ Every leaf token and interior CST node inside WASM linear memory carries a deter
 
 ### Step B — Bidirectional TGG hyperedges (`tgg-correspondence-indexer.ts`)
 
-Instead of destructive translation scripts, declarative **Triple Graph Grammar (`tggRule`)** rules maintain typed correspondence hyperedges between existing files in native syntax (`@twin` annotations, SysML `subject` bindings, STEP `#entity` foreign keys). When a Merkle digest flips on either side, Salsa invalidates only the affected correspondence tuple—zero global re-indexing, zero overwritten hand edits.
+Instead of destructive translation scripts, declarative **Triple Graph Grammar (`tggRule`)** rules maintain typed correspondence hyperedges between existing files in native syntax (`@thread` annotations, SysML `subject` bindings, STEP `#entity` foreign keys). When a Merkle digest flips on either side, Salsa invalidates only the affected correspondence tuple—zero global re-indexing, zero overwritten hand edits.
 
 ### Step C — Nelson-Oppen theory combination across domain oracles
 

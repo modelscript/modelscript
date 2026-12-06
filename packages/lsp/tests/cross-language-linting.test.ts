@@ -295,7 +295,7 @@ describe("Seamless Cross-Language Linting & Diagram Integration", () => {
     );
   });
 
-  test("3. Live TGG correspondence conformance reports warnings for port/param drift and error on unresolved @twin target", async () => {
+  test("3. Live TGG correspondence conformance reports warnings for port/param drift and error on unresolved @thread target", async () => {
     const h = await createPolyglotHarness();
 
     const specUri = "file:///workspace/PumpSpec.sysml";
@@ -312,31 +312,31 @@ describe("Seamless Cross-Language Linting & Diagram Integration", () => {
     ].join("\n");
     await h.setAndValidate(specUri, "sysml2", specText);
 
-    // Unresolved @twin target -> error (M4143 / CONFORMANCE_UNRESOLVED_TARGET)
-    const missingTwinUri = "file:///workspace/MissingTwinPump.mo";
-    const missingTwinText = [
-      "model MissingTwinPump",
+    // Unresolved @thread target -> error (M4143 / CONFORMANCE_UNRESOLVED_TARGET)
+    const missingThreadUri = "file:///workspace/MissingThreadPump.mo";
+    const missingThreadText = [
+      "model MissingThreadPump",
       "  Real head;",
-      '  annotation(twin = "SysML2::PumpDomain::NonExistentPump");',
+      '  annotation(__modelscript(thread = "SysML2::PumpDomain::NonExistentPump"));',
       "equation",
       "  head = 1.0;",
-      "end MissingTwinPump;",
+      "end MissingThreadPump;",
       "",
     ].join("\n");
-    const missingTwinDiags = await h.setAndValidate(missingTwinUri, "modelica", missingTwinText);
+    const missingThreadDiags = await h.setAndValidate(missingThreadUri, "modelica", missingThreadText);
     assert.ok(
-      missingTwinDiags.some(
-        (d) => d.severity === 1 && (Number(d.code) === 4143 || /twin|NonExistentPump|target/i.test(d.message)),
+      missingThreadDiags.some(
+        (d) => d.severity === 1 && (Number(d.code) === 4143 || /thread|NonExistentPump|target/i.test(d.message)),
       ),
-      `Unresolved @twin target must emit error diagnostic, got: ${JSON.stringify(missingTwinDiags)}`,
+      `Unresolved @thread target must emit error diagnostic, got: ${JSON.stringify(missingThreadDiags)}`,
     );
 
-    // Existing @twin target with missing ports & differing parameter -> warning (4140..4142)
+    // Existing @thread target with missing ports & differing parameter -> warning (4140..4142)
     const driftUri = "file:///workspace/DriftedPump.mo";
     const driftText = [
       "model DriftedPump",
       "  parameter Real flowRate = 99.0;",
-      '  annotation(twin = "SysML2::PumpDomain::CentrifugalPump");',
+      '  annotation(__modelscript(thread = "SysML2::PumpDomain::CentrifugalPump"));',
       "equation",
       "end DriftedPump;",
       "",
@@ -347,7 +347,7 @@ describe("Seamless Cross-Language Linting & Diagram Integration", () => {
       warnings.some(
         (d) => [4140, 4141, 4142].includes(Number(d.code)) || /port|parameter|conformance/i.test(d.message),
       ),
-      `Drifted @twin model must emit TGG conformance warning, got: ${JSON.stringify(driftDiags)}`,
+      `Drifted @thread model must emit TGG conformance warning, got: ${JSON.stringify(driftDiags)}`,
     );
   });
 
@@ -376,7 +376,7 @@ describe("Seamless Cross-Language Linting & Diagram Integration", () => {
     const physUri = "file:///workspace/DronePhysics.mo";
     const violatingText = [
       "model DronePhysics",
-      '  parameter Real totalMass = 12.0 annotation(twin = "SysML2::SafetySpec::DroneSpec::totalMass");',
+      '  parameter Real totalMass = 12.0 annotation(__modelscript(thread = "SysML2::SafetySpec::DroneSpec::totalMass"));',
       "equation",
       "end DronePhysics;",
       "",

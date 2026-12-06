@@ -1,0 +1,12 @@
+{
+  "id": "lef-def-01-inv-cell",
+  "lang": "lef-def",
+  "subFormats": ["lef-def"],
+  "difficulty": 1,
+  "title": "Standard Cell Inverter Abstract (LEF)",
+  "description": "Cadence LEF 5.8 technology layer rules (metal1 pitch/width) and INVX1 standard-cell macro abstract with input/output pins.",
+  "category": "Retro Engineering",
+  "tags": ["lef-def"],
+  "activeFile": "inv.lef",
+  "isDefaultStarter": true
+}

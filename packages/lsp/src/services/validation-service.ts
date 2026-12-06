@@ -333,6 +333,18 @@ export class ValidationService {
     public parserService: ParserService,
   ) {
     this.reasonerService = new ReasonerService(connection, workspaceManager);
+    const baseSetRevision = this.documentRevisions.set.bind(this.documentRevisions);
+    this.documentRevisions.set = (uri: string, rev: number): Map<string, number> => {
+      const updated = baseSetRevision(uri, rev);
+      this.reasonerService?.bumpDocumentRevision?.(uri);
+      const effectiveUri = uri.startsWith("modelscript-lib://global")
+        ? "file://" + uri.substring("modelscript-lib://global".length)
+        : uri;
+      if (effectiveUri !== uri) {
+        this.reasonerService?.bumpDocumentRevision?.(effectiveUri);
+      }
+      return updated;
+    };
     const hg: unknown = this.workspaceManager?.hypergraph;
     if (hg && typeof hg === "object" && "addListener" in hg && typeof hg.addListener === "function") {
       (hg.addListener as (cb: (event: unknown) => void) => void)((event: unknown) => {
@@ -1386,9 +1398,9 @@ export class ValidationService {
   }
 
   /**
-   * Evaluates live read-only TGG structural correspondence diagnostics on `@twin` / `implements`
+   * Evaluates live read-only TGG structural correspondence diagnostics on `@thread` / `implements`
    * links in `effectiveUri`, reporting missing ports/components/type mismatches (`warning`) and
-   * unresolved explicit twin targets (`error`).
+   * unresolved explicit thread targets (`error`).
    */
   private collectLiveTggCorrespondenceDiagnostics(params: {
     effectiveUri: string;
@@ -1539,6 +1551,8 @@ export class ValidationService {
       reasonerService: this.reasonerService,
       reasonerDiagnosticsByUri: this.reasonerDiagnosticsByUri,
       lastSemanticDiagnostics: this.lastSemanticDiagnostics,
+      shaclProfile: this.diagnosticsConfig.shaclProfile,
+      languageAuthorityOrder: this.diagnosticsConfig.languageAuthorityOrder,
     };
   }
 
@@ -1574,7 +1588,8 @@ export class ValidationService {
    * Projects the file's SymbolIndex into BFO/IOF OWL2 axioms and triggers incremental reasoning.
    */
   private postValidatePolyglotReasoner(effectiveUri: string, langId: string, diagnostics: Diagnostic[]): void {
-    postValidatePolyglotReasonerImpl(this.getReasonerContext(), effectiveUri, langId, diagnostics);
+    const expectedRev = this.reasonerService?.scheduler?.getRevision(effectiveUri);
+    postValidatePolyglotReasonerImpl(this.getReasonerContext(), effectiveUri, langId, diagnostics, expectedRev);
   }
 
   /**
@@ -1666,18 +1681,38 @@ export class ValidationService {
 
   /**
    * Schedules debounced cross-file digital thread validation on editor changes whenever the workspace
-   * contains multiple languages or `@twin:` / `@port_map:` / `@mesh_source:` directives.
+   * contains multiple languages or `@thread:` / `@port_map:` / `@mesh_source:` directives.
    */
   public scheduleDigitalThreadValidation(triggerUri: string, delayMs = 700): void {
     const openDocs = this.documentManager?.documents?.all?.() ?? [];
     if (openDocs.length < 2 && this.digitalThreadDiagnosticsByUri.size === 0) {
       const doc = this.documentManager?.documents?.get?.(triggerUri);
       const docText = doc?.getText?.() ?? "";
+      let hasSidecarFile = triggerUri.toLowerCase().endsWith(".threads");
+      if (!hasSidecarFile && /^file:\/\//i.test(triggerUri) && typeof process !== "undefined") {
+        try {
+          const procBuiltin = process as unknown as { getBuiltinModule?: (id: string) => unknown };
+          const nodeFs = procBuiltin.getBuiltinModule?.("node:fs") as
+            { existsSync?: (p: string) => boolean } | undefined;
+          const nodePath = procBuiltin.getBuiltinModule?.("node:path") as
+            { dirname: (p: string) => string; join: (...p: string[]) => string } | undefined;
+          const nodeUrl = procBuiltin.getBuiltinModule?.("node:url") as
+            { fileURLToPath: (u: string) => string } | undefined;
+          if (nodeFs?.existsSync && nodePath && nodeUrl) {
+            const dir = nodePath.dirname(nodeUrl.fileURLToPath(triggerUri));
+            hasSidecarFile = nodeFs.existsSync(nodePath.join(dir, "modelscript.threads"));
+          }
+        } catch {
+          // Ignore inaccessible path
+        }
+      }
       const hasDirective =
-        docText.includes("@twin:") ||
+        hasSidecarFile ||
+        docText.includes("@thread:") ||
         docText.includes("@port_map:") ||
         docText.includes("@mesh_source:") ||
-        docText.includes("annotation(twin");
+        docText.includes("annotation(__modelscript(thread") ||
+        docText.includes("annotation(__modelscript.thread");
       const unifiedWs = this.workspaceManager?.unifiedWorkspace as
         { getAllDocumentEntries?: () => Array<{ uri?: string; text?: string }> } | undefined;
       const indexedCount = unifiedWs?.getAllDocumentEntries ? unifiedWs.getAllDocumentEntries().length : 0;

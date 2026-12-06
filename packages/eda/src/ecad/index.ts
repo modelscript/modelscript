@@ -8,6 +8,7 @@ export * from "./idx.js";
 export * from "./ipc2581-import.js";
 export * from "./ipc2581.js";
 export * from "./netlist.js";
+export * from "./odb-import.js";
 export * from "./odb.js";
 export * from "./specctra.js";
 
@@ -127,6 +128,15 @@ export * from "./engine/spatial-index.js";
 
 // PCB Manufacturing Panelization (V-Score & Mouse-Bites)
 export * from "./panelizer.js";
+
+// Constraint-Aware Auto-Placer & Automatic 3D PCB Enclosure Generator
+export * from "./engine/autoplacer.js";
+export * from "./pcb-enclosure.js";
+
+// Multiplayer CRDT PCB Collaboration & In-Browser MCU Firmware Simulator (Arduino + RV32I)
+export * from "./engine/mcu-firmware-sim.js";
+export * from "./engine/pcb-collab.js";
+export * from "./engine/rv32i-core.js";
 
 // Dedicated Footprint & Symbol Library Editors
 export * from "./engine/library-editor.js";

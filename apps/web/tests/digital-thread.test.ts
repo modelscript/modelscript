@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkUnitParity, computeDigitalThreadMetrics, extractDigitalThreadTwins } from "../src/util/digitalThread";
 
-describe("Digital Thread Twin Explorer & Unit Parity Engine", () => {
+describe("Digital Thread Explorer & Unit Parity Engine", () => {
   describe("Physical Quantity Parity Checking (checkUnitParity)", () => {
     it("returns compatible for identical units", () => {
       const res = checkUnitParity("rad/s", "rad/s");
@@ -58,7 +58,7 @@ describe("Digital Thread Twin Explorer & Unit Parity Engine", () => {
     });
   });
 
-  describe("Digital Thread Twin Extraction (extractDigitalThreadTwins)", () => {
+  describe("Digital Thread Link Extraction (extractDigitalThreadTwins)", () => {
     it("extracts twins from Modelica component twin modifier and verifies parity", () => {
       const rootClass = {
         name: "DroneMotor",

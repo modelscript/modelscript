@@ -201,6 +201,19 @@ export class ModelicaFlattener {
     const cacheKey = resourceId ?? "__all__";
     const cached = this._fileSymbolsCache.get(cacheKey);
     if (cached !== undefined) return cached;
+    if (resourceId) {
+      const byRes = (this.db as { index?: { symbolsByResource?: Map<string, SymbolId[]> } }).index?.symbolsByResource;
+      const resIds = byRes?.get(resourceId);
+      if (resIds) {
+        const resSyms: SymbolEntry[] = [];
+        for (const id of resIds) {
+          const sym = this.db.symbol(id);
+          if (sym) resSyms.push(sym);
+        }
+        this._fileSymbolsCache.set(cacheKey, resSyms);
+        return resSyms;
+      }
+    }
     const result: SymbolEntry[] = [];
     const roots = (this.db.childrenOf(null) ?? []).filter((s) => !resourceId || s.resourceId === resourceId);
     const queue = [...roots];
@@ -341,6 +354,7 @@ export class ModelicaFlattener {
       arrayMode: options?.arrayMode ?? (omcCompatibility ? "scalarize" : "preserve"),
       functionInlining: options?.functionInlining ?? false,
       omcCompatibility,
+      skipConstantTableInlining: options?.skipConstantTableInlining ?? !omcCompatibility,
       eliminateAliases: options?.eliminateAliases ?? false,
       scalarizeBindings: options?.scalarizeBindings ?? false,
       scalarizeMinMax: options?.scalarizeMinMax ?? false,
@@ -369,6 +383,12 @@ export class ModelicaFlattener {
         if (options.eliminateAliases === undefined) {
           this.options.eliminateAliases = false;
         }
+        if (options.skipConstantTableInlining === undefined) {
+          this.options.skipConstantTableInlining = !options.omcCompatibility;
+        }
+      }
+      if (options.skipConstantTableInlining !== undefined) {
+        this.options.skipConstantTableInlining = options.skipConstantTableInlining;
       }
       if (options.eliminateAliases !== undefined) this.options.eliminateAliases = options.eliminateAliases;
       if (options.scalarizeBindings !== undefined) this.options.scalarizeBindings = options.scalarizeBindings;
@@ -575,8 +595,7 @@ export class ModelicaFlattener {
     }
     dae.classKind = specKind ?? rawKind;
 
-    const rootSymForOldInst = this.db.symbol(rootClassId);
-    const compilerOpts = extractCompilerOptions(classCst, this.options, this.db, rootSymForOldInst);
+    const compilerOpts = extractCompilerOptions(classCst, this.options, this.db, rootSym);
     const isOldInst = compilerOpts.isOldFrontend;
     dae.extensionMetadata["isOldFrontend"] = isOldInst;
     dae.extensionMetadata["scalarizeBindings"] = compilerOpts.scalarizeBindings;
@@ -584,6 +603,9 @@ export class ModelicaFlattener {
     dae.extensionMetadata["isGen"] = compilerOpts.isGen;
     dae.extensionMetadata["ignoreReplaceable"] = compilerOpts.ignoreReplaceable;
     dae.extensionMetadata["omcCompatibility"] = Boolean(this.options.omcCompatibility);
+    dae.extensionMetadata["skipConstantTableInlining"] = Boolean(
+      this.options.skipConstantTableInlining ?? !this.options.omcCompatibility,
+    );
     dae.extensionMetadata["hasOldInstOption"] = compilerOpts.hasOldInstAnnotation;
 
     // Pre-flattening structural validation checks
@@ -631,11 +653,7 @@ export class ModelicaFlattener {
 
     // Validate rootClassId and its inner classes if they are enumerations (EnumInvalidLiteral)
     {
-      const enumRootSym = this.db.symbol(rootClassId);
-      const rootEnumErr = validateEnumeration(
-        this.db.cstNode(rootClassId) as Parameters<typeof validateEnumeration>[0],
-        enumRootSym,
-      );
+      const rootEnumErr = validateEnumeration(classCst as Parameters<typeof validateEnumeration>[0], rootSym);
       if (rootEnumErr) {
         dae.diagnostics.push({
           severity: "error",

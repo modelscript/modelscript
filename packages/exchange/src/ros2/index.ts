@@ -3,6 +3,30 @@
 export { RosbridgeClient, type RosbridgeClientOptions } from "./rosbridge-client.js";
 export { Ros2CommandGuard } from "./safety-guard.js";
 export {
+  mjcfToSdf,
+  parseMjcf,
+  parseSdf,
+  sdfToMjcf,
+  serializeMjcf,
+  serializeSdf,
+  validateMultibodyModel,
+  type GeometryShape,
+  type InertiaTensor,
+  type MjcfActuator,
+  type MjcfBody,
+  type MjcfDocument,
+  type MjcfEqualityConstraint,
+  type MjcfGeom,
+  type MjcfJoint,
+  type MultibodyValidationIssue,
+  type MultibodyValidationResult,
+  type Pose6,
+  type SdfDocument,
+  type SdfJoint,
+  type SdfLink,
+  type SdfModel,
+} from "./sdf-mjcf.js";
+export {
   computeSimToRealDiff,
   type ChannelSimToRealMetrics,
   type SimToRealDiffResult,

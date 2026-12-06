@@ -293,6 +293,14 @@ export const createHash = (): HashStub => {
   return hash;
 };
 export const createHmac = createHash;
+export const timingSafeEqual = (a: ArrayBufferView, b: ArrayBufferView): boolean => {
+  if (a.byteLength !== b.byteLength) return false;
+  const va = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const vb = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  let diff = 0;
+  for (let i = 0; i < va.length; i++) diff |= va[i]! ^ vb[i]!;
+  return diff === 0;
+};
 export const sign = (): Uint8Array => new Uint8Array(0);
 export const verify = (): boolean => false;
 export const generateKeyPairSync = (): { publicKey: string; privateKey: string } => ({
@@ -307,6 +315,7 @@ export const cryptoModule = {
   randomBytes,
   createHash,
   createHmac,
+  timingSafeEqual,
   sign,
   verify,
   generateKeyPairSync,
@@ -478,6 +487,7 @@ const defaultExport = {
   randomBytes,
   createHash,
   createHmac,
+  timingSafeEqual,
   sign,
   verify,
   generateKeyPairSync,

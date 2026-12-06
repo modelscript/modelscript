@@ -75,6 +75,15 @@ export interface ModelScriptPackageSummary {
   components?: { name: string; kind: string; description?: string | undefined }[] | undefined;
   verified?: boolean | undefined;
   readme?: string | undefined;
+  manufacturing?:
+    | {
+        kind: string;
+        taxonomy?: string[] | undefined;
+        provides?: string[] | undefined;
+        targets?: string[] | undefined;
+        certified?: boolean | undefined;
+      }
+    | undefined;
 }
 
 export interface RegistryPackument {

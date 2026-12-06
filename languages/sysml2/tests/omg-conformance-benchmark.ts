@@ -14,11 +14,16 @@
  *   npx tsx languages/sysml2/tests/omg-conformance-benchmark.ts --verbose --json=.cache/reports/sysml2-omg-conformance.json
  */
 
-import { createWasmParser } from "@modelscript/dsl";
+import { createParallelParserPool, createWasmParser } from "@modelscript/dsl";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSysML2QueryEngine, createSysML2WorkspaceIndex, loadEmbeddedKerMLStdlib } from "../src/factory.js";
+import {
+  createSharedSysML2StdlibWorkspace,
+  createSysML2QueryEngine,
+  createSysML2WorkspaceIndex,
+  loadEmbeddedKerMLStdlib,
+} from "../src/factory.js";
 import { verifyModelConstraints } from "../src/smt-bridge.js";
 import { runNormativeValidationChecks } from "../src/sota-lints/normative-validation.js";
 
@@ -29,7 +34,9 @@ const repoRoot = path.resolve(sysml2Dir, "../..");
 
 const DEFAULT_CORPUS_DIR = path.join(repoRoot, ".cache", "benchmarks", "omg-sysml-v2-release");
 const FALLBACK_STDLIB_DIR = path.join(sysml2Dir, "stdlib", "omg");
-const WASM_PATH = path.join(sysml2Dir, "dist", "parser.wasm");
+const TABLES_BIN_PATH = path.join(sysml2Dir, "dist", "parser.tables.bin");
+const LEGACY_WASM_PATH = path.join(sysml2Dir, "dist", "parser.wasm");
+const WASM_PATH = fs.existsSync(TABLES_BIN_PATH) ? TABLES_BIN_PATH : LEGACY_WASM_PATH;
 
 interface CliOptions {
   corpusDir: string;
@@ -43,6 +50,9 @@ interface CliOptions {
   lintCorpus: boolean;
   showUndecided: boolean;
   semantic: boolean;
+  profileParser: boolean;
+  parallel: boolean;
+  jobs?: number;
 }
 
 interface ErrorSample {
@@ -105,6 +115,9 @@ function parseCliArgs(argv: string[]): CliOptions {
   let lintCorpus = false;
   let showUndecided = false;
   let semantic = false;
+  let profileParser = false;
+  let parallel = false;
+  let jobs: number | undefined;
 
   for (const arg of argv) {
     if (arg.startsWith("--corpus=")) {
@@ -131,6 +144,13 @@ function parseCliArgs(argv: string[]): CliOptions {
       showUndecided = true;
     } else if (arg === "--semantic") {
       semantic = true;
+    } else if (arg === "--profile-parser") {
+      profileParser = true;
+    } else if (arg === "--parallel") {
+      parallel = true;
+    } else if (arg.startsWith("--jobs=")) {
+      jobs = Number(arg.slice("--jobs=".length)) || undefined;
+      parallel = true;
     }
   }
 
@@ -146,6 +166,9 @@ function parseCliArgs(argv: string[]): CliOptions {
     lintCorpus,
     showUndecided,
     semantic,
+    profileParser,
+    parallel,
+    jobs,
   };
 }
 
@@ -294,6 +317,36 @@ function summarizePatterns(
     .slice(0, 20);
 }
 
+interface ParserProfileStats {
+  files: number;
+  zeroForkFiles: number;
+  pureLrFiles: number;
+  lexCalls: number;
+  lrShifts: number;
+  lrReduces: number;
+  glrShifts: number;
+  glrReduces: number;
+  lrToGlr: number;
+  glrToLr: number;
+  glrForks: number;
+  glrMerges: number;
+  topConflicts: Array<{ state: number; tokenId: number; tokenName: string; hits: number; actions: number }>;
+  incrementalAvgMs?: number;
+}
+
+function getFacadeExports(parser: Awaited<ReturnType<typeof createWasmParser>>["parser"]): {
+  exports?: Record<string, (...args: number[]) => number>;
+  syntaxNames?: string[];
+} {
+  const p = parser as unknown as {
+    facade?: { exports?: Record<string, (...args: number[]) => number>; syntaxNames?: string[] };
+    language?: { exports?: Record<string, (...args: number[]) => number>; syntaxNames?: string[] };
+    getLanguage?: () => { exports?: Record<string, (...args: number[]) => number>; syntaxNames?: string[] };
+    __facade?: { exports?: Record<string, (...args: number[]) => number>; syntaxNames?: string[] };
+  };
+  return p.__facade ?? p.getLanguage?.() ?? p.language ?? p.facade ?? {};
+}
+
 async function runStage(
   name: string,
   files: string[],
@@ -301,6 +354,7 @@ async function runStage(
   parser: Awaited<ReturnType<typeof createWasmParser>>["parser"],
   preloadStdlib: boolean,
   collectRecords: boolean,
+  profileOut?: ParserProfileStats,
 ): Promise<StageRunResult> {
   const ws = createSysML2WorkspaceIndex();
   if (preloadStdlib) {
@@ -329,6 +383,34 @@ async function runStage(
     const t0 = performance.now();
     const tree = parser.parse(text);
     parseDurationMs += performance.now() - t0;
+
+    if (profileOut) {
+      const { exports: wasmExports } = getFacadeExports(parser);
+      const getCnt = wasmExports?.getDebugCounter;
+      if (typeof getCnt === "function") {
+        profileOut.files++;
+        profileOut.lexCalls += getCnt(0);
+        const lrS = getCnt(5);
+        const lrR = getCnt(6);
+        const glrS = getCnt(7);
+        const glrR = getCnt(8);
+        const lrToGlr = getCnt(9);
+        const glrToLr = getCnt(10);
+        const forks = getCnt(11);
+        const merges = getCnt(12);
+        const forksUsed = getCnt(14);
+        profileOut.lrShifts += lrS;
+        profileOut.lrReduces += lrR;
+        profileOut.glrShifts += glrS;
+        profileOut.glrReduces += glrR;
+        profileOut.lrToGlr += lrToGlr;
+        profileOut.glrToLr += glrToLr;
+        profileOut.glrForks += forks;
+        profileOut.glrMerges += merges;
+        if (lrToGlr === 0) profileOut.pureLrFiles++;
+        if (forksUsed === 0) profileOut.zeroForkFiles++;
+      }
+    }
 
     const root = tree?.rootNode as unknown as CstNodeLike | null | undefined;
     const hasErr = !root || readBool(root.hasError);
@@ -636,7 +718,7 @@ function printStage(report: StageReport, verbose: boolean): void {
 async function main(): Promise<void> {
   const opts = parseCliArgs(process.argv.slice(2));
   if (!fs.existsSync(WASM_PATH)) {
-    throw new Error(`parser.wasm not found at ${WASM_PATH}. Run build:parser first.`);
+    throw new Error(`Parser tables/WASM not found at ${WASM_PATH}. Run build:parser first.`);
   }
 
   const stdlibDir = fs.existsSync(path.join(opts.corpusDir, "sysml.library"))
@@ -664,7 +746,32 @@ async function main(): Promise<void> {
   const snapshotHydrationMs = Number((performance.now() - snapStart).toFixed(2));
   const snapshotSymbols = snapWs.getIndex({ eager: true }).symbols.size;
 
-  const { parser } = await createWasmParser(WASM_PATH);
+  const { parser, facade } = await createWasmParser(WASM_PATH);
+  (parser as unknown as { __facade?: unknown }).__facade = facade;
+
+  const profileStats: ParserProfileStats | undefined = opts.profileParser
+    ? {
+        files: 0,
+        zeroForkFiles: 0,
+        pureLrFiles: 0,
+        lexCalls: 0,
+        lrShifts: 0,
+        lrReduces: 0,
+        glrShifts: 0,
+        glrReduces: 0,
+        lrToGlr: 0,
+        glrToLr: 0,
+        glrForks: 0,
+        glrMerges: 0,
+        topConflicts: [],
+      }
+    : undefined;
+
+  if (opts.profileParser) {
+    const { exports: wasmExports } = getFacadeExports(parser);
+    wasmExports?.setProfileConflictsEnabled?.(1);
+    wasmExports?.resetConflictProfile?.();
+  }
 
   const stdlibStage = await runStage(
     "Stage 1: OMG Standard Library (sysml.library)",
@@ -673,6 +780,7 @@ async function main(): Promise<void> {
     parser,
     false,
     false,
+    profileStats,
   );
   const examplesStage =
     exampleFiles.length > 0
@@ -683,11 +791,45 @@ async function main(): Promise<void> {
           parser,
           true,
           opts.semantic,
+          profileStats,
         )
       : null;
 
   const stdlibReport = stdlibStage.report;
   const examplesReport = examplesStage?.report ?? null;
+
+  if (profileStats) {
+    const { exports: wasmExports, syntaxNames } = getFacadeExports(parser);
+    const cCount = wasmExports?.getConflictProfileCount?.() ?? 0;
+    for (let i = 0; i < cCount; i++) {
+      const state = wasmExports?.getConflictProfileState?.(i) ?? -1;
+      const tokenId = wasmExports?.getConflictProfileToken?.(i) ?? -1;
+      const hits = wasmExports?.getConflictProfileHits?.(i) ?? 0;
+      const actions = wasmExports?.getConflictProfileActions?.(i) ?? 0;
+      const tokenName =
+        syntaxNames && tokenId >= 0 && tokenId < syntaxNames.length ? syntaxNames[tokenId]! : `tok_${tokenId}`;
+      profileStats.topConflicts.push({ state, tokenId, tokenName, hits, actions });
+    }
+    profileStats.topConflicts.sort((a, b) => b.hits - a.hits);
+    wasmExports?.setProfileConflictsEnabled?.(0);
+
+    // Incremental single-edit latency measurement on largest stdlib file (SysML.sysml or first stdlib file)
+    const incrTarget = stdlibFiles.find((f) => f.endsWith("SysML.sysml")) ?? stdlibFiles[0]!;
+    const baseText = fs.readFileSync(incrTarget, "utf8");
+    let prevTree = parser.parse(baseText);
+    const editIdx = Math.max(0, Math.floor(baseText.length * 0.5));
+    const iters = 20;
+    const tIncr0 = performance.now();
+    for (let i = 0; i < iters; i++) {
+      const nextText = `${baseText.slice(0, editIdx)}/*e${i}*/${baseText.slice(editIdx)}`;
+      prevTree = parser.parse(nextText, prevTree, {
+        startIndex: editIdx,
+        oldEndIndex: editIdx,
+        newEndIndex: editIdx + `/*e${i}*/`.length,
+      } as never);
+    }
+    profileStats.incrementalAvgMs = Number(((performance.now() - tIncr0) / iters).toFixed(3));
+  }
 
   console.log(`Snapshot Hydration: ${snapshotSymbols} symbols in ${snapshotHydrationMs}ms`);
   printStage(stdlibReport, opts.verbose);
@@ -697,6 +839,73 @@ async function main(): Promise<void> {
     console.log(
       `\n[warn] No OMG examples corpus found under ${opts.corpusDir} (run fetch-omg-sysml-release.ts to populate).`,
     );
+  }
+
+  if (profileStats) {
+    const totalShifts = profileStats.lrShifts + profileStats.glrShifts;
+    const lrShiftPct = totalShifts > 0 ? ((profileStats.lrShifts / totalShifts) * 100).toFixed(1) : "100.0";
+    const s1MBs =
+      stdlibReport.parseDurationMs > 0
+        ? (stdlibReport.totalBytes / 1048576 / (stdlibReport.parseDurationMs / 1000)).toFixed(2)
+        : "0.00";
+    const s2MBs =
+      examplesReport && examplesReport.parseDurationMs > 0
+        ? (examplesReport.totalBytes / 1048576 / (examplesReport.parseDurationMs / 1000)).toFixed(2)
+        : "0.00";
+    console.log("\n=== Parser Profile (Phase 0 Baseline) ===");
+    console.log(
+      `Throughput: Stage1=${s1MBs} MB/s (${(stdlibReport.totalBytes / 1024).toFixed(1)} KB) | ` +
+        `Stage2=${s2MBs} MB/s (${((examplesReport?.totalBytes ?? 0) / 1024).toFixed(1)} KB)`,
+    );
+    console.log(
+      `Files: pureLR=${profileStats.pureLrFiles}/${profileStats.files} | zeroForks=${profileStats.zeroForkFiles}/${profileStats.files} | ` +
+        `LR shift share=${lrShiftPct}% (${profileStats.lrShifts} LR / ${profileStats.glrShifts} GLR)`,
+    );
+    console.log(
+      `Counters: lexCalls=${profileStats.lexCalls} | lrReduces=${profileStats.lrReduces} | glrReduces=${profileStats.glrReduces} | ` +
+        `LR->GLR=${profileStats.lrToGlr} | GLR->LR=${profileStats.glrToLr} | forks=${profileStats.glrForks} | merges=${profileStats.glrMerges} | ` +
+        `incrementalAvg=${profileStats.incrementalAvgMs}ms`,
+    );
+    console.log("Top LR->GLR Conflict Triggers:");
+    for (const c of profileStats.topConflicts.slice(0, 15)) {
+      console.log(`  [${c.hits}x] state=${c.state} token=${c.tokenName} (${c.tokenId}) actions=${c.actions}`);
+    }
+  }
+
+  if (opts.parallel) {
+    const pool = await createParallelParserPool({ wasmPath: WASM_PATH, workers: opts.jobs });
+    try {
+      const toItems = (fileList: string[]) =>
+        fileList.map((f, idx) => {
+          const text = fs.readFileSync(f, "utf8");
+          return {
+            id: idx,
+            text,
+            lines: text.split("\n").length,
+            bytes: Buffer.byteLength(text, "utf8"),
+          };
+        });
+      const s1Items = toItems(stdlibFiles);
+      const s2Items = toItems(exampleFiles);
+      const p1 = await pool.parseBatch(s1Items);
+      const p2 = s2Items.length > 0 ? await pool.parseBatch(s2Items) : null;
+      const totalFiles = s1Items.length + s2Items.length;
+      const totalClean = p1.cleanFiles + (p2?.cleanFiles ?? 0);
+      const totalWallMs = p1.wallMs + (p2?.wallMs ?? 0);
+      const totalBytes = p1.totalBytes + (p2?.totalBytes ?? 0);
+      const totalLines = p1.totalLines + (p2?.totalLines ?? 0);
+      const s1MBs = p1.wallMs > 0 ? (p1.totalBytes / 1048576 / (p1.wallMs / 1000)).toFixed(2) : "0.00";
+      const s2MBs = p2 && p2.wallMs > 0 ? (p2.totalBytes / 1048576 / (p2.wallMs / 1000)).toFixed(2) : "0.00";
+      const totMBs = totalWallMs > 0 ? (totalBytes / 1048576 / (totalWallMs / 1000)).toFixed(2) : "0.00";
+      console.log(`\n=== Parallel Multi-File Parse (${pool.workerCount} workers) ===`);
+      console.log(
+        `Files: ${totalClean}/${totalFiles} parse-clean | Lines: ${totalLines.toLocaleString()} | ` +
+          `Stage1=${p1.wallMs.toFixed(1)}ms (${s1MBs} MB/s) | Stage2=${(p2?.wallMs ?? 0).toFixed(1)}ms (${s2MBs} MB/s) | ` +
+          `Total=${totalWallMs.toFixed(1)}ms (${totMBs} MB/s aggregate)`,
+      );
+    } finally {
+      await pool.dispose();
+    }
   }
 
   const payload: Record<string, unknown> = {
@@ -725,68 +934,86 @@ async function main(): Promise<void> {
     let totalNormativeErrors = 0;
     let totalNormativeWarnings = 0;
     const verifyStart = performance.now();
+    const sharedWs = createSharedSysML2StdlibWorkspace(
+      parser as unknown as Parameters<typeof createSharedSysML2StdlibWorkspace>[0],
+    );
+    const activeFile = { uri: "", text: "" };
+    const baseUnified = await sharedWs.getIndexAsync();
+    sharedWs.takeGlobalChangedIds();
+    sharedWs.takeGlobalChangedNames();
+    const qe = createSysML2QueryEngine(baseUnified, {
+      getText: (s, e, entry) => (entry?.resourceId === activeFile.uri ? activeFile.text.slice(s, e) : null),
+      getNode: () => null,
+    });
 
     for (const file of exampleFiles) {
       const text = fs.readFileSync(file, "utf8");
       const relFile = path.relative(opts.corpusDir, file);
-      const ws = createSysML2WorkspaceIndex();
-      loadEmbeddedKerMLStdlib(ws, parser);
       const uri = `file://${file}`;
-      ws.register(
-        uri,
-        () => {
-          const tree = parser.parse(text);
-          return tree ? (tree.rootNode as any) : null;
-        },
-        text,
-      );
-      const unified = await ws.getIndexAsync();
-      const qe = createSysML2QueryEngine(unified, {
-        getText: (s, e, entry) => (entry?.resourceId === uri ? text.slice(s, e) : null),
-        getNode: () => null,
+      activeFile.uri = uri;
+      activeFile.text = text;
+      sharedWs.register(uri, () => {
+        const tree = parser.parse(text);
+        return tree ? (tree.rootNode as any) : null;
       });
-      const qdb = qe.toQueryDB();
+      try {
+        const unified = await sharedWs.getIndexAsync();
+        const changed = sharedWs.takeGlobalChangedIds();
+        const changedNames = sharedWs.takeGlobalChangedNames() ?? undefined;
+        if (changed && changed.changedIds.size > 0) {
+          qe.updateIndex(unified, uri, changed.changedIds, changed.structuralChangedIds, changedNames);
+        } else {
+          qe.updateIndex(unified, uri);
+        }
+        const qdb = qe.toQueryDB();
 
-      if (opts.verifyCorpus) {
-        const vReport = await verifyModelConstraints(qdb, { ranges: true, solve: true });
-        totalSatisfied += vReport.satisfiedCount;
-        totalViolated += vReport.violatedCount;
-        totalUndecided += vReport.undecidedCount;
-        for (const c of vReport.constraints) {
-          if (c.verdict === "violated" && opts.verbose) {
-            console.log(`  [VIOLATED] ${relFile}: ${c.name} (${c.expression}) -> ${c.reason ?? ""}`);
-          } else if (c.verdict === "undecided" && opts.showUndecided) {
-            console.log(
-              `  [UNDECIDED] ${relFile}: ${c.name} (${c.expression}) -> ${c.reason ?? ""}${c.solve ? ` [solve=${c.solve.status}]` : ""}`,
-            );
+        if (opts.verifyCorpus) {
+          const vReport = await verifyModelConstraints(qdb, { ranges: true, solve: true });
+          totalSatisfied += vReport.satisfiedCount;
+          totalViolated += vReport.violatedCount;
+          totalUndecided += vReport.undecidedCount;
+          for (const c of vReport.constraints) {
+            if (c.verdict === "violated" && opts.verbose) {
+              console.log(`  [VIOLATED] ${relFile}: ${c.name} (${c.expression}) -> ${c.reason ?? ""}`);
+            } else if (c.verdict === "undecided" && opts.showUndecided) {
+              console.log(
+                `  [UNDECIDED] ${relFile}: ${c.name} (${c.expression}) -> ${c.reason ?? ""}${c.solve ? ` [solve=${c.solve.status}]` : ""}`,
+              );
+            }
+            if (c.solve?.status === "satisfiable") totalSolvedWitness++;
+            if (c.solve?.status === "valid") totalSolvedValid++;
           }
-          if (c.solve?.status === "satisfiable") totalSolvedWitness++;
-          if (c.solve?.status === "valid") totalSolvedValid++;
-        }
-        for (const cl of vReport.claims) {
-          if (cl.verdict === "violated" && opts.verbose) {
-            console.log(`  [CLAIM VIOLATED] ${relFile}: ${cl.requirementName} by ${cl.subjectName}`);
-          } else if (cl.verdict === "undecided" && opts.showUndecided) {
-            console.log(
-              `  [CLAIM UNDECIDED] ${relFile}: ${cl.requirementName} by ${cl.subjectName} -> ${cl.reason ?? ""}`,
-            );
+          for (const cl of vReport.claims) {
+            if (cl.verdict === "violated" && opts.verbose) {
+              console.log(`  [CLAIM VIOLATED] ${relFile}: ${cl.requirementName} by ${cl.subjectName}`);
+            } else if (cl.verdict === "undecided" && opts.showUndecided) {
+              console.log(
+                `  [CLAIM UNDECIDED] ${relFile}: ${cl.requirementName} by ${cl.subjectName} -> ${cl.reason ?? ""}`,
+              );
+            }
           }
         }
-      }
 
-      if (opts.lintCorpus) {
-        const normDiags = runNormativeValidationChecks(qdb);
-        for (const d of normDiags) {
-          const rule = d.rule ?? `code-${d.code ?? "unknown"}`;
-          normativeCounts.set(rule, (normativeCounts.get(rule) ?? 0) + 1);
-          if (d.severity === "error") totalNormativeErrors++;
-          else if (d.severity === "warning") totalNormativeWarnings++;
-          if (opts.verbose) {
-            const prefix = text.slice(0, Math.max(0, d.startOffset ?? 0));
-            const line = prefix.split("\n").length;
-            console.log(`  [NORMATIVE:${d.severity}] ${relFile}:${line} [${rule}] ${d.message}`);
+        if (opts.lintCorpus) {
+          const normDiags = runNormativeValidationChecks(qdb);
+          for (const d of normDiags) {
+            const rule = d.rule ?? `code-${d.code ?? "unknown"}`;
+            normativeCounts.set(rule, (normativeCounts.get(rule) ?? 0) + 1);
+            if (d.severity === "error") totalNormativeErrors++;
+            else if (d.severity === "warning") totalNormativeWarnings++;
+            if (opts.verbose) {
+              const prefix = text.slice(0, Math.max(0, d.startOffset ?? 0));
+              const line = prefix.split("\n").length;
+              console.log(`  [NORMATIVE:${d.severity}] ${relFile}:${line} [${rule}] ${d.message}`);
+            }
           }
         }
+      } finally {
+        qe.disposeDocument(uri);
+        sharedWs.clear(uri);
+        sharedWs.documents.delete(uri);
+        activeFile.uri = "";
+        activeFile.text = "";
       }
     }
 

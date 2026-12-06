@@ -97,7 +97,7 @@ export function buildPscadComponentDropEdits(opts: PscadDropBuildOptions): Pscad
     const directNativeDef = existingDefs.find((d) => d.name === info.cleanName || d.name === info.shortName);
     if (
       directNativeDef &&
-      !directNativeDef.body.includes("@twin") &&
+      !directNativeDef.body.includes("@thread") &&
       !info.explicitLanguage &&
       info.sourceLanguage === "unknown"
     ) {

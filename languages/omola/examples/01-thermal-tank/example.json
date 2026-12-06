@@ -1,0 +1,12 @@
+{
+  "id": "omola-01-thermal-tank",
+  "lang": "omola",
+  "subFormats": ["omola"],
+  "difficulty": 1,
+  "title": "First-Order Thermal Tank",
+  "description": "Classic 1989 Lund University OMOLA first-order thermal energy balance using PARAMETER, VARIABLE, EQUATION, and derivative prime notation (T').",
+  "category": "Retro Engineering",
+  "tags": ["omola"],
+  "activeFile": "tank.om",
+  "isDefaultStarter": true
+}

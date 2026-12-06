@@ -1437,7 +1437,7 @@ Municipal Water Distribution Network Two-Loop System
     verify requirement MaxTempRequirement;
   }
 }`,
-      "Enclosure.scad": `// @twin: fin_height_mm <-> ThermalSystemThread::HeatsinkAssembly.fin_height_mm
+      "Enclosure.scad": `// @thread: fin_height_mm <-> ThermalSystemThread::HeatsinkAssembly.fin_height_mm
 // @unit: fin_height_mm = mm
 fin_height_mm = 25.0;
 base_w = 60;
@@ -1451,8 +1451,8 @@ union() {
   }
 }`,
       "ThermalPlant.mo": `model ThermalPlant
-  parameter Real fin_height_mm(unit="mm") = 25.0 annotation(twin = "ThermalSystemThread::HeatsinkAssembly.fin_height_mm");
-  parameter Real T_max(unit="degC") = 85.0 annotation(twin = "ThermalSystemThread::HeatsinkAssembly.max_temp_C");
+  parameter Real fin_height_mm(unit="mm") = 25.0 annotation(__modelscript(thread = "ThermalSystemThread::HeatsinkAssembly.fin_height_mm"));
+  parameter Real T_max(unit="degC") = 85.0 annotation(__modelscript(thread = "ThermalSystemThread::HeatsinkAssembly.max_temp_C"));
   parameter Real Q_in = 40.0;
   parameter Real C_th = 120.0;
   parameter Real G_conv = 0.85;
@@ -1748,8 +1748,8 @@ END SUBROUTINE RIDE_THROUGH_CLAMP`,
       "PlantController.mo": `model PlantController
   // Initial uncalibrated estimates — open Inspector -> Calibration and fit to FaultRecord.cff
   // True disturbance parameters: K_droop = 4.0, T_avr = 0.20 s
-  parameter Real K_droop = 2.0 annotation(twin = "IBRGridDigitalThread::PlantController.K_droop");
-  parameter Real T_avr(unit = "s") = 0.45 annotation(twin = "IBRGridDigitalThread::PlantController.T_avr");
+  parameter Real K_droop = 2.0 annotation(__modelscript(thread = "IBRGridDigitalThread::PlantController.K_droop"));
+  parameter Real T_avr(unit = "s") = 0.45 annotation(__modelscript(thread = "IBRGridDigitalThread::PlantController.T_avr"));
   parameter Real T_q(unit = "s") = 0.10;
   parameter Real V_ref = 1.00;
   parameter Real V_dip = 0.88;

@@ -86,6 +86,8 @@ export const UNIQUE_EXT_TO_SLUG: Record<string, string> = {
   ".aml": "automationml",
   ".csv": "csv",
   ".las": "las",
+  ".ifc": "ifc",
+  ".ifcspf": "ifc",
   ".usda": "usd",
   ".usd": "usd",
   ".adm": "adams",
@@ -174,6 +176,10 @@ const CONTENT_PATTERNS: ReadonlyArray<{
   {
     test: (_s, l) => l.includes("<openscenario"),
     match: { slug: "openscenario", reason: "ASAM OpenSCENARIO XML" },
+  },
+  {
+    test: (_s, l) => l.includes("iso-10303-21;") && (l.includes("file_schema(('ifc") || l.includes("ifcproject(")),
+    match: { slug: "ifc", reason: "IFC ISO 16739 / 10303-21 header" },
   },
   {
     test: (_s, l) => l.includes("iso-10303-21;"),
@@ -372,15 +378,15 @@ export function injectRealisticFault(langSlug: string, code: string): { code: st
       };
     }
     case "spice": {
-      const faultLine = "* @twin: v_out <-> PowerSupply::FilterStage.v_out\nR_fault in out -100";
+      const faultLine = "* @thread: v_out <-> PowerSupply::FilterStage.v_out\nR_fault in out -100";
       if (/^\s*\.end\b/im.test(code)) {
         return {
-          label: "Injected @twin drift + non-positive resistor fault (M7105)",
+          label: "Injected @thread drift + non-positive resistor fault (M7105)",
           code: code.replace(/^\s*\.end\b/im, `${faultLine}\n.end`),
         };
       }
       return {
-        label: "Injected @twin drift + non-positive resistor fault (M7105)",
+        label: "Injected @thread drift + non-positive resistor fault (M7105)",
         code: `${faultLine}\n${code}`,
       };
     }
@@ -486,8 +492,8 @@ export function injectRealisticFault(langSlug: string, code: string): { code: st
         };
       }
       return {
-        label: `Injected @twin drift + syntax fault for ${langSlug}`,
-        code: `${code}\n// @twin: missing_param <-> SysML::Missing.param\n__INVALID_TOKEN__(;;;)`,
+        label: `Injected @thread drift + syntax fault for ${langSlug}`,
+        code: `${code}\n// @thread: missing_param <-> SysML::Missing.param\n__INVALID_TOKEN__(;;;)`,
       };
   }
 }

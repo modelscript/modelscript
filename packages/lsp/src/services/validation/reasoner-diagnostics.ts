@@ -1,7 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { SemanticAxiomProjector } from "@modelscript/ontology";
-import { PolyglotDriftChecker, type PolyglotModelSource, type SymbolIndex } from "@modelscript/runtime";
+import {
+  type EngineeringShaclProfile,
+  enrichSymbolIndexFromSource,
+  type HypergraphBridgeElement,
+  type HypergraphBridgeRelation,
+  type HypergraphThreadBridgeInput,
+  type OWL2AxiomDelta,
+  SemanticAxiomProjector,
+  type SemanticProjectionAdapter,
+} from "@modelscript/ontology";
+import {
+  type OntologyTheoryOracle,
+  PolyglotDriftChecker,
+  type PolyglotModelSource,
+  type SymbolIndex,
+} from "@modelscript/runtime";
 import {
   type Connection,
   type Diagnostic,
@@ -32,6 +46,8 @@ export interface ReasonerDiagnosticsContext {
   reasonerService: ReasonerService;
   reasonerDiagnosticsByUri: Map<string, Diagnostic[]>;
   lastSemanticDiagnostics: Map<string, Diagnostic[]>;
+  shaclProfile?: EngineeringShaclProfile | "off" | undefined;
+  languageAuthorityOrder?: readonly string[] | undefined;
 }
 
 interface ReasonerAxiomLike {
@@ -45,6 +61,119 @@ interface ReasonerAxiomLike {
   objectIri?: string;
   propertyIri?: string;
   iri?: string;
+  sourceLang?: string;
+}
+
+export const DEFAULT_LANGUAGE_AUTHORITY_ORDER: readonly string[] = [
+  "requirements",
+  "reqif",
+  "sysml2",
+  "sysml",
+  "modelica",
+  "spice",
+  "step",
+  "urdf",
+  "owl2",
+];
+
+function formatAxiomStep(ax: ReasonerAxiomLike): string {
+  switch (ax.type) {
+    case "SubClassOf":
+      return `${ax.subClassIri ?? "?"} ⊑ ${ax.superClassIri ?? "?"}`;
+    case "EquivalentClasses":
+      return `(${(ax.classIris ?? []).join(" ≡ ")})`;
+    case "DisjointClasses":
+      return `Disjoint(${(ax.classIris ?? []).join(", ")})`;
+    case "ClassAssertion":
+      return `${ax.individualIri ?? "?"} : ${ax.classIri ?? "?"}`;
+    case "ObjectPropertyAssertion":
+      return `${ax.propertyIri ?? "?"}(${ax.subjectIri ?? "?"}, ${ax.objectIri ?? "?"})`;
+    case "SameIndividual":
+      return `SameIndividual(${(ax.classIris ?? []).join(", ")})`;
+    default:
+      return `${ax.type ?? "Axiom"}(${ax.iri ?? ""})`;
+  }
+}
+
+function inferLangFromIri(iri: string): string | undefined {
+  const idx = iri.indexOf(":");
+  if (idx <= 0) return undefined;
+  const prefix = iri.slice(0, idx).toLowerCase();
+  if (
+    prefix === "bfo" ||
+    prefix === "iof" ||
+    prefix === "ro" ||
+    prefix === "cco" ||
+    prefix === "owl" ||
+    prefix === "qudt"
+  ) {
+    return undefined;
+  }
+  return prefix;
+}
+
+export function rankAuthorityForConflict(
+  ctx: Pick<ReasonerDiagnosticsContext, "workspaceManager" | "documentManager" | "parserService">,
+  axioms: readonly ReasonerAxiomLike[],
+  customOrder: readonly string[] = DEFAULT_LANGUAGE_AUTHORITY_ORDER,
+): {
+  authoritativeLang: string | undefined;
+  authoritativeUri: string | undefined;
+  proofChain: string[];
+} {
+  const proofChain = axioms.map(formatAxiomStep);
+  const langUris = new Map<string, string>();
+  const observedLangs = new Set<string>();
+
+  for (const ax of axioms) {
+    if (
+      ax.sourceLang &&
+      ax.sourceLang !== "bfo" &&
+      ax.sourceLang !== "iof" &&
+      ax.sourceLang !== "digital-thread" &&
+      ax.sourceLang !== "inferred"
+    ) {
+      observedLangs.add(ax.sourceLang.toLowerCase());
+    }
+    const iris = [
+      ax.subClassIri,
+      ax.superClassIri,
+      ax.individualIri,
+      ax.classIri,
+      ...(Array.isArray(ax.classIris) ? ax.classIris : []),
+      ax.subjectIri,
+      ax.objectIri,
+      ax.iri,
+    ].filter((v): v is string => Boolean(v));
+
+    for (const iri of iris) {
+      const lang = inferLangFromIri(iri);
+      if (lang) {
+        observedLangs.add(lang);
+        if (!langUris.has(lang)) {
+          const loc = findDeclarationLocationImpl(ctx, iri);
+          if (loc?.uri) langUris.set(lang, loc.uri);
+        }
+      }
+    }
+  }
+
+  let authoritativeLang: string | undefined;
+  for (const candidate of customOrder) {
+    if (observedLangs.has(candidate)) {
+      authoritativeLang = candidate;
+      break;
+    }
+  }
+  if (!authoritativeLang && observedLangs.size > 0) {
+    authoritativeLang = Array.from(observedLangs)[0];
+  }
+
+  return {
+    authoritativeLang,
+    authoritativeUri: authoritativeLang ? langUris.get(authoritativeLang) : undefined,
+    proofChain,
+  };
 }
 
 export interface ReasonerConsistencyLike {
@@ -57,6 +186,8 @@ export interface ReasonerConsistencyLike {
 
 interface Owl2StoreLike {
   axioms?: readonly unknown[];
+  declaredClasses?: ReadonlySet<string>;
+  declaredIndividuals?: ReadonlySet<string>;
   setAxioms?: (sourceKey: string, axioms: unknown[]) => unknown;
   _axiomsBySource?: Map<string, ReasonerAxiomLike[]>;
 }
@@ -384,6 +515,11 @@ export function routeReasonerDiagnosticsImpl(
         return s.includes("bfo:") || s.includes("Continuant") || s.includes("Occurrent");
       });
     const diagCode = isBfoViolation ? "M4102" : "M4101";
+    const conflictSummary = rankAuthorityForConflict(ctx, candidateAxioms, ctx.languageAuthorityOrder);
+    const proofSuffix =
+      conflictSummary.proofChain.length > 0
+        ? `\nProof chain:\n${conflictSummary.proofChain.map((step, i) => `  (${i + 1}) ${step}`).join("\n")}`
+        : "";
 
     const buildRelatedInfo = (targetUri: string, targetRange: Range): DiagnosticRelatedInformation[] | undefined => {
       const related: DiagnosticRelatedInformation[] = [];
@@ -457,12 +593,15 @@ export function routeReasonerDiagnosticsImpl(
           severity: DiagnosticSeverity.Error,
           range: safeRange,
           code: diagCode,
-          message: `${msgPrefix}${explanation}`,
+          message: `${msgPrefix}${explanation}${proofSuffix}`,
           source,
           data: {
             code: diagCode,
             minimalConflictCore: consistency.minimalConflictCore,
             minimalCorrectionSubsets: consistency.minimalCorrectionSubsets,
+            proofChain: conflictSummary.proofChain,
+            authoritativeLang: conflictSummary.authoritativeLang,
+            authoritativeUri: conflictSummary.authoritativeUri,
             explanation,
           },
         };
@@ -473,16 +612,21 @@ export function routeReasonerDiagnosticsImpl(
       }
     };
 
-    const candidateUris = new Set<string>([currentUri, ...ctx.documentManager.documents.keys()]);
-
     const store = ctx.workspaceManager?.unifiedWorkspace?.owl2Store as unknown as Owl2StoreLike | undefined;
-    if (store?._axiomsBySource) {
-      for (const k of store._axiomsBySource.keys()) {
-        if (k.includes(":") || k.includes("/")) {
-          candidateUris.add(k);
+    let fallbackCandidateUris: Set<string> | null = null;
+    const getFallbackCandidateUris = (): Set<string> => {
+      if (fallbackCandidateUris) return fallbackCandidateUris;
+      const uris = new Set<string>([currentUri, ...ctx.documentManager.documents.keys()]);
+      if (store?._axiomsBySource) {
+        for (const k of store._axiomsBySource.keys()) {
+          if (k.includes(":") || k.includes("/")) {
+            uris.add(k);
+          }
         }
       }
-    }
+      fallbackCandidateUris = uris;
+      return uris;
+    };
 
     for (const targetIri of targetIris) {
       const declLoc = findDeclarationLocationImpl(ctx, targetIri);
@@ -490,7 +634,13 @@ export function routeReasonerDiagnosticsImpl(
         addDiag(declLoc.uri, declLoc.range);
       }
 
-      for (const cUri of candidateUris) {
+      const indexedUris = ctx.reasonerService?.getUrisForIri?.(targetIri);
+      const urisToSearch: Iterable<string> =
+        indexedUris && indexedUris.size > 0
+          ? new Set<string>([currentUri, ...(declLoc?.uri ? [declLoc.uri] : []), ...indexedUris])
+          : getFallbackCandidateUris();
+
+      for (const cUri of urisToSearch) {
         const r = findRangeForIriImpl(ctx, targetIri, cUri);
         if (r) {
           addDiag(cUri, r);
@@ -741,6 +891,17 @@ export function postValidateModelicaReasonerImpl(
   }
 }
 
+const THREAD_RELATION_NAMES: readonly HypergraphBridgeRelation[] = [
+  "aligned",
+  "satisfies",
+  "derivesFrom",
+  "verifies",
+  "calibrates",
+  "manufactures",
+  "measures",
+  "allocatesTo",
+];
+
 /**
  * Updates the ontological reasoner after polyglot document validation across any supported language.
  * Projects the file's SymbolIndex into BFO/IOF OWL2 axioms and triggers incremental reasoning.
@@ -750,7 +911,11 @@ export function postValidatePolyglotReasonerImpl(
   effectiveUri: string,
   langId: string,
   diagnostics: Diagnostic[],
+  expectedRevision?: number,
 ): void {
+  if (expectedRevision !== undefined && ctx.reasonerService?.isDocumentStale?.(effectiveUri, expectedRevision)) {
+    return;
+  }
   try {
     const wsIdx = ctx.workspaceManager.getWorkspaceIndex?.(langId) as WorkspaceIndexLike | undefined;
     const fileIdx =
@@ -760,31 +925,153 @@ export function postValidatePolyglotReasonerImpl(
     const store = ctx.workspaceManager?.unifiedWorkspace?.owl2Store as unknown as Owl2StoreLike | undefined;
     if (!store) return;
 
+    const plugin = globalLanguageRegistry.getPluginById(langId);
+    const docText = ctx.documentManager.documents.get(effectiveUri)?.getText();
+    const enrichFn = (idx: SymbolIndex, text: string, lang: string): SymbolIndex =>
+      enrichSymbolIndexFromSource(idx, text, lang);
+    const enrichedIdx =
+      fileIdx.symbols && fileIdx.symbols.size > 0 && docText
+        ? typeof ctx.reasonerService?.getOrEnrichSymbolIndex === "function"
+          ? ctx.reasonerService.getOrEnrichSymbolIndex(effectiveUri, fileIdx, docText, langId, enrichFn)
+          : enrichFn(fileIdx, docText, langId)
+        : fileIdx;
+
+    const localIris = new Set<string>();
+    const iriSourceSymbols = enrichedIdx.symbols?.size ? enrichedIdx.symbols : fileIdx.symbols;
+    if (iriSourceSymbols) {
+      for (const [, entry] of iriSourceSymbols.entries()) {
+        if (!entry?.name) continue;
+        const parent = entry.parentId !== null ? iriSourceSymbols.get(entry.parentId) : undefined;
+        const qn = parent?.name && !entry.name.startsWith(parent.name) ? `${parent.name}.${entry.name}` : entry.name;
+        localIris.add(`${langId}:${qn}`);
+      }
+    }
+    if (typeof ctx.reasonerService?.updateFileIriIndex === "function") {
+      ctx.reasonerService.updateFileIriIndex(effectiveUri, localIris);
+    }
+
     const axioms =
-      fileIdx.symbols && fileIdx.symbols.size > 0
-        ? SemanticAxiomProjector.projectSymbolIndex(fileIdx, {
+      enrichedIdx.symbols && enrichedIdx.symbols.size > 0
+        ? SemanticAxiomProjector.projectSymbolIndex(enrichedIdx, {
             sourceLang: langId,
             sourceUri: effectiveUri,
             basePrefix: `${langId}:`,
+            adapter: plugin?.semanticProjection as SemanticProjectionAdapter | undefined,
           })
         : [];
 
-    let delta: unknown = undefined;
+    let fileDelta: OWL2AxiomDelta | undefined;
     const key = `${langId}:${effectiveUri}`;
     if (typeof store.setAxioms === "function") {
-      delta = store.setAxioms(key, axioms);
+      fileDelta = store.setAxioms(key, axioms) as OWL2AxiomDelta | undefined;
     }
+
+    // Project Digital Thread Hypergraph correspondences into cross-language OWL 2 bridge axioms
+    let bridgeDelta: OWL2AxiomDelta | undefined;
+    if (
+      typeof ctx.workspaceManager.getThreadsForUri === "function" &&
+      typeof ctx.workspaceManager.findAlignedElementsBySlot === "function" &&
+      typeof ctx.reasonerService?.syncDigitalThreadAxioms === "function"
+    ) {
+      const threads = ctx.workspaceManager.getThreadsForUri(effectiveUri);
+      if (threads.length > 0) {
+        let declaredClasses: ReadonlySet<string>;
+        let declaredIndividuals: ReadonlySet<string>;
+        if (store.declaredClasses && store.declaredIndividuals) {
+          declaredClasses = store.declaredClasses;
+          declaredIndividuals = store.declaredIndividuals;
+        } else {
+          const scannedClasses = new Set<string>();
+          const scannedIndividuals = new Set<string>();
+          if (Array.isArray(store.axioms)) {
+            for (const rawAx of store.axioms as ReasonerAxiomLike[]) {
+              if (rawAx?.type === "ClassDeclaration" && rawAx.iri) scannedClasses.add(rawAx.iri);
+              if (rawAx?.type === "IndividualDeclaration" && rawAx.iri) scannedIndividuals.add(rawAx.iri);
+            }
+          }
+          declaredClasses = store.declaredClasses ?? scannedClasses;
+          declaredIndividuals = store.declaredIndividuals ?? scannedIndividuals;
+        }
+
+        const bridgeInputs: HypergraphThreadBridgeInput[] = [];
+        const seenSlots = new Set<number>();
+        for (const t of threads) {
+          if (seenSlots.has(t.slot)) continue;
+          seenSlots.add(t.slot);
+          const aligned = ctx.workspaceManager.findAlignedElementsBySlot(t.slot);
+          if (aligned.length < 2) continue;
+          const relIdx = typeof t.record?.relation === "number" ? t.record.relation : 0;
+          const relation = THREAD_RELATION_NAMES[relIdx] ?? "aligned";
+          const elements: HypergraphBridgeElement[] = aligned.map((el) => {
+            const iri = el.name.includes(":") ? el.name : `${el.domain}:${el.name}`;
+            const isClassOrDef = declaredIndividuals.has(iri) ? false : declaredClasses.has(iri) ? true : undefined;
+            return {
+              langId: el.domain,
+              qualifiedName: el.name,
+              isClassOrDef,
+              uri: el.uri,
+            };
+          });
+          bridgeInputs.push({
+            threadId: t.record?.threadId ?? t.slot,
+            relation,
+            elements,
+          });
+        }
+
+        if (bridgeInputs.length > 0) {
+          bridgeDelta = ctx.reasonerService.syncDigitalThreadAxioms(bridgeInputs);
+        }
+      }
+    }
+
+    const combinedDelta: OWL2AxiomDelta | undefined =
+      fileDelta || bridgeDelta
+        ? {
+            assertions: [...(fileDelta?.assertions ?? []), ...(bridgeDelta?.assertions ?? [])],
+            retractions: [...(fileDelta?.retractions ?? []), ...(bridgeDelta?.retractions ?? [])],
+          }
+        : undefined;
 
     const versions = new Map<string, number>();
     const ver = wsIdx?.version ?? ctx.workspaceManager?.unifiedWorkspace?.version;
     if (typeof ver === "number") versions.set(langId, ver);
 
     const consistency = ctx.reasonerService?.updateAndReason
-      ? ctx.reasonerService.updateAndReason(
-          versions,
-          delta as Parameters<typeof ctx.reasonerService.updateAndReason>[1],
-        )
+      ? ctx.reasonerService.updateAndReason(versions, combinedDelta)
       : ctx.reasonerService?.reasoner?.checkConsistency();
+
+    if (
+      ctx.reasonerService?.workerBridge?.hasWorker &&
+      combinedDelta &&
+      (combinedDelta.assertions.length > 0 || combinedDelta.retractions.length > 0)
+    ) {
+      void ctx.reasonerService.workerBridge
+        .dispatchDelta(
+          effectiveUri,
+          expectedRevision ?? ctx.reasonerService.scheduler.getRevision(effectiveUri),
+          combinedDelta,
+          () => null,
+        )
+        .catch(() => {
+          // Non-fatal background worker synchronization error
+        });
+    }
+
+    if (expectedRevision !== undefined && ctx.reasonerService?.isDocumentStale?.(effectiveUri, expectedRevision)) {
+      return;
+    }
+
+    // Keep workspace SemanticTheoryCoordinator's OntologyTheoryOracle continuously synchronized
+    try {
+      const coordinator = ctx.workspaceManager?.coordinator;
+      const oracle = coordinator?.getOracle?.("OntologyTheoryOracle") as OntologyTheoryOracle | undefined;
+      if (oracle && typeof ctx.reasonerService?.syncToTheoryOracle === "function") {
+        ctx.reasonerService.syncToTheoryOracle(oracle, coordinator, combinedDelta);
+      }
+    } catch {
+      // Non-fatal if coordinator/oracle is mocked or unavailable
+    }
 
     routeReasonerDiagnosticsImpl(
       ctx,
@@ -793,6 +1080,36 @@ export function postValidatePolyglotReasonerImpl(
       diagnostics,
       `${langId}-reasoner`,
     );
+
+    // Closed-world SHACL completeness hints (M4103, non-blocking Information severity)
+    const shaclProfile = ctx.shaclProfile ?? "advisory";
+    if (
+      shaclProfile !== "off" &&
+      typeof ctx.reasonerService?.validateEngineeringShacl === "function" &&
+      fileIdx.symbols?.size
+    ) {
+      const shaclViolations = ctx.reasonerService.validateEngineeringShacl(shaclProfile, localIris);
+      if (shaclViolations.length > 0) {
+        for (const v of shaclViolations) {
+          if (!localIris.has(v.focusNode)) continue;
+          const range = findRangeForIriImpl(ctx, v.focusNode, effectiveUri);
+          if (!range) continue;
+          diagnostics.push({
+            severity: DiagnosticSeverity.Information,
+            range: ensureNonEmptyRange(range),
+            code: "M4103",
+            message: `SHACL completeness check (${v.constraintComponent}): ${v.message}`,
+            source: `${langId}-shacl`,
+            data: {
+              code: "M4103",
+              focusNode: v.focusNode,
+              resultPath: v.resultPath,
+              constraintComponent: v.constraintComponent,
+            },
+          });
+        }
+      }
+    }
   } catch (e: unknown) {
     ctx.connection.console.error(`[${langId}-reasoner] Polyglot reasoner update failed: ${getErrorMessage(e)}`);
   }

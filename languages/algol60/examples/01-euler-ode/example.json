@@ -1,0 +1,12 @@
+{
+  "id": "algol60-01-euler-ode",
+  "lang": "algol60",
+  "subFormats": ["algol60"],
+  "difficulty": 1,
+  "title": "ALGOL 60 Euler ODE Stepper",
+  "description": "First-order linear decay ODE integrated with an explicit Euler for-step-until loop in ALGOL 60.",
+  "category": "Retro Engineering",
+  "tags": ["algol60"],
+  "activeFile": "euler.alg",
+  "isDefaultStarter": true
+}

@@ -473,7 +473,7 @@ export class DigitalThreadIndex {
     if (!uIdx || !uIdx.symbols) return [];
 
     const normLang = langId.toLowerCase();
-    // Large AP242 STEP B-Rep files (>256 KB) never declare @twin/Import/implements source links;
+    // Large AP242 STEP B-Rep files (>256 KB) never declare @thread/Import/implements source links;
     // scanning them on every keystroke or peer validation stalls the LSP worker.
     if (normLang === "step" && text.length > 262_144) {
       this.retractAutoThreadStateForUri(uri);

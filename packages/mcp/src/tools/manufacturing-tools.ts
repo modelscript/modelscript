@@ -16,7 +16,9 @@ import path from "node:path";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
+import { registerFactoryTools } from "./factory-tools.js";
 import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import { registerUmpTools } from "./ump-tools.js";
 
 let testPrinterTransportFactory: PrinterTransportFactory | undefined;
 let testCarbonFetch: CarbonFetchLike | undefined;
@@ -532,4 +534,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
       }
     }),
   );
+
+  registerUmpTools(server, _ctx);
+  registerFactoryTools(server, _ctx);
 }

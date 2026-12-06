@@ -59,6 +59,7 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/xr": "^6.6.29",
+    "@sparkjsdev/spark": "^2.4.0",
     "three": "^0.187.0",
     "three-stdlib": "^2.36.1"
   },

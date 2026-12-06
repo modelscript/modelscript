@@ -1,0 +1,11 @@
+MODEL cstr;
+  Ca, Ca0, V, Q, k IS_A real;
+  Q * (Ca0 - Ca) = V * k * Ca;
+METHODS
+  METHOD values;
+    Ca0 := 2.0;
+    Q := 0.5;
+    V := 10.0;
+    k := 0.25;
+  END values;
+END cstr;

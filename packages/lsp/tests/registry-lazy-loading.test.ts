@@ -53,6 +53,7 @@ function createCountingLoaders(): {
     "cad-continuum": 0,
     "bio-chem-medical": 0,
     "systems-scientific": 0,
+    humanities: 0,
   };
   const loaders = Object.fromEntries(
     ALL_LOADABLE_CLUSTERS.map((cluster) => [
@@ -96,10 +97,14 @@ describe("LSP registry cluster lazy-loading", () => {
   });
 
   it("classifies core, heritage, all 7 domain clusters, compound extensions, ambiguous extensions, and __all__ accurately", () => {
-    assert.equal(HERITAGE_LANGUAGE_IDS.size, 63, "Expected all 63 heritage language IDs in routing table");
+    assert.equal(HERITAGE_LANGUAGE_IDS.size, 96, "Expected all 96 heritage language IDs in routing table");
 
     const totalDomainLanguages = Object.values(DOMAIN_CLUSTER_LANGUAGE_IDS).reduce((sum, set) => sum + set.size, 0);
-    assert.equal(totalDomainLanguages, 103, "Expected all 103 non-core domain language IDs across the 7 clusters");
+    assert.equal(
+      totalDomainLanguages,
+      133,
+      "Expected all 133 non-core domain language IDs across the 10 domain clusters",
+    );
 
     // Ensure no language ID is duplicated across clusters
     const seenIds = new Set<string>(CORE_LANGUAGE_IDS);
@@ -167,6 +172,11 @@ describe("LSP registry cluster lazy-loading", () => {
     assert.equal(resolveLazyPluginCluster("fortran"), "systems-scientific");
     assert.equal(resolveLazyPluginCluster(".reqif"), "systems-scientific");
     assert.equal(resolveLazyPluginCluster("file:///sec/ssp.oscal.json"), "systems-scientific");
+
+    assert.equal(resolveLazyPluginCluster("tei"), "humanities");
+    assert.equal(resolveLazyPluginCluster("cidoc-crm"), "humanities");
+    assert.equal(resolveLazyPluginCluster(".conllu"), "humanities");
+    assert.equal(resolveLazyPluginCluster("file:///editions/folio1.iiif.json"), "humanities");
 
     // Ambiguous extensions shared across clusters
     for (const ext of AMBIGUOUS_SHARED_EXTENSIONS) {
@@ -318,6 +328,7 @@ describe("LSP registry cluster lazy-loading", () => {
       "cad-continuum": "fea",
       "bio-chem-medical": "sbml",
       "systems-scientific": "ampl",
+      humanities: "tei",
     };
 
     for (const cluster of ALL_LOADABLE_CLUSTERS) {

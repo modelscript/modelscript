@@ -35,6 +35,7 @@ import { almRouter } from "./routes/alm.js";
 import { artifactViewerRouter } from "./routes/artifact-viewer.js";
 import { authRouter } from "./routes/auth.js";
 import { billingRouter } from "./routes/billing.js";
+import { biochemRouter } from "./routes/biochem.js";
 import { btxRouter } from "./routes/btx.js";
 import { caeRouter } from "./routes/cae.js";
 import { canvasRouter } from "./routes/canvas.js";
@@ -48,6 +49,7 @@ import { gitRouter } from "./routes/git.js";
 import { graphqlRouter } from "./routes/graphql.js";
 import { historianRouter } from "./routes/historian.js";
 import { ideWorkbenchRouter } from "./routes/ide-workbench.js";
+import { ifcRouter } from "./routes/ifc.js";
 import { instancesRouter } from "./routes/instances.js";
 import { markdownMirrorRouter } from "./routes/markdown-mirror.js";
 import { mcpRouter } from "./routes/mcp.js";
@@ -59,6 +61,7 @@ import { ogRouter } from "./routes/og.js";
 import { openapiRouter } from "./routes/openapi.js";
 import { organizationsRouter } from "./routes/organizations.js";
 import { packagesRouter } from "./routes/packages.js";
+import { registerPcbCollabRoutes } from "./routes/pcb-collab-ws.js";
 import { physicsRouter } from "./routes/physics.js";
 import { provisioningRouter } from "./routes/provisioning.js";
 import { pscadRouter } from "./routes/pscad.js";
@@ -92,7 +95,7 @@ import { usersRouter } from "./routes/users.js";
 import { waitlistRouter } from "./routes/waitlist.js";
 import { webhooksRouter } from "./routes/webhooks.js";
 import { seedScriptsAndTemplates } from "./seed-scripts.js";
-import { seedPolyglotSocialData, seedPolyglotUsers } from "./seed/index.js";
+import { seedManufacturingCatalog, seedPolyglotSocialData, seedPolyglotUsers } from "./seed/index.js";
 import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { FeatureFlagService } from "./services/feature-flag-service.js";
 import { FederationWorker } from "./services/federation-worker.js";
@@ -479,6 +482,7 @@ export function createApp(options?: AppOptions): express.Express {
     console.log("[DevServer] Development mode detected. Running auto-seeding...");
 
     seedScriptsAndTemplates(database);
+    seedManufacturingCatalog(database);
     seedPolyglotUsers(database);
 
     // Run asynchronously in the background after the HTTP listener binds
@@ -528,6 +532,7 @@ export function createApp(options?: AppOptions): express.Express {
         }
 
         seedScriptsAndTemplates(database);
+        seedManufacturingCatalog(database);
         seedPolyglotUsers(database);
 
         await seedPolyglotSocialData(database, { force: true });
@@ -1131,6 +1136,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/solutions", communitySocialFeatureGuard, solutionsRouter(database));
   app.use("/api/v1/canvas", modelScriptEditorFeatureGuard, canvasRouter());
   app.use("/api/v1/diagram", modelScriptEditorFeatureGuard, diagramRouter());
+  registerPcbCollabRoutes(app);
   app.use("/api/v1/spaces", spacesHubFeatureGuard, spacesRouter(database));
   app.use("/api/v1/spaces", spacesHubFeatureGuard, rfqRouter(database));
   app.use("/api/v1/supply-chain", supplyChainRouter());
@@ -1290,6 +1296,8 @@ export function createApp(options?: AppOptions): express.Express {
   });
 
   app.use("/api/v1/fmus", modelicaSimFeatureGuard, fmuRouter(fmuStorage));
+  app.use("/api/v1/ifc", defaultApiLimiter, ifcRouter());
+  app.use("/api/v1/biochem", defaultApiLimiter, biochemRouter());
   app.use("/api/v1/pscad", modelicaSimFeatureGuard, simulateRateLimiter, pscadRouter());
   app.use(
     "/api/v1/rlvr",
@@ -1304,6 +1312,23 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/avatars", express.static(path.resolve(webPublicRoot, "avatars")));
   app.use("/banners", express.static(path.resolve(API_ROOT, "public/banners")));
   app.use("/banners", express.static(path.resolve(webPublicRoot, "banners")));
+  const setSplatStaticHeaders = (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    next();
+  };
+  app.use(
+    "/splats",
+    setSplatStaticHeaders,
+    express.static(path.resolve(API_ROOT, "public/splats"), { fallthrough: true }),
+  );
+  app.use(
+    "/splats",
+    setSplatStaticHeaders,
+    express.static(path.resolve(webPublicRoot, "splats"), { fallthrough: true }),
+  );
   app.use(
     "/uploads",
     (req, res, next) => {

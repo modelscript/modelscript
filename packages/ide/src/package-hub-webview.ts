@@ -1163,6 +1163,17 @@ export function renderPackageHubHtml(
       border-color: rgba(46, 160, 67, 0.35);
       background: var(--success-bg);
     }
+    .tag.mfg {
+      color: #fb923c;
+      border-color: rgba(234, 88, 12, 0.35);
+      background: rgba(234, 88, 12, 0.12);
+    }
+    .tag.mfg-target {
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.10);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
     .lib-controls {
       display: flex;
       align-items: center;
@@ -1465,6 +1476,19 @@ export function renderPackageHubHtml(
     </div>
 
     <div class="domain-bar" id="domain-bar"></div>
+    <div class="domain-bar" id="mfg-subfilters" style="display: none; padding-top: 4px;">
+      <select class="ver-select" id="mfg-kind-select" aria-label="Manufacturing Archetype">
+        <option value="">All Kinds</option>
+        <option value="ump">UMP Process</option>
+        <option value="material">Material</option>
+        <option value="tool">Tool / Machine</option>
+        <option value="process-plan">Process Plan</option>
+      </select>
+      <label class="pill-toggle" style="gap: 5px; padding: 4px 10px; font-size: 11px;">
+        <input type="checkbox" id="mfg-certified-only" />
+        <span>Certified only</span>
+      </label>
+    </div>
     <div class="domain-bar" id="subpkg-bar" style="display: none; padding-top: 4px;"></div>
   </header>
 
@@ -1520,6 +1544,8 @@ export function renderPackageHubHtml(
       let packageFilter = "";
       let subpackageFilter = "";
       let mountedOnly = false;
+      let mfgKindFilter = "";
+      let mfgCertifiedOnly = false;
       let librarySort = "popular";
       let visibleLimit = PAGE_SIZE;
       let selectedCompId = BASE_COMPONENTS[0] ? BASE_COMPONENTS[0].id : "";
@@ -1643,6 +1669,17 @@ export function renderPackageHubHtml(
         if (s.includes("blocks") || s.includes("complexblocks") || s.includes("stategraph") || s.includes("control") || s.includes("pid")) return "control";
         if (s.includes("ieee") || s.includes("psse") || s.includes("opendss") || s.includes("grid")) return "power-grids";
         if (s.includes("robot") || s.includes("urdf") || s.includes("step")) return "robotics-cad";
+        if (
+          s.includes("manufacturing") ||
+          s.includes("ump") ||
+          s.includes("gcode") ||
+          s.includes("qif") ||
+          s.includes("lpbf") ||
+          s.includes("cnc") ||
+          s.includes("process-plan")
+        ) {
+          return "manufacturing";
+        }
         return "systems";
       }
 
@@ -1839,12 +1876,26 @@ export function renderPackageHubHtml(
         const list = getAllPackages().filter(p => {
           if (mountedOnly && !getInstalledVersion(p.name)) return false;
           if (currentDomain !== "all") {
-            const domId = p.domainId || inferDomain(p.name + " " + (p.domains || []).join(" "), p.language);
+            const domId =
+              p.domainId ||
+              (p.manufacturing ? "manufacturing" : inferDomain(p.name + " " + (p.domains || []).join(" "), p.language));
             if (domId !== currentDomain) return false;
+          }
+          if (currentDomain === "manufacturing") {
+            if (mfgKindFilter && p.manufacturing?.kind !== mfgKindFilter) return false;
+            if (mfgCertifiedOnly && p.manufacturing?.certified !== true) return false;
           }
           if (q) {
             const compNames = (p.components || []).map(c => c.name).join(" ");
-            const hay = (p.name + " " + (p.description || "") + " " + (p.language || "") + " " + compNames).toLowerCase();
+            const mfgTerms = p.manufacturing
+              ? [
+                  p.manufacturing.kind || "",
+                  ...(p.manufacturing.taxonomy || []),
+                  ...(p.manufacturing.provides || []),
+                  ...(p.manufacturing.targets || []),
+                ].join(" ")
+              : "";
+            const hay = (p.name + " " + (p.description || "") + " " + (p.language || "") + " " + compNames + " " + mfgTerms).toLowerCase();
             if (!hay.includes(q) && !matchingPkgFromComps.has(p.name.toLowerCase())) return false;
           }
           return true;
@@ -1882,6 +1933,15 @@ export function renderPackageHubHtml(
               "<span>" + esc(d.label) + "</span>" +
             "</button>"
           ).join("");
+        }
+
+        const mfgBar = document.getElementById("mfg-subfilters");
+        if (mfgBar) {
+          mfgBar.style.display = currentMode !== "import" && currentDomain === "manufacturing" ? "flex" : "none";
+          const mfgKindEl = document.getElementById("mfg-kind-select");
+          if (mfgKindEl) mfgKindEl.value = mfgKindFilter;
+          const mfgCertEl = document.getElementById("mfg-certified-only");
+          if (mfgCertEl) mfgCertEl.checked = mfgCertifiedOnly;
         }
 
         const subBar = document.getElementById("subpkg-bar");
@@ -2084,6 +2144,15 @@ export function renderPackageHubHtml(
               '<button class="btn" data-action="install-pkg" data-pkg="' + esc(pkg.name) + '" data-ver="' + esc(chosenVer) + '">+ Add Library</button>';
           }
 
+          const mfg = pkg.manufacturing;
+          const mfgBadgesHtml = mfg
+            ? (mfg.kind ? '<span class="tag mfg">[' + esc(String(mfg.kind).toUpperCase()) + "]</span>" : "") +
+              (mfg.certified ? '<span class="tag verified">[CERTIFIED]</span>' : "") +
+              (Array.isArray(mfg.targets) && mfg.targets.length > 0
+                ? mfg.targets.map(t => '<span class="tag mfg-target">' + esc(t) + "</span>").join("")
+                : "")
+            : "";
+
           return (
             '<div class="lib-card">' +
               '<div class="lib-top">' +
@@ -2091,6 +2160,7 @@ export function renderPackageHubHtml(
                   '<button class="lib-name" data-action="open-drawer" data-pkg="' + esc(pkg.name) + '">' + esc(pkg.name) + "</button>" +
                   (pkg.language ? '<span class="tag">' + esc(pkg.language) + "</span>" : "") +
                   (pkg.verified ? '<span class="tag verified">Verified</span>' : "") +
+                  mfgBadgesHtml +
                 "</div>" +
                 '<div class="lib-controls">' +
                   '<select class="ver-select" data-action="select-ver" data-pkg="' + esc(pkg.name) + '">' + verOptions + "</select>" +
@@ -2369,6 +2439,12 @@ export function renderPackageHubHtml(
           packageFilter = "";
           subpackageFilter = "";
           mountedOnly = false;
+          mfgKindFilter = "";
+          mfgCertifiedOnly = false;
+          const mfgKindEl = document.getElementById("mfg-kind-select");
+          if (mfgKindEl) mfgKindEl.value = "";
+          const mfgCertEl = document.getElementById("mfg-certified-only");
+          if (mfgCertEl) mfgCertEl.checked = false;
           const inp = document.getElementById("search-input");
           if (inp) inp.value = "";
           cachedAllComps = null;
@@ -2437,14 +2513,25 @@ export function renderPackageHubHtml(
       });
 
       document.addEventListener("change", (e) => {
-        const target = e.target instanceof HTMLSelectElement ? e.target : null;
-        if (!target) return;
-        if (target.getAttribute("data-action") === "select-ver") {
-          const pkgName = target.getAttribute("data-pkg") || "";
-          if (pkgName) {
-            selectedVersions[pkgName] = target.value;
+        const el = e.target;
+        if (el instanceof HTMLSelectElement) {
+          if (el.id === "mfg-kind-select") {
+            mfgKindFilter = el.value || "";
+            resetVisibleWindow();
             renderAll();
+            return;
           }
+          if (el.getAttribute("data-action") === "select-ver") {
+            const pkgName = el.getAttribute("data-pkg") || "";
+            if (pkgName) {
+              selectedVersions[pkgName] = el.value;
+              renderAll();
+            }
+          }
+        } else if (el instanceof HTMLInputElement && el.id === "mfg-certified-only") {
+          mfgCertifiedOnly = Boolean(el.checked);
+          resetVisibleWindow();
+          renderAll();
         }
       });
 

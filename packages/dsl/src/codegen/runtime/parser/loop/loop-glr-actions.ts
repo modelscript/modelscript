@@ -4,15 +4,157 @@
  * @fileoverview GLR shift, reduce, pop-path DFS, stack breakdown, and accept action handlers.
  */
 
-import { ParseHead, GssEdge, pushActiveHead, pushNextHead, allocParseHead } from "../gss";
-import { allocNode, allocLeafNode, getNodeType, setNodeType, getNodeFlags, getNodePadding, getNodeLeadingPad, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, FLAG_IS_LIST, FLAG_INVISIBLE, FLAG_HAS_ERROR, FLAG_IS_INSERTED, FLAG_EXTRACTED, FLAG_FRAGILE, setNodeStartState, setNodeReductionLookahead, getInputBuffer, setNodeMerkleHash, getNodeMerkleHash, getNodeRawMerkleHash, EPHEMERAL_FLAGS } from "../../arena";
+import { ParseHead, GssEdge, pushActiveHead, pushNextHead, allocParseHead, activeHeadsCount, nextHeadsCount, pausedHeadsCount } from "../gss";
+import { allocNode, allocLeafNode, isLeafNode, getNodeType, setNodeType, getNodeFlags, getNodePadding, getNodeLeadingPad, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, FLAG_IS_LIST, FLAG_INVISIBLE, FLAG_HAS_ERROR, FLAG_IS_INSERTED, FLAG_EXTRACTED, FLAG_FRAGILE, FLAG_IS_SHARED, getNodeStartState, setNodeStartState, setNodeReductionLookahead, getInputBuffer, setNodeMerkleHash, getNodeRawMerkleHash } from "../../arena";
 import { UnmanagedUint32Array, UnmanagedInt32Array } from "../../core/array";
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength, peekChar, peekCharLen, inputEncoding } from "../../parser";
-import { TOKEN_EOF, NODE_TYPE_ERROR, ACTION_REDUCE, action_offsets, action_data, token_bracket_deltas, isOpenBracketChar, isCloseBracketChar, updateBalanceHash, prod_lengths, prod_lhs, prod_is_invisible, prod_is_list, prod_dynamic_prec, prod_aliases, alias_data, MAX_CHILD_NODES, t_globalChildNodes, t_globalChildren, t_globalReduceCollected, DiagnosticNode, lastBestCost, MAX_TERMINAL_ID, START_SYMBOL_ID, lookupGoto } from "../engine";
+import { TOKEN_EOF, NODE_TYPE_ERROR, ACTION_REDUCE, action_offsets, action_data, token_bracket_deltas, isOpenBracketChar, isCloseBracketChar, updateBalanceHash, prod_lengths, prod_lhs, prod_is_invisible, prod_is_list, prod_dynamic_prec, prod_aliases, alias_data, MAX_CHILD_NODES, t_globalChildNodes, t_globalChildren, t_globalReduceCollected, DiagnosticNode, lastBestCost, MAX_TERMINAL_ID, START_SYMBOL_ID, lookupGoto, p_elidableWrapperSym, elidableWrapperSymCount } from "../engine";
 import { findShiftTarget } from "../recovery";
 import { diag_count_reduce, diag_count_shift, lookupActions, g_reduceLookahead, bestAcceptingHead, setBestAcceptingHead, acceptedNode, bestAcceptedCost, bestAcceptedRealBytes, bestAcceptedCount, bestAcceptedPad, bestAcceptedPrec, isPureErrorNode } from "./loop-actions";
-import { cloneNodeShallow } from "./loop-tree";
+import { cloneNodeShallow, isMutable } from "./loop-tree";
 import { appendToList } from "./loop-lists";
+import { g_oldTree } from "./loop-incremental";
+import {
+  DEFERRED_TAG,
+  DEFERRED_INDEX_MASK,
+  DEF_FLAG_FRAGILE,
+  g_defCount,
+  t_defProd,
+  t_defBottomState,
+  t_defMeta,
+  t_defLookahead,
+  t_defChildOff,
+  t_defChildCount,
+  t_defMatPtr,
+  t_defScannerState,
+  t_defRefCount,
+  t_defChildren,
+  t_defMatScratch,
+  t_defWorkIdx,
+  t_defWorkPhase,
+  ensureDeferredBuffers,
+  allocDeferredNode,
+  isDeferredNode,
+} from "./loop-deferred";
+
+/**
+ * Iteratively materializes a deferred CST descriptor DAG into arena CST nodes,
+ * memoizing each materialized pointer so shared DAG nodes are constructed once.
+ */
+export function materializeDeferred(ref: u32, soleOwner: bool = false): u32 {
+  if (ref == 0 || (ref & DEFERRED_TAG) == 0) return ref;
+  let rootIdx = ref & DEFERRED_INDEX_MASK;
+  if (rootIdx >= g_defCount) return 0;
+  let cached = t_defMatPtr[rootIdx];
+  if (cached != 0) return cached;
+
+  ensureDeferredBuffers();
+  t_defWorkIdx.clear();
+  t_defWorkPhase.clear();
+  t_defWorkIdx.push(rootIdx);
+  t_defWorkPhase.push(0);
+
+  while (t_defWorkIdx.length > 0) {
+    let idx = t_defWorkIdx.pop();
+    let phase = t_defWorkPhase.pop();
+    if (t_defMatPtr[idx] != 0) continue;
+
+    let childOff = t_defChildOff[idx];
+    let count = t_defChildCount[idx];
+
+    if (phase == 0) {
+      t_defWorkIdx.push(idx);
+      t_defWorkPhase.push(1);
+      let k: i32 = (count as i32) - 1;
+      while (k >= 0) {
+        let ch = t_defChildren[childOff + (k as u32)];
+        if ((ch & DEFERRED_TAG) != 0) {
+          let cIdx = ch & DEFERRED_INDEX_MASK;
+          if (cIdx < g_defCount && t_defMatPtr[cIdx] == 0) {
+            t_defWorkIdx.push(cIdx);
+            t_defWorkPhase.push(0);
+          }
+        }
+        k--;
+      }
+    } else {
+      let reduceProd = t_defProd[idx];
+      let lhsSym = prod_lhs[reduceProd];
+      let bottomState = t_defBottomState[idx] as i32;
+      let meta = t_defMeta[idx];
+      let balanceHash = meta & 0xff;
+      let isFragile = (meta & DEF_FLAG_FRAGILE) != 0;
+      let savedLa = t_defLookahead[idx];
+      let savedScanner = t_defScannerState[idx];
+
+      let allSingleOwner = soleOwner && !isFragile;
+      let limit: u32 = count < (MAX_CHILD_NODES as u32) ? count : (MAX_CHILD_NODES as u32);
+      for (let k: u32 = 0; k < limit; k++) {
+        let ch = t_defChildren[childOff + k];
+        if ((ch & DEFERRED_TAG) != 0) {
+          let cIdx = ch & DEFERRED_INDEX_MASK;
+          if (cIdx < g_defCount) {
+            ch = t_defMatPtr[cIdx];
+            if (t_defRefCount[cIdx] != 1) {
+              allSingleOwner = false;
+              if (ch != 0) {
+                setNodeFlags(ch, getNodeFlags(ch) | FLAG_IS_SHARED);
+              }
+            }
+          } else {
+            ch = 0;
+            allSingleOwner = false;
+          }
+        }
+        t_defMatScratch[k as i32] = ch as i32;
+      }
+
+      let ptr = constructReducedParentNode(
+        lhsSym,
+        reduceProd,
+        t_defMatScratch,
+        0,
+        limit as i32,
+        bottomState,
+        balanceHash,
+        isFragile,
+        allSingleOwner,
+        savedLa,
+        false,
+        savedScanner
+      );
+      t_defMatPtr[idx] = ptr;
+    }
+  }
+
+  return t_defMatPtr[rootIdx];
+}
+
+/**
+ * Materializes all deferred descriptors along `head`'s `.prev` spine (and any direct alternative
+ * `firstEdge` entries) before exiting GLR or entering recovery/accept inspection.
+ */
+export function materializeHeadSpine(head: ParseHead | null, soleOwner: bool = false): void {
+  if (g_defCount == 0) return;
+  let curr = head;
+  let hops: u32 = 0;
+  while (curr != null && hops++ < 65536) {
+    let n = curr.astNode;
+    if ((n & DEFERRED_TAG) != 0) {
+      curr.astNode = materializeDeferred(n, soleOwner);
+    }
+    let edgePtr = curr.firstEdge;
+    while (edgePtr != 0) {
+      let edge = changetype<GssEdge>(edgePtr);
+      let en = edge.astNode;
+      if ((en & DEFERRED_TAG) != 0) {
+        edge.astNode = materializeDeferred(en, false);
+      }
+      edgePtr = edge.nextEdge;
+    }
+    curr = curr.prev;
+  }
+}
 
 
 /**
@@ -31,7 +173,7 @@ export function processShiftAction(head: ParseHead, target: i32, token: i32, pos
   let newBalance: u32 = prevBal;
   if (token >= 0 && token <= MAX_TERMINAL_ID && changetype<usize>(token_bracket_deltas) != 0 && token_bracket_deltas[token] != 0) {
     newBalance = updateBalanceHash(prevBal, token);
-  } else {
+  } else if (lexLen <= 2) {
     let charLen = peekCharLen(lexPos);
     if (lexLen == charLen) {
       let c = peekChar(lexPos);
@@ -55,27 +197,6 @@ export function processShiftAction(head: ParseHead, target: i32, token: i32, pos
   let leaf = allocLeafNode(token as u16, paddingLength, leafLen, newBalance & 0xff, false, head.state as u32);
   if (isVirtual) {
     setNodeFlags(leaf, getNodeFlags(leaf) | FLAG_IS_INSERTED | FLAG_HAS_ERROR);
-  } else {
-    let lh: u64 = 0xcbf29ce484222325;
-    lh ^= (token as u64);
-    lh = lh * 0x100000001b3;
-    lh ^= (leafLen as u64);
-    lh = lh * 0x100000001b3;
-    let inBuf = getInputBuffer();
-    if (inputEncoding == 0) {
-      let basePtr = inBuf + (srcLexPos as usize);
-      for (let i: u32 = 0; i < leafLen; i++) {
-        lh ^= load<u8>(basePtr + (i as usize)) as u64;
-        lh = lh * 0x100000001b3;
-      }
-    } else {
-      let basePtr = inBuf + ((srcLexPos as usize) << 1);
-      for (let i: u32 = 0; i < leafLen; i++) {
-        lh ^= load<u16>(basePtr + ((i as usize) << 1)) as u64;
-        lh = lh * 0x100000001b3;
-      }
-    }
-    setNodeMerkleHash(leaf, (lh & 0xffffffff) as u32, (lh >> 32) as u32);
   }
 
   let nextPos = isVirtual ? pos : srcLexPos + lexLen;
@@ -113,7 +234,7 @@ export function processShiftAction(head: ParseHead, target: i32, token: i32, pos
  * @param isFragile True if the reduction occurred under fragile/speculative recovery.
  * @returns The arena pointer (`u32`) to the newly constructed or appended parent CST node.
  */
-function constructReducedParentNode(
+export function constructReducedParentNode(
   lhsSym: i32,
   reduceProd: i32,
   childNodes: UnmanagedInt32Array,
@@ -121,8 +242,38 @@ function constructReducedParentNode(
   actualCount: i32,
   bottomState: i32,
   balanceHash: u32,
-  isFragile: bool
+  isFragile: bool,
+  canMoveChildren: bool = false,
+  reduceLookahead: u32 = g_reduceLookahead,
+  countDiag: bool = true,
+  scannerStateOverride: u32 = currentScannerState
 ): u32 {
+  if (countDiag) diag_count_reduce++;
+
+  // Fast-path: Elide trivial 1-child invisible `_` wrappers before computing padding/lengths
+  if (
+    !isFragile &&
+    actualCount == 1 &&
+    prod_lengths[reduceProd] == 1 &&
+    prod_is_invisible[reduceProd] == 1 &&
+    prod_is_list[reduceProd] == 0 &&
+    prod_aliases[reduceProd] < 0 &&
+    p_elidableWrapperSym != 0 &&
+    lhsSym >= 0 &&
+    lhsSym < elidableWrapperSymCount &&
+    load<u8>(p_elidableWrapperSym + <usize>lhsSym) != 0
+  ) {
+    let ch0 = childNodes[childOffset];
+    if (
+      ch0 != 0 &&
+      getNodeType(ch0) != NODE_TYPE_ERROR &&
+      (getNodeFlags(ch0) & (FLAG_HAS_ERROR | FLAG_IS_INSERTED | FLAG_FRAGILE | FLAG_IS_LIST)) == 0 &&
+      (isLeafNode(ch0) || getNodeStartState(ch0) == (bottomState as u32))
+    ) {
+      return ch0;
+    }
+  }
+
   // Step 1: Compute the parent's leading padding (inherited from the first non-empty child)
   // and total byte length (first non-empty child's byte length plus all subsequent children's
   // leading padding + byte length).
@@ -142,7 +293,6 @@ function constructReducedParentNode(
       }
     }
   }
-  diag_count_reduce++;
 
   // Step 2: Fast-path for left-recursive list productions (e.g., `List -> List Elem`
   // or `List -> List Sep Elem`). Instead of building a deeply nested O(N) binary spine,
@@ -167,12 +317,12 @@ function constructReducedParentNode(
           parentNode,
           childNodes[childOffset + i],
           lhsSym as u16,
-          currentScannerState,
+          scannerStateOverride,
           i == actualCount - 1
         );
       }
       setNodeStartState(parentNode, bottomState as u32);
-      if (g_reduceLookahead != 0) setNodeReductionLookahead(parentNode, g_reduceLookahead);
+      if (reduceLookahead != 0) setNodeReductionLookahead(parentNode, reduceLookahead);
       if (isFragile) {
         setNodeFlags(parentNode, getNodeFlags(parentNode) | FLAG_FRAGILE);
       }
@@ -183,7 +333,7 @@ function constructReducedParentNode(
   // Step 3: Allocate a fresh parent non-terminal node and propagate production flags
   // (`FLAG_IS_LIST`, `FLAG_INVISIBLE`, `FLAG_FRAGILE`) and reduction lookahead state.
   let parentNode = allocNode(lhsSym as u16, firstChildPadding, totalByteLength, balanceHash & 0xff, false, bottomState as u32);
-  if (g_reduceLookahead != 0) setNodeReductionLookahead(parentNode, g_reduceLookahead);
+  if (reduceLookahead != 0) setNodeReductionLookahead(parentNode, reduceLookahead);
 
   if (prod_is_list[reduceProd] == 1) {
     let flags = getNodeFlags(parentNode);
@@ -217,7 +367,9 @@ function constructReducedParentNode(
         continue;
       }
 
-      let clone = cloneNodeShallow(child);
+      let clone = (canMoveChildren && isMutable(child) && getNodeNextSibling(child) == 0)
+        ? child
+        : cloneNodeShallow(child);
       if (k == 0 || k == firstNonEmptyIdx) {
         setNodePadding(clone, 0);
       }
@@ -250,30 +402,13 @@ function constructReducedParentNode(
 
       if (lastChild == 0) setFirstChild(parentNode, clone);
       else setNextSibling(lastChild, clone);
+      setNextSibling(clone, 0);
       lastChild = clone;
       if (isError || (getNodeFlags(child) & FLAG_HAS_ERROR) != 0) {
         setNodeFlags(parentNode, getNodeFlags(parentNode) | FLAG_HAS_ERROR);
       }
     }
   }
-
-  // Step 5: Compute a 64-bit FNV-1a Merkle hash combining the parent's symbol ID,
-  // non-ephemeral semantic flags (`~EPHEMERAL_FLAGS`), total byte length, and each
-  // child's precomputed 64-bit Merkle hash for O(1) incremental subtree equality checks.
-  let ph: u64 = 0xcbf29ce484222325;
-  let semFlags = getNodeFlags(parentNode) & ~EPHEMERAL_FLAGS;
-  ph ^= (lhsSym as u64) | ((semFlags as u64) << 16);
-  ph = ph * 0x100000001b3;
-  ph ^= (totalByteLength as u64);
-  ph = ph * 0x100000001b3;
-  let ch = getNodeFirstChild(parentNode);
-  while (ch != 0) {
-    let chM = getNodeMerkleHash(ch);
-    ph ^= chM;
-    ph = ph * 0x100000001b3;
-    ch = getNodeNextSibling(ch);
-  }
-  setNodeMerkleHash(parentNode, (ph & 0xffffffff) as u32, (ph >> 32) as u32);
 
   return parentNode;
 }
@@ -406,6 +541,58 @@ function allocReducedHead(
   );
 }
 
+function reduceOrDeferNode(
+  canDefer: bool,
+  lhsSym: i32,
+  reduceProd: i32,
+  childNodes: UnmanagedInt32Array,
+  childOffset: i32,
+  actualCount: i32,
+  bottomState: i32,
+  balanceHash: u32,
+  isFragile: bool,
+  canMoveChildren: bool
+): u32 {
+  if (canDefer) {
+    let defRef = allocDeferredNode(
+      reduceProd,
+      childNodes,
+      childOffset,
+      actualCount,
+      bottomState,
+      balanceHash,
+      isFragile,
+      g_reduceLookahead,
+      currentScannerState
+    );
+    if (defRef != 0) {
+      diag_count_reduce++;
+      return defRef;
+    }
+  }
+
+  for (let k = 0; k < actualCount; k++) {
+    let ch = childNodes[childOffset + k] as u32;
+    if (isDeferredNode(ch)) {
+      childNodes[childOffset + k] = materializeDeferred(ch) as i32;
+    }
+  }
+
+  return constructReducedParentNode(
+    lhsSym,
+    reduceProd,
+    childNodes,
+    childOffset,
+    actualCount,
+    bottomState,
+    balanceHash,
+    isFragile,
+    canMoveChildren,
+    g_reduceLookahead,
+    true
+  );
+}
+
 /**
  * Executes a REDUCE action on the given head for the specified production rule.
  * Operates across single linear chains as well as branched GSS DAG diamonds for any popCount.
@@ -418,14 +605,46 @@ export function processReduceAction(head: ParseHead, reduceProd: i32, pos: u32, 
   let popCount = prod_lengths[reduceProd];
   let lhsSym = prod_lhs[reduceProd];
   let isList = prod_is_list[reduceProd] == 1;
+  let errorFree = !head.hasErrorAncestor && head.errorCost == 0;
+  let canDefer = g_oldTree == 0 && errorFree && (activeHeadsCount > 1 || nextHeadsCount > 0 || isConflict || head.hasMergeAncestor);
 
   if (popCount == 0) {
     let curr = head;
     let nextState = lookupGoto(curr.state, lhsSym);
     if (nextState == -1) return null;
     let isFragile = isConflict;
-    let parentNode = constructReducedParentNode(lhsSym, reduceProd, t_globalChildNodes, 0, 0, curr.state, head.balanceHash, isFragile);
+    let parentNode = reduceOrDeferNode(canDefer, lhsSym, reduceProd, t_globalChildNodes, 0, 0, curr.state, head.balanceHash, isFragile, false);
     return allocReducedHead(head, nextState, parentNode, curr, reduceProd, 0);
+  }
+
+  if (
+    popCount == 1 &&
+    !isConflict &&
+    head.firstEdge == 0 &&
+    head.prev != null &&
+    errorFree &&
+    !isList &&
+    prod_is_invisible[reduceProd] == 1 &&
+    prod_aliases[reduceProd] < 0 &&
+    p_elidableWrapperSym != 0 &&
+    lhsSym >= 0 &&
+    lhsSym < elidableWrapperSymCount &&
+    load<u8>(p_elidableWrapperSym + <usize>lhsSym) != 0
+  ) {
+    let curr = head.prev!;
+    let child = head.astNode;
+    if (
+      child != 0 &&
+      !isDeferredNode(child) &&
+      getNodeType(child) != NODE_TYPE_ERROR &&
+      (getNodeFlags(child) & (FLAG_HAS_ERROR | FLAG_IS_INSERTED | FLAG_FRAGILE | FLAG_IS_LIST)) == 0 &&
+      (isLeafNode(child) || getNodeStartState(child) == (curr.state as u32))
+    ) {
+      let nextState = lookupGoto(curr.state, lhsSym);
+      if (nextState == -1) return null;
+      diag_count_reduce++;
+      return allocReducedHead(head, nextState, child, curr, reduceProd, 0);
+    }
   }
 
   // Fast-path: traverse linear chain and check if any node has firstEdge != 0
@@ -435,18 +654,28 @@ export function processReduceAction(head: ParseHead, reduceProd: i32, pos: u32, 
   let needed = popCount;
   let hasMultiLink = false;
 
-  while ((needed > 0 || (isList && curr != null && curr.astNode != 0 && isPureErrorNode(curr.astNode))) && curr != null) {
-    if (c_idx <= 0) break;
-    if (curr.firstEdge != 0) hasMultiLink = true;
-    let astNode = curr.astNode;
-    let isPure = astNode != 0 && isPureErrorNode(astNode);
-    if (isPure) {
-      t_globalReduceCollected[c_idx--] = astNode;
-    } else {
-      t_globalReduceCollected[c_idx--] = astNode;
-      if (needed > 0) needed--;
+  if (errorFree && !isList) {
+    while (needed > 0 && curr != null) {
+      if (c_idx <= 0) break;
+      if (curr.firstEdge != 0) hasMultiLink = true;
+      t_globalReduceCollected[c_idx--] = curr.astNode;
+      needed--;
+      curr = curr.prev;
     }
-    curr = curr.prev;
+  } else {
+    while ((needed > 0 || (isList && curr != null && curr.astNode != 0 && isPureErrorNode(curr.astNode))) && curr != null) {
+      if (c_idx <= 0) break;
+      if (curr.firstEdge != 0) hasMultiLink = true;
+      let astNode = curr.astNode;
+      let isPure = astNode != 0 && isPureErrorNode(astNode);
+      if (isPure) {
+        t_globalReduceCollected[c_idx--] = astNode;
+      } else {
+        t_globalReduceCollected[c_idx--] = astNode;
+        if (needed > 0) needed--;
+      }
+      curr = curr.prev;
+    }
   }
   if (curr == null && needed > 0) {
     return null;
@@ -455,21 +684,48 @@ export function processReduceAction(head: ParseHead, reduceProd: i32, pos: u32, 
   // Case A: Linear path (no DAG diamonds along the popped chain; base head `curr` is not popped)
   if (!hasMultiLink && curr != null) {
     let actualCount: i32 = (MAX_CHILD_NODES as i32) - 1 - c_idx;
-    for (let k: i32 = 0; k < actualCount; k++) {
-      t_globalChildNodes[k] = t_globalReduceCollected[c_idx + 1 + k];
-    }
     let nextState = lookupGoto(curr.state, lhsSym);
     if (nextState == -1) return null;
 
     let isFragile = isConflict;
-    let parentNode = constructReducedParentNode(lhsSym, reduceProd, t_globalChildNodes, 0, actualCount, curr.state, head.balanceHash, isFragile);
+    let canMove = !isConflict && activeHeadsCount == 1 && nextHeadsCount == 0 && pausedHeadsCount == 0 && !head.hasMergeAncestor && errorFree;
+    let parentNode = reduceOrDeferNode(
+      canDefer,
+      lhsSym,
+      reduceProd,
+      changetype<UnmanagedInt32Array>(t_globalReduceCollected),
+      c_idx + 1,
+      actualCount,
+      curr.state,
+      head.balanceHash,
+      isFragile,
+      canMove
+    );
     return allocReducedHead(head, nextState, parentNode, curr, reduceProd, 0);
   }
 
   // Case B: Multi-link path pop across GSS diamonds (Tree-sitter ts_stack_pop_count)
   initPopPathBuffers();
   g_popPathCount = 0;
-  dfsPopPaths(head, popCount, isList, 0, 0);
+  if (popCount == 1 && errorFree && !isList) {
+    let currPrev = head.prev;
+    if (currPrev != null) {
+      t_popDfsNodes[0] = head.astNode as i32;
+      recordPopPath(currPrev, 1, 0);
+    }
+    let edgePtr = head.firstEdge;
+    while (edgePtr != 0 && g_popPathCount < MAX_POP_PATHS) {
+      let edge = changetype<GssEdge>(edgePtr);
+      let target = edge.targetHead;
+      if (target != null) {
+        t_popDfsNodes[0] = edge.astNode as i32;
+        recordPopPath(target, 1, edge.dynamicPrec);
+      }
+      edgePtr = edge.nextEdge;
+    }
+  } else {
+    dfsPopPaths(head, popCount, isList, 0, 0);
+  }
 
   if (g_popPathCount == 0) return null;
 
@@ -484,7 +740,7 @@ export function processReduceAction(head: ParseHead, reduceProd: i32, pos: u32, 
     let pNextState = lookupGoto(bHead.state, lhsSym);
     if (pNextState == -1) continue;
 
-    let parentNode = constructReducedParentNode(lhsSym, reduceProd, t_popPathNodes, p * MAX_POP_DEPTH, pCount, bHead.state, head.balanceHash, isFragile);
+    let parentNode = reduceOrDeferNode(canDefer, lhsSym, reduceProd, t_popPathNodes, p * MAX_POP_DEPTH, pCount, bHead.state, head.balanceHash, isFragile, false);
     let newHead = allocReducedHead(head, pNextState, parentNode, bHead, reduceProd, pDynDelta);
 
     if (primaryHead == null) {
@@ -505,7 +761,7 @@ export function processReduceAction(head: ParseHead, reduceProd: i32, pos: u32, 
  */
 export function breakdownTopOfStack(head: ParseHead): ParseHead | null {
   let topNode = head.astNode;
-  if (topNode == 0) return null;
+  if (topNode == 0 || isDeferredNode(topNode)) return null;
   let flags = getNodeFlags(topNode);
   if ((flags & FLAG_EXTRACTED) == 0) return null;
   let firstC = getNodeFirstChild(topNode);
@@ -731,6 +987,7 @@ function getTailLength(tailPtr: u32): i32 {
  * @param head The accepting parse head.
  */
 export function processAcceptAction(head: ParseHead): void {
+  materializeHeadSpine(head);
   let t_curr: ParseHead | null = head;
   let t_bytes: u32 = 0;
   let t_count: u32 = 0;

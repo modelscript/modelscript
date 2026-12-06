@@ -1,0 +1,12 @@
+{
+  "id": "matlab-01-lorenz-rhs",
+  "lang": "matlab",
+  "subFormats": ["matlab"],
+  "difficulty": 1,
+  "title": "Lorenz Attractor ODE Right-Hand Side",
+  "description": "Classic 1984 MATLAB M-file function defining the chaotic Lorenz attractor differential system.",
+  "category": "Retro Engineering",
+  "tags": ["matlab", "ode", "lorenz"],
+  "activeFile": "lorenz_rhs.m",
+  "isDefaultStarter": true
+}

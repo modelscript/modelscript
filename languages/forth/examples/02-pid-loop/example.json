@@ -1,0 +1,12 @@
+{
+  "id": "forth-02-pid-loop",
+  "lang": "forth",
+  "subFormats": ["forth"],
+  "difficulty": 2,
+  "title": "Stack-Based Integer PI Controller",
+  "description": "Embedded Forth PI control loop accumulating error into an INTEGRAL variable via +! and computing weighted proportional-integral output on the data stack.",
+  "category": "Retro Engineering",
+  "tags": ["forth"],
+  "activeFile": "pid.4th",
+  "isDefaultStarter": false
+}

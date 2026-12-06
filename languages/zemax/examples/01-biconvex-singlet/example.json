@@ -1,0 +1,12 @@
+{
+  "id": "zemax-01-biconvex-singlet",
+  "lang": "zemax",
+  "subFormats": ["zemax"],
+  "difficulty": 1,
+  "title": "Biconvex Singlet (Zemax)",
+  "description": "Symmetric N-BK7 biconvex singlet lens (f ≈ 100 mm, ENPD 25 mm) in sequential Zemax .zmx prescription format.",
+  "category": "Retro Engineering",
+  "tags": ["zemax"],
+  "activeFile": "singlet.zmx",
+  "isDefaultStarter": true
+}

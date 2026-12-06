@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
+import type { CParamSpec, CPrototypeSpec } from "@modelscript/formal";
 import { createWasmParser, createWasmParserSync, type SyntaxNode, type TreeSitterParser } from "../src-gen/bindings.js";
 import { CAstParser, parseCScript, tokenizeC, type CExpr, type CStmt, type CSwitchCase, type CToken } from "./ast.js";
 import {
+  extractBindCCPrototypes,
   scrapeCHeader,
   type CFunctionParam,
   type CFunctionPrototype,
@@ -38,15 +40,40 @@ import {
   createCCfgTransferFunctions,
   CtoCFGLowerer,
   formatCExpr,
+  verifyCCfgExtended,
   type CCfgEdgeCondition,
+  type CCfgExtendedOptions,
+  type CCfgExtendedResult,
   type CCfgTransferFunctions,
   type CCfgTransferOptions,
+  type CKnownBitsDiagnostic,
   type COwnershipAnalysisResult,
+  type CTypestateCfgDiagnostic,
 } from "./formal/c-cfg-lowerer.js";
+import {
+  verifyCShape,
+  type CShapeDiagnostic,
+  type CShapeDiagnosticCode,
+  type CShapeFunctionSummary,
+  type CShapeVerificationOptions,
+  type CShapeVerificationResult,
+} from "./formal/shape-verifier.js";
+import {
+  verifyCTaintAndBuffers,
+  type CTaintBufferDiagnostic,
+  type CTaintBufferDiagnosticCode,
+  type CTaintBufferOptions,
+  type CTaintBufferResult,
+  type CTaintFunctionSummary,
+} from "./formal/taint-buffer-verifier.js";
 import {
   needsWasmC11Cst,
   verifyCRoutine,
   verifyCRoutineCFG,
+  verifyCRoutineUnified,
+  type CUnifiedDiagnostic,
+  type CUnifiedVerificationOptions,
+  type CUnifiedVerificationResult,
   type CVerificationDiagnostic,
   type CVerificationDiagnosticCode,
   type CVerificationOptions,
@@ -65,6 +92,7 @@ import {
   type CDiagnosticTag,
   type CEmitOptions,
   type CLintOptions,
+  type FormalCAnalysisFacts,
 } from "./lints/index.js";
 import { evaluateCondition, preprocessCSegment, type CPreprocessOptions, type PreprocessedC } from "./preprocessor.js";
 
@@ -81,6 +109,7 @@ export {
   createCCfgTransferFunctions,
   CtoCFGLowerer,
   evaluateCondition,
+  extractBindCCPrototypes,
   formatCExpr,
   generateModelicaFunction,
   generateModelicaRecord,
@@ -98,14 +127,20 @@ export {
   simulateCRoutine,
   simulateCWorkspace,
   tokenizeC,
+  verifyCCfgExtended,
   verifyCRoutine,
   verifyCRoutineCFG,
+  verifyCRoutineUnified,
+  verifyCShape,
+  verifyCTaintAndBuffers,
 };
 
 export * from "./lsp.js";
 
 export type {
   CCfgEdgeCondition,
+  CCfgExtendedOptions,
+  CCfgExtendedResult,
   CCfgTransferFunctions,
   CCfgTransferOptions,
   CDaeLoweringResult,
@@ -118,11 +153,19 @@ export type {
   CExpr,
   CFunctionParam,
   CFunctionPrototype,
+  CKnownBitsDiagnostic,
   CLintOptions,
   CompiledCComponent,
   CompiledWasmCProgram,
   COwnershipAnalysisResult,
+  CParamSpec,
   CPreprocessOptions,
+  CPrototypeSpec,
+  CShapeDiagnostic,
+  CShapeDiagnosticCode,
+  CShapeFunctionSummary,
+  CShapeVerificationOptions,
+  CShapeVerificationResult,
   CSimulationOptions,
   CSimulationResult,
   CStepFunction,
@@ -130,12 +173,22 @@ export type {
   CStructDefinition,
   CStructField,
   CSwitchCase,
+  CTaintBufferDiagnostic,
+  CTaintBufferDiagnosticCode,
+  CTaintBufferOptions,
+  CTaintBufferResult,
+  CTaintFunctionSummary,
   CToken,
+  CTypestateCfgDiagnostic,
+  CUnifiedDiagnostic,
+  CUnifiedVerificationOptions,
+  CUnifiedVerificationResult,
   CVerificationDiagnostic,
   CVerificationDiagnosticCode,
   CVerificationOptions,
   CVerificationResult,
   CWorkspaceFile,
+  FormalCAnalysisFacts,
   NumericInterval,
   PointerAbstractState,
   PointerStatus,

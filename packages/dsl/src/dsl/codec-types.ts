@@ -29,8 +29,14 @@ export interface BinaryFixedStrCodec {
 
 export interface BinaryLenPrefixedStrCodec {
   readonly kind: "lenPrefixedStr";
-  readonly lengthCodec: BinaryScalarKind;
+  readonly lengthCodec: BinaryScalarKind | "uleb128";
   readonly endian?: Endianness | undefined;
+}
+
+export interface BinaryAsciiIntCodec {
+  readonly kind: "asciiInt";
+  readonly byteLength: number;
+  readonly radix: 8 | 10 | 16;
 }
 
 export type BinaryExprOp = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "<<" | ">>";
@@ -171,10 +177,115 @@ export interface BinarySwitchCodec {
   readonly defaultCase?: BinaryCodecNode | undefined;
 }
 
+export interface BinaryAtOffsetCodec {
+  readonly kind: "atOffset";
+  readonly offset: BinaryExpr;
+  readonly inner: BinaryCodecNode;
+  /** Optional header field name to backpatch with the written byte offset during `encode`. */
+  readonly backpatchField?: string | undefined;
+}
+
+export type BinaryChecksumAlgo = "crc16-modbus" | "crc32" | "adler32" | "ustar-sum" | "sum32";
+
+export interface BinaryChecksumCodec {
+  readonly kind: "checksum";
+  readonly algo: BinaryChecksumAlgo;
+  readonly range: { readonly start: BinaryExpr; readonly end?: BinaryExpr | undefined };
+  readonly target: BinaryScalarKind | "ascii-octal-8";
+  readonly endian?: Endianness | undefined;
+  readonly verify?: boolean | undefined;
+}
+
+export interface BinaryTypedArrayCodec {
+  readonly kind: "typedArray";
+  readonly scalar: BinaryScalarKind;
+  readonly count: BinaryExpr;
+  readonly endian?: Endianness | undefined;
+}
+
+export type BinaryCompressionAlgo = "zlib" | "deflate" | "gzip";
+
+export interface BinaryCompressedCodec {
+  readonly kind: "compressed";
+  readonly algo: BinaryCompressionAlgo;
+  readonly length: BinaryExpr;
+  readonly inner: BinaryCodecNode;
+}
+
+export interface BinaryBase64Codec {
+  readonly kind: "base64";
+  readonly length: BinaryExpr;
+  readonly inner: BinaryCodecNode;
+}
+
+export interface BinaryModalCodec {
+  readonly kind: "modal";
+  readonly register: string;
+  readonly inner: BinaryCodecNode;
+}
+
+export interface BinaryDeltaArrayCodec {
+  readonly kind: "deltaArray";
+  readonly element: BinaryScalarKind | "sleb128" | "zigzag";
+  readonly count: BinaryExpr;
+  readonly dimensions: 1 | 2 | 3;
+  readonly endian?: Endianness | undefined;
+}
+
+export type BinaryRepeatStop =
+  | { readonly kind: "tag"; readonly tagScalar?: BinaryScalarKind | undefined; readonly tag: number }
+  | { readonly kind: "zeroBlock"; readonly size: number }
+  | { readonly kind: "predicate"; readonly predicate: BinaryPredicate };
+
+export interface BinaryRepeatUntilCodec {
+  readonly kind: "repeatUntil";
+  readonly stop: BinaryRepeatStop;
+  readonly item: BinaryCodecNode;
+}
+
+export interface BinaryBTreeIndexCodec {
+  readonly kind: "btreeIndex";
+  readonly name: string;
+  readonly sourceTable: string;
+  readonly keyType: "u32" | "u64" | "i64" | "f64" | "str";
+  readonly keyField: string;
+  readonly valueField?: string | undefined;
+  readonly order?: number | undefined;
+  readonly onDisk?:
+    | {
+        readonly rootOffset: BinaryExpr;
+        readonly pageSize: number;
+      }
+    | undefined;
+}
+
+export interface BinaryRTreeIndexCodec {
+  readonly kind: "rtreeIndex";
+  readonly name: string;
+  readonly sourceTable: string;
+  readonly dimensions: 2 | 3;
+  readonly boundsFields: {
+    readonly minX: string;
+    readonly minY: string;
+    readonly maxX: string;
+    readonly maxY: string;
+    readonly minZ?: string | undefined;
+    readonly maxZ?: string | undefined;
+  };
+  readonly nodeCapacity?: number | undefined;
+  readonly onDisk?:
+    | {
+        readonly rootOffset: BinaryExpr;
+        readonly pageSize: number;
+      }
+    | undefined;
+}
+
 export type BinaryCodecNode =
   | BinaryScalarCodec
   | BinaryFixedStrCodec
   | BinaryLenPrefixedStrCodec
+  | BinaryAsciiIntCodec
   | BinaryBytesCodec
   | BinaryMagicCodec
   | BinaryAlignCodec
@@ -189,8 +300,18 @@ export type BinaryCodecNode =
   | BinarySoaTableCodec
   | BinaryRepeatCodec
   | BinaryRepeatUntilEofCodec
+  | BinaryRepeatUntilCodec
   | BinaryWhenCodec
-  | BinarySwitchCodec;
+  | BinarySwitchCodec
+  | BinaryAtOffsetCodec
+  | BinaryChecksumCodec
+  | BinaryTypedArrayCodec
+  | BinaryCompressedCodec
+  | BinaryBase64Codec
+  | BinaryModalCodec
+  | BinaryDeltaArrayCodec
+  | BinaryBTreeIndexCodec
+  | BinaryRTreeIndexCodec;
 
 export interface BinaryCodecDefinition {
   readonly name: string;
@@ -237,10 +358,16 @@ export const codec = {
     trim,
   }),
 
-  lenPrefixedStr: (lengthCodec: BinaryScalarKind = "u32", e?: Endianness): BinaryLenPrefixedStrCodec => ({
+  lenPrefixedStr: (lengthCodec: BinaryScalarKind | "uleb128" = "u32", e?: Endianness): BinaryLenPrefixedStrCodec => ({
     kind: "lenPrefixedStr",
     lengthCodec,
     endian: e,
+  }),
+
+  asciiInt: (byteLength: number, radix: 8 | 10 | 16 = 10): BinaryAsciiIntCodec => ({
+    kind: "asciiInt",
+    byteLength,
+    radix,
   }),
 
   bytes: (length: BinaryExpr): BinaryBytesCodec => ({ kind: "bytes", length }),
@@ -374,6 +501,119 @@ export const codec = {
     cases,
     defaultCase,
   }),
+
+  atOffset: (
+    offset: BinaryExpr,
+    inner: BinaryCodecNode,
+    opts?: { backpatchField?: string | undefined },
+  ): BinaryAtOffsetCodec => ({
+    kind: "atOffset",
+    offset,
+    inner,
+    backpatchField: opts?.backpatchField ?? (typeof offset === "string" ? offset : undefined),
+  }),
+
+  checksum: (
+    algo: BinaryChecksumAlgo,
+    range: { start: BinaryExpr; end?: BinaryExpr | undefined },
+    target: BinaryScalarKind | "ascii-octal-8" = "u16",
+    opts?: { endian?: Endianness | undefined; verify?: boolean | undefined },
+  ): BinaryChecksumCodec => ({
+    kind: "checksum",
+    algo,
+    range,
+    target,
+    endian: opts?.endian,
+    verify: opts?.verify,
+  }),
+
+  typedArray: (scalar: BinaryScalarKind, count: BinaryExpr, endian?: Endianness): BinaryTypedArrayCodec => ({
+    kind: "typedArray",
+    scalar,
+    count,
+    endian,
+  }),
+
+  compressed: (algo: BinaryCompressionAlgo, length: BinaryExpr, inner: BinaryCodecNode): BinaryCompressedCodec => ({
+    kind: "compressed",
+    algo,
+    length,
+    inner,
+  }),
+
+  base64: (length: BinaryExpr, inner: BinaryCodecNode): BinaryBase64Codec => ({
+    kind: "base64",
+    length,
+    inner,
+  }),
+
+  modal: (register: string, inner: BinaryCodecNode): BinaryModalCodec => ({
+    kind: "modal",
+    register,
+    inner,
+  }),
+
+  deltaArray: (
+    element: BinaryScalarKind | "sleb128" | "zigzag",
+    count: BinaryExpr,
+    dimensions: 1 | 2 | 3 = 2,
+    endian?: Endianness,
+  ): BinaryDeltaArrayCodec => ({
+    kind: "deltaArray",
+    element,
+    count,
+    dimensions,
+    endian,
+  }),
+
+  repeatUntil: (stop: BinaryRepeatStop, item: BinaryCodecNode): BinaryRepeatUntilCodec => ({
+    kind: "repeatUntil",
+    stop,
+    item,
+  }),
+
+  btreeIndex: (opts: {
+    name: string;
+    sourceTable: string;
+    keyType: "u32" | "u64" | "i64" | "f64" | "str";
+    keyField: string;
+    valueField?: string | undefined;
+    order?: number | undefined;
+    onDisk?: { rootOffset: BinaryExpr; pageSize: number } | undefined;
+  }): BinaryBTreeIndexCodec => ({
+    kind: "btreeIndex",
+    name: opts.name,
+    sourceTable: opts.sourceTable,
+    keyType: opts.keyType,
+    keyField: opts.keyField,
+    valueField: opts.valueField,
+    order: opts.order,
+    onDisk: opts.onDisk,
+  }),
+
+  rtreeIndex: (opts: {
+    name: string;
+    sourceTable: string;
+    dimensions: 2 | 3;
+    boundsFields: {
+      minX: string;
+      minY: string;
+      maxX: string;
+      maxY: string;
+      minZ?: string | undefined;
+      maxZ?: string | undefined;
+    };
+    nodeCapacity?: number | undefined;
+    onDisk?: { rootOffset: BinaryExpr; pageSize: number } | undefined;
+  }): BinaryRTreeIndexCodec => ({
+    kind: "rtreeIndex",
+    name: opts.name,
+    sourceTable: opts.sourceTable,
+    dimensions: opts.dimensions,
+    boundsFields: opts.boundsFields,
+    nodeCapacity: opts.nodeCapacity,
+    onDisk: opts.onDisk,
+  }),
 };
 
 /**
@@ -407,7 +647,18 @@ export function staticByteSize(node: BinaryCodecNode): number | null {
       }
       return null;
     case "fixedStr":
+    case "asciiInt":
       return node.byteLength;
+    case "checksum":
+      if (node.target === "ascii-octal-8") return 8;
+      return staticByteSize({ kind: "scalar", scalar: node.target });
+    case "typedArray": {
+      if (typeof node.count !== "number") return null;
+      const es = staticByteSize({ kind: "scalar", scalar: node.scalar });
+      return es !== null ? es * node.count : null;
+    }
+    case "modal":
+      return staticByteSize(node.inner);
     case "bytes":
       return typeof node.length === "number" ? node.length : null;
     case "magic":

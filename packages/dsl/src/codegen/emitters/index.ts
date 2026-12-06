@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./binary-indexes.js";
 export * from "./codec-emitter.js";
 export * from "./emit_wat.js";
 export * from "./emit_webgpu.js";

@@ -103,7 +103,7 @@ OWL2 ontologies can be queried, projected, and validated using ModelScript's pol
 # Project OWL 2 DL class hierarchies and axioms into formal SysML v2 part definitions
 msx polyglot project SpacecraftOntology.ofn --target=sysml2 --out=Spacecraft.sysml
 
-# Cross-query ontology symbols and digital thread twins in the unified Salsa index
+# Cross-query ontology symbols and digital thread links in the unified Salsa index
 msx polyglot query Spacecraft::ReactionControlPod --domain=owl2
 
 # Verify losslessness and critical pair confluence across OWL 2 TGG synchronization rules

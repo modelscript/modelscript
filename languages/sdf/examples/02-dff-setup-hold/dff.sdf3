@@ -1,0 +1,18 @@
+(DELAYFILE
+  (SDFVERSION "3.0")
+  (DESIGN "regfile")
+  (TIMESCALE 1ps)
+  (CELL
+    (CELLTYPE "DFFPOSX1")
+    (INSTANCE u_reg0)
+    (DELAY
+      (ABSOLUTE
+        (IOPATH CLK Q (110:140:180) (120:150:190))
+      )
+    )
+    (TIMINGCHECK
+      (SETUP D (posedge CLK) (45:55:70))
+      (HOLD D (posedge CLK) (15:20:30))
+    )
+  )
+)

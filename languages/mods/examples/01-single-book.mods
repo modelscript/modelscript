@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mods xmlns="http://www.loc.gov/mods/v3" version="3.8" ID="babbage-1864">
+  <titleInfo>
+    <title>Passages from the Life of a Philosopher</title>
+  </titleInfo>
+  <name type="personal">
+    <namePart type="family">Babbage</namePart>
+    <namePart type="given">Charles</namePart>
+    <role>
+      <roleTerm type="code" authority="marcrelator">aut</roleTerm>
+    </role>
+  </name>
+  <genre>book</genre>
+  <originInfo>
+    <place>
+      <placeTerm type="text">London</placeTerm>
+    </place>
+    <publisher>Longman, Green, Longman, Roberts, &amp; Green</publisher>
+    <dateIssued encoding="w3cdtf">1864</dateIssued>
+  </originInfo>
+  <identifier type="local">babbage-1864</identifier>
+</mods>

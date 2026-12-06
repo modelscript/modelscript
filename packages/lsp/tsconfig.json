@@ -8,19 +8,34 @@
   "exclude": ["node_modules", "dist"],
   "references": [
     {
+      "path": "../../languages/abc"
+    },
+    {
       "path": "../../languages/acsl"
+    },
+    {
+      "path": "../../languages/ada"
     },
     {
       "path": "../../languages/adams"
     },
     {
+      "path": "../../languages/algol60"
+    },
+    {
       "path": "../../languages/ampl"
+    },
+    {
+      "path": "../../languages/annisql"
     },
     {
       "path": "../../languages/antimony"
     },
     {
       "path": "../../languages/apdl"
+    },
+    {
+      "path": "../../languages/apl"
     },
     {
       "path": "../../languages/apt"
@@ -30,6 +45,9 @@
     },
     {
       "path": "../../languages/asam-osi"
+    },
+    {
+      "path": "../../languages/ascend"
     },
     {
       "path": "../../languages/asm"
@@ -53,7 +71,19 @@
       "path": "../../languages/autosar"
     },
     {
+      "path": "../../languages/avl"
+    },
+    {
+      "path": "../../languages/bibtex"
+    },
+    {
+      "path": "../../languages/blif"
+    },
+    {
       "path": "../../languages/bngl"
+    },
+    {
+      "path": "../../languages/bondgraph"
     },
     {
       "path": "../../languages/bufr"
@@ -65,16 +95,10 @@
       "path": "../../languages/c37118"
     },
     {
-      "path": "../cad"
-    },
-    {
       "path": "../../languages/can-dbc"
     },
     {
       "path": "../../languages/cantera"
-    },
-    {
-      "path": "../canvas"
     },
     {
       "path": "../../languages/ccsds"
@@ -95,28 +119,46 @@
       "path": "../../languages/chemkin"
     },
     {
+      "path": "../../languages/cidoc-crm"
+    },
+    {
       "path": "../../languages/cif"
+    },
+    {
+      "path": "../../languages/citygml"
+    },
+    {
+      "path": "../../languages/cldf"
     },
     {
       "path": "../../languages/comtrade"
     },
     {
+      "path": "../../languages/conllu"
+    },
+    {
       "path": "../../languages/cplex-lp"
+    },
+    {
+      "path": "../../languages/cqp"
     },
     {
       "path": "../../languages/csmp"
     },
     {
+      "path": "../../languages/csound"
+    },
+    {
       "path": "../../languages/csv"
+    },
+    {
+      "path": "../../languages/cts"
     },
     {
       "path": "../../languages/cyme"
     },
     {
       "path": "../../languages/datcom"
-    },
-    {
-      "path": "../diagram"
     },
     {
       "path": "../../languages/dicom-rt"
@@ -128,13 +170,16 @@
       "path": "../../languages/doe2"
     },
     {
-      "path": "../dsl"
-    },
-    {
       "path": "../../languages/dxf"
     },
     {
       "path": "../../languages/dynamo"
+    },
+    {
+      "path": "../../languages/eac-cpf"
+    },
+    {
+      "path": "../../languages/ead3"
     },
     {
       "path": "../../languages/easy5"
@@ -144,6 +189,12 @@
     },
     {
       "path": "../../languages/edif"
+    },
+    {
+      "path": "../../languages/edtf"
+    },
+    {
+      "path": "../../languages/elan"
     },
     {
       "path": "../../languages/endf6"
@@ -161,7 +212,10 @@
       "path": "../../languages/esterel"
     },
     {
-      "path": "../exchange"
+      "path": "../../languages/excellon"
+    },
+    {
+      "path": "../../languages/fasta"
     },
     {
       "path": "../../languages/fea"
@@ -176,10 +230,22 @@
       "path": "../../languages/fits"
     },
     {
+      "path": "../../languages/forth"
+    },
+    {
       "path": "../../languages/fortran"
     },
     {
+      "path": "../../languages/fountain"
+    },
+    {
+      "path": "../../languages/gamess"
+    },
+    {
       "path": "../../languages/gams"
+    },
+    {
+      "path": "../../languages/gasp4"
     },
     {
       "path": "../../languages/gaussian"
@@ -189,6 +255,9 @@
     },
     {
       "path": "../../languages/gdsii"
+    },
+    {
+      "path": "../../languages/gedcom"
     },
     {
       "path": "../../languages/genbank"
@@ -218,6 +287,9 @@
       "path": "../../languages/gtsuite"
     },
     {
+      "path": "../../languages/harris-matrix"
+    },
+    {
       "path": "../../languages/hdf4"
     },
     {
@@ -233,7 +305,16 @@
       "path": "../../languages/hec2"
     },
     {
+      "path": "../../languages/hpgl"
+    },
+    {
+      "path": "../../languages/humdrum"
+    },
+    {
       "path": "../../languages/ibis"
+    },
+    {
+      "path": "../../languages/idl"
     },
     {
       "path": "../../languages/iec104"
@@ -249,6 +330,9 @@
     },
     {
       "path": "../../languages/ihex"
+    },
+    {
+      "path": "../../languages/iiif"
     },
     {
       "path": "../../languages/irig106"
@@ -275,6 +359,21 @@
       "path": "../../languages/las"
     },
     {
+      "path": "../../languages/lef-def"
+    },
+    {
+      "path": "../../languages/lisp"
+    },
+    {
+      "path": "../../languages/lilypond"
+    },
+    {
+      "path": "../../languages/lmnl"
+    },
+    {
+      "path": "../../languages/lpf"
+    },
+    {
       "path": "../../languages/lps"
     },
     {
@@ -285,6 +384,9 @@
     },
     {
       "path": "../../languages/magicdraw"
+    },
+    {
+      "path": "../../languages/matlab"
     },
     {
       "path": "../../languages/matpower"
@@ -299,7 +401,13 @@
       "path": "../../languages/mdf4"
     },
     {
+      "path": "../../languages/mei"
+    },
+    {
       "path": "../../languages/melcor"
+    },
+    {
+      "path": "../../languages/mimic"
     },
     {
       "path": "../../languages/mlxtran"
@@ -311,6 +419,9 @@
       "path": "../../languages/modelscript"
     },
     {
+      "path": "../../languages/mods"
+    },
+    {
       "path": "../../languages/modflow"
     },
     {
@@ -318,6 +429,9 @@
     },
     {
       "path": "../../languages/mps"
+    },
+    {
+      "path": "../../languages/musicxml"
     },
     {
       "path": "../../languages/nasa-cdf"
@@ -350,6 +464,12 @@
       "path": "../../languages/olga"
     },
     {
+      "path": "../../languages/ontolex"
+    },
+    {
+      "path": "../../languages/omola"
+    },
+    {
       "path": "../../languages/oneliner"
     },
     {
@@ -371,16 +491,28 @@
       "path": "../../languages/optical"
     },
     {
+      "path": "../../languages/origen"
+    },
+    {
       "path": "../../languages/oscal"
     },
     {
       "path": "../../languages/owl2"
     },
     {
+      "path": "../../languages/palasm"
+    },
+    {
       "path": "../../languages/pdb"
     },
     {
+      "path": "../../languages/pds3"
+    },
+    {
       "path": "../../languages/phreeqc"
+    },
+    {
+      "path": "../../languages/plankalkul"
     },
     {
       "path": "../../languages/plcopen"
@@ -422,6 +554,9 @@
       "path": "../../languages/reqif"
     },
     {
+      "path": "../../languages/ris"
+    },
+    {
       "path": "../../languages/rinex"
     },
     {
@@ -431,7 +566,7 @@
       "path": "../../languages/rtds"
     },
     {
-      "path": "../runtime"
+      "path": "../../languages/sap"
     },
     {
       "path": "../../languages/sbml"
@@ -447,6 +582,12 @@
     },
     {
       "path": "../../languages/scl"
+    },
+    {
+      "path": "../../languages/scpi"
+    },
+    {
+      "path": "../../languages/sdf"
     },
     {
       "path": "../../languages/sdl"
@@ -470,7 +611,7 @@
       "path": "../../languages/simscript"
     },
     {
-      "path": "../simulate"
+      "path": "../../languages/simula67"
     },
     {
       "path": "../../languages/simulink"
@@ -491,6 +632,9 @@
       "path": "../../languages/spice"
     },
     {
+      "path": "../../languages/spice-kernels"
+    },
+    {
       "path": "../../languages/srec"
     },
     {
@@ -503,13 +647,28 @@
       "path": "../../languages/stl"
     },
     {
+      "path": "../../languages/strudl"
+    },
+    {
       "path": "../../languages/swmm"
     },
     {
       "path": "../../languages/sysml2"
     },
     {
+      "path": "../../languages/tagml"
+    },
+    {
+      "path": "../../languages/tei"
+    },
+    {
+      "path": "../../languages/textgrid"
+    },
+    {
       "path": "../../languages/three-mf"
+    },
+    {
+      "path": "../../languages/tle"
     },
     {
       "path": "../../languages/topas"
@@ -548,7 +707,34 @@
       "path": "../../languages/vhdl"
     },
     {
+      "path": "../../languages/vtk"
+    },
+    {
       "path": "../../languages/waterml"
+    },
+    {
+      "path": "../../languages/zemax"
+    },
+    {
+      "path": "../cad"
+    },
+    {
+      "path": "../canvas"
+    },
+    {
+      "path": "../diagram"
+    },
+    {
+      "path": "../dsl"
+    },
+    {
+      "path": "../exchange"
+    },
+    {
+      "path": "../runtime"
+    },
+    {
+      "path": "../simulate"
     }
   ]
 }

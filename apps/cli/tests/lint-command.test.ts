@@ -447,22 +447,22 @@ TRIP_ERR,08:10:00,08:10:30,STOP_A,1
     );
   });
 
-  it("checks multi-file SysML v2 + Modelica @twin correspondence and reports S4080, S4081, and S4083", async () => {
-    const twinDir = path.join(scratchDir, "tgg_twin_check");
-    fs.mkdirSync(twinDir, { recursive: true });
+  it("checks multi-file SysML v2 + Modelica @thread correspondence and reports S4080, S4081, and S4083", async () => {
+    const threadDir = path.join(scratchDir, "tgg_thread_check");
+    fs.mkdirSync(threadDir, { recursive: true });
 
-    const sysmlTwinFile = path.join(twinDir, "PumpArchitecture.sysml");
+    const sysmlThreadFile = path.join(threadDir, "PumpArchitecture.sysml");
     fs.writeFileSync(
-      sysmlTwinFile,
+      sysmlThreadFile,
       `package PumpArchitecture {
   private import ScalarValues::*;
-  metadata def twin {
+  metadata def thread {
     attribute target : String;
   }
   port def FluidPort;
 
   part def CentrifugalPump {
-    @twin { target = "Modelica::DriftedPump"; }
+    @thread { target = "Modelica::DriftedPump"; }
     attribute flowRate : Real = 10.0;
     attribute activeMode : Boolean = true;
     port inlet : FluidPort;
@@ -470,16 +470,16 @@ TRIP_ERR,08:10:00,08:10:30,STOP_A,1
   }
 
   part def OrphanActuator {
-    @twin { target = "Modelica::NonExistentActuator"; }
+    @thread { target = "Modelica::NonExistentActuator"; }
     attribute force : Real = 50.0;
   }
 }`,
       "utf-8",
     );
 
-    const moTwinFile = path.join(twinDir, "DriftedPump.mo");
+    const moThreadFile = path.join(threadDir, "DriftedPump.mo");
     fs.writeFileSync(
-      moTwinFile,
+      moThreadFile,
       `model DriftedPump
   parameter Real flowRate = 10.0;
   parameter String activeMode = "auto";
@@ -488,11 +488,11 @@ end DriftedPump;`,
       "utf-8",
     );
 
-    const { diags, exitCode } = await runLintJson({ path: sysmlTwinFile, paths: [moTwinFile] });
+    const { diags, exitCode } = await runLintJson({ path: sysmlThreadFile, paths: [moThreadFile] });
     assert.strictEqual(exitCode, 1);
     const codes = new Set(diags.map((d) => d.code));
     assert.ok(codes.has("S4080"), `Expected S4080 missing counterpart port in ${JSON.stringify(diags)}`);
     assert.ok(codes.has("S4081"), `Expected S4081 parameter/port type mismatch in ${JSON.stringify(diags)}`);
-    assert.ok(codes.has("S4083"), `Expected S4083 unresolved @twin target in ${JSON.stringify(diags)}`);
+    assert.ok(codes.has("S4083"), `Expected S4083 unresolved @thread target in ${JSON.stringify(diags)}`);
   });
 });

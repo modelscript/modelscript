@@ -10,6 +10,7 @@
 
 import {
   AxiomRecordView,
+  axiomKey,
   axiomReferencesIri,
   axiomToFSS,
   axiomToSymbolEntry,
@@ -38,6 +39,7 @@ import type {
   OntologySymbolId as SymbolId,
   OntologySymbolIndex as SymbolIndex,
 } from "./symbol-types.js";
+import { PackedSoAAxiomStore } from "./warm_start_snapshot.js";
 
 // Re-export decomposed ontology types, utilities, query engine, reasoner, and builder
 export {
@@ -59,6 +61,28 @@ export * from "./owl2-types.js";
 export { OntologyBuilder, TableauReasoner, WasmOntologyReasoner } from "./wasm-reasoner.js";
 
 // ---------------------------------------------------------------------------
+// Content Fingerprinting Helper
+// ---------------------------------------------------------------------------
+
+/**
+ * Computes a fast two-lane 32-bit FNV-1a content fingerprint over `axioms` using `hashIri64(axiomKey(ax))`.
+ */
+export function computeAxiomListFingerprint(axioms: readonly OWL2Axiom[]): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < axioms.length; i++) {
+    const ax = axioms[i];
+    if (!ax) continue;
+    const { lo, hi } = hashIri64(axiomKey(ax));
+    h1 = Math.imul(h1 ^ lo, 0x01000193);
+    h2 = Math.imul(h2 ^ hi, 0x01000193);
+  }
+  h1 = Math.imul(h1 ^ axioms.length, 0x01000193);
+  h2 = Math.imul(h2 ^ (axioms.length >>> 0), 0x01000193);
+  return `${axioms.length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+
+// ---------------------------------------------------------------------------
 // WASM-Backed Ontology Store
 // ---------------------------------------------------------------------------
 
@@ -68,10 +92,24 @@ export { OntologyBuilder, TableauReasoner, WasmOntologyReasoner } from "./wasm-r
 export class WasmOntologyStore implements IOWL2OntologyStore {
   /** Monotonically increasing store revision counter. */
   private _revision = 0;
-  /** All active OWL 2 axioms across all registered source languages. */
+  /** Lazily materialized flattened cache of all active OWL 2 axioms across all source languages. */
   private _axioms: OWL2Axiom[] = [];
+  /** Whether `_axioms` needs to be rebuilt from `_axiomsBySource`. */
+  private _axiomsDirty = true;
   /** Axioms partitioned by source language identifier. */
   private _axiomsBySource = new Map<string, OWL2Axiom[]>();
+  /** Per-partition content fingerprint used to skip unchanged re-projections in `setAxioms`. */
+  private _partitionHashes = new Map<string, string>();
+  /** O(1) set of currently declared class IRIs across all partitions. */
+  private _declaredClasses = new Set<string>();
+  /** O(1) set of currently declared individual IRIs across all partitions. */
+  private _declaredIndividuals = new Set<string>();
+  /** Total axiom count maintained incrementally across all partitions. */
+  private _totalAxiomCount = 0;
+  /** Reference counts per declared class IRI across partitions for accurate retraction. */
+  private _classDeclCounts = new Map<string, number>();
+  /** Reference counts per declared individual IRI across partitions for accurate retraction. */
+  private _indDeclCounts = new Map<string, number>();
   /** Last projected workspace version per language. */
   private _projectedVersions = new Map<string, number>();
   /** Most recent incremental delta produced by a store update. */
@@ -91,10 +129,15 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
       axiomType?: number,
       flags?: number,
     ): boolean;
+    deleteTriple?(subject: string | number, predicate: string | number, object: string | number | boolean): boolean;
     encodeLiteral?(value: number | boolean | string): number;
   } | null = null;
   /** When true, skips JS-side axiom array materialization and forwards directly to WASM. */
   private _pureWasmMode = false;
+  /** When true, bypasses JS-side axiom array materialization and packs axioms into `PackedSoAAxiomStore`. */
+  private _pureSoaMode = false;
+  /** Compact 6-word-per-row Struct-of-Arrays axiom store used when `_pureSoaMode` is enabled. */
+  private _soaStore: PackedSoAAxiomStore | null = null;
   /** Bidirectional map from numeric entity ID to IRI string. */
   private _entityIriMap = new Map<number, string>();
   /** Bidirectional map from IRI string to numeric entity ID. */
@@ -135,11 +178,12 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
       axiomType?: number,
       flags?: number,
     ): boolean;
+    deleteTriple?(subject: string | number, predicate: string | number, object: string | number | boolean): boolean;
     encodeLiteral?(value: number | boolean | string): number;
   }): void {
     this._pagedStorage = pagedStore;
     // Mirror any already-loaded axioms into the newly attached paged backend
-    for (const ax of this._axioms) {
+    for (const ax of this.axioms) {
       this._mirrorAxiomToPaged(ax);
     }
   }
@@ -153,35 +197,69 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
       axiomType?: number,
       flags?: number,
     ): boolean;
+    deleteTriple?(subject: string | number, predicate: string | number, object: string | number | boolean): boolean;
     encodeLiteral?(value: number | boolean | string): number;
   } | null {
     return this._pagedStorage;
   }
 
-  private _mirrorAxiomToPaged(ax: OWL2Axiom): void {
-    const ps = this._pagedStorage;
-    if (!ps) return;
+  private _axiomToPagedTriple(
+    ax: OWL2Axiom,
+    ps: NonNullable<WasmOntologyStore["_pagedStorage"]>,
+  ): { s: string; p: string; o: string | number; axiomType: number } | null {
     if (ax.type === "SubClassOf") {
-      ps.insertTriple(
-        ax.subClassIri,
-        "http://www.w3.org/2000/01/rdf-schema#subClassOf",
-        ax.superClassIri,
-        AXIOM_SUBCLASS_OF,
-      );
-    } else if (ax.type === "ClassAssertion") {
-      ps.insertTriple(
-        ax.individualIri,
-        "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
-        ax.classIri,
-        AXIOM_CLASS_ASSERT,
-      );
-    } else if (ax.type === "ObjectPropertyAssertion") {
-      ps.insertTriple(ax.subjectIri, ax.propertyIri, ax.objectIri, AXIOM_OBJ_PROP_ASSERT);
-    } else if (ax.type === "DataPropertyAssertion") {
+      return {
+        s: ax.subClassIri,
+        p: "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+        o: ax.superClassIri,
+        axiomType: AXIOM_SUBCLASS_OF,
+      };
+    }
+    if (ax.type === "ClassAssertion") {
+      return {
+        s: ax.individualIri,
+        p: "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+        o: ax.classIri,
+        axiomType: AXIOM_CLASS_ASSERT,
+      };
+    }
+    if (ax.type === "ObjectPropertyAssertion") {
+      return {
+        s: ax.subjectIri,
+        p: ax.propertyIri,
+        o: ax.objectIri,
+        axiomType: AXIOM_OBJ_PROP_ASSERT,
+      };
+    }
+    if (ax.type === "DataPropertyAssertion") {
       const num = Number(ax.value);
       const objVal =
         ps.encodeLiteral && ax.value.trim() !== "" && !Number.isNaN(num) ? ps.encodeLiteral(num) : ax.value;
-      ps.insertTriple(ax.subjectIri, ax.propertyIri, objVal, AXIOM_DATA_PROP_ASSERT);
+      return {
+        s: ax.subjectIri,
+        p: ax.propertyIri,
+        o: objVal,
+        axiomType: AXIOM_DATA_PROP_ASSERT,
+      };
+    }
+    return null;
+  }
+
+  private _mirrorAxiomToPaged(ax: OWL2Axiom): void {
+    const ps = this._pagedStorage;
+    if (!ps) return;
+    const triple = this._axiomToPagedTriple(ax, ps);
+    if (triple) {
+      ps.insertTriple(triple.s, triple.p, triple.o, triple.axiomType);
+    }
+  }
+
+  private _unmirrorAxiomFromPaged(ax: OWL2Axiom): void {
+    const ps = this._pagedStorage;
+    if (!ps?.deleteTriple) return;
+    const triple = this._axiomToPagedTriple(ax, ps);
+    if (triple) {
+      ps.deleteTriple(triple.s, triple.p, triple.o);
     }
   }
 
@@ -193,6 +271,29 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
   /** Whether pure-WASM mode is currently enabled. */
   public get isPureWasmMode(): boolean {
     return this._pureWasmMode;
+  }
+
+  /** Enables or disables pure-SoA mode (packing axioms directly into `PackedSoAAxiomStore`). */
+  public setPureSoaMode(enabled: boolean): void {
+    this._pureSoaMode = enabled;
+    if (enabled) {
+      if (!this._soaStore) {
+        this._soaStore = new PackedSoAAxiomStore();
+      }
+    } else {
+      this._soaStore?.clear();
+      this._soaStore = null;
+    }
+  }
+
+  /** Whether pure-SoA mode is currently enabled. */
+  public get isPureSoaMode(): boolean {
+    return this._pureSoaMode;
+  }
+
+  /** Backing `PackedSoAAxiomStore` when pure-SoA mode is enabled, or `null`. */
+  public get soaStore(): PackedSoAAxiomStore | null {
+    return this._soaStore;
   }
 
   /** Interns an IRI string into a 32-bit entity ID (synchronized with the WASM entity dictionary). */
@@ -443,9 +544,30 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
     return this._revision;
   }
 
-  /** All OWL 2 axioms currently held in the store. */
+  /** All OWL 2 axioms currently held in the store (lazily materialized from partitions). */
   get axioms(): readonly OWL2Axiom[] {
+    if (this._axiomsDirty) {
+      const allAxioms: OWL2Axiom[] = [];
+      for (const langAxioms of this._axiomsBySource.values()) {
+        for (let i = 0; i < langAxioms.length; i++) {
+          const ax = langAxioms[i];
+          if (ax !== undefined) allAxioms.push(ax);
+        }
+      }
+      this._axioms = allAxioms;
+      this._axiomsDirty = false;
+    }
     return this._axioms;
+  }
+
+  /** O(1) read-only set of currently declared class IRIs across all partitions. */
+  get declaredClasses(): ReadonlySet<string> {
+    return this._declaredClasses;
+  }
+
+  /** O(1) read-only set of currently declared individual IRIs across all partitions. */
+  get declaredIndividuals(): ReadonlySet<string> {
+    return this._declaredIndividuals;
   }
 
   /** Read-only map of axioms grouped by source language. */
@@ -463,7 +585,10 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
     if (this._wasmInstance?.ontology_getAxiomCount) {
       return this._wasmInstance.ontology_getAxiomCount();
     }
-    return this._axioms.length;
+    if (this._pureSoaMode && this._soaStore) {
+      return this._soaStore.count;
+    }
+    return this._totalAxiomCount;
   }
 
   /** Registers a source engineering language for workspace projection. */
@@ -473,26 +598,144 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
     }
   }
 
+  private _sourceLangId(sourceLang: string): number {
+    return sourceLang === "modelica" ? 1 : sourceLang === "sysml2" ? 2 : sourceLang === "step" ? 3 : 0;
+  }
+
+  private _updateDeclCount(counts: Map<string, number>, set: Set<string>, iri: string, delta: 1 | -1): void {
+    const next = (counts.get(iri) ?? 0) + delta;
+    if (next <= 0) {
+      counts.delete(iri);
+      set.delete(iri);
+    } else {
+      counts.set(iri, next);
+      if (delta > 0) set.add(iri);
+    }
+  }
+
+  private _applyDeclaredList(axioms: readonly OWL2Axiom[], sign: 1 | -1): void {
+    if (axioms.length === 0) return;
+    const seenClasses = new Set<string>();
+    const seenIndividuals = new Set<string>();
+    for (let i = 0; i < axioms.length; i++) {
+      const ax = axioms[i];
+      if (!ax) continue;
+      if (ax.type === "ClassDeclaration") {
+        if (seenClasses.has(ax.iri)) continue;
+        seenClasses.add(ax.iri);
+        this._updateDeclCount(this._classDeclCounts, this._declaredClasses, ax.iri, sign);
+      } else if (ax.type === "IndividualDeclaration") {
+        if (seenIndividuals.has(ax.iri)) continue;
+        seenIndividuals.add(ax.iri);
+        this._updateDeclCount(this._indDeclCounts, this._declaredIndividuals, ax.iri, sign);
+      }
+    }
+  }
+
+  private _applyDeclaredDelta(delta: OWL2AxiomDelta): void {
+    this._applyDeclaredList(delta.retractions, -1);
+    this._applyDeclaredList(delta.assertions, 1);
+  }
+
+  private _encodeDeltaRecords(axioms: readonly OWL2Axiom[], langId: number, out: number[]): void {
+    for (let i = 0; i < axioms.length; i++) {
+      const ax = axioms[i];
+      if (!ax) continue;
+      const m = axiomToTypeAndIris(ax);
+      if (!m) continue;
+      const sId = m.sIri ? this.internIri(m.sIri) : 0;
+      const pId = m.pIri ? this.internIri(m.pIri) : 0;
+      const oId = m.oIri ? this.internIri(m.oIri) : 0;
+      const typeAndLang = ((m.type & 0xffff) | ((langId & 0xffff) << 16)) >>> 0;
+      out.push(typeAndLang, sId, pId, oId, m.flags ?? 0, m.extra ?? 0);
+    }
+  }
+
+  /** Incrementally mirrors `delta` into the attached WASM store via `ontology_applyDelta`. */
+  private _syncDeltaToWasm(sourceLang: string, delta: OWL2AxiomDelta): boolean {
+    const wasm = this._wasmInstance;
+    if (!wasm?.ontology_applyDelta || !wasm.memory || !wasm.alloc || !wasm.free) {
+      return false;
+    }
+
+    const langId = this._sourceLangId(sourceLang);
+    const addRecords: number[] = [];
+    const retractRecords: number[] = [];
+    this._encodeDeltaRecords(delta.assertions, langId, addRecords);
+    this._encodeDeltaRecords(delta.retractions, langId, retractRecords);
+
+    const addCount = addRecords.length / 6;
+    const retractCount = retractRecords.length / 6;
+    if (addCount === 0 && retractCount === 0) return true;
+
+    const addPtr = addCount > 0 ? wasm.alloc(addRecords.length * 4) : 0;
+    const retPtr = retractCount > 0 ? wasm.alloc(retractRecords.length * 4) : 0;
+    try {
+      if ((addCount > 0 && addPtr === 0) || (retractCount > 0 && retPtr === 0)) {
+        return false;
+      }
+      if (addCount > 0 && addPtr !== 0) {
+        new Uint32Array(wasm.memory.buffer, addPtr, addRecords.length).set(addRecords);
+      }
+      if (retractCount > 0 && retPtr !== 0) {
+        new Uint32Array(wasm.memory.buffer, retPtr, retractRecords.length).set(retractRecords);
+      }
+      wasm.ontology_applyDelta(addCount, addPtr, retractCount, retPtr);
+      return true;
+    } finally {
+      if (addPtr !== 0) wasm.free(addPtr);
+      if (retPtr !== 0) wasm.free(retPtr);
+    }
+  }
+
+  /** Forwards `axioms` directly to the attached WASM store via `ontology_addAxiom64`. */
+  private _forwardAxiomsToWasm(sourceLang: string, axioms: readonly OWL2Axiom[]): void {
+    if (!this._wasmInstance?.ontology_addAxiom64) return;
+    const langId = this._sourceLangId(sourceLang);
+    for (let i = 0; i < axioms.length; i++) {
+      const ax = axioms[i];
+      if (!ax) continue;
+      const mapped = axiomToTypeAndIris(ax);
+      if (mapped) {
+        this.addAxiomDirect64(
+          mapped.type,
+          langId,
+          mapped.sIri,
+          mapped.pIri,
+          mapped.oIri,
+          mapped.flags ?? 0,
+          mapped.extra ?? 0,
+        );
+      }
+    }
+  }
+
+  /** Packs `axioms` directly into `_soaStore` under `partitionKey` without retaining JS axiom objects. */
+  private _packAxiomsToSoa(axioms: readonly OWL2Axiom[], partitionKey?: string): PackedSoAAxiomStore {
+    const soa = this._soaStore ?? (this._soaStore = new PackedSoAAxiomStore());
+    for (let i = 0; i < axioms.length; i++) {
+      const ax = axioms[i];
+      if (!ax) continue;
+      const mapped = axiomToTypeAndIris(ax);
+      if (mapped) {
+        soa.insertPacked(
+          mapped.type,
+          mapped.sIri,
+          mapped.pIri,
+          mapped.oIri,
+          mapped.flags ?? 0,
+          mapped.extra ?? 0,
+          partitionKey,
+        );
+      }
+    }
+    return soa;
+  }
+
   /** Appends `axioms` to the partition for `sourceLang` and returns the resulting delta. */
   addAxioms(sourceLang: string, axioms: OWL2Axiom[]): OWL2AxiomDelta {
     // Forward to WASM instance directly if present
-    if (this._wasmInstance?.ontology_addAxiom64) {
-      const langId = sourceLang === "modelica" ? 1 : sourceLang === "sysml2" ? 2 : sourceLang === "step" ? 3 : 0;
-      for (const ax of axioms) {
-        const mapped = axiomToTypeAndIris(ax);
-        if (mapped) {
-          this.addAxiomDirect64(
-            mapped.type,
-            langId,
-            mapped.sIri,
-            mapped.pIri,
-            mapped.oIri,
-            mapped.flags ?? 0,
-            mapped.extra ?? 0,
-          );
-        }
-      }
-    }
+    this._forwardAxiomsToWasm(sourceLang, axioms);
 
     // Forward to attached unified PagedStorageEngine if present
     if (this._pagedStorage) {
@@ -501,23 +744,35 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
       }
     }
 
-    if (this._pureWasmMode) {
-      this._lastDelta = { retractions: [], assertions: axioms };
+    if (this._pureSoaMode) {
+      const soa = this._packAxiomsToSoa(axioms, sourceLang);
+      const delta: OWL2AxiomDelta = { retractions: [], assertions: axioms };
+      this._partitionHashes.delete(sourceLang);
+      this._totalAxiomCount = soa.count;
+      this._applyDeclaredDelta(delta);
+      this._lastDelta = delta;
       this._revision++;
-      return this._lastDelta;
+      return delta;
+    }
+
+    if (this._pureWasmMode) {
+      const delta: OWL2AxiomDelta = { retractions: [], assertions: axioms };
+      this._totalAxiomCount += axioms.length;
+      this._applyDeclaredDelta(delta);
+      this._lastDelta = delta;
+      this._revision++;
+      return delta;
     }
 
     const previousAxioms = this._axiomsBySource.get(sourceLang) ?? [];
     const updatedAxioms = [...previousAxioms, ...axioms];
     this._axiomsBySource.set(sourceLang, updatedAxioms);
-
-    const allAxioms: OWL2Axiom[] = [];
-    for (const langAxioms of this._axiomsBySource.values()) {
-      allAxioms.push(...langAxioms);
-    }
+    this._partitionHashes.set(sourceLang, computeAxiomListFingerprint(updatedAxioms));
+    this._totalAxiomCount += axioms.length;
+    this._axiomsDirty = true;
 
     const delta = computeDelta(previousAxioms, updatedAxioms);
-    this._axioms = allAxioms;
+    this._applyDeclaredDelta(delta);
     this._lastDelta = delta;
     this._revision++;
     return delta;
@@ -530,7 +785,7 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
     this._entityIriMap.clear();
     this._iriEntityMap.clear();
     for (const [srcLang, langAxioms] of this._axiomsBySource) {
-      const langId = srcLang === "modelica" ? 1 : srcLang === "sysml2" ? 2 : srcLang === "step" ? 3 : 0;
+      const langId = this._sourceLangId(srcLang);
       for (const ax of langAxioms) {
         const mapped = axiomToTypeAndIris(ax);
         if (mapped) {
@@ -550,18 +805,63 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
 
   /** Replaces all axioms for `sourceLang` with `axioms` and returns the resulting delta. */
   setAxioms(sourceLang: string, axioms: OWL2Axiom[]): OWL2AxiomDelta {
-    const previousAxioms = this._axiomsBySource.get(sourceLang) ?? [];
-    this._axiomsBySource.set(sourceLang, axioms);
+    const nextHash = computeAxiomListFingerprint(axioms);
 
-    const allAxioms: OWL2Axiom[] = [];
-    for (const langAxioms of this._axiomsBySource.values()) {
-      allAxioms.push(...langAxioms);
+    if (this._pureSoaMode) {
+      if (this._partitionHashes.get(sourceLang) === nextHash) {
+        const emptyDelta: OWL2AxiomDelta = { assertions: [], retractions: [] };
+        this._lastDelta = emptyDelta;
+        return emptyDelta;
+      }
+      const soa = this._soaStore ?? (this._soaStore = new PackedSoAAxiomStore());
+      soa.retractPartition(sourceLang);
+      this._packAxiomsToSoa(axioms, sourceLang);
+      this._partitionHashes.set(sourceLang, nextHash);
+      this._totalAxiomCount = soa.count;
+      const delta: OWL2AxiomDelta = { assertions: axioms, retractions: [] };
+      this._lastDelta = delta;
+      this._applyDeclaredDelta(delta);
+
+      if (!this._syncDeltaToWasm(sourceLang, delta)) {
+        this._forwardAxiomsToWasm(sourceLang, axioms);
+      }
+      if (this._pagedStorage) {
+        for (const ax of axioms) {
+          this._mirrorAxiomToPaged(ax);
+        }
+      }
+
+      this._revision++;
+      return delta;
     }
 
+    if (this._axiomsBySource.has(sourceLang) && this._partitionHashes.get(sourceLang) === nextHash) {
+      const emptyDelta: OWL2AxiomDelta = { assertions: [], retractions: [] };
+      this._lastDelta = emptyDelta;
+      return emptyDelta;
+    }
+
+    const previousAxioms = this._axiomsBySource.get(sourceLang) ?? [];
     const delta = computeDelta(previousAxioms, axioms);
-    this._axioms = allAxioms;
+    this._axiomsBySource.set(sourceLang, axioms);
+    this._partitionHashes.set(sourceLang, nextHash);
+    this._totalAxiomCount += axioms.length - previousAxioms.length;
+    this._axiomsDirty = true;
     this._lastDelta = delta;
-    this._resyncWasmStore();
+    this._applyDeclaredDelta(delta);
+
+    if (!this._syncDeltaToWasm(sourceLang, delta)) {
+      this._resyncWasmStore();
+    }
+    if (this._pagedStorage) {
+      for (const ax of delta.retractions) {
+        this._unmirrorAxiomFromPaged(ax);
+      }
+      for (const ax of delta.assertions) {
+        this._mirrorAxiomToPaged(ax);
+      }
+    }
+
     this._revision++;
     return delta;
   }
@@ -569,22 +869,46 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
   /** Clears axioms for `sourceLang`, or all languages if omitted. */
   clearAxioms(sourceLang?: string): void {
     if (sourceLang) {
-      this._axiomsBySource.delete(sourceLang);
+      const previousAxioms = this._axiomsBySource.get(sourceLang);
+      if (previousAxioms) {
+        this._axiomsBySource.delete(sourceLang);
+        this._partitionHashes.delete(sourceLang);
+        this._totalAxiomCount = Math.max(0, this._totalAxiomCount - previousAxioms.length);
+        this._axiomsDirty = true;
+        const delta: OWL2AxiomDelta = { retractions: previousAxioms, assertions: [] };
+        this._applyDeclaredDelta(delta);
+        this._lastDelta = delta;
+        if (this._pagedStorage) {
+          for (const ax of previousAxioms) {
+            this._unmirrorAxiomFromPaged(ax);
+          }
+        }
+        if (this._axiomsBySource.size === 0 && this._wasmInstance?.ontology_clear) {
+          this._wasmInstance.ontology_clear();
+          this._entityIriMap.clear();
+          this._iriEntityMap.clear();
+        } else if (!this._syncDeltaToWasm(sourceLang, delta)) {
+          this._resyncWasmStore();
+        }
+      } else {
+        this._partitionHashes.delete(sourceLang);
+      }
     } else {
       this._axiomsBySource.clear();
-    }
-    const allAxioms: OWL2Axiom[] = [];
-    for (const langAxioms of this._axiomsBySource.values()) {
-      allAxioms.push(...langAxioms);
-    }
-    this._axioms = allAxioms;
-    if (this._wasmInstance?.ontology_clear) {
-      if (this._axiomsBySource.size === 0) {
+      this._partitionHashes.clear();
+      this._totalAxiomCount = 0;
+      this._declaredClasses.clear();
+      this._declaredIndividuals.clear();
+      this._classDeclCounts.clear();
+      this._indDeclCounts.clear();
+      this._axioms = [];
+      this._axiomsDirty = false;
+      this._soaStore?.clear();
+      this._lastDelta = { retractions: [], assertions: [] };
+      if (this._wasmInstance?.ontology_clear) {
         this._wasmInstance.ontology_clear();
         this._entityIriMap.clear();
         this._iriEntityMap.clear();
-      } else {
-        this._resyncWasmStore();
       }
     }
     this._revision++;
@@ -773,32 +1097,32 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
 
   /** Returns all `ClassDeclaration` axioms in the store. */
   getClassDeclarations(): OWL2Axiom[] {
-    return this._axioms.filter((a) => a.type === "ClassDeclaration");
+    return this.axioms.filter((a) => a.type === "ClassDeclaration");
   }
 
   /** Returns all `SubClassOf` axioms where `subClassIri === classIri`. */
   getSuperClasses(classIri: string): OWL2Axiom[] {
-    return this._axioms.filter((a) => a.type === "SubClassOf" && a.subClassIri === classIri);
+    return this.axioms.filter((a) => a.type === "SubClassOf" && a.subClassIri === classIri);
   }
 
   /** Returns all `SubClassOf` axioms where `superClassIri === classIri`. */
   getSubClasses(classIri: string): OWL2Axiom[] {
-    return this._axioms.filter((a) => a.type === "SubClassOf" && a.superClassIri === classIri);
+    return this.axioms.filter((a) => a.type === "SubClassOf" && a.superClassIri === classIri);
   }
 
   /** Returns all `ObjectPropertyDeclaration` axioms in the store. */
   getObjectProperties(): OWL2Axiom[] {
-    return this._axioms.filter((a) => a.type === "ObjectPropertyDeclaration");
+    return this.axioms.filter((a) => a.type === "ObjectPropertyDeclaration");
   }
 
   /** Returns all `DataPropertyDeclaration` axioms in the store. */
   getDataProperties(): OWL2Axiom[] {
-    return this._axioms.filter((a) => a.type === "DataPropertyDeclaration");
+    return this.axioms.filter((a) => a.type === "DataPropertyDeclaration");
   }
 
   /** Returns all axioms in the store that reference `iri`. */
   getAxiomsForIri(iri: string): OWL2Axiom[] {
-    return this._axioms.filter((a) => axiomReferencesIri(a, iri));
+    return this.axioms.filter((a) => axiomReferencesIri(a, iri));
   }
 
   /** Serializes all axioms in the store to OWL 2 Functional-Style Syntax (FSS). */
@@ -806,7 +1130,7 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
     const lines: string[] = [];
     lines.push("Ontology(<urn:modelscript:unified>");
 
-    for (const axiom of this._axioms) {
+    for (const axiom of this.axioms) {
       lines.push(`  ${axiomToFSS(axiom)}`);
     }
 
@@ -822,7 +1146,7 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
 
     let nextId = -1_000_000;
 
-    for (const axiom of this._axioms) {
+    for (const axiom of this.axioms) {
       const entry = axiomToSymbolEntry(axiom, nextId);
       if (entry) {
         symbols.set(entry.id, entry);
@@ -847,8 +1171,16 @@ export class WasmOntologyStore implements IOWL2OntologyStore {
     this._entityIriMap.clear();
     this._iriEntityMap.clear();
     this._axioms = [];
+    this._axiomsDirty = false;
     this._axiomsBySource.clear();
+    this._partitionHashes.clear();
     this._projectedVersions.clear();
+    this._declaredClasses.clear();
+    this._declaredIndividuals.clear();
+    this._classDeclCounts.clear();
+    this._indDeclCounts.clear();
+    this._totalAxiomCount = 0;
+    this._soaStore?.clear();
     this._lastDelta = { retractions: [], assertions: [] };
     this._revision++;
   }

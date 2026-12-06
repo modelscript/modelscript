@@ -1,0 +1,12 @@
+C GASP IV COMBINED CONTINUOUS/DISCRETE MODEL
+      SUBROUTINE STATE
+      PARAM TA = 1800.0, KHEAT = 0.08
+      SS(1) = 400.0
+      DD(1) = KHEAT * (TA - SS(1))
+      RETURN
+      END
+      SUBROUTINE SCOND
+      IF (SS(1) .GE. 1650.0) CALL EVNTS(1)
+      RETURN
+      END
+      FIN

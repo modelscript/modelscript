@@ -1,0 +1,12 @@
+{
+  "id": "zemax-02-codev-doublet",
+  "lang": "zemax",
+  "subFormats": ["codev"],
+  "difficulty": 2,
+  "title": "Achromatic Doublet (CODE V)",
+  "description": "Cemented BK7/SF2 achromatic doublet lens prescription in Optical Research Associates CODE V .seq format.",
+  "category": "Retro Engineering",
+  "tags": ["zemax", "codev"],
+  "activeFile": "doublet.seq",
+  "isDefaultStarter": false
+}

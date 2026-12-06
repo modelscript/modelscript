@@ -1624,8 +1624,11 @@ export interface EditorVerifyAllReport {
       sourceDomain: string;
       targetDomains: string[];
       oracleName: string;
-      status: "SAT" | "UNSAT";
+      status: "SAT" | "UNSAT" | "STALE";
       marginText: string;
+      relation?: string;
+      policy?: string;
+      variant?: string;
     }>;
     portBindings?: Array<Record<string, unknown>>;
     conflicts?: Array<{ message?: string; explanation?: string; [key: string]: unknown }>;

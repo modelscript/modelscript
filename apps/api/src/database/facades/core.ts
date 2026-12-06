@@ -32,6 +32,7 @@ import type {
   InstanceAdminRepository,
   JobsRepository,
   LibraryRegistryRepository,
+  ManufacturingCapabilityRepository,
   MemoryRepository,
   ModelsAndRunsRepository,
   ModerationSafetyRepository,
@@ -95,6 +96,7 @@ export abstract class LibraryDatabaseCore {
   abstract readonly social: SocialRepository;
   abstract readonly discoveryFeed: DiscoveryFeedRepository;
   abstract readonly libraryRegistry: LibraryRegistryRepository;
+  abstract readonly manufacturing: ManufacturingCapabilityRepository;
   abstract readonly instanceAdmin: InstanceAdminRepository;
   abstract readonly emailConfig: EmailConfigRepository;
   abstract readonly scholarlyCitations: ScholarlyCitationRepository;

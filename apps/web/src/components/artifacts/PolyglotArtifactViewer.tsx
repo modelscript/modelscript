@@ -41,6 +41,7 @@ import { useWheelZoom, ZoomHintBadge } from "./useArtifactZoom";
 export { adaptSvgMarkupForTheme, sanitizeSvgMarkup, type SanitizeSvgOptions };
 
 const ModelScriptEditorLazy = React.lazy(() => import("@modelscript/editor/workbench/ModelScriptEditor"));
+const CadIfcViewer = React.lazy(() => import("./CadIfcViewer"));
 const CadStepViewer = React.lazy(() => import("./CadStepViewer"));
 
 export interface PolyglotArtifactViewConfig {
@@ -1518,6 +1519,39 @@ export const PolyglotArtifactViewer: React.FC<PolyglotArtifactViewerProps> = ({
             ...viewConfig,
             dialect: "scad",
             code: rawCode || inlineCode,
+          }}
+          isFullScreen={isFullScreen}
+        />
+      </Suspense>
+    );
+  }
+
+  const isIfcArtifact =
+    dialect === "ifc" ||
+    dialect === "ifc-bim" ||
+    dialect === "ifc_bim" ||
+    dialect === "ifcspf" ||
+    dialect === ".ifc" ||
+    dialect === ".ifcspf" ||
+    Boolean(viewConfig?.filename && /\.(ifc|ifcspf)$/i.test(String(viewConfig.filename))) ||
+    Boolean(viewConfig?.path && /\.(ifc|ifcspf)$/i.test(String(viewConfig.path))) ||
+    Boolean(viewConfig?.url && /\.(ifc|ifcspf)(?:[?#]|$)/i.test(String(viewConfig.url)));
+
+  if (isIfcArtifact) {
+    const resolvedIfcCode = rawCode || inlineCode;
+    return (
+      <Suspense
+        fallback={
+          <Box display="flex" justifyContent="center" alignItems="center" height="320px">
+            <Spinner size="medium" />
+          </Box>
+        }
+      >
+        <CadIfcViewer
+          artifactId={artifactId}
+          viewConfig={{
+            ...viewConfig,
+            ...(resolvedIfcCode ? { code: resolvedIfcCode } : {}),
           }}
           isFullScreen={isFullScreen}
         />

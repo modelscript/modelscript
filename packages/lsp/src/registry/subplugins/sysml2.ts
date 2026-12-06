@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { extractSysml2CadComponents, formatSysmlSource, getSysml2CodeLenses } from "@modelscript/sysml2";
+import { extractSysml2CadComponents } from "@modelscript/sysml2/cad";
+import { getSysml2CodeLenses } from "@modelscript/sysml2/code-lens";
 import { createSysML2QueryEngine } from "@modelscript/sysml2/factory";
+import { formatSysmlSource } from "@modelscript/sysml2/formatter";
 import sysml2LangFallback from "@modelscript/sysml2/language";
 import {
   FIELD_NAMES as sysml2FieldNames,

@@ -14,20 +14,22 @@
  */
 
 
-import { initGSS, ParseHead, t_activeHeads, activeHeadsCount, nextHeadsCount } from "./gss";
+import { initGSS, gss_merges, ParseHead, t_activeHeads, activeHeadsCount, nextHeadsCount } from "./gss";
 import { allocNode, getNodeType, getNodeFlags, getNodePadding, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, setNodeByteLength, FLAG_HAS_ERROR, atomicChunkAlloc, resetGeneration, S, clearAstMarks, setParseWatermark } from "../arena";
 import { UnmanagedUint32Array, UnmanagedInt32Array, createChunkedUint32Array } from "../core/array";
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength, lex } from "../parser";
 import { TOKEN_EOF, TOKEN_UNKNOWN, NODE_TYPE_ERROR, MAX_CHILD_NODES, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, t_globalChildNodes, t_globalChildren, t_globalReduceCollected, MODE_LR, currentParserMode, reportGlobalError, debugLog, expected_tokens, resetExpectedTokensPool, resetCursorPool, globalIsCatastrophic, commitDiagnostics, lastBestCost, lastIterCount, isSuspended, globalLoopIterations, globalSearchIterations, initGlobalCursor, errorCount, MAX_TERMINAL_ID, START_SYMBOL_ID, configEnableMultiFile , configEnableIslandMode } from "./engine";
 import { globalAstRoot, setLastParsedAstRoot } from "./lsp";
 import { initQueryArena, resetQueryArena, clearDiagnostics } from "../graph";
-import { diag_count_reduce, diag_count_clone, diag_count_append, diag_count_shift, g_counter_lex_calls, g_counter_expected_tokens_calls, g_counter_action_memo_hits, g_counter_action_memo_misses, g_counter_peak_active_heads, resetDebugCounters, resetFrontierLexMemo, invokeLexer, g_expectedMemoState, g_expectedFrontierPos, g_expectedFrontierVersion, furthestDyingPos, bestDyingHead, bestAcceptingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode, bestAcceptedCost, bestAcceptedRealBytes, bestAcceptedCount, bestAcceptedPad, bestAcceptedPrec } from "./loop/loop-actions";
+import { diag_count_reduce, diag_count_clone, diag_count_append, diag_count_shift, g_counter_lex_calls, g_counter_expected_tokens_calls, g_counter_action_memo_hits, g_counter_action_memo_misses, g_counter_peak_active_heads, g_counter_lr_shifts, g_counter_lr_reduces, g_counter_lr_to_glr, g_counter_glr_to_lr, g_counter_glr_forks, g_counter_reused_nodes, g_glrForksUsed, g_glrUsed, resetDebugCounters, resetFrontierLexMemo, invokeLexer, g_expectedMemoState, g_expectedFrontierPos, g_expectedFrontierVersion, furthestDyingPos, bestDyingHead, bestAcceptingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode, bestAcceptedCost, bestAcceptedRealBytes, bestAcceptedCount, bestAcceptedPad, bestAcceptedPrec } from "./loop/loop-actions";
 import { cloneNodeShallow, fixNodeLength, fixNodeLengthRecursive, sanitizeTree, wrapWithTrailingErrors } from "./loop/loop-tree";
 import { g_oldTree, g_editStart, g_editOldEnd, g_editNewEnd, t_editRangesPtr, t_editRangesCount, t_defaultSingleEdit, g_isMultiEdit, TextEditRange, setEditRanges } from "./loop/loop-incremental";
 import { parseLR } from "./loop/loop-lr";
 import { advanceGLR } from "./loop/loop-glr";
+import { materializeHeadSpine } from "./loop/loop-glr-actions";
+import { resetDeferredPool } from "./loop/loop-deferred";
 
-export { diag_count_reduce, diag_count_clone, diag_count_append, diag_count_shift, g_counter_lex_calls, g_counter_expected_tokens_calls, g_counter_action_memo_hits, g_counter_action_memo_misses, g_counter_peak_active_heads, getDebugCounter, resetDebugCounters, findActionEntry, lookupActionTagged, lookupActions, resetFrontierLexMemo, addStateExpectedTokens, savedExpectedTokensPtr, lastPeekedTokenLen, lastPeekedTokenEnd, peekNextTokenInState, t_stateReachability, t_stateReachabilityComputed, isEpsilonReachable, g_stateCanAcceptMaxCost, stateCanAccept, isPureErrorNode, getBestAcceptingHead, furthestDyingPos, bestDyingHead, bestAcceptingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode, bestAcceptedCost, bestAcceptedRealBytes, bestAcceptedCount, bestAcceptedPad, bestAcceptedPrec } from "./loop/loop-actions";
+export { diag_count_reduce, diag_count_clone, diag_count_append, diag_count_shift, g_counter_lex_calls, g_counter_expected_tokens_calls, g_counter_action_memo_hits, g_counter_action_memo_misses, g_counter_peak_active_heads, g_counter_lr_shifts, g_counter_lr_reduces, g_counter_lr_to_glr, g_counter_glr_to_lr, g_counter_glr_forks, g_counter_reused_nodes, g_glrForksUsed, g_glrUsed, setProfileConflictsEnabled, resetConflictProfile, recordConflictProfile, getConflictProfileCount, getConflictProfileState, getConflictProfileToken, getConflictProfileHits, getConflictProfileActions, getDebugCounter, resetDebugCounters, findActionEntry, lookupActionTagged, lookupActions, resetFrontierLexMemo, addStateExpectedTokens, savedExpectedTokensPtr, lastPeekedTokenLen, lastPeekedTokenEnd, peekNextTokenInState, t_stateReachability, t_stateReachabilityComputed, isEpsilonReachable, g_stateCanAcceptMaxCost, stateCanAccept, isPureErrorNode, getBestAcceptingHead, furthestDyingPos, bestDyingHead, bestAcceptingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode, bestAcceptedCost, bestAcceptedRealBytes, bestAcceptedCount, bestAcceptedPad, bestAcceptedPrec } from "./loop/loop-actions";
 export { cloneNodeShallow, fixNodeLength, fixNodeLengthRecursive, getRightmostLeafSpan } from "./loop/loop-tree";
 export { g_lastSlicedEnd, getListDepth, concatLists, appendToList, extractListSlice } from "./loop/loop-lists";
 export { g_oldTree, g_editStart, g_editOldEnd, g_editNewEnd, t_editRangesPtr, t_editRangesCount, t_defaultSingleEdit, g_isMultiEdit, TextEditRange, setEditRanges, mapNewPosToOldPos, mapOldPosToNewPos, isOldRangeEdited, findReusableNode } from "./loop/loop-incremental";
@@ -134,6 +136,7 @@ export function parse(oldTree: u32, editStart: u32, editOldEnd: u32, editNewEnd:
     }
 
     resetGeneration(0);
+    resetDeferredPool();
     initGSS();
     setBestDyingHead(0);
     setBestAcceptingHead(0);
@@ -199,8 +202,10 @@ export function parse(oldTree: u32, editStart: u32, editOldEnd: u32, editNewEnd:
       let bah = changetype<ParseHead>(bestAcceptingHead);
       commitDiagnostics(bah.errorTail);
     }
-      sanitizeTree(acceptedNode);
-      fixNodeLengthRecursive(acceptedNode);
+      if (g_glrForksUsed || gss_merges > 0 || errorCount > 0 || diag_count_clone > 0) {
+        sanitizeTree(acceptedNode);
+        fixNodeLengthRecursive(acceptedNode);
+      }
       let acceptedPos: u32 = bestAcceptingHead != 0 ? changetype<ParseHead>(bestAcceptingHead).pos : 0;
       let finalTree = wrapWithTrailingErrors(acceptedNode, acceptedPos);
       if (finalTree != acceptedNode) {
@@ -239,6 +244,7 @@ export function parse(oldTree: u32, editStart: u32, editOldEnd: u32, editNewEnd:
     // parse the remaining unconsumed tokens as flat ERROR leaves, and return
     // a single monolithic ERROR root that spans the whole file.
     globalIsCatastrophic = true;
+    materializeHeadSpine(changetype<ParseHead>(bestDyingHead));
 
 
     let curr: ParseHead | null = changetype<ParseHead>(bestDyingHead);

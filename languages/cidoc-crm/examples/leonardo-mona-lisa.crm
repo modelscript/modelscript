@@ -1,0 +1,40 @@
+// Cultural heritage provenance example: Leonardo da Vinci and the Mona Lisa
+prefix crm: <http://www.cidoc-crm.org/cidoc-crm/>;
+prefix ex: <https://example.org/louvre/>;
+
+timespan ts_birth_leonardo edtf "1452-04-15";
+timespan ts_death_leonardo edtf "1519-05-02";
+timespan ts_mona_creation edtf "1503/1519";
+
+entity leonardo : E21_Person {
+  label: "Leonardo da Vinci";
+  note: "Italian Renaissance polymath";
+}
+
+entity birth_leonardo : E67_Birth {
+  timespan: ts_birth_leonardo;
+}
+
+entity death_leonardo : E69_Death {
+  timespan: ts_death_leonardo;
+}
+
+entity mona_lisa : E22_Human-Made_Object {
+  label: "Mona Lisa";
+  note: "Oil on poplar panel, Musée du Louvre";
+}
+
+entity prod_mona_lisa : E12_Production {
+  label: "Painting of the Mona Lisa";
+  timespan: ts_mona_creation;
+}
+
+entity florence : E53_Place {
+  label: "Florence";
+}
+
+triple birth_leonardo P98_brought_into_life leonardo;
+triple death_leonardo P100_was_death_of leonardo;
+triple prod_mona_lisa P14_carried_out_by leonardo;
+triple prod_mona_lisa P108_has_produced mona_lisa;
+triple prod_mona_lisa P7_took_place_at florence;

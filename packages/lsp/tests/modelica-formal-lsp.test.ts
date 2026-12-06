@@ -268,7 +268,7 @@ end FormalControl;
     assert.strictEqual(safeLens.range.start.character, 11);
   });
 
-  await t.test("should display formal interval invariants on variable hover", () => {
+  await t.test("should display formal interval invariants on variable hover", async () => {
     let hoverHandler: any = null;
     const hoverConnection: any = {
       onHover: (handler: any) => {
@@ -294,7 +294,7 @@ end FormalControl;
 
     // Hover on 'u' at line 6 (inside safeFilter algorithm: y := u * 2.0;)
     const hoverPos = doc.positionAt(modelicaContent.indexOf("u * 2.0"));
-    const hoverResult = hoverHandler({
+    const hoverResult = await hoverHandler({
       textDocument: { uri: modelicaUri },
       position: hoverPos,
     });
@@ -340,7 +340,7 @@ end BouncingBall;
     registerHoverProvider(hoverConn, loopMockDocs, validationService);
 
     const loopHoverPos = loopDoc.positionAt(loopContent.indexOf("for i in 1:10 loop") + 4);
-    const loopHoverResult = loopHoverHandler({
+    const loopHoverResult = await loopHoverHandler({
       textDocument: { uri: loopUri },
       position: loopHoverPos,
     });
@@ -503,7 +503,7 @@ end DaeModel;
       registerHoverProvider(hoverConn, daeMockDocs, validationService);
 
       const vHoverPos = daeDoc.positionAt(daeContent.indexOf("Real V(") + 5);
-      const hoverRes = hoverHandler({
+      const hoverRes = await hoverHandler({
         textDocument: { uri: daeUri },
         position: vHoverPos,
       });

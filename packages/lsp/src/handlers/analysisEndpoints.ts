@@ -1233,7 +1233,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
 
           const POLYGLOT_MODEL_EXT_RE =
-            /\.(sysml|sysml2|mo|ms|msx|sp|cir|spice|scad|inp|cfd|urdf|step|stp|reqif|omn|ofn|owl)$/i;
+            /\.(sysml|sysml2|mo|ms|msx|sp|cir|spice|scad|inp|cfd|urdf|step|stp|reqif|omn|ofn|owl|threads)$/i;
           // Discover transitively referenced files (*INCLUDE, @mesh_source:) and sibling model files on disk
           try {
             const initialEntries = Array.from(discoveredMap.values());
@@ -1296,10 +1296,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
           const hasCrossLanguageDirective = workspaceFiles.some((d) => {
             const txt = d.content;
             return (
-              txt.includes("@twin:") ||
+              d.fileName.toLowerCase().endsWith(".threads") ||
+              txt.includes("@thread:") ||
               txt.includes("@port_map:") ||
               txt.includes("@mesh_source:") ||
-              txt.includes("annotation(twin")
+              txt.includes("annotation(__modelscript(thread") ||
+              txt.includes("annotation(__modelscript.thread")
             );
           });
           const isFastMode = options.all === false && !options.polyglotThread && !options.digitalThread;

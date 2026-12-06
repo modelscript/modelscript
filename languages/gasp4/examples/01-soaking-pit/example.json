@@ -1,0 +1,12 @@
+{
+  "id": "gasp4-01-soaking-pit",
+  "lang": "gasp4",
+  "subFormats": ["gasp4"],
+  "difficulty": 1,
+  "title": "Steel Ingot Soaking Pit Thermal Model",
+  "description": "Classic Pritsker GASP IV combined continuous/discrete soaking pit heating model with state variable SS(1), derivative DD(1), and threshold state-event detection in SUBROUTINE SCOND.",
+  "category": "Retro Engineering",
+  "tags": ["gasp4", "thermal", "combined", "scond"],
+  "activeFile": "soaking_pit.gasp",
+  "isDefaultStarter": true
+}

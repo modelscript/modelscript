@@ -26,6 +26,52 @@ export type PushCapability = "verification" | "links" | "defects-on-fail" | "art
 
 export type MaterializeFormat = "sysml2" | "modelscript" | "reqif";
 
+export type ManufacturingPackageKind = "ump" | "material" | "tool" | "process-plan";
+
+export type ManufacturingFidelity = "L0-dae" | "L1-cosim" | "L2-continuum" | "L3-surrogate";
+
+export type ManufacturingExecutionTarget = "gcode" | "step-nc" | "plcopen" | "urdf" | "ros2" | "qif" | "aasx";
+
+export interface NumericRangeConstraint {
+  min?: number | undefined;
+  max?: number | undefined;
+  unit?: string | undefined;
+}
+
+export interface ManufacturingRequirementSpec {
+  kind: "material" | "tool" | "ump";
+  traits?: string[] | undefined;
+  constraints?: Record<string, NumericRangeConstraint> | undefined;
+}
+
+export interface ManufacturingEnvelope {
+  workVolumeMm?: [number, number, number] | undefined;
+  toleranceMinMm?: number | undefined;
+  roughnessMinUm?: number | undefined;
+  maxPowerKw?: number | undefined;
+  maxTempK?: number | undefined;
+  maxSpindleRpm?: number | undefined;
+  qualifiedMaterials?: string[] | undefined;
+  metrics?: Record<string, number> | undefined;
+}
+
+export interface ManufacturingQualification {
+  standards?: string[] | undefined;
+  dossierPath?: string | undefined;
+  certified?: boolean | undefined;
+}
+
+export interface ManufacturingManifestSection {
+  kind: ManufacturingPackageKind;
+  taxonomy?: string[] | undefined;
+  provides?: string[] | undefined;
+  requires?: Record<string, ManufacturingRequirementSpec> | undefined;
+  envelope?: ManufacturingEnvelope | undefined;
+  fidelities?: Partial<Record<ManufacturingFidelity, string>> | undefined;
+  targets?: ManufacturingExecutionTarget[] | undefined;
+  qualification?: ManufacturingQualification | undefined;
+}
+
 export type KnownAlmProtocol =
   | "oslc"
   | "jama"
@@ -106,6 +152,8 @@ export interface ModelScriptManifest {
   rlvr?: RlvrManifestSection | undefined;
   /** Optional RLVR workspace visibility/layout rules (public, hidden, editable, promptPath). */
   workspace?: RlvrWorkspaceLayout | undefined;
+  /** Optional manufacturing UMP / material / tool / process-plan metadata. */
+  manufacturing?: ManufacturingManifestSection | undefined;
 }
 
 export interface ParsedProtocolUri {
@@ -228,11 +276,105 @@ export function resolveRemoteTemplates(
   });
 }
 
+const VALID_MFG_KINDS = new Set<ManufacturingPackageKind>(["ump", "material", "tool", "process-plan"]);
+const VALID_MFG_FIDELITIES = new Set<ManufacturingFidelity>(["L0-dae", "L1-cosim", "L2-continuum", "L3-surrogate"]);
+const VALID_MFG_TARGETS = new Set<ManufacturingExecutionTarget>([
+  "gcode",
+  "step-nc",
+  "plcopen",
+  "urdf",
+  "ros2",
+  "qif",
+  "aasx",
+]);
+const POSITIVE_ENVELOPE_FIELDS = [
+  "toleranceMinMm",
+  "roughnessMinUm",
+  "maxPowerKw",
+  "maxTempK",
+  "maxSpindleRpm",
+] as const;
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return typeof val === "object" && val !== null && !Array.isArray(val);
+}
+
+function isPositiveFiniteNumber(val: unknown): val is number {
+  return typeof val === "number" && Number.isFinite(val) && val > 0;
+}
+
+function parseManufacturingSection(rawSection: unknown, loc: string): ManufacturingManifestSection {
+  if (!isPlainRecord(rawSection)) {
+    throw new Error(`Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing' must be a YAML mapping.`);
+  }
+
+  const kind = rawSection["kind"];
+  if (typeof kind !== "string" || !VALID_MFG_KINDS.has(kind as ManufacturingPackageKind)) {
+    throw new Error(
+      `Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.kind' must be 'ump', 'material', 'tool', or 'process-plan'.`,
+    );
+  }
+
+  if (rawSection["fidelities"] !== undefined) {
+    if (!isPlainRecord(rawSection["fidelities"])) {
+      throw new Error(`Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.fidelities' must be a YAML mapping.`);
+    }
+    for (const [fkey, fval] of Object.entries(rawSection["fidelities"])) {
+      if (!VALID_MFG_FIDELITIES.has(fkey as ManufacturingFidelity)) {
+        throw new Error(`Invalid ${MANIFEST_FILENAME}${loc}: invalid 'manufacturing.fidelities' key '${fkey}'.`);
+      }
+      if (typeof fval !== "string" || fval.trim().length === 0) {
+        throw new Error(
+          `Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.fidelities.${fkey}' must be a non-empty string.`,
+        );
+      }
+    }
+  }
+
+  if (rawSection["targets"] !== undefined) {
+    if (!Array.isArray(rawSection["targets"])) {
+      throw new Error(`Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.targets' must be an array.`);
+    }
+    for (const target of rawSection["targets"]) {
+      if (typeof target !== "string" || !VALID_MFG_TARGETS.has(target as ManufacturingExecutionTarget)) {
+        throw new Error(
+          `Invalid ${MANIFEST_FILENAME}${loc}: invalid 'manufacturing.targets' entry '${String(target)}'.`,
+        );
+      }
+    }
+  }
+
+  if (rawSection["envelope"] !== undefined) {
+    const env = rawSection["envelope"];
+    if (!isPlainRecord(env)) {
+      throw new Error(`Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.envelope' must be a YAML mapping.`);
+    }
+    for (const field of POSITIVE_ENVELOPE_FIELDS) {
+      if (env[field] !== undefined && !isPositiveFiniteNumber(env[field])) {
+        throw new Error(
+          `Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.envelope.${field}' must be a positive finite number.`,
+        );
+      }
+    }
+    if (env["workVolumeMm"] !== undefined) {
+      const wv = env["workVolumeMm"];
+      if (!Array.isArray(wv) || wv.length !== 3 || !wv.every(isPositiveFiniteNumber)) {
+        throw new Error(
+          `Invalid ${MANIFEST_FILENAME}${loc}: 'manufacturing.envelope.workVolumeMm' must be a 3-element array of positive finite numbers.`,
+        );
+      }
+    }
+  }
+
+  return rawSection as unknown as ManufacturingManifestSection;
+}
+
 /**
  * Parses `modelscript.yaml` content using strict YAML 1.2 Core Schema.
  * Throws a descriptive Error if syntax or required fields are invalid.
  */
 export function parseModelScriptYaml(content: string, sourcePath?: string): ModelScriptManifest {
+  const loc = sourcePath ? ` in ${sourcePath}` : "";
   const doc = parseDocument(content, {
     schema: "core",
     strict: true,
@@ -240,7 +382,6 @@ export function parseModelScriptYaml(content: string, sourcePath?: string): Mode
   });
 
   if (doc.errors.length > 0) {
-    const loc = sourcePath ? ` in ${sourcePath}` : "";
     throw new Error(`Invalid YAML${loc}: ${doc.errors.map((e) => e.message).join("; ")}`);
   }
 
@@ -294,12 +435,18 @@ export function parseModelScriptYaml(content: string, sourcePath?: string): Mode
     workspace = raw["workspace"] as unknown as RlvrWorkspaceLayout;
   }
 
+  let manufacturing: ManufacturingManifestSection | undefined;
+  if (raw["manufacturing"] !== undefined) {
+    manufacturing = parseManufacturingSection(raw["manufacturing"], sourcePath ? ` at ${sourcePath}` : "");
+  }
+
   return {
     ...(raw as unknown as ModelScriptManifest),
     name,
     version,
     ...(rlvr !== undefined ? { rlvr } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
+    ...(manufacturing !== undefined ? { manufacturing } : {}),
   };
 }
 

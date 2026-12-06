@@ -61,8 +61,8 @@ test("CLI verify --coordinator evaluates arbitrary 2-file SysML2 + SPICE digital
     );
     fs.writeFileSync(
       spicePath,
-      `* @twin: v_out <-> PowerSupply::FilterStage.v_out
-* @twin: R1 <-> PowerSupply::FilterStage.r_series
+      `* @thread: v_out <-> PowerSupply::FilterStage.v_out
+* @thread: R1 <-> PowerSupply::FilterStage.r_series
 * @unit: v_out = mV
 .param v_out=5000
 R1 in out 1k`,
@@ -95,7 +95,7 @@ R1 in out 1k`,
     // Verify drifted SPICE file emits suggestedEdits and --sync rewrites it to SAT on disk
     fs.writeFileSync(
       spicePath,
-      `* @twin: v_out <-> PowerSupply::FilterStage.v_out
+      `* @thread: v_out <-> PowerSupply::FilterStage.v_out
 * @unit: v_out = mV
 .param v_out=3300
 R1 in out 1k`,

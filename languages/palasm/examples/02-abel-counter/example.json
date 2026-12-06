@@ -1,0 +1,12 @@
+{
+  "id": "palasm-02-abel-counter",
+  "lang": "palasm",
+  "subFormats": ["palasm"],
+  "difficulty": 2,
+  "title": "2-Bit Synchronous ABEL Counter",
+  "description": "Data I/O ABEL registered 2-bit binary synchronous counter using ISTYPE 'reg' outputs and D-flip-flop (:=) equations.",
+  "category": "Retro Engineering",
+  "tags": ["palasm"],
+  "activeFile": "counter.abl",
+  "isDefaultStarter": false
+}

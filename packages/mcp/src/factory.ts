@@ -4,6 +4,7 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server
 import { registerAdvancedAlgorithmTools } from "./advanced-algorithm-tools.js";
 import { registerAlmTools } from "./alm-tools.js";
 import { registerCanvasTools } from "./canvas-tools.js";
+import { registerCrossDisciplineTools } from "./cross-discipline-tools.js";
 import { registerMagicDrawTools } from "./magicdraw-tools.js";
 import { PolyglotMcpHost } from "./polyglot-server.js";
 import { registerResources } from "./resources.js";
@@ -141,6 +142,7 @@ export function createModelScriptMcpServer(ctx: ServerContext, options?: CreateM
   registerUqTools(server, ctx);
   registerAdvancedAlgorithmTools(server, ctx);
   registerSysmlVerificationTools(server, ctx);
+  registerCrossDisciplineTools(server, ctx);
   registerResources(server, ctx);
 
   return server;

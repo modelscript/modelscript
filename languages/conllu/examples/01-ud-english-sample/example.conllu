@@ -1,0 +1,18 @@
+# newdoc id = sample-doc
+# sent_id = s1
+# text = They can't buy books.
+1	They	they	PRON	PRP	Case=Nom|Number=Plur|Person=3|PronType=Prs	4	nsubj	_	_
+2-3	can't	_	_	_	_	_	_	_	_
+2	can	can	AUX	MD	VerbForm=Fin	4	aux	_	_
+3	n't	not	PART	RB	Polarity=Neg	4	advmod	_	_
+4	buy	buy	VERB	VB	VerbForm=Inf	0	root	_	_
+4.1	purchase	purchase	VERB	VB	_	_	_	_	_
+5	books	book	NOUN	NNS	Number=Plur	4	obj	_	SpaceAfter=No
+6	.	.	PUNCT	.	_	4	punct	_	_
+
+# sent_id = s2
+# Free comment explaining second sentence
+# text = Read well!
+1	Read	read	VERB	VB	Mood=Imp|VerbForm=Fin	0	root	_	_
+2	well	well	ADV	RB	Degree=Pos	1	advmod	_	SpaceAfter=No
+3	!	!	PUNCT	.	_	1	punct	_	_

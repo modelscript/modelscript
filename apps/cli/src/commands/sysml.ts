@@ -8,14 +8,19 @@ import {
   buildSysML2DiagramData,
   createSysML2QueryEngine,
   createSysML2WorkspaceIndex,
+  evaluateSysmlRequirementsAsStl,
   formatPropagatedDomain,
   formatSysML2Value,
+  generatePolyglotVerificationCertificate,
   getSysML2ErrorCodeDef,
   getSysmlParser,
   loadEmbeddedKerMLStdlib,
+  optimizeSysmlObjective,
   renderSysML2DiagramText,
   verifyModelConstraints,
   type SysML2TextDiagramFormat,
+  type SysmlStlEvaluationReport,
+  type SysmlStlTrajectoryInput,
 } from "@modelscript/sysml2";
 import fs from "node:fs";
 import path from "node:path";
@@ -850,6 +855,11 @@ interface SysMLVerifyArgs {
   "value-units": "si" | "as-written";
   "number-format": "exact" | "decimal" | "approx" | "mixed" | "parens" | "overline" | "unicode";
   format: "terminal" | "json";
+  certificate?: string | undefined;
+  "stl-trace"?: string | undefined;
+  "unsat-core"?: boolean | undefined;
+  optimize?: string | undefined;
+  direction: "min" | "max";
 }
 
 const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
@@ -897,6 +907,28 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
         description: "Output format",
         choices: ["terminal", "json"] as const,
         default: "terminal" as const,
+      })
+      .option("certificate", {
+        description: "Write tamper-evident SHA-256 DigitalThreadProofManifest certificate JSON to file",
+        type: "string",
+      })
+      .option("stl-trace", {
+        description: "Evaluate SysML v2 requirements as STL robustness over a JSON trace file { times, signals }",
+        type: "string",
+      })
+      .option("unsat-core", {
+        description: "Extract minimal conflicting subset of constraints when jointly unsatisfiable",
+        type: "boolean",
+        default: false,
+      })
+      .option("optimize", {
+        description: "Optimize an objective expression modulo model constraints (OMT)",
+        type: "string",
+      })
+      .option("direction", {
+        description: "Optimization direction for --optimize",
+        choices: ["min", "max"] as const,
+        default: "min" as const,
       }) as unknown as Argv<SysMLVerifyArgs>;
   },
   handler: async (args) => {
@@ -908,15 +940,80 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
 
     const useZ3 = args.z3 !== undefined;
     const z3Path = typeof args.z3 === "string" && args.z3.trim().length > 0 ? args.z3.trim() : undefined;
-    const solveEnabled = Boolean(args.solve || useZ3);
+    const solveEnabled = Boolean(args.solve || useZ3 || args["unsat-core"] || args.optimize);
     const report = await verifyModelConstraints(qdb, {
       ranges: Boolean(args.ranges || solveEnabled),
       solve: solveEnabled,
+      unsatCore: Boolean(args["unsat-core"]),
       backend: useZ3 ? "z3" : "in-process",
       ...(z3Path ? { z3Path } : {}),
       timeoutMs: args.timeout ?? 4000,
       valueUnits: args["value-units"],
     });
+
+    const optReport = args.optimize
+      ? optimizeSysmlObjective(qdb, {
+          objectiveExpr: args.optimize,
+          direction: args.direction === "max" ? "maximize" : "minimize",
+          narrowedRanges: report.narrowedRanges,
+        })
+      : undefined;
+
+    let stlReport: SysmlStlEvaluationReport | undefined;
+    if (args["stl-trace"]) {
+      const tracePath = path.resolve(process.cwd(), args["stl-trace"]);
+      if (!fs.existsSync(tracePath)) {
+        console.error(`\x1b[31mError:\x1b[0m STL trace file not found: ${tracePath}`);
+        process.exit(1);
+      }
+      let traceData: unknown;
+      try {
+        traceData = JSON.parse(fs.readFileSync(tracePath, "utf-8"));
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`\x1b[31mError:\x1b[0m invalid JSON in STL trace file '${tracePath}': ${msg}`);
+        process.exit(1);
+      }
+      if (
+        !traceData ||
+        typeof traceData !== "object" ||
+        (!Array.isArray((traceData as { times?: unknown }).times) &&
+          !Array.isArray((traceData as { time?: unknown }).time)) ||
+        typeof (traceData as { signals?: unknown }).signals !== "object" ||
+        (traceData as { signals?: unknown }).signals === null ||
+        Array.isArray((traceData as { signals?: unknown }).signals)
+      ) {
+        console.error(
+          `\x1b[31mError:\x1b[0m STL trace file '${tracePath}' must contain { times: number[], signals: Record<string, number[]> }`,
+        );
+        process.exit(1);
+      }
+      try {
+        stlReport = evaluateSysmlRequirementsAsStl(qdb, traceData as SysmlStlTrajectoryInput);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`\x1b[31mSTL Evaluation Error:\x1b[0m ${msg}`);
+        process.exit(1);
+      }
+    }
+
+    let certificateDigest: string | undefined;
+    let certificateOutPath: string | undefined;
+    if (args.certificate) {
+      const artifacts = Array.from(sourceTexts.entries()).map(([pathOrUri, content]) => ({
+        domain: "sysml2",
+        pathOrUri,
+        content,
+      }));
+      const cert = await generatePolyglotVerificationCertificate(qdb, {
+        artifacts,
+        verificationReport: report,
+      });
+      certificateOutPath = path.resolve(process.cwd(), args.certificate);
+      fs.mkdirSync(path.dirname(certificateOutPath), { recursive: true });
+      fs.writeFileSync(certificateOutPath, `${JSON.stringify(cert.manifest, null, 2)}\n`, "utf-8");
+      certificateDigest = cert.digest;
+    }
 
     const fmtOpts = { style: args["number-format"] };
     const locFor = (sym: { resourceId?: string | undefined; startOffset: number }) => {
@@ -970,6 +1067,40 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
             formatPropagatedDomain(d, args["number-format"]),
           ]),
         ),
+        ...(report.unsatCore ? { unsatCore: report.unsatCore } : {}),
+        ...(optReport
+          ? {
+              optimization: {
+                status: optReport.status,
+                objective: args.optimize,
+                direction: args.direction === "max" ? "maximize" : "minimize",
+                ...(optReport.objectiveValue
+                  ? { objectiveValue: formatSysML2Value(optReport.objectiveValue, fmtOpts) }
+                  : {}),
+                ...(optReport.witness
+                  ? {
+                      witness: Object.fromEntries(
+                        Object.entries(optReport.witness).map(([k, v]) => [k, formatSysML2Value(v, fmtOpts)]),
+                      ),
+                    }
+                  : {}),
+                iterations: optReport.iterations,
+                ...(optReport.reason ? { reason: optReport.reason } : {}),
+              },
+            }
+          : {}),
+        ...(certificateDigest !== undefined ? { certificateDigest } : {}),
+        ...(stlReport !== undefined
+          ? {
+              stl: {
+                ...stlReport,
+                results: stlReport.results.map((r) => ({
+                  ...r,
+                  robustnessTrajectory: Array.from(r.robustnessTrajectory),
+                })),
+              },
+            }
+          : {}),
       };
       console.log(JSON.stringify(serialized, null, 2));
     } else {
@@ -1020,9 +1151,47 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
           console.log(`  ${k} ∈ ${formatPropagatedDomain(d, args["number-format"])}`);
         }
       }
+
+      if (stlReport) {
+        console.log("\nSTL requirement evaluation:");
+        for (const r of stlReport.results) {
+          const crit = r.criticalTime !== undefined ? `, criticalTime=${r.criticalTime}` : "";
+          console.log(`  ${r.name}: rho0=${r.rho0}, satisfied=${r.satisfied}${crit}`);
+        }
+        for (const s of stlReport.skippedRequirements) {
+          console.log(`  ${s.name}: skipped (${s.reason})`);
+        }
+        console.log(
+          `STL summary: ${stlReport.satisfiedCount} satisfied, ${stlReport.violatedCount} violated, rho0=${stlReport.rho0}${stlReport.criticalTime !== undefined ? `, criticalTime=${stlReport.criticalTime}` : ""}`,
+        );
+      }
+
+      if (certificateDigest !== undefined && certificateOutPath !== undefined) {
+        console.log(`\nCertificate SHA-256: ${certificateDigest} (${certificateOutPath})`);
+      }
+
+      if (report.unsatCore?.isUnsat) {
+        console.log(
+          `\nMinimal UNSAT core (${report.unsatCore.coreIds.length}): ${report.unsatCore.coreNames.join(", ")}`,
+        );
+      }
+
+      if (optReport) {
+        const valStr = optReport.objectiveValue
+          ? formatSysML2Value(optReport.objectiveValue, fmtOpts)
+          : optReport.status;
+        const wStr = optReport.witness
+          ? Object.entries(optReport.witness)
+              .map(([k, v]) => `${k} = ${formatSysML2Value(v, fmtOpts)}`)
+              .join(", ")
+          : "";
+        console.log(
+          `\nOptimization (${args.direction === "max" ? "maximize" : "minimize"} ${args.optimize}): ${valStr}${wStr ? ` with ${wStr}` : ""} [${optReport.status}]`,
+        );
+      }
     }
 
-    if (report.violatedCount > 0) {
+    if (report.violatedCount > 0 || (stlReport && stlReport.violatedCount > 0)) {
       process.exit(1);
     }
   },

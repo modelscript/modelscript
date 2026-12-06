@@ -334,6 +334,7 @@ export async function runLiveDigitalThreadValidationImpl(
             ".ttl",
             ".ofn",
             ".owl2",
+            ".threads",
           ]);
           const entries = await nodeFs.promises.readdir(triggerDir, { withFileTypes: true });
           const scannedFiles: Array<{ uri: string; content: string }> = [];
@@ -381,10 +382,12 @@ export async function runLiveDigitalThreadValidationImpl(
   );
   const hasDirectives = files.some(
     (f) =>
-      f.content.includes("@twin:") ||
+      f.fileName.toLowerCase().endsWith(".threads") ||
+      f.content.includes("@thread:") ||
       f.content.includes("@port_map:") ||
       f.content.includes("@mesh_source:") ||
-      f.content.includes("annotation(twin"),
+      f.content.includes("annotation(__modelscript(thread") ||
+      f.content.includes("annotation(__modelscript.thread"),
   );
   if (files.length < 2 || (!hasDirectives && uniqueLangs.size < 2)) {
     ctx.setLastDigitalThreadFingerprint("");
@@ -437,10 +440,17 @@ export async function runLiveDigitalThreadValidationImpl(
           end: { line: Math.max(0, (d.endLine ?? 1) - 1), character: Math.max(0, (d.endCol ?? 12) - 1) },
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-        code: d.code ?? "POLYGLOT_TWIN_DRIFT",
+        code: d.code ?? "POLYGLOT_THREAD_DRIFT",
         source: "modelscript-digital-thread",
         message: d.message,
-        data: { suggestedEdits: artEdits.length > 0 ? artEdits : threadEdits },
+        data: {
+          ...(d.data ?? {}),
+          suggestedEdits: Array.isArray(d.data?.["suggestedEdits"])
+            ? d.data["suggestedEdits"]
+            : artEdits.length > 0
+              ? artEdits
+              : threadEdits,
+        },
       }));
       diagsByUri.set(targetUri, mapped);
     }

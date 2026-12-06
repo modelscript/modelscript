@@ -1,0 +1,12 @@
+{
+  "id": "ada-01-imu-filter",
+  "lang": "ada",
+  "subFormats": ["ada"],
+  "difficulty": 1,
+  "title": "Avionics IMU Complementary Filter",
+  "description": "Ada 95 package body implementing a complementary attitude filter combining gyroscope rate integration with accelerometer pitch.",
+  "category": "Retro Engineering",
+  "tags": ["ada"],
+  "activeFile": "imu_filter.adb",
+  "isDefaultStarter": true
+}

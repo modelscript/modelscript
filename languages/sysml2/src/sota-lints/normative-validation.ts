@@ -14,7 +14,7 @@ import { createSysML2Diagnostic, SysML2ErrorCode } from "../errors.js";
 import { parseKermlExpression, type SysML2ExprAst } from "../evaluator.js";
 import { toJsNumber, unwrapSingletonSequence } from "../exact-value.js";
 import { extractFeatureValueExpressionText, SysML2ModelEvaluator } from "../model-evaluator.js";
-import { resolveFeatureInScope } from "../queries.js";
+import { metaStr, resolveFeatureInScope } from "../queries.js";
 import {
   inferExpressionType,
   isStdlibOrBuiltinSymbol,
@@ -231,6 +231,10 @@ function collectOwnNewExpressions(
   cst: SysmlCstNode | null,
   baseOffset: number,
 ): ExtractedCtorCall[] {
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self) ?? cst?.text;
+  if (rawSpanText !== null && rawSpanText !== undefined && !/\bnew\b/.test(rawSpanText)) {
+    return [];
+  }
   const calls: ExtractedCtorCall[] = [];
 
   if (cst && !cstHasError(cst)) {
@@ -358,62 +362,72 @@ function hasNonDefaultFeatureBinding(
  */
 export const checkFeatureValueOverriding: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
   if (!isUserWorkspaceEntry(self)) return null;
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  const mayHaveNew = rawSpanText === null || /\bnew\b/.test(rawSpanText);
+  const mayHaveRedefValue =
+    self.kind === "Usage" &&
+    (rawSpanText === null ||
+      ((rawSpanText.includes(":>>") || /\bredefines\b/.test(rawSpanText)) && rawSpanText.includes("=")));
+  if (!mayHaveNew && !mayHaveRedefValue) return null;
+
   const { node: cst, baseOffset } = getSymbolCst(db, self);
   const diagnostics: LintResult[] = [];
 
   // Part A: `:>>` / `redefines` feature usages assigning a new value (`= <expr>`)
-  if (self.kind === "Usage" && !(cst && cstHasError(cst))) {
+  if (mayHaveRedefValue && !(cst && cstHasError(cst))) {
     const selfValInfo = hasFeatureValueInfo(db, self);
     if (selfValInfo.hasValue) {
-      const ev = new SysML2ModelEvaluator(db);
-      const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
       const clauses = extractSpecializationClauses(db, self).filter((c) => c.ruleName === "OwnedRedefinition");
-      for (const clause of clauses) {
-        const cleanTarget = stripLeadingTilde(clause.targetPath).trim();
-        if (!cleanTarget || isStdlibOrBuiltinSymbol(cleanTarget)) continue;
+      if (clauses.length > 0) {
+        const ev = new SysML2ModelEvaluator(db);
+        const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
+        for (const clause of clauses) {
+          const cleanTarget = stripLeadingTilde(clause.targetPath).trim();
+          if (!cleanTarget || isStdlibOrBuiltinSymbol(cleanTarget)) continue;
 
-        let target: SymbolEntry | null = null;
-        if (cleanTarget.includes("::") || cleanTarget.includes(".")) {
-          target = resolveSpecializationTarget(db, self, cleanTarget, "OwnedRedefinition");
-        } else if (parentSym) {
-          // Resolve strictly along `parentSym`'s specialization/inheritance chain (never walking outer lexical scopes).
-          for (const anc of ev.collectTypeChain(parentSym)) {
-            if (anc.id === parentSym.id) continue;
-            const directHit = db.childrenOf(anc.id).find((c) => {
-              if (c.id === self.id || !isDeclarationEntry(c)) return false;
-              return getEffectiveFeatureName(db, c) === cleanTarget;
-            });
-            if (directHit) {
-              target = directHit;
-              break;
+          let target: SymbolEntry | null = null;
+          if (cleanTarget.includes("::") || cleanTarget.includes(".")) {
+            target = resolveSpecializationTarget(db, self, cleanTarget, "OwnedRedefinition");
+          } else if (parentSym) {
+            // Resolve strictly along `parentSym`'s specialization/inheritance chain (never walking outer lexical scopes).
+            for (const anc of ev.collectTypeChain(parentSym)) {
+              if (anc.id === parentSym.id) continue;
+              const directHit = db.childrenOf(anc.id).find((c) => {
+                if (c.id === self.id || !isDeclarationEntry(c)) return false;
+                return getEffectiveFeatureName(db, c) === cleanTarget;
+              });
+              if (directHit) {
+                target = directHit;
+                break;
+              }
+            }
+            if (!target) {
+              target = findInheritedMemberOnSymbol(db, parentSym, cleanTarget, self.id);
             }
           }
-          if (!target) {
-            target = findInheritedMemberOnSymbol(db, parentSym, cleanTarget, self.id);
-          }
-        }
-        if (!target || target.id === self.id || !isSysmlLanguageSymbol(target)) continue;
+          if (!target || target.id === self.id || !isSysmlLanguageSymbol(target)) continue;
 
-        const targetBinding = hasNonDefaultFeatureBinding(db, target);
-        if (targetBinding.isNonDefaultBound) {
-          const selfDisplay = getEffectiveFeatureName(db, self) || clause.targetPath;
-          const targetDisplay = getEffectiveFeatureName(db, targetBinding.sourceSym) || clause.targetPath;
-          const rel = makeSysmlRelatedLocation(
-            db,
-            `Non-default value binding of '${targetDisplay}' defined here.`,
-            targetBinding.sourceSym,
-            self,
-          );
-          diagnostics.push(
-            emitDiag(
+          const targetBinding = hasNonDefaultFeatureBinding(db, target);
+          if (targetBinding.isNonDefaultBound) {
+            const selfDisplay = getEffectiveFeatureName(db, self) || clause.targetPath;
+            const targetDisplay = getEffectiveFeatureName(db, targetBinding.sourceSym) || clause.targetPath;
+            const rel = makeSysmlRelatedLocation(
               db,
+              `Non-default value binding of '${targetDisplay}' defined here.`,
+              targetBinding.sourceSym,
               self,
-              SysML2ErrorCode.FEATURE_VALUE_OVERRIDING,
-              [selfDisplay, targetDisplay],
-              clause.range,
-              rel ? { relatedInformation: [rel] } : undefined,
-            ),
-          );
+            );
+            diagnostics.push(
+              emitDiag(
+                db,
+                self,
+                SysML2ErrorCode.FEATURE_VALUE_OVERRIDING,
+                [selfDisplay, targetDisplay],
+                clause.range,
+                rel ? { relatedInformation: [rel] } : undefined,
+              ),
+            );
+          }
         }
       }
     }
@@ -421,7 +435,7 @@ export const checkFeatureValueOverriding: SysML2LintFn = (db: QueryDB, self: Sym
 
   // Part B: `new T(...)` constructor arguments overriding non-default features of `T`
   const evalScopeId = self.kind === "Definition" || self.kind === "Package" ? self.id : (self.parentId ?? self.id);
-  const ctorCalls = collectOwnNewExpressions(db, self, cst, baseOffset);
+  const ctorCalls = mayHaveNew ? collectOwnNewExpressions(db, self, cst, baseOffset) : [];
   if (ctorCalls.length > 0) {
     const ev = new SysML2ModelEvaluator(db);
     for (const call of ctorCalls) {
@@ -469,11 +483,36 @@ export const checkFeatureValueOverriding: SysML2LintFn = (db: QueryDB, self: Sym
 function extractHeaderBracketBounds(
   db: QueryDB,
   self: SymbolEntry,
+  ownOnly = false,
 ): { lowerText: string; upperText: string | null; span: LintRangeOptions } | null {
   const { leaves, baseOffset } = getHeaderLeavesBeforeBody(db, self);
   if (leaves.length === 0) return null;
 
-  const openBrk = leaves.findIndex((l, idx) => l.text === "[" && (idx === 0 || !/^[0-9]/.test(leaves[idx - 1]!.text)));
+  const isConnectorLike =
+    ownOnly &&
+    (self.ruleName.includes("Connector") ||
+      self.ruleName.includes("Connection") ||
+      self.ruleName.includes("Flow") ||
+      self.ruleName.includes("Succession") ||
+      self.ruleName.includes("Interface") ||
+      self.ruleName.includes("Allocation"));
+
+  const usageKwIdx = ownOnly
+    ? leaves.findIndex((l) =>
+        ["feature", "part", "item", "port", "attribute", "ref", "action", "state", "occurrence"].includes(l.text),
+      )
+    : -1;
+  const startScanIdx = ownOnly && leaves[0]?.text === "end" && usageKwIdx > 0 ? usageKwIdx + 1 : 0;
+
+  let openBrk = -1;
+  for (let i = startScanIdx; i < leaves.length; i++) {
+    const t = leaves[i]!.text;
+    if (isConnectorLike && (t === "from" || t === "to" || t === "connect")) break;
+    if (t === "[" && (i === 0 || !/^[0-9]/.test(leaves[i - 1]!.text))) {
+      openBrk = i;
+      break;
+    }
+  }
   if (openBrk === -1) return null;
 
   let brkDepth = 0;
@@ -561,6 +600,8 @@ function evaluateBoundScalar(
 export const checkEvaluatedMultiplicityBounds: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
   if (!isUserWorkspaceEntry(self)) return null;
   if (self.kind !== "Usage" && self.kind !== "Definition") return null;
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  if (rawSpanText !== null && !rawSpanText.includes("[")) return null;
 
   const bounds = extractHeaderBracketBounds(db, self);
   if (!bounds) return null;
@@ -677,6 +718,8 @@ function inferCtorArgType(
  */
 export const checkConstructorArguments: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
   if (!isUserWorkspaceEntry(self)) return null;
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  if (rawSpanText !== null && !/\bnew\b/.test(rawSpanText)) return null;
   const { node: cst, baseOffset } = getSymbolCst(db, self);
 
   const ctorCalls = collectOwnNewExpressions(db, self, cst, baseOffset);
@@ -972,6 +1015,8 @@ function collectOwnBodyTopLevelSpans(
  */
 export const checkElementFilterEvaluability: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
   if (!isUserWorkspaceEntry(self)) return null;
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  if (rawSpanText !== null && !/\bfilter\b/.test(rawSpanText)) return null;
   const { node: cst, baseOffset } = getSymbolCst(db, self);
   if (!cst) return null;
 
@@ -1117,6 +1162,14 @@ function collectDirectBodyMembersLocal(cst: SysmlCstNode): SysmlCstNode[] {
  */
 export const checkBodyContextLegality: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
   if (!isUserWorkspaceEntry(self)) return null;
+  const isVerifyOrTransition =
+    self.ruleName === "VerifyRequirementUsage" ||
+    self.ruleName === "TransitionUsage" ||
+    self.ruleName === "TargetTransitionUsage";
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  if (!isVerifyOrTransition && rawSpanText !== null && !/\b(?:variant|verify|transition)\b/.test(rawSpanText)) {
+    return null;
+  }
   const { node: cst, baseOffset } = getSymbolCst(db, self);
   const diagnostics: LintResult[] = [];
   const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
@@ -1233,11 +1286,332 @@ export const checkBodyContextLegality: SysML2LintFn = (db: QueryDB, self: Symbol
 };
 
 // ---------------------------------------------------------------------------
+// 6. validate-redefinition-multiplicity-narrowing
+// ---------------------------------------------------------------------------
+
+interface EvaluatedMultRange {
+  lower: number;
+  upper: number | null; // null = *
+  label: string;
+  span?: LintRangeOptions | undefined;
+}
+
+function resolveRedefinitionTargetSym(
+  db: QueryDB,
+  ev: SysML2ModelEvaluator,
+  self: SymbolEntry,
+  cleanTarget: string,
+): SymbolEntry | null {
+  if (cleanTarget.includes("::") || cleanTarget.includes(".")) {
+    return resolveSpecializationTarget(db, self, cleanTarget, "OwnedRedefinition");
+  }
+  const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
+  if (!parentSym) return null;
+  for (const anc of ev.collectTypeChain(parentSym)) {
+    if (anc.id === parentSym.id) continue;
+    const directHit = db.childrenOf(anc.id).find((c) => {
+      if (c.id === self.id || !isDeclarationEntry(c)) return false;
+      return getEffectiveFeatureName(db, c) === cleanTarget;
+    });
+    if (directHit) return directHit;
+  }
+  return findInheritedMemberOnSymbol(db, parentSym, cleanTarget, self.id);
+}
+
+function resolveEvaluatedExplicitMultiplicity(
+  db: QueryDB,
+  ev: SysML2ModelEvaluator,
+  sym: SymbolEntry,
+): EvaluatedMultRange | null {
+  const bounds = extractHeaderBracketBounds(db, sym, true);
+  if (bounds) {
+    const { lowerText, upperText, span } = bounds;
+    if (lowerText === "*" && upperText === null) {
+      return { lower: 0, upper: null, label: "*", span };
+    }
+    const scopeSym = sym.parentId !== null ? db.symbol(sym.parentId) : undefined;
+    const lo = evaluateBoundScalar(ev, lowerText, scopeSym);
+    if (lo === null || !Number.isInteger(lo) || lo < 0) return null;
+    if (upperText === null) {
+      return { lower: lo, upper: lo, label: String(lo), span };
+    }
+    if (upperText === "*") {
+      return { lower: lo, upper: null, label: `${lo}..*`, span };
+    }
+    const hi = evaluateBoundScalar(ev, upperText, scopeSym);
+    if (hi === null || !Number.isInteger(hi) || hi < 0 || lo > hi) return null;
+    return { lower: lo, upper: hi, label: `${lo}..${hi}`, span };
+  }
+
+  if (sym.resourceId?.startsWith("sysml2://stdlib/")) {
+    const loRaw = sym.metadata?.["multiplicityLower"];
+    const hiRaw = sym.metadata?.["multiplicityUpper"];
+    if (loRaw == null && hiRaw == null) return null;
+    const loStr = String(loRaw ?? "").trim();
+    if (!loStr) return null;
+    if (loStr === "*" && hiRaw == null) {
+      return { lower: 0, upper: null, label: "*" };
+    }
+    const lo = Number(loStr);
+    if (!Number.isInteger(lo) || lo < 0) return null;
+    if (hiRaw == null) {
+      return { lower: lo, upper: lo, label: String(lo) };
+    }
+    const hiStr = String(hiRaw).trim();
+    if (hiStr === "*") {
+      return { lower: lo, upper: null, label: `${lo}..*` };
+    }
+    const hi = Number(hiStr);
+    if (!Number.isInteger(hi) || hi < 0 || lo > hi) return null;
+    return { lower: lo, upper: hi, label: `${lo}..${hi}` };
+  }
+
+  return null;
+}
+
+function resolveInheritedTargetMultiplicity(
+  db: QueryDB,
+  ev: SysML2ModelEvaluator,
+  target: SymbolEntry,
+  visited = new Set<number>(),
+): { bounds: EvaluatedMultRange; owner: SymbolEntry } | null {
+  if (visited.has(target.id) || visited.size > 16) return null;
+  visited.add(target.id);
+
+  const direct = resolveEvaluatedExplicitMultiplicity(db, ev, target);
+  if (direct) return { bounds: direct, owner: target };
+
+  for (const clause of extractSpecializationClauses(db, target)) {
+    if (clause.ruleName !== "OwnedRedefinition") continue;
+    const clean = stripLeadingTilde(clause.targetPath).trim();
+    if (!clean || isStdlibOrBuiltinSymbol(clean)) continue;
+    const next = resolveRedefinitionTargetSym(db, ev, target, clean);
+    if (next && next.id !== target.id && isSysmlLanguageSymbol(next)) {
+      const hit = resolveInheritedTargetMultiplicity(db, ev, next, visited);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks that `:>>` / `redefines` features with explicit evaluated multiplicity `[lo2..hi2]`
+ * do not widen outside their inherited target multiplicity `[lo1..hi1]`.
+ */
+export const checkRedefinitionMultiplicityNarrowing: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
+  if (!isUserWorkspaceEntry(self)) return null;
+  if (self.kind !== "Usage") return null;
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  if (
+    rawSpanText !== null &&
+    (!rawSpanText.includes("[") || (!rawSpanText.includes(":>>") && !/\bredefines\b/.test(rawSpanText)))
+  ) {
+    return null;
+  }
+  const { node: cst } = getSymbolCst(db, self);
+  if (cst && cstHasError(cst)) return null;
+
+  const clauses = extractSpecializationClauses(db, self).filter((c) => c.ruleName === "OwnedRedefinition");
+  if (clauses.length === 0) return null;
+
+  const ev = new SysML2ModelEvaluator(db);
+  const selfMult = resolveEvaluatedExplicitMultiplicity(db, ev, self);
+  if (!selfMult) return null;
+
+  const selfIsEnd = isTruthyMeta(self, "isEnd") || hasHeaderKeyword(db, self, "end");
+  const diagnostics: LintResult[] = [];
+  const selfDisplay = getEffectiveFeatureName(db, self) || clauses[0]!.targetPath;
+
+  for (const clause of clauses) {
+    const cleanTarget = stripLeadingTilde(clause.targetPath).trim();
+    if (!cleanTarget) continue;
+
+    const target = resolveRedefinitionTargetSym(db, ev, self, cleanTarget);
+    if (!target || target.id === self.id || !isSysmlLanguageSymbol(target)) continue;
+
+    const targetIsEnd = isTruthyMeta(target, "isEnd") || hasHeaderKeyword(db, target, "end");
+    if (selfIsEnd !== targetIsEnd) continue;
+
+    const inherited = resolveInheritedTargetMultiplicity(db, ev, target);
+    if (!inherited) continue;
+
+    const { lower: lo1, upper: hi1, label: targetLabel } = inherited.bounds;
+    const { lower: lo2, upper: hi2, label: selfLabel, span } = selfMult;
+    const widensLower = lo2 < lo1;
+    const widensUpper = (hi2 === null && hi1 !== null) || (hi1 !== null && hi2 !== null && hi2 > hi1);
+
+    if (widensLower || widensUpper) {
+      const targetDisplay = getEffectiveFeatureName(db, inherited.owner) || clause.targetPath;
+      const rel = makeSysmlRelatedLocation(
+        db,
+        `Inherited multiplicity '[${targetLabel}]' of '${targetDisplay}' declared here.`,
+        inherited.owner,
+        self,
+      );
+      diagnostics.push(
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.REDEFINITION_MULTIPLICITY_WIDENING,
+          [selfDisplay, selfLabel, targetDisplay, targetLabel],
+          span ?? clause.range,
+          rel ? { relatedInformation: [rel] } : undefined,
+        ),
+      );
+    }
+  }
+
+  if (diagnostics.length === 0) return null;
+  return diagnostics.length === 1 ? diagnostics[0]! : diagnostics;
+};
+
+// ---------------------------------------------------------------------------
+// 7. validate-flow-item-type-conformance
+// ---------------------------------------------------------------------------
+
+const KNOWN_FLOW_STDLIB_SCALAR_TYPES = new Set([
+  "Boolean",
+  "BooleanValue",
+  "String",
+  "StringValue",
+  "Integer",
+  "IntegerValue",
+  "Natural",
+  "Positive",
+  "Rational",
+  "Real",
+  "RealValue",
+  "Number",
+  "NumericalValue",
+  "ScalarValue",
+]);
+
+function isKnownFlowItemType(db: QueryDB, scopeId: number | null, rawType: string): boolean {
+  if (!rawType) return false;
+  if (isStdlibOrBuiltinSymbol(rawType)) {
+    return KNOWN_FLOW_STDLIB_SCALAR_TYPES.has(normalizeTypeName(rawType));
+  }
+  const def = resolveTypeOrClassifierByName(db, scopeId, rawType);
+  return Boolean(def && isSysmlLanguageSymbol(def) && !def.resourceId?.startsWith("sysml2://stdlib/"));
+}
+
+function extractFlowPayloadType(cst: SysmlCstNode): { typeName: string; node: SysmlCstNode } | null {
+  for (const ch of getCstChildren(cst)) {
+    if (ch.type === "{" || ch.text === "{") break;
+    const pfm = ch.type === "PayloadFeatureMember" ? ch : findFirstDescendant(ch, "PayloadFeatureMember");
+    if (pfm) {
+      const typing = findFirstDescendant(pfm, "OwnedFeatureTyping");
+      if (typing) {
+        const qn = findFirstDescendant(typing, "QualifiedName");
+        const raw = stripLeadingTilde((qn?.text ?? typing.text ?? "").replace(/^:\s*|^typed\s+by\s+/i, "").trim());
+        if (raw) return { typeName: raw, node: qn ?? typing };
+      }
+    }
+  }
+  return null;
+}
+
+function extractFlowEndpointItemType(db: QueryDB, sym: SymbolEntry): string | null {
+  const dir = metaStr(sym, "direction")?.toLowerCase();
+  const hasDir =
+    dir === "in" ||
+    dir === "out" ||
+    dir === "inout" ||
+    hasHeaderKeyword(db, sym, "in") ||
+    hasHeaderKeyword(db, sym, "out") ||
+    hasHeaderKeyword(db, sym, "inout");
+  const isItemOrAttr = sym.ruleName === "ItemUsage" || sym.ruleName === "AttributeUsage";
+  const isDirectedFeature =
+    hasDir &&
+    (sym.ruleName === "DefaultReferenceUsage" ||
+      sym.ruleName === "ReferenceUsage" ||
+      sym.ruleName === "KermlFeatureUsage");
+  if (!isItemOrAttr && !isDirectedFeature) return null;
+  const declared = getFeatureDeclaredTypeRaw(db, sym);
+  return declared?.raw ?? null;
+}
+
+/**
+ * Validates that explicit `flow ... of PayloadType from src to dst` / `succession flow ...`
+ * payload types conform with resolved `out`/`in`/item endpoint types.
+ * Stays strictly silent on untyped ports, nested features without item type, or unresolved types.
+ */
+export const checkFlowItemTypeConformance: SysML2LintFn = (db: QueryDB, self: SymbolEntry) => {
+  if (!isUserWorkspaceEntry(self)) return null;
+  if (self.ruleName !== "FlowUsage" && self.ruleName !== "SuccessionFlowUsage") return null;
+  const rawSpanText = db.cstText(self.startOffset, self.endOffset, self);
+  if (rawSpanText !== null && !/\bof\b/.test(rawSpanText)) return null;
+
+  const { node: cst, baseOffset } = getSymbolCst(db, self);
+  if (!cst || cstHasError(cst)) return null;
+
+  const payload = extractFlowPayloadType(cst);
+  if (!payload) return null;
+  if (!isKnownFlowItemType(db, self.parentId, payload.typeName)) return null;
+
+  const endMembers: SysmlCstNode[] = [];
+  for (const ch of getCstChildren(cst)) {
+    if (ch.type === "{" || ch.text === "{") break;
+    if (ch.type === "FlowEndMember") {
+      endMembers.push(ch);
+    }
+  }
+  if (endMembers.length < 2) return null;
+
+  const srcPath = endMembers[0]!.text.replace(/\s*\.\s*/g, ".").trim();
+  const dstPath = endMembers[1]!.text.replace(/\s*\.\s*/g, ".").trim();
+  if (!srcPath || !dstPath) return null;
+
+  const resolveEndpointSym = (epPath: string): SymbolEntry | null => {
+    const direct = resolvePathInScope(db, self.parentId, epPath);
+    if (direct && isSysmlLanguageSymbol(direct)) return direct;
+    if (!epPath.includes(".") && !epPath.includes("::")) {
+      const feat = resolveFeatureInScope(db, self.parentId, epPath);
+      if (feat && isSysmlLanguageSymbol(feat)) return feat;
+    }
+    return null;
+  };
+
+  const srcSym = resolveEndpointSym(srcPath);
+  const dstSym = resolveEndpointSym(dstPath);
+  if (!srcSym || !dstSym) return null;
+
+  const srcType = extractFlowEndpointItemType(db, srcSym);
+  const dstType = extractFlowEndpointItemType(db, dstSym);
+  if (!srcType || !dstType) return null;
+
+  if (!isKnownFlowItemType(db, srcSym.parentId, srcType) || !isKnownFlowItemType(db, dstSym.parentId, dstType)) {
+    return null;
+  }
+
+  const srcCompatible = isTypeAssignable(db, srcType, payload.typeName);
+  const dstCompatible = isTypeAssignable(db, payload.typeName, dstType);
+  if (srcCompatible && dstCompatible) return null;
+
+  const issues: string[] = [];
+  if (!srcCompatible) {
+    issues.push(
+      `source '${srcPath}' type '${normalizeTypeName(srcType)}' is not assignable to payload '${normalizeTypeName(payload.typeName)}'`,
+    );
+  }
+  if (!dstCompatible) {
+    issues.push(
+      `payload '${normalizeTypeName(payload.typeName)}' is not assignable to target '${dstPath}' type '${normalizeTypeName(dstType)}'`,
+    );
+  }
+
+  return emitDiag(db, self, SysML2ErrorCode.FLOW_ITEM_TYPE_MISMATCH, [issues.join("; ")], {
+    node: payload.node,
+    baseOffset,
+  });
+};
+
+// ---------------------------------------------------------------------------
 // Standalone Normative Validation Runner
 // ---------------------------------------------------------------------------
 
 /**
- * Runs all 5 OMG SysML v2 / KerML normative validation checks across every user symbol in `db`.
+ * Runs all 7 OMG SysML v2 / KerML normative validation checks across every user symbol in `db`.
  */
 export function runNormativeValidationChecks(db: QueryDB): LintResult[] {
   const checks: readonly SysML2LintFn[] = [
@@ -1246,15 +1620,22 @@ export function runNormativeValidationChecks(db: QueryDB): LintResult[] {
     checkConstructorArguments,
     checkElementFilterEvaluability,
     checkBodyContextLegality,
+    checkRedefinitionMultiplicityNarrowing,
+    checkFlowItemTypeConformance,
   ];
+
+  // Filter allEntries() once, skipping stdlib and non-SysML entries before dispatching checks.
+  const userEntries: SymbolEntry[] = [];
+  for (const entry of db.allEntries()) {
+    if (!isUserWorkspaceEntry(entry)) continue;
+    if (entry.kind === "Reference" || entry.kind === "Specialization") continue;
+    userEntries.push(entry);
+  }
 
   const results: LintResult[] = [];
   const seen = new Set<string>();
 
-  for (const entry of db.allEntries()) {
-    if (!isUserWorkspaceEntry(entry)) continue;
-    if (entry.kind === "Reference" || entry.kind === "Specialization") continue;
-
+  for (const entry of userEntries) {
     for (const fn of checks) {
       const res = fn(db, entry);
       if (!res) continue;

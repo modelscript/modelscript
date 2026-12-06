@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./asset-fetcher-and-order.js";
+export * from "./board-builder.js";
+export * from "./bridge-server.js";
 export * from "./cad-bridge.js";
 export * from "./consistency.js";
 export * from "./constraints.js";
@@ -17,20 +20,26 @@ export * from "./fab-drawing.js";
 export * from "./formal/cegis-repair.js";
 export * from "./formal/ecad-theory.js";
 export * from "./grammar/kicad-grammar.js";
+export * from "./hardware-synthesizer.js";
 export * from "./hierarchy.js";
 export * from "./indexing.js";
 export * from "./interop/kicad-tgg.js";
 export * from "./interop/modelica-backannotate.js";
 export * from "./language.js";
+export * from "./layout/autoplace-board.js";
 export * from "./layout/autoroute-board.js";
 export * from "./layout/routing-ops.js";
 export * from "./layout/schematic-editor-controller.js";
 export * from "./lib-table.js";
 export * from "./lints/index.js";
+export * from "./live-providers.js";
+export * from "./local-sync.js";
 export * from "./lsp.js";
 export * from "./manufacturing.js";
 export * from "./ml/kicad-rlvr-benchmark.js";
 export * from "./ml/kicad-rlvr.js";
+export * from "./ml/rl-placer-policy.js";
+export * from "./ml/rl-placer-trainer.js";
 export * from "./package-registry.js";
 export * from "./parasitics.js";
 export * from "./parser/kicad-parser.js";

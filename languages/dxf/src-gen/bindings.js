@@ -223,6 +223,10 @@ export class Parser {
    * if an old tree and edit bounds are provided.
    */
   parse(source, oldTree = null, editStart = 0, editOldEnd = 0, editNewEnd = 0) {
+    const oldTreePtr = oldTree ? oldTree.getPtr() : 0;
+    if (oldTreePtr > 0 && this.runtime.wasmExports?.lsp_computeNodeMerkleHash) {
+      this.runtime.wasmExports.lsp_computeNodeMerkleHash(oldTreePtr);
+    }
     const isCharKernel = Boolean(
       this.runtime.wasmExports?.lsp_isCharOffsetKernel?.() ||
       this.runtime.nativeAddon?.lsp_isCharOffsetKernel?.(),
@@ -247,7 +251,6 @@ export class Parser {
       } else if (this.runtime.nativeAddon?.setInputLength) {
         this.runtime.nativeAddon.setInputLength(str.length);
       }
-      const oldTreePtr = oldTree ? oldTree.getPtr() : 0;
       const hasEdit =
         arguments.length > 2 ||
         editStart !== 0 ||
@@ -391,7 +394,6 @@ export class Parser {
       }
       return utf8Bytes;
     };
-    const oldTreePtr = oldTree ? oldTree.getPtr() : 0;
     const hasEdit =
       arguments.length > 2 ||
       editStart !== 0 ||
@@ -651,6 +653,7 @@ export class LspFacade {
   );
   wasmMemory;
   _u32View = null;
+  _u16View = null;
   /** Returns a Uint32Array over linear memory, reallocated only when `memory.grow` replaces the buffer. */
   _u32() {
     const buf = this.wasmMemory.buffer;
@@ -658,6 +661,14 @@ export class LspFacade {
       this._u32View = new Uint32Array(buf);
     }
     return this._u32View;
+  }
+  /** Returns a Uint16Array over linear memory, reallocated only when `memory.grow` replaces the buffer. */
+  _u16() {
+    const buf = this.wasmMemory.buffer;
+    if (this._u16View === null || this._u16View.buffer !== buf) {
+      this._u16View = new Uint16Array(buf);
+    }
+    return this._u16View;
   }
   exports;
   lastAstRoot = 0;
@@ -838,13 +849,10 @@ export class LspFacade {
     const textPtr = this.exports.ensureInputBuffer
       ? this.exports.ensureInputBuffer(lenBytes)
       : getInputBuf();
-    const memArray16 = new Uint16Array(
-      this.wasmMemory.buffer,
-      textPtr,
-      text.length,
-    );
+    const memArray16 = this._u16();
+    const base16 = textPtr >>> 1;
     for (let i = 0; i < text.length; i++) {
-      memArray16[i] = text.charCodeAt(i);
+      memArray16[base16 + i] = text.charCodeAt(i);
     }
     this._inputEncoding = 1;
     const inputLen = this.isCharOffsetKernel() ? text.length : lenBytes;
@@ -1024,6 +1032,9 @@ export class LspFacade {
     if (this.exports.abortSuspend) this.exports.abortSuspend();
     const lenBytes = newTotalLength * 2;
     const prevAstRoot = this.getDocumentRoot(uri);
+    if (prevAstRoot > 0 && this.exports.lsp_computeNodeMerkleHash) {
+      this.exports.lsp_computeNodeMerkleHash(prevAstRoot);
+    }
     // Fast path for empty input (e.g., clearing the editor)
     if (newTotalLength <= 0) {
       this._inputEncoding = 1;
@@ -1203,6 +1214,9 @@ export class LspFacade {
         ? this.currentInputLength
         : newTotalLength - netDelta;
     const prevAstRoot = this.getDocumentRoot(uri);
+    if (prevAstRoot > 0 && this.exports.lsp_computeNodeMerkleHash) {
+      this.exports.lsp_computeNodeMerkleHash(prevAstRoot);
+    }
     if (newTotalLength <= 0) {
       this._inputEncoding = 1;
       if (this.exports.lsp_setInputEncoding)
@@ -4591,6 +4605,19 @@ export class LspFacade {
     this._childTailCache.clear(); // Invalidate tail pointers on edit
     if (this.exports.abortSuspend) this.exports.abortSuspend();
     const prevAstRoot = uri ? this.getDocumentRoot(uri) : 0;
+    const hashTargetRoot =
+      oldRoot !== undefined
+        ? oldRoot
+        : Array.isArray(editStartOrEdits) &&
+            typeof editOldEnd === "number" &&
+            editOldEnd > 0
+          ? editOldEnd
+          : prevAstRoot !== 0
+            ? prevAstRoot
+            : 0;
+    if (hashTargetRoot > 0 && this.exports.lsp_computeNodeMerkleHash) {
+      this.exports.lsp_computeNodeMerkleHash(hashTargetRoot);
+    }
     if (
       typeof editStartOrEdits === "number" &&
       uri !== undefined &&
@@ -4621,13 +4648,10 @@ export class LspFacade {
     const textPtr = this.exports.ensureInputBuffer
       ? this.exports.ensureInputBuffer(lenBytes)
       : getInputBuf();
-    const memArray16 = new Uint16Array(
-      this.wasmMemory.buffer,
-      textPtr,
-      text.length,
-    );
+    const memArray16 = this._u16();
+    const base16 = textPtr >>> 1;
     for (let i = 0; i < text.length; i++) {
-      memArray16[i] = text.charCodeAt(i);
+      memArray16[base16 + i] = text.charCodeAt(i);
     }
     this._inputEncoding = 1;
     const div = this.getEncodingDiv();
@@ -5192,14 +5216,24 @@ export class SyntaxNode {
   get grammarType() {
     return this.type;
   }
-  /** Extracts the substring from the original source code corresponding to this node. */
+  /** Gets the lower 32 bits of the subtree's 64-bit FNV-1a Merkle hash (computed lazily if deferred). */
   get merkleLow() {
     if (!this.ptr) return 0;
-    return _readNodeMerkleLow(this.tree.mem32, this.ptr);
+    const low = _readNodeMerkleLow(this.tree.mem32, this.ptr);
+    if (low === 0 && _readNodeMerkleHigh(this.tree.mem32, this.ptr) === 0) {
+      const fn = this.tree.facade?.exports?.getNodeMerkleLow;
+      if (typeof fn === "function") return fn(this.ptr) >>> 0;
+    }
+    return low;
   }
   get merkleHigh() {
     if (!this.ptr) return 0;
-    return _readNodeMerkleHigh(this.tree.mem32, this.ptr);
+    const high = _readNodeMerkleHigh(this.tree.mem32, this.ptr);
+    if (high === 0 && _readNodeMerkleLow(this.tree.mem32, this.ptr) === 0) {
+      const fn = this.tree.facade?.exports?.getNodeMerkleHigh;
+      if (typeof fn === "function") return fn(this.ptr) >>> 0;
+    }
+    return high;
   }
   get text() {
     if (this._cachedText !== null) return this._cachedText;

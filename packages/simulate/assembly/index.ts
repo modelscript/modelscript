@@ -8,6 +8,7 @@
  * in `simulate.wasm` so `@modelscript/runtime`'s `release.wasm` stays lean for all 113 consumers.
  */
 
+export * from "./biochem_thermo";
 export * from "./meshing";
 export * from "./rom_linalg";
 export * from "./integrators";

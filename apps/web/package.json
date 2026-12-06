@@ -40,6 +40,7 @@
     "@modelscript/epanet": "workspace:*",
     "@modelscript/exchange": "workspace:*",
     "@modelscript/ide-packager": "workspace:*",
+    "@modelscript/ifc": "workspace:*",
     "@modelscript/igtl": "workspace:*",
     "@modelscript/las": "workspace:*",
     "@modelscript/lsp": "workspace:*",

@@ -328,6 +328,7 @@ export {
 // ASME Y14.5 GD&T 3D Feature Control Frame & STEP AP242 PMI Extraction
 export {
   GDT_CHAR_SYMBOLS,
+  buildWorkpieceGdtOverlay,
   extractQifGdtOverlay,
   extractStepGdtOverlay,
   formatFeatureControlFrameText,
@@ -338,6 +339,7 @@ export {
   type GdtDatumRef,
   type GdtMaterialModifier,
   type GdtOverlayPayload,
+  type WorkpieceFeatureOverlayInput,
 } from "./gdt-overlay.js";
 
 // Self-Contained STEP Provenance, Cross-File Directives & Modelica Telemetry
@@ -377,4 +379,81 @@ export {
 
 // SimReady OpenUSD & Pure-TS PNG Rasterizer
 export * from "./png-rasterizer.js";
+
+// IFC (ISO 16739) 3D Geometry Compiler & 2D Floorplan Slicer
+export {
+  extractStepBrepFeatures,
+  toManufacturingAssemblySpec,
+  type BrepFeatureKind,
+  type BrepPartRecognition,
+  type BrepRecognitionOptions,
+  type BrepRecognitionResult,
+  type BrepRecognizedFeature,
+  type BrepSurfaceCounts,
+  type ManufacturingAssemblySpecLike,
+  type ManufacturingFeatureSpecLike,
+  type ManufacturingJoinConstraintLike,
+  type ManufacturingPartSpecLike,
+} from "./brep-feature-recognizer.js";
+export {
+  SIMREADY_FACTORY_ASSETS,
+  computeRobot6DofPose,
+  exportRichFactoryUsda,
+  generateSimReadyUsdPrototype,
+  type RichFactoryRobotCycle,
+  type RichFactoryStationPlacement,
+  type RichFactoryUsdInput,
+  type Robot6DofPose,
+  type SimReadyAssetDescriptor,
+  type SimReadyAssetKind,
+  type SimReadyPartGeometry,
+  type SimReadySubComponent,
+  type SimReadySubComponentRole,
+} from "./factory-simready-assets.js";
+export {
+  exportTimeSampledFactoryUsda,
+  type FactoryUsdAnimationInput,
+  type UsdInstancedBatch,
+  type UsdTimeSampledTransform,
+  type UsdTransformSample,
+} from "./factory-usd-animator.js";
+export * from "./historical-acoustics.js";
+export {
+  evaluateBSplineBasis,
+  evaluateNurbsSurfacePoint,
+  tessellateIfcAdvancedBrep,
+  type AdvancedBrepMeshBuffers,
+  type AdvancedBrepTessellationOptions,
+  type NurbsSurfaceData,
+} from "./ifc-advanced-brep.js";
+export {
+  extractMaterialLayerStack,
+  resolveLinearPlacementMatrix,
+  sampleIfcAlignment3D,
+  tessellateSectionedSolidHorizontal,
+  type AlignmentStation,
+  type MaterialLayerEntry,
+} from "./ifc-alignments.js";
+export {
+  compileIfcProductToMesh,
+  compileIfcToMeshes,
+  evaluateIfcProfile,
+  resolvePlacementMatrix,
+  type CompileIfcOptions,
+  type IfcAabbLike,
+  type IfcEntityRecordLike,
+  type IfcEvaluatedProfile,
+  type IfcIndexLike,
+  type IfcMeshLike,
+  type IfcParamValueLike,
+  type IfcSpatialNodeLike,
+  type IfcUnitScaleLike,
+} from "./ifc-compiler.js";
+export {
+  sliceAllIfcFloorplans,
+  sliceIfcFloorplan,
+  type IfcFloorplanSegmentLike,
+  type IfcFloorplanSliceLike,
+  type IfcFloorplanSpaceLike,
+} from "./ifc-floorplan.js";
 export * from "./usd-simready.js";

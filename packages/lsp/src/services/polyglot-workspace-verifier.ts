@@ -68,7 +68,7 @@ import {
   type ProofManifestItem,
 } from "@modelscript/runtime";
 import { verifySimulinkFormal } from "@modelscript/simulink";
-import { verifySysmlStateMachineGuards } from "@modelscript/sysml2";
+import { verifySysmlStateMachineGuards } from "@modelscript/sysml2/state-machine-guard-verifier";
 import { verifyVerilogModule } from "@modelscript/verilog";
 import { verifyVhdlArchitecture } from "@modelscript/vhdl";
 import { extractFortranSummaries, WorkspacePolyglotFfiVerifier } from "./polyglot-ffi-verifier.js";

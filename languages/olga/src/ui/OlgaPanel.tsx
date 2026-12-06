@@ -65,7 +65,9 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<OlgaTabId>("schematic");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<OlgaTabId>(() => (isInspectorMode ? "elevation" : "schematic"));
+  const effectiveTab: OlgaTabId = isInspectorMode && activeTab === "schematic" ? "elevation" : activeTab;
   const [snapshotIdx, setSnapshotIdx] = useState<number>(-1);
 
   const computed = useMemo<OlgaComputedState>(() => {
@@ -155,7 +157,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
 
   const activeSvg = useMemo(() => {
     try {
-      switch (activeTab) {
+      switch (effectiveTab) {
         case "schematic":
           return renderOlgaSchematicSvg({ ...modelLike, title }, { theme: colorMode });
         case "elevation":
@@ -187,7 +189,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
     } catch {
       return "";
     }
-  }, [activeTab, modelLike, title, computed.simResult, computed.model.flowpaths, effectiveSnapIdx, colorMode]);
+  }, [effectiveTab, modelLike, title, computed.simResult, computed.model.flowpaths, effectiveSnapIdx, colorMode]);
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const fpCount = computed.model.flowpaths?.length ?? 0;
@@ -217,7 +219,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
 
   const handleExportSvg = () => {
     if (!activeSvg || !host.exportFile) return;
-    host.exportFile(`olga-${activeTab}.svg`, activeSvg, "image/svg+xml");
+    host.exportFile(`olga-${effectiveTab}.svg`, activeSvg, "image/svg+xml");
   };
 
   const handleExportSysml = () => {
@@ -248,7 +250,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
         }
         actions={
           <>
-            {activeTab !== "compliance" && host.exportFile && (
+            {effectiveTab !== "compliance" && host.exportFile && (
               <PanelButton onClick={handleExportSvg} disabled={!activeSvg}>
                 Export SVG
               </PanelButton>
@@ -271,20 +273,31 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<OlgaTabId>
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelect={setActiveTab}
-        tabs={[
-          { id: "schematic", label: "Schematic P&ID" },
-          { id: "elevation", label: "Elevation Z(X)" },
-          { id: "bathymetry3d", label: "3D Bathymetry" },
-          { id: "pvt", label: "PVT Envelope" },
-          { id: "ipr", label: "Wellbore IPR" },
-          { id: "slug", label: "Slug Stats" },
-          { id: "compliance", label: "Compliance & Lints", count: computed.lints.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "elevation", label: "Elevation Z(X)" },
+                { id: "bathymetry3d", label: "3D Bathymetry" },
+                { id: "pvt", label: "PVT Envelope" },
+                { id: "ipr", label: "Wellbore IPR" },
+                { id: "slug", label: "Slug Stats" },
+                { id: "compliance", label: "Compliance & Lints", count: computed.lints.length },
+              ]
+            : [
+                { id: "schematic", label: "Schematic P&ID" },
+                { id: "elevation", label: "Elevation Z(X)" },
+                { id: "bathymetry3d", label: "3D Bathymetry" },
+                { id: "pvt", label: "PVT Envelope" },
+                { id: "ipr", label: "Wellbore IPR" },
+                { id: "slug", label: "Slug Stats" },
+                { id: "compliance", label: "Compliance & Lints", count: computed.lints.length },
+              ]
+        }
       />
 
-      {snapshots.length > 1 && (activeTab === "elevation" || activeTab === "bathymetry3d") && (
+      {snapshots.length > 1 && (effectiveTab === "elevation" || effectiveTab === "bathymetry3d") && (
         <div
           style={{
             display: "flex",
@@ -313,7 +326,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
         </div>
       )}
 
-      {activeTab === "compliance" ? (
+      {effectiveTab === "compliance" ? (
         <div
           style={{
             flex: 1,

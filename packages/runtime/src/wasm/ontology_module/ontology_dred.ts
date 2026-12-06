@@ -7,6 +7,57 @@ import { storeComputeIntervalIndex } from "./ontology_taxonomy";
 import { storeSaturateELRules, storeSaturateFunctionalProperties } from "./ontology_saturation";
 
 /**
+ * Compact linear-memory `u32` derivation refcount map keyed by a 64-bit hash of `(sId, pId, oId)`.
+ */
+export const factDerivationCounts: Map<u64, u32> = new Map<u64, u32>();
+
+/** Computes a deterministic 64-bit FNV-1a hash key for a triple `(sId, pId, oId)`. */
+@inline
+function hashFactTriple64(sId: u32, pId: u32, oId: u32): u64 {
+  let h: u64 = 0xcbf29ce484222325;
+  h ^= sId as u64;
+  h *= 0x100000001b3;
+  h ^= pId as u64;
+  h *= 0x100000001b3;
+  h ^= oId as u64;
+  h *= 0x100000001b3;
+  return h;
+}
+
+/** Increments and returns the derivation support refcount for `(sId, pId, oId)`. */
+export function recordFactSupport(sId: u32, pId: u32, oId: u32): u32 {
+  let key = hashFactTriple64(sId, pId, oId);
+  let next: u32 = factDerivationCounts.has(key) ? factDerivationCounts.get(key) + 1 : 1;
+  factDerivationCounts.set(key, next);
+  return next;
+}
+
+/** Decrements and returns the derivation support refcount for `(sId, pId, oId)`, removing zero entries. */
+export function decrementFactSupport(sId: u32, pId: u32, oId: u32): u32 {
+  let key = hashFactTriple64(sId, pId, oId);
+  if (!factDerivationCounts.has(key)) return 0;
+  let curr = factDerivationCounts.get(key);
+  if (curr <= 1) {
+    factDerivationCounts.delete(key);
+    return 0;
+  }
+  let next = curr - 1;
+  factDerivationCounts.set(key, next);
+  return next;
+}
+
+/** Returns the current derivation support refcount for `(sId, pId, oId)`, or `0` if untracked. */
+export function getFactSupportCount(sId: u32, pId: u32, oId: u32): u32 {
+  let key = hashFactTriple64(sId, pId, oId);
+  return factDerivationCounts.has(key) ? factDerivationCounts.get(key) : 0;
+}
+
+/** Clears all tracked triple derivation support refcounts. */
+export function clearFactSupportCounts(): void {
+  factDerivationCounts.clear();
+}
+
+/**
  * Internal Phase 1 DRed over-deletion for a single axiom without triggering Phase 2 rederivation.
  */
 export function storeRetractAxiomNoResaturate(store: OntologyStoreState, axiomId: u32): u32 {

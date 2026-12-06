@@ -23,7 +23,7 @@ export function createCoordinatorScenarios(helpers: CoordinatorScenarioMutationH
       accent: "#38bdf8",
       icon: "shield",
       description:
-        'Continuously validate a 4-language flight control actuator digital thread. Variables and B-Rep boundary ports are explicitly linked across each language\'s native FQN hierarchy via SysML v2 `subject` bindings (`ActuatorArchitecture::ClevisBracket`), Modelica `annotation(twin = "...")` attributes, OpenSCAD `tag_port("fixed_root" | "clevis_lug")` CSG geometry, and CalculiX `*INCLUDE`, `*BOUNDARY`, and `*CLOAD` directives.',
+        'Continuously validate a 4-language flight control actuator digital thread. Variables and B-Rep boundary ports are explicitly linked across each language\'s native FQN hierarchy via SysML v2 `subject` bindings (`ActuatorArchitecture::ClevisBracket`), Modelica `annotation(__modelscript(thread = "..."))` attributes, OpenSCAD `tag_port("fixed_root" | "clevis_lug")` CSG geometry, and CalculiX `*INCLUDE`, `*BOUNDARY`, and `*CLOAD` directives.',
       command:
         "msx verify --coordinator ActuatorContract.sysml ElectroMechanicalActuator.mo MountingBracket.scad BracketStress.inp",
       panes: [
@@ -68,7 +68,7 @@ export function createCoordinatorScenarios(helpers: CoordinatorScenarioMutationH
           roleLabel: "1D Multi-Physics Load Dynamics",
           fileName: "ElectroMechanicalActuator.mo",
           namespaceFqn: "Modelica::FlightControl.ElectroMechanicalActuator",
-          fqnSyntaxNote: 'within Pkg; Model.var + annotation(twin = "...")',
+          fqnSyntaxNote: 'within Pkg; Model.var + annotation(__modelscript(thread = "..."))',
           lang: "modelica",
           threadDomain: ThreadDomain.Modelica,
           threadDomainName: "Modelica",
@@ -81,9 +81,9 @@ model ElectroMechanicalActuator
   parameter Real lead_pitch = 0.005 "Ball-screw lead (m/rev)";
   parameter Real efficiency = 0.85 "Screw mechanical efficiency";
   parameter Real bracket_mass = 0.88
-    annotation(twin = "SysML2::ActuatorArchitecture::ClevisBracket.mass");
+    annotation(__modelscript(thread = "SysML2::ActuatorArchitecture::ClevisBracket.mass"));
   output Real peak_thrust_kN = 44.9
-    annotation(twin = "SysML2::ActuatorArchitecture::ClevisBracket.peak_thrust");
+    annotation(__modelscript(thread = "SysML2::ActuatorArchitecture::ClevisBracket.peak_thrust"));
 equation
   peak_thrust_kN = (2 * 3.14159 * efficiency * stall_torque) / (lead_pitch * 1000);
 end ElectroMechanicalActuator;`,
@@ -95,7 +95,7 @@ end ElectroMechanicalActuator;`,
           roleLabel: "3D Parametric B-Rep Geometry",
           fileName: "MountingBracket.scad",
           namespaceFqn: "CAD::MountingBracket",
-          fqnSyntaxNote: 'tag_port("fixed_root" | "clevis_lug") + @twin FQN',
+          fqnSyntaxNote: 'tag_port("fixed_root" | "clevis_lug") + @thread FQN',
           lang: "scad",
           threadDomain: ThreadDomain.CAD,
           threadDomainName: "CAD",
@@ -103,7 +103,7 @@ end ElectroMechanicalActuator;`,
           accent: "#f59e0b",
           docLink: "/languages/scad",
           defaultCode: `// Module FQN: CAD::MountingBracket
-// @twin: computed_mass_kg -> SysML2::ActuatorArchitecture::ClevisBracket.mass
+// @thread: computed_mass_kg -> SysML2::ActuatorArchitecture::ClevisBracket.mass
 // @port_map: fixed_root -> FEA::BracketStress::NSET(fixed_root)
 // @port_map: clevis_lug -> FEA::BracketStress::NSET(clevis_lug)
 flange_thickness = 8.5;   // [mm] @bounds: [5.0, 14.0]
@@ -146,9 +146,9 @@ ActuatorBracket();`,
 ** @mesh_source: MountingBracket.scad (CAD::MountingBracket::ActuatorBracket)
 ** @port_map: NSET(fixed_root) <- CAD::MountingBracket::port.fixed_root
 ** @port_map: NSET(clevis_lug) <- CAD::MountingBracket::port.clevis_lug
-** @twin: CLOAD(clevis_lug,3) <- Modelica::FlightControl.ElectroMechanicalActuator.peak_thrust_kN
-** @twin: ELSET(EBRACKET).S_MISES -> SysML2::ActuatorArchitecture::ClevisBracket.von_mises_stress
-** @twin: NSET(clevis_lug).U3 -> SysML2::ActuatorArchitecture::ClevisBracket.tip_deflection
+** @thread: CLOAD(clevis_lug,3) <- Modelica::FlightControl.ElectroMechanicalActuator.peak_thrust_kN
+** @thread: ELSET(EBRACKET).S_MISES -> SysML2::ActuatorArchitecture::ClevisBracket.von_mises_stress
+** @thread: NSET(clevis_lug).U3 -> SysML2::ActuatorArchitecture::ClevisBracket.tip_deflection
 *INCLUDE, INPUT=MountingBracket.scad
 *MATERIAL, NAME=AL7075_T6
 *ELASTIC
@@ -214,7 +214,7 @@ ActuatorBracket();`,
       ],
       badges: [
         "SysML v2 :: & subject FQN",
-        "Modelica annotation(twin=...)",
+        "Modelica annotation(__modelscript(thread=...))",
         "OpenSCAD tag_port(...) B-Rep",
         "CalculiX *INCLUDE & *CLOAD",
       ],
@@ -276,7 +276,7 @@ ActuatorBracket();`,
           roleLabel: "1D Electro-Thermal Cell Loop",
           fileName: "BatteryPackLoop.mo",
           namespaceFqn: "Modelica::Powertrain.BatteryPackLoop",
-          fqnSyntaxNote: 'within Powertrain; + annotation(twin = "...")',
+          fqnSyntaxNote: 'within Powertrain; + annotation(__modelscript(thread = "..."))',
           lang: "modelica",
           threadDomain: ThreadDomain.Modelica,
           threadDomainName: "Modelica",
@@ -288,9 +288,9 @@ model BatteryPackLoop
   parameter Real pack_current = 320.0 "Fast-charge DC current (A)";
   parameter Real internal_res = 0.014 "Pack DC internal resistance (Ohm)";
   parameter Real coolant_flow_lpm = 14.0
-    annotation(twin = "SysML2::BatteryThermal::ColdPlateManifold.coolant_flow");
+    annotation(__modelscript(thread = "SysML2::BatteryThermal::ColdPlateManifold.coolant_flow"));
   output Real heat_rejection_W = 1433.6
-    annotation(twin = "SysML2::BatteryThermal::ColdPlateManifold.heat_load");
+    annotation(__modelscript(thread = "SysML2::BatteryThermal::ColdPlateManifold.heat_load"));
 equation
   heat_rejection_W = pack_current * pack_current * internal_res;
 end BatteryPackLoop;`,
@@ -310,7 +310,7 @@ end BatteryPackLoop;`,
           accent: "#f59e0b",
           docLink: "/languages/scad",
           defaultCode: `// Module FQN: CAD::ColdPlateChannels
-// @twin: hydraulic_dia_mm -> CFD::CoolantManifold::thermoFluidProperties.hydraulicDiameter
+// @thread: hydraulic_dia_mm -> CFD::CoolantManifold::thermoFluidProperties.hydraulicDiameter
 // @port_map: coolant_inlet -> CFD::CoolantManifold::boundaryField.coolant_inlet
 // @port_map: fluid_core -> CFD::CoolantManifold::boundaryField.fluid_core
 // @port_map: coolant_outlet -> CFD::CoolantManifold::boundaryField.coolant_outlet
@@ -354,11 +354,11 @@ SerpentineColdPlate();`,
 // @port_map: boundaryField.coolant_inlet <- CAD::ColdPlateChannels::port.coolant_inlet
 // @port_map: boundaryField.fluid_core <- CAD::ColdPlateChannels::port.fluid_core
 // @port_map: boundaryField.coolant_outlet <- CAD::ColdPlateChannels::port.coolant_outlet
-// @twin: thermoFluidProperties.inletFlowRate <- Modelica::Powertrain.BatteryPackLoop.coolant_flow_lpm
-// @twin: thermoFluidProperties.wallHeatLoad <- Modelica::Powertrain.BatteryPackLoop.heat_rejection_W
-// @twin: thermoFluidProperties.hydraulicDiameter <- CAD::ColdPlateChannels::hydraulic_dia_mm
-// @twin: solverSummary.maxSurfaceTemp_K -> SysML2::BatteryThermal::ColdPlateManifold.max_surface_temp
-// @twin: solverSummary.pressureDrop_kPa -> SysML2::BatteryThermal::ColdPlateManifold.pressure_drop
+// @thread: thermoFluidProperties.inletFlowRate <- Modelica::Powertrain.BatteryPackLoop.coolant_flow_lpm
+// @thread: thermoFluidProperties.wallHeatLoad <- Modelica::Powertrain.BatteryPackLoop.heat_rejection_W
+// @thread: thermoFluidProperties.hydraulicDiameter <- CAD::ColdPlateChannels::hydraulic_dia_mm
+// @thread: solverSummary.maxSurfaceTemp_K -> SysML2::BatteryThermal::ColdPlateManifold.max_surface_temp
+// @thread: solverSummary.pressureDrop_kPa -> SysML2::BatteryThermal::ColdPlateManifold.pressure_drop
 application     chtMultiRegionSimpleFoam;
 geometry {
   ColdPlateChannels.scad {
@@ -435,7 +435,7 @@ solverSummary {
       ],
       badges: [
         "SysML v2 :: & subject FQN",
-        "Modelica annotation(twin=...)",
+        "Modelica annotation(__modelscript(thread=...))",
         "OpenSCAD tag_port <-> boundaryField",
         "UN ECE R100 Thermal Guard",
       ],
@@ -504,8 +504,8 @@ solverSummary {
           accent: "#f59e0b",
           docLink: "/languages/urdf",
           defaultCode: `<!-- Robot FQN: URDF::SurgicalArm -->
-<!-- @twin: upper_arm.inertial.mass <-> Modelica::SurgicalControl.HarmonicDriveDynamics.arm_mass -->
-<!-- @twin: shoulder_pitch.limit.effort <-> SysML2::SurgicalRobotics::REQ_HARMONIC_03.max_joint_torque_Nm -->
+<!-- @thread: upper_arm.inertial.mass <-> Modelica::SurgicalControl.HarmonicDriveDynamics.arm_mass -->
+<!-- @thread: shoulder_pitch.limit.effort <-> SysML2::SurgicalRobotics::REQ_HARMONIC_03.max_joint_torque_Nm -->
 <robot name="SurgicalArm">
   <link name="base_column">
     <inertial><mass value="6.5"/></inertial>
@@ -527,7 +527,7 @@ solverSummary {
           roleLabel: "MultiBody Inverse Dynamics",
           fileName: "HarmonicDriveDynamics.mo",
           namespaceFqn: "Modelica::SurgicalControl.HarmonicDriveDynamics",
-          fqnSyntaxNote: 'within SurgicalControl; + annotation(twin = "...")',
+          fqnSyntaxNote: 'within SurgicalControl; + annotation(__modelscript(thread = "..."))',
           lang: "modelica",
           threadDomain: ThreadDomain.Modelica,
           threadDomainName: "Modelica",
@@ -537,12 +537,12 @@ solverSummary {
           defaultCode: `within SurgicalControl;
 model HarmonicDriveDynamics
   parameter Real arm_mass = 2.8
-    annotation(twin = "URDF::SurgicalArm::upper_arm.inertial.mass");
+    annotation(__modelscript(thread = "URDF::SurgicalArm::upper_arm.inertial.mass"));
   parameter Real payload_mass = 4.2 "End-effector instrument mass (kg)";
   parameter Real link_reach = 0.65 "Effective moment arm reach (m)";
   parameter Real peak_accel = 8.5 "Emergency stop angular accel (rad/s2)";
   output Real peak_torque_Nm = 98.5
-    annotation(twin = "SysML2::SurgicalRobotics::HarmonicJoint.peak_torque");
+    annotation(__modelscript(thread = "SysML2::SurgicalRobotics::HarmonicJoint.peak_torque"));
 equation
   peak_torque_Nm = (arm_mass * 0.5 + payload_mass) * 9.81 * link_reach + (arm_mass * 0.33 + payload_mass) * link_reach * link_reach * peak_accel * 3.42;
 end HarmonicDriveDynamics;`,
@@ -554,7 +554,7 @@ end HarmonicDriveDynamics;`,
           roleLabel: "Bilateral PMI Tolerance Stack",
           fileName: "BearingFit_AP242.step",
           namespaceFqn: "STEP::BearingFit_AP242",
-          fqnSyntaxNote: "ISO 10303-21 #entityId reference graph + @twin",
+          fqnSyntaxNote: "ISO 10303-21 #entityId reference graph + @thread",
           lang: "step",
           threadDomain: ThreadDomain.GDT,
           threadDomainName: "GDT",
@@ -562,8 +562,8 @@ end HarmonicDriveDynamics;`,
           accent: "#a855f7",
           docLink: "/languages/step",
           defaultCode: `/* File FQN: STEP::BearingFit_AP242 (ISO 10303-242 PMI) */
-/* @twin: #30.MIN_CLEARANCE -> SysML2::SurgicalRobotics::HarmonicJoint.min_radial_clearance */
-/* @twin: #30.MAX_CLEARANCE -> SysML2::SurgicalRobotics::HarmonicJoint.max_radial_clearance */
+/* @thread: #30.MIN_CLEARANCE -> SysML2::SurgicalRobotics::HarmonicJoint.min_radial_clearance */
+/* @thread: #30.MAX_CLEARANCE -> SysML2::SurgicalRobotics::HarmonicJoint.max_radial_clearance */
 #10 = PRODUCT_DEFINITION('HOUSING_BORE', 'H7 Inner Race');
 #11 = LENGTH_MEASURE_WITH_UNIT(40.048, #100);
 #12 = PLUS_MINUS_TOLERANCE(0.015, #11);
@@ -622,7 +622,7 @@ end HarmonicDriveDynamics;`,
         "STEP #entity Graph (#11→#12→#30)",
         "SysML v2 :: & subject FQN",
         "URDF link/joint XPath FQN",
-        "Modelica annotation(twin=...)",
+        "Modelica annotation(__modelscript(thread=...))",
       ],
     },
   ];

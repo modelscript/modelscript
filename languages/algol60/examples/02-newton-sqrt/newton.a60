@@ -1,0 +1,10 @@
+begin
+  real procedure sqrt_nr(x);
+  value x; real x;
+  begin
+    real g;
+    g := x / 2.0;
+    g := 0.5 * (g + x / g);
+    sqrt_nr := g;
+  end;
+end

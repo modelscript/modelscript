@@ -1,0 +1,8 @@
+DCMotor ISA Model;
+  PARAMETER R = 1.2, L = 0.05, Kt = 0.8, J = 0.02, B = 0.01;
+  TERMINAL Vin ISA Input;
+  VARIABLE i, omega;
+  EQUATION
+    L * i' = Vin - R * i - Kt * omega;
+    J * omega' = Kt * i - B * omega;
+END DCMotor;

@@ -1,6 +1,6 @@
 # ModelScript
 
-> Open-core computable digital thread for polyglot engineering and simulation. Imports 173 simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.
+> Open-core computable digital thread for polyglot engineering and simulation. Imports 250 simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.
 
 ## Quick Links
 - [Official Website](https://modelscript.org/)
@@ -56,10 +56,10 @@
 
 ## Command-Line Interface (`msx`)
 - [CLI Overview](https://modelscript.org/cli/overview): Overview of the `msx` binary, global flags, and architecture.
-- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 183 CLI commands and subcommands.
+- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 189 CLI commands and subcommands.
 
-## Polyglot Languages (173 Formats)
-- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 173 formats.
+## Polyglot Languages (250 Formats)
+- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 250 formats.
 - [Modelica (.mo) [alpha]](https://modelscript.org/languages/modelica): Acausal multi-domain physics.
 - [AMPL (.mod, .dat, .run, .nl, .mps) [alpha]](https://modelscript.org/languages/ampl): Mathematical programming & optimization (LP, MILP, NLP).
 - [SysML v2 / KerML (.sysml) [alpha]](https://modelscript.org/languages/sysml2): Systems architecture & requirements.
@@ -70,6 +70,7 @@
 - [OWL2 (.owl) [alpha]](https://modelscript.org/languages/owl2): Ontologies & description-logic reasoning.
 - [SPARQL 1.1 (.rq, .sparql) [pre-alpha]](https://modelscript.org/languages/sparql): RDF knowledge-graph & digital-thread semantic queries.
 - [STEP (ISO 10303) (.step) [alpha]](https://modelscript.org/languages/step): B-Rep CAD assemblies & AP242 PMI.
+- [IFC (ISO 16739) (.ifc, .ifcspf) [alpha]](https://modelscript.org/languages/ifc): BIM geometry, IDS/Z3 code compliance, 4D/5D/6D & multi-physics.
 - [QIF (ISO 23952) (.qif) [alpha]](https://modelscript.org/languages/qif): ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability.
 - [OpenSCAD (.scad) [alpha]](https://modelscript.org/languages/scad): Parametric constructive solid geometry.
 - [CFD (SU2 / OpenFOAM) (.su2) [pre-alpha]](https://modelscript.org/languages/cfd): Computational fluid dynamics meshes.
@@ -152,6 +153,13 @@
 - [Cantera (.yaml) [pre-alpha]](https://modelscript.org/languages/cantera): Gas-phase chemical kinetics & NASA-7 thermochemistry.
 - [PHREEQC (.pqi) [pre-alpha]](https://modelscript.org/languages/phreeqc): Aqueous geochemistry, speciation & mineral saturation.
 - [SMILES / SDF (.smi) [pre-alpha]](https://modelscript.org/languages/smiles): Molecular graph parsing & Joback property estimation.
+- [DEXPI / Proteus XML (.dexpi, .pid.xml) [pre-alpha]](https://modelscript.org/languages/dexpi): Process plant P&ID equipment, piping topology & ISA-5.1 schematics.
+- [ISA-88 BatchML (.batchml, .b2mml.xml) [pre-alpha]](https://modelscript.org/languages/batchml): B2MML master recipes, procedural state machines & equipment bindings.
+- [DWSIM (.dwxmz, .dwsim.xml) [pre-alpha]](https://modelscript.org/languages/dwsim): Chemical process flowsheets, thermodynamic flash & DEXPI bridging.
+- [ThermoML (.thermoml, .tml.xml) [pre-alpha]](https://modelscript.org/languages/thermoml): IUPAC experimental thermophysical & phase-equilibrium property XML.
+- [LAMMPS (.in, .lmp, .lammps) [pre-alpha]](https://modelscript.org/languages/lammps): Molecular dynamics input scripts, force fields & ensemble observables.
+- [GROMACS (.mdp, .top, .itp) [pre-alpha]](https://modelscript.org/languages/gromacs): Biomolecular MD parameters, topologies & thermostat/barostat ODEs.
+- [InChI / SMARTS / SMIRKS (.inchi, .smarts, .smirks) [pre-alpha]](https://modelscript.org/languages/inchi): IUPAC layered chemical identifiers, substructure queries & reaction stoichiometry.
 - [SBML (.sbml) [pre-alpha]](https://modelscript.org/languages/sbml): Biochemical reaction networks.
 - [Antimony (.ant) [pre-alpha]](https://modelscript.org/languages/antimony): Modular human-readable systems biology models.
 - [BioNetGen (BNGL) (.bngl) [pre-alpha]](https://modelscript.org/languages/bngl): Rule-based multiprotein signaling & reaction expansion.
@@ -159,7 +167,14 @@
 - [SED-ML (.sedml) [pre-alpha]](https://modelscript.org/languages/sedml): COMBINE reproducible simulation experiment protocols.
 - [NMTRAN (NONMEM) (.ctl) [pre-alpha]](https://modelscript.org/languages/nmtran): Clinical PK/PD compartmental dosing & exposure.
 - [MLXTRAN (Monolix) (.mlxtran) [pre-alpha]](https://modelscript.org/languages/mlxtran): Monolix PK/PD longitudinal & compartmental models.
+- [PharmML (.pharmml, .xml) [pre-alpha]](https://modelscript.org/languages/pharmml): DDMoRe NLME variability, structural PK/PD ODEs & trial designs.
 - [PDB / mmCIF (.pdb) [pre-alpha]](https://modelscript.org/languages/pdb): 3D protein structures, Ramachandran & GNM dynamics.
+- [PDBx / mmCIF (.cif, .mmcif) [pre-alpha]](https://modelscript.org/languages/mmcif): Macromolecular crystallographic loop tables, radius of gyration & DAE observables.
+- [COBRA / Escher (.cobra.json, .escher.json) [pre-alpha]](https://modelscript.org/languages/cobra): Genome-scale metabolic reconstructions, flux bounds & stoichiometric ODEs.
+- [Kappa (.ka) [pre-alpha]](https://modelscript.org/languages/kappa): Site-graph rule-based biochemical signaling & mass-action ODE expansion.
+- [Autoprotocol (.ap.json, .autoprotocol.json) [pre-alpha]](https://modelscript.org/languages/autoprotocol): Automated liquid-handling, thermocycling & container volume/thermal DAEs.
+- [Allotrope ASM (.asm.json, .allotrope.json) [pre-alpha]](https://modelscript.org/languages/allotrope): Analytical chemistry & chromatography ASM JSON channels and peak reconstructions.
+- [PhysiCell / MultiCellDS (.physicell.xml, .multicellds.xml) [pre-alpha]](https://modelscript.org/languages/physicell): Multicellular agent-based tissue microenvironments & substrate diffusion DAEs.
 - [GenBank / FASTA (.gb) [pre-alpha]](https://modelscript.org/languages/genbank): Annotated nucleotide sequences, ORFs & restriction maps.
 - [CellML (.cellml) [pre-alpha]](https://modelscript.org/languages/cellml): Cellular electrophysiology & Physiome ODE models.
 - [NMODL (NEURON) (.mod) [pre-alpha]](https://modelscript.org/languages/nmodl): NEURON ion-channel & Hodgkin-Huxley membrane kinetics.
@@ -233,6 +248,68 @@
 - [Motorola S-Record (.srec) [pre-alpha]](https://modelscript.org/languages/srec): Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer.
 - [JEDEC JESD3 (.jed) [pre-alpha]](https://modelscript.org/languages/jedec): PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer.
 - [ASN.1 (X.208 / X.680) (.asn1) [pre-alpha]](https://modelscript.org/languages/asn1): ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer.
+- [Ada 83/2012 (.adb) [pre-alpha]](https://modelscript.org/languages/ada): Safety-critical Ada packages, tasks, contracts & DAE lowering.
+- [ALGOL 60 (.alg) [pre-alpha]](https://modelscript.org/languages/algol60): Historical ALGOL 60 block-structured numerical algorithms.
+- [APL (.apl) [pre-alpha]](https://modelscript.org/languages/apl): Interactive array-oriented mathematical notation & tensor kernels.
+- [ASCEND (.a4c) [pre-alpha]](https://modelscript.org/languages/ascend): Declarative equation-based process & engineering modeling.
+- [MIT AVL (.avl) [pre-alpha]](https://modelscript.org/languages/avl): Athena Vortex Lattice aerodynamic stability & trim analysis.
+- [Berkeley BLIF (.blif) [pre-alpha]](https://modelscript.org/languages/blif): Berkeley Logic Interchange Format gate-level netlists & FSMs.
+- [Bond Graph (.bg) [pre-alpha]](https://modelscript.org/languages/bondgraph): Multi-domain power-port bond graph causality & state-space DAE.
+- [Csound (.csd) [pre-alpha]](https://modelscript.org/languages/csound): Audio synthesis & signal-processing orchestra/score DSL.
+- [Excellon NC Drill (.drl) [pre-alpha]](https://modelscript.org/languages/excellon): PCB CNC drill & routing coordinate files & tool tables.
+- [FASTA (.fasta) [pre-alpha]](https://modelscript.org/languages/fasta): Nucleotide & protein sequence alignment and bioinformatics records.
+- [ANS Forth (.fth) [pre-alpha]](https://modelscript.org/languages/forth): Stack-based embedded control & real-time instrumentation language.
+- [GAMESS-US (.inp) [pre-alpha]](https://modelscript.org/languages/gamess): Ab-initio quantum chemistry deck parsing & molecular geometry.
+- [GASP IV (.g4) [pre-alpha]](https://modelscript.org/languages/gasp4): Combined continuous and discrete-event simulation language.
+- [HP-GL / HP-GL/2 (.hpgl) [pre-alpha]](https://modelscript.org/languages/hpgl): Vector plotter & CNC pen-movement graphics command stream.
+- [OMG IDL / Interactive Data (.idl) [pre-alpha]](https://modelscript.org/languages/idl): Interface definition & scientific array data analysis language.
+- [Cadence LEF / DEF (.lef) [pre-alpha]](https://modelscript.org/languages/lef-def): IC physical design library exchange & routed netlist layout.
+- [Common Lisp (.lisp) [pre-alpha]](https://modelscript.org/languages/lisp): Symbolic computation, S-expression macros & CAD/AI scripting.
+- [MATLAB / Octave (.m) [pre-alpha]](https://modelscript.org/languages/matlab): Matrix-oriented numerical computing, control & signal scripts.
+- [MIMIC (.mim) [pre-alpha]](https://modelscript.org/languages/mimic): Early continuous-system differential equation simulation language.
+- [Omola (.omo) [pre-alpha]](https://modelscript.org/languages/omola): Object-oriented modeling language precursor to Modelica.
+- [ORNL ORIGEN (.ori) [pre-alpha]](https://modelscript.org/languages/origen): Isotope generation, radioactive decay & nuclear depletion decks.
+- [PALASM (.pds) [pre-alpha]](https://modelscript.org/languages/palasm): Programmable Array Logic Boolean equation & pinout compiler.
+- [NASA PDS3 (.lbl) [pre-alpha]](https://modelscript.org/languages/pds3): Planetary Data System v3 ODL metadata labels & spacecraft tables.
+- [Plankalkül (.pk) [pre-alpha]](https://modelscript.org/languages/plankalkul): Konrad Zuse's historical algorithmic & relational specification.
+- [SAP IV / SAP2000 (.sap) [pre-alpha]](https://modelscript.org/languages/sap): Structural Analysis Program frame/shell finite-element decks.
+- [SCPI (IEEE 488.2) (.scpi) [pre-alpha]](https://modelscript.org/languages/scpi): Standard Commands for Programmable Instruments test sequences.
+- [SDFormat (Gazebo) (.sdf) [pre-alpha]](https://modelscript.org/languages/sdf): Simulation Description Format robots, sensors & physics worlds.
+- [Simula 67 (.sim) [pre-alpha]](https://modelscript.org/languages/simula67): Object-oriented discrete-event process simulation language.
+- [NAIF SPICE Kernels (.tf) [pre-alpha]](https://modelscript.org/languages/spice-kernels): NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels.
+- [ICES STRUDL (.strudl) [pre-alpha]](https://modelscript.org/languages/strudl): MIT Structural Design Language truss, frame & load analysis.
+- [NORAD TLE / 3LE (.tle) [pre-alpha]](https://modelscript.org/languages/tle): Two-Line Element orbital ephemeris & SGP4 propagation checks.
+- [VTK Legacy (.vtk) [pre-alpha]](https://modelscript.org/languages/vtk): Visualization Toolkit unstructured/structured grids & field data.
+- [Zemax ZMX (.zmx) [pre-alpha]](https://modelscript.org/languages/zemax): Sequential optical prescription, paraxial ray tracing & lens data.
+- [OGC CityGML (.citygml) [pre-alpha]](https://modelscript.org/languages/citygml): 3D urban & heritage BIM semantic city modeling and CAD projection.
+- [CIDOC-CRM (.crm) [alpha]](https://modelscript.org/languages/cidoc-crm): ISO 21127 cultural heritage conceptual reference model & events.
+- [CoNLL-U (.conllu) [alpha]](https://modelscript.org/languages/conllu): Universal Dependencies morphological & syntactic treebank format.
+- [TEI P5 / EpiDoc (.tei) [alpha]](https://modelscript.org/languages/tei): Text Encoding Initiative scholarly editions & standoff markup.
+- [MEI XML (.mei) [alpha]](https://modelscript.org/languages/mei): Music Encoding Initiative XML scores, meter & counterpoint lints.
+- [ABC Notation (.abc) [pre-alpha]](https://modelscript.org/languages/abc): Compact text music notation with rational barline balance checks.
+- [Humdrum **kern (.krn) [pre-alpha]](https://modelscript.org/languages/humdrum): Symbolic music analysis spines, voice-leading & counterpoint.
+- [GNU LilyPond (.ly) [pre-alpha]](https://modelscript.org/languages/lilypond): Music engraving DSL with rational meter and bar-check validation.
+- [MusicXML (.musicxml) [pre-alpha]](https://modelscript.org/languages/musicxml): Standard sheet-music interchange with exact rational measure checks.
+- [ANNIS Query Language (.aql) [pre-alpha]](https://modelscript.org/languages/annisql): Multilevel linguistic corpus query DSL & span evaluator.
+- [CQP Corpus Query (.cqp) [pre-alpha]](https://modelscript.org/languages/cqp): Corpus Query Processor token-sequence pattern matching DSL.
+- [CLDF (.json) [pre-alpha]](https://modelscript.org/languages/cldf): Cross-Linguistic Data Format frictionless comparative datasets.
+- [ELAN EAF (.eaf) [pre-alpha]](https://modelscript.org/languages/elan): Multimodal linguistic annotation XML with time-aligned tiers.
+- [Praat TextGrid (.textgrid) [pre-alpha]](https://modelscript.org/languages/textgrid): Phonetic speech interval and point-tier annotation format.
+- [OntoLex-Lemon (.ontolex) [pre-alpha]](https://modelscript.org/languages/ontolex): W3C lexical-ontology interface & OWL 2 semantic projection.
+- [LMNL (.lmnl) [pre-alpha]](https://modelscript.org/languages/lmnl): Layered Markup and Annotation Language for overlapping ranges.
+- [TAGML (.tagml) [pre-alpha]](https://modelscript.org/languages/tagml): Text-As-Graph markup for overlapping document hierarchies.
+- [CITE / CTS Exchange (.cex) [pre-alpha]](https://modelscript.org/languages/cts): Canonical Text Services URNs, corpora and scholarly catalogs.
+- [BibTeX / BibLaTeX (.bib) [pre-alpha]](https://modelscript.org/languages/bibtex): Bibliographic citation database linting & CSL-JSON projection.
+- [RIS Citations (.ris) [pre-alpha]](https://modelscript.org/languages/ris): Tagged bibliographic reference interchange & CSL-JSON projection.
+- [LOC MODS XML (.mods) [pre-alpha]](https://modelscript.org/languages/mods): Library of Congress bibliographic metadata schema & validation.
+- [EAC-CPF (.eac) [pre-alpha]](https://modelscript.org/languages/eac-cpf): Encoded Archival Context for corporate bodies, persons & families.
+- [EAD3 (.ead) [pre-alpha]](https://modelscript.org/languages/ead3): Encoded Archival Description v3 hierarchical finding aids.
+- [ISO 8601-2 EDTF (.edtf) [pre-alpha]](https://modelscript.org/languages/edtf): Extended Date/Time Format for uncertain & historical chronology.
+- [Fountain (.fountain) [pre-alpha]](https://modelscript.org/languages/fountain): Plain-text screenplay & drama markup with speaker graph extraction.
+- [GEDCOM 5.5/7.0 (.ged) [pre-alpha]](https://modelscript.org/languages/gedcom): Genealogical data interchange with kinship & chronology checks.
+- [Harris Matrix (.hm) [pre-alpha]](https://modelscript.org/languages/harris-matrix): Archaeological stratigraphy DAG, cycle & EDTF chronology checks.
+- [IIIF Presentation (.json) [pre-alpha]](https://modelscript.org/languages/iiif): International Image Interoperability Framework manifests & canvases.
+- [Linked Places (LPF) (.json) [pre-alpha]](https://modelscript.org/languages/lpf): GeoJSON-T historical gazetteer & spatio-temporal place validation.
 
 ## Engineering Industries (12 Sectors)
 - [Industries Overview](https://modelscript.org/industries): Multi-domain solutions across 12 engineering sectors.
@@ -250,7 +327,7 @@
 - [Life Sciences, Healthcare & Medical](https://modelscript.org/industries/life-sciences): Systems biology, pharmacometrics, radiotherapy & surgical CAS (SBML L2/L3 & SED-ML, SBOL3 & GenBank, NONMEM NMTRAN & Monolix MLXTRAN).
 
 ## Reference & Tooling
-- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of 2647 diagnostics across 174 engineering languages.
+- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of 3247 diagnostics across 251 engineering languages.
 - [Export Formats](https://modelscript.org/reference/export-formats): Exporting to FMI 2.0/3.0 FMUs, SSP, STEP, CSV, and C code.
 - [MCP & IDE Integration](https://modelscript.org/reference/mcp-and-ide): Model Context Protocol server for AI coding agents and VS Code integration.
 - [Radiology & Surgical CAS](https://modelscript.org/reference/radiology-and-surgery): Radiation oncology, medical imaging, and computer-assisted surgery suite.

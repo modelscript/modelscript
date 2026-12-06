@@ -1,0 +1,12 @@
+{
+  "id": "strudl-02-warren-truss",
+  "lang": "strudl",
+  "subFormats": ["strudl"],
+  "difficulty": 2,
+  "title": "Warren Truss",
+  "description": "GT STRUDL (.gti) plane truss deck in SI units (kN, meters) with triangular Warren truss topology.",
+  "category": "Retro Engineering",
+  "tags": ["strudl"],
+  "activeFile": "truss.gti",
+  "isDefaultStarter": false
+}

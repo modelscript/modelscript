@@ -1,0 +1,53 @@
+{
+  "@context": "https://linkedpasts.org/assets/linkedplaces-context-v1.1.jsonld",
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "@id": "https://pleiades.stoa.org/places/520998",
+      "type": "Feature",
+      "properties": {
+        "title": "Constantinople",
+        "ccodes": ["TR"]
+      },
+      "names": [
+        { "toponym": "Byzantium", "when": { "timespans": [{ "start": { "in": "-0657" }, "end": { "in": "0330" } }] } },
+        {
+          "toponym": "Constantinople",
+          "when": { "timespans": [{ "start": { "in": "0330-05-11" }, "end": { "in": "1930" } }] }
+        }
+      ],
+      "geometry": {
+        "type": "Point",
+        "coordinates": [28.9784, 41.0082]
+      },
+      "when": {
+        "timespans": [
+          {
+            "start": { "in": "-0657" },
+            "end": { "in": "2026" }
+          }
+        ]
+      }
+    },
+    {
+      "@id": "https://pleiades.stoa.org/places/423025",
+      "type": "Feature",
+      "properties": {
+        "title": "Rome",
+        "ccodes": ["IT"]
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [12.4964, 41.9028]
+      },
+      "when": {
+        "timespans": [
+          {
+            "start": { "earliest": "-0753", "latest": "-0750" },
+            "end": { "in": "2026" }
+          }
+        ]
+      }
+    }
+  ]
+}

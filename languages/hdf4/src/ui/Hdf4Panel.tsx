@@ -31,7 +31,9 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<Hdf4TabId>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<Hdf4TabId>(() => (isInspectorMode ? "datasets" : "diagram"));
+  const effectiveTab: Hdf4TabId = isInspectorMode && activeTab === "diagram" ? "datasets" : activeTab;
   const [selectedSdsName, setSelectedSdsName] = useState<string>("");
 
   const computed = useMemo(() => {
@@ -211,12 +213,12 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "HDF4", tone: "info" }}
         actions={
           <>
-            {activeTab === "diagram" && host.exportFile && (
+            {effectiveTab === "diagram" && host.exportFile && (
               <PanelButton onClick={() => host.exportFile?.("hdf4-diagram.svg", svg, "image/svg+xml")} disabled={!svg}>
                 Export SVG
               </PanelButton>
             )}
-            {activeTab === "projections" && host.exportFile && (
+            {effectiveTab === "projections" && host.exportFile && (
               <PanelButton onClick={() => host.exportFile?.(`${title}.cdl`, cdlText, "text/plain")} disabled={!cdlText}>
                 Export CDL
               </PanelButton>
@@ -236,18 +238,27 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<Hdf4TabId>
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelect={setActiveTab}
-        tabs={[
-          { id: "diagram", label: "Hierarchy & Heatmap" },
-          { id: "datasets", label: "SDS Datasets", count: computed.doc?.sdsList.length ?? 0 },
-          { id: "vgroups", label: "Vgroups", count: computed.doc?.vgroups.length ?? 0 },
-          { id: "projections", label: "NetCDF / CSV" },
-          { id: "lints", label: "Lints", count: computed.lints.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "datasets", label: "SDS Datasets", count: computed.doc?.sdsList.length ?? 0 },
+                { id: "vgroups", label: "Vgroups", count: computed.doc?.vgroups.length ?? 0 },
+                { id: "projections", label: "NetCDF / CSV" },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+            : [
+                { id: "diagram", label: "Hierarchy & Heatmap" },
+                { id: "datasets", label: "SDS Datasets", count: computed.doc?.sdsList.length ?? 0 },
+                { id: "vgroups", label: "Vgroups", count: computed.doc?.vgroups.length ?? 0 },
+                { id: "projections", label: "NetCDF / CSV" },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+        }
       />
 
-      {activeTab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
           {computed.doc && computed.doc.sdsList.length > 1 && (
             <div
@@ -291,14 +302,16 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
         </div>
       )}
 
-      {activeTab === "datasets" && (
+      {effectiveTab === "datasets" && (
         <PanelDataGrid
           rows={sdsList}
           columns={datasetColumns}
           rowKey={(s, idx) => `${s.name}-${idx}`}
           onRowClick={(s) => {
             setSelectedSdsName(s.name);
-            setActiveTab("diagram");
+            if (!isInspectorMode) {
+              setActiveTab("diagram");
+            }
             if (s.location?.line) host.onRevealLine?.(s.location.line, s.name);
           }}
           searchPlaceholder="Filter SDS datasets by name, type, or dimension…"
@@ -306,7 +319,7 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "vgroups" && (
+      {effectiveTab === "vgroups" && (
         <PanelDataGrid
           rows={vgroups}
           columns={vgroupColumns}
@@ -319,7 +332,7 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "projections" && (
+      {effectiveTab === "projections" && (
         <div
           style={{
             flex: 1,
@@ -370,7 +383,7 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
         </div>
       )}
 
-      {activeTab === "lints" && (
+      {effectiveTab === "lints" && (
         <div
           style={{
             flex: 1,

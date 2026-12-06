@@ -71,6 +71,30 @@
     "./ui": {
       "types": "./dist/src/ui/SysmlPanel.d.ts",
       "default": "./dist/src/ui/SysmlPanel.js"
+    },
+    "./cad": {
+      "types": "./dist/src/cad.d.ts",
+      "default": "./dist/src/cad.js"
+    },
+    "./formatter": {
+      "types": "./dist/src/formatter.d.ts",
+      "default": "./dist/src/formatter.js"
+    },
+    "./code-lens": {
+      "types": "./dist/src/code-lens.d.ts",
+      "default": "./dist/src/code-lens.js"
+    },
+    "./static-formal-checks": {
+      "types": "./dist/src/static-formal-checks.d.ts",
+      "default": "./dist/src/static-formal-checks.js"
+    },
+    "./state-machine-guard-verifier": {
+      "types": "./dist/src/state-machine-guard-verifier.d.ts",
+      "default": "./dist/src/state-machine-guard-verifier.js"
+    },
+    "./diagram-backend": {
+      "types": "./dist/src/diagram-backend.d.ts",
+      "default": "./dist/src/diagram-backend.js"
     }
   },
   "files": [

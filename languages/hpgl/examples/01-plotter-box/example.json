@@ -1,0 +1,12 @@
+{
+  "id": "hpgl-01-plotter-box",
+  "lang": "hpgl",
+  "subFormats": ["hpgl"],
+  "difficulty": 1,
+  "title": "Plotter Calibration Box & Circle",
+  "description": "Classic HP-GL calibration square with centered circle using IN, SP, PU, PD, CI, and PG commands.",
+  "category": "Retro Engineering",
+  "tags": ["hpgl"],
+  "activeFile": "box.hpgl",
+  "isDefaultStarter": true
+}

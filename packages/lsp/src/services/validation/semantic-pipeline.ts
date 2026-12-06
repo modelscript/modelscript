@@ -700,7 +700,7 @@ export async function runUnifiedSemanticPipelineImpl(
         if (!hasSyntaxErrors) {
           ctx.postValidateSysml2(effectiveUri, newSemanticDiagnostics);
           try {
-            const { verifySysmlStateMachineGuards } = await import("@modelscript/sysml2");
+            const { verifySysmlStateMachineGuards } = await import("@modelscript/sysml2/state-machine-guard-verifier");
             const guardRes = verifySysmlStateMachineGuards(textDocument ? textDocument.getText() : text);
             const docLines = (textDocument ? textDocument.getText() : text).split(/\r?\n/);
             for (const gDiag of guardRes.diagnostics) {

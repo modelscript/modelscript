@@ -1,0 +1,12 @@
+{
+  "id": "tle-02-noaa19",
+  "lang": "tle",
+  "subFormats": ["tle"],
+  "difficulty": 2,
+  "title": "NOAA 19 Sun-Synchronous Polar Orbit",
+  "description": "NORAD Three-Line Element Set for the NOAA 19 meteorological satellite (NORAD #33591) in sun-synchronous polar orbit.",
+  "category": "Retro Engineering",
+  "tags": ["tle"],
+  "activeFile": "noaa19.3le",
+  "isDefaultStarter": false
+}

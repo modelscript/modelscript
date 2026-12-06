@@ -18,6 +18,8 @@ export * from "./polyglot-server.js";
 // Read-only MCP resource endpoints (libraries, classes, class details)
 export * from "./resources.js";
 // MCP tool registrations for compilation, simulation, verification, and synthesis
+export * from "./biochem-tools.js";
+export * from "./cross-discipline-tools.js";
 export * from "./tools.js";
 // Shared topology, quota accounting, and server context interfaces
 export * from "./types.js";

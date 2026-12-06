@@ -99,7 +99,7 @@ describe("Polyglot Package End-to-End: Pack, Publish, Index, Install & Parity Ve
   parameter Real mass = 1.25;
   Real altitude(start = 0.0, fixed = true);
   Real velocity(start = 0.0, fixed = true);
-  Real motorSpeed annotation(twin="AvionicsArchitecture::Motor::maxRpm");
+  Real motorSpeed annotation(__modelscript(thread="AvionicsArchitecture::Motor::maxRpm"));
   part chassis annotation(CAD(uri="cad://MotorChassis.step", part="frame_mount"));
 equation
   der(altitude) = velocity;
@@ -316,7 +316,7 @@ END-ISO-10303-21;
       path.join(consumerDir, "models/MissionPlan.mo"),
       `model MissionPlan
   part motorRef: AvionicsArchitecture::Motor;
-  Real planSpeed annotation(twin="AvionicsArchitecture::Motor::maxRpm");
+  Real planSpeed annotation(__modelscript(thread="AvionicsArchitecture::Motor::maxRpm"));
 end MissionPlan;`,
       "utf-8",
     );

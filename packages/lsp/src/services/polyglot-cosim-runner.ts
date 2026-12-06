@@ -439,7 +439,7 @@ export function extractPolyglotBoundaryBindings(
 
 /**
  * Inspects the active document and `UnifiedWorkspace` for direct name-based cross-language
- * references between Modelica, PSCAD, and PSS/E (without any black-box / `@twin` annotations).
+ * references between Modelica, PSCAD, and PSS/E (without any black-box / `@thread` annotations).
  */
 export function detectPolyglotPlan(
   unifiedWs: UnifiedWorkspace | undefined,

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<modsCollection xmlns="http://www.loc.gov/mods/v3">
+  <mods ID="lovelace-1843">
+    <titleInfo>
+      <title>Sketch of the Analytical Engine Invented by Charles Babbage</title>
+      <subTitle>With Notes upon the Memoir by the Translator</subTitle>
+    </titleInfo>
+    <name type="personal">
+      <namePart type="family">Menabrea</namePart>
+      <namePart type="given">Luigi Federico</namePart>
+      <role>
+        <roleTerm type="code" authority="marcrelator">aut</roleTerm>
+      </role>
+    </name>
+    <name type="personal">
+      <namePart type="family">Lovelace</namePart>
+      <namePart type="given">Ada</namePart>
+      <role>
+        <roleTerm type="code" authority="marcrelator">trl</roleTerm>
+      </role>
+    </name>
+    <genre>journal article</genre>
+    <originInfo>
+      <dateIssued encoding="w3cdtf">1843-08</dateIssued>
+    </originInfo>
+    <relatedItem type="host">
+      <titleInfo>
+        <title>Scientific Memoirs</title>
+      </titleInfo>
+      <part>
+        <detail type="volume"><number>3</number></detail>
+        <extent unit="pages">
+          <start>666</start>
+          <end>731</end>
+        </extent>
+      </part>
+      <identifier type="issn">0000-0000</identifier>
+    </relatedItem>
+    <identifier type="doi">10.1000/analytical-engine-1843</identifier>
+  </mods>
+</modsCollection>

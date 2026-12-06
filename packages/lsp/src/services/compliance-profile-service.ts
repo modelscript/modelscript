@@ -35,7 +35,7 @@ export interface ActiveComplianceResolution {
 const PROFILE_ANNOTATION_RE = /@(?:ComplianceProfile|Standard)\s*\(\s*["']([^"']+)["']/g;
 const IMPORT_STMT_RE = /\bimport\s+([a-zA-Z0-9_.:*]+)/g;
 const SYSML_REF_RE = /(?:\b(?:satisfy|verify)\s+|:\s*|::)([a-zA-Z0-9_.:]+)/g;
-const TWIN_ATTR_RE = /\b(?:twin|counterpart|implements)\s*=\s*["']([^"']+)["']/g;
+const THREAD_ATTR_RE = /\b(?:thread|counterpart|implements)\s*=\s*["']([^"']+)["']/g;
 
 function unwrapCstRoot(
   nodeOrTree: CstNodeLike | CstTreeLike | { tree?: CstTreeLike | null } | null | undefined,
@@ -238,18 +238,32 @@ function extractImportsAndRefsFromSymbolIndex(
     }
 
     if (meta) {
-      const twin = meta["twin"];
+      const thread = meta["thread"];
       const counterpart = meta["counterpart"];
       const impl = meta["implements"];
-      if (typeof twin === "string") addReferencedTokenSegments(referencedTokens, twin);
+      if (typeof thread === "string") {
+        addReferencedTokenSegments(referencedTokens, thread);
+      } else if (Array.isArray(thread)) {
+        for (const item of thread) {
+          if (typeof item === "string") addReferencedTokenSegments(referencedTokens, item);
+          else if (
+            item &&
+            typeof item === "object" &&
+            "target" in item &&
+            typeof (item as { target?: unknown }).target === "string"
+          ) {
+            addReferencedTokenSegments(referencedTokens, (item as { target: string }).target);
+          }
+        }
+      }
       if (typeof counterpart === "string") addReferencedTokenSegments(referencedTokens, counterpart);
       if (typeof impl === "string") addReferencedTokenSegments(referencedTokens, impl);
     }
 
     if (hasSpan && (ruleLower.includes("annotation") || ruleLower.includes("metadata"))) {
-      TWIN_ATTR_RE.lastIndex = 0;
+      THREAD_ATTR_RE.lastIndex = 0;
       let tm: RegExpExecArray | null;
-      while ((tm = TWIN_ATTR_RE.exec(spanText)) !== null) {
+      while ((tm = THREAD_ATTR_RE.exec(spanText)) !== null) {
         if (tm[1]) addReferencedTokenSegments(referencedTokens, tm[1]);
       }
     }
@@ -304,9 +318,9 @@ function extractImportsAndRefsFromCst(
 
     if (lower.includes("annotation") || lower.includes("metadata")) {
       const spanText = getCstNodeSpanText(node, src);
-      TWIN_ATTR_RE.lastIndex = 0;
+      THREAD_ATTR_RE.lastIndex = 0;
       let tm: RegExpExecArray | null;
-      while ((tm = TWIN_ATTR_RE.exec(spanText)) !== null) {
+      while ((tm = THREAD_ATTR_RE.exec(spanText)) !== null) {
         if (tm[1]) addReferencedTokenSegments(referencedTokens, tm[1]);
       }
       continue;
@@ -390,7 +404,7 @@ function collectDeclaredProjectStandards(
 function collectImportsAndReferences(
   modelText: string,
   allSysmlDocs: readonly SysmlDocSource[],
-  twinAnnotations?: ReadonlyMap<string, string>,
+  threadAnnotations?: ReadonlyMap<string, readonly { target: string }[] | string>,
   modelRootNode?: CstNodeLike | CstTreeLike | null,
   modelSymbolIndex?: SymbolIndex | null,
 ): { importedNamespaces: Set<string>; referencedTokens: Set<string> } {
@@ -412,9 +426,9 @@ function collectImportsAndReferences(
       }
     }
 
-    TWIN_ATTR_RE.lastIndex = 0;
+    THREAD_ATTR_RE.lastIndex = 0;
     let tm: RegExpExecArray | null;
-    while ((tm = TWIN_ATTR_RE.exec(text)) !== null) {
+    while ((tm = THREAD_ATTR_RE.exec(text)) !== null) {
       if (tm[1]) addReferencedTokenSegments(referencedTokens, tm[1]);
     }
   };
@@ -445,9 +459,15 @@ function collectImportsAndReferences(
     }
   }
 
-  if (twinAnnotations) {
-    for (const target of twinAnnotations.values()) {
-      addReferencedTokenSegments(referencedTokens, target);
+  if (threadAnnotations) {
+    for (const val of threadAnnotations.values()) {
+      if (typeof val === "string") {
+        addReferencedTokenSegments(referencedTokens, val);
+      } else {
+        for (const binding of val) {
+          if (binding?.target) addReferencedTokenSegments(referencedTokens, binding.target);
+        }
+      }
     }
   }
 
@@ -477,13 +497,13 @@ function findPackForRequirement(
 /**
  * Resolves which standard packs and compliance profiles are active for the given
  * Modelica/SysML document based on workspace manifests, explicit LSP UI toggles,
- * `import` statements, `: Type` usages, and `@twin` / `@ComplianceProfile` tags.
+ * `import` statements, `: Type` usages, and `@thread` / `@ComplianceProfile` tags.
  */
 export function resolveActiveComplianceProfiles(params: {
   modelText: string;
   allSysmlDocs: readonly SysmlDocSource[];
   packageJsonTexts?: readonly string[] | undefined;
-  twinAnnotations?: ReadonlyMap<string, string> | undefined;
+  threadAnnotations?: ReadonlyMap<string, readonly { target: string }[] | string> | undefined;
   activeStandardOverrides?: ReadonlyMap<string, boolean> | undefined;
   modelRootNode?: CstNodeLike | CstTreeLike | null | undefined;
   modelSymbolIndex?: SymbolIndex | null | undefined;
@@ -503,7 +523,7 @@ export function resolveActiveComplianceProfiles(params: {
   const { importedNamespaces, referencedTokens } = collectImportsAndReferences(
     params.modelText,
     params.allSysmlDocs,
-    params.twinAnnotations,
+    params.threadAnnotations,
     params.modelRootNode,
     params.modelSymbolIndex,
   );
@@ -567,7 +587,7 @@ export function resolveActiveComplianceProfiles(params: {
 /**
  * Filters parsed SysML v2 requirements so project-local requirements always run while
  * mounted standard-pack rules only evaluate when activated by profile toggle,
- * workspace manifest, `import`, `@twin`, or specialization references.
+ * workspace manifest, `import`, `@thread`, or specialization references.
  */
 export function filterRequirementsForModel(
   tagged: readonly TaggedSysmlRequirement[],

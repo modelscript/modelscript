@@ -202,7 +202,7 @@ export function crossDomainBindingOnEngine(host: PolyglotResolutionHost, symbolI
   const meta = entry.metadata;
   if (meta) {
     const candidates = [
-      meta["twin"],
+      meta["thread"],
       meta["counterpart"],
       meta["implements"],
       meta["cadBinding"],

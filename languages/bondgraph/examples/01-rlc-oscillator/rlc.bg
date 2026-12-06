@@ -1,0 +1,12 @@
+# Series RLC Circuit Bond Graph (1-junction)
+SYSTEM SeriesRLC
+SE Vin = 10.0
+R R1 = 2.0
+I L1 = 0.05
+C C1 = 0.001
+JUNCTION 1 J1
+BOND Vin -> J1
+BOND J1 -> R1
+BOND J1 -> L1
+BOND J1 -> C1
+END

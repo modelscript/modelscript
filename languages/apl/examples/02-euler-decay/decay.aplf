@@ -1,0 +1,4 @@
+∇ R ← LAMBDA DECAY N0
+  DT ← 0.1
+  R ← N0 × ⋆ (-LAMBDA × DT)
+∇

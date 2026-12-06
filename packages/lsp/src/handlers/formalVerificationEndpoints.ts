@@ -8,12 +8,14 @@ import {
   type CanonicalTraceRecord,
 } from "@modelscript/formal";
 import { applyHypergraphOverrides, compileRelationalHypergraph } from "@modelscript/ml";
+import { synthesizeSemanticRepairs, type OWL2Axiom } from "@modelscript/ontology";
 import { type DAEBuilder, type HypergraphTokenOverride, type RelationalHypergraphRecord } from "@modelscript/runtime";
 import type { AssumeGuaranteeContract, WhileLoopInfo } from "@modelscript/sysml2";
 import { LspContext, resolveFeatureFlags } from "../lsp-context.js";
 import { getRequirements } from "../requirements.js";
 import { lowerPolyglotToDae } from "../services/polyglot-sim-dispatcher.js";
 import { createFlattenArenaFromInstance, type FlattenableClassInstanceLike } from "../services/server-lifecycle.js";
+import { DEFAULT_LANGUAGE_AUTHORITY_ORDER } from "../services/validation/reasoner-diagnostics.js";
 
 function callFlattenArenaFromInstance(context: LspContext, classInstance: unknown, ctx: unknown): DAEBuilder {
   const fn = context.flattenArenaFromInstance ?? createFlattenArenaFromInstance(context.workspaceManager);
@@ -1024,4 +1026,109 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       }
     },
   );
+
+  context.connection.onRequest("modelscript/ontologySnapshot", () => {
+    const rawTax = context.validationService.reasonerService?.reasoner?.getTaxonomy?.();
+    const taxonomyNodes: Array<{ iri: string; superClasses: string[]; subClasses: string[] }> = [];
+    if (Array.isArray(rawTax)) {
+      for (const n of rawTax as Array<{
+        iri?: string;
+        name?: string;
+        superClasses?: Iterable<string>;
+        subClasses?: Iterable<string>;
+      }>) {
+        const iri = n.iri ?? n.name ?? "";
+        if (!iri) continue;
+        taxonomyNodes.push({
+          iri,
+          superClasses: Array.from(n.superClasses ?? []),
+          subClasses: Array.from(n.subClasses ?? []),
+        });
+      }
+    }
+
+    const threadLinks: Array<{
+      threadId: number;
+      relation: string;
+      elements: Array<{ langId: string; name: string; uri?: string | undefined; line?: number | undefined }>;
+    }> = [];
+    const seenSlots = new Set<number>();
+    for (const uri of context.documents.keys()) {
+      const threads = context.workspaceManager.getThreadsForUri?.(uri) ?? [];
+      for (const t of threads) {
+        if (seenSlots.has(t.slot)) continue;
+        seenSlots.add(t.slot);
+        const aligned = context.workspaceManager.findAlignedElementsBySlot?.(t.slot) ?? [];
+        threadLinks.push({
+          threadId: t.record?.threadId ?? t.slot,
+          relation: String(t.record?.relation ?? 0),
+          elements: aligned.map((el) => ({
+            langId: el.domain,
+            name: el.name,
+            uri: el.uri,
+            line: el.line,
+          })),
+        });
+      }
+    }
+
+    const authorityOrder = [
+      ...(context.validationService.diagnosticsConfig.languageAuthorityOrder ?? DEFAULT_LANGUAGE_AUTHORITY_ORDER),
+    ];
+
+    const conflicts: Array<{
+      code: "M4101" | "M4102" | "M4103";
+      explanation: string;
+      proofChain: string[];
+      authoritativeLang?: string | undefined;
+      locations: Array<{ uri: string; line: number; label: string }>;
+      repairs: Array<{ title: string; snippet: string }>;
+    }> = [];
+
+    for (const [uri, diags] of context.validationService.reasonerDiagnosticsByUri.entries()) {
+      for (const d of diags) {
+        const code = d.code === "M4102" ? "M4102" : d.code === "M4103" ? "M4103" : "M4101";
+        const data = (d.data ?? {}) as {
+          proofChain?: string[];
+          authoritativeLang?: string;
+          minimalConflictCore?: OWL2Axiom[];
+        };
+        const repairs = Array.isArray(data.minimalConflictCore)
+          ? synthesizeSemanticRepairs({
+              minimalConflictCore: data.minimalConflictCore,
+              authoritativeLang: data.authoritativeLang,
+            }).map((r) => ({ title: r.title, snippet: r.suggestedSnippet }))
+          : [];
+        conflicts.push({
+          code,
+          explanation: d.message.split("\n")[0] ?? d.message,
+          proofChain: data.proofChain ?? [],
+          authoritativeLang: data.authoritativeLang,
+          locations: [{ uri, line: d.range.start.line + 1, label: uri.split("/").pop() ?? uri }],
+          repairs,
+        });
+      }
+    }
+
+    return {
+      taxonomyNodes,
+      threadLinks,
+      conflicts,
+      authorityOrder,
+    };
+  });
+
+  context.connection.onRequest("modelscript/setOntologyAuthorityOrder", (params: { order: string[] }) => {
+    if (Array.isArray(params?.order) && params.order.length > 0) {
+      context.validationService.diagnosticsConfig = {
+        ...context.validationService.diagnosticsConfig,
+        languageAuthorityOrder: [...params.order],
+      };
+    }
+    return {
+      success: true,
+      authorityOrder:
+        context.validationService.diagnosticsConfig.languageAuthorityOrder ?? DEFAULT_LANGUAGE_AUTHORITY_ORDER,
+    };
+  });
 }

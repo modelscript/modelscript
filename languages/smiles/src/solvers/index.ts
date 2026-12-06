@@ -2,6 +2,8 @@
 
 export {
   estimateThermophysicalProperties,
+  exportSmilesToAspenDeck,
+  exportSmilesToCanteraYaml,
   solveMolecularProperties,
   type MolecularPropertySolution,
 } from "./property-estimator.js";

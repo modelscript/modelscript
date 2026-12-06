@@ -5,6 +5,25 @@ import { Context } from "@modelscript/modelica/context";
 import { createModelicaWorkspaceIndex } from "@modelscript/modelica/factory";
 import modelicaLangFallback from "@modelscript/modelica/language";
 import { createWasmParser } from "@modelscript/modelica/parser";
+import {
+  createWarmStartSnapshot,
+  discoverCrossLanguageThreads,
+  enrichSymbolIndexFromSource,
+  extractLightweightSymbolIndexFromSource,
+  getBfoIofCoreAxioms,
+  getDefaultEngineeringShaclShapes,
+  getDefaultEngineeringSwrlRules,
+  projectHypergraphThreadsToAxioms,
+  registerBuiltInSemanticAdapters,
+  restoreFromWarmStartSnapshot,
+  runBfoIofConformanceSuite,
+  runPolyglotOntologyAudit,
+  SemanticAxiomProjector,
+  TableauReasoner,
+  type OntologySymbolIndex,
+  type OWL2Axiom,
+  type PolyglotOntologyAuditReport,
+} from "@modelscript/ontology";
 import { initBltWasm, UnifiedWorkspace } from "@modelscript/runtime";
 import {
   ArenaSimulator,
@@ -16,6 +35,7 @@ import {
 } from "@modelscript/simulate";
 import { createSysML2WorkspaceIndex } from "@modelscript/sysml2/factory";
 import sysml2LangFallback from "@modelscript/sysml2/language";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -72,6 +92,12 @@ interface VerifyArgs {
   ranges?: boolean | undefined;
   solve?: boolean | undefined;
   z3?: string | undefined;
+  ontology?: boolean | undefined;
+  shacl?: "off" | "advisory" | "strict" | undefined;
+  cacheDir?: string | undefined;
+  "cache-dir"?: string | undefined;
+  bfoConformance?: boolean | undefined;
+  "bfo-conformance"?: boolean | undefined;
 }
 
 export const Verify: CommandModule<{}, VerifyArgs> = {
@@ -303,12 +329,46 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
       .option("z3", {
         description: "optional path to Z3 binary for SysML v2 residual solving (implies --solve)",
         type: "string",
+      })
+      .option("ontology", {
+        description: "run BFO 2020 / IOF Core OWL 2 + SWRL + SHACL cross-language semantic audit",
+        type: "boolean",
+        default: false,
+      })
+      .option("shacl", {
+        description: "closed-world SHACL completeness profile for --ontology",
+        type: "string",
+        choices: ["off", "advisory", "strict"],
+        default: "advisory",
+      })
+      .option("cache-dir", {
+        description: "directory to persist and restore warm-start ontology snapshots (.msos) for --ontology",
+        type: "string",
+      })
+      .option("bfo-conformance", {
+        description: "execute the 12-case BFO 2020 (ISO/IEC 21838-2) & IOF Core formal conformance suite",
+        type: "boolean",
+        default: false,
       }) as unknown as Argv<VerifyArgs>;
   },
 
   handler: async (args) => {
     const profiler = new Profiler();
     await initBltWasm();
+
+    if (args.bfoConformance || args["bfo-conformance"]) {
+      const suite = runBfoIofConformanceSuite();
+      if (args.format === "json") {
+        console.log(JSON.stringify(suite, null, 2));
+      } else {
+        console.log(`[bfo-conformance] Passed ${suite.passed}/${suite.total} (${(suite.passRate * 100).toFixed(1)}%)`);
+        for (const r of suite.results) {
+          console.log(`  [${r.passed ? "PASS" : "FAIL"}] ${r.id} (${r.standardRef}): ${r.description}`);
+        }
+      }
+      if (suite.failed > 0) process.exitCode = 1;
+      return;
+    }
 
     // Normalize positional target vs paths
     let target = args.target;
@@ -348,6 +408,239 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
           paths.push(t.uri);
         }
       }
+    }
+
+    // Standalone BFO/IOF + SWRL + SHACL cross-language ontology audit (--ontology)
+    if (args.ontology) {
+      const auditSources: {
+        langId: string;
+        uri: string;
+        sourceText: string;
+        symbolIndex: OntologySymbolIndex;
+      }[] = [];
+      const { inferPolyglotWorkspaceLanguage } = await import("@modelscript/lsp");
+      let moParser: Awaited<ReturnType<typeof createWasmParser>>["parser"] | undefined;
+      let sysmlParser: Awaited<ReturnType<typeof createWasmParser>>["parser"] | undefined;
+
+      const ONTOLOGY_EXT_LANG: Record<string, string> = {
+        ".mo": "modelica",
+        ".sysml": "sysml2",
+        ".sysml2": "sysml2",
+        ".kerml": "sysml2",
+        ".cir": "spice",
+        ".sp": "spice",
+        ".spice": "spice",
+        ".urdf": "urdf",
+        ".step": "step",
+        ".stp": "step",
+        ".sbml": "sbml",
+        ".pscx": "pscad",
+        ".ifc": "ifc",
+      };
+
+      const expandedFiles: string[] = [];
+      const collectAuditFiles = (targetPath: string) => {
+        if (!fs.existsSync(targetPath)) return;
+        const st = fs.statSync(targetPath);
+        if (st.isDirectory()) {
+          for (const entry of fs.readdirSync(targetPath)) {
+            if (entry === "node_modules" || entry.startsWith(".")) continue;
+            collectAuditFiles(path.join(targetPath, entry));
+          }
+        } else if (st.isFile()) {
+          expandedFiles.push(targetPath);
+        }
+      };
+
+      for (const p of paths) {
+        const resolved = path.resolve(process.cwd(), p);
+        if (!fs.existsSync(resolved)) {
+          console.error(`Error: File not found: ${resolved}`);
+          process.exitCode = 1;
+          return;
+        }
+        collectAuditFiles(resolved);
+      }
+
+      for (const resolved of expandedFiles) {
+        const ext = path.extname(resolved).toLowerCase();
+        const langId = ONTOLOGY_EXT_LANG[ext] ?? inferPolyglotWorkspaceLanguage(resolved);
+        if (!langId) continue;
+
+        const source = fs.readFileSync(resolved, "utf-8");
+        if (langId === "modelica") {
+          if (!moParser) moParser = (await createWasmParser(modelicaWasmPath)).parser;
+          const ws = createModelicaWorkspaceIndex();
+          const tree = moParser.parse(source);
+          if (tree) {
+            ws.register(
+              resolved,
+              () => tree.rootNode as unknown as ReturnType<NonNullable<Parameters<typeof ws.register>[1]>>,
+            );
+            await ws.getIndexAsync();
+            auditSources.push({
+              langId,
+              uri: resolved,
+              sourceText: source,
+              symbolIndex: ws.getFileIndex(resolved) as unknown as OntologySymbolIndex,
+            });
+          }
+        } else if (langId === "sysml2") {
+          if (!sysmlParser) {
+            const sysmlWasm = require.resolve("@modelscript/sysml2/parser.tables.bin");
+            sysmlParser = (await createWasmParser(sysmlWasm)).parser;
+          }
+          const ws = createSysML2WorkspaceIndex();
+          const tree = sysmlParser.parse(source);
+          if (tree) {
+            ws.register(
+              resolved,
+              () => tree.rootNode as unknown as ReturnType<NonNullable<Parameters<typeof ws.register>[1]>>,
+            );
+            await ws.getIndexAsync();
+            auditSources.push({
+              langId,
+              uri: resolved,
+              sourceText: source,
+              symbolIndex: ws.getFileIndex(resolved) as unknown as OntologySymbolIndex,
+            });
+          }
+        } else {
+          auditSources.push({
+            langId,
+            uri: resolved,
+            sourceText: source,
+            symbolIndex: extractLightweightSymbolIndexFromSource(source, langId, resolved),
+          });
+        }
+      }
+
+      const cacheDirArg = args.cacheDir ?? args["cache-dir"];
+      const shaclProfile = args.shacl ?? "advisory";
+      let report: PolyglotOntologyAuditReport;
+      let cacheStatus: "hit" | "miss" | undefined;
+      let snapshotPath: string | undefined;
+
+      if (cacheDirArg) {
+        const resolvedCacheDir = path.resolve(process.cwd(), cacheDirArg);
+        snapshotPath = path.join(resolvedCacheDir, "ontology.msos");
+
+        const sortedSources = [...auditSources].sort((a, b) => (a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0));
+        const hasher = crypto.createHash("sha256");
+        for (const src of sortedSources) {
+          hasher.update(src.uri);
+          hasher.update("\0");
+          hasher.update(src.sourceText);
+          hasher.update("\n");
+        }
+        const workspaceHash = hasher.digest("hex");
+
+        let restoredReport: PolyglotOntologyAuditReport | undefined;
+        if (fs.existsSync(snapshotPath)) {
+          try {
+            const raw = fs.readFileSync(snapshotPath);
+            const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+            const reasoner = new TableauReasoner();
+            const restored = restoreFromWarmStartSnapshot(reasoner, bytes);
+            if (restored.restored && restored.workspaceHash === workspaceHash) {
+              const consistency = reasoner.checkConsistency();
+              const shaclViolations =
+                shaclProfile === "off" ? [] : reasoner.validateShacl(getDefaultEngineeringShaclShapes(shaclProfile));
+              const baseAxiomCount = getBfoIofCoreAxioms().length + getDefaultEngineeringSwrlRules().length;
+              restoredReport = {
+                isConsistent: consistency.isConsistent,
+                explanation: consistency.explanation,
+                minimalConflictCore: consistency.minimalConflictCore ?? [],
+                shaclViolations,
+                axiomCount: restored.axiomCount,
+                projectedAxiomCount: Math.max(0, restored.axiomCount - baseAxiomCount),
+              };
+              cacheStatus = "hit";
+            }
+          } catch {
+            // Corrupt or incompatible snapshot; rebuild on cache miss
+          }
+        }
+
+        if (restoredReport) {
+          report = restoredReport;
+        } else {
+          cacheStatus = "miss";
+          registerBuiltInSemanticAdapters();
+          const baseAxioms: OWL2Axiom[] = [...getBfoIofCoreAxioms(), ...getDefaultEngineeringSwrlRules()];
+          const enrichedSources: typeof auditSources = [];
+          const projectedAxioms: OWL2Axiom[] = [];
+          for (const src of auditSources) {
+            const idx = enrichSymbolIndexFromSource(src.symbolIndex, src.sourceText, src.langId);
+            enrichedSources.push({ ...src, symbolIndex: idx });
+            if (idx.symbols.size === 0) continue;
+            projectedAxioms.push(
+              ...SemanticAxiomProjector.projectSymbolIndex(idx, {
+                sourceLang: src.langId,
+                sourceUri: src.uri,
+                basePrefix: `${src.langId}:`,
+              }),
+            );
+          }
+          const threads = discoverCrossLanguageThreads(enrichedSources);
+          if (threads.length > 0) {
+            projectedAxioms.push(...projectHypergraphThreadsToAxioms(threads));
+          }
+          const allAxioms = [...baseAxioms, ...projectedAxioms];
+          const reasoner = new TableauReasoner();
+          reasoner.loadOntology(allAxioms);
+          reasoner.classify();
+
+          const consistency = reasoner.checkConsistency();
+          const shaclViolations =
+            shaclProfile === "off" ? [] : reasoner.validateShacl(getDefaultEngineeringShaclShapes(shaclProfile));
+
+          const snapshotBytes = createWarmStartSnapshot(reasoner, allAxioms, workspaceHash);
+          fs.mkdirSync(resolvedCacheDir, { recursive: true });
+          fs.writeFileSync(snapshotPath, snapshotBytes);
+
+          report = {
+            isConsistent: consistency.isConsistent,
+            explanation: consistency.explanation,
+            minimalConflictCore: consistency.minimalConflictCore ?? [],
+            shaclViolations,
+            axiomCount: allAxioms.length,
+            projectedAxiomCount: projectedAxioms.length,
+          };
+        }
+      } else {
+        report = runPolyglotOntologyAudit({
+          sources: auditSources,
+          autoDiscoverThreads: true,
+          shaclProfile,
+        });
+      }
+
+      if (args.format === "json") {
+        const output =
+          cacheStatus && snapshotPath ? { ...report, cache: { status: cacheStatus, snapshotPath } } : report;
+        console.log(JSON.stringify(output, null, 2));
+      } else {
+        if (cacheStatus && snapshotPath) {
+          console.log(`[ontology] Cache ${cacheStatus}: ${snapshotPath}`);
+        }
+        console.log(
+          `[ontology] Sources: ${auditSources.length} | Axioms: ${report.axiomCount} (${report.projectedAxiomCount} projected) | Consistent: ${report.isConsistent} | SHACL findings: ${report.shaclViolations.length}`,
+        );
+        if (!report.isConsistent && report.explanation) {
+          console.error(`[ontology] Contradiction: ${report.explanation}`);
+          if (report.minimalConflictCore.length > 0) {
+            for (let i = 0; i < report.minimalConflictCore.length; i++) {
+              console.error(`  (${i + 1}) ${JSON.stringify(report.minimalConflictCore[i])}`);
+            }
+          }
+        }
+        for (const v of report.shaclViolations) {
+          console.log(`[shacl] ${v.focusNode}: ${v.message}`);
+        }
+      }
+      if (!report.isConsistent) process.exitCode = 1;
+      return;
     }
 
     // Mode A: Relational kernel equivalence (--equiv refFile targetFile [--eps 1e-4])
@@ -674,10 +967,10 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
         if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
           const txt = fs.readFileSync(resolved, "utf-8");
           return (
-            txt.includes("@twin:") ||
+            txt.includes("@thread:") ||
             txt.includes("@port_map:") ||
             txt.includes("@mesh_source:") ||
-            txt.includes("annotation(twin")
+            /annotation\s*\(\s*__modelscript\s*\([^)]*\bthread\b/.test(txt)
           );
         }
       } catch {

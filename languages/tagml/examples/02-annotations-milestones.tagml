@@ -1,0 +1,10 @@
+[! TAGML milestone elements and multi-layer editorial annotations !]
+[edition+base,diplomatic @id="ed-1">
+[pb+layout n="1r"|]
+[p+base @id="p-1">
+In the beginning [lb+layout|]
+[del+revision hand="scribe1" @id="del-1">was the word<del]
+[add+revision hand="scribe2" @id="add-1">was the Logos<add]
+[note+commentary target="add-1">Marginal correction in ink B.<note]
+<p]
+<edition]

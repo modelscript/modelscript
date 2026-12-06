@@ -1,0 +1,12 @@
+{
+  "id": "ada-02-flight-control",
+  "lang": "ada",
+  "subFormats": ["ada"],
+  "difficulty": 2,
+  "title": "Flight Control Roll Spec",
+  "description": "Ada 83/95 package specification defining precision digits, bounded roll angle ranges, and autopilot step interface.",
+  "category": "Retro Engineering",
+  "tags": ["ada"],
+  "activeFile": "flight_ctrl.ads",
+  "isDefaultStarter": false
+}

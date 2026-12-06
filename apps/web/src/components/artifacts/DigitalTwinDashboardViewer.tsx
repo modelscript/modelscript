@@ -721,7 +721,7 @@ export const DigitalTwinDashboardViewer: React.FC<DigitalTwinDashboardViewerProp
                 <Box>
                   <Heading sx={{ fontSize: 2 }}>3D Spatial Thermal &amp; Stress Hotspot Map</Heading>
                   <Text sx={{ color: "fg.muted", fontSize: 0 }}>
-                    Reconstructed from Reduced-Order FEA/CFD &amp; Digital Thread Twin Bindings
+                    Reconstructed from Reduced-Order FEA/CFD &amp; Digital Thread Bindings
                   </Text>
                 </Box>
               </Box>

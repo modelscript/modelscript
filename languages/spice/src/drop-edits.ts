@@ -134,7 +134,7 @@ export function buildSpiceComponentDropEdits<
     batchState?.emittedDefs.add(subKey);
     const bodyLines = effectivePorts.map((pin, idx) => `R_stub${idx + 1} ${pin} 0 1k`);
     chunks.push(
-      `* @twin ${info.cleanName} (${info.sourceLanguage})`,
+      `* @thread ${info.cleanName} (${info.sourceLanguage})`,
       `.SUBCKT ${subName} ${effectivePorts.join(" ")}${paramSuffix}`,
       ...bodyLines,
       `.ENDS ${subName}`,

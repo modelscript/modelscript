@@ -202,8 +202,12 @@ function evaluateDbConstantRef(
     if (clean === "180/pi" || clean === "180.0/pi" || clean === "180/Modelica.Constants.pi") {
       return 180 / Math.PI;
     }
-    if (clean === "ModelicaServices.Machine.eps") return Number.EPSILON;
-    if (clean === "ModelicaServices.Machine.small") return Number.MIN_VALUE;
+    if (clean === "ModelicaServices.Machine.eps") {
+      return Number.EPSILON;
+    }
+    if (clean === "ModelicaServices.Machine.small") {
+      return 2.2250738585072014e-308;
+    }
     if (clean === "ModelicaServices.Machine.inf") return 1e60;
     if (clean === "ModelicaServices.Machine.Integer_inf") return 2147483647;
     if (t.startsWith("{") && t.endsWith("}")) {
@@ -438,6 +442,19 @@ function evaluateDbConstantRef(
  */
 const activeBindVarsMap = new WeakMap<object, Set<number>>();
 const activeRecordPrefixesMap = new WeakMap<object, Set<string>>();
+const arenaFoldDbContextMap = new WeakMap<DAEBuilder, { db: QueryDB; scopeId: SymbolId }>();
+
+export function getArenaFoldDbContext(arena: DAEBuilder): { db: QueryDB; scopeId: SymbolId } | undefined {
+  return arenaFoldDbContextMap.get(arena);
+}
+
+function isUnfixedParamWithoutBinding(arena: DAEBuilder, vIdx: number): boolean {
+  return (
+    arena.getVarVariability(vIdx) === Variability.Parameter &&
+    !arena.isVarFixed(vIdx) &&
+    !arena.hasExplicitVarExpression(vIdx)
+  );
+}
 
 export function evaluateConstantArenaExpression(
   arena: DAEBuilder,
@@ -449,6 +466,9 @@ export function evaluateConstantArenaExpression(
   scopeId?: SymbolId,
   onlyConstants = false,
 ): ArenaConstantValue | null {
+  if (db && scopeId !== undefined && typeof (db as { cstNode?: unknown }).cstNode === "function") {
+    arenaFoldDbContextMap.set(arena, { db, scopeId });
+  }
   if (exprId < 0 || exprId >= arena.exprCount || visitedDepth > 100) {
     return null;
   }
@@ -659,6 +679,9 @@ export function evaluateConstantArenaExpression(
         ) {
           return null;
         }
+        if (isUnfixedParamWithoutBinding(arena, fIdx)) {
+          return null;
+        }
         const fBind = arena.getVarExpression(fIdx);
         if (fBind !== undefined && fBind >= 0 && fBind !== exprId) {
           const v = evaluateConstantArenaExpression(
@@ -671,7 +694,7 @@ export function evaluateConstantArenaExpression(
             scopeId,
             onlyConstants,
           );
-          if (typeof v === "number") return v;
+          return typeof v === "number" ? v : null;
         }
         if (fVar === Variability.Constant || onlyConstants) return null;
         return arena.getVarStartValue(fIdx);
@@ -682,9 +705,10 @@ export function evaluateConstantArenaExpression(
         return { re: reVal, im: imVal };
       }
     }
-    // Reconstruct constant/parameter record objects (`{ __kind: "object", fields }`) and 2D arrays
-    // (skip any prefix currently appearing on the LHS of an active `EqKind.Simple` equation).
-    if (!hasActiveSimpleEqLhs(arena, varName)) {
+    // Reconstruct constant/parameter record objects (`{ __kind: "object", fields }`) and 1D/2D arrays
+    // (skip any prefix currently appearing on the LHS of an active `Simple` or `InitialSimple` equation).
+    const lhsBlocked = hasActiveSimpleEqLhs(arena, varName);
+    if (!lhsBlocked) {
       const recPrefixMap = getArenaConstRecordPrefixMap(arena);
       const memberVars = recPrefixMap.get(varName);
       if (memberVars && memberVars.length > 0) {
@@ -705,7 +729,42 @@ export function evaluateConstantArenaExpression(
         }
       }
     }
-    const probe2DIdx = nameToIdx ? nameToIdx.get(`${varName}[1,1]`) : arena.getVarIdxByName(`${varName}[1,1]`);
+    const evalArrayElemVal = (elemName: string, elemIdx: number): ArenaConstantValue | null => {
+      const elemVar = arena.getVarVariability(elemIdx);
+      const hasInMap = Boolean(paramMap && paramMap.has(elemName));
+      if (!hasInMap && elemVar !== Variability.Constant && (onlyConstants || elemVar !== Variability.Parameter)) {
+        return null;
+      }
+      if (hasInMap) {
+        return paramMap!.get(elemName) ?? null;
+      }
+      if (isUnfixedParamWithoutBinding(arena, elemIdx)) {
+        return null;
+      }
+      const bExpr = arena.getVarExpression(elemIdx);
+      if (bExpr !== undefined && bExpr >= 0 && bExpr !== exprId) {
+        return evaluateConstantArenaExpression(
+          arena,
+          bExpr,
+          paramMap,
+          nameToIdx,
+          visitedDepth + 1,
+          db,
+          scopeId,
+          onlyConstants,
+        );
+      }
+      if (!onlyConstants && elemVar === Variability.Parameter) {
+        const sv = arena.getVarStartValue(elemIdx);
+        return arena.getVarType(elemIdx) === VarType.Boolean ? sv !== 0 : sv;
+      }
+      return null;
+    };
+    const probe2DIdx = !lhsBlocked
+      ? nameToIdx
+        ? nameToIdx.get(`${varName}[1,1]`)
+        : arena.getVarIdxByName(`${varName}[1,1]`)
+      : undefined;
     if (probe2DIdx !== undefined && probe2DIdx >= 0 && !arena.isVarRemoved(probe2DIdx)) {
       const rows: ArenaConstantValue[][] = [];
       let all2DOk = true;
@@ -720,34 +779,8 @@ export function evaluateConstantArenaExpression(
           const elemName = `${varName}[${i2},${j2}]`;
           const elemIdx = nameToIdx ? nameToIdx.get(elemName) : arena.getVarIdxByName(elemName);
           if (elemIdx === undefined || elemIdx < 0 || arena.isVarRemoved(elemIdx)) break;
-          const elemVar = arena.getVarVariability(elemIdx);
-          const hasInMap = Boolean(paramMap && paramMap.has(elemName));
-          if (!hasInMap && elemVar !== Variability.Constant && (onlyConstants || elemVar !== Variability.Parameter)) {
-            all2DOk = false;
-            break;
-          }
-          let elemVal: ArenaConstantValue | null | undefined = null;
-          if (hasInMap) {
-            elemVal = paramMap!.get(elemName);
-          } else {
-            const bExpr = arena.getVarExpression(elemIdx);
-            if (bExpr !== undefined && bExpr >= 0 && bExpr !== exprId) {
-              elemVal = evaluateConstantArenaExpression(
-                arena,
-                bExpr,
-                paramMap,
-                nameToIdx,
-                visitedDepth + 1,
-                db,
-                scopeId,
-                onlyConstants,
-              );
-            } else if (!onlyConstants && elemVar === Variability.Parameter) {
-              const sv = arena.getVarStartValue(elemIdx);
-              elemVal = arena.getVarType(elemIdx) === VarType.Boolean ? sv !== 0 : sv;
-            }
-          }
-          if (elemVal === null || elemVal === undefined) {
+          const elemVal = evalArrayElemVal(elemName, elemIdx);
+          if (elemVal === null) {
             all2DOk = false;
             break;
           }
@@ -762,7 +795,11 @@ export function evaluateConstantArenaExpression(
         return rows;
       }
     }
-    const probe1DIdx = nameToIdx ? nameToIdx.get(`${varName}[1]`) : arena.getVarIdxByName(`${varName}[1]`);
+    const probe1DIdx = !lhsBlocked
+      ? nameToIdx
+        ? nameToIdx.get(`${varName}[1]`)
+        : arena.getVarIdxByName(`${varName}[1]`)
+      : undefined;
     if (probe1DIdx !== undefined && probe1DIdx >= 0 && !arena.isVarRemoved(probe1DIdx)) {
       const vals: ArenaConstantValue[] = [];
       let all1DOk = true;
@@ -771,34 +808,8 @@ export function evaluateConstantArenaExpression(
         const elemName = `${varName}[${k1}]`;
         const elemIdx = nameToIdx ? nameToIdx.get(elemName) : arena.getVarIdxByName(elemName);
         if (elemIdx === undefined || elemIdx < 0 || arena.isVarRemoved(elemIdx)) break;
-        const elemVar = arena.getVarVariability(elemIdx);
-        const hasInMap = Boolean(paramMap && paramMap.has(elemName));
-        if (!hasInMap && elemVar !== Variability.Constant && (onlyConstants || elemVar !== Variability.Parameter)) {
-          all1DOk = false;
-          break;
-        }
-        let elemVal: ArenaConstantValue | null | undefined = null;
-        if (hasInMap) {
-          elemVal = paramMap!.get(elemName);
-        } else {
-          const bExpr = arena.getVarExpression(elemIdx);
-          if (bExpr !== undefined && bExpr >= 0 && bExpr !== exprId) {
-            elemVal = evaluateConstantArenaExpression(
-              arena,
-              bExpr,
-              paramMap,
-              nameToIdx,
-              visitedDepth + 1,
-              db,
-              scopeId,
-              onlyConstants,
-            );
-          } else if (!onlyConstants && elemVar === Variability.Parameter) {
-            const sv = arena.getVarStartValue(elemIdx);
-            elemVal = arena.getVarType(elemIdx) === VarType.Boolean ? sv !== 0 : sv;
-          }
-        }
-        if (elemVal === null || elemVal === undefined) {
+        const elemVal = evalArrayElemVal(elemName, elemIdx);
+        if (elemVal === null) {
           all1DOk = false;
           break;
         }
@@ -2147,18 +2158,31 @@ function hasActiveSimpleEqLhs(arena: DAEBuilder, varName: string): boolean {
   let entry = simpleEqLhsCache.get(arena);
   if (!entry || entry.eqCount !== arena.eqCount) {
     const lhsMap = new Map<string, number[]>();
+    const recordLhsName = (ln: string, e: number): void => {
+      if (!ln) return;
+      let list = lhsMap.get(ln);
+      if (!list) {
+        list = [];
+        lhsMap.set(ln, list);
+      }
+      list.push(e);
+    };
     for (let e = 0; e < arena.eqCount; e++) {
-      if (arena.isEqRemoved(e) || arena.getEqKind(e) !== EqKind.Simple) continue;
+      if (arena.isEqRemoved(e)) continue;
+      const ek = arena.getEqKind(e);
+      if (ek !== EqKind.Simple && ek !== EqKind.InitialSimple) continue;
       const l = arena.getEqLhs(e);
-      if (l >= 0 && arena.getExprKind(l) === ExprKind.Name) {
-        const ln = arena.interner.resolve(arena.getExprData1(l));
-        if (ln) {
-          let list = lhsMap.get(ln);
-          if (!list) {
-            list = [];
-            lhsMap.set(ln, list);
+      if (l < 0) continue;
+      const lk = arena.getExprKind(l);
+      if (lk === ExprKind.Name) {
+        recordLhsName(arena.interner.resolve(arena.getExprData1(l)), e);
+      } else if (lk === ExprKind.Tuple) {
+        const cnt = arena.getExprData1(l);
+        for (let ti = 0; ti < cnt; ti++) {
+          const el = arena.getExprLeft(l + ti);
+          if (el >= 0 && arena.getExprKind(el) === ExprKind.Name) {
+            recordLhsName(arena.interner.resolve(arena.getExprData1(el)), e);
           }
-          list.push(e);
         }
       }
     }
@@ -2239,7 +2263,7 @@ function buildArenaConstRecordObject(
       let fieldVal: ArenaConstantValue | null | undefined = undefined;
       if (paramMap && paramMap.has(vn)) {
         fieldVal = paramMap.get(vn);
-      } else {
+      } else if (!isUnfixedParamWithoutBinding(arena, vIdx)) {
         const fBind = arena.getVarExpression(vIdx);
         if (fBind !== undefined && fBind >= 0 && fBind !== selfExprId) {
           if (activeVars.has(vIdx)) return null;
@@ -2257,10 +2281,6 @@ function buildArenaConstRecordObject(
             );
           } finally {
             activeVars.delete(vIdx);
-          }
-          if (fieldVal === null && !onlyConstants && fVar === Variability.Parameter) {
-            const sv = arena.getVarStartValue(vIdx);
-            fieldVal = arena.getVarType(vIdx) === VarType.Boolean ? sv !== 0 : sv;
           }
         } else if (!onlyConstants && fVar === Variability.Parameter) {
           const sv = arena.getVarStartValue(vIdx);
@@ -2286,4 +2306,413 @@ function buildArenaConstRecordObject(
   } finally {
     activeRecords.delete(varName);
   }
+}
+
+const dbConstantArrayExprCache = new WeakMap<DAEBuilder, Map<string, number>>();
+
+function splitTopLevelModelica(str: string, sep: string): string[] {
+  const parts: string[] = [];
+  let brace = 0;
+  let bracket = 0;
+  let paren = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let start = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i]!;
+    if (inSingle) {
+      if (ch === "\\") i++;
+      else if (ch === "'") inSingle = false;
+    } else if (inDouble) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inDouble = false;
+    } else if (ch === "'") {
+      inSingle = true;
+    } else if (ch === '"') {
+      inDouble = true;
+    } else if (ch === "{") {
+      brace++;
+    } else if (ch === "}") {
+      brace = Math.max(0, brace - 1);
+    } else if (ch === "[") {
+      bracket++;
+    } else if (ch === "]") {
+      bracket = Math.max(0, bracket - 1);
+    } else if (ch === "(") {
+      paren++;
+    } else if (ch === ")") {
+      paren = Math.max(0, paren - 1);
+    } else if (ch === sep && brace === 0 && bracket === 0 && paren === 0) {
+      parts.push(str.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = str.slice(start).trim();
+  if (tail || parts.length > 0) parts.push(tail);
+  return parts;
+}
+
+function stripCleanConstantBindingText(rawText: string): string {
+  // Remove comments and extract right-hand-side expression before description string / annotation / semicolon
+  let out = "";
+  let brace = 0;
+  let bracket = 0;
+  let paren = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let hasExprToken = false;
+  for (let i = 0; i < rawText.length; i++) {
+    const ch = rawText[i]!;
+    if (inSingle) {
+      out += ch;
+      if (ch === "\\" && i + 1 < rawText.length) out += rawText[++i]!;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      out += ch;
+      if (ch === "\\" && i + 1 < rawText.length) out += rawText[++i]!;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === "/" && rawText[i + 1] === "/") {
+      const nl = rawText.indexOf("\n", i + 2);
+      if (nl < 0) break;
+      i = nl;
+      out += " ";
+      continue;
+    }
+    if (ch === "/" && rawText[i + 1] === "*") {
+      const end = rawText.indexOf("*/", i + 2);
+      if (end < 0) break;
+      i = end + 1;
+      out += " ";
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      hasExprToken = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      if (brace === 0 && bracket === 0 && paren === 0 && hasExprToken) {
+        break;
+      }
+      inDouble = true;
+      hasExprToken = true;
+      out += ch;
+      continue;
+    }
+    if (brace === 0 && bracket === 0 && paren === 0) {
+      if (ch === ";") break;
+      if (hasExprToken && rawText.startsWith("annotation", i)) {
+        const prev = i > 0 ? rawText[i - 1]! : " ";
+        const next = rawText[i + 10] ?? " ";
+        if (!/[A-Za-z0-9_]/.test(prev) && !/[A-Za-z0-9_]/.test(next)) break;
+      }
+    }
+    if (!/\s/.test(ch)) hasExprToken = true;
+    if (ch === "{") brace++;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "[") bracket++;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "(") paren++;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    out += ch;
+  }
+  return out.trim();
+}
+
+function getSymbolFqn(db: QueryDB, sym: SymbolEntry): string {
+  const parts: string[] = [sym.name];
+  let cur: SymbolEntry | undefined = sym;
+  for (let hop = 0; hop < 32 && cur?.parentId != null; hop++) {
+    const parent = db.symbol(cur.parentId);
+    if (!parent) break;
+    parts.push(parent.name);
+    cur = parent;
+  }
+  return parts.reverse().join(".");
+}
+
+function resolveDbPathSymbol(db: QueryDB, rawPath: string, scopeId: SymbolId): SymbolEntry | null {
+  const clean = rawPath.startsWith(".") ? rawPath.slice(1) : rawPath;
+  if (!clean || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(clean)) {
+    return null;
+  }
+  const rn = db.query<((q: string) => SymbolEntry | null) | null>("resolveName", scopeId);
+  const direct = rn?.(rawPath) ?? rn?.(clean) ?? null;
+  if (direct) return direct;
+
+  const segs = clean.split(".");
+  if (segs.length === 0) return null;
+  const firstSeg = segs[0]!;
+  let cur: SymbolEntry | null = rn?.(firstSeg) ?? null;
+  if (!cur) {
+    // Check import aliases along lexical parent chain
+    let scId: SymbolId | null | undefined = scopeId;
+    for (let hop = 0; hop < 16 && scId != null && !cur; hop++) {
+      const cstText = (db.cstNode(scId) as CstNodeTextLike | null | undefined)?.text ?? "";
+      const impMatch = new RegExp(`\\bimport\\s+${firstSeg}\\s*=\\s*([A-Za-z_][A-Za-z0-9_.]*)\\s*;`).exec(cstText);
+      if (impMatch?.[1]) {
+        cur = resolveDbPathSymbol(db, impMatch[1], scId);
+        break;
+      }
+      scId = db.symbol(scId)?.parentId;
+    }
+  }
+  if (!cur) {
+    cur =
+      (db.byName(firstSeg) || []).find(
+        (s) => s.parentId == null && (s.kind === "Class" || s.kind === "Package" || s.kind === "Type"),
+      ) ?? null;
+  }
+  if (!cur) return null;
+  for (let i = 1; i < segs.length; i++) {
+    const seg = segs[i]!;
+    if (!cur) return null;
+    let targetId: SymbolId | null = cur.id;
+    if (cur.kind === "Component") {
+      targetId = db.query<SymbolId | null>("classInstance", cur.id);
+    }
+    if (targetId == null) return null;
+    const kids: SymbolEntry[] = db.childrenOf(targetId) || [];
+    const next: SymbolEntry | null =
+      kids.find((c: SymbolEntry) => c.name === seg) ??
+      db.query<((q: string) => SymbolEntry | null) | null>("resolveName", targetId)?.(seg) ??
+      null;
+    if (!next) return null;
+    cur = next;
+  }
+  return cur;
+}
+
+const dbEnumLiteralCache = new WeakMap<QueryDB, Map<string, { index1Based: number; fullLiteral: string } | null>>();
+
+/**
+ * Resolves a Modelica enum literal reference (e.g. `L.'U'`, `Modelica.Electrical.Digital.Interfaces.Logic.'0'`)
+ * against `db` in `scopeId`, returning its 1-based ordinal and canonical qualified name.
+ */
+export function resolveDbEnumLiteral(
+  db: QueryDB,
+  scopeId: SymbolId,
+  rawEnumExpr: string,
+): { index1Based: number; fullLiteral: string } | null {
+  const exprText = rawEnumExpr.trim();
+  const lastDot = exprText.lastIndexOf(".");
+  if (lastDot <= 0) return null;
+
+  const enumRef = exprText.slice(0, lastDot).trim();
+  const litRaw = exprText.slice(lastDot + 1).trim();
+  if (
+    !/^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(enumRef) ||
+    !/^(?:[A-Za-z_][A-Za-z0-9_]*|'[^']*')$/.test(litRaw)
+  ) {
+    return null;
+  }
+
+  let cache = dbEnumLiteralCache.get(db);
+  if (!cache) {
+    cache = new Map();
+    dbEnumLiteralCache.set(db, cache);
+  }
+  const cacheKey = `${scopeId}:${exprText}`;
+  if (cache.has(cacheKey)) {
+    return cache.get(cacheKey) ?? null;
+  }
+
+  let es = resolveDbPathSymbol(db, enumRef, scopeId);
+  for (let hop = 0; hop < 8 && es; hop++) {
+    const lits = (es.metadata as SymbolMetadataLike | undefined)?.literals;
+    const cstText = (db.cstNode(es.id) as CstNodeTextLike | null | undefined)?.text ?? "";
+    if (Array.isArray(lits) || /\benumeration\s*\(/.test(cstText)) {
+      break;
+    }
+    const nextBase: SymbolEntry | null = db.query<SymbolEntry | null>("resolvedBaseClass", es.id);
+    if (nextBase && nextBase.id !== es.id) {
+      es = nextBase;
+      continue;
+    }
+    break;
+  }
+
+  let result: { index1Based: number; fullLiteral: string } | null = null;
+  if (es) {
+    let lits: string[] | null = null;
+    const metaLits = (es.metadata as SymbolMetadataLike | undefined)?.literals;
+    if (Array.isArray(metaLits) && metaLits.length > 0) {
+      lits = metaLits.map((l) => String(l));
+    } else {
+      const cstText = (db.cstNode(es.id) as CstNodeTextLike | null | undefined)?.text ?? "";
+      const m = /\benumeration\s*\(([^)]+)\)/.exec(cstText);
+      if (m) {
+        lits = splitTopLevelModelica(m[1]!, ",").map((entry) => {
+          const t = entry.trim();
+          if (t.startsWith("'")) {
+            const endQ = t.indexOf("'", 1);
+            return endQ > 0 ? t.slice(0, endQ + 1) : t;
+          }
+          return t.split(/\s+/)[0] ?? t;
+        });
+      }
+    }
+    if (lits) {
+      const litUnquoted = litRaw.startsWith("'") && litRaw.endsWith("'") ? litRaw.slice(1, -1) : litRaw;
+      let idx = lits.indexOf(litRaw);
+      if (idx < 0) idx = lits.indexOf(litUnquoted);
+      if (idx < 0) idx = lits.indexOf(`'${litUnquoted}'`);
+      if (idx >= 0) {
+        const fqn = getSymbolFqn(db, es);
+        result = { index1Based: idx + 1, fullLiteral: `${fqn}.${litRaw}` };
+      }
+    }
+  }
+  cache.set(cacheKey, result);
+  return result;
+}
+
+/**
+ * Resolves a package-level or workspace `constant` array/table expression from `db`
+ * (such as `Modelica.Electrical.Digital.Tables.*`) into a nested `ArrayCtor`
+ * arena expression containing literal/enum elements.
+ */
+export function resolveDbConstantArrayExpr(
+  arena: DAEBuilder,
+  db: QueryDB,
+  scopeId: SymbolId,
+  rawName: string,
+  visited = new Set<string>(),
+): number {
+  const cleanName = rawName.trim();
+  if (!cleanName || visited.size > 24 || visited.has(cleanName)) return -1;
+  visited.add(cleanName);
+
+  let cache = dbConstantArrayExprCache.get(arena);
+  if (!cache) {
+    cache = new Map();
+    dbConstantArrayExprCache.set(arena, cache);
+  }
+  const cacheKey = `${scopeId}:${cleanName}`;
+  const cached = cache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const sym = resolveDbPathSymbol(db, cleanName, scopeId);
+  if (!sym || sym.kind !== "Component") return -1;
+  const meta = sym.metadata as SymbolMetadataLike | undefined;
+  const variability = meta?.variability ?? db.query<string | null>("variability", sym.id);
+  if (variability !== "constant") return -1;
+
+  const mod = db.query<EffectiveModResult | null>("effectiveModification", sym.id);
+  let bText: string | null =
+    (typeof mod?.bindingExpression === "object" ? mod.bindingExpression?.text : undefined) ??
+    (typeof mod?.bindingExpression === "string" ? mod.bindingExpression : null) ??
+    null;
+  if (!bText) {
+    const compInst = db.query<ComponentInstResult | null>("componentInstance", sym.id);
+    bText = compInst?.bindingExpression?.text ?? null;
+  }
+  if (!bText) {
+    const cstText = (db.cstNode(sym.id) as CstNodeTextLike | null | undefined)?.text ?? "";
+    const eqIdx = cstText.indexOf("=");
+    if (eqIdx >= 0 && cstText[eqIdx + 1] !== "=") {
+      bText = cstText.slice(eqIdx + 1);
+    }
+  }
+  if (!bText) return -1;
+  const cleanBinding = stripCleanConstantBindingText(bText);
+  if (!cleanBinding) return -1;
+
+  const evalScopeId = sym.parentId ?? scopeId;
+  const declDims = db.query<unknown[] | null>("arrayDimensions", sym.id);
+  const expectedRank = Array.isArray(declDims) ? declDims.length : 0;
+
+  const countLeadingBraces = (s: string): number => {
+    let depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i]!;
+      if (ch === "{") depth++;
+      else if (!/\s/.test(ch)) break;
+    }
+    return depth;
+  };
+
+  const parseExprToArena = (exprTextRaw: string, isTopLevel = false): number => {
+    const exprText = stripCleanConstantBindingText(exprTextRaw);
+    if (!exprText) return -1;
+    if (exprText === "true") return arena.addBoolLiteral(true);
+    if (exprText === "false") return arena.addBoolLiteral(false);
+    if (/^[+-]?\d+$/.test(exprText)) {
+      return arena.addIntLiteral(parseInt(exprText, 10));
+    }
+    if (/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(exprText)) {
+      const num = Number(exprText);
+      return Number.isFinite(num) ? arena.addRealLiteral(num) : -1;
+    }
+    if (exprText.startsWith("{") && exprText.endsWith("}")) {
+      const inner = exprText.slice(1, -1).trim();
+      if (!inner) return arena.addArrayCtorExpr([]);
+      const rawElems = splitTopLevelModelica(inner, ",");
+      const elemIds: number[] = [];
+      for (const el of rawElems) {
+        const id = parseExprToArena(el);
+        if (id < 0) return -1;
+        elemIds.push(id);
+      }
+      return arena.addArrayCtorExpr(elemIds);
+    }
+    if (exprText.startsWith("[") && exprText.endsWith("]")) {
+      const inner = exprText.slice(1, -1).trim();
+      if (!inner) return arena.addArrayCtorExpr([]);
+      const rows = splitTopLevelModelica(inner, ";");
+      if (rows.length > 1) {
+        const rowIds: number[] = [];
+        for (const r of rows) {
+          const cols = splitTopLevelModelica(r, ",");
+          const colIds: number[] = [];
+          for (const c of cols) {
+            const id = parseExprToArena(c);
+            if (id < 0) return -1;
+            colIds.push(id);
+          }
+          rowIds.push(arena.addArrayCtorExpr(colIds));
+        }
+        return arena.addArrayCtorExpr(rowIds);
+      }
+      const cols = splitTopLevelModelica(inner, ",");
+      if (isTopLevel && cols.length === 1) {
+        const firstTrim = cols[0]!.trim();
+        if (firstTrim.startsWith("{") && firstTrim.endsWith("}")) {
+          const braceDepth = countLeadingBraces(firstTrim);
+          if (braceDepth >= 2 && (expectedRank === 0 || braceDepth === expectedRank)) {
+            return parseExprToArena(firstTrim, false);
+          }
+        }
+      }
+      const colIds: number[] = [];
+      for (const c of cols) {
+        const id = parseExprToArena(c);
+        if (id < 0) return -1;
+        colIds.push(id);
+      }
+      return arena.addArrayCtorExpr(colIds);
+    }
+    // Enum literal like L.'U', R.'0', S.'S_X01', Modelica.Electrical.Digital.Interfaces.Logic.'U'
+    const enumLit = resolveDbEnumLiteral(db, evalScopeId, exprText);
+    if (enumLit) {
+      return arena.addEnumLiteral(enumLit.index1Based, enumLit.fullLiteral);
+    }
+    // Chained constant reference
+    if (/^\.?[A-Za-z_][A-Za-z0-9_.]*$/.test(exprText)) {
+      return resolveDbConstantArrayExpr(arena, db, evalScopeId, exprText, visited);
+    }
+    return -1;
+  };
+
+  const built = parseExprToArena(cleanBinding, true);
+  if (built >= 0 && arena.getExprKind(built) === ExprKind.ArrayCtor) {
+    cache.set(cacheKey, built);
+    return built;
+  }
+  return -1;
 }

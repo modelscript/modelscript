@@ -9,12 +9,13 @@ import { getNodeType, getNodeFlags, getNodeByteLength, setNodeFlags, setNodePadd
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength } from "../../parser";
 import { TOKEN_EOF, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, prod_lengths, MAX_PARALLEL_HEADS, INFINITE_COST, LOOP_MULTIPLIER_LIMIT, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, lrStackDepth, MODE_LR, currentParserMode, debugLog, pushDiagnostic, getExpectedTokensForState, commitDiagnostics, globalLoopIterations, MAX_TERMINAL_ID, isReachableZeroDist, lookupGoto, configEnableBranchA1, configEnableBranchB, configEnableBranchC } from "../engine";
 import { recoverStackSummary, recoverSkipToken, recoverMissingToken, findShiftTarget, tryLocalAStarRepair } from "../recovery";
-import { g_counter_peak_active_heads, lookupActionTagged, resetFrontierLexMemo, stateCanAccept, getFrontierToken, invokeLexer, g_skipPos, g_skipPad, skipExtraTokens, restoreLexerState, g_reduceLookahead, updateExpectedTokens, furthestDyingPos, bestDyingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode } from "./loop-actions";
+import { g_counter_peak_active_heads, g_counter_glr_to_lr, g_counter_glr_forks, g_glrForksUsed, lookupActionTagged, resetFrontierLexMemo, stateCanAccept, getFrontierToken, invokeLexer, g_skipPos, g_skipPad, skipExtraTokens, restoreLexerState, g_reduceLookahead, updateExpectedTokens, furthestDyingPos, bestDyingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode, LA2_BASE_CAP, t_la2BaseStack, t_la2CandType, t_la2CandTarget, ensureLa2Buffers, tryResolveConflictLA2FromStack, g_skipNextGlrTrialLa2, setSkipNextGlrTrialLa2 } from "./loop-actions";
 import { cloneNodeShallow, getRightmostLeafSpan } from "./loop-tree";
 import { concatLists } from "./loop-lists";
 import { g_oldTree, g_editStart, g_editOldEnd, mapNewPosToOldPos, findReusableNode, reuseLookaheadMatches, advanceGlobalCursorTo } from "./loop-incremental";
-import { processShiftAction, processReduceAction, breakdownTopOfStack, doAllPotentialReductions, processAcceptAction } from "./loop-glr-actions";
+import { processShiftAction, processReduceAction, breakdownTopOfStack, doAllPotentialReductions, processAcceptAction, materializeHeadSpine } from "./loop-glr-actions";
 import { parseLR } from "./loop-lr";
+import { resetDeferredPool } from "./loop-deferred";
 
 /**
  * Graceful EOF Error Acceptance (Tree-sitter Strategy):
@@ -23,6 +24,7 @@ import { parseLR } from "./loop-lr";
  * wrap the stack in an accepted root via processAcceptAction, and terminate cleanly.
  */
 function recoverEofAccept(head: ParseHead, pos: u32): void {
+  materializeHeadSpine(head);
   let span = getRightmostLeafSpan(head, pos);
   let diagStart = (span >>> 32) as u32;
   let diagEnd = (span & 0xffffffff) as u32;
@@ -42,6 +44,7 @@ function recoverEofAccept(head: ParseHead, pos: u32): void {
  * outcome does not depend on whether the head happened to be paused first.
  */
 function recoverHeadHypotheses(head: ParseHead, tok: i32, pos: u32): void {
+  materializeHeadSpine(head);
   let didRecover = false;
   if (configEnableBranchB && head.consecutiveInsertions < 6) {
     didRecover = recoverMissingToken(head, tok, pos);
@@ -87,24 +90,28 @@ export function advanceGLR(): void {
         !sole.isPaused &&
         sole.errorNode == 0 &&
         sole.consecutiveInsertions == 0 &&
-        sole.successfulShifts >= 2 &&
+        (sole.errorCost == 0 ? sole.successfulShifts >= 1 : sole.successfulShifts >= 2) &&
         sole.pos < inputLength
       ) {
-        let depth: i32 = 0;
-        let linear = true;
-        let curr: ParseHead | null = sole;
-        while (curr != null) {
-          if ((sole.errorCost == 0 && curr.firstEdge != 0) || curr.inErrorState || curr.errorNode != 0 || depth >= 2048) {
-            linear = false;
-            break;
+        let depth: i32 = sole.stackDepth as i32;
+        let canReenter = sole.rootValid && depth > 0 && depth < 2048 && !sole.hasErrorAncestor;
+        if (canReenter && sole.errorCost == 0 && sole.hasMergeAncestor) {
+          let scan: ParseHead | null = sole;
+          let steps: i32 = 0;
+          while (scan != null && steps < 2048) {
+            if (scan.firstEdge != 0) {
+              canReenter = false;
+              break;
+            }
+            steps++;
+            scan = scan.prev;
           }
-          if (curr.prev == null) {
-            if (curr.state != 0 || curr.astNode != 0) linear = false;
+          if (scan != null) {
+            canReenter = false;
           }
-          depth++;
-          curr = curr.prev;
         }
-        if (linear && depth > 0) {
+        if (canReenter && depth > 0) {
+          let curr: ParseHead | null = sole;
           if (sole.errorTail != 0) {
             commitDiagnostics(sole.errorTail);
             sole.errorTail = 0;
@@ -113,7 +120,16 @@ export function advanceGLR(): void {
           let resumePad = sole.pendingPadding;
           let resumeScanner = sole.scannerState;
 
-          // Materialize the linear spine bottom-up into the LR stacks before resetting Gen0.
+          // Clear other GLR frontier trackers before materializing `sole` so single-owner
+          // nodes and lists can move in-place cleanly, while still retaining `sole` locally
+          // until its spine is copied into `t_lrNodeStack` and Gen0/deferred pools reset.
+          setBestDyingHead(0);
+          furthestDyingPos = 0;
+          activeHeadsCount = 0;
+          nextHeadsCount = 0;
+          pausedHeadsCount = 0;
+
+          materializeHeadSpine(sole, true);
           let writeIdx = depth - 1;
           curr = sole;
           while (curr != null && writeIdx >= 0) {
@@ -126,18 +142,14 @@ export function advanceGLR(): void {
           }
           lrStackDepth = depth;
 
-          // Clear all Gen0 references and reclaim 100% of Gen0 linear memory.
-          setBestDyingHead(0);
-          furthestDyingPos = 0;
-          activeHeadsCount = 0;
-          nextHeadsCount = 0;
-          pausedHeadsCount = 0;
           resetGSSProbe();
           resetFrontierLexMemo();
           resetGeneration(0);
+          resetDeferredPool();
 
           currentScannerState = resumeScanner;
           currentParserMode = MODE_LR;
+          g_counter_glr_to_lr++;
           let resumeTok = skipExtraTokens(invokeLexer(resumePos), resumePos, 1);
           let nextPad = resumePad + g_skipPad;
           let nextPos = g_skipPos;
@@ -211,10 +223,10 @@ export function advanceGLR(): void {
       let reusedNode: u32 = 0;
       let expectedPadding: u32 = (srcLexPos > frontierPos ? srcLexPos - frontierPos : 0) + head.pendingPadding;
       let headSym: u32 = 0xffffffff;
-      if (head != null && head.astNode != 0 && head.firstEdge == 0 && head.errorTail == 0) {
-        headSym = getNodeType(head.astNode) as u32;
-      }
       if (g_oldTree != 0 && frontierPos < inputLength && tok != TOKEN_EOF) {
+        if (head != null && head.astNode != 0 && head.firstEdge == 0 && head.errorTail == 0) {
+          headSym = getNodeType(head.astNode) as u32;
+        }
         let oldPos = mapNewPosToOldPos(frontierPos);
         let oldSrcLexPos = mapNewPosToOldPos(srcLexPos);
         if (oldSrcLexPos != 0xffffffff) {
@@ -449,6 +461,49 @@ export function advanceGLR(): void {
             break;
           }
         } else if (totalActionsForSym > 1) {
+          if (g_skipNextGlrTrialLa2) {
+            setSkipNextGlrTrialLa2(false);
+          } else if (
+            activeHeadsCount == 1 &&
+            nextHeadsCount == 0 &&
+            pausedHeadsCount == 0 &&
+            !head.hasErrorAncestor &&
+            head.errorCost == 0 &&
+            head.scannerState == 0 &&
+            tok != TOKEN_EOF
+          ) {
+            ensureLa2Buffers();
+            let win: i32 = 0;
+            let curH: ParseHead | null = head;
+            while (curH != null && win < LA2_BASE_CAP) {
+              win++;
+              if (curH.firstEdge != 0) break;
+              curH = curH.prev;
+            }
+            curH = head;
+            for (let k = win - 1; k >= 0 && curH != null; k--) {
+              t_la2BaseStack[k] = curH.state;
+              curH = curH.prev;
+            }
+            let la2Winner = tryResolveConflictLA2FromStack(head.state, tok, win);
+            if (la2Winner >= 0) {
+              let wType = t_la2CandType[la2Winner];
+              let wTarget = t_la2CandTarget[la2Winner];
+              if (wType == ACTION_SHIFT) {
+                processShiftAction(head, wTarget, tok, frontierPos, false, false);
+                didAct = true;
+                break;
+              } else if (wType == ACTION_REDUCE) {
+                let redHead = processReduceAction(head, wTarget, frontierPos, false);
+                if (redHead != null) {
+                  head = redHead;
+                  continue;
+                }
+              }
+            }
+          }
+          g_counter_glr_forks++;
+          g_glrForksUsed = true;
           // GLR Fork: Execute all conflicting actions
           for (let na = 0; na < totalActionsForSym; na++) {
             let aType = action_data[actOffsetInActions + na * 2];

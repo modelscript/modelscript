@@ -46,6 +46,22 @@
       "types": "./dist/src/types.d.ts",
       "default": "./dist/src/types.js"
     },
+    "./blocks": {
+      "types": "./dist/src/blocks.d.ts",
+      "default": "./dist/src/blocks.js"
+    },
+    "./circuit-catalog": {
+      "types": "./dist/src/circuit-catalog.d.ts",
+      "default": "./dist/src/circuit-catalog.js"
+    },
+    "./pcb-compile": {
+      "types": "./dist/src/pcb-compile.d.ts",
+      "default": "./dist/src/pcb-compile.js"
+    },
+    "./schematic-and-eco": {
+      "types": "./dist/src/schematic-and-eco.d.ts",
+      "default": "./dist/src/schematic-and-eco.js"
+    },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {

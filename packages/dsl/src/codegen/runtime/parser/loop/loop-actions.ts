@@ -4,12 +4,13 @@
  * @fileoverview GLR action table lookup, action cache, lex memoization, expected tokens, and lookahead.
  */
 
-import { ParseHead, t_activeHeads, activeHeadsCount, g_expectedVersion, gssBestAcceptingHead, gssBestDyingHead } from "../gss";
+import { ParseHead, t_activeHeads, activeHeadsCount, g_expectedVersion, gssBestAcceptingHead, gssBestDyingHead, gss_merges } from "../gss";
 import { getNodeType, getNodeFlags, getNodeFirstChild, getNodeNextSibling, FLAG_IS_LIST, FLAG_IS_INSERTED, atomicChunkAlloc } from "../../arena";
 import { UnmanagedUint32Array, UnmanagedUint8Array, UnmanagedInt32Array, ChunkedUint32Array, createChunkedUint32Array } from "../../core/array";
 import { lexPos, lexLen, srcLexPos, currentScannerState, is_extra_token, lex, saveLexerAuxState, restoreLexerAuxState } from "../../parser";
 import { TOKEN_EOF, NODE_TYPE_ERROR, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, action_entry_offsets, action_entry_data, prod_lengths, prod_lhs, MAX_LOOKAHEAD_DEPTH, t_lrStateStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, expected_tokens, populateStateExpectedTokens, tempActions, MAX_TERMINAL_ID, lookupGoto, action_disp_base, action_disp_check, action_disp_val, action_multi_offsets, pure_reduce_la_row, pure_reduce_la_bits } from "../engine";
 import { resetRecoveryLookaheadCache } from "../recovery";
+import { isDeferredNode } from "./loop-deferred";
 
 export let diag_count_reduce: u32 = 0;
 export let diag_count_clone: u32 = 0;
@@ -42,6 +43,97 @@ export let g_counter_expected_tokens_calls: u32 = 0;
 export let g_counter_action_memo_hits: u32 = 0;
 export let g_counter_action_memo_misses: u32 = 0;
 export let g_counter_peak_active_heads: u32 = 0;
+export let g_counter_lr_shifts: u32 = 0;
+export let g_counter_lr_reduces: u32 = 0;
+export let g_counter_lr_to_glr: u32 = 0;
+export let g_counter_glr_to_lr: u32 = 0;
+export let g_counter_glr_forks: u32 = 0;
+export let g_counter_reused_nodes: u32 = 0;
+export let g_counter_la2_resolved: u32 = 0;
+export let g_glrForksUsed: bool = false;
+export let g_glrUsed: bool = false;
+export let g_profileConflictsEnabled: bool = false;
+export let g_skipNextGlrTrialLa2: bool = false;
+
+export function setSkipNextGlrTrialLa2(v: bool): void {
+  g_skipNextGlrTrialLa2 = v;
+}
+
+const MAX_CONFLICT_SLOTS: u32 = 512;
+let t_conflictKeys: UnmanagedUint32Array = changetype<UnmanagedUint32Array>(0);
+let t_conflictHits: UnmanagedUint32Array = changetype<UnmanagedUint32Array>(0);
+let t_conflictActions: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_conflictUniqueList: UnmanagedUint32Array = changetype<UnmanagedUint32Array>(0);
+let g_conflictUniqueCount: u32 = 0;
+
+export function setProfileConflictsEnabled(enabled: bool): void {
+  g_profileConflictsEnabled = enabled;
+}
+
+export function resetConflictProfile(): void {
+  g_conflictUniqueCount = 0;
+  if (changetype<usize>(t_conflictKeys) != 0) {
+    memory.fill(changetype<usize>(t_conflictKeys), 0, MAX_CONFLICT_SLOTS * sizeof<u32>());
+    memory.fill(changetype<usize>(t_conflictHits), 0, MAX_CONFLICT_SLOTS * sizeof<u32>());
+  }
+}
+
+export function recordConflictProfile(state: i32, token: i32, actionCount: i32): void {
+  if (!g_profileConflictsEnabled) return;
+  if (changetype<usize>(t_conflictKeys) == 0) {
+    t_conflictKeys = changetype<UnmanagedUint32Array>(atomicChunkAlloc(MAX_CONFLICT_SLOTS * sizeof<u32>()));
+    t_conflictHits = changetype<UnmanagedUint32Array>(atomicChunkAlloc(MAX_CONFLICT_SLOTS * sizeof<u32>()));
+    t_conflictActions = changetype<UnmanagedInt32Array>(atomicChunkAlloc(MAX_CONFLICT_SLOTS * sizeof<i32>()));
+    t_conflictUniqueList = changetype<UnmanagedUint32Array>(atomicChunkAlloc(MAX_CONFLICT_SLOTS * sizeof<u32>()));
+    memory.fill(changetype<usize>(t_conflictKeys), 0, MAX_CONFLICT_SLOTS * sizeof<u32>());
+  }
+  let key: u32 = ((((state as u32) + 1) & 0xffff) << 16) | ((token as u32) & 0xffff);
+  let mask = MAX_CONFLICT_SLOTS - 1;
+  let slot = (((state as u32) * 0x9e3779b1) ^ (token as u32)) & mask;
+  for (let probe: u32 = 0; probe < MAX_CONFLICT_SLOTS; probe++) {
+    let existing = t_conflictKeys[slot];
+    if (existing == key) {
+      t_conflictHits[slot] = t_conflictHits[slot] + 1;
+      return;
+    }
+    if (existing == 0) {
+      t_conflictKeys[slot] = key;
+      t_conflictHits[slot] = 1;
+      t_conflictActions[slot] = actionCount;
+      if (g_conflictUniqueCount < MAX_CONFLICT_SLOTS) {
+        t_conflictUniqueList[g_conflictUniqueCount++] = slot;
+      }
+      return;
+    }
+    slot = (slot + 1) & mask;
+  }
+}
+
+export function getConflictProfileCount(): u32 {
+  return g_conflictUniqueCount;
+}
+
+export function getConflictProfileState(idx: u32): i32 {
+  if (idx >= g_conflictUniqueCount || changetype<usize>(t_conflictKeys) == 0) return -1;
+  let slot = t_conflictUniqueList[idx];
+  return ((t_conflictKeys[slot] >> 16) as i32) - 1;
+}
+
+export function getConflictProfileToken(idx: u32): i32 {
+  if (idx >= g_conflictUniqueCount || changetype<usize>(t_conflictKeys) == 0) return -1;
+  let slot = t_conflictUniqueList[idx];
+  return (t_conflictKeys[slot] & 0xffff) as i32;
+}
+
+export function getConflictProfileHits(idx: u32): u32 {
+  if (idx >= g_conflictUniqueCount || changetype<usize>(t_conflictHits) == 0) return 0;
+  return t_conflictHits[t_conflictUniqueList[idx]];
+}
+
+export function getConflictProfileActions(idx: u32): i32 {
+  if (idx >= g_conflictUniqueCount || changetype<usize>(t_conflictActions) == 0) return 0;
+  return t_conflictActions[t_conflictUniqueList[idx]];
+}
 
 export function getDebugCounter(kind: i32): u32 {
   if (kind == 0) return g_counter_lex_calls;
@@ -49,7 +141,22 @@ export function getDebugCounter(kind: i32): u32 {
   if (kind == 2) return g_counter_action_memo_hits;
   if (kind == 3) return g_counter_action_memo_misses;
   if (kind == 4) return g_counter_peak_active_heads;
+  if (kind == 5) return g_counter_lr_shifts;
+  if (kind == 6) return g_counter_lr_reduces;
+  if (kind == 7) return diag_count_shift;
+  if (kind == 8) return diag_count_reduce;
+  if (kind == 9) return g_counter_lr_to_glr;
+  if (kind == 10) return g_counter_glr_to_lr;
+  if (kind == 11) return g_counter_glr_forks;
+  if (kind == 12) return gss_merges;
+  if (kind == 13) return g_counter_reused_nodes;
+  if (kind == 14) return g_glrForksUsed ? 1 : 0;
+  if (kind == 15) return g_counter_la2_resolved;
   return 0;
+}
+
+export function incrementLa2Resolved(): void {
+  g_counter_la2_resolved++;
 }
 
 export function resetDebugCounters(): void {
@@ -58,6 +165,15 @@ export function resetDebugCounters(): void {
   g_counter_action_memo_hits = 0;
   g_counter_action_memo_misses = 0;
   g_counter_peak_active_heads = 0;
+  g_counter_lr_shifts = 0;
+  g_counter_lr_reduces = 0;
+  g_counter_lr_to_glr = 0;
+  g_counter_glr_to_lr = 0;
+  g_counter_glr_forks = 0;
+  g_counter_reused_nodes = 0;
+  g_counter_la2_resolved = 0;
+  g_glrForksUsed = false;
+  g_glrUsed = false;
 }
 
 /** Maximum number of actions copied into `tempActions` (it holds 128 u32 = 64 pairs). */
@@ -476,6 +592,444 @@ export function peekNextTokenInState(pos: u32, state: i32): i32 {
  */
 export let g_expectedMemoState: i32 = -1;
 
+export function resetExpectedForUnion(): void {
+  if (expected_tokens == 0) {
+    expected_tokens = atomicChunkAlloc(65536);
+  }
+  let copyLen: u32 = (MAX_TERMINAL_ID as u32) + 1;
+  if (copyLen > 65536) copyLen = 65536;
+  memory.fill(expected_tokens, 0, copyLen);
+  store<u8>(expected_tokens + (TOKEN_EOF as usize), 0);
+}
+
+/**
+ * Populates `expected_tokens` with the union of expected tokens across all
+ * valid (`>= 0`) states in `states[0..count-1]`. Resets `g_expectedMemoState`.
+ */
+export function populateUnionExpectedStates(states: UnmanagedInt32Array, count: i32): void {
+  resetExpectedForUnion();
+  for (let i = 0; i < count; i++) {
+    let st = states[i];
+    if (st >= 0) {
+      addStateExpectedTokens(st, 0);
+    }
+  }
+  g_expectedMemoState = -1;
+}
+
+/**
+ * Lexes the next non-extra token at `pos` using the caller's already-populated
+ * `expected_tokens` bitset without invoking `updateExpectedTokens`.
+ */
+export function peekTokenWithExpected(pos: u32): i32 {
+  let tok = lex(pos);
+  while (tok >= 0 && tok <= MAX_TERMINAL_ID && load<u8>(is_extra_token + tok) == 1) {
+    if (lexLen == 0) break;
+    let start = srcLexPos > pos ? srcLexPos : pos;
+    pos = start + lexLen;
+    tok = lex(pos);
+  }
+  return tok;
+}
+
+/**
+ * Fast O(1) check whether `(state, token)` has at least one parser action
+ * (shift, reduce, accept, or conflict), mirroring `lookupActionTagged`.
+ */
+@inline
+export function hasAnyAction(state: i32, token: i32): bool {
+  return lookupActionTagged(state, token) != -1;
+}
+
+export const LA2_MAX_CANDS: i32 = 8;
+export const LA2_BASE_CAP: i32 = 48;
+export const TRIAL_MAX_THREADS: i32 = 24;
+export const TRIAL_STACK_CAP: i32 = 64;
+export const TRIAL_MAX_DEPTH: i32 = 24;
+export const TRIAL_MAX_REDUCES_PER_TOK: i32 = 24;
+
+export let t_la2BaseStack: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+export let t_la2CandType: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+export let t_la2CandTarget: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialStacksA: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialStacksB: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialTopA: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialTopB: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialOrigA: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialOrigB: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialReds: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+let t_trialTopStates: UnmanagedInt32Array = changetype<UnmanagedInt32Array>(0);
+
+export function ensureLa2Buffers(): void {
+  if (changetype<usize>(t_la2BaseStack) == 0) {
+    t_la2BaseStack = changetype<UnmanagedInt32Array>(heap.alloc(LA2_BASE_CAP * sizeof<i32>()));
+    t_la2CandType = changetype<UnmanagedInt32Array>(heap.alloc(LA2_MAX_CANDS * sizeof<i32>()));
+    t_la2CandTarget = changetype<UnmanagedInt32Array>(heap.alloc(LA2_MAX_CANDS * sizeof<i32>()));
+    t_trialStacksA = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * TRIAL_STACK_CAP * sizeof<i32>()));
+    t_trialStacksB = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * TRIAL_STACK_CAP * sizeof<i32>()));
+    t_trialTopA = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * sizeof<i32>()));
+    t_trialTopB = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * sizeof<i32>()));
+    t_trialOrigA = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * sizeof<i32>()));
+    t_trialOrigB = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * sizeof<i32>()));
+    t_trialReds = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * sizeof<i32>()));
+    t_trialTopStates = changetype<UnmanagedInt32Array>(heap.alloc(TRIAL_MAX_THREADS * sizeof<i32>()));
+  }
+}
+
+@inline
+function pushNextTrialShift(
+  nextStacks: UnmanagedInt32Array,
+  nextTop: UnmanagedInt32Array,
+  nextOrig: UnmanagedInt32Array,
+  nextCount: i32,
+  srcStacks: UnmanagedInt32Array,
+  srcOff: i32,
+  simTop: i32,
+  shiftState: i32,
+  orig: i32
+): i32 {
+  let newLen = simTop + 1;
+  if (newLen > TRIAL_STACK_CAP) return -1;
+  // Exact state-stack deduplication within the same candidate origin
+  for (let j = 0; j < nextCount; j++) {
+    if (nextOrig[j] != orig || nextTop[j] != newLen) continue;
+    let dOff = j * TRIAL_STACK_CAP;
+    if (nextStacks[dOff + simTop] != shiftState) continue;
+    let eq = true;
+    for (let k = simTop - 1; k >= 0; k--) {
+      if (nextStacks[dOff + k] != srcStacks[srcOff + k]) {
+        eq = false;
+        break;
+      }
+    }
+    if (eq) return nextCount;
+  }
+  if (nextCount >= TRIAL_MAX_THREADS) return -1;
+  let dstOff = nextCount * TRIAL_STACK_CAP;
+  for (let k = 0; k < simTop; k++) {
+    nextStacks[dstOff + k] = srcStacks[srcOff + k];
+  }
+  nextStacks[dstOff + simTop] = shiftState;
+  nextTop[nextCount] = newLen;
+  nextOrig[nextCount] = orig;
+  return nextCount + 1;
+}
+
+/**
+ * State-Only Speculative LR trial conflict resolver shared by LR and single-head GLR.
+ * Simulates up to `TRIAL_MAX_THREADS` lightweight state-only stacks over a bounded lookahead
+ * horizon (`TRIAL_MAX_DEPTH` tokens beyond `token`), supporting inner reductions and inner
+ * multi-action branches with zero CST/GSS allocations. Commits iff all competing candidates die
+ * leaving a single surviving origin `0..candCount-1`; otherwise returns `-1` to hand off to GLR.
+ */
+export function tryResolveConflictLA2FromStack(currentState: i32, token: i32, stackTop: i32): i32 {
+  if (currentScannerState != 0 || token == TOKEN_EOF || stackTop <= 0 || stackTop > LA2_BASE_CAP) return -1;
+  let candCount = lookupActions(currentState, token);
+  if (candCount < 2 || candCount > LA2_MAX_CANDS) return -1;
+
+  ensureLa2Buffers();
+
+  for (let i = 0; i < candCount; i++) {
+    t_la2CandType[i] = tempActions[i * 2] as i32;
+    t_la2CandTarget[i] = tempActions[i * 2 + 1] as i32;
+  }
+
+  let curStacks = t_trialStacksA;
+  let curTop = t_trialTopA;
+  let curOrig = t_trialOrigA;
+  let curReds = t_trialReds;
+  let nextStacks = t_trialStacksB;
+  let nextTop = t_trialTopB;
+  let nextOrig = t_trialOrigB;
+
+  let curCount: i32 = 0;
+  let nextCount: i32 = 0;
+
+  // Step 0: apply the initial conflicting actions on `token`
+  for (let i = 0; i < candCount; i++) {
+    let cType = t_la2CandType[i];
+    let cTarget = t_la2CandTarget[i];
+    if (cType == ACTION_ACCEPT) return -1;
+    if (cType == ACTION_SHIFT) {
+      let pushed = pushNextTrialShift(nextStacks, nextTop, nextOrig, nextCount, t_la2BaseStack, 0, stackTop, cTarget, i);
+      if (pushed < 0) return -1;
+      nextCount = pushed;
+    } else {
+      let pLen = prod_lengths[cTarget] as i32;
+      if (pLen >= stackTop) return -1;
+      let remTop = stackTop - pLen;
+      let gState = lookupGoto(t_la2BaseStack[remTop - 1], prod_lhs[cTarget]);
+      if (gState < 0) continue;
+      if (remTop + 1 > TRIAL_STACK_CAP || curCount >= TRIAL_MAX_THREADS) return -1;
+      let off = curCount * TRIAL_STACK_CAP;
+      for (let k = 0; k < remTop; k++) {
+        curStacks[off + k] = t_la2BaseStack[k];
+      }
+      curStacks[off + remTop] = gState;
+      curTop[curCount] = remTop + 1;
+      curOrig[curCount] = i;
+      curReds[curCount] = 1;
+      curCount++;
+    }
+  }
+
+  // Drain pending reductions/inner forks on `token`
+  for (let ti: i32 = 0; ti < curCount; ti++) {
+    let off = ti * TRIAL_STACK_CAP;
+    let simTop = curTop[ti];
+    let orig = curOrig[ti];
+    let reds = curReds[ti];
+
+    while (true) {
+      let st = curStacks[off + simTop - 1];
+      let tag = lookupActionTagged(st, token);
+      if (tag == -1) break;
+
+      if (tag >= 0) {
+        let aType = tag >> 14;
+        let aTarget = tag & 0x3fff;
+        if (aType == ACTION_SHIFT) {
+          let pushed = pushNextTrialShift(nextStacks, nextTop, nextOrig, nextCount, curStacks, off, simTop, aTarget, orig);
+          if (pushed < 0) return -1;
+          nextCount = pushed;
+          break;
+        } else if (aType == ACTION_REDUCE) {
+          if (reds >= TRIAL_MAX_REDUCES_PER_TOK) return -1;
+          let pLen = prod_lengths[aTarget] as i32;
+          if (pLen >= simTop) return -1;
+          simTop -= pLen;
+          let gState = lookupGoto(curStacks[off + simTop - 1], prod_lhs[aTarget]);
+          if (gState < 0) break;
+          if (simTop >= TRIAL_STACK_CAP) return -1;
+          curStacks[off + simTop++] = gState;
+          reds++;
+        } else {
+          return -1;
+        }
+      } else {
+        let matchIdx = -(tag + 2);
+        let numActs = action_data[matchIdx + 1];
+        let actOff = matchIdx + 2;
+        for (let ai: i32 = 0; ai < numActs; ai++) {
+          let aType = action_data[actOff + ai * 2];
+          let aTarget = action_data[actOff + ai * 2 + 1];
+          if (aType == ACTION_ACCEPT) return -1;
+          if (aType == ACTION_SHIFT) {
+            let pushed = pushNextTrialShift(nextStacks, nextTop, nextOrig, nextCount, curStacks, off, simTop, aTarget, orig);
+            if (pushed < 0) return -1;
+            nextCount = pushed;
+          } else if (aType == ACTION_REDUCE) {
+            if (reds >= TRIAL_MAX_REDUCES_PER_TOK) return -1;
+            let pLen = prod_lengths[aTarget] as i32;
+            if (pLen >= simTop) return -1;
+            let nSimTop = simTop - pLen;
+            let gState = lookupGoto(curStacks[off + nSimTop - 1], prod_lhs[aTarget]);
+            if (gState >= 0) {
+              if (nSimTop + 1 > TRIAL_STACK_CAP || curCount >= TRIAL_MAX_THREADS) return -1;
+              let cOff = curCount * TRIAL_STACK_CAP;
+              for (let k = 0; k < nSimTop; k++) {
+                curStacks[cOff + k] = curStacks[off + k];
+              }
+              curStacks[cOff + nSimTop] = gState;
+              curTop[curCount] = nSimTop + 1;
+              curOrig[curCount] = orig;
+              curReds[curCount] = reds + 1;
+              curCount++;
+            }
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  let step0Mask: u32 = 0;
+  for (let i: i32 = 0; i < nextCount; i++) {
+    step0Mask |= (1 as u32) << (nextOrig[i] as u32);
+  }
+  if (step0Mask == 0) return -1;
+  if ((step0Mask & (step0Mask - 1)) == 0) {
+    incrementLa2Resolved();
+    return ctz<u32>(step0Mask) as i32;
+  }
+
+  // Step 1..TRIAL_MAX_DEPTH: advance lightweight state-only threads over lookahead tokens
+  let savedLexPos = lexPos;
+  let savedSrcLexPos = srcLexPos;
+  let savedLexLen = lexLen;
+  let savedScannerState = currentScannerState;
+  let savedAux = saveLexerAuxState();
+  let savedSkipPos = g_skipPos;
+  let savedSkipPad = g_skipPad;
+  let savedMemoState = g_expectedMemoState;
+  let copyLen: u32 = (MAX_TERMINAL_ID as u32) + 1;
+  if (copyLen > 65536) copyLen = 65536;
+  if (expected_tokens == 0) expected_tokens = atomicChunkAlloc(65536);
+  if (savedExpectedTokensPtr == 0) savedExpectedTokensPtr = atomicChunkAlloc(copyLen);
+  memory.copy(savedExpectedTokensPtr, expected_tokens, copyLen);
+  let savedEof = load<u8>(expected_tokens + (TOKEN_EOF as usize));
+  let curPeekPos = savedSrcLexPos + savedLexLen;
+  let winner: i32 = -1;
+
+  for (let laDepth: i32 = 0; laDepth < TRIAL_MAX_DEPTH; laDepth++) {
+    let tmpStacks = curStacks;
+    curStacks = nextStacks;
+    nextStacks = tmpStacks;
+    let tmpTop = curTop;
+    curTop = nextTop;
+    nextTop = tmpTop;
+    let tmpOrig = curOrig;
+    curOrig = nextOrig;
+    nextOrig = tmpOrig;
+
+    curCount = nextCount;
+    nextCount = 0;
+
+    for (let ti: i32 = 0; ti < curCount; ti++) {
+      let off = ti * TRIAL_STACK_CAP;
+      t_trialTopStates[ti] = curStacks[off + curTop[ti] - 1];
+      curReds[ti] = 0;
+    }
+    populateUnionExpectedStates(t_trialTopStates, curCount);
+    let tokK = peekTokenWithExpected(curPeekPos);
+    let nextPeekPos = srcLexPos + lexLen;
+    if (currentScannerState != 0) break;
+
+    let eofAcceptMask: u32 = 0;
+    let aborted = false;
+
+    for (let ti: i32 = 0; ti < curCount; ti++) {
+      let off = ti * TRIAL_STACK_CAP;
+      let simTop = curTop[ti];
+      let orig = curOrig[ti];
+      let reds = curReds[ti];
+
+      while (true) {
+        let st = curStacks[off + simTop - 1];
+        let tag = lookupActionTagged(st, tokK);
+        if (tag == -1) break;
+
+        if (tag >= 0) {
+          let aType = tag >> 14;
+          let aTarget = tag & 0x3fff;
+          if (aType == ACTION_SHIFT) {
+            let pushed = pushNextTrialShift(nextStacks, nextTop, nextOrig, nextCount, curStacks, off, simTop, aTarget, orig);
+            if (pushed < 0) {
+              aborted = true;
+              break;
+            }
+            nextCount = pushed;
+            break;
+          } else if (aType == ACTION_REDUCE) {
+            if (reds >= TRIAL_MAX_REDUCES_PER_TOK) {
+              aborted = true;
+              break;
+            }
+            let pLen = prod_lengths[aTarget] as i32;
+            if (pLen >= simTop) {
+              aborted = true;
+              break;
+            }
+            simTop -= pLen;
+            let gState = lookupGoto(curStacks[off + simTop - 1], prod_lhs[aTarget]);
+            if (gState < 0) break;
+            if (simTop >= TRIAL_STACK_CAP) {
+              aborted = true;
+              break;
+            }
+            curStacks[off + simTop++] = gState;
+            reds++;
+          } else if (aType == ACTION_ACCEPT && tokK == TOKEN_EOF) {
+            eofAcceptMask |= (1 as u32) << (orig as u32);
+            break;
+          } else {
+            aborted = true;
+            break;
+          }
+        } else {
+          let matchIdx = -(tag + 2);
+          let numActs = action_data[matchIdx + 1];
+          let actOff = matchIdx + 2;
+          for (let ai: i32 = 0; ai < numActs; ai++) {
+            let aType = action_data[actOff + ai * 2];
+            let aTarget = action_data[actOff + ai * 2 + 1];
+            if (aType == ACTION_ACCEPT) {
+              if (tokK == TOKEN_EOF) {
+                eofAcceptMask |= (1 as u32) << (orig as u32);
+              } else {
+                aborted = true;
+                break;
+              }
+            } else if (aType == ACTION_SHIFT) {
+              let pushed = pushNextTrialShift(nextStacks, nextTop, nextOrig, nextCount, curStacks, off, simTop, aTarget, orig);
+              if (pushed < 0) {
+                aborted = true;
+                break;
+              }
+              nextCount = pushed;
+            } else if (aType == ACTION_REDUCE) {
+              if (reds >= TRIAL_MAX_REDUCES_PER_TOK) {
+                aborted = true;
+                break;
+              }
+              let pLen = prod_lengths[aTarget] as i32;
+              if (pLen >= simTop) {
+                aborted = true;
+                break;
+              }
+              let nSimTop = simTop - pLen;
+              let gState = lookupGoto(curStacks[off + nSimTop - 1], prod_lhs[aTarget]);
+              if (gState >= 0) {
+                if (nSimTop + 1 > TRIAL_STACK_CAP || curCount >= TRIAL_MAX_THREADS) {
+                  aborted = true;
+                  break;
+                }
+                let cOff = curCount * TRIAL_STACK_CAP;
+                for (let k = 0; k < nSimTop; k++) {
+                  curStacks[cOff + k] = curStacks[off + k];
+                }
+                curStacks[cOff + nSimTop] = gState;
+                curTop[curCount] = nSimTop + 1;
+                curOrig[curCount] = orig;
+                curReds[curCount] = reds + 1;
+                curCount++;
+              }
+            }
+          }
+          break;
+        }
+      }
+      if (aborted) break;
+    }
+
+    if (aborted) break;
+
+    let aliveMask: u32 = eofAcceptMask;
+    for (let i: i32 = 0; i < nextCount; i++) {
+      aliveMask |= (1 as u32) << (nextOrig[i] as u32);
+    }
+    if (aliveMask == 0) break;
+    if ((aliveMask & (aliveMask - 1)) == 0) {
+      winner = ctz<u32>(aliveMask) as i32;
+      break;
+    }
+    if (tokK == TOKEN_EOF || nextPeekPos <= curPeekPos) break;
+    curPeekPos = nextPeekPos;
+  }
+
+  restoreLexerState(savedLexPos, savedSrcLexPos, savedLexLen, savedScannerState);
+  restoreLexerAuxState(savedAux);
+  memory.copy(expected_tokens, savedExpectedTokensPtr, copyLen);
+  store<u8>(expected_tokens + (TOKEN_EOF as usize), savedEof);
+  g_expectedMemoState = savedMemoState;
+  g_skipPos = savedSkipPos;
+  g_skipPad = savedSkipPad;
+  if (winner >= 0) {
+    incrementLa2Resolved();
+  }
+  return winner;
+}
+
 /**
  * Updates the `expected_tokens` bitset based on the valid action transitions
  * from the active parsing heads (either the single LR head or all GLR heads).
@@ -500,6 +1054,23 @@ export function updateExpectedTokens(frontierPos: u32 = 0): void {
     if (state >= 0) addStateExpectedTokens(state, 0);
     g_expectedMemoState = state;
   } else {
+    if (activeHeadsCount == 1) {
+      let head = changetype<ParseHead>(t_activeHeads[0]);
+      if (!head.inErrorState && head.pos == frontierPos) {
+        if (head.state == g_expectedMemoState) {
+          g_expectedFrontierPos = frontierPos;
+          g_expectedFrontierVersion = g_expectedVersion;
+          return;
+        }
+        memory.fill(expected_tokens, 0, copyLen);
+        store<u8>(expected_tokens + (TOKEN_EOF as usize), 0);
+        if (head.state >= 0) addStateExpectedTokens(head.state, 0);
+        g_expectedMemoState = head.state;
+        g_expectedFrontierPos = frontierPos;
+        g_expectedFrontierVersion = g_expectedVersion;
+        return;
+      }
+    }
     g_expectedMemoState = -1;
     memory.fill(expected_tokens, 0, copyLen);
     store<u8>(expected_tokens + (TOKEN_EOF as usize), 0);
@@ -647,8 +1218,9 @@ export function stateCanAccept(head: ParseHead | null, state: i32, tok: i32, dep
       let pHead = head;
       while (remCounter > 0 && pHead != null) {
         let pNode = pHead.astNode;
-        let pIsInserted = pNode != 0 ? (getNodeFlags(pNode) & FLAG_IS_INSERTED) != 0 : false;
-        if (pNode != 0 && isPureErrorNode(pNode) && !pIsInserted) {
+        let pIsDeferred = pNode != 0 && isDeferredNode(pNode);
+        let pIsInserted = pNode != 0 && !pIsDeferred ? (getNodeFlags(pNode) & FLAG_IS_INSERTED) != 0 : false;
+        if (pNode != 0 && !pIsDeferred && isPureErrorNode(pNode) && !pIsInserted) {
           pHead = pHead.prev;
         } else {
           pHead = pHead.prev;
@@ -691,7 +1263,7 @@ export let t_sanitizeVisited: ChunkedUint32Array = changetype<ChunkedUint32Array
  * garbage tokens in legitimate non-terminals.
  */
 export function isPureErrorNode(node: u32): boolean {
-  if (node == 0) return false;
+  if (node == 0 || isDeferredNode(node)) return false;
   if (getNodeType(node) != NODE_TYPE_ERROR) return false;
 
   let flags = getNodeFlags(node);

@@ -17,6 +17,7 @@ import {
   ArenaDAEPrinter,
   type DAEBuilder,
   initBltWasm,
+  type ModelicaThreadBinding,
   type NumericalInterval,
   performBltTransformationArena,
   type SysmlRequirement,
@@ -614,7 +615,7 @@ export interface ModelicaDaeReachabilityParams {
   rootCst?: FormalValidatorCstNode | null | undefined;
   sysmlReqs: SysmlRequirement[];
   reqFingerprint: string;
-  twinMap: Map<string, string>;
+  threadMap: Map<string, ModelicaThreadBinding[]>;
   daeVerificationCache: Map<string, { fingerprint: string; record: ModelicaDaeVerificationRecord }>;
   budgetMs: number;
   formalVerificationOnSave: boolean;
@@ -636,7 +637,7 @@ export async function validateModelicaDaeReachability(
     rootCst,
     sysmlReqs,
     reqFingerprint,
-    twinMap,
+    threadMap,
     daeVerificationCache,
     budgetMs,
     formalVerificationOnSave,
@@ -768,7 +769,7 @@ export async function validateModelicaDaeReachability(
           const reachEngine = new DaeBltReachabilityEngine(arena, {
             budgetMs,
             sysmlRequirements: sysmlReqs,
-            twinMap,
+            threadMap,
             stringParams,
             stateVars: stateVars.size > 0 ? stateVars : undefined,
           });

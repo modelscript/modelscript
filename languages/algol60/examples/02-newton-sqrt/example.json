@@ -1,0 +1,12 @@
+{
+  "id": "algol60-02-newton-sqrt",
+  "lang": "algol60",
+  "subFormats": ["algol60"],
+  "difficulty": 2,
+  "title": "ALGOL 60 Newton-Raphson Square Root",
+  "description": "Typed real procedure computing square root via Newton-Raphson iteration using ALGOL 60 call-by-value parameters.",
+  "category": "Retro Engineering",
+  "tags": ["algol60"],
+  "activeFile": "newton.a60",
+  "isDefaultStarter": false
+}

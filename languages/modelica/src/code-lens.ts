@@ -204,6 +204,9 @@ function extractQuotedAnnotationAttr(text: string, keys: readonly string[]): str
       let i = skipWs(text, idx + key.length);
       if (text[i] === "=") {
         i = skipWs(text, i + 1);
+        if (text[i] === "{") {
+          i = skipWs(text, i + 1);
+        }
         if (text[i] === '"') {
           const valStart = i + 1;
           const valEnd = text.indexOf('"', valStart);
@@ -289,12 +292,12 @@ function findNodesByType(root: CodeLensCstNode | null | undefined, targetType: s
   return out;
 }
 
-function resolveDigitalTwinLens(
+function resolveDigitalThreadLens(
   workspaceManager: CodeLensWorkspaceManager | undefined,
   uri: string,
   param: string,
   val: string,
-  twinTarget: string,
+  threadTarget: string,
   range: ModelicaCodeLens["range"],
 ): ModelicaCodeLens {
   const numVal = parseFloat(val);
@@ -344,7 +347,7 @@ function resolveDigitalTwinLens(
       return {
         range,
         command: {
-          title: `🔗 Aerodynamic Twin: ${param} = ${val} [Aligned with CFD ${cfdName} RANS Polar]`,
+          title: `🔗 Aerodynamic Thread: ${param} = ${val} [Aligned with CFD ${cfdName} RANS Polar]`,
           command: "modelscript.syncDigitalThreadParams",
           arguments: [uri],
         },
@@ -358,7 +361,7 @@ function resolveDigitalTwinLens(
       return {
         range,
         command: {
-          title: `🔗 Frontal Area Twin: ${param} = ${val} m² [Aligned with OpenSCAD CAD Projection]`,
+          title: `🔗 Frontal Area Thread: ${param} = ${val} m² [Aligned with OpenSCAD CAD Projection]`,
           command: "modelscript.syncDigitalThreadParams",
           arguments: [uri],
         },
@@ -369,7 +372,7 @@ function resolveDigitalTwinLens(
   return {
     range,
     command: {
-      title: `🔗 Digital Twin: ${param} = ${val} [Linked to ${twinTarget}]`,
+      title: `🔗 Digital Thread: ${param} = ${val} [Linked to ${threadTarget}]`,
       command: "modelscript.syncDigitalThreadParams",
       arguments: [uri],
     },
@@ -597,17 +600,17 @@ export function getModelicaCodeLenses(
                 (modNode?.text ? extractFirstNumberAfterEquals(modNode.text) : undefined) ??
                 extractFirstNumberAfterEquals(cd.text || "");
               if (!val) continue;
-              const twinTarget = extractQuotedAnnotationAttr(cd.text || compText, ["twin", "counterpart"]);
-              if (!twinTarget) continue;
+              const threadTarget = extractQuotedAnnotationAttr(cd.text || compText, ["thread", "counterpart"]);
+              if (!threadTarget) continue;
               const paramLine = compIdNode.startPosition?.row ?? 0;
               const paramCol = compIdNode.startPosition?.column ?? 0;
               lenses.push(
-                resolveDigitalTwinLens(
+                resolveDigitalThreadLens(
                   ctx?.workspaceManager,
                   uri,
                   param,
                   val,
-                  twinTarget,
+                  threadTarget,
                   mkRange(paramLine, paramCol, paramLine, paramCol + param.length),
                 ),
               );
@@ -645,15 +648,15 @@ export function getModelicaCodeLenses(
           if (scanWindow.includes(";")) break;
           scanWindow += " " + lines[lineIdx + j]!;
         }
-        const twinTarget = extractQuotedAnnotationAttr(scanWindow, ["twin", "counterpart"]);
-        if (twinTarget) {
+        const threadTarget = extractQuotedAnnotationAttr(scanWindow, ["thread", "counterpart"]);
+        if (threadTarget) {
           lenses.push(
-            resolveDigitalTwinLens(
+            resolveDigitalThreadLens(
               ctx?.workspaceManager,
               uri,
               param,
               val,
-              twinTarget,
+              threadTarget,
               mkRange(lineIdx, col, lineIdx, col + param.length),
             ),
           );

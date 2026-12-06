@@ -17,7 +17,7 @@ import {
 } from "@modelscript/runtime";
 import type { SyntaxNode } from "../../../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../../../errors.js";
-import type { LoweringContext } from "../../../types.js";
+import type { FlattenerHostLike, LoweringContext } from "../../../types.js";
 import { getArrayCtorElements } from "../../binary-ops.js";
 import { copyExprBetweenDaes, expandVarToArrayCtor, resolveScopedName } from "../../cst-utils.js";
 import {
@@ -30,8 +30,94 @@ import {
 } from "../../eval.js";
 import { vectorizeFunctionCall } from "../../functions.js";
 import { asDaeExt, extractExternalBuiltinCall, getDaeExtMeta } from "../helpers.js";
-import type { EvalErrorLike, NameResolver } from "../types.js";
+import type { EvalErrorLike, NameResolver, SymbolMetaLike } from "../types.js";
 import { getClauseOrCallDiagRange, getStmtOrEqDiagRange } from "./diag-range.js";
+
+/**
+ * Returns `true` if `exprId` is a function call whose single output is a scalar record
+ * (e.g. `Frames.relativeRotation(...)` returning `Orientation`), whose scalarized output
+ * fields (like `R_rel.w[1..3]`) would otherwise cause `getExprDims` to report a spurious
+ * array dimension.
+ */
+export function isScalarRecordCallExpr(
+  exprId: number,
+  dae: DAEBuilder,
+  db?: import("@modelscript/runtime").QueryDB | null,
+  flattener?: FlattenerHostLike | null,
+): boolean {
+  if (exprId < 0 || dae.getExprKind(exprId) !== ExprKind.Call) return false;
+  const fnName = dae.interner.resolve(dae.getExprData1(exprId));
+  if (!fnName || fnName.startsWith("/*")) return false;
+  const cleanName = fnName.startsWith(".") ? fnName.slice(1) : fnName;
+  const fnObj = dae.getFunction?.(fnName) ?? (cleanName ? dae.getFunction?.(cleanName) : undefined);
+  let fnSymIdFromDae: SymbolId | undefined;
+  if (fnObj) {
+    fnSymIdFromDae = asDaeExt(fnObj).symId;
+    let outCount = 0;
+    let sharedRoot: string | null = null;
+    let allDotted = true;
+    for (let vi = 0; vi < fnObj.varCount; vi++) {
+      if (fnObj.getVarCausality(vi) !== Causality.Output) continue;
+      outCount++;
+      const vName = fnObj.getVarName(vi);
+      const dotIdx = vName.indexOf(".");
+      if (dotIdx <= 0) {
+        allDotted = false;
+        break;
+      }
+      const rootSeg = vName.slice(0, dotIdx);
+      if (rootSeg.includes("[")) return false;
+      if (sharedRoot === null) sharedRoot = rootSeg;
+      else if (sharedRoot !== rootSeg) return false;
+    }
+    if (allDotted && outCount > 0 && sharedRoot !== null) return true;
+  }
+  if (db) {
+    const shortName = cleanName.includes(".") ? cleanName.split(".").pop()! : cleanName;
+    const directSym = fnSymIdFromDae !== undefined ? db.symbol(fnSymIdFromDae) : undefined;
+    let fnSyms = directSym
+      ? [directSym]
+      : db.byName(shortName).filter((s) => s.kind === "Function" || s.kind === "Class");
+    if (!directSym && cleanName.includes(".") && fnSyms.length > 1) {
+      const qualified = fnSyms.filter((s) => {
+        const fqn = String(db.query<string | null>("symbolFullName", s.id) ?? s.name);
+        return fqn === cleanName || fqn.endsWith(`.${cleanName}`) || cleanName.endsWith(`.${fqn}`);
+      });
+      if (qualified.length > 0) fnSyms = qualified;
+    }
+    for (const fnSym of fnSyms) {
+      const outputs = (db.childrenOf(fnSym.id) || []).filter(
+        (c) => c.kind === "Component" && db.query<string | null>("causality", c.id) === "output",
+      );
+      if (outputs.length === 1) {
+        const outSym = outputs[0]!;
+        const rawDims = db.query<unknown[] | null>("arrayDimensions", outSym.id);
+        if (rawDims && rawDims.length > 0) continue;
+        const typeSpec =
+          db.query<string | null>("typeSpecifier", outSym.id) ??
+          (outSym.metadata as SymbolMetaLike | undefined)?.typeSpecifier;
+        if (
+          typeSpec &&
+          typeSpec !== "Real" &&
+          typeSpec !== "Integer" &&
+          typeSpec !== "Boolean" &&
+          typeSpec !== "String"
+        ) {
+          const typeSym =
+            db.query<NameResolver | null>("resolveName", fnSym.id)?.(typeSpec) ??
+            db.byName(typeSpec.split(".").pop()!).find((e) => e.kind === "Class");
+          if (
+            typeSym &&
+            (flattener?.isRecordSym?.(typeSym) || String(typeSym.metadata?.["classKind"] ?? "").includes("record"))
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
 
 export interface UserFunctionLoweringParams {
   node: SyntaxNode;
@@ -204,7 +290,9 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
       } else if (flattener?.options?.omcCompatibility) {
         const defExprId = fnDae.getVarExpression(i);
         if (typeof defExprId === "number" && defExprId >= 0) {
-          const rawCallPrefix = cleanFnName.includes(".") ? cleanFnName.slice(0, cleanFnName.lastIndexOf(".")) : "";
+          const compPfx = asDaeExt(fnDae).componentPrefix;
+          const rawCallPrefix =
+            compPfx ?? (cleanFnName.includes(".") ? cleanFnName.slice(0, cleanFnName.lastIndexOf(".")) : "");
           const callPrefix = rawCallPrefix && prefix ? resolveScopedName(rawCallPrefix, prefix, dae) : rawCallPrefix;
           const defId = copyExprBetweenDaes(fnDae, defExprId, dae, inputSubstitutions, callPrefix);
           if (defId >= 0) {
@@ -254,6 +342,9 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
         }
         inputSubstitutions.set(inputName, substVal);
         let actualDims = getExprDims(aid, dae, flattener?.db) ?? [];
+        if (expectedShape.length === 0 && isScalarRecordCallExpr(aid, dae, flattener?.db, flattener)) {
+          actualDims = [];
+        }
         if (
           actualDims.length === 0 &&
           expectedShape.length > 0 &&

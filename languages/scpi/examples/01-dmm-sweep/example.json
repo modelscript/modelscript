@@ -1,0 +1,12 @@
+{
+  "id": "scpi-01-dmm-sweep",
+  "lang": "scpi",
+  "subFormats": ["scpi"],
+  "difficulty": 1,
+  "title": "Automated DMM Bench Sweep",
+  "description": "IEEE-488.2 reset and clear sequence configuring a programmable DC voltage source, current compliance limit, and digital multimeter measurement.",
+  "category": "Retro Engineering",
+  "tags": ["scpi", "ieee-488.2", "gpib", "dmm"],
+  "activeFile": "sweep.scpi",
+  "isDefaultStarter": true
+}

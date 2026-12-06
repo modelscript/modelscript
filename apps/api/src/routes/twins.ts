@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  calibrateManufacturingOverlay,
+  createWorkpieceState,
+  REFERENCE_MATERIALS,
+  REFERENCE_TOOLS,
+  REFERENCE_UMPS,
+  runShadowTwinSync,
+  type CalibrationResult,
+  type LiveEquipmentSample,
+  type UmpExecutionRequest,
+} from "@modelscript/manufacturing";
+import type { ManufacturingFidelity } from "@modelscript/runtime";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
@@ -830,6 +842,175 @@ export function twinsRouter(database: LibraryDatabase): Router {
 
       const proposal = database.getTwinProposal(proposalId);
       send(200, { success: true, status: "rejected", proposal: proposal ?? null });
+    },
+  );
+
+  /**
+   * POST /api/v1/twins/manufacturing/sync
+   * Synchronize a manufacturing Shadow Digital Twin against live equipment telemetry
+   * and optionally calibrate an overlay manifest from detected drift residuals.
+   */
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/twins",
+      path: "/manufacturing/sync",
+      summary: "Synchronize manufacturing shadow twin telemetry",
+      tags: ["twins", "manufacturing"],
+      body: {
+        type: "object",
+        properties: {
+          fidelity: {
+            type: "string",
+            enum: ["L0-dae", "L1-cosim", "L2-continuum", "L3-surrogate"] as const,
+          },
+          liveSamples: {
+            type: "array",
+            required: true,
+            items: {
+              type: "object",
+              properties: {
+                timeSec: { type: "number", required: true },
+                powerKw: { type: "number" },
+                cuttingForceN: { type: "number" },
+                temperatureK: { type: "number" },
+                spindleRpm: { type: "number" },
+              },
+            },
+          },
+          calibrateOverlay: { type: "boolean" },
+          overlayPackageName: { type: "string" },
+          overlayVersion: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Shadow twin sync report and optional calibrated overlay",
+          schema: {
+            type: "object",
+            properties: {
+              twinReport: { type: "object", properties: {}, additionalProperties: true, required: true },
+              calibration: { type: "object", properties: {}, additionalProperties: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, body, res, send }) => {
+      if (!req.user?.id) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+
+      const rawBody = body as Record<string, unknown> | undefined;
+      if (!rawBody || !Array.isArray(rawBody["liveSamples"])) {
+        res.status(400).json({ error: "liveSamples array is required" });
+        return;
+      }
+
+      const allowedFidelities = new Set<ManufacturingFidelity>(["L0-dae", "L1-cosim", "L2-continuum", "L3-surrogate"]);
+      const rawFidelity = rawBody["fidelity"];
+      let selectedFidelity: ManufacturingFidelity = "L0-dae";
+      if (rawFidelity !== undefined) {
+        if (typeof rawFidelity !== "string" || !allowedFidelities.has(rawFidelity as ManufacturingFidelity)) {
+          res.status(400).json({ error: "Invalid fidelity; expected L0-dae, L1-cosim, L2-continuum, or L3-surrogate" });
+          return;
+        }
+        selectedFidelity = rawFidelity as ManufacturingFidelity;
+      }
+
+      const normalizedSamples: LiveEquipmentSample[] = [];
+      for (const rawSample of rawBody["liveSamples"]) {
+        if (!rawSample || typeof rawSample !== "object" || Array.isArray(rawSample)) {
+          res.status(400).json({ error: "Each item in liveSamples must be an object" });
+          return;
+        }
+        const s = rawSample as Record<string, unknown>;
+        if (typeof s["timeSec"] !== "number" || !Number.isFinite(s["timeSec"])) {
+          res.status(400).json({ error: "Each liveSample must include a finite numeric timeSec" });
+          return;
+        }
+        const sample: LiveEquipmentSample = { timeSec: s["timeSec"] };
+        if (typeof s["powerKw"] === "number" && Number.isFinite(s["powerKw"])) {
+          sample.powerKw = s["powerKw"];
+        }
+        if (typeof s["cuttingForceN"] === "number" && Number.isFinite(s["cuttingForceN"])) {
+          sample.cuttingForceN = s["cuttingForceN"];
+        }
+        if (typeof s["temperatureK"] === "number" && Number.isFinite(s["temperatureK"])) {
+          sample.temperatureK = s["temperatureK"];
+        }
+        if (typeof s["spindleRpm"] === "number" && Number.isFinite(s["spindleRpm"])) {
+          sample.spindleRpm = s["spindleRpm"];
+        }
+        normalizedSamples.push(sample);
+      }
+
+      const workpiece = createWorkpieceState({
+        id: "wp-mfg-sync-1",
+        partNumber: "BRK-600",
+        revision: "A",
+        geometry: { format: "step", uri: "cad://bracket.step", volumeMm3: 44500, massKg: 0.197 },
+        materialState: {
+          materialPackage: REFERENCE_MATERIALS.ti6Al4V.name,
+          alloyOrGrade: "Ti-6Al-4V",
+          temperatureK: 293.15,
+        },
+        features: [
+          {
+            featureId: "bore_main",
+            nominalMm: 16.0,
+            tolerancePlusMm: 0.025,
+            toleranceMinusMm: 0.025,
+          },
+        ],
+      });
+
+      const umpRequest: UmpExecutionRequest = {
+        stepId: "op-30-finish-cnc",
+        binding: {
+          ump: REFERENCE_UMPS.cnc3AxisMilling,
+          materials: { workpieceMaterial: REFERENCE_MATERIALS.ti6Al4V },
+          tools: { machineTool: REFERENCE_TOOLS.haasVf2Carbide10mm },
+        },
+        workpiece,
+        fidelity: selectedFidelity,
+        parameters: {
+          spindleRpm: 4500,
+          feedMmMin: 600,
+          axialDepthMm: 1.5,
+        },
+      };
+
+      try {
+        const twinReport = runShadowTwinSync(umpRequest, normalizedSamples, { fidelity: selectedFidelity });
+        let calibration: CalibrationResult | undefined;
+        if (rawBody["calibrateOverlay"] === true) {
+          const pkgName =
+            typeof rawBody["overlayPackageName"] === "string" && rawBody["overlayPackageName"].trim().length > 0
+              ? rawBody["overlayPackageName"].trim()
+              : "@mfg-overlay/ti-6al-4v-calibrated";
+          const pkgVersion =
+            typeof rawBody["overlayVersion"] === "string" && rawBody["overlayVersion"].trim().length > 0
+              ? rawBody["overlayVersion"].trim()
+              : "0.1.0-cal.1";
+          calibration = calibrateManufacturingOverlay({
+            baseManifest: REFERENCE_MATERIALS.ti6Al4V,
+            overlayPackageName: pkgName,
+            overlayVersion: pkgVersion,
+            twinReport,
+            workpiece,
+          });
+        }
+
+        send(200, {
+          twinReport: twinReport as unknown as Record<string, unknown>,
+          ...(calibration ? { calibration: calibration as unknown as Record<string, unknown> } : {}),
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to synchronize manufacturing shadow twin") });
+      }
     },
   );
 

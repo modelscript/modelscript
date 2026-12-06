@@ -619,7 +619,10 @@ end DC_Motor;`;
       assert.strictEqual(nomRes.conflicts.length, 0);
       assert.strictEqual(nomRes.variableLinks.length, 4);
       assert.ok(nomRes.parsedSysmlReqCount >= 1, `Expected SysML v2 requirement parsed in ${scenario.id}`);
-      assert.ok(nomRes.parsedModelicaTwinCount >= 2, `Expected Modelica annotation(twin=...) parsed in ${scenario.id}`);
+      assert.ok(
+        nomRes.parsedModelicaThreadCount >= 2,
+        `Expected Modelica annotation(__modelscript(thread=...)) parsed in ${scenario.id}`,
+      );
       assert.ok(nomRes.variableLinks.every((l) => l.status === "SAT"));
       assert.ok(nomRes.variableLinks.every((l) => l.canonicalFqn.includes("::")));
       assert.ok(nomRes.variableLinks.every((l) => l.domainBindings.length >= 2));

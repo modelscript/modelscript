@@ -1,0 +1,12 @@
+{
+  "id": "gasp4-02-tanker-fleet",
+  "lang": "gasp4",
+  "subFormats": ["gasp4"],
+  "difficulty": 2,
+  "title": "Oil Tanker Storage Level Dynamics",
+  "description": "Pritsker GASP IV continuous tank inventory model with inflow/outflow parameters QIN and QOUT and time-persistent statistics collection via TIMST.",
+  "category": "Retro Engineering",
+  "tags": ["gasp4", "tanker", "inventory", "timst"],
+  "activeFile": "tanker.g4",
+  "isDefaultStarter": false
+}

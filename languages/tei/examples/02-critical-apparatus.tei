@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Vergil, Aeneid I.1-2 (Critical Apparatus Sample)</title>
+      </titleStmt>
+      <sourceDesc>
+        <listWit>
+          <witness xml:id="M">Codex Mediceus (saec. V)</witness>
+          <witness xml:id="P">Codex Palatinus (saec. V)</witness>
+          <witness xml:id="R">Codex Romanus (saec. V-VI)</witness>
+        </listWit>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="book" n="1">
+        <pb n="1r"/>
+        <lg>
+          <l n="1">
+            <app>
+              <lem wit="#M #P">Arma</lem>
+              <rdg wit="#R">Arva</rdg>
+            </app>
+            virumque cano, <placeName ref="#troy">Troiae</placeName> qui primus ab oris
+          </l>
+          <l n="2">
+            <placeName xml:id="troy" ref="#troy">Italiam</placeName>, fato profugus, <persName ref="#lavinia">Lavinia</persName>que venit
+          </l>
+        </lg>
+        <p xml:id="lavinia">Note on <persName>Lavinia</persName> dated <date when="-0019">19 BCE</date>.</p>
+      </div>
+    </body>
+  </text>
+</TEI>

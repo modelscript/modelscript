@@ -215,12 +215,12 @@ model SpringDamper
 equation
 end SpringDamper;
 `;
-    const annotatedUri = "file:///workspace/AnnotatedTwin.mo";
+    const annotatedUri = "file:///workspace/AnnotatedThread.mo";
     const annotatedContent = `
-model AnnotatedTwin
-  parameter Real m = 1.25 annotation(twin = "fea://chassis.inp#mass");
+model AnnotatedThread
+  parameter Real m = 1.25 annotation(__modelscript(thread = "fea://chassis.inp#mass"));
 equation
-end AnnotatedTwin;
+end AnnotatedThread;
 `;
 
     const plainDoc = TextDocument.create(plainUri, "modelica", 1, plainContent);
@@ -242,13 +242,17 @@ end AnnotatedTwin;
     registerCodeLensProvider(mockContext);
 
     const plainLenses = codeLensHandler({ textDocument: { uri: plainUri } });
-    const fakeTwinLens = plainLenses.find(
+    const fakeThreadLens = plainLenses.find(
       (l: any) =>
         l.command?.title?.includes("drone_chassis.inp") ||
         l.command?.title?.includes("FEA Mesh") ||
         l.command?.title?.includes("CFD Surrogate"),
     );
-    assert.strictEqual(fakeTwinLens, undefined, "Unannotated Modelica parameters must not get fake Drone twin lenses");
+    assert.strictEqual(
+      fakeThreadLens,
+      undefined,
+      "Unannotated Modelica parameters must not get fake Drone thread lenses",
+    );
     assert.strictEqual(
       plainLenses.length,
       1,
@@ -257,8 +261,11 @@ end AnnotatedTwin;
     assert.strictEqual(plainLenses[0].command.title, "▶ Simulate model");
 
     const annotatedLenses = codeLensHandler({ textDocument: { uri: annotatedUri } });
-    const realTwinLens = annotatedLenses.find((l: any) => l.command?.title?.includes("chassis.inp#mass"));
-    assert.ok(realTwinLens, "Annotated parameter with annotation(twin = ...) must receive a digital thread CodeLens");
+    const realThreadLens = annotatedLenses.find((l: any) => l.command?.title?.includes("chassis.inp#mass"));
+    assert.ok(
+      realThreadLens,
+      "Annotated parameter with annotation(__modelscript(thread = ...)) must receive a digital thread CodeLens",
+    );
 
     // Verify CodeLens category settings filtering
     mockContext.settings = {

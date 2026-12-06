@@ -41,6 +41,8 @@ export interface DiagnosticsFilterConfig {
   showInformationalBadges?: boolean | undefined;
   lintProfile?: "default" | "relaxed" | "strict" | "misra" | undefined;
   unnecessaryAsHint?: boolean | undefined;
+  shaclProfile?: "off" | "advisory" | "strict" | undefined;
+  languageAuthorityOrder?: readonly string[] | undefined;
 }
 
 export interface ValidationEngineOps {
@@ -218,7 +220,10 @@ export function applyDiagnosticFiltersImpl(
     return (
       c === "M5104" ||
       c === "THREAD_DIVERGENCE" ||
-      c === "POLYGLOT_TWIN_DRIFT" ||
+      c === "POLYGLOT_THREAD_DRIFT" ||
+      c === "POLYGLOT_THREAD_DERIVED_EDIT" ||
+      c === "POLYGLOT_THREAD_CYCLE" ||
+      c === "POLYGLOT_THREAD_CONFLICTING_DRIVERS" ||
       c === "X7001" ||
       c === "X7002" ||
       c === "X7003" ||
@@ -690,7 +695,7 @@ export async function collectFastStaticDiagnostics(
       });
     }
   } else if (langId === "sysml2" || langId === "sysml" || /\.(sysml|kerml)($|\?|#)/i.test(uri)) {
-    const { runSysML2FastStaticLints } = await import("@modelscript/sysml2");
+    const { runSysML2FastStaticLints } = await import("@modelscript/sysml2/static-formal-checks");
     for (const fd of runSysML2FastStaticLints(text)) {
       fastStaticDiags.push({
         severity: mapSev(fd.severity),

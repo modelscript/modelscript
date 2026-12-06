@@ -54,11 +54,17 @@ export interface AcslWasmParserLike {
 }
 
 /**
- * Resolves the path to the compiled `dist/parser.wasm` binary whether invoked from `src/` or `dist/src/`.
+ * Resolves the path to the compiled `dist/parser.tables.bin` (or legacy `dist/parser.wasm`)
+ * whether invoked from `src/` or `dist/src/`.
  */
 export function resolveAcslWasmPath(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(here, "../../parser.tables.bin"),
+    path.resolve(here, "../../dist/parser.tables.bin"),
+    path.resolve(here, "../../../dist/parser.tables.bin"),
+    path.resolve(here, "../parser.tables.bin"),
+    path.resolve(here, "../../parser.wasm"),
     path.resolve(here, "../../dist/parser.wasm"),
     path.resolve(here, "../../../dist/parser.wasm"),
     path.resolve(here, "../parser.wasm"),

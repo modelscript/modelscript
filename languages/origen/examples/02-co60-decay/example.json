@@ -1,0 +1,12 @@
+{
+  "id": "origen-02-co60-decay",
+  "lang": "origen",
+  "subFormats": ["origen"],
+  "difficulty": 2,
+  "title": "Co-60 Isotope Decay",
+  "description": "Single-half-life (1925 days / 5.27 years) radioactive decay of Cobalt-60 (ZAI 270600) modeled as a Bateman decay deck in ORNL ORIGEN2.",
+  "category": "Retro Engineering",
+  "tags": ["origen"],
+  "activeFile": "co60.o2",
+  "isDefaultStarter": false
+}

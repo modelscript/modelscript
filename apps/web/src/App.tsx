@@ -135,6 +135,7 @@ const SpaceChatPage = lazyWithRetry(() => import("./pages/SpaceChatPage"));
 const NamespaceItemPage = lazyWithRetry(() => import("./pages/NamespaceItemPage"));
 const SpacesExplorePage = lazyWithRetry(() => import("./pages/SpacesExplorePage"));
 const ScadaConsolePage = lazyWithRetry(() => import("./pages/ScadaConsolePage"));
+const BioChemStudioPage = lazyWithRetry(() => import("./pages/BioChemStudioPage"));
 
 function isModelScriptRoute(pathname: string): boolean {
   return /^\/(?:embed\/)?(?:editor|modelscript|sketch)(?:\/|$)/.test(pathname);
@@ -742,6 +743,7 @@ function App() {
                       path="/scada"
                       element={hasDigitalTwins ? <ScadaConsolePage /> : <Navigate to={fallbackPath} replace />}
                     />
+                    <Route path="/biochem" element={<BioChemStudioPage />} />
                     <Route
                       path="/solutions/:username/:slug"
                       element={hasSocial ? <SolutionPage /> : <Navigate to={fallbackPath} replace />}

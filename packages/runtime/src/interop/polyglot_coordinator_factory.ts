@@ -6,7 +6,7 @@
  *
  * Executes live N-ary (4-language) synchronization, Nelson-Oppen equality/interval
  * propagation (`SemanticTheoryCoordinator`), canonical FQN requirement binding
- * (`parseSysmlRequirements`, `extractModelicaTwinAnnotations`), first-party
+ * (`parseSysmlRequirements`, `extractModelicaThreadAnnotations`), first-party
  * CAD/CAE evaluators (`evaluateScad`, `computeMeshVolumeAndArea`, `InpDialect`,
  * `OpenFoamDialect`, `evaluateCfdExpression`, `scanStepEntities`, `parseUrdf`,
  * `ToleranceStackVerifier`), browser-safe 3D meshing & physics (`Tet4Mesher`,
@@ -17,7 +17,7 @@
 import { CaeContractOracle } from "../formal/oracles/cae_contract_oracle.js";
 import { ConstraintTheoryOracle } from "../formal/oracles/constraint_oracle.js";
 import { ToleranceStackOracle } from "../formal/oracles/tolerance_stack_oracle.js";
-import { extractModelicaTwinAnnotations, parseSysmlRequirements } from "../formal/requirement_binder.js";
+import { extractModelicaThreadAnnotations, parseSysmlRequirements } from "../formal/requirement_binder.js";
 import { SemanticTheoryCoordinator, type ConflictClause, type SharedEquality } from "../formal/theory_coordinator.js";
 import { createCoordinatorPipelines } from "./coordinator_pipelines.js";
 import { createCoordinatorScenarios } from "./coordinator_scenarios.js";
@@ -386,7 +386,8 @@ export interface ExplicitDirectiveLink {
   paneIndex: number;
   fileName: string;
   line: number;
-  directiveKind: "@twin" | "@mesh_source" | "@port_map" | "annotation(twin)" | "subject" | "*INCLUDE" | "geometry";
+  directiveKind:
+    "@thread" | "@mesh_source" | "@port_map" | "annotation(__modelscript.thread)" | "subject" | "*INCLUDE" | "geometry";
   sourceExpr: string;
   direction: "->" | "<-" | "<->";
   targetExpr: string;
@@ -461,8 +462,8 @@ export interface ModelicaDaeVisualData {
   kind: "modelica-dae";
   withinPkg: string;
   modelName: string;
-  parameters: { name: string; value: string; unit: string; twinFqn?: string }[];
-  equations: { lhs: string; rhs: string; resultText: string; twinFqn?: string }[];
+  parameters: { name: string; value: string; unit: string; threadFqn?: string }[];
+  equations: { lhs: string; rhs: string; resultText: string; threadFqn?: string }[];
 }
 
 export interface Scad3DVisualData {
@@ -598,7 +599,7 @@ export interface CoordinatorEvaluationResult {
   elapsedMs: number;
   iterations: number;
   parsedSysmlReqCount: number;
-  parsedModelicaTwinCount: number;
+  parsedModelicaThreadCount: number;
   updatedCodes: [string, string, string, string];
   sharedEqualities: SharedEquality[];
   variableLinks: CoordinatedVariableLink[];
@@ -1239,8 +1240,8 @@ function buildScadVisualTrianglesAndTree<
 }
 
 /**
- * Parses all explicit cross-language link directives (`@twin`, `@mesh_source`,
- * `@port_map`, `annotation(twin=...)`, `subject`, `*INCLUDE`, `geometry`) from
+ * Parses all explicit cross-language link directives (`@thread`, `@mesh_source`,
+ * `@port_map`, `annotation(__modelscript(thread = ...))`, `subject`, `*INCLUDE`, `geometry`) from
  * the 4 pane source buffers.
  */
 function parseExplicitDirectiveLinks(
@@ -1257,9 +1258,9 @@ function parseExplicitDirectiveLinks(
       const lineText = lines[i]!;
       const lineNum = i + 1;
 
-      const twinMatch = /@(twin|port_map)\s*:\s*([^\s<]+)\s*(<->|<-|->)\s*([^\s*]+(?:\s*\*\))?)/.exec(lineText);
-      if (twinMatch) {
-        const rawTarget = twinMatch[4]!
+      const threadMatch = /@(thread|port_map)\s*:\s*([^\s<]+)\s*(<->|<-|->)\s*([^\s*]+(?:\s*\*\))?)/.exec(lineText);
+      if (threadMatch) {
+        const rawTarget = threadMatch[4]!
           .replace(/\*\/$/, "")
           .replace(/--!?>$/, "")
           .trim();
@@ -1267,9 +1268,9 @@ function parseExplicitDirectiveLinks(
           paneIndex: pIdx,
           fileName: pane.fileName,
           line: lineNum,
-          directiveKind: twinMatch[1] === "port_map" ? "@port_map" : "@twin",
-          sourceExpr: twinMatch[2]!.trim(),
-          direction: twinMatch[3] as "->" | "<-" | "<->",
+          directiveKind: threadMatch[1] === "port_map" ? "@port_map" : "@thread",
+          sourceExpr: threadMatch[2]!.trim(),
+          direction: threadMatch[3] as "->" | "<-" | "<->",
           targetExpr: rawTarget,
           rawText: lineText.trim(),
         });
@@ -1332,17 +1333,17 @@ function parseExplicitDirectiveLinks(
     if (pane.lang === "modelica") {
       const moCst = parseModelicaCst(codes[pIdx]!);
       for (const comp of moCst.components) {
-        if (comp.twinAnnotation) {
+        for (const binding of comp.threadAnnotations ?? []) {
           const pos = findModelicaComponentLineCol(codes[pIdx]!, comp.name);
           links.push({
             paneIndex: pIdx,
             fileName: pane.fileName,
             line: pos.startLine,
-            directiveKind: "annotation(twin)",
+            directiveKind: "annotation(__modelscript.thread)",
             sourceExpr: `${pane.namespaceFqn}.${comp.name}`,
-            direction: "<->",
-            targetExpr: comp.twinAnnotation,
-            rawText: `${comp.name} annotation(twin = "${comp.twinAnnotation}")`,
+            direction: binding.direction,
+            targetExpr: binding.target,
+            rawText: `${comp.name} ${binding.rawText}`,
           });
         }
       }
@@ -1420,7 +1421,7 @@ export function createPolyglotCoordinator<
 
   /**
    * Evaluates a 4-pane scenario using `SemanticTheoryCoordinator`, canonical FQN
-   * requirement parsers (`parseSysmlRequirements`, `extractModelicaTwinAnnotations`),
+   * requirement parsers (`parseSysmlRequirements`, `extractModelicaThreadAnnotations`),
    * first-party CAD/CAE evaluators (`evaluateScad`, `computeMeshVolumeAndArea`,
    * `InpDialect`, `OpenFoamDialect`, `evaluateCfdExpression`, `scanStepEntities`,
    * `parseUrdf`, `ToleranceStackVerifier`), domain-specific `TheoryOracle`s, and
@@ -1456,11 +1457,12 @@ export function createPolyglotCoordinator<
       scenario.id,
     );
 
-    // Parse SysML v2 requirements and Modelica twin annotations using runtime binder
+    // Parse SysML v2 requirements and Modelica thread annotations using runtime binder
     const sysmlPaneIdx = workspace.roleIndex.sysml >= 0 ? workspace.roleIndex.sysml : 0;
     const sysmlReqs = parseSysmlRequirements(codes[sysmlPaneIdx]!);
     const modelicaPaneIdx = workspace.roleIndex.modelica;
-    const modelicaTwins = modelicaPaneIdx >= 0 ? extractModelicaTwinAnnotations(codes[modelicaPaneIdx]!) : new Map();
+    const modelicaThreads =
+      modelicaPaneIdx >= 0 ? extractModelicaThreadAnnotations(codes[modelicaPaneIdx]!) : new Map();
 
     const coordinator = new SemanticTheoryCoordinator();
     const constraintOracle = new ConstraintTheoryOracle();
@@ -1602,7 +1604,7 @@ export function createPolyglotCoordinator<
       elapsedMs,
       iterations: Math.max(2, satRes.iterations || 3),
       parsedSysmlReqCount: sysmlReqs.length,
-      parsedModelicaTwinCount: modelicaTwins.size,
+      parsedModelicaThreadCount: modelicaThreads.size,
       updatedCodes: codes,
       sharedEqualities: satRes.sharedEqualities,
       variableLinks,

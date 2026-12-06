@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BatchInformation xmlns="http://www.mesa.org/xml/B2MML">
+  <MasterRecipe>
+    <ID>REC-BIOPROCESS-DT-001</ID>
+    <Version>1.0.0</Version>
+    <Description>Fed-Batch Yeast Bioprocess Master Recipe (Sterilize -&gt; Inoculate -&gt; Fed-Batch Growth -&gt; Harvest)</Description>
+    <EquipmentRequirement>
+      <ID>REQ-SEED</ID>
+      <EquipmentClassID>SeedFermenterClass</EquipmentClassID>
+      <Description>Seed Fermenter V-101 (50 L)</Description>
+    </EquipmentRequirement>
+    <EquipmentRequirement>
+      <ID>REQ-BIO</ID>
+      <EquipmentClassID>BioreactorClass</EquipmentClassID>
+      <Description>Production Fed-Batch Bioreactor R-201 (250 L)</Description>
+    </EquipmentRequirement>
+    <EquipmentRequirement>
+      <ID>REQ-HX</ID>
+      <EquipmentClassID>HeatExchangerClass</EquipmentClassID>
+      <Description>Bioreactor Jacket Heat Exchanger E-201</Description>
+    </EquipmentRequirement>
+    <EquipmentRequirement>
+      <ID>REQ-PUMP</ID>
+      <EquipmentClassID>HarvestPumpClass</EquipmentClassID>
+      <Description>Sanitary Harvest Centrifugal Pump P-201</Description>
+    </EquipmentRequirement>
+
+    <UnitProcedure ID="UP-STERILIZE" Name="Sterilize" EquipmentClassID="BioreactorClass" isStart="true">
+      <Operation ID="OP-SIP" Name="SterilizeInPlace" EquipmentClassID="BioreactorClass" isStart="true">
+        <Phase ID="PH-STEAM-HEAT" Name="SteamHeatUp" EquipmentClassID="HeatExchangerClass" isStart="true"/>
+        <Phase ID="PH-SIP-HOLD" Name="Hold121C" EquipmentClassID="BioreactorClass"/>
+        <Phase ID="PH-COOLDOWN" Name="CoolTo30C" EquipmentClassID="HeatExchangerClass" isEnd="true"/>
+        <Transition ID="TR-SIP-1" FromID="PH-STEAM-HEAT" ToID="PH-SIP-HOLD" Condition="T_R201 &gt;= 394.15 K"/>
+        <Transition ID="TR-SIP-2" FromID="PH-SIP-HOLD" ToID="PH-COOLDOWN" Condition="t_hold &gt;= 1800 s"/>
+      </Operation>
+    </UnitProcedure>
+
+    <UnitProcedure ID="UP-INOCULATE" Name="Inoculate" EquipmentClassID="SeedFermenterClass">
+      <Operation ID="OP-SEED-XFER" Name="SeedTransfer" EquipmentClassID="SeedFermenterClass" isStart="true">
+        <Phase ID="PH-PRESSURIZE" Name="PressurizeV101" EquipmentClassID="SeedFermenterClass" isStart="true"/>
+        <Phase ID="PH-TRANSFER-SEED" Name="TransferInoculumToR201" EquipmentClassID="BioreactorClass" isEnd="true"/>
+        <Transition ID="TR-INOC-1" FromID="PH-PRESSURIZE" ToID="PH-TRANSFER-SEED" Condition="P_V101 &gt;= 1.5 bar"/>
+      </Operation>
+    </UnitProcedure>
+
+    <UnitProcedure ID="UP-FEDBATCH" Name="Fed-Batch Growth" EquipmentClassID="BioreactorClass">
+      <Operation ID="OP-BATCH-LAG" Name="InitialBatchPhase" EquipmentClassID="BioreactorClass" isStart="true">
+        <Phase ID="PH-BATCH-CONSUME" Name="ConsumeInitialGlucose" EquipmentClassID="BioreactorClass" isStart="true"/>
+      </Operation>
+      <Operation ID="OP-EXP-FEED" Name="ExponentialGlucoseFeed" EquipmentClassID="BioreactorClass">
+        <Phase ID="PH-DO-TEMP-CTRL" Name="MaintainDOAndTemp303K" EquipmentClassID="HeatExchangerClass" isStart="true"/>
+        <Phase ID="PH-FEED-RAMP" Name="RampGlucoseFeed" EquipmentClassID="BioreactorClass" isEnd="true"/>
+        <Transition ID="TR-FEED-1" FromID="PH-DO-TEMP-CTRL" ToID="PH-FEED-RAMP" Condition="DO &gt;= 30% &amp;&amp; T == 303.15 K"/>
+      </Operation>
+      <Transition ID="TR-FB-OP-1" FromID="OP-BATCH-LAG" ToID="OP-EXP-FEED" Condition="S &lt;= 1.0 g/L"/>
+    </UnitProcedure>
+
+    <UnitProcedure ID="UP-HARVEST" Name="Harvest" EquipmentClassID="HarvestPumpClass" isEnd="true">
+      <Operation ID="OP-CHILL-HARVEST" Name="ChillAndPumpOut" EquipmentClassID="HarvestPumpClass" isStart="true">
+        <Phase ID="PH-CHILL-BROTH" Name="ChillBrothTo277K" EquipmentClassID="HeatExchangerClass" isStart="true"/>
+        <Phase ID="PH-PUMP-HARVEST" Name="PumpToDownstream" EquipmentClassID="HarvestPumpClass" isEnd="true"/>
+        <Transition ID="TR-HARV-1" FromID="PH-CHILL-BROTH" ToID="PH-PUMP-HARVEST" Condition="T_R201 &lt;= 277.15 K"/>
+      </Operation>
+    </UnitProcedure>
+
+    <Transition ID="TR-UP-1" FromID="UP-STERILIZE" ToID="UP-INOCULATE" Condition="SIP_Complete == true &amp;&amp; T_R201 &lt;= 303.65 K"/>
+    <Transition ID="TR-UP-2" FromID="UP-INOCULATE" ToID="UP-FEDBATCH" Condition="V_R201 &gt;= 100 L &amp;&amp; X_0 &gt;= 0.5 g/L"/>
+    <Transition ID="TR-UP-3" FromID="UP-FEDBATCH" ToID="UP-HARVEST" Condition="V_R201 &gt;= 220 L || t_batch &gt;= 24 h"/>
+  </MasterRecipe>
+</BatchInformation>

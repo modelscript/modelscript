@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<omexManifest xmlns="http://identifiers.org/combine.specifications/omex-manifest">
+  <content location="." format="https://identifiers.org/combine.specifications/omex"/>
+  <content location="./manifest.xml" format="https://identifiers.org/combine.specifications/omex-manifest"/>
+  <content location="./metabolism.sbml" format="https://identifiers.org/combine.specifications/sbml" master="true"/>
+  <content location="./bioreactor.mo" format="https://purl.org/NET/mediatypes/text/x-modelica" master="false"/>
+  <content location="./plant.dexpi.xml" format="https://purl.org/NET/mediatypes/application/xml" master="false"/>
+  <content location="./recipe.batchml.xml" format="https://purl.org/NET/mediatypes/application/xml" master="false"/>
+</omexManifest>

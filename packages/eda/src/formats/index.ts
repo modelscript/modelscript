@@ -1,6 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export {
+  evaluateAmiCtleResponse,
+  parseIbisAmi,
+  parseOpenEmsXml,
+  serializeOpenEmsXml,
+  validateIbisAmi,
+  validateOpenEmsCfl,
+  type AmiNode,
+  type IbisAmiModel,
+  type OpenEmsCflValidation,
+  type OpenEmsProperty,
+  type OpenEmsSimulation,
+} from "./em-ibis-ami.js";
+export {
+  analyzeSwitchingConverter,
+  auditIpXactRegisters,
+  parseAltiumAsciiNetlist,
+  parseEagleSchNetlist,
+  parseIpXact,
+  parsePlecsNetlist,
+  parseSystemC,
+  parseVhdlAms,
+  serializeIpXact,
+  type IpXactAuditIssue,
+  type IpXactComponent,
+  type IpXactField,
+  type IpXactRegister,
+  type SystemCModuleSummary,
+  type VhdlAmsEntitySummary,
+} from "./ipxact-systemc-vhdlams.js";
+export {
   exportDef,
   parseDef,
   parseLef,
@@ -20,6 +50,17 @@ export {
   type LibertyTimingArc,
   type NldmTable2D,
 } from "./liberty.js";
+export {
+  decodeOasis,
+  encodeOasis,
+  type OasisCell,
+  type OasisLibrary,
+  type OasisPath,
+  type OasisPlacement,
+  type OasisPolygon,
+  type OasisRectangle,
+  type OasisText,
+} from "./oasis.js";
 export { exportSdc, parseSdc, type SdcClockDef, type SdcConstraints } from "./sdc.js";
 export {
   computeSpefElmoreDelayNs,
@@ -31,3 +72,34 @@ export {
   type SpefNet,
   type SpefResistor,
 } from "./spef.js";
+export {
+  lintSystemVerilog,
+  parseSystemVerilog,
+  type SvAlwaysBlock,
+  type SvAssertion,
+  type SvDesign,
+  type SvInterface,
+  type SvLintDiagnostic,
+  type SvModport,
+  type SvModule,
+  type SvPackage,
+  type SvPort,
+  type SvTypedef,
+} from "./systemverilog.js";
+export {
+  parseUpf,
+  serializeUpf,
+  verifyUpfPowerIntent,
+  type PowerDomainCrossing,
+  type UpfIsolationStrategy,
+  type UpfLevelShifterStrategy,
+  type UpfPowerDomain,
+  type UpfPowerIntent,
+  type UpfPowerSwitch,
+  type UpfPstState,
+  type UpfRetentionStrategy,
+  type UpfSupplyNet,
+  type UpfSupplyPort,
+  type UpfVerificationIssue,
+  type UpfVerificationResult,
+} from "./upf.js";

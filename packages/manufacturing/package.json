@@ -1,0 +1,45 @@
+{
+  "name": "@modelscript/manufacturing",
+  "version": "0.1.0",
+  "description": "Unit Manufacturing Process (UMP) state tokens, capability compatibility validation, and reference domain catalogs",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "files": [
+    "dist/**",
+    "!dist/**/*.tsbuildinfo",
+    "src/**"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "lint": "eslint src tests --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js --timeout=120000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelscript/ontology": "workspace:*",
+    "@modelscript/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
+  }
+}

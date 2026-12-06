@@ -1,0 +1,10 @@
+% OMOLA First-Order Thermal Tank
+ThermalTank ISA Model;
+  PARAMETER C = 4200.0;
+  PARAMETER G = 12.0;
+  PARAMETER Tamb = 293.15;
+  VARIABLE T, Qin;
+  EQUATION
+    C * T' = Qin - G * (T - Tamb);
+    Qin = 1500.0;
+END ThermalTank;

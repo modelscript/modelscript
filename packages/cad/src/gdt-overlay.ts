@@ -1128,3 +1128,78 @@ export function extractQifGdtOverlay(qifText: string, options?: { scale?: number
 
   return { datums, callouts };
 }
+
+export interface WorkpieceFeatureOverlayInput {
+  readonly featureId: string;
+  readonly qifCharacteristicId?: string | undefined;
+  readonly nominalMm: number;
+  readonly tolerancePlusMm: number;
+  readonly toleranceMinusMm: number;
+  readonly predictedValueMm?: number | undefined;
+  readonly measuredValueMm?: number | undefined;
+  readonly anchor?: readonly [number, number, number] | undefined;
+}
+
+function resolveWorkpieceStatus(
+  deviation: number | undefined,
+  tolerance: number,
+  nominalMm: number,
+): "PASS" | "MARGINAL" | "FAIL" {
+  if (deviation === undefined) return "PASS";
+  const eps = Math.max(1e-12, Math.abs(nominalMm) * 1e-12);
+  if (tolerance === 0) return deviation > eps ? "FAIL" : "PASS";
+  if (deviation > tolerance + eps) return "FAIL";
+  if (deviation > tolerance * 0.75 + eps) return "MARGINAL";
+  return "PASS";
+}
+
+/**
+ * Maps predicted or measured manufacturing workpiece feature quality metrics into
+ * a 3D GD&T overlay payload with PASS (<=75%), MARGINAL (75%-100%), and FAIL (>100%) status.
+ */
+export function buildWorkpieceGdtOverlay(
+  features: readonly WorkpieceFeatureOverlayInput[],
+  options?: { partName?: string | undefined; residualStressMpa?: number | undefined },
+): GdtOverlayPayload {
+  const callouts: GdtCallout3D[] = features.map((feat, idx) => {
+    const actualValue = feat.measuredValueMm ?? feat.predictedValueMm;
+    const signedDelta = actualValue !== undefined ? actualValue - feat.nominalMm : undefined;
+    const deviation = signedDelta !== undefined ? Math.abs(signedDelta) : undefined;
+    const plusTol = Math.abs(feat.tolerancePlusMm);
+    const minusTol = Math.abs(feat.toleranceMinusMm);
+    const tolerance = signedDelta !== undefined ? (signedDelta >= 0 ? plusTol : minusTol) : Math.max(plusTol, minusTol);
+    const status = resolveWorkpieceStatus(deviation, tolerance, feat.nominalMm);
+    const sourceId = feat.qifCharacteristicId ?? feat.featureId;
+
+    const noteParts: string[] = [];
+    if (options?.partName) {
+      noteParts.push(`${options.partName}: ${feat.featureId}`);
+    }
+    noteParts.push(`nominal=${feat.nominalMm.toFixed(3)}mm (+${plusTol.toFixed(3)}/-${minusTol.toFixed(3)})`);
+    if (feat.measuredValueMm !== undefined) {
+      noteParts.push(`measured=${feat.measuredValueMm.toFixed(3)}mm`);
+    } else if (feat.predictedValueMm !== undefined) {
+      noteParts.push(`predicted=${feat.predictedValueMm.toFixed(3)}mm`);
+    }
+    if (options?.residualStressMpa !== undefined) {
+      noteParts.push(`residualStress=${options.residualStressMpa} MPa`);
+    }
+
+    return {
+      id: sourceId,
+      label: feat.featureId,
+      characteristic: "profile_surface",
+      symbol: GDT_CHAR_SYMBOLS.profile_surface,
+      tolerance,
+      unit: "mm",
+      datums: [],
+      anchor: feat.anchor ?? [idx * 20, 15, 0],
+      ...(deviation !== undefined ? { measured: deviation } : {}),
+      status,
+      sourceRef: sourceId,
+      note: noteParts.join("; "),
+    };
+  });
+
+  return { datums: [], callouts };
+}

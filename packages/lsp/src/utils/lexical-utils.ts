@@ -244,7 +244,8 @@ export function findScalarAssignmentValue(text: string, shortVar: string): Numer
 export interface CrossDomainLineHints {
   cadCallPart?: string | undefined;
   cadAnyPart?: string | undefined;
-  twin?: string | undefined;
+  thread?: string | undefined;
+  threadDirection?: "->" | "<-" | "<->" | undefined;
 }
 
 export function isAsciiUpperCode(code: number): boolean {
@@ -456,9 +457,20 @@ export function extractNamedCallAttr(
   return undefined;
 }
 
+function parseDirectedThreadValue(raw: string): { target: string; direction?: "->" | "<-" | "<->" | undefined } {
+  const trimmed = raw.trim();
+  for (const op of ["<->", "->", "<-"] as const) {
+    if (trimmed.startsWith(op)) {
+      const target = trimmed.slice(op.length).trim();
+      if (target) return { target, direction: op };
+    }
+  }
+  return { target: trimmed };
+}
+
 /**
- * Zero-regex extractor for CAD visual viewer annotations (`CAD(...)`)
- * and deprecated explicit `twin`/`counterpart`/`implements` override attributes on a line.
+ * Zero-regex extractor for CAD visual viewer annotations (`CAD(...)`),
+ * `@thread:` comment directives, and explicit `thread`/`counterpart`/`implements` attributes on a line.
  */
 export function extractCrossDomainLineHints(lineText: string): CrossDomainLineHints {
   const hints: CrossDomainLineHints = {};
@@ -470,8 +482,43 @@ export function extractCrossDomainLineHints(lineText: string): CrossDomainLineHi
     hints.cadAnyPart = callVal;
   }
 
-  // 2. Legacy explicit twin="..." / counterpart="..." / implements="..." override
-  hints.twin = readQuotedAttrInSpan(lineText, ["twin", "counterpart", "implements"], lineText.length);
+  // 2. Explicit thread="..." / counterpart="..." / implements="..." attribute
+  const attrVal = readQuotedAttrInSpan(lineText, ["thread", "counterpart", "implements"], lineText.length);
+  if (attrVal) {
+    const parsed = parseDirectedThreadValue(attrVal);
+    if (parsed.target) {
+      hints.thread = parsed.target;
+      if (parsed.direction) hints.threadDirection = parsed.direction;
+    }
+    return hints;
+  }
+
+  // 3. `@thread:` directive (e.g., `// @thread: x -> SysML2::Pkg.Attr`)
+  const directiveIdx = lineText.toLowerCase().indexOf("@thread:");
+  if (directiveIdx !== -1) {
+    const afterStart = directiveIdx + 8;
+    let opPos = -1;
+    let opLen = 0;
+    let opDir: "->" | "<-" | "<->" | undefined;
+    for (const op of ["<->", "->", "<-"] as const) {
+      const found = lineText.indexOf(op, afterStart);
+      if (found !== -1) {
+        opPos = found;
+        opLen = op.length;
+        opDir = op;
+        break;
+      }
+    }
+    const targetStart = skipWs(lineText, opPos !== -1 ? opPos + opLen : afterStart);
+    let targetEnd = targetStart;
+    while (targetEnd < lineText.length && isQualifiedTokenCode(lineText.charCodeAt(targetEnd))) {
+      targetEnd++;
+    }
+    if (targetEnd > targetStart) {
+      hints.thread = lineText.slice(targetStart, targetEnd);
+      if (opDir) hints.threadDirection = opDir;
+    }
+  }
 
   return hints;
 }

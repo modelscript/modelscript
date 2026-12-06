@@ -21,6 +21,7 @@ export interface CoordinatorDiagnosticLike {
   severity: "error" | "warning" | "info";
   code: string;
   message: string;
+  data?: Record<string, unknown> | undefined;
 }
 
 export interface DigitalThreadDocument {
@@ -234,7 +235,7 @@ export function runDigitalThreadAssertionLoop<TDiag extends CoordinatorDiagnosti
   }
 
   for (const dLink of directiveLinks) {
-    if (dLink.directiveKind === "@twin" || dLink.directiveKind === "annotation(twin)") {
+    if (dLink.directiveKind === "@thread" || dLink.directiveKind === "annotation(__modelscript.thread)") {
       const srcFqn = dLink.sourceExpr.includes("::")
         ? dLink.sourceExpr
         : `${panes[dLink.paneIndex]?.namespaceFqn ?? "Domain"}::${dLink.sourceExpr}`;

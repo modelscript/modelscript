@@ -1,0 +1,35 @@
+matrix Trench_A {
+  unit 101 {
+    type: deposit;
+    period: "Modern Topsoil";
+    edtf: "1900/1950";
+    above: 102, 104;
+  }
+
+  unit 102 {
+    type: fill;
+    period: "Late Medieval";
+    edtf: "1450";
+    above: 103;
+  }
+
+  unit 103 {
+    type: cut;
+    period: "Late Medieval";
+    edtf: "1420/1440";
+    cuts: 104;
+  }
+
+  unit 104 {
+    type: structure;
+    period: "Roman Imperial";
+    edtf: "0100/0250";
+    equal: 105;
+  }
+
+  unit 105 {
+    type: structure;
+    period: "Roman Imperial";
+    edtf: "0150/0220";
+  }
+}

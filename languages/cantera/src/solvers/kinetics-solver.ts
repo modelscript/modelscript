@@ -11,7 +11,15 @@ import {
   kineticsEvalNasa7BatchWasm,
   solveDenseLinear,
 } from "@modelscript/runtime";
-import type { ArrheniusRate, CanteraDocument, Nasa7Polynomial, TroeFalloff } from "../types.js";
+import { CanteraErrorCode, type DiagnosticItem } from "../errors.js";
+import type {
+  ArrheniusRate,
+  CanteraDocument,
+  CanteraMechanism,
+  CanteraSpecies,
+  Nasa7Polynomial,
+  TroeFalloff,
+} from "../types.js";
 
 /** Universal gas constant R [J/(mol*K)] */
 export const GAS_CONSTANT_R = 8.31446261815324;
@@ -853,4 +861,153 @@ export function solveCanteraReactor(doc: CanteraDocument, options?: CanteraReact
     elementTotalsFinal,
     stepsCount,
   };
+}
+
+export interface CanteraBalanceDiagnostic extends DiagnosticItem {
+  kind: "element" | "charge" | "undeclared-species";
+  reactionId: string;
+  equation: string;
+  element?: string | undefined;
+  species?: string | undefined;
+  reactantTotal: number;
+  productTotal: number;
+  imbalance: number;
+}
+
+export interface CanteraBalanceLintOptions {
+  /** Numerical tolerance for element and charge imbalances (default: 1e-6). */
+  tolerance?: number | undefined;
+  /** Emit M9203 diagnostics for reactions referencing undeclared species (default: true). */
+  checkUndeclaredSpecies?: boolean | undefined;
+}
+
+function resolveSpeciesCharge(sp: CanteraSpecies): number {
+  if (sp.charge !== undefined) return sp.charge;
+  if (sp.composition["E"] !== undefined && sp.composition["E"] !== 0) {
+    return -sp.composition["E"];
+  }
+
+  const name = sp.name;
+  if (name === "E" || name === "e-" || name === "e") return -1;
+  let plusCount = 0;
+  let minusCount = 0;
+  for (let i = name.length - 1; i >= 0; i--) {
+    const ch = name[i];
+    if (ch === "+") plusCount++;
+    else if (ch === "-") minusCount++;
+    else break;
+  }
+  if (plusCount > 0 && minusCount === 0) return plusCount;
+  if (minusCount > 0 && plusCount === 0) return -minusCount;
+  return 0;
+}
+
+/**
+ * Verifies elemental atom and net electrical charge conservation across all reactions
+ * in a Cantera mechanism, returning structured M9201/M9202 (and optional M9203) diagnostics.
+ */
+export function lintCanteraMechanismBalance(
+  docOrMech: CanteraDocument | CanteraMechanism,
+  options?: CanteraBalanceLintOptions,
+): CanteraBalanceDiagnostic[] {
+  const mech = "mechanism" in docOrMech ? docOrMech.mechanism : docOrMech;
+  const tol = options?.tolerance ?? 1e-6;
+  const checkUndeclared = options?.checkUndeclaredSpecies ?? true;
+  const diagnostics: CanteraBalanceDiagnostic[] = [];
+
+  for (const rxn of mech.reactions) {
+    let allSpeciesDeclared = true;
+    for (const ref of [...rxn.reactants, ...rxn.products]) {
+      if (!mech.species.has(ref.species)) {
+        allSpeciesDeclared = false;
+        if (checkUndeclared) {
+          diagnostics.push({
+            code: CanteraErrorCode.UNDECLARED_PHASE_SPECIES.code,
+            rule: CanteraErrorCode.UNDECLARED_PHASE_SPECIES.rule,
+            severity: CanteraErrorCode.UNDECLARED_PHASE_SPECIES.severity,
+            message: CanteraErrorCode.UNDECLARED_PHASE_SPECIES.message(rxn.equation, ref.species),
+            range: rxn.range,
+            kind: "undeclared-species",
+            reactionId: rxn.id,
+            equation: rxn.equation,
+            species: ref.species,
+            reactantTotal: 0,
+            productTotal: 0,
+            imbalance: ref.stoichiometry,
+          });
+        }
+      }
+    }
+
+    if (!allSpeciesDeclared || (rxn.reactants.length === 0 && rxn.products.length === 0)) {
+      continue;
+    }
+
+    const reactantElements: Record<string, number> = {};
+    const productElements: Record<string, number> = {};
+    const allElements = new Set<string>();
+    let reactantCharge = 0.0;
+    let productCharge = 0.0;
+
+    for (const ref of rxn.reactants) {
+      const sp = mech.species.get(ref.species)!;
+      reactantCharge += ref.stoichiometry * resolveSpeciesCharge(sp);
+      for (const [el, count] of Object.entries(sp.composition)) {
+        if (el === "E") continue;
+        allElements.add(el);
+        reactantElements[el] = (reactantElements[el] ?? 0) + ref.stoichiometry * count;
+      }
+    }
+
+    for (const ref of rxn.products) {
+      const sp = mech.species.get(ref.species)!;
+      productCharge += ref.stoichiometry * resolveSpeciesCharge(sp);
+      for (const [el, count] of Object.entries(sp.composition)) {
+        if (el === "E") continue;
+        allElements.add(el);
+        productElements[el] = (productElements[el] ?? 0) + ref.stoichiometry * count;
+      }
+    }
+
+    for (const el of Array.from(allElements).sort()) {
+      const rCount = reactantElements[el] ?? 0;
+      const pCount = productElements[el] ?? 0;
+      const imbalance = Math.abs(rCount - pCount);
+      if (imbalance > tol) {
+        diagnostics.push({
+          code: CanteraErrorCode.ELEMENT_BALANCE_VIOLATION.code,
+          rule: CanteraErrorCode.ELEMENT_BALANCE_VIOLATION.rule,
+          severity: CanteraErrorCode.ELEMENT_BALANCE_VIOLATION.severity,
+          message: CanteraErrorCode.ELEMENT_BALANCE_VIOLATION.message(rxn.equation, el, rCount, pCount),
+          range: rxn.range,
+          kind: "element",
+          reactionId: rxn.id,
+          equation: rxn.equation,
+          element: el,
+          reactantTotal: rCount,
+          productTotal: pCount,
+          imbalance,
+        });
+      }
+    }
+
+    const chargeImbalance = Math.abs(reactantCharge - productCharge);
+    if (chargeImbalance > tol) {
+      diagnostics.push({
+        code: CanteraErrorCode.CHARGE_BALANCE_VIOLATION.code,
+        rule: CanteraErrorCode.CHARGE_BALANCE_VIOLATION.rule,
+        severity: CanteraErrorCode.CHARGE_BALANCE_VIOLATION.severity,
+        message: CanteraErrorCode.CHARGE_BALANCE_VIOLATION.message(rxn.equation, reactantCharge, productCharge),
+        range: rxn.range,
+        kind: "charge",
+        reactionId: rxn.id,
+        equation: rxn.equation,
+        reactantTotal: reactantCharge,
+        productTotal: productCharge,
+        imbalance: chargeImbalance,
+      });
+    }
+  }
+
+  return diagnostics;
 }

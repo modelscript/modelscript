@@ -1,0 +1,12 @@
+{
+  "id": "bondgraph-02-dc-transducer",
+  "lang": "bondgraph",
+  "subFormats": ["bondgraph"],
+  "difficulty": 2,
+  "title": "Electromechanical DC Motor Transducer",
+  "description": "Multi-domain DC motor drive coupling electrical armature dynamics and mechanical rotor inertia through a power-conserving gyrator (GY) transducer.",
+  "category": "Retro Engineering",
+  "tags": ["bondgraph"],
+  "activeFile": "transducer.enp",
+  "isDefaultStarter": false
+}

@@ -1,0 +1,12 @@
+{
+  "id": "simula67-02-predator-prey-process",
+  "lang": "simula67",
+  "subFormats": ["simula67"],
+  "difficulty": 2,
+  "title": "Object-Oriented Reactor Process",
+  "description": "SIMULA 67 class encapsulation, typed REF(Reactor) pointers, :- reference assignment, and INSPECT DO attribute access.",
+  "category": "Retro Engineering",
+  "tags": ["simula67"],
+  "activeFile": "process.sim67",
+  "isDefaultStarter": false
+}

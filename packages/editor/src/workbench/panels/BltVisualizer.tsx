@@ -493,7 +493,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
         display: "flex",
         flexDirection: "column",
         width: "100%",
-        gap: 16,
+        gap: 12,
         color: textPrimary,
         fontSize: 13,
       }}
@@ -505,8 +505,8 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 12,
-          padding: "12px 16px",
+          gap: 10,
+          padding: "8px 12px",
           borderRadius: 8,
           border: `1px solid ${borderCol}`,
           backgroundColor: cardBg,
@@ -628,12 +628,12 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-          gap: 12,
+          gap: 10,
         }}
       >
         <div
           style={{
-            padding: "10px 14px",
+            padding: "8px 12px",
             borderRadius: 8,
             border: `1px solid ${borderCol}`,
             backgroundColor: cardBg,
@@ -643,7 +643,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             System Equations / Unknowns
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, fontFamily: "monospace" }}>
             {diagnostics.equationCount} eq / {diagnostics.unknownCount} var
           </div>
           <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
@@ -653,7 +653,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
 
         <div
           style={{
-            padding: "10px 14px",
+            padding: "8px 12px",
             borderRadius: 8,
             border: `1px solid ${borderCol}`,
             backgroundColor: cardBg,
@@ -663,7 +663,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             Algebraic Loops (SCCs)
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, fontFamily: "monospace" }}>
             {diagnostics.loopCount > 0 ? `${diagnostics.loopCount} loops (Max: ${diagnostics.maxLoopSize}D)` : "None ✓"}
           </div>
           <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
@@ -673,7 +673,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
 
         <div
           style={{
-            padding: "10px 14px",
+            padding: "8px 12px",
             borderRadius: 8,
             border: `1px solid ${borderCol}`,
             backgroundColor: cardBg,
@@ -683,7 +683,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             Dynamic ODE States
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, fontFamily: "monospace" }}>
             {stateVariables.length} states (der)
           </div>
           <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
@@ -695,7 +695,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
 
         <div
           style={{
-            padding: "10px 14px",
+            padding: "8px 12px",
             borderRadius: 8,
             border: `1px solid ${borderCol}`,
             backgroundColor: cardBg,
@@ -705,7 +705,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             Total BLT Blocks
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2, fontFamily: "monospace" }}>
             {blocks.length} execution stages
           </div>
           <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>

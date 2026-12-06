@@ -5,9 +5,17 @@
  * Incremental `OntologyBuilder` Coordinator.
  */
 
-import { axiomKey, axiomToTypeAndIris, extractBotLocalityModuleFromAxioms, hashIri64 } from "./axiom-utils.js";
+import {
+  axiomEqual,
+  axiomKey,
+  axiomToTypeAndIris,
+  extractBotLocalityModuleFromAxioms,
+  getAxiomSignature,
+  hashIri64,
+} from "./axiom-utils.js";
 import {
   bgpIndexAddFact,
+  bgpIndexRemoveFact,
   buildBgpIndex,
   estimateTripleCardinalityOnIndex,
   evaluatePropertyPathInMemory,
@@ -15,6 +23,7 @@ import {
   queryBgpOnIndex,
 } from "./bgp-engine.js";
 import { buildJustificationOnState, checkConsistencyOnState } from "./consistency-checker.js";
+import { DerivationCountTable } from "./dred_engine.js";
 import type {
   BgpQuery,
   BgpQueryResult,
@@ -47,6 +56,9 @@ import type {
 } from "./owl2-types.js";
 import { clearReasonerState, indexAxiomIntoState, removeAxiomFromState } from "./reasoner-index.js";
 import {
+  addDataPropertyAssertionInState,
+  addIndividualTypeInState,
+  addObjectPropertyEdgeInState,
   computeAllSuperClassesInState,
   ensureClassInState,
   isDifferentInState,
@@ -57,7 +69,31 @@ import {
   type ReasonerState,
 } from "./reasoner-state.js";
 import { executeShaclRulesOnState, getPropertyValuesOnState, validateShaclOnState } from "./shacl-validator.js";
-import { applySwrlHeadAtom, evaluateSwrlBody } from "./swrl-engine.js";
+import {
+  applySwrlHeadAtom,
+  evaluateSwrlBody,
+  evaluateSwrlBodySeeded,
+  swrlRuleMatchesPredicates,
+} from "./swrl-engine.js";
+import { compileIntSwrlIndex, evaluateSwrlBodyIntAsRecords, type CompiledIntSwrlIndex } from "./swrl_int_engine.js";
+
+/**
+ * Structural accelerator hook for offloading large graph traversals and numeric SHACL validation
+ * (e.g., to WebGPU or native SIMD kernels) while keeping `@modelscript/ontology` zero-dependency.
+ */
+export interface OntologyAccelerator {
+  readonly name: string;
+  computeTransitiveClosure?(
+    propertyIri: string,
+    edges: readonly { subjectIri: string; objectIri: string }[],
+    fromIri: string,
+  ): readonly string[] | null;
+  validateNumericShacl?(
+    shapes: readonly SHACLNodeShape[],
+    dataPropertyAssertions: ReadonlyMap<string, readonly { subjectIri: string; value: string }[]>,
+    focusNodes?: ReadonlySet<string>,
+  ): readonly SHACLViolation[] | null;
+}
 
 /**
  * OWL 2 DL / EL++ / SROIQ(D), SWRL, and SHACL reasoner backed by WebAssembly and indexed graph structures.
@@ -131,6 +167,14 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   private differentIndividualPairs = new Set<string>();
   /** Active DL-safe SWRL rules. */
   private swrlRules: OWL2SwrlRule[] = [];
+  /** Inverted index mapping class IRI to set of member individual IRIs. */
+  private classToIndividuals = new Map<string, Set<string>>();
+  /** Dual index mapping object property IRI -> subject IRI -> set of object IRIs. */
+  private objectPropBySubj = new Map<string, Map<string, Set<string>>>();
+  /** Dual index mapping object property IRI -> object IRI -> set of subject IRIs. */
+  private objectPropByObj = new Map<string, Map<string, Set<string>>>();
+  /** Index mapping data property IRI -> subject IRI -> set of literal values. */
+  private dataPropBySubj = new Map<string, Map<string, Set<string>>>();
 
   /** Whether the ontology has been classified since the last axiom mutation. */
   private _classified = false;
@@ -138,6 +182,18 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   private _revision = 0;
   /** Lazily compiled covering index for BGP conjunctive queries. */
   private _bgpIndex: BgpCompiledIndex | null = null;
+  /** Lazily compiled integer-interned index for dense SWRL rule body evaluation. */
+  private _intSwrlIndex: CompiledIntSwrlIndex | null = null;
+  /** Minimum fact estimate (`individualTypes.size + objectPropertyEdges`) before switching to `_intSwrlIndex`. */
+  private _intSwrlThreshold = 128;
+  /** Counting-based DRed support & derivation table for incremental ABox retractions. */
+  private _derivationCounts: DerivationCountTable = new DerivationCountTable();
+  /** False when hydrated from a warm-start snapshot until a retraction lazily builds `_derivationCounts`. */
+  private _derivationCountsHydrated = true;
+  /** Per-entity index of asserted ABox axioms (`ClassAssertion`, `ObjectPropertyAssertion`, `DataPropertyAssertion`) for O(1) retraction checks & Phase-2 re-derivation. */
+  private _assertedByEntity = new Map<string, Set<OWL2Axiom>>();
+  /** Canonical fact keys materialized into `_axioms` with `sourceLang === "swrl"`. */
+  private _swrlMaterializedFacts = new Set<string>();
   /** Optional native WebAssembly ontology instance. */
   private _wasmInstance: WasmOntologyInstance | null = null;
   /** Reverse IRI lookup table for WASM entity IDs synchronized by this reasoner. */
@@ -146,6 +202,12 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   private _wasmIdToIri = new Map<number, string>();
   /** True if TS-only classification rules inferred object property edges not yet mirrored in WASM. */
   private _wasmEdgesDirty = false;
+  /** Optional structural accelerator for large transitive closure and numeric SHACL workloads. */
+  private _accelerator: OntologyAccelerator | null = null;
+  /** Minimum workload size before delegating to `_accelerator`. */
+  private _acceleratorThreshold = 2500;
+  /** When true, fast-path supported consistency checks directly through `_wasmInstance`. */
+  private _pureWasmReasoning = false;
 
   /** Live shared view of the indexed knowledge base passed to reasoning subsystems without copying. */
   private readonly _kb: ReasonerState = {
@@ -181,6 +243,10 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     objectOneOfMap: this.objectOneOfMap,
     differentIndividualPairs: this.differentIndividualPairs,
     swrlRules: this.swrlRules,
+    classToIndividuals: this.classToIndividuals,
+    objectPropBySubj: this.objectPropBySubj,
+    objectPropByObj: this.objectPropByObj,
+    dataPropBySubj: this.dataPropBySubj,
   };
 
   /** Counts total asserted/inferred object property assertion edges currently held in TS maps. */
@@ -190,6 +256,37 @@ export class WasmOntologyReasoner implements IOWLReasoner {
       total += edges.length;
     }
     return total;
+  }
+
+  /** Counts total asserted/inferred data property assertions across all data properties. */
+  private _countDataPropertyAssertions(): number {
+    let total = 0;
+    for (const assertions of this.dataPropertyAssertions.values()) {
+      total += assertions.length;
+    }
+    return total;
+  }
+
+  /** Returns true when consistency can safely fast-path through the attached WASM module. */
+  private _canUsePureWasmConsistency(): boolean {
+    return (
+      this._pureWasmReasoning &&
+      this._wasmInstance?.ontology_checkConsistency !== undefined &&
+      !this._wasmEdgesDirty &&
+      this.swrlRules.length === 0 &&
+      this.linearConstraints.length === 0 &&
+      this.qualifiedCardinalities.length === 0 &&
+      this.subPropertyChains.length === 0 &&
+      this.negativeObjectAssertions.length === 0 &&
+      this.negativeDataAssertions.length === 0 &&
+      this.objectOneOfMap.size === 0 &&
+      this.asymmetricProperties.size === 0 &&
+      this.irreflexiveProperties.size === 0 &&
+      this.disjointPropertyPairs.size === 0 &&
+      this.functionalDataProperties.size === 0 &&
+      this.inverseFunctionalObjectProperties.size === 0 &&
+      this.differentIndividualPairs.size === 0
+    );
   }
 
   /** Creates a new `WasmOntologyReasoner`, optionally bound to a compiled WASM instance. */
@@ -202,9 +299,40 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     this._wasmInstance = wasmInstance;
   }
 
+  /** Attaches an optional structural accelerator and workload threshold for large graph/SHACL operations. */
+  public setAccelerator(accelerator: OntologyAccelerator | null, threshold: number = 2500): void {
+    this._accelerator = accelerator;
+    this._acceleratorThreshold = Math.max(0, threshold);
+  }
+
+  /** Returns the currently attached structural accelerator, or `null` if none is configured. */
+  public get accelerator(): OntologyAccelerator | null {
+    return this._accelerator;
+  }
+
+  /** Enables or disables pure-WASM fast-path reasoning when a compatible WASM instance is bound. */
+  public setPureWasmReasoning(enabled: boolean): void {
+    this._pureWasmReasoning = enabled;
+  }
+
+  /** Whether pure-WASM fast-path reasoning is currently enabled. */
+  public get isPureWasmReasoning(): boolean {
+    return this._pureWasmReasoning;
+  }
+
+  /** Sets the minimum fact estimate threshold before using the dense integer-interned SWRL engine. */
+  public setIntSwrlThreshold(threshold: number): void {
+    this._intSwrlThreshold = Math.max(0, threshold);
+  }
+
   /** Current lifecycle status of the reasoner. */
   get status(): ReasonerStatus {
     return this._status;
+  }
+
+  /** Whether the ontology is currently classified without pending unpropagated mutations. */
+  get isClassified(): boolean {
+    return this._classified;
   }
 
   /** Monotonically increasing revision number of this reasoner state. */
@@ -282,16 +410,8 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     }
   }
 
-  /** Replaces the current ontology with the given axioms and indexes them. */
-  loadOntology(axioms: readonly OWL2Axiom[]): void {
-    this._status = "loading";
-    this.clear();
-    for (const axiom of axioms) {
-      this._axioms.push(axiom);
-      this.indexAxiom(axiom);
-    }
-
-    // Mirror into attached WASM store if present
+  /** Mirrors `axioms` into the attached WebAssembly ontology store if present. */
+  private _mirrorAxiomsToWasm(axioms: readonly OWL2Axiom[]): void {
     if (this._wasmInstance?.ontology_clear && this._wasmInstance.ontology_addAxiom64) {
       this._wasmInstance.ontology_clear();
       this._wasmIriToId.clear();
@@ -319,6 +439,21 @@ export class WasmOntologyReasoner implements IOWLReasoner {
         if (m.oIri) this._internWasmIri(m.oIri);
       }
     }
+  }
+
+  /** Replaces the current ontology with the given axioms and indexes them. */
+  loadOntology(axioms: readonly OWL2Axiom[]): void {
+    this._status = "loading";
+    this.clear();
+    for (const axiom of axioms) {
+      this._axioms.push(axiom);
+      this.indexAxiom(axiom);
+      this._indexAssertedEntityAxiom(axiom);
+      this._recordAssertedAxiom(axiom);
+    }
+
+    // Mirror into attached WASM store if present
+    this._mirrorAxiomsToWasm(axioms);
 
     this._wasmEdgesDirty = false;
     this._classified = false;
@@ -327,27 +462,323 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     this._status = "ready";
   }
 
+  /**
+   * Hydrates the reasoner directly from a pre-classified warm-start snapshot,
+   * populating taxonomy closures and individual type sets without running `classify()`.
+   */
+  public hydrateFromWarmStart(snapshot: {
+    axioms: readonly OWL2Axiom[];
+    classSuperClosure: Record<string, string[]>;
+    individualTypes: Record<string, string[]>;
+  }): void {
+    this._status = "loading";
+    this.clear();
+    for (const ax of snapshot.axioms) {
+      this._axioms.push(ax);
+      this.indexAxiom(ax);
+      this._indexAssertedEntityAxiom(ax);
+    }
+
+    this._mirrorAxiomsToWasm(snapshot.axioms);
+
+    for (const [cls, supers] of Object.entries(snapshot.classSuperClosure)) {
+      const node = this.ensureClass(cls);
+      if (!node.allSuperClasses) node.allSuperClasses = new Set<string>();
+      if (!node.allSubClasses) node.allSubClasses = new Set<string>();
+      for (const sup of supers) {
+        if (sup === cls) continue;
+        node.allSuperClasses.add(sup);
+        const supNode = this.ensureClass(sup);
+        if (!supNode.allSubClasses) supNode.allSubClasses = new Set<string>();
+        supNode.allSubClasses.add(cls);
+      }
+    }
+    for (const node of this.classes.values()) {
+      if (!node.allSuperClasses) node.allSuperClasses = new Set<string>();
+      if (!node.allSubClasses) node.allSubClasses = new Set<string>();
+    }
+
+    for (const [ind, classes] of Object.entries(snapshot.individualTypes)) {
+      if (!this.individualTypes.has(ind)) {
+        this.individualTypes.set(ind, new Set<string>());
+      }
+      for (const cls of classes) {
+        addIndividualTypeInState(this._kb, ind, cls);
+      }
+    }
+
+    this._derivationCountsHydrated = false;
+    this._wasmEdgesDirty = false;
+    this._classified = true;
+    this._bgpIndex = null;
+    this._intSwrlIndex = null;
+    this._status = "ready";
+    this._revision++;
+  }
+
+  /** Lazily populates `_derivationCounts` if this reasoner was hydrated from a warm-start snapshot. */
+  private _ensureDerivationCountsHydrated(): void {
+    if (this._derivationCountsHydrated) return;
+    this._derivationCounts.clear();
+    for (const ax of this._axioms) {
+      this._recordAssertedAxiom(ax);
+    }
+    for (const [ind, types] of this.individualTypes) {
+      for (const typeIri of types) {
+        const node = this.classes.get(typeIri);
+        if (node?.allSuperClasses) {
+          for (const superIri of node.allSuperClasses) {
+            if (superIri !== typeIri && types.has(superIri)) {
+              this._derivationCounts.recordDerivation(DerivationCountTable.factKey(ind, "rdf:type", superIri), [
+                DerivationCountTable.factKey(ind, "rdf:type", typeIri),
+              ]);
+            }
+          }
+        }
+      }
+    }
+    this._derivationCountsHydrated = true;
+  }
+
+  /** Indexes an asserted ABox axiom into `_assertedByEntity` for O(1) retraction lookups. */
+  private _indexAssertedEntityAxiom(axiom: OWL2Axiom): void {
+    if (axiom.sourceLang === "swrl") return;
+    const add = (entity: string) => {
+      let set = this._assertedByEntity.get(entity);
+      if (!set) {
+        set = new Set<OWL2Axiom>();
+        this._assertedByEntity.set(entity, set);
+      }
+      set.add(axiom);
+    };
+    if (axiom.type === "ClassAssertion") {
+      add(axiom.individualIri);
+    } else if (axiom.type === "ObjectPropertyAssertion") {
+      add(axiom.subjectIri);
+      add(axiom.objectIri);
+    } else if (axiom.type === "DataPropertyAssertion") {
+      add(axiom.subjectIri);
+    }
+  }
+
+  /** Removes a matching asserted ABox axiom from `_assertedByEntity` and returns true if present. */
+  private _removeAssertedEntityAxiom(entity: string, axiom: OWL2Axiom): boolean {
+    const set = this._assertedByEntity.get(entity);
+    if (!set) return false;
+    let found: OWL2Axiom | null = null;
+    for (const candidate of set) {
+      if (axiomEqual(candidate, axiom)) {
+        found = candidate;
+        break;
+      }
+    }
+    if (!found) return false;
+    set.delete(found);
+    if (set.size === 0) this._assertedByEntity.delete(entity);
+    if (axiom.type === "ObjectPropertyAssertion" && axiom.objectIri !== entity) {
+      const otherSet = this._assertedByEntity.get(axiom.objectIri);
+      if (otherSet) {
+        otherSet.delete(found);
+        if (otherSet.size === 0) this._assertedByEntity.delete(axiom.objectIri);
+      }
+    }
+    return true;
+  }
+
+  /** Records an asserted ABox axiom into `_derivationCounts` (skipping SWRL-materialized axioms). */
+  private _recordAssertedAxiom(axiom: OWL2Axiom): void {
+    if (axiom.sourceLang === "swrl") return;
+    if (axiom.type === "ClassAssertion") {
+      this._derivationCounts.recordAssertion(
+        DerivationCountTable.factKey(axiom.individualIri, "rdf:type", axiom.classIri),
+      );
+    } else if (axiom.type === "ObjectPropertyAssertion") {
+      this._derivationCounts.recordAssertion(
+        DerivationCountTable.factKey(axiom.subjectIri, axiom.propertyIri, axiom.objectIri),
+      );
+    } else if (axiom.type === "DataPropertyAssertion") {
+      this._derivationCounts.recordAssertion(
+        DerivationCountTable.factKey(axiom.subjectIri, axiom.propertyIri, axiom.value),
+      );
+    }
+  }
+
+  /** Extracts triple support keys from a bound SWRL rule body. */
+  private _getSwrlBodySupportKeys(body: readonly SWRLAtom[], env: Record<string, string>): string[] {
+    const keys: string[] = [];
+    for (const atom of body) {
+      if (atom.type === "ClassAtom") {
+        const ind = atom.argument.startsWith("?") ? (env[atom.argument] ?? atom.argument) : atom.argument;
+        keys.push(DerivationCountTable.factKey(ind, "rdf:type", atom.classIri));
+      } else if (atom.type === "IndividualPropertyAtom") {
+        const s = atom.argument1.startsWith("?") ? (env[atom.argument1] ?? atom.argument1) : atom.argument1;
+        const o = atom.argument2.startsWith("?") ? (env[atom.argument2] ?? atom.argument2) : atom.argument2;
+        keys.push(DerivationCountTable.factKey(s, atom.propertyIri, o));
+      } else if (atom.type === "DataPropertyAtom") {
+        const s = atom.argument1.startsWith("?") ? (env[atom.argument1] ?? atom.argument1) : atom.argument1;
+        const rawVal = String(atom.argument2);
+        const val = rawVal.startsWith("?") ? (env[rawVal] ?? rawVal) : rawVal;
+        keys.push(DerivationCountTable.factKey(s, atom.propertyIri, val));
+      }
+    }
+    return keys;
+  }
+
+  /** Computes the derived fact key for a bound SWRL head atom, or `null` if non-triple. */
+  private _getSwrlHeadDerivedKey(headAtom: SWRLAtom, env: Record<string, string>): string | null {
+    if (headAtom.type === "ClassAtom") {
+      const ind = headAtom.argument.startsWith("?") ? (env[headAtom.argument] ?? headAtom.argument) : headAtom.argument;
+      return DerivationCountTable.factKey(ind, "rdf:type", headAtom.classIri);
+    }
+    if (headAtom.type === "IndividualPropertyAtom") {
+      const s = headAtom.argument1.startsWith("?")
+        ? (env[headAtom.argument1] ?? headAtom.argument1)
+        : headAtom.argument1;
+      const o = headAtom.argument2.startsWith("?")
+        ? (env[headAtom.argument2] ?? headAtom.argument2)
+        : headAtom.argument2;
+      return DerivationCountTable.factKey(s, headAtom.propertyIri, o);
+    }
+    if (headAtom.type === "DataPropertyAtom") {
+      const s = headAtom.argument1.startsWith("?")
+        ? (env[headAtom.argument1] ?? headAtom.argument1)
+        : headAtom.argument1;
+      const rawVal = String(headAtom.argument2);
+      const val = rawVal.startsWith("?") ? (env[rawVal] ?? rawVal) : rawVal;
+      return DerivationCountTable.factKey(s, headAtom.propertyIri, val);
+    }
+    return null;
+  }
+
+  /** Removes a zero-support `(s, p, o)` fact from `ReasonerState`, SWRL-materialized `_axioms`, and `_bgpIndex`. */
+  private _removeFactFromState(s: string, p: string, o: string, touchedEntities: Set<string>): void {
+    touchedEntities.add(s);
+    const fKey = DerivationCountTable.factKey(s, p, o);
+    const hasSwrlAxiom = this._swrlMaterializedFacts.delete(fKey);
+
+    if (p === "rdf:type") {
+      this.individualTypes.get(s)?.delete(o);
+      const inds = this.classToIndividuals.get(o);
+      if (inds) {
+        inds.delete(s);
+        if (inds.size === 0) this.classToIndividuals.delete(o);
+      }
+      if (hasSwrlAxiom) {
+        for (let i = this._axioms.length - 1; i >= 0; i--) {
+          const ax = this._axioms[i];
+          if (
+            ax &&
+            ax.type === "ClassAssertion" &&
+            ax.sourceLang === "swrl" &&
+            ax.individualIri === s &&
+            ax.classIri === o
+          ) {
+            const last = this._axioms.pop();
+            if (i < this._axioms.length && last !== undefined) this._axioms[i] = last;
+          }
+        }
+      }
+      if (this._bgpIndex) {
+        bgpIndexRemoveFact(this._bgpIndex, s, "rdf:type", o);
+      }
+      return;
+    }
+
+    if (this.objectPropBySubj.get(p)?.get(s)?.has(o)) {
+      const edges = this.objectPropertyAssertions.get(p);
+      if (edges) {
+        for (let i = edges.length - 1; i >= 0; i--) {
+          const e = edges[i];
+          if (e && e.subjectIri === s && e.objectIri === o) {
+            const last = edges.pop();
+            if (i < edges.length && last !== undefined) edges[i] = last;
+            break;
+          }
+        }
+      }
+      const bySubj = this.objectPropBySubj.get(p);
+      const objs = bySubj?.get(s);
+      objs?.delete(o);
+      if (objs && objs.size === 0) bySubj?.delete(s);
+
+      const byObj = this.objectPropByObj.get(p);
+      const subjs = byObj?.get(o);
+      subjs?.delete(s);
+      if (subjs && subjs.size === 0) byObj?.delete(o);
+
+      if (hasSwrlAxiom) {
+        for (let i = this._axioms.length - 1; i >= 0; i--) {
+          const ax = this._axioms[i];
+          if (
+            ax &&
+            ax.type === "ObjectPropertyAssertion" &&
+            ax.sourceLang === "swrl" &&
+            ax.propertyIri === p &&
+            ax.subjectIri === s &&
+            ax.objectIri === o
+          ) {
+            const last = this._axioms.pop();
+            if (i < this._axioms.length && last !== undefined) this._axioms[i] = last;
+          }
+        }
+      }
+      this._wasmEdgesDirty = true;
+      touchedEntities.add(o);
+    }
+
+    if (this.dataPropBySubj.get(p)?.get(s)?.has(o)) {
+      const asserts = this.dataPropertyAssertions.get(p);
+      if (asserts) {
+        for (let i = asserts.length - 1; i >= 0; i--) {
+          const a = asserts[i];
+          if (a && a.subjectIri === s && a.value === o) {
+            const last = asserts.pop();
+            if (i < asserts.length && last !== undefined) asserts[i] = last;
+            break;
+          }
+        }
+      }
+      const bySubj = this.dataPropBySubj.get(p);
+      const vals = bySubj?.get(s);
+      vals?.delete(o);
+      if (vals && vals.size === 0) bySubj?.delete(s);
+
+      if (hasSwrlAxiom) {
+        for (let i = this._axioms.length - 1; i >= 0; i--) {
+          const ax = this._axioms[i];
+          if (
+            ax &&
+            ax.type === "DataPropertyAssertion" &&
+            ax.sourceLang === "swrl" &&
+            ax.propertyIri === p &&
+            ax.subjectIri === s &&
+            ax.value === o
+          ) {
+            const last = this._axioms.pop();
+            if (i < this._axioms.length && last !== undefined) this._axioms[i] = last;
+          }
+        }
+      }
+    }
+
+    if (this._bgpIndex) {
+      bgpIndexRemoveFact(this._bgpIndex, s, p, o);
+    }
+  }
+
   /** Returns true if the current ontology + delta can be maintained via fast O(Δ) incremental updates. */
   private _canApplyIncrementally(delta: OWL2AxiomDelta): boolean {
     if (!this._classified) return false;
     if (
-      this.swrlRules.length > 0 ||
       this.functionalObjectProperties.size > 0 ||
       this.inverseFunctionalObjectProperties.size > 0 ||
       this.reflexiveProperties.size > 0 ||
       this.subPropertyChains.length > 0 ||
       this.objectOneOfMap.size > 0 ||
-      this.sameIndividualGroups.size > 0 ||
-      this.disjointPairs.size > 0 ||
-      this.disjointPropertyPairs.size > 0 ||
-      this.asymmetricProperties.size > 0 ||
-      this.irreflexiveProperties.size > 0 ||
-      this.differentIndividualPairs.size > 0
+      this.sameIndividualGroups.size > 0
     ) {
       return false;
     }
-    // Retractions with active sub-property or domain/range rules fall back to full classify for exactness;
-    // additive-only deltas propagate sub-properties and domains/ranges incrementally in O(Δ)!
     const hasPropRules =
       this.subObjectPropertyEdges.size > 0 ||
       this.subDataPropertyEdges.size > 0 ||
@@ -355,7 +786,18 @@ export class WasmOntologyReasoner implements IOWLReasoner {
       this.objectPropertyRanges.size > 0 ||
       this.dataPropertyDomains.size > 0 ||
       this.dataPropertyRanges.size > 0;
-    if (delta.retractions.length > 0 && hasPropRules) {
+    // Allow ABox retractions incrementally via DRed even when SWRL or property rules are active;
+    // fall back to full classify on the first retraction after warm-start hydration (when SWRL/property
+    // derivation hyperedges have not been materialized yet) or when SubClassOf retractions interact with rules.
+    if (
+      delta.retractions.length > 0 &&
+      !this._derivationCountsHydrated &&
+      (this.swrlRules.length > 0 || hasPropRules)
+    ) {
+      return false;
+    }
+    const hasSubClassRetraction = delta.retractions.some((ax) => ax.type === "SubClassOf");
+    if (hasSubClassRetraction && (this.swrlRules.length > 0 || hasPropRules)) {
       return false;
     }
     const isSimple = (ax: OWL2Axiom): boolean =>
@@ -377,6 +819,125 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     return true;
   }
 
+  /** Propagates `classIri` and its inferred superclasses onto `individualIri`, updating BGP & touched predicates. */
+  private _propagateClassClosure(individualIri: string, classIri: string, touchedPredicates?: Set<string>): void {
+    const baseKey = DerivationCountTable.factKey(individualIri, "rdf:type", classIri);
+    if (addIndividualTypeInState(this._kb, individualIri, classIri)) {
+      this._bgpIndexAddFact(individualIri, "rdf:type", classIri);
+      touchedPredicates?.add(classIri);
+    }
+    const clsNode = this.classes.get(classIri);
+    if (clsNode?.allSuperClasses) {
+      for (const sup of clsNode.allSuperClasses) {
+        if (sup === classIri) continue;
+        this._derivationCounts.recordDerivation(DerivationCountTable.factKey(individualIri, "rdf:type", sup), [
+          baseKey,
+        ]);
+        if (addIndividualTypeInState(this._kb, individualIri, sup)) {
+          this._bgpIndexAddFact(individualIri, "rdf:type", sup);
+          touchedPredicates?.add(sup);
+        }
+      }
+    }
+  }
+
+  /** Propagates an object property edge across `SubObjectPropertyOf`, domains, ranges, and their superclasses. */
+  private _propagateObjectPropertyClosure(
+    propertyIri: string,
+    subjectIri: string,
+    objectIri: string,
+    touchedPredicates?: Set<string>,
+  ): void {
+    const propQueue = [propertyIri];
+    const visitedProps = new Set<string>([propertyIri]);
+
+    while (propQueue.length > 0) {
+      const pIri = propQueue.pop();
+      if (pIri === undefined) continue;
+      const propFactKey = DerivationCountTable.factKey(subjectIri, pIri, objectIri);
+      if (addObjectPropertyEdgeInState(this._kb, pIri, subjectIri, objectIri)) {
+        touchedPredicates?.add(pIri);
+      }
+      this._bgpIndexAddFact(subjectIri, pIri, objectIri);
+
+      const doms = this.objectPropertyDomains.get(pIri);
+      if (doms) {
+        for (const d of doms) {
+          this._derivationCounts.recordDerivation(DerivationCountTable.factKey(subjectIri, "rdf:type", d), [
+            propFactKey,
+          ]);
+          this._propagateClassClosure(subjectIri, d, touchedPredicates);
+        }
+      }
+      const rngs = this.objectPropertyRanges.get(pIri);
+      if (rngs) {
+        for (const r of rngs) {
+          this._derivationCounts.recordDerivation(DerivationCountTable.factKey(objectIri, "rdf:type", r), [
+            propFactKey,
+          ]);
+          this._propagateClassClosure(objectIri, r, touchedPredicates);
+        }
+      }
+      const supProps = this.subObjectPropertyEdges.get(pIri);
+      if (supProps) {
+        for (const sp of supProps) {
+          if (sp !== pIri) {
+            this._derivationCounts.recordDerivation(DerivationCountTable.factKey(subjectIri, sp, objectIri), [
+              propFactKey,
+            ]);
+          }
+          if (!visitedProps.has(sp)) {
+            visitedProps.add(sp);
+            propQueue.push(sp);
+          }
+        }
+      }
+    }
+  }
+
+  /** Propagates a data property assertion across `SubDataPropertyOf`, domains, and their superclasses. */
+  private _propagateDataPropertyClosure(
+    propertyIri: string,
+    subjectIri: string,
+    value: string,
+    touchedPredicates?: Set<string>,
+  ): void {
+    const propQueue = [propertyIri];
+    const visitedProps = new Set<string>([propertyIri]);
+
+    while (propQueue.length > 0) {
+      const pIri = propQueue.pop();
+      if (pIri === undefined) continue;
+      const propFactKey = DerivationCountTable.factKey(subjectIri, pIri, value);
+      if (addDataPropertyAssertionInState(this._kb, pIri, subjectIri, value)) {
+        touchedPredicates?.add(pIri);
+      }
+      this._bgpIndexAddFact(subjectIri, pIri, value);
+
+      const doms = this.dataPropertyDomains.get(pIri);
+      if (doms) {
+        for (const d of doms) {
+          this._derivationCounts.recordDerivation(DerivationCountTable.factKey(subjectIri, "rdf:type", d), [
+            propFactKey,
+          ]);
+          this._propagateClassClosure(subjectIri, d, touchedPredicates);
+        }
+      }
+      const supProps = this.subDataPropertyEdges.get(pIri);
+      if (supProps) {
+        for (const sp of supProps) {
+          if (sp !== pIri) {
+            this._derivationCounts.recordDerivation(DerivationCountTable.factKey(subjectIri, sp, value), [propFactKey]);
+          }
+          if (!visitedProps.has(sp)) {
+            visitedProps.add(sp);
+            propQueue.push(sp);
+          }
+        }
+      }
+    }
+  }
+
   /** Appends a single fact into the live `_bgpIndex` if already compiled. */
   private _bgpIndexAddFact(s: string, p: string, o: string): void {
     if (!this._bgpIndex) return;
@@ -386,6 +947,7 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   /** Incrementally applies a set of axiom retractions and assertions. */
   applyDelta(delta: OWL2AxiomDelta): void {
     this._revision++;
+    this._intSwrlIndex = null;
     const canIncremental = this._canApplyIncrementally(delta);
 
     // Sync to attached WASM store using batched DRed (Phase 1 over-delete + Phase 2 once)
@@ -398,6 +960,8 @@ export class WasmOntologyReasoner implements IOWLReasoner {
       for (const axiom of delta.assertions) {
         this._axioms.push(axiom);
         this.indexAxiom(axiom);
+        this._indexAssertedEntityAxiom(axiom);
+        this._recordAssertedAxiom(axiom);
       }
       if (delta.retractions.length > 0) {
         const remainingAxioms = [...this._axioms];
@@ -405,6 +969,8 @@ export class WasmOntologyReasoner implements IOWLReasoner {
         for (const axiom of remainingAxioms) {
           this._axioms.push(axiom);
           this.indexAxiom(axiom);
+          this._indexAssertedEntityAxiom(axiom);
+          this._recordAssertedAxiom(axiom);
         }
       }
       this._classified = false;
@@ -415,10 +981,20 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     // Fast O(Δ) Incremental Maintenance (DRed for retractions + incremental closure for assertions)
     const affectedClasses = new Set<string>();
     const affectedIndividuals = new Set<string>();
+    const touchedPredicates = new Set<string>();
+    const seedIndividuals = new Set<string>();
 
-    // 1. Retractions (local DRed)
+    // 1. Retractions (counting DRed + local TBox DRed)
     if (delta.retractions.length > 0) {
-      this._bgpIndex = null; // rebuild lazily on next BGP query
+      this._ensureDerivationCountsHydrated();
+      const hasSubClassRetraction = delta.retractions.some((ax) => ax.type === "SubClassOf");
+      if (hasSubClassRetraction) {
+        this._bgpIndex = null; // rebuild lazily on next BGP query when TBox hierarchy changes
+      }
+
+      const allDeadKeys = new Set<string>();
+      const touchedEntities = new Set<string>();
+
       for (const axiom of delta.retractions) {
         if (axiom.type === "SubClassOf") {
           const subNode = this.classes.get(axiom.subClassIri);
@@ -426,10 +1002,59 @@ export class WasmOntologyReasoner implements IOWLReasoner {
           if (subNode?.allSubClasses) {
             for (const desc of subNode.allSubClasses) affectedClasses.add(desc);
           }
+          this.removeAxiom(axiom);
         } else if (axiom.type === "ClassAssertion") {
-          affectedIndividuals.add(axiom.individualIri);
+          const existed = this._removeAssertedEntityAxiom(axiom.individualIri, axiom);
+          this.removeAxiom(axiom);
+          if (existed) {
+            const factKey = DerivationCountTable.factKey(axiom.individualIri, "rdf:type", axiom.classIri);
+            const deadKeys = this._derivationCounts.retractAndPruneCycles(factKey);
+            for (const dk of deadKeys) allDeadKeys.add(dk);
+            if (hasSubClassRetraction) {
+              affectedIndividuals.add(axiom.individualIri);
+            } else if (this._derivationCounts.isSupported(factKey)) {
+              addIndividualTypeInState(this._kb, axiom.individualIri, axiom.classIri);
+            } else {
+              touchedEntities.add(axiom.individualIri);
+            }
+          }
+        } else if (axiom.type === "ObjectPropertyAssertion") {
+          const existed = this._removeAssertedEntityAxiom(axiom.subjectIri, axiom);
+          this.removeAxiom(axiom);
+          if (existed) {
+            const factKey = DerivationCountTable.factKey(axiom.subjectIri, axiom.propertyIri, axiom.objectIri);
+            const deadKeys = this._derivationCounts.retractAndPruneCycles(factKey);
+            for (const dk of deadKeys) allDeadKeys.add(dk);
+            if (this._derivationCounts.isSupported(factKey)) {
+              addObjectPropertyEdgeInState(this._kb, axiom.propertyIri, axiom.subjectIri, axiom.objectIri);
+            } else {
+              touchedEntities.add(axiom.subjectIri);
+              touchedEntities.add(axiom.objectIri);
+            }
+          }
+        } else if (axiom.type === "DataPropertyAssertion") {
+          const existed = this._removeAssertedEntityAxiom(axiom.subjectIri, axiom);
+          this.removeAxiom(axiom);
+          if (existed) {
+            const factKey = DerivationCountTable.factKey(axiom.subjectIri, axiom.propertyIri, axiom.value);
+            const deadKeys = this._derivationCounts.retractAndPruneCycles(factKey);
+            for (const dk of deadKeys) allDeadKeys.add(dk);
+            if (this._derivationCounts.isSupported(factKey)) {
+              addDataPropertyAssertionInState(this._kb, axiom.propertyIri, axiom.subjectIri, axiom.value);
+            } else {
+              touchedEntities.add(axiom.subjectIri);
+            }
+          }
+        } else {
+          this.removeAxiom(axiom);
         }
-        this.removeAxiom(axiom);
+      }
+
+      // Remove cascaded zero-support derived facts from state & update _bgpIndex in-place
+      for (const dk of allDeadKeys) {
+        const parsed = DerivationCountTable.parseFactKey(dk);
+        if (!parsed) continue;
+        this._removeFactFromState(parsed.s, parsed.p, parsed.o, touchedEntities);
       }
 
       // Phase 1+2 local DRed for affected classes only
@@ -453,33 +1078,57 @@ export class WasmOntologyReasoner implements IOWLReasoner {
           }
         }
         // Any individual currently typed with an affected class needs local type re-derivation
-        for (const [ind, types] of this.individualTypes) {
-          for (const cls of affectedClasses) {
-            if (types.has(cls)) {
-              affectedIndividuals.add(ind);
-              break;
+        for (const cls of affectedClasses) {
+          const inds = this.classToIndividuals.get(cls);
+          if (inds) {
+            for (const ind of inds) affectedIndividuals.add(ind);
+          }
+        }
+      }
+
+      // Local type re-derivation for affected individuals only (on SubClassOf retraction)
+      if (affectedIndividuals.size > 0) {
+        for (const ind of affectedIndividuals) {
+          this._derivationCounts.removeTypeDerivationsForIndividual(ind);
+          const types = this.individualTypes.get(ind);
+          if (types) {
+            for (const oldCls of types) {
+              const inds = this.classToIndividuals.get(oldCls);
+              if (inds) {
+                inds.delete(ind);
+                if (inds.size === 0) this.classToIndividuals.delete(oldCls);
+              }
+            }
+            types.clear();
+          }
+        }
+        for (const ind of affectedIndividuals) {
+          const entityAxioms = this._assertedByEntity.get(ind);
+          if (!entityAxioms) continue;
+          for (const ax of entityAxioms) {
+            if (ax.type === "ClassAssertion" && ax.individualIri === ind) {
+              this._propagateClassClosure(ax.individualIri, ax.classIri, touchedPredicates);
             }
           }
         }
       }
 
-      // Local type re-derivation for affected individuals only
-      if (affectedIndividuals.size > 0) {
-        for (const ind of affectedIndividuals) {
-          const types = this.individualTypes.get(ind);
-          if (types) types.clear();
-        }
-        for (const ax of this._axioms) {
-          if (ax.type === "ClassAssertion" && affectedIndividuals.has(ax.individualIri)) {
-            let types = this.individualTypes.get(ax.individualIri);
-            if (!types) {
-              types = new Set();
-              this.individualTypes.set(ax.individualIri, types);
-            }
-            types.add(ax.classIri);
-            const clsNode = this.classes.get(ax.classIri);
-            if (clsNode?.allSuperClasses) {
-              for (const sup of clsNode.allSuperClasses) types.add(sup);
+      // Phase 2 Re-derive safeguard for surviving assertions on touched entities (O(deg) via _assertedByEntity)
+      if (touchedEntities.size > 0) {
+        const visitedAxioms = new Set<OWL2Axiom>();
+        for (const te of touchedEntities) {
+          seedIndividuals.add(te);
+          const entityAxioms = this._assertedByEntity.get(te);
+          if (!entityAxioms) continue;
+          for (const ax of entityAxioms) {
+            if (visitedAxioms.has(ax)) continue;
+            visitedAxioms.add(ax);
+            if (ax.type === "ClassAssertion") {
+              this._propagateClassClosure(ax.individualIri, ax.classIri, touchedPredicates);
+            } else if (ax.type === "ObjectPropertyAssertion") {
+              this._propagateObjectPropertyClosure(ax.propertyIri, ax.subjectIri, ax.objectIri, touchedPredicates);
+            } else if (ax.type === "DataPropertyAssertion") {
+              this._propagateDataPropertyClosure(ax.propertyIri, ax.subjectIri, ax.value, touchedPredicates);
             }
           }
         }
@@ -490,6 +1139,10 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     for (const axiom of delta.assertions) {
       this._axioms.push(axiom);
       this.indexAxiom(axiom);
+      this._indexAssertedEntityAxiom(axiom);
+      if (this._derivationCountsHydrated) {
+        this._recordAssertedAxiom(axiom);
+      }
 
       if (axiom.type === "ClassDeclaration") {
         const node = this.ensureClass(axiom.iri);
@@ -520,133 +1173,121 @@ export class WasmOntologyReasoner implements IOWLReasoner {
         }
         this._bgpIndexAddFact(axiom.subClassIri, "rdfs:subClassOf", axiom.superClassIri);
 
-        // Propagate new superclasses to existing individuals of subGroup
-        const subSet = new Set(subGroup);
-        for (const [ind, types] of this.individualTypes) {
-          let matched = false;
-          for (const d of subSet) {
-            if (types.has(d)) {
-              matched = true;
-              break;
-            }
+        // Propagate new superclasses to existing individuals of subGroup via classToIndividuals
+        const candidateInds = new Set<string>();
+        for (const d of subGroup) {
+          const inds = this.classToIndividuals.get(d);
+          if (inds) {
+            for (const ind of inds) candidateInds.add(ind);
           }
-          if (matched) {
-            for (const sup of newSupers) {
-              if (!types.has(sup)) {
-                types.add(sup);
-                this._bgpIndexAddFact(ind, "rdf:type", sup);
+        }
+        for (const ind of candidateInds) {
+          seedIndividuals.add(ind);
+          const indTypes = this.individualTypes.get(ind);
+          for (const sup of newSupers) {
+            if (indTypes && this._derivationCountsHydrated) {
+              for (const d of subGroup) {
+                if (sup !== d && indTypes.has(d)) {
+                  this._derivationCounts.recordDerivation(DerivationCountTable.factKey(ind, "rdf:type", sup), [
+                    DerivationCountTable.factKey(ind, "rdf:type", d),
+                  ]);
+                }
               }
+            }
+            if (addIndividualTypeInState(this._kb, ind, sup)) {
+              this._bgpIndexAddFact(ind, "rdf:type", sup);
+              touchedPredicates.add(sup);
             }
           }
         }
       } else if (axiom.type === "ClassAssertion") {
-        const types = this.individualTypes.get(axiom.individualIri)!;
+        seedIndividuals.add(axiom.individualIri);
         this._bgpIndexAddFact(axiom.individualIri, "rdf:type", axiom.classIri);
-        const clsNode = this.classes.get(axiom.classIri);
-        if (clsNode?.allSuperClasses) {
-          for (const sup of clsNode.allSuperClasses) {
-            types.add(sup);
-            this._bgpIndexAddFact(axiom.individualIri, "rdf:type", sup);
-          }
-        }
+        touchedPredicates.add(axiom.classIri);
+        this._propagateClassClosure(axiom.individualIri, axiom.classIri, touchedPredicates);
       } else if (axiom.type === "ObjectPropertyAssertion") {
-        // Incrementally propagate SubObjectPropertyOf closure + ObjectPropertyDomain/Range + superclasses
-        const propQueue = [axiom.propertyIri];
-        const visitedProps = new Set<string>([axiom.propertyIri]);
-        const addTypeAndSupers = (ind: string, cls: string) => {
-          let types = this.individualTypes.get(ind);
-          if (!types) {
-            types = new Set();
-            this.individualTypes.set(ind, types);
-          }
-          if (!types.has(cls)) {
-            types.add(cls);
-            this._bgpIndexAddFact(ind, "rdf:type", cls);
-          }
-          const clsNode = this.classes.get(cls);
-          if (clsNode?.allSuperClasses) {
-            for (const sup of clsNode.allSuperClasses) {
-              if (!types.has(sup)) {
-                types.add(sup);
-                this._bgpIndexAddFact(ind, "rdf:type", sup);
-              }
-            }
-          }
-        };
-
-        while (propQueue.length > 0) {
-          const pIri = propQueue.pop()!;
-          const edges = this.objectPropertyAssertions.get(pIri) ?? [];
-          if (!edges.some((e) => e.subjectIri === axiom.subjectIri && e.objectIri === axiom.objectIri)) {
-            edges.push({ subjectIri: axiom.subjectIri, objectIri: axiom.objectIri });
-            this.objectPropertyAssertions.set(pIri, edges);
-          }
-          this._bgpIndexAddFact(axiom.subjectIri, pIri, axiom.objectIri);
-
-          const doms = this.objectPropertyDomains.get(pIri);
-          if (doms) {
-            for (const d of doms) addTypeAndSupers(axiom.subjectIri, d);
-          }
-          const rngs = this.objectPropertyRanges.get(pIri);
-          if (rngs) {
-            for (const r of rngs) addTypeAndSupers(axiom.objectIri, r);
-          }
-          const supProps = this.subObjectPropertyEdges.get(pIri);
-          if (supProps) {
-            for (const sp of supProps) {
-              if (!visitedProps.has(sp)) {
-                visitedProps.add(sp);
-                propQueue.push(sp);
-              }
-            }
-          }
-        }
+        seedIndividuals.add(axiom.subjectIri);
+        seedIndividuals.add(axiom.objectIri);
+        touchedPredicates.add(axiom.propertyIri);
+        this._propagateObjectPropertyClosure(axiom.propertyIri, axiom.subjectIri, axiom.objectIri, touchedPredicates);
       } else if (axiom.type === "DataPropertyAssertion") {
-        // Incrementally propagate SubDataPropertyOf closure + DataPropertyDomain
-        const propQueue = [axiom.propertyIri];
-        const visitedProps = new Set<string>([axiom.propertyIri]);
-        while (propQueue.length > 0) {
-          const pIri = propQueue.pop()!;
-          const asserts = this.dataPropertyAssertions.get(pIri) ?? [];
-          if (!asserts.some((a) => a.subjectIri === axiom.subjectIri && a.value === axiom.value)) {
-            asserts.push({ subjectIri: axiom.subjectIri, value: axiom.value });
-            this.dataPropertyAssertions.set(pIri, asserts);
-          }
-          this._bgpIndexAddFact(axiom.subjectIri, pIri, axiom.value);
+        seedIndividuals.add(axiom.subjectIri);
+        touchedPredicates.add(axiom.propertyIri);
+        this._propagateDataPropertyClosure(axiom.propertyIri, axiom.subjectIri, axiom.value, touchedPredicates);
+      }
+    }
 
-          const doms = this.dataPropertyDomains.get(pIri);
-          if (doms) {
-            let types = this.individualTypes.get(axiom.subjectIri);
-            if (!types) {
-              types = new Set();
-              this.individualTypes.set(axiom.subjectIri, types);
-            }
-            for (const d of doms) {
-              if (!types.has(d)) {
-                types.add(d);
-                this._bgpIndexAddFact(axiom.subjectIri, "rdf:type", d);
+    // Targeted semi-naive SWRL fixpoint loop for incremental deltas (delta-seeded when small)
+    if (this.swrlRules.length > 0 && touchedPredicates.size > 0) {
+      let activeTouched = touchedPredicates;
+      let activeSeeds: Set<string> = seedIndividuals;
+      let swrlPasses = 0;
+      while (activeTouched.size > 0 && swrlPasses < 25) {
+        swrlPasses++;
+        const nextTouched = new Set<string>();
+        const nextSeeds = new Set<string>();
+        const useSeeded = activeSeeds.size > 0 && activeSeeds.size <= 256;
+        for (const rule of this.swrlRules) {
+          if (!swrlRuleMatchesPredicates(rule, activeTouched)) continue;
+          const bindings = useSeeded
+            ? evaluateSwrlBodySeeded(this._kb, rule.body, activeSeeds)
+            : this.evaluateSwrlBody(rule.body);
+          for (const env of bindings) {
+            const supportKeys = this._derivationCountsHydrated ? this._getSwrlBodySupportKeys(rule.body, env) : [];
+            for (const headAtom of rule.head) {
+              const derivedKey = this._derivationCountsHydrated ? this._getSwrlHeadDerivedKey(headAtom, env) : null;
+              const added = this.applySwrlHeadAtom(headAtom, env);
+              if (derivedKey !== null && supportKeys.length > 0) {
+                this._derivationCounts.recordDerivation(derivedKey, supportKeys);
               }
-              const clsNode = this.classes.get(d);
-              if (clsNode?.allSuperClasses) {
-                for (const sup of clsNode.allSuperClasses) {
-                  if (!types.has(sup)) {
-                    types.add(sup);
-                    this._bgpIndexAddFact(axiom.subjectIri, "rdf:type", sup);
+              if (added) {
+                if (derivedKey !== null) this._swrlMaterializedFacts.add(derivedKey);
+                this._intSwrlIndex = null;
+                if (headAtom.type === "ClassAtom") {
+                  const ind = headAtom.argument.startsWith("?")
+                    ? (env[headAtom.argument] ?? headAtom.argument)
+                    : headAtom.argument;
+                  nextSeeds.add(ind);
+                  this._bgpIndexAddFact(ind, "rdf:type", headAtom.classIri);
+                  nextTouched.add(headAtom.classIri);
+                  this._propagateClassClosure(ind, headAtom.classIri, nextTouched);
+                } else if (headAtom.type === "IndividualPropertyAtom") {
+                  const s = headAtom.argument1.startsWith("?")
+                    ? (env[headAtom.argument1] ?? headAtom.argument1)
+                    : headAtom.argument1;
+                  const o = headAtom.argument2.startsWith("?")
+                    ? (env[headAtom.argument2] ?? headAtom.argument2)
+                    : headAtom.argument2;
+                  nextSeeds.add(s);
+                  nextSeeds.add(o);
+                  this._wasmEdgesDirty = true;
+                  nextTouched.add(headAtom.propertyIri);
+                  this._propagateObjectPropertyClosure(headAtom.propertyIri, s, o, nextTouched);
+                } else if (headAtom.type === "DataPropertyAtom") {
+                  const s = headAtom.argument1.startsWith("?")
+                    ? (env[headAtom.argument1] ?? headAtom.argument1)
+                    : headAtom.argument1;
+                  const rawVal = String(headAtom.argument2);
+                  const val = rawVal.startsWith("?") ? (env[rawVal] ?? rawVal) : rawVal;
+                  nextSeeds.add(s);
+                  nextTouched.add(headAtom.propertyIri);
+                  this._propagateDataPropertyClosure(headAtom.propertyIri, s, val, nextTouched);
+                } else if (headAtom.type === "SameIndividualAtom") {
+                  const a1 = headAtom.argument1.startsWith("?")
+                    ? (env[headAtom.argument1] ?? headAtom.argument1)
+                    : headAtom.argument1;
+                  nextSeeds.add(a1);
+                  const types = this.individualTypes.get(a1);
+                  if (types) {
+                    for (const t of types) nextTouched.add(t);
                   }
                 }
               }
             }
           }
-          const supProps = this.subDataPropertyEdges.get(pIri);
-          if (supProps) {
-            for (const sp of supProps) {
-              if (!visitedProps.has(sp)) {
-                visitedProps.add(sp);
-                propQueue.push(sp);
-              }
-            }
-          }
         }
+        activeTouched = nextTouched;
+        activeSeeds = nextSeeds;
       }
     }
 
@@ -661,6 +1302,12 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   classify(): void {
     this._status = "classifying";
     this._bgpIndex = null;
+    this._intSwrlIndex = null;
+    this._derivationCounts.clear();
+    this._derivationCountsHydrated = true;
+    for (const ax of this._axioms) {
+      this._recordAssertedAxiom(ax);
+    }
     const preClassifyEdgeCount = this._wasmInstance ? this._countObjectPropertyEdges() : 0;
 
     for (const node of this.classes.values()) {
@@ -689,6 +1336,7 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     while (outerChanged && outerRounds < 10) {
       outerChanged = false;
       outerRounds++;
+      this._intSwrlIndex = null;
 
       // Saturate SubObjectPropertyOf and SubDataPropertyOf hierarchies
       if (this.subObjectPropertyEdges.size > 0) {
@@ -701,15 +1349,18 @@ export class WasmOntologyReasoner implements IOWLReasoner {
             const subEdges = this.objectPropertyAssertions.get(subP);
             if (!subEdges || subEdges.length === 0) continue;
             for (const supP of superSet) {
-              const supEdges = this.objectPropertyAssertions.get(supP) ?? [];
               for (const e of subEdges) {
-                if (!supEdges.some((ex) => ex.subjectIri === e.subjectIri && ex.objectIri === e.objectIri)) {
-                  supEdges.push({ subjectIri: e.subjectIri, objectIri: e.objectIri });
+                if (supP !== subP) {
+                  this._derivationCounts.recordDerivation(
+                    DerivationCountTable.factKey(e.subjectIri, supP, e.objectIri),
+                    [DerivationCountTable.factKey(e.subjectIri, subP, e.objectIri)],
+                  );
+                }
+                if (addObjectPropertyEdgeInState(this._kb, supP, e.subjectIri, e.objectIri)) {
                   propChanged = true;
                   outerChanged = true;
                 }
               }
-              this.objectPropertyAssertions.set(supP, supEdges);
             }
           }
         }
@@ -725,15 +1376,17 @@ export class WasmOntologyReasoner implements IOWLReasoner {
             const subAsserts = this.dataPropertyAssertions.get(subP);
             if (!subAsserts || subAsserts.length === 0) continue;
             for (const supP of superSet) {
-              const supAsserts = this.dataPropertyAssertions.get(supP) ?? [];
               for (const a of subAsserts) {
-                if (!supAsserts.some((ex) => ex.subjectIri === a.subjectIri && ex.value === a.value)) {
-                  supAsserts.push({ subjectIri: a.subjectIri, value: a.value });
+                if (supP !== subP) {
+                  this._derivationCounts.recordDerivation(DerivationCountTable.factKey(a.subjectIri, supP, a.value), [
+                    DerivationCountTable.factKey(a.subjectIri, subP, a.value),
+                  ]);
+                }
+                if (addDataPropertyAssertionInState(this._kb, supP, a.subjectIri, a.value)) {
                   dataPropChanged = true;
                   outerChanged = true;
                 }
               }
-              this.dataPropertyAssertions.set(supP, supAsserts);
             }
           }
         }
@@ -741,32 +1394,26 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
       // Reflexive object properties: R(x, x) for all known individuals x
       for (const propIri of this.reflexiveProperties) {
-        const edges = this.objectPropertyAssertions.get(propIri) ?? [];
         for (const indIri of this.individualTypes.keys()) {
-          if (!edges.some((e) => e.subjectIri === indIri && e.objectIri === indIri)) {
-            edges.push({ subjectIri: indIri, objectIri: indIri });
+          if (addObjectPropertyEdgeInState(this._kb, propIri, indIri, indIri)) {
             outerChanged = true;
           }
         }
-        this.objectPropertyAssertions.set(propIri, edges);
       }
 
       // Functional property unification
       for (const propIri of this.functionalObjectProperties) {
-        const edges = this.objectPropertyAssertions.get(propIri) ?? [];
-        const bySubject = new Map<string, string[]>();
-        for (const e of edges) {
-          const list = bySubject.get(e.subjectIri) ?? [];
-          list.push(e.objectIri);
-          bySubject.set(e.subjectIri, list);
-        }
-        for (const [, objs] of bySubject) {
-          if (objs.length > 1) {
-            for (let i = 0; i < objs.length; i++) {
-              for (let j = i + 1; j < objs.length; j++) {
-                const o1 = objs[i]!;
-                const o2 = objs[j]!;
-                if (this.unifyIndividuals(o1, o2)) outerChanged = true;
+        const bySubj = this.objectPropBySubj.get(propIri);
+        if (!bySubj) continue;
+        for (const objs of bySubj.values()) {
+          if (objs.size > 1) {
+            const objArr = Array.from(objs);
+            const first = objArr[0];
+            if (first === undefined) continue;
+            for (let i = 1; i < objArr.length; i++) {
+              const other = objArr[i];
+              if (other !== undefined && this.unifyIndividuals(first, other)) {
+                outerChanged = true;
               }
             }
           }
@@ -775,20 +1422,17 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
       // InverseFunctional property unification
       for (const propIri of this.inverseFunctionalObjectProperties) {
-        const edges = this.objectPropertyAssertions.get(propIri) ?? [];
-        const byObject = new Map<string, string[]>();
-        for (const e of edges) {
-          const list = byObject.get(e.objectIri) ?? [];
-          list.push(e.subjectIri);
-          byObject.set(e.objectIri, list);
-        }
-        for (const [, subjs] of byObject) {
-          if (subjs.length > 1) {
-            for (let i = 0; i < subjs.length; i++) {
-              for (let j = i + 1; j < subjs.length; j++) {
-                const s1 = subjs[i]!;
-                const s2 = subjs[j]!;
-                if (this.unifyIndividuals(s1, s2)) outerChanged = true;
+        const byObj = this.objectPropByObj.get(propIri);
+        if (!byObj) continue;
+        for (const subjs of byObj.values()) {
+          if (subjs.size > 1) {
+            const subjArr = Array.from(subjs);
+            const first = subjArr[0];
+            if (first === undefined) continue;
+            for (let i = 1; i < subjArr.length; i++) {
+              const other = subjArr[i];
+              if (other !== undefined && this.unifyIndividuals(first, other)) {
+                outerChanged = true;
               }
             }
           }
@@ -797,96 +1441,132 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
       // ObjectPropertyDomain, ObjectPropertyRange, DataPropertyDomain propagation
       for (const [propIri, domains] of this.objectPropertyDomains) {
-        const edges = this.objectPropertyAssertions.get(propIri) ?? [];
+        const edges = this.objectPropertyAssertions.get(propIri);
+        if (!edges) continue;
         for (const e of edges) {
-          const types = this.individualTypes.get(e.subjectIri) ?? new Set();
+          const supKey = DerivationCountTable.factKey(e.subjectIri, propIri, e.objectIri);
           for (const domIri of domains) {
-            if (!types.has(domIri)) {
-              types.add(domIri);
+            this._derivationCounts.recordDerivation(DerivationCountTable.factKey(e.subjectIri, "rdf:type", domIri), [
+              supKey,
+            ]);
+            if (addIndividualTypeInState(this._kb, e.subjectIri, domIri)) {
               outerChanged = true;
             }
           }
-          this.individualTypes.set(e.subjectIri, types);
         }
       }
       for (const [propIri, ranges] of this.objectPropertyRanges) {
-        const edges = this.objectPropertyAssertions.get(propIri) ?? [];
+        const edges = this.objectPropertyAssertions.get(propIri);
+        if (!edges) continue;
         for (const e of edges) {
-          const types = this.individualTypes.get(e.objectIri) ?? new Set();
+          const supKey = DerivationCountTable.factKey(e.subjectIri, propIri, e.objectIri);
           for (const rngIri of ranges) {
-            if (!types.has(rngIri)) {
-              types.add(rngIri);
+            this._derivationCounts.recordDerivation(DerivationCountTable.factKey(e.objectIri, "rdf:type", rngIri), [
+              supKey,
+            ]);
+            if (addIndividualTypeInState(this._kb, e.objectIri, rngIri)) {
               outerChanged = true;
             }
           }
-          this.individualTypes.set(e.objectIri, types);
         }
       }
       for (const [propIri, domains] of this.dataPropertyDomains) {
-        const asserts = this.dataPropertyAssertions.get(propIri) ?? [];
+        const asserts = this.dataPropertyAssertions.get(propIri);
+        if (!asserts) continue;
         for (const a of asserts) {
-          const types = this.individualTypes.get(a.subjectIri) ?? new Set();
+          const supKey = DerivationCountTable.factKey(a.subjectIri, propIri, a.value);
           for (const domIri of domains) {
-            if (!types.has(domIri)) {
-              types.add(domIri);
+            this._derivationCounts.recordDerivation(DerivationCountTable.factKey(a.subjectIri, "rdf:type", domIri), [
+              supKey,
+            ]);
+            if (addIndividualTypeInState(this._kb, a.subjectIri, domIri)) {
               outerChanged = true;
             }
           }
-          this.individualTypes.set(a.subjectIri, types);
         }
       }
 
       // Restrictions propagation
       for (const axiom of this._axioms) {
         if (axiom.type === "SymmetricObjectProperty") {
-          const edges = this.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-          const toAdd: PropertyEdge[] = [];
-          for (const e of edges) {
-            if (!edges.some((ex) => ex.subjectIri === e.objectIri && ex.objectIri === e.subjectIri)) {
-              toAdd.push({ subjectIri: e.objectIri, objectIri: e.subjectIri });
-            }
-          }
-          for (const add of toAdd) {
-            edges.push(add);
-            outerChanged = true;
-          }
-          this.objectPropertyAssertions.set(axiom.propertyIri, edges);
-        } else if (axiom.type === "InverseObjectProperty") {
-          const edgesR = this.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-          const edgesS = this.objectPropertyAssertions.get(axiom.inversePropertyIri) ?? [];
-          for (const e of edgesR) {
-            if (!edgesS.some((ex) => ex.subjectIri === e.objectIri && ex.objectIri === e.subjectIri)) {
-              edgesS.push({ subjectIri: e.objectIri, objectIri: e.subjectIri });
-              outerChanged = true;
-            }
-          }
-          for (const e of edgesS) {
-            if (!edgesR.some((ex) => ex.subjectIri === e.objectIri && ex.objectIri === e.subjectIri)) {
-              edgesR.push({ subjectIri: e.objectIri, objectIri: e.subjectIri });
-              outerChanged = true;
-            }
-          }
-          this.objectPropertyAssertions.set(axiom.propertyIri, edgesR);
-          this.objectPropertyAssertions.set(axiom.inversePropertyIri, edgesS);
-        } else if (axiom.type === "UniversalRestriction") {
-          const edges = this.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-          for (const e of edges) {
-            if (!axiom.classIri || (this.individualTypes.get(e.subjectIri)?.has(axiom.classIri) ?? false)) {
-              const types = this.individualTypes.get(e.objectIri) ?? new Set();
-              if (!types.has(axiom.targetClassIri)) {
-                types.add(axiom.targetClassIri);
-                outerChanged = true;
+          const edges = this.objectPropertyAssertions.get(axiom.propertyIri);
+          if (edges) {
+            const len = edges.length;
+            for (let i = 0; i < len; i++) {
+              const e = edges[i];
+              if (e) {
+                if (e.subjectIri !== e.objectIri) {
+                  this._derivationCounts.recordDerivation(
+                    DerivationCountTable.factKey(e.objectIri, axiom.propertyIri, e.subjectIri),
+                    [DerivationCountTable.factKey(e.subjectIri, axiom.propertyIri, e.objectIri)],
+                  );
+                }
+                if (addObjectPropertyEdgeInState(this._kb, axiom.propertyIri, e.objectIri, e.subjectIri)) {
+                  outerChanged = true;
+                }
               }
-              this.individualTypes.set(e.objectIri, types);
+            }
+          }
+        } else if (axiom.type === "InverseObjectProperty") {
+          const edgesR = this.objectPropertyAssertions.get(axiom.propertyIri);
+          const lenR = edgesR ? edgesR.length : 0;
+          const edgesS = this.objectPropertyAssertions.get(axiom.inversePropertyIri);
+          const lenS = edgesS ? edgesS.length : 0;
+          if (edgesR) {
+            for (let i = 0; i < lenR; i++) {
+              const e = edgesR[i];
+              if (e) {
+                this._derivationCounts.recordDerivation(
+                  DerivationCountTable.factKey(e.objectIri, axiom.inversePropertyIri, e.subjectIri),
+                  [DerivationCountTable.factKey(e.subjectIri, axiom.propertyIri, e.objectIri)],
+                );
+                if (addObjectPropertyEdgeInState(this._kb, axiom.inversePropertyIri, e.objectIri, e.subjectIri)) {
+                  outerChanged = true;
+                }
+              }
+            }
+          }
+          if (edgesS) {
+            for (let i = 0; i < lenS; i++) {
+              const e = edgesS[i];
+              if (e) {
+                this._derivationCounts.recordDerivation(
+                  DerivationCountTable.factKey(e.objectIri, axiom.propertyIri, e.subjectIri),
+                  [DerivationCountTable.factKey(e.subjectIri, axiom.inversePropertyIri, e.objectIri)],
+                );
+                if (addObjectPropertyEdgeInState(this._kb, axiom.propertyIri, e.objectIri, e.subjectIri)) {
+                  outerChanged = true;
+                }
+              }
+            }
+          }
+        } else if (axiom.type === "UniversalRestriction") {
+          const edges = this.objectPropertyAssertions.get(axiom.propertyIri);
+          if (edges) {
+            for (const e of edges) {
+              if (!axiom.classIri || (this.individualTypes.get(e.subjectIri)?.has(axiom.classIri) ?? false)) {
+                const sups = [DerivationCountTable.factKey(e.subjectIri, axiom.propertyIri, e.objectIri)];
+                if (axiom.classIri) {
+                  sups.push(DerivationCountTable.factKey(e.subjectIri, "rdf:type", axiom.classIri));
+                }
+                this._derivationCounts.recordDerivation(
+                  DerivationCountTable.factKey(e.objectIri, "rdf:type", axiom.targetClassIri),
+                  sups,
+                );
+                if (addIndividualTypeInState(this._kb, e.objectIri, axiom.targetClassIri)) {
+                  outerChanged = true;
+                }
+              }
             }
           }
         } else if (axiom.type === "SelfRestriction") {
-          for (const [indIri, types] of this.individualTypes) {
-            if (types.has(axiom.classIri)) {
-              const edges = this.objectPropertyAssertions.get(axiom.propertyIri) ?? [];
-              if (!edges.some((e) => e.subjectIri === indIri && e.objectIri === indIri)) {
-                edges.push({ subjectIri: indIri, objectIri: indIri });
-                this.objectPropertyAssertions.set(axiom.propertyIri, edges);
+          const inds = this.classToIndividuals.get(axiom.classIri);
+          if (inds) {
+            for (const indIri of inds) {
+              this._derivationCounts.recordDerivation(DerivationCountTable.factKey(indIri, axiom.propertyIri, indIri), [
+                DerivationCountTable.factKey(indIri, "rdf:type", axiom.classIri),
+              ]);
+              if (addObjectPropertyEdgeInState(this._kb, axiom.propertyIri, indIri, indIri)) {
                 outerChanged = true;
               }
             }
@@ -905,19 +1585,31 @@ export class WasmOntologyReasoner implements IOWLReasoner {
           for (const chainAxiom of this.subPropertyChains) {
             const chain = chainAxiom.subPropertyChain;
             if (chain.length < 2) continue;
+            const firstProp = chain[0];
+            if (!firstProp) continue;
 
             let currPairs: { subjectIri: string; objectIri: string }[] = (
-              this.objectPropertyAssertions.get(chain[0]!) ?? []
+              this.objectPropertyAssertions.get(firstProp) ?? []
             ).map((e) => ({ ...e }));
 
             for (let step = 1; step < chain.length; step++) {
-              const nextEdges = this.objectPropertyAssertions.get(chain[step]!) ?? [];
+              const stepProp = chain[step];
+              if (!stepProp) {
+                currPairs = [];
+                break;
+              }
+              const bySubj = this.objectPropBySubj.get(stepProp);
+              if (!bySubj) {
+                currPairs = [];
+                break;
+              }
               const nextPairs: { subjectIri: string; objectIri: string }[] = [];
 
               for (const p of currPairs) {
-                for (const e of nextEdges) {
-                  if (p.objectIri === e.subjectIri) {
-                    nextPairs.push({ subjectIri: p.subjectIri, objectIri: e.objectIri });
+                const targets = bySubj.get(p.objectIri);
+                if (targets) {
+                  for (const target of targets) {
+                    nextPairs.push({ subjectIri: p.subjectIri, objectIri: target });
                   }
                 }
               }
@@ -925,33 +1617,36 @@ export class WasmOntologyReasoner implements IOWLReasoner {
               if (currPairs.length === 0) break;
             }
 
-            const targetEdges = this.objectPropertyAssertions.get(chainAxiom.superPropertyIri) ?? [];
             for (const pair of currPairs) {
-              if (!targetEdges.some((te) => te.subjectIri === pair.subjectIri && te.objectIri === pair.objectIri)) {
-                targetEdges.push({ subjectIri: pair.subjectIri, objectIri: pair.objectIri });
+              if (
+                addObjectPropertyEdgeInState(this._kb, chainAxiom.superPropertyIri, pair.subjectIri, pair.objectIri)
+              ) {
                 chainChanged = true;
                 outerChanged = true;
               }
             }
-            this.objectPropertyAssertions.set(chainAxiom.superPropertyIri, targetEdges);
           }
         }
       }
 
       // Propagate individual types along class hierarchy
-      for (const [, types] of this.individualTypes) {
-        const inferredTypes = new Set(types);
+      for (const [ind, types] of this.individualTypes) {
+        const inferredTypes = new Set<string>();
         for (const typeIri of types) {
           const node = this.classes.get(typeIri);
           if (node?.allSuperClasses) {
             for (const superIri of node.allSuperClasses) {
-              inferredTypes.add(superIri);
+              if (superIri !== typeIri) {
+                this._derivationCounts.recordDerivation(DerivationCountTable.factKey(ind, "rdf:type", superIri), [
+                  DerivationCountTable.factKey(ind, "rdf:type", typeIri),
+                ]);
+              }
+              if (!types.has(superIri)) inferredTypes.add(superIri);
             }
           }
         }
         for (const t of inferredTypes) {
-          if (!types.has(t)) {
-            types.add(t);
+          if (addIndividualTypeInState(this._kb, ind, t)) {
             outerChanged = true;
           }
         }
@@ -967,10 +1662,12 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
           for (const [classIri, nominals] of this.objectOneOfMap) {
             const nominalArr = Array.from(nominals);
+            const members = Array.from(this.classToIndividuals.get(classIri) ?? []);
             if (nominalArr.length === 1) {
-              const singletonNominal = nominalArr[0]!;
-              for (const [ind, types] of this.individualTypes) {
-                if (types.has(classIri) && ind !== singletonNominal) {
+              const singletonNominal = nominalArr[0];
+              if (singletonNominal === undefined) continue;
+              for (const ind of members) {
+                if (ind !== singletonNominal) {
                   if (this.unifyIndividuals(ind, singletonNominal)) {
                     nomChanged = true;
                     outerChanged = true;
@@ -980,8 +1677,7 @@ export class WasmOntologyReasoner implements IOWLReasoner {
             }
 
             if (nominalArr.length > 1) {
-              for (const [ind, types] of this.individualTypes) {
-                if (!types.has(classIri)) continue;
+              for (const ind of members) {
                 if (nominals.has(ind)) continue;
 
                 const differentNominals: string[] = [];
@@ -992,8 +1688,8 @@ export class WasmOntologyReasoner implements IOWLReasoner {
                 }
 
                 if (differentNominals.length === nominalArr.length - 1) {
-                  const remaining = nominalArr.find((n) => !differentNominals.includes(n))!;
-                  if (this.unifyIndividuals(ind, remaining)) {
+                  const remaining = nominalArr.find((n) => !differentNominals.includes(n));
+                  if (remaining !== undefined && this.unifyIndividuals(ind, remaining)) {
                     nomChanged = true;
                     outerChanged = true;
                   }
@@ -1015,10 +1711,17 @@ export class WasmOntologyReasoner implements IOWLReasoner {
           for (const rule of this.swrlRules) {
             const bindings = this.evaluateSwrlBody(rule.body);
             for (const env of bindings) {
+              const supportKeys = this._getSwrlBodySupportKeys(rule.body, env);
               for (const headAtom of rule.head) {
+                const derivedKey = this._getSwrlHeadDerivedKey(headAtom, env);
                 if (this.applySwrlHeadAtom(headAtom, env)) {
+                  if (derivedKey !== null) this._swrlMaterializedFacts.add(derivedKey);
                   swrlChanged = true;
                   outerChanged = true;
+                  this._intSwrlIndex = null;
+                }
+                if (derivedKey !== null && supportKeys.length > 0) {
+                  this._derivationCounts.recordDerivation(derivedKey, supportKeys);
                 }
               }
             }
@@ -1028,17 +1731,24 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     }
 
     // Final propagation of individual types
-    for (const [, types] of this.individualTypes) {
-      const inferredTypes = new Set(types);
+    for (const [ind, types] of this.individualTypes) {
+      const inferredTypes = new Set<string>();
       for (const typeIri of types) {
         const node = this.classes.get(typeIri);
         if (node?.allSuperClasses) {
           for (const superIri of node.allSuperClasses) {
-            inferredTypes.add(superIri);
+            if (superIri !== typeIri) {
+              this._derivationCounts.recordDerivation(DerivationCountTable.factKey(ind, "rdf:type", superIri), [
+                DerivationCountTable.factKey(ind, "rdf:type", typeIri),
+              ]);
+            }
+            if (!types.has(superIri)) inferredTypes.add(superIri);
           }
         }
       }
-      for (const t of inferredTypes) types.add(t);
+      for (const t of inferredTypes) {
+        addIndividualTypeInState(this._kb, ind, t);
+      }
     }
 
     if (this._wasmInstance) {
@@ -1056,6 +1766,7 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     const consistency = this.checkConsistencyInternal();
     this._status = consistency.isConsistent ? "ready" : "inconsistent";
     this._classified = true;
+    this._intSwrlIndex = null;
     this._ensureBgpIndex();
   }
 
@@ -1063,7 +1774,13 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
   /** Unifies two individuals via `SameIndividual` equivalence and merges their inferred class memberships. */
   private unifyIndividuals(ind1: string, ind2: string): boolean {
-    return unifyIndividualsInState(this.sameIndividualGroups, this.individualTypes, ind1, ind2);
+    return unifyIndividualsInState(
+      this.sameIndividualGroups,
+      this.individualTypes,
+      ind1,
+      ind2,
+      this.classToIndividuals,
+    );
   }
 
   /** Checks whether two individuals (or their equivalence representatives) are asserted `DifferentIndividuals`. */
@@ -1073,6 +1790,13 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
   /** Evaluates the conjunctive body atoms of a DL-safe SWRL rule and returns all satisfying variable bindings. */
   private evaluateSwrlBody(body: readonly SWRLAtom[]): Record<string, string>[] {
+    const factEstimate = this.individualTypes.size + this._countObjectPropertyEdges();
+    if (factEstimate >= this._intSwrlThreshold) {
+      if (!this._intSwrlIndex) {
+        this._intSwrlIndex = compileIntSwrlIndex(this._kb);
+      }
+      return evaluateSwrlBodyIntAsRecords(this._intSwrlIndex, body);
+    }
     return evaluateSwrlBody(this._kb, body);
   }
 
@@ -1108,6 +1832,13 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   /** Checks global consistency of the ontology and extracts minimal conflict cores (MUS) if inconsistent. */
   checkConsistency(): ConsistencyResult {
     if (!this._classified) this.classify();
+    const wasm = this._wasmInstance;
+    if (this._canUsePureWasmConsistency() && wasm?.ontology_checkConsistency) {
+      const conflictCount = wasm.ontology_checkConsistency();
+      if (conflictCount === 0) {
+        return { isConsistent: true };
+      }
+    }
     const res = this.checkConsistencyInternal();
     if (!res.isConsistent) {
       const allCores = this.allMus();
@@ -1125,9 +1856,39 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   quickXplain(backgroundAxioms?: readonly OWL2Axiom[]): readonly OWL2Axiom[] {
     const bg = backgroundAxioms ? [...backgroundAxioms] : [];
     const bgSet = new Set(bg.map((a) => axiomKey(a)));
-    const delta = this._axioms.filter((a) => !bgSet.has(axiomKey(a)));
+    let candidateAxioms: readonly OWL2Axiom[] = this._axioms;
+    let verifiedInconsistentModule = false;
 
-    if (this.testConsistencySubset([...bg, ...delta])) {
+    if (bg.length === 0) {
+      const consistency = this.checkConsistencyInternal();
+      if (!consistency.isConsistent && consistency.conflictingAxioms && consistency.conflictingAxioms.length > 0) {
+        const seedSignature = new Set<string>();
+        for (const ax of consistency.conflictingAxioms) {
+          for (const iri of getAxiomSignature(ax)) {
+            seedSignature.add(iri);
+          }
+          if (ax.type === "DisjointClasses" && ax.subClassIri) {
+            seedSignature.add(ax.subClassIri);
+          }
+        }
+        if (seedSignature.size > 0) {
+          const moduleAxioms = extractBotLocalityModuleFromAxioms(this._axioms, seedSignature);
+          if (moduleAxioms.length > 0 && moduleAxioms.length < this._axioms.length) {
+            const moduleReasoner = new WasmOntologyReasoner();
+            moduleReasoner.loadOntology(moduleAxioms);
+            moduleReasoner.classify();
+            if (!moduleReasoner.checkConsistencyInternal().isConsistent) {
+              candidateAxioms = moduleAxioms;
+              verifiedInconsistentModule = true;
+            }
+          }
+        }
+      }
+    }
+
+    const delta = candidateAxioms.filter((a) => !bgSet.has(axiomKey(a)));
+
+    if (!verifiedInconsistentModule && this.testConsistencySubset([...bg, ...delta])) {
       return [];
     }
 
@@ -1275,6 +2036,19 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
   /** Computes the transitive closure of `propertyIri` starting from `fromIri` via breadth-first search. */
   getTransitiveClosure(propertyIri: string, fromIri: string): PropertyChainResult {
+    const edges = this.objectPropertyAssertions.get(propertyIri) ?? [];
+    if (this._accelerator?.computeTransitiveClosure && edges.length >= this._acceleratorThreshold) {
+      const acceleratedReachable = this._accelerator.computeTransitiveClosure(propertyIri, edges, fromIri);
+      if (acceleratedReachable !== null) {
+        return {
+          propertyIri,
+          sourceIri: fromIri,
+          reachable: [...acceleratedReachable],
+          path: [],
+        };
+      }
+    }
+
     const wasm = this._wasmInstance;
     if (
       !this._wasmEdgesDirty &&
@@ -1314,7 +2088,6 @@ export class WasmOntologyReasoner implements IOWLReasoner {
       return { propertyIri, sourceIri: fromIri, reachable, path };
     }
 
-    const edges = this.objectPropertyAssertions.get(propertyIri) ?? [];
     const visited = new Set<string>();
     const reachable: string[] = [];
     const path: { subjectIri: string; objectIri: string }[] = [];
@@ -1348,9 +2121,8 @@ export class WasmOntologyReasoner implements IOWLReasoner {
 
     switch (q.type) {
       case "instances": {
-        for (const [indIri, types] of this.individualTypes) {
-          if (types.has(q.iri)) bindings.push(indIri);
-        }
+        const inds = this.classToIndividuals.get(q.iri);
+        if (inds) bindings = [...inds];
         break;
       }
 
@@ -1541,10 +2313,29 @@ export class WasmOntologyReasoner implements IOWLReasoner {
     return ensureClassInState(this.classes, iri);
   }
 
-  /** Validates all focus nodes in the ontology against the given SHACL node shapes and returns any violations. */
-  validateShacl(shapes: readonly SHACLNodeShape[]): readonly SHACLViolation[] {
+  /** Validates focus nodes in the ontology (optionally scoped to `focusNodes`) against the given SHACL node shapes. */
+  validateShacl(shapes: readonly SHACLNodeShape[], focusNodes?: ReadonlySet<string>): readonly SHACLViolation[] {
     if (!this._classified) this.classify();
-    return validateShaclOnState(this._kb, shapes, (q) => this.queryBgp(q));
+    if (this._accelerator?.validateNumericShacl) {
+      const focusCount = focusNodes ? focusNodes.size : 0;
+      const meetsThreshold =
+        focusCount >= this._acceleratorThreshold || this._countDataPropertyAssertions() >= this._acceleratorThreshold;
+      if (meetsThreshold) {
+        const accelerated =
+          focusNodes !== undefined
+            ? this._accelerator.validateNumericShacl(shapes, this.dataPropertyAssertions, focusNodes)
+            : this._accelerator.validateNumericShacl(shapes, this.dataPropertyAssertions);
+        if (accelerated !== null) {
+          return accelerated;
+        }
+      }
+    }
+    return validateShaclOnState(this._kb, shapes, (q) => this.queryBgp(q), focusNodes);
+  }
+
+  /** Validates only the specified `focusNodes` against the given SHACL node shapes. */
+  validateShaclForNodes(shapes: readonly SHACLNodeShape[], focusNodes: ReadonlySet<string>): readonly SHACLViolation[] {
+    return this.validateShacl(shapes, focusNodes);
   }
 
   /** Executes SHACL-AF triple and SPARQL construct rules up to `maxPasses` fixpoint iterations. */
@@ -1558,6 +2349,7 @@ export class WasmOntologyReasoner implements IOWLReasoner {
       (q) => this.queryBgp(q),
       () => {
         this._bgpIndex = null;
+        this._intSwrlIndex = null;
       },
       maxPasses,
     );
@@ -1579,8 +2371,13 @@ export class WasmOntologyReasoner implements IOWLReasoner {
   /** Resets all internal axiom lists, class/property maps, and cached indices. */
   private clear(): void {
     clearReasonerState(this._kb);
+    this._derivationCounts.clear();
+    this._derivationCountsHydrated = true;
+    this._assertedByEntity.clear();
+    this._swrlMaterializedFacts.clear();
     this._classified = false;
     this._bgpIndex = null;
+    this._intSwrlIndex = null;
   }
 }
 

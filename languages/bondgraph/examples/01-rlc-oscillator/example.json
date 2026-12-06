@@ -1,0 +1,12 @@
+{
+  "id": "bondgraph-01-rlc-oscillator",
+  "lang": "bondgraph",
+  "subFormats": ["bondgraph"],
+  "difficulty": 1,
+  "title": "Series RLC Circuit Bond Graph",
+  "description": "Series RLC electrical oscillator modeled as an acausal 1-junction (common flow / current) connecting an effort source, resistor, inertance (inductor), and compliance (capacitor).",
+  "category": "Retro Engineering",
+  "tags": ["bondgraph"],
+  "activeFile": "rlc.bg",
+  "isDefaultStarter": true
+}

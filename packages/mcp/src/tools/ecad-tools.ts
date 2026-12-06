@@ -6,6 +6,7 @@ import type { EdaIncrementalWorkspaceManager } from "@modelscript/lsp";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
+import { registerConstructiveEcadTools } from "./ecad-constructive-tools.js";
 
 let sharedEdaSessionManager: EdaIncrementalWorkspaceManager | null = null;
 
@@ -1245,4 +1246,6 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
       () => ctx.sandboxLimits,
     ),
   );
+
+  registerConstructiveEcadTools(server, ctx);
 }

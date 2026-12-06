@@ -102,7 +102,7 @@ function createMockPolyglotSymbolIndex(): SymbolIndex {
     exports: [],
     inherits: [],
     metadata: {
-      twin: "CAD::DroneFrame",
+      thread: "CAD::DroneFrame",
       counterpart: "Modelica::Resistor",
     },
   });
@@ -240,9 +240,9 @@ describe("Milestone 3: Polyglot Salsa Cross-Language Query Hooks & Invalidation"
     const chassisId = db.resolvePolyglotSymbol("DroneArchitecture.Chassis")!;
     const frameId = db.resolvePolyglotSymbol("DroneFrame")!;
 
-    // Chassis links to CAD::DroneFrame via metadata.twin
-    const chassisTwins = db.crossDomainBinding(chassisId);
-    assert.ok(chassisTwins.includes(frameId), "Chassis should bind to DroneFrame CAD model");
+    // Chassis links to CAD::DroneFrame via metadata.thread
+    const chassisThreads = db.crossDomainBinding(chassisId);
+    assert.ok(chassisThreads.includes(frameId), "Chassis should bind to DroneFrame CAD model");
 
     // Frame links back to SysML2 Chassis via metadata.crossDomainBinding
     const frameTwins = db.crossDomainBinding(frameId);

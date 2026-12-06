@@ -1129,7 +1129,7 @@ function resolveIntervalVarFromEnv(
   varPath: string,
   req: SysmlRequirement,
   varEnv: ReadonlyMap<string, NumericalInterval>,
-  twinAnnotations?: ReadonlyMap<string, string>,
+  threadAnnotations?: ReadonlyMap<string, string | readonly ModelicaThreadBinding[]>,
 ): { interval: NumericalInterval; matchedVar: string } | undefined {
   const direct = varEnv.get(varPath);
   if (direct && !direct.isBottom()) return { interval: direct, matchedVar: varPath };
@@ -1151,18 +1151,21 @@ function resolveIntervalVarFromEnv(
     if (iv && !iv.isBottom()) return { interval: iv, matchedVar: cand };
   }
 
-  if (twinAnnotations) {
-    for (const [modelVar, twinTarget] of twinAnnotations.entries()) {
-      if (
-        twinTarget === varPath ||
-        (leaf &&
-          (twinTarget === leaf ||
-            twinTarget.endsWith(`.${leaf}`) ||
-            twinTarget.endsWith(`${req.id}.${leaf}`) ||
-            twinTarget.endsWith(`::${leaf}`)))
-      ) {
-        const iv = varEnv.get(modelVar);
-        if (iv && !iv.isBottom()) return { interval: iv, matchedVar: modelVar };
+  if (threadAnnotations) {
+    for (const [modelVar, rawTargets] of threadAnnotations.entries()) {
+      const targetList = typeof rawTargets === "string" ? [rawTargets] : rawTargets.map((b) => b.target);
+      for (const threadTarget of targetList) {
+        if (
+          threadTarget === varPath ||
+          (leaf &&
+            (threadTarget === leaf ||
+              threadTarget.endsWith(`.${leaf}`) ||
+              threadTarget.endsWith(`${req.id}.${leaf}`) ||
+              threadTarget.endsWith(`::${leaf}`)))
+        ) {
+          const iv = varEnv.get(modelVar);
+          if (iv && !iv.isBottom()) return { interval: iv, matchedVar: modelVar };
+        }
       }
     }
   }
@@ -1351,7 +1354,7 @@ export function evaluateConstraintExprInterval(
   ast: ConstraintExprAst,
   req: SysmlRequirement,
   varEnv: ReadonlyMap<string, NumericalInterval>,
-  twinAnnotations?: ReadonlyMap<string, string>,
+  threadAnnotations?: ReadonlyMap<string, string | readonly ModelicaThreadBinding[]>,
   stringEnv?: ReadonlyMap<string, string>,
   depth = 0,
 ): { interval: NumericalInterval; primaryMatchedVar?: string | undefined } | undefined {
@@ -1361,13 +1364,13 @@ export function evaluateConstraintExprInterval(
   if (ast.kind === "str") return undefined;
 
   if (ast.kind === "var") {
-    const resolved = resolveIntervalVarFromEnv(ast.path, req, varEnv, twinAnnotations);
+    const resolved = resolveIntervalVarFromEnv(ast.path, req, varEnv, threadAnnotations);
     if (!resolved) return undefined;
     return { interval: resolved.interval, primaryMatchedVar: resolved.matchedVar };
   }
 
   if (ast.kind === "unary") {
-    const inner = evaluateConstraintExprInterval(ast.operand, req, varEnv, twinAnnotations, stringEnv, depth + 1);
+    const inner = evaluateConstraintExprInterval(ast.operand, req, varEnv, threadAnnotations, stringEnv, depth + 1);
     if (!inner) return undefined;
     return {
       interval: ast.op === "-" ? inner.interval.neg() : inner.interval,
@@ -1376,8 +1379,8 @@ export function evaluateConstraintExprInterval(
   }
 
   if (ast.kind === "bin") {
-    const left = evaluateConstraintExprInterval(ast.left, req, varEnv, twinAnnotations, stringEnv, depth + 1);
-    const right = evaluateConstraintExprInterval(ast.right, req, varEnv, twinAnnotations, stringEnv, depth + 1);
+    const left = evaluateConstraintExprInterval(ast.left, req, varEnv, threadAnnotations, stringEnv, depth + 1);
+    const right = evaluateConstraintExprInterval(ast.right, req, varEnv, threadAnnotations, stringEnv, depth + 1);
     if (!left || !right) return undefined;
     const primaryMatchedVar = left.primaryMatchedVar ?? right.primaryMatchedVar;
     if (ast.op === "+") return { interval: left.interval.add(right.interval), primaryMatchedVar };
@@ -1410,7 +1413,7 @@ export function evaluateConstraintExprInterval(
           continue;
         }
       }
-      const numEval = evaluateConstraintExprInterval(arg, req, varEnv, twinAnnotations, stringEnv, depth + 1);
+      const numEval = evaluateConstraintExprInterval(arg, req, varEnv, threadAnnotations, stringEnv, depth + 1);
       if (!numEval) return undefined;
       if (!primaryMatchedVar && numEval.primaryMatchedVar) primaryMatchedVar = numEval.primaryMatchedVar;
       evalArgs.push({ num: numEval.interval });
@@ -1432,7 +1435,7 @@ export function evaluateConstraintExprInterval(
         calc.bodyAst,
         localReq,
         localVarEnv,
-        twinAnnotations,
+        threadAnnotations,
         localStrEnv,
         depth + 1,
       );
@@ -1459,7 +1462,7 @@ export function evaluateConstraintComparisonInterval(
   comp: ConstraintComparisonAst,
   req: SysmlRequirement,
   varEnv: ReadonlyMap<string, NumericalInterval>,
-  twinAnnotations?: ReadonlyMap<string, string>,
+  threadAnnotations?: ReadonlyMap<string, string | readonly ModelicaThreadBinding[]>,
   stringEnv?: ReadonlyMap<string, string>,
 ):
   | {
@@ -1469,8 +1472,8 @@ export function evaluateConstraintComparisonInterval(
       primaryMatchedVar?: string | undefined;
     }
   | undefined {
-  const lhsEval = evaluateConstraintExprInterval(comp.lhs, req, varEnv, twinAnnotations, stringEnv);
-  const rhsEval = evaluateConstraintExprInterval(comp.rhs, req, varEnv, twinAnnotations, stringEnv);
+  const lhsEval = evaluateConstraintExprInterval(comp.lhs, req, varEnv, threadAnnotations, stringEnv);
+  const rhsEval = evaluateConstraintExprInterval(comp.rhs, req, varEnv, threadAnnotations, stringEnv);
   if (!lhsEval || !rhsEval) return undefined;
 
   const L = lhsEval.interval;
@@ -1516,7 +1519,7 @@ export function evaluateConstraintComparisonInterval(
 export function evaluateSysmlRequirementsOnIntervals(
   requirements: readonly SysmlRequirement[],
   varEnv: ReadonlyMap<string, NumericalInterval>,
-  twinAnnotations?: ReadonlyMap<string, string>,
+  threadAnnotations?: ReadonlyMap<string, string | readonly ModelicaThreadBinding[]>,
   stringEnv?: ReadonlyMap<string, string>,
 ): IntervalRequirementIssue[] {
   const issues: IntervalRequirementIssue[] = [];
@@ -1533,7 +1536,7 @@ export function evaluateSysmlRequirementsOnIntervals(
     if (req.assumeAsts && req.assumeAsts.length > 0) {
       let inapplicable = false;
       for (const assumeAst of req.assumeAsts) {
-        const assumeRes = evaluateConstraintComparisonInterval(assumeAst, req, varEnv, twinAnnotations, stringEnv);
+        const assumeRes = evaluateConstraintComparisonInterval(assumeAst, req, varEnv, threadAnnotations, stringEnv);
         if (!assumeRes) continue;
         if (assumeRes.status === "definite") {
           inapplicable = true;
@@ -1546,7 +1549,7 @@ export function evaluateSysmlRequirementsOnIntervals(
       if (inapplicable) continue;
     }
 
-    const res = evaluateConstraintComparisonInterval(comp, req, varEnv, twinAnnotations, stringEnv);
+    const res = evaluateConstraintComparisonInterval(comp, req, varEnv, threadAnnotations, stringEnv);
     if (!res || res.status === "satisfied") continue;
 
     const severity: "definite" | "possible" = res.status === "definite" && !assumeUncertain ? "definite" : "possible";
@@ -1997,42 +2000,388 @@ export function parseSysmlRequirements(sysmlText: string, cstRoot?: SyntaxNode |
   return requirements.length > 0 ? requirements : parseSysmlRequirementsFallback(sysmlText);
 }
 
+export type ThreadDirection = "->" | "<-" | "<->";
+
+export type ThreadSyncPolicy = "auto" | "approve" | "locked";
+
+export type ThreadRelationTag =
+  "aligned" | "satisfies" | "derives" | "verifies" | "calibrates" | "manufactures" | "measures" | "allocates";
+
+export interface ThreadRollupExpr {
+  op: "sum" | "min" | "max" | "avg" | "add" | "sub";
+  operands: string[];
+  rawExpr: string;
+}
+
+export interface ThreadComputedRef {
+  target: string;
+  fn: "volume" | "area" | "projected_area" | "max" | "min" | "peak" | "steady_state" | "max_von_mises";
+  args?: string[] | undefined;
+  rawExpr: string;
+}
+
+export interface ThreadTransform {
+  scale: number;
+  offset: number;
+  rawExpr: string;
+}
+
+export interface ThreadTargetModifiersResult {
+  target: string;
+  transform?: ThreadTransform | undefined;
+  toleranceRel?: number | undefined;
+  toleranceAbs?: number | undefined;
+  policy?: ThreadSyncPolicy | undefined;
+  variant?: string | undefined;
+  relation?: ThreadRelationTag | undefined;
+  rollup?: ThreadRollupExpr | undefined;
+  computed?: ThreadComputedRef | undefined;
+}
+
+export interface ModelicaThreadBinding {
+  direction: ThreadDirection;
+  target: string;
+  rawText: string;
+  line?: number | undefined;
+  toleranceRel?: number | undefined;
+  toleranceAbs?: number | undefined;
+  transform?: ThreadTransform | undefined;
+  policy?: ThreadSyncPolicy | undefined;
+  variant?: string | undefined;
+  relation?: ThreadRelationTag | undefined;
+  rollup?: ThreadRollupExpr | undefined;
+  computed?: ThreadComputedRef | undefined;
+}
+
+const VALID_THREAD_RELATIONS = new Set<ThreadRelationTag>([
+  "aligned",
+  "satisfies",
+  "derives",
+  "verifies",
+  "calibrates",
+  "manufactures",
+  "measures",
+  "allocates",
+]);
+
+function splitTopLevelCommas(raw: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch === "(" || ch === "[") depth++;
+    else if ((ch === ")" || ch === "]") && depth > 0) depth--;
+    else if (ch === "," && depth === 0) {
+      parts.push(raw.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(raw.slice(start));
+  return parts;
+}
+
+function isNumericLiteralToken(raw: string): boolean {
+  return /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(raw.trim());
+}
+
 /**
- * Extracts `annotation(twin = "...")`, `annotation(counterpart = "...")`, or
- * `annotation(implements = "...")` bindings from a Modelica model source string
- * by traversing its native WebAssembly GLR Concrete Syntax Tree (CST).
- * Returns a map from Modelica variable name -> target path.
+ * Parses optional affine transforms (`lhs = scale * target + offset`), N-to-1 rollups
+ * (`sum(...)`, `min(...)`, `max(...)`, `avg(...)`, `a + b`, `a - b`), computed refs
+ * (`target.volume()`, `target.max_von_mises`, etc.), and trailing option modifiers
+ * (`[tol=1%]`, `[abs_tol=0.5]`, `[policy=approve]`, `[locked]`, `[variant=v1]`, `[rel=verifies]`)
+ * while preserving qualified identifiers such as `ASME_BPVC_VIII_1::UG27`, `frame.step::#10`, and `my-part::x`.
  */
-function extractTwinStringsFromModNodes(modNodes: SyntaxNode[]): string[] {
-  const targets: string[] = [];
-  for (const modNode of modNodes) {
-    const modNameNode = modNode.childForFieldName("name") ?? modNode.firstNamedChild;
-    const modKey = modNameNode?.text.trim().toLowerCase();
-    if (modKey === "twin" || modKey === "counterpart" || modKey === "implements") {
-      const strNodes = modNode.descendantsOfType(["string_literal"]);
-      if (strNodes.length > 0) {
-        const rawStr = strNodes[0]!.text.trim();
-        const unquoted =
-          (rawStr.startsWith('"') && rawStr.endsWith('"')) || (rawStr.startsWith("'") && rawStr.endsWith("'"))
-            ? rawStr.slice(1, -1)
-            : rawStr;
-        if (unquoted) {
-          targets.push(unquoted);
+export function parseThreadTargetModifiers(rawTarget: string): ThreadTargetModifiersResult {
+  let expr = rawTarget.trim();
+  let toleranceRel: number | undefined;
+  let toleranceAbs: number | undefined;
+  let policy: ThreadSyncPolicy | undefined;
+  let variant: string | undefined;
+  let relation: ThreadRelationTag | undefined;
+
+  // 1. Extract optional trailing `[...]` option blocks
+  while (true) {
+    const bracketMatch = /\s*\[([^\]]+)\]\s*$/.exec(expr);
+    if (!bracketMatch || bracketMatch[1] === undefined) break;
+    const normalizedBody = bracketMatch[1].trim().replace(/\s*=\s*/g, "=");
+    const tokens = normalizedBody.split(/[\s,;]+/).filter(Boolean);
+    const hasKnownOption = tokens.some(
+      (t) => /^(?:tol|abs_tol|policy|variant|rel)=/i.test(t) || /^(?:locked|approve)$/i.test(t),
+    );
+    if (!hasKnownOption) break;
+
+    for (const tok of tokens) {
+      const tolMatch = /^tol=(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(%?)$/i.exec(tok);
+      if (tolMatch && tolMatch[1]) {
+        const num = Number.parseFloat(tolMatch[1]);
+        if (Number.isFinite(num) && num >= 0) {
+          toleranceRel = tolMatch[2] === "%" ? num / 100 : num;
+        }
+        continue;
+      }
+      const absMatch = /^abs_tol=(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$/i.exec(tok);
+      if (absMatch && absMatch[1]) {
+        const num = Number.parseFloat(absMatch[1]);
+        if (Number.isFinite(num) && num >= 0) {
+          toleranceAbs = num;
+        }
+        continue;
+      }
+      if (/^locked$/i.test(tok)) {
+        policy = "locked";
+        continue;
+      }
+      if (/^approve$/i.test(tok)) {
+        policy = "approve";
+        continue;
+      }
+      const policyMatch = /^policy=(auto|approve|locked)$/i.exec(tok);
+      if (policyMatch && policyMatch[1]) {
+        policy = policyMatch[1].toLowerCase() as ThreadSyncPolicy;
+        continue;
+      }
+      const variantMatch = /^variant=(.+)$/i.exec(tok);
+      if (variantMatch && variantMatch[1]) {
+        const cleaned = variantMatch[1].replace(/^["']|["']$/g, "").trim();
+        if (cleaned) variant = cleaned;
+        continue;
+      }
+      const relMatch = /^rel=([A-Za-z_][A-Za-z0-9_]*)$/i.exec(tok);
+      if (relMatch && relMatch[1]) {
+        const cand = relMatch[1].toLowerCase() as ThreadRelationTag;
+        if (VALID_THREAD_RELATIONS.has(cand)) {
+          relation = cand;
+        }
+      }
+    }
+    expr = expr.slice(0, bracketMatch.index).trim();
+  }
+
+  const sharedOpts = {
+    ...(toleranceRel !== undefined ? { toleranceRel } : {}),
+    ...(toleranceAbs !== undefined ? { toleranceAbs } : {}),
+    ...(policy !== undefined ? { policy } : {}),
+    ...(variant !== undefined ? { variant } : {}),
+    ...(relation !== undefined ? { relation } : {}),
+  };
+
+  if (!expr) {
+    return {
+      target: "",
+      ...sharedOpts,
+    };
+  }
+
+  // 2. Check N-to-1 rollups BEFORE affine transforms
+  const fnRollupMatch = /^(sum|min|max|avg)\s*\((.+)\)$/i.exec(expr);
+  if (fnRollupMatch && fnRollupMatch[1] && fnRollupMatch[2]) {
+    const op = fnRollupMatch[1].toLowerCase() as "sum" | "min" | "max" | "avg";
+    const operands = splitTopLevelCommas(fnRollupMatch[2])
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (operands.length > 0) {
+      return {
+        target: operands[0]!,
+        rollup: {
+          op,
+          operands,
+          rawExpr: expr,
+        },
+        ...sharedOpts,
+      };
+    }
+  }
+
+  const binRollupMatch = /^(.+?)\s+([+-])\s+(.+)$/.exec(expr);
+  if (binRollupMatch && binRollupMatch[1] && binRollupMatch[2] && binRollupMatch[3]) {
+    const symA = binRollupMatch[1].trim();
+    const opChar = binRollupMatch[2];
+    const symB = binRollupMatch[3].trim();
+    if (
+      symA &&
+      symB &&
+      !isNumericLiteralToken(symA) &&
+      !isNumericLiteralToken(symB) &&
+      !/\s[*/+-]\s/.test(symA) &&
+      !/\s[*/+-]\s/.test(symB)
+    ) {
+      return {
+        target: symA,
+        rollup: {
+          op: opChar === "+" ? "add" : "sub",
+          operands: [symA, symB],
+          rawExpr: expr,
+        },
+        ...sharedOpts,
+      };
+    }
+  }
+
+  const numPat = "(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)";
+  const unsignedNumPat = "(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)";
+  const offsetPat = `(?:\\s+([+-])\\s+${unsignedNumPat})?`;
+
+  const parseOffset = (sign: string | undefined, rawNum: string | undefined): number => {
+    if (!sign || !rawNum) return 0;
+    const val = Number.parseFloat(rawNum);
+    if (!Number.isFinite(val)) return 0;
+    return sign === "-" ? -val : val;
+  };
+
+  let target = expr;
+  let transform: ThreadTransform | undefined;
+
+  // Pattern 1: <num> * <target> [+/- <num>]
+  const prefixMulRe = new RegExp(`^\\s*${numPat}\\s*\\*\\s*(.+?)${offsetPat}\\s*$`);
+  const prefixMul = prefixMulRe.exec(expr);
+  if (prefixMul && prefixMul[1] && prefixMul[2]) {
+    const scale = Number.parseFloat(prefixMul[1]);
+    const candTarget = prefixMul[2].trim();
+    if (Number.isFinite(scale) && candTarget) {
+      target = candTarget;
+      transform = {
+        scale,
+        offset: parseOffset(prefixMul[3], prefixMul[4]),
+        rawExpr: expr,
+      };
+    }
+  } else {
+    // Pattern 2: <target> * <num> [+/- <num>]
+    const suffixMulRe = new RegExp(`^\\s*(.+?)\\s*\\*\\s*${numPat}${offsetPat}\\s*$`);
+    const suffixMul = suffixMulRe.exec(expr);
+    if (suffixMul && suffixMul[1] && suffixMul[2]) {
+      const scale = Number.parseFloat(suffixMul[2]);
+      const candTarget = suffixMul[1].trim();
+      if (Number.isFinite(scale) && candTarget) {
+        target = candTarget;
+        transform = {
+          scale,
+          offset: parseOffset(suffixMul[3], suffixMul[4]),
+          rawExpr: expr,
+        };
+      }
+    } else {
+      // Pattern 3: <target> / <num> [+/- <num>] (whitespace around '/' required)
+      const suffixDivRe = new RegExp(`^\\s*(.+?)\\s+/\\s+${numPat}${offsetPat}\\s*$`);
+      const suffixDiv = suffixDivRe.exec(expr);
+      if (suffixDiv && suffixDiv[1] && suffixDiv[2]) {
+        const denom = Number.parseFloat(suffixDiv[2]);
+        const candTarget = suffixDiv[1].trim();
+        if (Number.isFinite(denom) && denom !== 0 && candTarget) {
+          target = candTarget;
+          transform = {
+            scale: 1 / denom,
+            offset: parseOffset(suffixDiv[3], suffixDiv[4]),
+            rawExpr: expr,
+          };
+        }
+      } else {
+        // Pattern 4: <target> +/- <num> (whitespace around '+' / '-' required)
+        const suffixAddRe = new RegExp(`^\\s*(.+?)\\s+([+-])\\s+${unsignedNumPat}\\s*$`);
+        const suffixAdd = suffixAddRe.exec(expr);
+        if (suffixAdd && suffixAdd[1] && suffixAdd[2] && suffixAdd[3]) {
+          const candTarget = suffixAdd[1].trim();
+          const offset = parseOffset(suffixAdd[2], suffixAdd[3]);
+          if (candTarget) {
+            target = candTarget;
+            transform = {
+              scale: 1,
+              offset,
+              rawExpr: expr,
+            };
+          }
+        } else {
+          // Pattern 5: <num> + <target> (whitespace around '+' required)
+          const prefixAddRe = new RegExp(`^\\s*${numPat}\\s+\\+\\s+(.+?)\\s*$`);
+          const prefixAdd = prefixAddRe.exec(expr);
+          if (prefixAdd && prefixAdd[1] && prefixAdd[2]) {
+            const offset = Number.parseFloat(prefixAdd[1]);
+            const candTarget = prefixAdd[2].trim();
+            if (Number.isFinite(offset) && candTarget) {
+              target = candTarget;
+              transform = {
+                scale: 1,
+                offset,
+                rawExpr: expr,
+              };
+            }
+          }
         }
       }
     }
   }
-  return targets;
+
+  // 3. Check computed / solver-output refs on target
+  let computed: ThreadComputedRef | undefined;
+  const computedWithParensRe =
+    /^(.+?)\.(volume|area|projected_area|max|min|peak|steady_state|max_von_mises)\(([^)]*)\)$/i;
+  const computedNoParensRe = /^(.+?)\.(max_von_mises)$/i;
+  const compMatch = computedWithParensRe.exec(target) ?? computedNoParensRe.exec(target);
+  if (compMatch && compMatch[1] && compMatch[2]) {
+    const compTarget = compMatch[1].trim();
+    const fn = compMatch[2].toLowerCase() as ThreadComputedRef["fn"];
+    const rawArgs = compMatch[3]?.trim();
+    const args = rawArgs
+      ? rawArgs
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
+    computed = {
+      target: compTarget,
+      fn,
+      ...(args && args.length > 0 ? { args } : {}),
+      rawExpr: target,
+    };
+    target = compTarget;
+  }
+
+  return {
+    target,
+    ...(transform !== undefined ? { transform } : {}),
+    ...(computed !== undefined ? { computed } : {}),
+    ...sharedOpts,
+  };
 }
 
-function collectClassLevelAnnotationModNodes(
-  node: SyntaxNode,
-  rootClassNode: SyntaxNode,
-  inAnnotationClause: boolean,
-  out: SyntaxNode[],
-): void {
+function unquoteModelicaStringLiteral(rawStr: string): string {
+  const trimmed = rawStr.trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function parseThreadBindingString(rawUnquoted: string, syntaxPrefix: string): ModelicaThreadBinding | null {
+  const trimmed = rawUnquoted.trim();
+  if (!trimmed) return null;
+  const arrowMatch = /^\s*(<->|<-|->)\s*(.+)$/.exec(trimmed);
+  const direction: ThreadDirection = arrowMatch?.[1] ? (arrowMatch[1] as ThreadDirection) : "<->";
+  const postArrow = arrowMatch?.[2] ? arrowMatch[2].trim() : trimmed;
+  if (!postArrow) return null;
+
+  const parsed = parseThreadTargetModifiers(postArrow);
+  if (!parsed.target) return null;
+
+  return {
+    direction,
+    target: parsed.target,
+    rawText: `${syntaxPrefix}("${trimmed}")`,
+    ...(parsed.toleranceRel !== undefined ? { toleranceRel: parsed.toleranceRel } : {}),
+    ...(parsed.toleranceAbs !== undefined ? { toleranceAbs: parsed.toleranceAbs } : {}),
+    ...(parsed.transform !== undefined ? { transform: parsed.transform } : {}),
+    ...(parsed.policy !== undefined ? { policy: parsed.policy } : {}),
+    ...(parsed.variant !== undefined ? { variant: parsed.variant } : {}),
+    ...(parsed.relation !== undefined ? { relation: parsed.relation } : {}),
+    ...(parsed.rollup !== undefined ? { rollup: parsed.rollup } : {}),
+    ...(parsed.computed !== undefined ? { computed: parsed.computed } : {}),
+  };
+}
+
+function collectDirectAnnotationClauses(node: SyntaxNode, rootNode: SyntaxNode, out: SyntaxNode[]): void {
   if (
-    node !== rootClassNode &&
+    node !== rootNode &&
     (node.type === "class_definition" ||
       node.type === "short_class_definition" ||
       node.type === "component_declaration" ||
@@ -2040,21 +2389,131 @@ function collectClassLevelAnnotationModNodes(
   ) {
     return;
   }
-  const nowInAnnot = inAnnotationClause || node.type === "annotation_clause";
-  if (nowInAnnot && node.type === "element_modification") {
+  if (node.type === "annotation_clause") {
     out.push(node);
+    return;
   }
   for (const child of node.namedChildren) {
-    collectClassLevelAnnotationModNodes(child, rootClassNode, nowInAnnot, out);
+    collectDirectAnnotationClauses(child, rootNode, out);
   }
 }
 
-export function extractModelicaTwinAnnotations(moText: string, cstRoot?: SyntaxNode | null): Map<string, string> {
-  const result = new Map<string, string>();
+function collectDirectElementModifications(node: SyntaxNode, out: SyntaxNode[]): void {
+  for (const child of node.namedChildren) {
+    if (child.type === "element_modification") {
+      out.push(child);
+      continue;
+    }
+    if (
+      child.type === "class_modification" ||
+      child.type === "argument_list" ||
+      child.type === "argument" ||
+      child.type === "element_modification_or_replaceable" ||
+      child.type === "modification"
+    ) {
+      collectDirectElementModifications(child, out);
+    }
+  }
+}
+
+function lineAtUtf16Offset(text: string | undefined, offset: number | undefined): number | undefined {
+  if (text === undefined || typeof offset !== "number" || offset < 0) return undefined;
+  const clamped = Math.min(offset, text.length);
+  let line = 1;
+  for (let i = 0; i < clamped; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function extractThreadBindingsFromAnnotationClauses(
+  annotClauses: SyntaxNode[],
+  moText?: string,
+): ModelicaThreadBinding[] {
+  const bindings: ModelicaThreadBinding[] = [];
+  for (const annotClause of annotClauses) {
+    const topMods: SyntaxNode[] = [];
+    collectDirectElementModifications(annotClause, topMods);
+
+    for (const modNode of topMods) {
+      const modNameNode = modNode.childForFieldName("name") ?? modNode.firstNamedChild;
+      const modKey = modNameNode?.text.trim().toLowerCase();
+      if (modKey === "__modelscript") {
+        const innerMods: SyntaxNode[] = [];
+        for (const ch of modNode.namedChildren) {
+          if (ch.type === "modification" || ch.type === "class_modification") {
+            collectDirectElementModifications(ch, innerMods);
+          }
+        }
+        for (const innerMod of innerMods) {
+          const innerNameNode = innerMod.childForFieldName("name") ?? innerMod.firstNamedChild;
+          const innerKey = innerNameNode?.text.trim().toLowerCase();
+          if (innerKey === "thread") {
+            for (const strNode of innerMod.descendantsOfType(["string_literal"])) {
+              const unquoted = unquoteModelicaStringLiteral(strNode.text);
+              const parsed = parseThreadBindingString(unquoted, "annotation(__modelscript.thread)");
+              if (parsed) {
+                const line = lineAtUtf16Offset(moText, strNode.startIndex);
+                if (line !== undefined) parsed.line = line;
+                bindings.push(parsed);
+              }
+            }
+          }
+        }
+      } else if (modKey === "counterpart" || modKey === "implements") {
+        for (const strNode of modNode.descendantsOfType(["string_literal"])) {
+          const unquoted = unquoteModelicaStringLiteral(strNode.text);
+          const parsed = parseThreadBindingString(unquoted, `annotation(${modKey})`);
+          if (parsed) {
+            const line = lineAtUtf16Offset(moText, strNode.startIndex);
+            if (line !== undefined) parsed.line = line;
+            bindings.push(parsed);
+          }
+        }
+      }
+    }
+  }
+  return bindings;
+}
+
+/**
+ * Extracts `annotation(__modelscript(thread = "..."))`, `annotation(__modelscript(thread = {"...", "..."}))`,
+ * `annotation(counterpart = "...")`, or `annotation(implements = "...")` bindings from a Modelica model
+ * source string by traversing its native WebAssembly GLR Concrete Syntax Tree (CST) `annotation_clause` nodes.
+ * Returns a map from Modelica variable/class name -> ordered list of `ModelicaThreadBinding`s.
+ */
+export function extractModelicaThreadAnnotations(
+  moText: string,
+  cstRoot?: SyntaxNode | null,
+): Map<string, ModelicaThreadBinding[]> {
+  const result = new Map<string, ModelicaThreadBinding[]>();
   const rootNode = cstRoot ?? getModelicaWasmParser()?.parse(moText)?.rootNode ?? null;
   if (!rootNode) {
     return result;
   }
+
+  const pushBinding = (ownerName: string, binding: ModelicaThreadBinding) => {
+    const existing = result.get(ownerName);
+    if (existing) {
+      if (
+        !existing.some(
+          (b) =>
+            b.direction === binding.direction &&
+            b.target === binding.target &&
+            b.transform?.rawExpr === binding.transform?.rawExpr &&
+            b.variant === binding.variant &&
+            b.policy === binding.policy &&
+            b.relation === binding.relation &&
+            b.rollup?.rawExpr === binding.rollup?.rawExpr &&
+            b.computed?.rawExpr === binding.computed?.rawExpr,
+        )
+      ) {
+        existing.push(binding);
+      }
+    } else {
+      result.set(ownerName, [binding]);
+    }
+  };
 
   const classNodes = rootNode.descendantsOfType(["class_definition", "short_class_definition"]);
   for (const classNode of classNodes) {
@@ -2069,10 +2528,10 @@ export function extractModelicaTwinAnnotations(moText: string, cstRoot?: SyntaxN
     const className = classNameNode?.text.trim();
     if (!className) continue;
 
-    const classModNodes: SyntaxNode[] = [];
-    collectClassLevelAnnotationModNodes(classNode, classNode, false, classModNodes);
-    for (const target of extractTwinStringsFromModNodes(classModNodes)) {
-      result.set(className, target);
+    const classAnnotClauses: SyntaxNode[] = [];
+    collectDirectAnnotationClauses(classNode, classNode, classAnnotClauses);
+    for (const binding of extractThreadBindingsFromAnnotationClauses(classAnnotClauses, moText)) {
+      pushBinding(className, binding);
     }
   }
 
@@ -2087,9 +2546,10 @@ export function extractModelicaTwinAnnotations(moText: string, cstRoot?: SyntaxN
     const varName = nameNode?.text.trim();
     if (!varName) continue;
 
-    const modNodes = compNode.descendantsOfType(["element_modification"]);
-    for (const target of extractTwinStringsFromModNodes(modNodes)) {
-      result.set(varName, target);
+    const compAnnotClauses: SyntaxNode[] = [];
+    collectDirectAnnotationClauses(compNode, compNode, compAnnotClauses);
+    for (const binding of extractThreadBindingsFromAnnotationClauses(compAnnotClauses, moText)) {
+      pushBinding(varName, binding);
     }
   }
 
@@ -2100,13 +2560,13 @@ export function extractModelicaTwinAnnotations(moText: string, cstRoot?: SyntaxN
  * Binds parsed SysML v2 requirements to a Modelica DAE's state vector indices.
  *
  * Matching strategy:
- * 1. Explicit `annotation(twin = "...RequirementId.attrName")` or `annotation(twin = "...attrName")`
+ * 1. Explicit `annotation(__modelscript(thread = "...RequirementId.attrName"))` or `annotation(__modelscript(thread = "...attrName"))`
  * 2. Direct state variable name match (`stateName === req.targetAttribute` or `stateName === "${req.subjectName}.${req.targetAttribute}"`)
  */
 export function bindRequirementsToModelica(
   requirements: SysmlRequirement[],
   stateNames: string[],
-  twinAnnotations?: Map<string, string>,
+  threadAnnotations?: Map<string, ModelicaThreadBinding[]>,
 ): BoundRequirement[] {
   const bound: BoundRequirement[] = [];
 
@@ -2117,20 +2577,24 @@ export function bindRequirementsToModelica(
 
     let matchedIndex = -1;
 
-    // 1. Check explicit twin annotations first
-    if (twinAnnotations) {
+    // 1. Check explicit thread annotations first
+    if (threadAnnotations) {
       for (let i = 0; i < stateNames.length; i++) {
         const sName = stateNames[i]!;
-        const twinTarget = twinAnnotations.get(sName);
-        if (twinTarget) {
-          if (
-            twinTarget.endsWith(`${req.id}.${req.targetAttribute}`) ||
-            twinTarget.endsWith(`::${req.targetAttribute}`) ||
-            twinTarget.endsWith(`.${req.targetAttribute}`)
-          ) {
-            matchedIndex = i;
-            break;
+        const bindings = threadAnnotations.get(sName);
+        if (bindings) {
+          for (const binding of bindings) {
+            const target = binding.target;
+            if (
+              target.endsWith(`${req.id}.${req.targetAttribute}`) ||
+              target.endsWith(`::${req.targetAttribute}`) ||
+              target.endsWith(`.${req.targetAttribute}`)
+            ) {
+              matchedIndex = i;
+              break;
+            }
           }
+          if (matchedIndex !== -1) break;
         }
       }
     }
@@ -2180,7 +2644,7 @@ export function linkRequirementCalculators(requirements: readonly SysmlRequireme
 }
 
 /**
- * Registers parsed SysML v2 requirements and Modelica twin bindings as formal
+ * Registers parsed SysML v2 requirements and Modelica thread bindings as formal
  * literal assertions inside a `SemanticTheoryCoordinator`.
  */
 export function assertRequirementsToTheoryCoordinator(
@@ -2221,7 +2685,8 @@ export interface DiscoveredCrossLanguageLink {
   sourceLine: number;
   sourceColumn: number;
   targetName: string;
-  relationKind: "twin" | "implements" | "import" | "typed_usage" | "satisfy" | "verify" | "allocate";
+  relationKind: "thread" | "implements" | "import" | "typed_usage" | "satisfy" | "verify" | "allocate";
+  direction?: ThreadDirection | undefined;
   targetEntry?: SymbolEntry | undefined;
   properties?: Record<string, unknown> | undefined;
 }
@@ -2301,8 +2766,8 @@ function resolveTargetInIndex(index: SymbolIndex, rawPath: string, sourceLang: s
 
 /**
  * Automatically extracts cross-language thread anchors for `uri` from:
- * 1. Explicit Modelica `annotation(twin = "...")` / `implements` bindings,
- * 2. Indexed SysML v2 `@twin` / `implements` / `satisfy` / `verify` metadata,
+ * 1. Explicit Modelica `annotation(__modelscript(thread = "..."))` / `implements` bindings,
+ * 2. Indexed SysML v2 `@thread` / `implements` / `satisfy` / `verify` metadata,
  * 3. Cross-language `Import` clauses and typed usages (`OwnedFeatureTyping` / `metadata.typeSpecifier`).
  */
 export function extractCrossLanguageLinks(params: {
@@ -2324,38 +2789,41 @@ export function extractCrossLanguageLinks(params: {
       : Array.from(index.symbols.values()).filter((e) => e.resourceId === uri || e.documentUri === uri);
 
   const pushLink = (link: DiscoveredCrossLanguageLink) => {
-    const key = `${link.relationKind}:${link.sourceSymbolId}:${link.targetName}:${link.targetEntry?.id ?? ""}`;
+    const key = `${link.relationKind}:${link.sourceSymbolId}:${link.targetName}:${link.direction ?? ""}:${link.targetEntry?.id ?? ""}`;
     if (!dedupeKeys.has(key)) {
       dedupeKeys.add(key);
       links.push(link);
     }
   };
 
-  // 1. Explicit Modelica CST twin / implements / counterpart annotations
+  // 1. Explicit Modelica CST thread / implements / counterpart annotations
   if (normLang === "modelica") {
-    const twinMap = extractModelicaTwinAnnotations(text, tree?.rootNode ?? null);
-    for (const [varName, targetPath] of twinMap.entries()) {
+    const threadMap = extractModelicaThreadAnnotations(text, tree?.rootNode ?? null);
+    for (const [varName, bindings] of threadMap.entries()) {
       const srcSym =
         docSymbols.find((s) => s.name === varName && isMemberLikeSymbol(s)) ??
         docSymbols.find((s) => s.name === varName);
       if (!srcSym) continue;
       const pos = offsetToOneBasedLineCol(text, srcSym.startOffset);
-      const targetEntry = resolveTargetInIndex(index, targetPath, normLang);
       const metaVal = srcSym.metadata?.["value"];
       const metaDefault = srcSym.metadata?.["defaultValue"];
       const valNum = typeof metaVal === "number" ? metaVal : typeof metaDefault === "number" ? metaDefault : undefined;
-      pushLink({
-        sourceSymbolId: srcSym.id,
-        sourceName: srcSym.name,
-        sourceLang: normLang,
-        sourceUri: uri,
-        sourceLine: pos.line,
-        sourceColumn: pos.column,
-        targetName: targetPath,
-        relationKind: "twin",
-        targetEntry,
-        ...(valNum !== undefined ? { properties: { [varName]: valNum } } : {}),
-      });
+      for (const binding of bindings) {
+        const targetEntry = resolveTargetInIndex(index, binding.target, normLang);
+        pushLink({
+          sourceSymbolId: srcSym.id,
+          sourceName: srcSym.name,
+          sourceLang: normLang,
+          sourceUri: uri,
+          sourceLine: pos.line,
+          sourceColumn: pos.column,
+          targetName: binding.target,
+          relationKind: "thread",
+          direction: binding.direction,
+          targetEntry,
+          ...(valNum !== undefined ? { properties: { [varName]: valNum } } : {}),
+        });
+      }
     }
   }
 
@@ -2367,8 +2835,8 @@ export function extractCrossLanguageLinks(params: {
     const implementsPath =
       typeof meta["implements"] === "string"
         ? meta["implements"]
-        : typeof meta["twin"] === "string"
-          ? meta["twin"]
+        : typeof meta["thread"] === "string"
+          ? meta["thread"]
           : typeof meta["counterpart"] === "string"
             ? meta["counterpart"]
             : undefined;
@@ -2382,7 +2850,7 @@ export function extractCrossLanguageLinks(params: {
         sourceLine: pos.line,
         sourceColumn: pos.column,
         targetName: implementsPath,
-        relationKind: meta["implements"] ? "implements" : "twin",
+        relationKind: meta["implements"] ? "implements" : "thread",
         targetEntry,
       });
     }
@@ -2495,7 +2963,7 @@ export function extractCrossLanguageLinks(params: {
       if (!rec || rec.isRemoved) continue;
       const pos = offsetToOneBasedLineCol(text, sym.startOffset);
       const relKind: DiscoveredCrossLanguageLink["relationKind"] =
-        rec.relation === 1 ? "satisfy" : rec.relation === 3 ? "verify" : rec.relation === 7 ? "allocate" : "twin";
+        rec.relation === 1 ? "satisfy" : rec.relation === 3 ? "verify" : rec.relation === 7 ? "allocate" : "thread";
       for (const peerId of Object.values(rec.domainNodes)) {
         if (peerId === sym.id) continue;
         const peer = index.symbols.get(peerId);

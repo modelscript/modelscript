@@ -55,6 +55,86 @@ const WORKSPACE_LINTER_LOADERS: Record<string, () => Promise<WorkspaceLinterFn>>
 export const SUPPORTED_WORKSPACE_LINTER_LANGUAGES: readonly string[] = Object.keys(WORKSPACE_LINTER_LOADERS);
 
 const CROSS_DOMAIN_WORKSPACE_LINTER_LANGS = new Set(["psse", "pscad", "reqif", "sysml2"]);
+const BIND_C_EXTENSIONS_C = [".c", ".h"];
+const BIND_C_EXTENSIONS_FORTRAN = [".f", ".f90", ".f95", ".f03", ".f08"];
+
+function hasExtension(uri: string, exts: readonly string[]): boolean {
+  const low = uri.toLowerCase();
+  return exts.some((ext) => low.endsWith(ext));
+}
+
+export async function lintPolyglotBindCWorkspace(
+  workspaceDocs: WorkspaceDocumentInput,
+  options?: { tier?: "fast" | "deep" | "formal" },
+): Promise<WorkspaceLintDiagnostic[]> {
+  const { collectWorkspaceDocuments } = await import("@modelscript/runtime");
+  const docs = collectWorkspaceDocuments(workspaceDocs);
+  const cEntries: Array<{ uri: string; source: string }> = [];
+  const fortranEntries: Array<{ uri: string; source: string }> = [];
+
+  for (const [uri, text] of docs) {
+    if (hasExtension(uri, BIND_C_EXTENSIONS_C)) {
+      cEntries.push({ uri, source: text });
+    } else if (hasExtension(uri, BIND_C_EXTENSIONS_FORTRAN)) {
+      fortranEntries.push({ uri, source: text });
+    }
+  }
+
+  if (cEntries.length === 0 || fortranEntries.length === 0) return [];
+
+  const [
+    { extractBindCCPrototypes, verifyCWorkspace },
+    { extractFortranBindCRoutines, verifyFortranWorkspace },
+    { verifyBindCBoundary },
+  ] = await Promise.all([import("@modelscript/c"), import("@modelscript/fortran"), import("@modelscript/formal")]);
+
+  const cPrototypes = cEntries.flatMap((entry) => extractBindCCPrototypes(entry.source, entry.uri));
+  const fortranRoutines = fortranEntries.flatMap((entry) => extractFortranBindCRoutines(entry.source, entry.uri));
+  if (cPrototypes.length === 0 || fortranRoutines.length === 0) return [];
+
+  let cSummaries: Awaited<ReturnType<typeof verifyCWorkspace>>["summaries"] | undefined;
+  let fortranSummaries: Awaited<ReturnType<typeof verifyFortranWorkspace>>["summaries"] | undefined;
+  if (options?.tier === "formal") {
+    try {
+      cSummaries = verifyCWorkspace(cEntries).summaries;
+    } catch {
+      // Best-effort cross-file summary extraction
+    }
+    try {
+      fortranSummaries = verifyFortranWorkspace(fortranEntries).summaries;
+    } catch {
+      // Best-effort cross-file summary extraction
+    }
+  }
+
+  const bindCDiags = verifyBindCBoundary(fortranRoutines, cPrototypes, {
+    ...(cSummaries ? { cSummaries } : {}),
+    ...(fortranSummaries ? { fortranSummaries } : {}),
+  });
+
+  const cUriByProtoName = new Map<string, string>();
+  for (const cp of cPrototypes) {
+    if (cp.uri) cUriByProtoName.set(cp.name, cp.uri);
+  }
+
+  return bindCDiags.map((d) => {
+    const relatedUri = cUriByProtoName.get(d.bindCName);
+    return {
+      uri: d.uri ?? fortranEntries[0]!.uri,
+      code: d.code,
+      rule: d.code.toLowerCase().replace(/_/g, "-"),
+      severity: d.severity,
+      message: d.message,
+      ...(d.line !== undefined ? { line: d.line, column: 1 } : {}),
+      ...(relatedUri
+        ? {
+            relatedUri,
+            relatedMessage: `C prototype '${d.bindCName}' declared here`,
+          }
+        : {}),
+    };
+  });
+}
 
 export function hasWorkspaceLinter(langId: string): boolean {
   return (
@@ -76,7 +156,11 @@ export async function lintWorkspaceByLanguage(
   const loader = WORKSPACE_LINTER_LOADERS[langId];
   if (!loader) return [];
   const linter = await loader();
-  return linter(workspace, rootUri, options);
+  const results = [...(await linter(workspace, rootUri, options))];
+  if (langId === "c" || langId === "fortran") {
+    results.push(...(await lintPolyglotBindCWorkspace(workspace, options)));
+  }
+  return results;
 }
 
 function toDiagnosticSeverity(sev: WorkspaceLintDiagnostic["severity"]): DiagnosticSeverity {
@@ -690,6 +774,9 @@ export async function runWorkspaceLinterForDocument(
   }
   if (runCrossDomain) {
     wsDiags.push(...(await lintPssePscadCrossDomain(workspaceDocs)));
+  }
+  if (langId === "c" || langId === "fortran") {
+    wsDiags.push(...(await lintPolyglotBindCWorkspace(workspaceDocs, { tier: "formal" })));
   }
   const normRoot = normalizeUri(rootUri);
   const rootText = findWorkspaceDocText(workspaceDocs, rootUri);

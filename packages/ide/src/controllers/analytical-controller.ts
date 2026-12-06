@@ -13,6 +13,7 @@ import { DomainInspectorPanel } from "../domain-inspector-panel.js";
 import { ElectrophysiologyPanel } from "../electrophysiology-panel.js";
 import { FitsImageViewerPanel } from "../fits-image-panel.js";
 import { HepEventViewerPanel } from "../hep-event-panel.js";
+import { HumanitiesViewerPanel } from "../humanities-viewer-panel.js";
 import { MolstarPanel } from "../molstar-panel.js";
 import { NeuralSpikeViewerPanel } from "../neural-spike-panel.js";
 import { OpticalBenchPanel } from "../optical-bench-panel.js";
@@ -74,6 +75,10 @@ export function registerAnalyticalCommands(
 
     vscode.commands.registerCommand("modelscript.openDomainInspector", () => {
       DomainInspectorPanel.createOrShow(context.extensionUri, client);
+    }),
+
+    vscode.commands.registerCommand("modelscript.openHumanitiesViewer", () => {
+      HumanitiesViewerPanel.createOrShow(context.extensionUri, client);
     }),
 
     vscode.commands.registerCommand(

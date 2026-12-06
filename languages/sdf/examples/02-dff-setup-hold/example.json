@@ -1,0 +1,12 @@
+{
+  "id": "sdf-02-dff-setup-hold",
+  "lang": "sdf",
+  "subFormats": ["sdf"],
+  "difficulty": 2,
+  "title": "Flip-Flop Setup & Hold Timing Checks",
+  "description": "IEEE 1497 SDF 3.0 clock-to-Q propagation delays and synchronous posedge SETUP/HOLD timing checks for a DFFPOSX1 register.",
+  "category": "Retro Engineering",
+  "tags": ["sdf"],
+  "activeFile": "dff.sdf3",
+  "isDefaultStarter": false
+}

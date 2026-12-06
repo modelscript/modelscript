@@ -25,6 +25,7 @@ import {
   updateLockfilePackage,
   verifyIntegrity,
 } from "../util/lockfile.js";
+import { logInstalledManufacturingBindings } from "../util/manufacturing-compat.js";
 import { parsePackageUses } from "../util/package-mo.js";
 import { computeSshFingerprint, writeSshWireString } from "../util/signing.js";
 import { defaultPackageStore } from "../util/store.js";
@@ -542,6 +543,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
 
       if (isLocalArchive) {
         installLocalArchive(resolvedLocalPath, cwd, Boolean(args.save));
+        logInstalledManufacturingBindings(cwd);
         console.log("✅ Installation completed successfully.");
         return;
       }
@@ -626,6 +628,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
       }
 
       if (packagesToInstall.length === 0) {
+        logInstalledManufacturingBindings(cwd);
         console.log("✅ Installation completed successfully.");
         return;
       }
@@ -1157,6 +1160,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
       }
     }
 
+    logInstalledManufacturingBindings(cwd);
     console.log("✅ Installation completed successfully.");
   },
 };

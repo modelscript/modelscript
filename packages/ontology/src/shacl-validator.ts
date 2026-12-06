@@ -13,7 +13,12 @@ import type {
   SHACLTripleRule,
   SHACLViolation,
 } from "./owl2-types.js";
-import type { ReasonerState } from "./reasoner-state.js";
+import {
+  addDataPropertyAssertionInState,
+  addIndividualTypeInState,
+  addObjectPropertyEdgeInState,
+  type ReasonerState,
+} from "./reasoner-state.js";
 
 /** Returns all object or data property values asserted/inferred for `focusNode` along `path`. */
 export function getPropertyValuesOnState(state: ReasonerState, focusNode: string, path: string): string[] {
@@ -23,26 +28,43 @@ export function getPropertyValuesOnState(state: ReasonerState, focusNode: string
     if (types) res.push(...types);
     return res;
   }
-  const objEdges = state.objectPropertyAssertions.get(path);
-  if (objEdges) {
-    for (const e of objEdges) {
-      if (e.subjectIri === focusNode) res.push(e.objectIri);
+  const objBySubj = state.objectPropBySubj.get(path);
+  if (objBySubj) {
+    const vals = objBySubj.get(focusNode);
+    if (vals) {
+      for (const v of vals) res.push(v);
+    }
+  } else {
+    const objEdges = state.objectPropertyAssertions.get(path);
+    if (objEdges) {
+      for (const e of objEdges) {
+        if (e.subjectIri === focusNode) res.push(e.objectIri);
+      }
     }
   }
-  const dataAsserts = state.dataPropertyAssertions.get(path);
-  if (dataAsserts) {
-    for (const a of dataAsserts) {
-      if (a.subjectIri === focusNode) res.push(a.value);
+  const dataBySubj = state.dataPropBySubj.get(path);
+  if (dataBySubj) {
+    const vals = dataBySubj.get(focusNode);
+    if (vals) {
+      for (const v of vals) res.push(v);
+    }
+  } else {
+    const dataAsserts = state.dataPropertyAssertions.get(path);
+    if (dataAsserts) {
+      for (const a of dataAsserts) {
+        if (a.subjectIri === focusNode) res.push(a.value);
+      }
     }
   }
   return res;
 }
 
-/** Validates all focus nodes in `state` against the given SHACL node shapes and returns any violations. */
+/** Validates focus nodes in `state` (optionally scoped to `focusNodes`) against the given SHACL node shapes. */
 export function validateShaclOnState(
   state: ReasonerState,
   shapes: readonly SHACLNodeShape[],
   queryBgp: (query: BgpQuery) => BgpQueryResult,
+  focusNodes?: ReadonlySet<string>,
 ): readonly SHACLViolation[] {
   const violations: SHACLViolation[] = [];
 
@@ -379,24 +401,51 @@ export function validateShaclOnState(
       for (const sub of targetClassNode.allSubClasses) targetClasses.add(sub);
     }
 
-    const focusNodes: string[] = [];
-    for (const [indIri, types] of state.individualTypes) {
-      let match = false;
+    const matchedFocusNodes = new Set<string>();
+    if (focusNodes) {
+      let totalClassMembers = 0;
       for (const tc of targetClasses) {
-        if (types.has(tc)) {
-          match = true;
-          break;
+        totalClassMembers += state.classToIndividuals.get(tc)?.size ?? 0;
+      }
+      if (focusNodes.size <= totalClassMembers) {
+        for (const indIri of focusNodes) {
+          const types = state.individualTypes.get(indIri);
+          if (!types) continue;
+          for (const tc of targetClasses) {
+            if (types.has(tc)) {
+              matchedFocusNodes.add(indIri);
+              break;
+            }
+          }
+        }
+      } else {
+        for (const tc of targetClasses) {
+          const inds = state.classToIndividuals.get(tc);
+          if (!inds) continue;
+          for (const indIri of inds) {
+            if (focusNodes.has(indIri)) {
+              matchedFocusNodes.add(indIri);
+            }
+          }
         }
       }
-      if (match) focusNodes.push(indIri);
+    } else {
+      for (const tc of targetClasses) {
+        const inds = state.classToIndividuals.get(tc);
+        if (!inds) continue;
+        for (const indIri of inds) {
+          matchedFocusNodes.add(indIri);
+        }
+      }
     }
 
-    for (const focusNode of focusNodes) {
+    for (const focusNode of matchedFocusNodes) {
       if (shape.closed) {
         const allowedPaths = new Set(shape.propertyShapes.map((ps) => ps.path));
         allowedPaths.add("rdf:type");
-        for (const [propIri, edges] of state.objectPropertyAssertions) {
-          if (edges.some((e) => e.subjectIri === focusNode) && !allowedPaths.has(propIri)) {
+        for (const [propIri, bySubj] of state.objectPropBySubj) {
+          const vals = bySubj.get(focusNode);
+          if (vals && vals.size > 0 && !allowedPaths.has(propIri)) {
             violations.push({
               focusNode,
               resultPath: propIri,
@@ -406,8 +455,9 @@ export function validateShaclOnState(
             });
           }
         }
-        for (const [propIri, assertions] of state.dataPropertyAssertions) {
-          if (assertions.some((a) => a.subjectIri === focusNode) && !allowedPaths.has(propIri)) {
+        for (const [propIri, bySubj] of state.dataPropBySubj) {
+          const vals = bySubj.get(focusNode);
+          if (vals && vals.size > 0 && !allowedPaths.has(propIri)) {
             violations.push({
               focusNode,
               resultPath: propIri,
@@ -455,10 +505,11 @@ export function executeShaclRulesOnState(
         for (const sub of node.allSubClasses) targetClasses.add(sub);
       }
 
-      const focusNodes: string[] = [];
-      for (const [indIri, types] of state.individualTypes) {
-        if ([...targetClasses].some((tc) => types.has(tc))) {
-          focusNodes.push(indIri);
+      const focusNodes = new Set<string>();
+      for (const tc of targetClasses) {
+        const inds = state.classToIndividuals.get(tc);
+        if (inds) {
+          for (const indIri of inds) focusNodes.add(indIri);
         }
       }
 
@@ -478,10 +529,7 @@ export function executeShaclRulesOnState(
                 const o = cp.object === "?this" ? focusNode : (b[cp.object] ?? cp.object);
 
                 if (p === "rdf:type") {
-                  const types = state.individualTypes.get(s) ?? new Set();
-                  if (!types.has(o)) {
-                    types.add(o);
-                    state.individualTypes.set(s, types);
+                  if (addIndividualTypeInState(state, s, o)) {
                     const ax: OWL2Axiom = {
                       type: "ClassAssertion",
                       individualIri: s,
@@ -493,10 +541,7 @@ export function executeShaclRulesOnState(
                     changed = true;
                   }
                 } else {
-                  const edges = state.objectPropertyAssertions.get(p) ?? [];
-                  if (!edges.some((e) => e.subjectIri === s && e.objectIri === o)) {
-                    edges.push({ subjectIri: s, objectIri: o });
-                    state.objectPropertyAssertions.set(p, edges);
+                  if (addObjectPropertyEdgeInState(state, p, s, o)) {
                     const ax: OWL2Axiom = {
                       type: "ObjectPropertyAssertion",
                       propertyIri: p,
@@ -526,12 +571,18 @@ export function executeShaclRulesOnState(
                 matchesCondition = false;
               if (
                 tr.condition.class !== undefined &&
-                !values.some((v) => state.individualTypes.get(v)?.has(tr.condition!.class!))
+                !values.some((v) => state.individualTypes.get(v)?.has(tr.condition?.class ?? ""))
               )
                 matchesCondition = false;
-              if (tr.condition.minInclusive !== undefined && !numVals.some((n) => n >= tr.condition!.minInclusive!))
+              if (
+                tr.condition.minInclusive !== undefined &&
+                !numVals.some((n) => n >= (tr.condition?.minInclusive ?? Infinity))
+              )
                 matchesCondition = false;
-              if (tr.condition.maxInclusive !== undefined && !numVals.some((n) => n <= tr.condition!.maxInclusive!))
+              if (
+                tr.condition.maxInclusive !== undefined &&
+                !numVals.some((n) => n <= (tr.condition?.maxInclusive ?? -Infinity))
+              )
                 matchesCondition = false;
             }
 
@@ -541,10 +592,7 @@ export function executeShaclRulesOnState(
               const o = tr.object;
 
               if (p === "rdf:type") {
-                const types = state.individualTypes.get(s) ?? new Set();
-                if (!types.has(o)) {
-                  types.add(o);
-                  state.individualTypes.set(s, types);
+                if (addIndividualTypeInState(state, s, o)) {
                   const ax: OWL2Axiom = {
                     type: "ClassAssertion",
                     individualIri: s,
@@ -560,10 +608,7 @@ export function executeShaclRulesOnState(
                 state.objectProperties.has(p) ||
                 (isNaN(Number(o)) && (state.classes.has(o) || state.individualTypes.has(o)))
               ) {
-                const edges = state.objectPropertyAssertions.get(p) ?? [];
-                if (!edges.some((e) => e.subjectIri === s && e.objectIri === o)) {
-                  edges.push({ subjectIri: s, objectIri: o });
-                  state.objectPropertyAssertions.set(p, edges);
+                if (addObjectPropertyEdgeInState(state, p, s, o)) {
                   const ax: OWL2Axiom = {
                     type: "ObjectPropertyAssertion",
                     propertyIri: p,
@@ -577,10 +622,7 @@ export function executeShaclRulesOnState(
                   invalidateBgpIndex();
                 }
               } else {
-                const list = state.dataPropertyAssertions.get(p) ?? [];
-                if (!list.some((a) => a.subjectIri === s && a.value === String(o))) {
-                  list.push({ subjectIri: s, value: String(o) });
-                  state.dataPropertyAssertions.set(p, list);
+                if (addDataPropertyAssertionInState(state, p, s, String(o))) {
                   const ax: OWL2Axiom = {
                     type: "DataPropertyAssertion",
                     propertyIri: p,

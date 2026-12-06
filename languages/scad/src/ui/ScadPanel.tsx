@@ -433,7 +433,9 @@ function renderScadCsgSvg(opts: {
 type ScadTab = "diagram" | "params" | "modules";
 
 export const ScadPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMode, mode, isFullScreen, host }) => {
-  const [tab, setTab] = useState<ScadTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<ScadTab>(() => (isInspectorMode ? "params" : "diagram"));
+  const effectiveTab: ScadTab = isInspectorMode && tab === "diagram" ? "params" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"dark" | "light" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -510,7 +512,7 @@ export const ScadPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMo
         subtitle={`${modules.length} modules/functions · ${params.length} parameters · ${primitives.length} CSG primitives`}
         actions={
           <>
-            {tab === "diagram" && host.exportFile && (
+            {effectiveTab === "diagram" && host.exportFile && (
               <PanelButton
                 onClick={() => host.exportFile?.("scad-csg-structure.svg", diagramSvg, "image/svg+xml")}
                 disabled={!diagramSvg}
@@ -537,15 +539,22 @@ export const ScadPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMo
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as ScadTab)}
-        tabs={[
-          { id: "diagram", label: "CSG Structure" },
-          { id: "params", label: `Parameters (${params.length})` },
-          { id: "modules", label: `Modules & Functions (${modules.length})` },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "params", label: `Parameters (${params.length})` },
+                { id: "modules", label: `Modules & Functions (${modules.length})` },
+              ]
+            : [
+                { id: "diagram", label: "CSG Structure" },
+                { id: "params", label: `Parameters (${params.length})` },
+                { id: "modules", label: `Modules & Functions (${modules.length})` },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={diagramSvg}
           canvasTheme={canvasTheme}
@@ -556,7 +565,7 @@ export const ScadPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMo
           emptyMessage="No OpenSCAD modules, parameters, or CSG primitives detected."
         />
       )}
-      {tab === "params" && (
+      {effectiveTab === "params" && (
         <PanelDataGrid
           rows={params}
           columns={paramColumns}
@@ -566,7 +575,7 @@ export const ScadPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMo
           emptyMessage="No top-level OpenSCAD parameters declared."
         />
       )}
-      {tab === "modules" && (
+      {effectiveTab === "modules" && (
         <PanelDataGrid
           rows={modules}
           columns={moduleColumns}

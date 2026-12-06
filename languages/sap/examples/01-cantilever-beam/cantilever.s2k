@@ -1,0 +1,14 @@
+$ SAP2000 Text Input Model
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   CurrUnits="KN, m, C"
+
+TABLE:  "JOINT COORDINATES"
+   Joint=1   XorR=0   Y=0   Z=0
+   Joint=2   XorR=5   Y=0   Z=0
+
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=1   JointI=1   JointJ=2
+
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=STEEL   E1=2.0E8   U12=0.3
+END TABLE DATA

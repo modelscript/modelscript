@@ -1,0 +1,9 @@
+.model toggle
+.inputs clk en
+.outputs q
+.clock clk
+.latch d q re clk 0
+.names q en d
+01 1
+10 1
+.end

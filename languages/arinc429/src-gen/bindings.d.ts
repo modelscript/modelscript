@@ -242,8 +242,11 @@ export declare class LspFacade {
   extrasRegex: RegExp;
   private wasmMemory;
   private _u32View;
+  private _u16View;
   /** Returns a Uint32Array over linear memory, reallocated only when `memory.grow` replaces the buffer. */
   private _u32;
+  /** Returns a Uint16Array over linear memory, reallocated only when `memory.grow` replaces the buffer. */
+  private _u16;
   exports: any;
   lastAstRoot: number;
   private _cachedLineStarts;
@@ -1042,7 +1045,7 @@ export declare class SyntaxNode {
   get grammarId(): number;
   /** Semantic grammar type name. */
   get grammarType(): string;
-  /** Extracts the substring from the original source code corresponding to this node. */
+  /** Gets the lower 32 bits of the subtree's 64-bit FNV-1a Merkle hash (computed lazily if deferred). */
   get merkleLow(): number;
   get merkleHigh(): number;
   get text(): string;

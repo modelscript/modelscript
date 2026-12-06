@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerBioChemTools } from "./biochem-tools.js";
 import { registerCadScadTools } from "./tools/cad-scad-tools.js";
 import { registerEcadTools } from "./tools/ecad-tools.js";
 import { registerEmbeddedFpgaTools } from "./tools/embedded-fpga-tools.js";
 import { registerFluidsWaterTools } from "./tools/fluids-water-tools.js";
+import { registerHumanitiesTools } from "./tools/humanities-tools.js";
+import { registerIfcTools } from "./tools/ifc-tools.js";
 import { registerManufacturingTools } from "./tools/manufacturing-tools.js";
 import { registerMemoryHypergraphTools } from "./tools/memory-hypergraph-tools.js";
 import { registerModelicaTools } from "./tools/modelica-tools.js";
@@ -44,4 +47,7 @@ export function registerTools(server: McpServer, ctx: ServerContext): void {
   registerEmbeddedFpgaTools(server, ctx);
   registerOpenBridgeTools(server, ctx);
   registerManufacturingTools(server, ctx);
+  registerIfcTools(server, ctx);
+  registerBioChemTools(server, ctx);
+  registerHumanitiesTools(server, ctx);
 }

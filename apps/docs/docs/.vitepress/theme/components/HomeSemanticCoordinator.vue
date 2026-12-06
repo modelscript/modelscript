@@ -1347,15 +1347,15 @@ onBeforeUnmount(() => {
                         width="134"
                         height="35"
                         rx="6"
-                        :fill="param.twinFqn ? 'rgba(56, 189, 248, 0.13)' : 'rgba(30, 41, 59, 0.85)'"
-                        :stroke="param.twinFqn ? '#38bdf8' : '#475569'"
+                        :fill="param.threadFqn ? 'rgba(56, 189, 248, 0.13)' : 'rgba(30, 41, 59, 0.85)'"
+                        :stroke="param.threadFqn ? '#38bdf8' : '#475569'"
                       />
                       <text x="8" y="14" class="svg-attr-name">{{ param.name }}</text>
                       <text x="126" y="14" text-anchor="end" class="svg-attr-val">
                         {{ param.value }} {{ param.unit }}
                       </text>
                       <text x="8" y="27" class="svg-attr-hint">
-                        {{ param.twinFqn ? `twin: ${param.twinFqn.split("::").pop()}` : "parameter Real" }}
+                        {{ param.threadFqn ? `thread: ${param.threadFqn.split("::").pop()}` : "parameter Real" }}
                       </text>
                       <line x1="134" y1="17" x2="168" y2="102" stroke="#38bdf8" stroke-width="1.4" />
                     </g>
@@ -1398,7 +1398,7 @@ onBeforeUnmount(() => {
                     <text x="362" y="104" text-anchor="middle" class="svg-out-big">
                       {{ asModelicaVis(evalResult.paneVisuals[pIdx]).equations[0]?.resultText }}
                     </text>
-                    <text x="362" y="124" text-anchor="middle" class="svg-attr-hint">annotation(twin)</text>
+                    <text x="362" y="124" text-anchor="middle" class="svg-attr-hint" style="font-size: 6.5px">__modelscript(thread)</text>
                   </svg>
                 </div>
               </template>

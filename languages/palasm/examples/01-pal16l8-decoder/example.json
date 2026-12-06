@@ -1,0 +1,12 @@
+{
+  "id": "palasm-01-pal16l8-decoder",
+  "lang": "palasm",
+  "subFormats": ["palasm"],
+  "difficulty": 1,
+  "title": "PAL16L8 Address Decoder",
+  "description": "Classic PALASM2 combinational address decoder generating active-low RAM and ROM chip-select signals on a PAL16L8.",
+  "category": "Retro Engineering",
+  "tags": ["palasm"],
+  "activeFile": "decoder.pal",
+  "isDefaultStarter": true
+}

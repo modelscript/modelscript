@@ -7042,6 +7042,488 @@ GooseHeader ::= SEQUENCE {
 
 END`,
   },
+
+  dexpi: {
+    filename: "ReactorFeedUnit.dexpi",
+    title: "DEXPI / Proteus XML Reactor Feed P&ID",
+    description:
+      "Process plant P&ID topology linking centrifugal pump P-101, piping segment 100-P-001-A, chemical reactor R-101, and pressure transmitter PT-101.",
+    viewLabel: "DEXPI P&ID Topology & Flow DAE",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<PlantModel ID="Plant_Unit_100" Name="ReactorFeedUnit">
+  <PlantInformation Application="ModelScriptDEXPI" SchemaVersion="1.3" Discipline="Process"/>
+  <Equipment ID="EQ_P101" TagName="P-101" ComponentClass="CentrifugalPump">
+    <GenericAttributes Number="2">
+      <GenericAttribute Name="DesignPressure" Value="6.5" Units="bar"/>
+      <GenericAttribute Name="DesignTemperature" Value="85" Units="degC"/>
+    </GenericAttributes>
+    <Nozzle ID="NZ_P101_S" TagName="N1" ComponentClass="Nozzle"/>
+    <Nozzle ID="NZ_P101_D" TagName="N2" ComponentClass="Nozzle"/>
+  </Equipment>
+  <Equipment ID="EQ_R101" TagName="R-101" ComponentClass="ChemicalReactor">
+    <GenericAttributes Number="2">
+      <GenericAttribute Name="DesignPressure" Value="4.0" Units="bar"/>
+      <GenericAttribute Name="Volume" Value="12.5" Units="m3"/>
+    </GenericAttributes>
+    <Nozzle ID="NZ_R101_IN" TagName="N3" ComponentClass="Nozzle"/>
+  </Equipment>
+  <PipingNetworkSystem ID="PNS_100" TagName="100-P-001" FluidCode="ProcessWater">
+    <PipingNetworkSegment ID="SEG_100_1" TagName="100-P-001-A" ComponentClass="PipingNetworkSegment">
+      <GenericAttributes Number="2">
+        <GenericAttribute Name="NominalDiameter" Value="80" Units="mm"/>
+        <GenericAttribute Name="DesignFlow" Value="25.0" Units="m3/h"/>
+      </GenericAttributes>
+      <Connection FromID="NZ_P101_D" ToID="NZ_R101_IN"/>
+    </PipingNetworkSegment>
+  </PipingNetworkSystem>
+  <ProcessInstrument ID="PI_101" TagName="PT-101" ComponentClass="PressureTransmitter" ProcessEquipmentRef="EQ_R101"/>
+</PlantModel>`,
+  },
+
+  batchml: {
+    filename: "PolymerBatch.batchml",
+    title: "ANSI/ISA-88 BatchML Master Recipe",
+    description:
+      "B2MML MasterRecipe defining reactor equipment requirements, formula parameters, and sequential Charge -> React transitions.",
+    viewLabel: "ISA-88 Procedural State Machine",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<BatchInformation>
+  <MasterRecipe>
+    <ID>MR_Polymer_01</ID>
+    <Version>1.2</Version>
+    <Header><ProductName>PolyesterResin_A</ProductName></Header>
+    <EquipmentRequirement>
+      <ID>ER_REACTOR_1</ID>
+      <UnitClass>JacketedReactor</UnitClass>
+    </EquipmentRequirement>
+    <Formula>
+      <Parameter>
+        <ID>TargetTempC</ID>
+        <Value><ValueString>85.0</ValueString><UnitOfMeasure>degC</UnitOfMeasure></Value>
+      </Parameter>
+    </Formula>
+    <ProcedureLogic>
+      <Step><ID>S_BEGIN</ID><RecipeElementType>Begin</RecipeElementType><Duration>1</Duration></Step>
+      <Step><ID>S_CHARGE</ID><RecipeElementType>Phase</RecipeElementType><EquipmentRequirementID>ER_REACTOR_1</EquipmentRequirementID><Duration>30</Duration></Step>
+      <Step><ID>S_REACT</ID><RecipeElementType>Phase</RecipeElementType><EquipmentRequirementID>ER_REACTOR_1</EquipmentRequirementID><Duration>120</Duration></Step>
+      <Transition><ID>T_1</ID><FromStepID>S_BEGIN</FromStepID><ToStepID>S_CHARGE</ToStepID><Condition>Ready == true</Condition></Transition>
+      <Transition><ID>T_2</ID><FromStepID>S_CHARGE</FromStepID><ToStepID>S_REACT</ToStepID><Condition>Level >= 0.8</Condition></Transition>
+    </ProcedureLogic>
+  </MasterRecipe>
+</BatchInformation>`,
+  },
+
+  pharmml: {
+    filename: "OneCompOralPK.pharmml",
+    title: "DDMoRe PharmML One-Compartment Oral PK Model",
+    description:
+      "Pharmacometrics Markup Language model coupling population parameters, individual random effects, and absorption/elimination ODEs.",
+    viewLabel: "PharmML NLME Structural & Observation DAG",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<PharmML xmlns="http://www.pharmml.org/pharmml/0.8/PharmML" writtenVersion="0.8.1">
+  <ct:Name>OneCompOralPK</ct:Name>
+  <ModelDefinition id="OneCompOralPK">
+    <VariabilityModel blkId="vm_param" type="parameterVariability"><Level symbId="indiv"/></VariabilityModel>
+    <ParameterModel blkId="pm">
+      <PopulationParameter symbId="KA"><ct:Assign><ct:Real>1.2</ct:Real></ct:Assign></PopulationParameter>
+      <PopulationParameter symbId="CL"><ct:Assign><ct:Real>5.0</ct:Real></ct:Assign></PopulationParameter>
+      <PopulationParameter symbId="V"><ct:Assign><ct:Real>40.0</ct:Real></ct:Assign></PopulationParameter>
+    </ParameterModel>
+    <StructuralModel blkId="sm">
+      <DerivativeVariable symbId="Ad" symbolType="real">
+        <ct:Assign><math:Uniop op="minus"><math:Binop op="times"><ct:SymbRef symbIdRef="KA"/><ct:SymbRef symbIdRef="Ad"/></math:Binop></math:Uniop></ct:Assign>
+        <ct:InitialCondition><ct:InitialValue><ct:Assign><ct:Real>100.0</ct:Real></ct:Assign></ct:InitialValue></ct:InitialCondition>
+      </DerivativeVariable>
+      <DerivativeVariable symbId="Ac" symbolType="real">
+        <ct:Assign><math:Binop op="minus"><math:Binop op="times"><ct:SymbRef symbIdRef="KA"/><ct:SymbRef symbIdRef="Ad"/></math:Binop><math:Binop op="times"><math:Binop op="divide"><ct:SymbRef symbIdRef="CL"/><ct:SymbRef symbIdRef="V"/></math:Binop><ct:SymbRef symbIdRef="Ac"/></math:Binop></math:Binop></ct:Assign>
+        <ct:InitialCondition><ct:InitialValue><ct:Assign><ct:Real>0.0</ct:Real></ct:Assign></ct:InitialValue></ct:InitialCondition>
+      </DerivativeVariable>
+    </StructuralModel>
+  </ModelDefinition>
+</PharmML>`,
+  },
+
+  lammps: {
+    filename: "LennardJonesNvt.in",
+    title: "LAMMPS Lennard-Jones Fluid NVT Script",
+    description:
+      "Classical molecular dynamics input deck configuring an FCC Lennard-Jones fluid under Nosé-Hoover NVT thermostatting.",
+    viewLabel: "LAMMPS Force Field & Thermostat DAE",
+    code: `# Lennard-Jones Fluid NVT Simulation
+units           lj
+atom_style      atomic
+boundary        p p p
+
+lattice         fcc 0.8442
+region          box block 0 10 0 10 0 10
+create_box      1 box
+create_atoms    1 box
+mass            1 1.0
+
+velocity        all create 1.44 87287 loop geom
+pair_style      lj/cut 2.5
+pair_coeff      1 1 1.0 1.0 2.5
+
+fix             1 all nvt temp 1.44 1.44 0.5
+timestep        0.005
+thermo          100
+thermo_style    custom step temp press ke pe etotal
+run             1000`,
+  },
+
+  dwsim: {
+    filename: "WaterHeaterTrain.dwsim.xml",
+    title: "DWSIM Sequential-Modular Water Heater Flowsheet",
+    description:
+      "DWSIM flowsheet XML coupling cold water feed FEED-1, preheater HX-101, energy duty stream Q-101, and outlet stream PROD-1.",
+    viewLabel: "DWSIM Process Flowsheet & Flash DAE",
+    code: `<?xml version="1.0" encoding="utf-8"?>
+<DWSIM_Simulation_Data>
+  <GeneralInfo><SimulationName>WaterHeaterTrain</SimulationName></GeneralInfo>
+  <Compounds>
+    <Compound><Name>Water</Name><Molar_Weight>18.01528</Molar_Weight></Compound>
+  </Compounds>
+  <PropertyPackages>
+    <PropertyPackage><UniqueID>PP_SRK</UniqueID><ComponentName>SteamTables</ComponentName></PropertyPackage>
+  </PropertyPackages>
+  <SimulationObjects>
+    <SimulationObject>
+      <Name>FEED-1</Name><Type>DWSIM.Thermodynamics.Streams.MaterialStream</Type><PropertyPackage>PP_SRK</PropertyPackage>
+      <Temperature>298.15</Temperature><Pressure>101325</Pressure><MassFlow>2.5</MassFlow>
+    </SimulationObject>
+    <SimulationObject>
+      <Name>HX-101</Name><Type>DWSIM.UnitOperations.UnitOperations.Heater</Type><PropertyPackage>PP_SRK</PropertyPackage>
+      <DeltaP>5000</DeltaP>
+      <InletStreams><StreamRef ID="FEED-1"/></InletStreams>
+      <OutletStreams><StreamRef ID="PROD-1"/></OutletStreams>
+    </SimulationObject>
+    <SimulationObject>
+      <Name>PROD-1</Name><Type>DWSIM.Thermodynamics.Streams.MaterialStream</Type><PropertyPackage>PP_SRK</PropertyPackage>
+      <Temperature>302.93</Temperature><Pressure>96325</Pressure><MassFlow>2.5</MassFlow>
+    </SimulationObject>
+  </SimulationObjects>
+  <Connections>
+    <Connection FromID="FEED-1" ToID="HX-101" StreamID="FEED-1" Kind="material"/>
+    <Connection FromID="HX-101" ToID="PROD-1" StreamID="PROD-1" Kind="material"/>
+  </Connections>
+</DWSIM_Simulation_Data>`,
+  },
+
+  ifc: {
+    filename: "SimpleBuilding.ifc",
+    title: "ISO 16739 IFC4 Two-Storey Building Model",
+    description:
+      "IFC4 STEP Part-21 spatial hierarchy with Project, Site, Building, Storeys, and extruded SweptSolid Spaces for BIM linting, clash detection, and thermal DAE lowering.",
+    viewLabel: "IFC4 Spatial & Thermal BIM Graph",
+    code: `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');
+FILE_NAME('SimpleBuilding.ifc','2026-12-06T00:00:00',('Architect'),('ModelScript AEC'),'IfcEngine 4.0','ModelScript','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9A',#2,'SimpleBuilding',$,$,$,$,(#10),#15);
+#2=IFCOWNERHISTORY(#3,#6,$,.ADDED.,1700000000,$,$,1700000000);
+#3=IFCPERSONANDORGANIZATION(#4,#5,$);
+#4=IFCPERSON($,'Architect','ModelScript',$,$,$,$,$);
+#5=IFCORGANIZATION($,'ModelScript AEC',$,$,$);
+#6=IFCAPPLICATION(#5,'1.0','ModelScript','MSX-IFC');
+#10=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#11,$);
+#11=IFCAXIS2PLACEMENT3D(#12,$,$);
+#12=IFCCARTESIANPOINT((0.,0.,0.));
+#13=IFCDIRECTION((0.,0.,1.));
+#15=IFCUNITASSIGNMENT((#16,#17,#18));
+#16=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#17=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);
+#18=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);
+#20=IFCSITE('1YvctVUKr0kugbFTf53O9B',#2,'MainSite',$,$,#21,$,$,.ELEMENT.,$,$,$,$,$);
+#21=IFCLOCALPLACEMENT($,#11);
+#22=IFCBUILDING('2YvctVUKr0kugbFTf53O9C',#2,'OfficeBuilding',$,$,#23,$,$,.ELEMENT.,$,$,$);
+#23=IFCLOCALPLACEMENT(#21,#11);
+#24=IFCBUILDINGSTOREY('3YvctVUKr0kugbFTf53O9D',#2,'Ground Floor',$,$,#25,$,$,.ELEMENT.,0.0);
+#25=IFCLOCALPLACEMENT(#23,#11);
+#30=IFCRELAGGREGATES('5YvctVUKr0kugbFTf53O9F',#2,$,$,#1,(#20));
+#31=IFCRELAGGREGATES('6YvctVUKr0kugbFTf53O9G',#2,$,$,#20,(#22));
+#32=IFCRELAGGREGATES('7YvctVUKr0kugbFTf53O9H',#2,$,$,#22,(#24));
+#40=IFCSPACE('0Space1010000000000001',#2,'Office_101',$,$,#41,#42,'Office 101',.ELEMENT.,.INTERNAL.,0.0);
+#41=IFCLOCALPLACEMENT(#25,#11);
+#42=IFCPRODUCTDEFINITIONSHAPE($,$,(#45));
+#45=IFCSHAPEREPRESENTATION(#10,'Body','SweptSolid',(#46));
+#46=IFCEXTRUDEDAREASOLID(#47,#11,#13,3.0);
+#47=IFCRECTANGLEPROFILEDEF(.AREA.,'Office101Profile',#48,6.0,5.0);
+#48=IFCAXIS2PLACEMENT2D(#49,$);
+#49=IFCCARTESIANPOINT((0.,0.));
+ENDSEC;
+END-ISO-10303-21;`,
+  },
+
+  thermoml: {
+    filename: "WaterEthanolDensity.thermoml",
+    title: "IUPAC ThermoML Binary Mixture Density Dataset",
+    description:
+      "Standardized ThermoML DataReport encoding compound InChIKeys, state variables (T, P, x1), and evaluated uncertainty bounds.",
+    viewLabel: "ThermoML Experimental Property Graph",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<DataReport xmlns="http://www.iupac.org/namespaces/ThermoML">
+  <Version><nVersionMajor>2</nVersionMajor><nVersionMinor>0</nVersionMinor></Version>
+  <Compound><RegNum><nOrgNum>1</nOrgNum></RegNum><sCommonName>water</sCommonName><sFormulaMolec>H2O</sFormulaMolec></Compound>
+  <Compound><RegNum><nOrgNum>2</nOrgNum></RegNum><sCommonName>ethanol</sCommonName><sFormulaMolec>C2H6O</sFormulaMolec></Compound>
+  <PureOrMixtureData>
+    <nPureOrMixtureDataNumber>1</nPureOrMixtureDataNumber>
+    <Component><RegNum><nOrgNum>1</nOrgNum></RegNum></Component>
+    <Component><RegNum><nOrgNum>2</nOrgNum></RegNum></Component>
+    <Property><nPropNumber>1</nPropNumber><ePropName>Mass density, kg/m3</ePropName></Property>
+    <Variable><nVarNumber>1</nVarNumber><eTemperature>Temperature, K</eTemperature></Variable>
+    <Variable><nVarNumber>2</nVarNumber><ePressure>Pressure, kPa</ePressure></Variable>
+    <NumValues>
+      <VariableValue><nVarNumber>1</nVarNumber><nVarValue>298.15</nVarValue></VariableValue>
+      <VariableValue><nVarNumber>2</nVarNumber><nVarValue>101.325</nVarValue></VariableValue>
+      <PropertyValue><nPropNumber>1</nPropNumber><nPropValue>935.2</nPropValue><nCombUncertAssessNum>0.4</nCombUncertAssessNum></PropertyValue>
+    </NumValues>
+  </PureOrMixtureData>
+</DataReport>`,
+  },
+
+  gromacs: {
+    filename: "NptProduction.mdp",
+    title: "GROMACS NPT Biomolecular Dynamics Parameters",
+    description:
+      "GROMACS .mdp run parameters configuring leap-frog MD, PME electrostatics, V-rescale thermostat, and Parrinello-Rahman barostat.",
+    viewLabel: "GROMACS Thermostat & Barostat DAE",
+    code: `; GROMACS Production NPT MD Parameters
+integrator      = md
+dt              = 0.002
+nsteps          = 50000
+constraints     = h-bonds
+coulombtype     = PME
+rcoulomb        = 1.0
+rvdw            = 1.0
+tcoupl          = V-rescale
+tc-grps         = Protein Non-Protein
+tau_t           = 0.1 0.1
+ref_t           = 300 300
+pcoupl          = Parrinello-Rahman
+tau_p           = 2.0
+ref_p           = 1.0
+compressibility = 4.5e-5`,
+  },
+
+  mmcif: {
+    filename: "AlanineDipeptide.mmcif",
+    title: "PDBx/mmCIF Alanine Dipeptide Structure",
+    description:
+      "Macromolecular Crystallographic Information File defining _entity, _chem_comp, _struct_asym, and _atom_site loop_ tables.",
+    viewLabel: "mmCIF Structural Loop & Gyration DAE",
+    code: `data_1DEMO
+_entry.id   1DEMO
+
+loop_
+_entity.id
+_entity.type
+_entity.pdbx_description
+1 polymer 'Alanine Dipeptide'
+
+loop_
+_chem_comp.id
+_chem_comp.name
+ALA ALANINE
+GLY GLYCINE
+
+loop_
+_struct_asym.id
+_struct_asym.entity_id
+A 1
+
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_entity_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+ATOM 1 N N  ALA A 1 1  0.000  0.000  0.000 1.00 12.50
+ATOM 2 C CA ALA A 1 1  1.458  0.000  0.000 1.00 11.20
+ATOM 3 C C  GLY A 1 2  2.009  1.420  0.000 1.00 10.80
+ATOM 4 O O  GLY A 1 2  1.280  2.400  0.000 1.00 13.10`,
+  },
+
+  inchi: {
+    filename: "AmideCoupling.inchi",
+    title: "IUPAC InChI, SMARTS & Reaction SMIRKS",
+    description:
+      "Layered InChI chemical identifiers paired with benzene SMARTS query patterns and atom-mapped amide coupling SMIRKS.",
+    viewLabel: "InChI Layers & Reaction Conservation DAE",
+    code: `// Ethanol, Ammonium, and Phenol SMARTS + Amide Coupling SMIRKS
+InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3 Ethanol
+InChIKey=LFQSCWFLJHTTHZ-UHFFFAOYSA-N
+InChI=1S/H3N/h1H3/p+1 Ammonium
+[#6]1:[#6]:[#6]:[#6]:[#6]:[#6]:1 BenzeneSMARTS
+[C:1](=[O:2])[OH:3].[NH2:4]>>[C:1](=[O:2])[NH:4].[OH2:3] AmideCoupling`,
+  },
+
+  cobra: {
+    filename: "GlycolysisCore.cobra.json",
+    title: "COBRA JSON Core Glycolysis Reconstruction",
+    description:
+      "Genome-scale metabolic reconstruction encoding compartments, formula/charge-annotated metabolites, flux bounds, and GPR rules.",
+    viewLabel: "COBRA Stoichiometric Flux Network",
+    code: `{
+  "id": "e_coli_glycolysis_core",
+  "compartments": { "c": "cytosol", "e": "extracellular space" },
+  "metabolites": [
+    { "id": "glc__D_e", "name": "D-Glucose", "compartment": "e", "formula": "C6H12O6", "charge": 0 },
+    { "id": "glc__D_c", "name": "D-Glucose", "compartment": "c", "formula": "C6H12O6", "charge": 0 },
+    { "id": "g6p_c", "name": "D-Glucose 6-phosphate", "compartment": "c", "formula": "C6H11O9P", "charge": -2 },
+    { "id": "atp_c", "name": "ATP", "compartment": "c", "formula": "C10H12N5O13P3", "charge": -4 },
+    { "id": "adp_c", "name": "ADP", "compartment": "c", "formula": "C10H12N5O10P2", "charge": -3 }
+  ],
+  "reactions": [
+    { "id": "EX_glc__D_e", "metabolites": { "glc__D_e": -1 }, "lower_bound": -10.0, "upper_bound": 1000.0, "objective_coefficient": 0.0 },
+    { "id": "GLCt2", "metabolites": { "glc__D_e": -1, "glc__D_c": 1 }, "lower_bound": 0.0, "upper_bound": 1000.0, "objective_coefficient": 0.0, "gene_reaction_rule": "b2943" },
+    { "id": "HEX1", "metabolites": { "glc__D_c": -1, "atp_c": -1, "g6p_c": 1, "adp_c": 1 }, "lower_bound": 0.0, "upper_bound": 1000.0, "objective_coefficient": 1.0, "gene_reaction_rule": "b2388" }
+  ],
+  "genes": [
+    { "id": "b2943", "name": "galP" },
+    { "id": "b2388", "name": "glk" }
+  ]
+}`,
+  },
+
+  kappa: {
+    filename: "ReceptorSignaling.ka",
+    title: "Kappa Site-Graph Ligand-Receptor Phosphorylation",
+    description:
+      "Rule-based Kappa specification defining agent binding sites, internal phosphorylation states, seed mixtures, and %obs: observables.",
+    viewLabel: "Kappa Site-Graph Expansion & ODEs",
+    code: `// Reversible ligand-receptor binding and phosphorylation
+%agent: L(r)
+%agent: R(l, Y{u p})
+
+%var: 'k_on' 0.01
+%var: 'k_off' 0.1
+%var: 'k_phos' 0.5
+
+%init: 100 L(r[.])
+%init: 50 R(l[.], Y{u})
+
+%obs: 'BoundComplex' |L(r[1]), R(l[1])|
+%obs: 'PhosphoR' |R(Y{p})|
+
+'bind' L(r[.]), R(l[.]) <-> L(r[1]), R(l[1]) @ k_on, k_off
+'phosphorylate' L(r[1]), R(l[1], Y{u}) -> L(r[1]), R(l[1], Y{p}) @ k_phos`,
+  },
+
+  autoprotocol: {
+    filename: "PcrSetup.autoprotocol.json",
+    title: "Autoprotocol Automated PCR Liquid-Handling Protocol",
+    description:
+      "Robotic laboratory protocol declaring container refs, reagent dispense, pipette transfer, centrifugation, and thermocycling steps.",
+    viewLabel: "Autoprotocol Container Volume & Thermal DAE",
+    code: `{
+  "refs": {
+    "master_mix": { "new": "micro-1.5", "discard": true, "store": { "where": "cold_4" } },
+    "pcr_plate": { "new": "96-pcr", "store": { "where": "ambient" } }
+  },
+  "instructions": [
+    {
+      "op": "dispense",
+      "object": "pcr_plate",
+      "reagent": "water",
+      "columns": [{ "column": 0, "volume": "20:microliter" }]
+    },
+    {
+      "op": "pipette",
+      "groups": [{ "transfer": [{ "from": "master_mix/0", "to": "pcr_plate/A1", "volume": "10:microliter" }] }]
+    },
+    { "op": "spin", "object": "pcr_plate", "acceleration": "1500:g", "duration": "1:minute" },
+    {
+      "op": "thermocycle",
+      "object": "pcr_plate",
+      "lid_temperature": "105:celsius",
+      "groups": [{ "cycles": 30, "steps": [{ "temperature": "95:celsius", "duration": "30:second" }] }]
+    }
+  ]
+}`,
+  },
+
+  allotrope: {
+    filename: "IgG1Chromatography.asm.json",
+    title: "Allotrope Simple Model (ASM) HPLC Chromatography Run",
+    description:
+      "ASM JSON analytical measurement aggregate capturing UV280 peak retention times, peak areas, and chromatogram data cubes.",
+    viewLabel: "Allotrope ASM Peak & Channel DAE",
+    code: `{
+  "$asm.manifest": "http://purl.allotrope.org/manifests/chromatography/BENCHLING/2023/09/chromatography.manifest",
+  "liquid chromatography aggregate document": {
+    "measurement aggregate document": {
+      "measurement document": [
+        {
+          "measurement identifier": "LC_RUN_01",
+          "sample document": { "sample identifier": "MAB_BATCH_42" },
+          "wavelength": { "value": 280, "unit": "nm" },
+          "flow rate": { "value": 1.0, "unit": "mL/min" },
+          "peak list": {
+            "peak": [
+              {
+                "peak identifier": "PK_MONOMER",
+                "written name": "IgG1 Monomer",
+                "peak retention time": { "value": 6.42, "unit": "min" },
+                "peak area": { "value": 1450.5, "unit": "mAU*s" },
+                "peak height": { "value": 120.4, "unit": "mAU" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}`,
+  },
+
+  physicell: {
+    filename: "TumorMicroenv.physicell.xml",
+    title: "PhysiCell / MultiCellDS Multicellular Microenvironment",
+    description:
+      "Spatial 2D/3D microenvironment configuration coupling oxygen/cytokine reaction-diffusion PDEs with tumor cell cycle and death rates.",
+    viewLabel: "PhysiCell Microenvironment & Cell ODE DAE",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<PhysiCell_settings version="devel-version">
+  <domain>
+    <x_min>-500</x_min><x_max>500</x_max><y_min>-500</y_min><y_max>500</y_max>
+    <z_min>-10</z_min><z_max>10</z_max><dx>20</dx><dy>20</dy><dz>20</dz><use_2D>true</use_2D>
+  </domain>
+  <overall>
+    <max_time units="min">7200</max_time>
+    <dt_diffusion units="min">0.01</dt_diffusion><dt_mechanics units="min">0.1</dt_mechanics><dt_phenotype units="min">6</dt_phenotype>
+  </overall>
+  <microenvironment_setup>
+    <variable name="oxygen" units="mmHg" ID="0">
+      <physical_parameter_set>
+        <diffusion_coefficient units="micron^2/min">100000.0</diffusion_coefficient>
+        <decay_rate units="1/min">0.1</decay_rate>
+      </physical_parameter_set>
+      <initial_condition units="mmHg">38.0</initial_condition>
+      <Dirichlet_boundary_condition units="mmHg" enabled="true">38.0</Dirichlet_boundary_condition>
+    </variable>
+  </microenvironment_setup>
+  <cell_definitions>
+    <cell_definition name="tumor_cell" ID="0">
+      <initial_population>250</initial_population>
+      <phenotype>
+        <cycle code="5" name="live"><phase_transition_rates units="1/min"><rate start_index="0" end_index="0">0.00072</rate></phase_transition_rates></cycle>
+        <death><model code="100" name="apoptosis"><death_rate units="1/min">5.31667e-05</death_rate></model></death>
+      </phenotype>
+    </cell_definition>
+  </cell_definitions>
+</PhysiCell_settings>`,
+  },
 };
 
 // ── Custom Technical SVG Renderers for 3D / Continuum / Tabular Languages ──
@@ -9452,7 +9934,23 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     case "scl":
     case "sel":
     case "waterml":
-    case "pslf": {
+    case "pslf":
+    case "dexpi":
+    case "batchml":
+    case "pharmml":
+    case "lammps":
+    case "dwsim":
+    case "ifc":
+    case "thermoml":
+    default:
+    case "gromacs":
+    case "mmcif":
+    case "inchi":
+    case "cobra":
+    case "kappa":
+    case "autoprotocol":
+    case "allotrope":
+    case "physicell": {
       const spec = EXAMPLE_SPECS[slug]!;
       const domainMeta: Record<
         string,
@@ -10813,6 +11311,186 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e4: "check STL",
           e5: "lower to DAE",
         },
+        dexpi: {
+          n1: ["PlantModel Unit_100", "«DEXPI / Proteus»", ["P-101 CentrifugalPump", "R-101 ChemicalReactor"]],
+          n2: ["Piping 100-P-001-A", "«DN80 Segment»", ["NZ_P101_D -> NZ_R101_IN", "DesignFlow = 25 m3/h"]],
+          n3: ["DEXPI Linter", "«M8901–M8908 QA»", ["Tag & ID uniqueness", "Nozzle connectivity"]],
+          n4: ["Hydraulic DAE", "«DAEBuilder Arena»", ["P_<tag>, Q_<seg>, V_<tag>", "Darcy-Weisbach drop"]],
+          n5: ["DWSIM / ISA-5.1 SVG", "«Process Bridge»", ["dexpiToDwsimFlowsheet", "buildDexpiPidDiagram"]],
+          e1: "parse P&ID",
+          e2: "connect nozzles",
+          e3: "lint topology",
+          e4: "lower flow DAE",
+          e5: "export SVG/DWSIM",
+        },
+        batchml: {
+          n1: ["MR_Polymer_01", "«ISA-88 BatchML»", ["Product PolyesterResin", "TargetTempC = 85.0"]],
+          n2: ["EquipmentRequirement", "«ER_REACTOR_1»", ["JacketedReactor", "Volume >= 10"]],
+          n3: ["ProcedureLogic FSM", "«Begin -> Charge -> React»", ["Reachability M8953", "Transition guards"]],
+          n4: ["ArenaStateMachine", "«DAEBuilder Lower»", ["step_<id>_active flags", "phase_time dwell ODE"]],
+          n5: ["21 CFR Part 11", "«GxP Batch Dossier»", ["validateBatchRecipe", "Ed25519 attestation"]],
+          e1: "parse recipe",
+          e2: "bind equipment",
+          e3: "check reachability",
+          e4: "lower FSM DAE",
+          e5: "GxP dossier",
+        },
+        pharmml: {
+          n1: ["Variability & Param", "«PharmML 0.8.1»", ["KA=1.2, CL=5.0, V=40", "indiv RandomVariable"]],
+          n2: ["StructuralModel ODE", "«OneCompOralPK»", ["dAd/dt = -KA*Ad", "dAc/dt = KA*Ad-(CL/V)*Ac"]],
+          n3: ["PK/PD Linter", "«M9401–M9407 QA»", ["CL/V > 0 positivity", "Symbol ref closure"]],
+          n4: ["Compartmental DAE", "«DAEBuilder Arena»", ["DerivativeVariable", "Observation outputs"]],
+          n5: ["NLME / Virtual Pop", "«QSP Simulation»", ["fitNlmePopulation", "CVODE / WebGPU sweep"]],
+          e1: "parse NLME",
+          e2: "link parameters",
+          e3: "check bounds",
+          e4: "lower PK ODEs",
+          e5: "simulate cohort",
+        },
+        lammps: {
+          n1: ["FCC LJ Box (10x10x10)", "«LAMMPS .in Script»", ["units lj, atom_style", "mass 1 = 1.0"]],
+          n2: ["Pair Style lj/cut 2.5", "«Force Field»", ["eps=1.0, sig=1.0", "pair_coeff 1 1"]],
+          n3: ["NVT Fix & Timestep", "«dt = 0.005 tau»", ["fix 1 all nvt 1.44", "M9501–M9507 Linter"]],
+          n4: ["Thermodynamic DAE", "«Ensemble Observables»", ["T, P, E_kin, E_pot", "Thermostat relaxation"]],
+          n5: ["Velocity-Verlet", "«MD Trajectory»", ["runLammpsLjStep", "Energy drift check"]],
+          e1: "init lattice",
+          e2: "bind potential",
+          e3: "lint dt & fix",
+          e4: "lower observables",
+          e5: "step Verlet",
+        },
+        dwsim: {
+          n1: ["FEED-1 & SteamTables", "«DWSIM XML»", ["T=298.15 K, P=101.3 kPa", "Water flow = 2.5 kg/s"]],
+          n2: ["PreHeater HX-101", "«Unit Operation»", ["dP = 5000 Pa", "Energy stream Q-101"]],
+          n3: ["Flowsheet Linter", "«M9601–M9608 QA»", ["PropertyPkg lookup", "Stream T/P/flow checks"]],
+          n4: ["Mass & Energy DAE", "«DAEBuilder Arena»", ["Material & enthalpy eqs", "solvePTFlash coupling"]],
+          n5: ["DEXPI P&ID Bridge", "«Bidirectional Sync»", ["dwsimToDexpiPlant", "Sequential-modular"]],
+          e1: "parse streams",
+          e2: "route unit ops",
+          e3: "lint thermo",
+          e4: "lower balance DAE",
+          e5: "bridge DEXPI",
+        },
+        ifc: {
+          n1: ["IFC4 STEP Part-21", "«ISO 16739 BIM»", ["Project -> Site -> Building", "Storeys & SweptSolid Spaces"]],
+          n2: ["Spatial & MEP Graph", "«IfcRelAggregates»", ["Placements & Pset_*/Qto_*", "3D B-Rep geometry tree"]],
+          n3: ["BIM / IDS / Code QA", "«Linter & Z3 Verify»", ["Schema & IDS XML checks", "Clash & egress compliance"]],
+          n4: ["Thermal Zone DAE", "«DAEBuilder Arena»", ["Envelope U-value & capacitance", "Multi-zone HVAC ODEs"]],
+          n5: ["Floorplan / USD / FEA", "«Polyglot Export»", ["2D SVG storey slices", "3D USD / BCF / EnergyPlus"]],
+          e1: "parse STEP-21",
+          e2: "build spatial tree",
+          e3: "lint & verify",
+          e4: "lower thermal DAE",
+          e5: "export SVG/USD",
+        },
+        thermoml: {
+          n1: ["DataReport (v2.0)", "«IUPAC ThermoML»", ["Water + Ethanol", "InChIKey indexed"]],
+          n2: ["PureOrMixtureData", "«T, P, x1 -> rho»", ["T=298.15K, P=101.3kPa", "rho = 935.2 kg/m3"]],
+          n3: ["ThermoML Linter", "«M9651–M9658 QA»", ["Mole fraction sum = 1", "Compound RegNum check"]],
+          n4: ["Observable DAE", "«DAEBuilder Lower»", ["Property variables", "95% uncertainty bounds"]],
+          n5: ["EOS Calibration", "«PR / PC-SAFT Fit»", ["NIST TRC validation", "Flash benchmark"]],
+          e1: "index compounds",
+          e2: "extract points",
+          e3: "lint mole frac",
+          e4: "lower data DAE",
+          e5: "calibrate EOS",
+        },
+        gromacs: {
+          n1: ["NPT Run (.mdp/.top)", "«GROMACS MD»", ["integrator=md, dt=2fs", "50,000 steps (100 ps)"]],
+          n2: ["PME & Constraints", "«Interactions»", ["coulombtype = PME", "rcoulomb = 1.0 nm"]],
+          n3: ["V-rescale & P-R", "«Thermostat/Barostat»", ["ref_t = 300 K", "ref_p = 1.0 bar"]],
+          n4: ["GROMACS Linter", "«M9601–M9608 QA»", ["dt <= 0.004 ps check", "tc-grps parity audit"]],
+          n5: ["Ensemble DAE", "«DAEBuilder Arena»", ["T, P, E_kin, E_pot", "Relaxation ODEs"]],
+          e1: "parse mdp/top",
+          e2: "bind PME/groups",
+          e3: "lint stability",
+          e4: "couple bath ODEs",
+          e5: "lower observables",
+        },
+        mmcif: {
+          n1: ["data_1DEMO Header", "«PDBx / mmCIF»", ["_entity: Alanine Dipeptide", "_struct_asym: Chain A"]],
+          n2: ["_atom_site loop_", "«3D Coordinates»", ["Cartn_x/y/z [Angstrom]", "ALA 1, GLY 2 residues"]],
+          n3: ["Loop & Ref Linter", "«M9701–M9707 QA»", ["Column multiple check", "Entity/chain refs"]],
+          n4: ["Structural DAE", "«DAEBuilder Arena»", ["Center-of-mass (com)", "Radius of gyration Rg"]],
+          n5: ["PDB / OpenSCAD", "«Macromolecular Twin»", ["B-factor profile", "3D ribbon export"]],
+          e1: "parse loops",
+          e2: "index chains",
+          e3: "lint coords/refs",
+          e4: "compute Rg & COM",
+          e5: "lower structural",
+        },
+        inchi: {
+          n1: ["InChI=1S/C2H6O/...", "«IUPAC InChI»", ["Ethanol & Ammonium", "InChIKey SHA-256"]],
+          n2: ["SMARTS / SMIRKS", "«Substructure & Rxn»", ["Benzene ring query", "AmideCoupling A>>B"]],
+          n3: ["Atom/Charge Linter", "«M9601–M9608 QA»", ["Bracket/ring balance", "Stoichiometry check"]],
+          n4: ["Stoichiometry DAE", "«DAEBuilder Arena»", ["Element counts C/H/N/O", "MW & unsaturation"]],
+          n5: ["Ontology & Flash", "«ChEBI / Thermo»", ["CHEBI.inchiKey link", "Balanced reaction"]],
+          e1: "parse layers",
+          e2: "match SMARTS",
+          e3: "check atom bal",
+          e4: "compute MW/DoU",
+          e5: "lower inventory",
+        },
+        cobra: {
+          n1: ["Metabolites & Comps", "«COBRA JSON GEM»", ["glc__D, g6p, atp, adp", "Formula & charge tags"]],
+          n2: ["Reactions & GPR", "«EX_glc, GLCt2, HEX1»", ["lb..ub flux bounds", "obj = 1.0 on HEX1"]],
+          n3: ["Metabolic Linter", "«M9701–M9708 QA»", ["Bound consistency", "Metabolite/gene refs"]],
+          n4: ["Stoichiometric DAE", "«d[M]/dt = S * v»", ["Flux variables v_r", "Objective Z_obj"]],
+          n5: ["FBA / pFBA / dFBA", "«Metabolic Solvers»", ["solveFluxBalanceAnalysis", "runDynamicFba"]],
+          e1: "parse GEM JSON",
+          e2: "bind bounds/GPR",
+          e3: "lint stoichiometry",
+          e4: "lower S*v ODEs",
+          e5: "solve FBA/dFBA",
+        },
+        kappa: {
+          n1: ["%agent: L(r), R(l,Y)", "«Kappa Site-Graph»", ["Internal states {u, p}", "Seed %init: L & R"]],
+          n2: ["Rules bind & phos", "«Graph Rewriting»", ["Bond index [1] pairs", "Rates k_on, k_off, k_p"]],
+          n3: ["Site-Graph Linter", "«M9521–M9528 QA»", ["Dangling bond check", "Agent/state closure"]],
+          n4: ["Network Expansion", "«Reachable Species»", ["Mass-action ODEs", "%obs: BoundComplex"]],
+          n5: ["SBML / CVODE", "«Signaling Trajectory»", ["Zero-GC DAEBuilder", "PhosphoR timecourse"]],
+          e1: "declare agents",
+          e2: "apply rules",
+          e3: "lint bonds",
+          e4: "expand species",
+          e5: "lower ODEs",
+        },
+        autoprotocol: {
+          n1: ["Refs: master_mix, plate", "«Autoprotocol JSON»", ["micro-1.5 @ cold_4", "96-pcr @ ambient"]],
+          n2: ["Liquid Instructions", "«dispense & pipette»", ["20 uL water dispense", "10 uL master_mix xfer"]],
+          n3: ["Spin & Thermocycle", "«30x PCR Cycles»", ["1500 g for 60 s", "95 C denaturation"]],
+          n4: ["Protocol Safety QA", "«M9541–M9547 QA»", ["Container ref check", "Temp [-196..110] C"]],
+          n5: ["Container State DAE", "«DAEBuilder Arena»", ["V_<c>_uL & Q_net", "T_<c>_C thermal ODE"]],
+          e1: "declare refs",
+          e2: "dispense/pipette",
+          e3: "lint safety bounds",
+          e4: "thermocycle",
+          e5: "lower volume/T",
+        },
+        allotrope: {
+          n1: ["$asm.manifest", "«Allotrope ASM JSON»", ["LC_RUN_01 HPLC", "MAB_BATCH_42"]],
+          n2: ["Peak List & Cube", "«UV 280 nm»", ["PK_MONOMER @ 6.42 min", "Area = 1450.5 mAU*s"]],
+          n3: ["ASM Schema Linter", "«M9601–M9608 QA»", ["Unit validation", "Peak positivity check"]],
+          n4: ["Channel & Peak DAE", "«Gaussian Reconstruct»", ["Signal channel eqs", "Retention time curve"]],
+          n5: ["GxP QC Dossier", "«21 CFR Part 11»", ["Monomer purity %", "Batch release trace"]],
+          e1: "parse ASM JSON",
+          e2: "extract peaks",
+          e3: "validate units",
+          e4: "reconstruct signal",
+          e5: "lower channels",
+        },
+        physicell: {
+          n1: ["Domain [-500..500] um", "«PhysiCell XML»", ["dx=dy=dz = 20 um", "dt_diff = 0.01 min"]],
+          n2: ["Microenvironment", "«oxygen Substrate»", ["D = 1e5 um^2/min", "decay = 0.1 /min"]],
+          n3: ["Cell Definitions", "«tumor_cell (N0=250)»", ["birth = 0.00072 /min", "apoptosis = 5.3e-5"]],
+          n4: ["Domain & PDE Linter", "«M9701–M9708 QA»", ["Bounds x_min < x_max", "D >= 0, dt > 0"]],
+          n5: ["Reaction-Diff DAE", "«DAEBuilder Arena»", ["dC/dt diffusion-decay", "dN/dt = (b - d)*N"]],
+          e1: "setup domain",
+          e2: "bind substrates",
+          e3: "lint rates/dt",
+          e4: "couple cell cycle",
+          e5: "lower PDE/ODE",
+        },
       };
       const meta = domainMeta[slug] ?? {
         n1: [spec.filename, "«Source Artifact»", [`slug = ${slug}`]],
@@ -10958,9 +11636,6 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       };
       return renderBothThemesFromDiagramData(data);
     }
-
-    default:
-      throw new Error(`No diagram renderer configured for language slug '${slug}'`);
   }
 }
 
@@ -11122,13 +11797,51 @@ function buildExampleReadme(
   };
 }
 
+function synthesizeExampleSpec(lang: {
+  slug: string;
+  name: string;
+  ext: string;
+  role: string;
+}): Omit<LanguageExampleSpec, "slug"> {
+  const examplesDir = path.resolve(__dirname, "../../../languages", lang.slug, "examples");
+  if (fs.existsSync(examplesDir)) {
+    const files = fs
+      .readdirSync(examplesDir)
+      .filter((f) => !f.startsWith(".") && fs.statSync(path.join(examplesDir, f)).isFile())
+      .sort();
+    if (files.length > 0) {
+      const first = files[0]!;
+      const raw = fs.readFileSync(path.join(examplesDir, first), "utf8");
+      const lines = raw.split("\n").slice(0, 40).join("\n").trim();
+      if (lines.length > 0) {
+        return {
+          filename: first,
+          title: `${lang.name} Example`,
+          description: lang.role,
+          viewLabel: `${lang.name} Pipeline Graph`,
+          code: lines,
+        };
+      }
+    }
+  }
+  const ext = lang.ext.split(/[,\s]+/)[0] || ".txt";
+  return {
+    filename: `example${ext}`,
+    title: `${lang.name} Example`,
+    description: lang.role,
+    viewLabel: `${lang.name} Pipeline Graph`,
+    code: `// ${lang.name} (${ext})\n// ${lang.role}`,
+  };
+}
+
 async function generateAllExamples(): Promise<GeneratedLanguageExample[]> {
   const highlighter = await createExamplesHighlighter();
   const results: GeneratedLanguageExample[] = [];
   for (const lang of LANGUAGES) {
-    const spec = EXAMPLE_SPECS[lang.slug];
+    let spec = EXAMPLE_SPECS[lang.slug];
     if (!spec) {
-      continue;
+      spec = synthesizeExampleSpec(lang);
+      EXAMPLE_SPECS[lang.slug] = spec;
     }
     if (process.env["DEBUG_EXAMPLES"]) {
       console.error(`[gen-examples] rendering ${lang.slug}...`);

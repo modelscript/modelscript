@@ -19,6 +19,7 @@ import {
   parseStepReferenceToken,
 } from "../utils/lexical-utils.js";
 import { symbolEntryToLocation } from "../utils/lsp-utils.js";
+import { resolveThreadsDefinitionLocation } from "./threads-language-support.js";
 import { getWasmCstDefinition } from "./wasm-cst-intelligence.js";
 
 export interface DefinitionTreeEntryLike {
@@ -134,7 +135,7 @@ export function findCrossLanguageDefinition(
   const typedBridge = bridge as unknown as DefinitionBridgeLike | undefined;
   const refEntry = typedBridge?.findEntryAtOffset?.(offset) || typedBridge?.findScopeAtOffset?.(offset);
 
-  // 6. Structured line hints (CAD(...), twin="...", part x : Type)
+  // 6. Structured line hints (CAD(...), thread="...", @thread:, part x : Type)
   const lineHints = extractCrossDomainLineHints(lineText);
 
   // Candidate identifiers to resolve across languages
@@ -144,12 +145,20 @@ export function findCrossLanguageDefinition(
     candidates.push(fullToken);
   }
   const refMeta = refEntry?.metadata;
-  if (refMeta?.["twin"]) candidates.push(String(refMeta["twin"]));
+  const threadMetaRaw = refMeta?.["thread"];
+  const threadTargets: string[] = Array.isArray(threadMetaRaw)
+    ? (threadMetaRaw as Array<string | { target?: unknown }>)
+        .map((item) => (typeof item === "string" ? item : String(item?.target ?? "")))
+        .filter(Boolean)
+    : threadMetaRaw
+      ? [String(threadMetaRaw)]
+      : [];
+  for (const t of threadTargets) candidates.push(t);
   if (refMeta?.["counterpart"]) candidates.push(String(refMeta["counterpart"]));
   if (refMeta?.["implements"]) candidates.push(String(refMeta["implements"]));
   if (refMeta?.["cadBinding"]) candidates.push(String(refMeta["cadBinding"]));
   if (refMeta?.["typeSpecifier"]) candidates.push(String(refMeta["typeSpecifier"]));
-  if (lineHints.twin) candidates.push(lineHints.twin);
+  if (lineHints.thread) candidates.push(lineHints.thread);
   if (lineHints.cadAnyPart) candidates.push(lineHints.cadAnyPart);
   if (word && word !== refEntry?.name) candidates.push(word);
   if (fullToken) candidates.push(fullToken);
@@ -275,11 +284,11 @@ export function findCrossLanguageDefinition(
           cand.includes("#") ||
           (cand.includes(".") && !cand.startsWith("."));
         const isExplicitMeta =
-          cand === refMeta?.["twin"] ||
+          threadTargets.includes(cand) ||
           cand === refMeta?.["counterpart"] ||
           cand === refMeta?.["implements"] ||
           cand === refMeta?.["cadBinding"] ||
-          cand === lineHints.twin ||
+          cand === lineHints.thread ||
           cand === lineHints.cadAnyPart;
         if (!isQualified && !isExplicitMeta) continue;
         try {
@@ -325,11 +334,11 @@ export function findCrossLanguageDefinition(
 
   for (const cand of uniqueCandidates) {
     const isExplicitHint =
-      cand === refMeta?.["twin"] ||
+      threadTargets.includes(cand) ||
       cand === refMeta?.["counterpart"] ||
       cand === refMeta?.["implements"] ||
       cand === refMeta?.["cadBinding"] ||
-      cand === lineHints.twin ||
+      cand === lineHints.thread ||
       cand === lineHints.cadAnyPart ||
       cand.includes("::") ||
       cand.includes("//");
@@ -403,6 +412,26 @@ export function registerDefinitionProvider(
 
     const offset = document.offsetAt(params.position);
     const docText = document.getText();
+
+    // ── First-class `.threads` sidecar & `@thread:` directive go-to-definition ──
+    const isThreadsDoc = document.uri.toLowerCase().endsWith(".threads");
+    const lineStartOff = docText.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+    const nextNlOff = docText.indexOf("\n", offset);
+    const currentLineText = docText.slice(lineStartOff, nextNlOff === -1 ? docText.length : nextNlOff);
+    if (isThreadsDoc || currentLineText.toLowerCase().includes("@thread:")) {
+      const vs = validationService as unknown as DefinitionValidationServiceLike | undefined;
+      const threadLoc = resolveThreadsDefinitionLocation(docText, params.position, {
+        documents,
+        unifiedIndex: vs?.workspaceManager?.unifiedWorkspace?.getIndex?.(),
+        workspaceIndices: vs?.workspaceManager?.allWorkspaceIndices,
+        documentLSPBridges,
+        documentTrees,
+        currentUri: document.uri,
+      });
+      if (threadLoc) return threadLoc;
+      if (isThreadsDoc) return null;
+    }
+
     const activePlugin = globalLanguageRegistry.getPluginForUri(params.textDocument.uri, docText);
 
     // ── STEP-specific go-to-definition (plugin handler first, then fast-path fallback) ──

@@ -1,0 +1,12 @@
+{
+  "id": "apl-01-mean-variance",
+  "lang": "apl",
+  "subFormats": ["apl"],
+  "difficulty": 1,
+  "title": "Vector Mean, Variance & Standard Deviation",
+  "description": "Computes arithmetic mean, population variance, and standard deviation over a numeric vector using APL shape (⍴), sum reduction (+/), and right-to-left array arithmetic.",
+  "category": "Retro Engineering",
+  "tags": ["apl", "statistics", "vector-reduction"],
+  "activeFile": "stats.apl",
+  "isDefaultStarter": true
+}

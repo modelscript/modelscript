@@ -119,6 +119,10 @@ export let p_lexMwkCodePoints: usize = 0;
 export let is_extra_token: usize = 0;
 let is_extra_token_cap: u32 = 0;
 
+let p_dfaSelfLoopWord: usize = 0;
+let dfaSelfLoopWordCap: i32 = 0;
+let dfaTableValidated: bool = false;
+
 export function initExtras(): void {
   let extraCap: u32 = ((MAX_TERMINAL_ID as u32) + 1) > 2048 ? ((MAX_TERMINAL_ID as u32) + 1) : 2048;
   if (is_extra_token == 0 || extraCap > is_extra_token_cap) {
@@ -131,6 +135,70 @@ export function initExtras(): void {
     let tid = tblU16(p_lexExtraTokenIds, i) as u32;
     if (tid < is_extra_token_cap) {
       store<u8>(is_extra_token + tid, 1);
+    }
+  }
+
+  dfaTableValidated = false;
+  if (lexHasDfa && lexDfaNumStates > 0 && lexDfaNumClasses > 0) {
+    let dfaTableLen = tblLen(p_lexDfaTable);
+    let asciiLen = tblLen(p_lexDfaAsciiClass);
+    let accOffLen = tblLen(p_lexDfaAcceptOffsets);
+    if (
+      dfaTableLen >= lexDfaNumStates * lexDfaNumClasses &&
+      asciiLen >= 128 &&
+      accOffLen >= lexDfaNumStates
+    ) {
+      dfaTableValidated = true;
+      if (p_dfaSelfLoopWord == 0 || lexDfaNumStates > dfaSelfLoopWordCap) {
+        let cap: u32 = <u32>lexDfaNumStates < 256 ? 256 : <u32>lexDfaNumStates;
+        p_dfaSelfLoopWord = atomicChunkAlloc(cap);
+        dfaSelfLoopWordCap = <i32>cap;
+      }
+      memory.fill(p_dfaSelfLoopWord, 0, <usize>lexDfaNumStates);
+      let accDataLen = tblLen(p_lexDfaAcceptData);
+      for (let s = 0; s < lexDfaNumStates; s++) {
+        let accOff = load<i32>(p_lexDfaAcceptOffsets + ((s as usize) << 2));
+        if (accOff < 0 || accOff >= accDataLen) continue;
+        let rowBase = p_lexDfaTable + (((s * lexDfaNumClasses) as usize) << 2);
+        let selfLoop = true;
+        // Check '_' (95), '0'..'9' (48..57), 'A'..'Z' (65..90), 'a'..'z' (97..122)
+        let cls95 = load<u16>(p_lexDfaAsciiClass + (95 << 1)) as i32;
+        if (cls95 >= lexDfaNumClasses || load<i32>(rowBase + ((cls95 as usize) << 2)) != s) {
+          selfLoop = false;
+        }
+        if (selfLoop) {
+          for (let ch = 48; ch <= 57; ch++) {
+            let cls = load<u16>(p_lexDfaAsciiClass + ((ch as usize) << 1)) as i32;
+            if (cls >= lexDfaNumClasses || load<i32>(rowBase + ((cls as usize) << 2)) != s) {
+              selfLoop = false;
+              break;
+            }
+          }
+        }
+        if (selfLoop) {
+          for (let ch = 65; ch <= 90; ch++) {
+            let cls = load<u16>(p_lexDfaAsciiClass + ((ch as usize) << 1)) as i32;
+            if (cls >= lexDfaNumClasses || load<i32>(rowBase + ((cls as usize) << 2)) != s) {
+              selfLoop = false;
+              break;
+            }
+          }
+        }
+        if (selfLoop) {
+          for (let ch = 97; ch <= 122; ch++) {
+            let cls = load<u16>(p_lexDfaAsciiClass + ((ch as usize) << 1)) as i32;
+            if (cls >= lexDfaNumClasses || load<i32>(rowBase + ((cls as usize) << 2)) != s) {
+              selfLoop = false;
+              break;
+            }
+          }
+        }
+        if (selfLoop) {
+          let stateFlags = load<u16>(p_lexDfaAcceptData + ((accOff as usize) << 1)) as i32;
+          let tag: u8 = 1 | ((stateFlags & 1) != 0 ? 2 : 0);
+          store<u8>(p_dfaSelfLoopWord + <usize>s, tag);
+        }
+      }
     }
   }
 }
@@ -264,31 +332,185 @@ function isWsSkipChar(c: i32): bool {
   return false;
 }
 
-function matchWordKeyword(kwPos: u32, kwLen: u32, wordSym: i32): i32 {
+@inline
+function skipWsSimd(pos: u32, bufBase: usize, len: u32, wsMask: u32): u32 {
+  let p = pos;
+  if (wsMask == 15) {
+    const vSpace = i16x8.splat(32);
+    const vTab = i16x8.splat(9);
+    const vLf = i16x8.splat(10);
+    const vCr = i16x8.splat(13);
+    while (p + 8 <= len) {
+      let vec = v128.load(bufBase + ((p as usize) << 1));
+      let m = v128.or(
+        v128.or(i16x8.eq(vec, vSpace), i16x8.eq(vec, vTab)),
+        v128.or(i16x8.eq(vec, vLf), i16x8.eq(vec, vCr)),
+      );
+      let bits = i16x8.bitmask(m);
+      if (bits != 0xFF) {
+        return p + <u32>ctz<i32>((~bits) & 0xFF);
+      }
+      p += 8;
+    }
+    return p;
+  }
+  const vSpace = i16x8.splat(32);
+  const vTab = i16x8.splat(9);
+  const vLf = i16x8.splat(10);
+  const vCr = i16x8.splat(13);
+  while (p + 8 <= len) {
+    let vec = v128.load(bufBase + ((p as usize) << 1));
+    let m = (wsMask & 1) != 0 ? i16x8.eq(vec, vSpace) : i16x8.splat(0);
+    if ((wsMask & 2) != 0) m = v128.or(m, i16x8.eq(vec, vTab));
+    if ((wsMask & 4) != 0) m = v128.or(m, i16x8.eq(vec, vLf));
+    if ((wsMask & 8) != 0) m = v128.or(m, i16x8.eq(vec, vCr));
+    let bits = i16x8.bitmask(m);
+    if (bits != 0xFF) {
+      return p + <u32>ctz<i32>((~bits) & 0xFF);
+    }
+    p += 8;
+  }
+  return p;
+}
+
+@inline
+function skipToLfSimd(pos: u32, bufBase: usize, len: u32): u32 {
+  const vLf = i16x8.splat(10);
+  let p = pos;
+  while (p + 8 <= len) {
+    let vec = v128.load(bufBase + ((p as usize) << 1));
+    let bits = i16x8.bitmask(i16x8.eq(vec, vLf));
+    if (bits != 0) {
+      return p + <u32>ctz<i32>(bits);
+    }
+    p += 8;
+  }
+  while (p < len && load<u16>(bufBase + ((p as usize) << 1)) != 10) {
+    p++;
+  }
+  return p;
+}
+
+@inline
+function skipToLfOrCrSimd(pos: u32, bufBase: usize, len: u32): u32 {
+  const vLf = i16x8.splat(10);
+  const vCr = i16x8.splat(13);
+  let p = pos;
+  while (p + 8 <= len) {
+    let vec = v128.load(bufBase + ((p as usize) << 1));
+    let bits = i16x8.bitmask(v128.or(i16x8.eq(vec, vLf), i16x8.eq(vec, vCr)));
+    if (bits != 0) {
+      return p + <u32>ctz<i32>(bits);
+    }
+    p += 8;
+  }
+  while (p < len) {
+    let u = load<u16>(bufBase + ((p as usize) << 1));
+    if (u == 10 || u == 13) break;
+    p++;
+  }
+  return p;
+}
+
+@inline
+function skipToCharSimd(pos: u32, bufBase: usize, len: u32, cp: i16): u32 {
+  const vTarget = i16x8.splat(cp);
+  let p = pos;
+  while (p + 8 <= len) {
+    let vec = v128.load(bufBase + ((p as usize) << 1));
+    let bits = i16x8.bitmask(i16x8.eq(vec, vTarget));
+    if (bits != 0) {
+      return p + <u32>ctz<i32>(bits);
+    }
+    p += 8;
+  }
+  return p;
+}
+
+@inline
+function skipToCharPairSimd(pos: u32, bufBase: usize, len: u32, cpA: i16, cpB: i16): u32 {
+  const vA = i16x8.splat(cpA);
+  const vB = i16x8.splat(cpB);
+  let p = pos;
+  while (p + 8 <= len) {
+    let vec = v128.load(bufBase + ((p as usize) << 1));
+    let bits = i16x8.bitmask(v128.or(i16x8.eq(vec, vA), i16x8.eq(vec, vB)));
+    if (bits != 0) {
+      return p + <u32>ctz<i32>(bits);
+    }
+    p += 8;
+  }
+  return p;
+}
+
+@inline
+function scanBasicWordSimd(pos: u32, bufBase: usize, len: u32): u32 {
+  const vLowerMask = i16x8.splat(0x20);
+  const vAlphaOff = i16x8.splat(97);
+  const vAlphaMax = i16x8.splat(25);
+  const vDigitOff = i16x8.splat(48);
+  const vDigitMax = i16x8.splat(9);
+  const vUnder = i16x8.splat(95);
+  let p = pos;
+  while (p + 8 <= len) {
+    let vec = v128.load(bufBase + ((p as usize) << 1));
+    let alpha = i16x8.le_u(i16x8.sub(v128.or(vec, vLowerMask), vAlphaOff), vAlphaMax);
+    let digit = i16x8.le_u(i16x8.sub(vec, vDigitOff), vDigitMax);
+    let under = i16x8.eq(vec, vUnder);
+    let bits = i16x8.bitmask(v128.or(v128.or(alpha, digit), under));
+    if (bits != 0xFF) {
+      return p + <u32>ctz<i32>((~bits) & 0xFF);
+    }
+    p += 8;
+  }
+  return p;
+}
+
+function matchWordKeyword(kwPos: u32, kwLen: u32, wordSym: i32, bufBase: usize, len: u32): i32 {
   if (kwLen == 0) return 0;
   let maxLen = tblLen(p_lexKwLenStart) - 1;
   if ((kwLen as i32) > maxLen) return 0;
   let startIdx = tblI32(p_lexKwLenStart, kwLen as i32);
   if (startIdx < 0) return 0;
   let endIdx = tblI32(p_lexKwLenEnd, kwLen as i32);
-  let firstCp = peekChar(kwPos);
-  let firstLen = peekCharLen(kwPos);
+  let rawFirst: i32 = kwPos < len ? (load<u16>(bufBase + ((kwPos as usize) << 1)) as i32) : 0;
+  let firstCp: i32 = (rawFirst >= 0xD800 && rawFirst <= 0xDBFF) ? peekChar(kwPos) : rawFirst;
+  let firstLen: u32 = (rawFirst >= 0xD800 && rawFirst <= 0xDBFF) ? peekCharLen(kwPos) : 1;
+  let kwCpBase = p_lexKwCodePoints;
+  let kwCpTableLen = tblLen(kwCpBase);
   for (let idx = startIdx; idx < endIdx; idx++) {
     let cpOff = tblI32(p_lexKwCpOffset, idx);
-    let expectedFirst = tblI32(p_lexKwCodePoints, cpOff);
+    if (cpOff < 0 || cpOff >= kwCpTableLen) continue;
+    let expectedFirst = load<i32>(kwCpBase + ((cpOff as usize) << 2));
     if (expectedFirst != firstCp) {
       if (expectedFirst > firstCp) break;
       continue;
     }
     let cpLen = tblU16(p_lexKwCpLen, idx);
+    if (cpOff + cpLen > kwCpTableLen) continue;
     let cPos: u32 = kwPos + firstLen;
     let kwMatch = true;
     for (let i = 1; i < cpLen; i++) {
-      if (cPos < inputLength && peekChar(cPos) == tblI32(p_lexKwCodePoints, cpOff + i)) {
-        cPos += peekCharLen(cPos);
-      } else {
+      if (cPos >= len) {
         kwMatch = false;
         break;
+      }
+      let exp = load<i32>(kwCpBase + (((cpOff + i) as usize) << 2));
+      let raw: i32 = load<u16>(bufBase + ((cPos as usize) << 1)) as i32;
+      if (raw < 0xD800 || raw > 0xDBFF) {
+        if (raw == exp) {
+          cPos++;
+        } else {
+          kwMatch = false;
+          break;
+        }
+      } else {
+        if (peekChar(cPos) == exp) {
+          cPos += peekCharLen(cPos);
+        } else {
+          kwMatch = false;
+          break;
+        }
       }
     }
     if (kwMatch && cPos - kwPos == kwLen) {
@@ -404,9 +626,11 @@ export function lex(pos: u32): i32 {
   lexPos = pos;
   srcLexPos = pos;
   srcLexLen = 0;
-  if (lexPos >= inputLength && !lexHasLayout) {
+  let inLen: u32 = inputLength;
+  if (lexPos >= inLen && !lexHasLayout) {
     return lexEofTokenId;
   }
+  let bufBase: usize = getInputBuffer();
 
   // Indentation Layout Primitive (INDENT / DEDENT)
   if (lexHasLayout) {
@@ -417,7 +641,7 @@ export function lex(pos: u32): i32 {
       srcLexLen = 0;
       return lexLayoutDedentId;
     }
-    if (lexPos >= inputLength) {
+    if (lexPos >= inLen) {
       if (layoutIndentTop > 0) {
         layoutIndentTop--;
         lexLen = 0;
@@ -432,7 +656,7 @@ export function lex(pos: u32): i32 {
     if (layoutAtLineStart) {
       let scanP = lexPos;
       let col: u32 = 0;
-      while (scanP < inputLength) {
+      while (scanP < inLen) {
         let ch = peekChar(scanP);
         if (ch == 32) {
           col++;
@@ -447,7 +671,7 @@ export function lex(pos: u32): i32 {
           break;
         }
       }
-      if (scanP < inputLength) {
+      if (scanP < inLen) {
         let curIndent = unchecked(layoutIndentStack[layoutIndentTop]);
         layoutAtLineStart = false;
         if (col > curIndent && layoutIndentTop < 63) {
@@ -477,41 +701,56 @@ export function lex(pos: u32): i32 {
     }
   }
 
-  // Skip whitespace and comments
+  // Skip whitespace and comments (SIMD128 i16x8 fast paths)
   if (lexWsSkipMask != 0 || lexLineCommentCp0 != 0 || lexNestedOpen0 != 0) {
-    while (lexPos < inputLength) {
-      let c: i32 = peekChar(lexPos);
-      let charLen: u32 = peekCharLen(lexPos);
+    let canSimdNested: bool = lexNestedOpen0 > 0 && lexNestedOpen0 < 0xD800 && lexNestedClose0 > 0 && lexNestedClose0 < 0xD800;
+    while (lexPos < inLen) {
+      if (lexWsSkipMask != 0) {
+        lexPos = skipWsSimd(lexPos, bufBase, inLen, lexWsSkipMask);
+        if (lexPos >= inLen) break;
+      }
+      let raw0: u32 = load<u16>(bufBase + ((lexPos as usize) << 1));
+      let c: i32;
+      let charLen: u32;
+      if (raw0 < 0xD800 || raw0 > 0xDBFF) {
+        c = <i32>raw0;
+        charLen = 1;
+      } else {
+        c = peekChar(lexPos);
+        charLen = peekCharLen(lexPos);
+      }
       if (isWsSkipChar(c)) {
         lexPos += charLen;
         continue;
       }
       if (lexLineCommentCp0 != 0 && c == lexLineCommentCp0) {
         if (lexLineCommentCp1 == 0) {
-          lexPos += charLen;
-          while (lexPos < inputLength && peekChar(lexPos) != 10) lexPos += peekCharLen(lexPos);
-          if (lexPos < inputLength) lexPos += peekCharLen(lexPos);
+          lexPos = skipToLfSimd(lexPos + charLen, bufBase, inLen);
+          if (lexPos < inLen) lexPos += peekCharLen(lexPos);
           continue;
         } else {
-          let c2_lc = lexPos + charLen < inputLength ? peekChar(lexPos + charLen) : 0;
+          let c2_lc = lexPos + charLen < inLen ? peekChar(lexPos + charLen) : 0;
           if (c2_lc == lexLineCommentCp1) {
-            lexPos += charLen + peekCharLen(lexPos + charLen);
-            while (lexPos < inputLength && peekChar(lexPos) != 10) lexPos += peekCharLen(lexPos);
-            if (lexPos < inputLength) lexPos += peekCharLen(lexPos);
+            lexPos = skipToLfSimd(lexPos + charLen + peekCharLen(lexPos + charLen), bufBase, inLen);
+            if (lexPos < inLen) lexPos += peekCharLen(lexPos);
             continue;
           }
         }
       }
       if (lexNestedOpen0 != 0 && c == lexNestedOpen0) {
-        let c2_nc = lexPos + charLen < inputLength ? peekChar(lexPos + charLen) : 0;
+        let c2_nc = lexPos + charLen < inLen ? peekChar(lexPos + charLen) : 0;
         if (lexNestedOpen1 == 0 || c2_nc == lexNestedOpen1) {
           lexPos += charLen + (lexNestedOpen1 != 0 ? peekCharLen(lexPos + charLen) : 0);
           let commentDepth: u32 = 1;
-          while (lexPos < inputLength && commentDepth > 0) {
+          while (lexPos < inLen && commentDepth > 0) {
+            if (canSimdNested) {
+              lexPos = skipToCharPairSimd(lexPos, bufBase, inLen, <i16>lexNestedOpen0, <i16>lexNestedClose0);
+              if (lexPos >= inLen) break;
+            }
             let cc = peekChar(lexPos);
             let ccLen = peekCharLen(lexPos);
-            let cn = lexPos + ccLen < inputLength ? peekChar(lexPos + ccLen) : 0;
-            let cnLen = lexPos + ccLen < inputLength ? peekCharLen(lexPos + ccLen) : 0;
+            let cn = lexPos + ccLen < inLen ? peekChar(lexPos + ccLen) : 0;
+            let cnLen = lexPos + ccLen < inLen ? peekCharLen(lexPos + ccLen) : 0;
             if (cc == lexNestedOpen0 && (lexNestedOpen1 == 0 || cn == lexNestedOpen1)) {
               commentDepth++;
               lexPos += ccLen + (lexNestedOpen1 != 0 ? cnLen : 0);
@@ -531,20 +770,28 @@ export function lex(pos: u32): i32 {
 
   srcLexPos = lexPos;
   let skippedExtras: bool = lexPos != pos;
-  if (lexPos >= inputLength) return lexEofTokenId;
+  if (lexPos >= inLen) return lexEofTokenId;
 
-  let char0: i32 = peekChar(lexPos);
-  let char0Len: u32 = peekCharLen(lexPos);
+  let rawChar0: u32 = load<u16>(bufBase + ((lexPos as usize) << 1));
+  let char0: i32;
+  let char0Len: u32;
+  if (rawChar0 < 0xD800 || rawChar0 > 0xDBFF) {
+    char0 = <i32>rawChar0;
+    char0Len = 1;
+  } else {
+    char0 = peekChar(lexPos);
+    char0Len = peekCharLen(lexPos);
+  }
 
   // Escaped identifier primitive
   if (lexEscapedIdentQuote != 0 && char0 == lexEscapedIdentQuote) {
     let peek = lexPos + char0Len;
     let hasClosingQuote: bool = false;
-    while (peek < inputLength) {
+    while (peek < inLen) {
       let ch = peekChar(peek);
       let chLen = peekCharLen(peek);
       if (ch == 10 || ch == 13) break;
-      if (lexEscapedIdentEscape >= 0 && ch == lexEscapedIdentEscape && peek + chLen < inputLength) {
+      if (lexEscapedIdentEscape >= 0 && ch == lexEscapedIdentEscape && peek + chLen < inLen) {
         peek += chLen + peekCharLen(peek + chLen);
         continue;
       }
@@ -566,7 +813,18 @@ export function lex(pos: u32): i32 {
   if (lexStrLitDelim != 0 && char0 == lexStrLitDelim) {
     let peek = lexPos + char0Len;
     let escCount = tblLen(p_lexStrLitEscapes);
-    while (peek < inputLength) {
+    let canSimdStrSingleEsc = escCount == 1 && lexStrLitDelim > 0 && lexStrLitDelim < 0xD800;
+    let esc0: i32 = canSimdStrSingleEsc ? tblI32(p_lexStrLitEscapes, 0) : -1;
+    let usePairSimd = canSimdStrSingleEsc && esc0 > 0 && esc0 < 0xD800;
+    let useSingleSimd = escCount == 0 && lexStrLitDelim > 0 && lexStrLitDelim < 0xD800;
+    while (peek < inLen) {
+      if (usePairSimd) {
+        peek = skipToCharPairSimd(peek, bufBase, inLen, <i16>lexStrLitDelim, <i16>esc0);
+        if (peek >= inLen) break;
+      } else if (useSingleSimd) {
+        peek = skipToCharSimd(peek, bufBase, inLen, <i16>lexStrLitDelim);
+        if (peek >= inLen) break;
+      }
       let ch = peekChar(peek);
       let chLen = peekCharLen(peek);
       let isEsc = false;
@@ -576,7 +834,7 @@ export function lex(pos: u32): i32 {
           break;
         }
       }
-      if (isEsc && peek + chLen < inputLength) {
+      if (isEsc && peek + chLen < inLen) {
         peek += chLen + peekCharLen(peek + chLen);
         continue;
       }
@@ -665,14 +923,45 @@ export function lex(pos: u32): i32 {
     let lastAcceptingState = -1;
     let lastAcceptingLen: u32 = 0;
     let rangeCount = tblLen(p_lexDfaClassRangesS);
+    let fastDfa: bool = dfaTableValidated;
+    let dfaAsciiBase: usize = p_lexDfaAsciiClass;
+    let dfaTableBase: usize = p_lexDfaTable;
+    let dfaAccOffBase: usize = p_lexDfaAcceptOffsets;
+    let dfaAccDataBase: usize = p_lexDfaAcceptData;
+    let dfaNumCols: i32 = lexDfaNumClasses;
+    let dfaNumSt: i32 = lexDfaNumStates;
+    let slWordBase: usize = p_dfaSelfLoopWord;
 
-    while (lexPos + dfaLexLen < inputLength) {
+    while (lexPos + dfaLexLen < inLen) {
+      if (fastDfa && slWordBase != 0 && dfaState >= 0 && dfaState < dfaNumSt) {
+        let slFlags = load<u8>(slWordBase + <usize>dfaState);
+        if ((slFlags & 1) != 0) {
+          let runStart = lexPos + dfaLexLen;
+          let runEnd = scanBasicWordSimd(runStart, bufBase, inLen);
+          if (runEnd > runStart) {
+            dfaLexLen += runEnd - runStart;
+            if ((slFlags & 2) == 0 || !skippedExtras) {
+              lastAcceptingState = dfaState;
+              lastAcceptingLen = dfaLexLen;
+            }
+            if (runEnd >= inLen) break;
+          }
+        }
+      }
       let curPos = lexPos + dfaLexLen;
-      let c: i32 = peekChar(curPos);
-      let charLen: u32 = peekCharLen(curPos);
+      let raw: u32 = load<u16>(bufBase + ((curPos as usize) << 1));
+      let c: i32;
+      let charLen: u32;
+      if (raw < 0xD800 || raw > 0xDBFF) {
+        c = <i32>raw;
+        charLen = 1;
+      } else {
+        c = peekChar(curPos);
+        charLen = peekCharLen(curPos);
+      }
       let cls = 0;
       if (c >= 0 && c < 128) {
-        cls = tblU16(p_lexDfaAsciiClass, c);
+        cls = fastDfa ? (load<u16>(dfaAsciiBase + ((c as usize) << 1)) as i32) : tblU16(dfaAsciiBase, c);
       } else {
         cls = -1;
         let l = 0;
@@ -691,14 +980,18 @@ export function lex(pos: u32): i32 {
         }
         if (cls == -1) cls = 0;
       }
-      let nextState = tblI32(p_lexDfaTable, dfaState * lexDfaNumClasses + cls);
+      let nextState = fastDfa && dfaState >= 0 && dfaState < dfaNumSt && cls >= 0 && cls < dfaNumCols
+        ? load<i32>(dfaTableBase + (((dfaState * dfaNumCols + cls) as usize) << 2))
+        : tblI32(dfaTableBase, dfaState * dfaNumCols + cls);
       if (nextState == -1) break;
       dfaState = nextState;
       dfaLexLen += charLen;
 
-      let accOff = tblI32(p_lexDfaAcceptOffsets, dfaState);
+      let accOff = fastDfa && dfaState >= 0 && dfaState < dfaNumSt
+        ? load<i32>(dfaAccOffBase + ((dfaState as usize) << 2))
+        : tblI32(dfaAccOffBase, dfaState);
       if (accOff != -1) {
-        let stateFlags = tblU16(p_lexDfaAcceptData, accOff);
+        let stateFlags = tblU16(dfaAccDataBase, accOff);
         if ((stateFlags & 1) == 0 || !skippedExtras) {
           lastAcceptingState = dfaState;
           lastAcceptingLen = dfaLexLen;
@@ -715,12 +1008,12 @@ export function lex(pos: u32): i32 {
         load<u8>(expected_tokens + <u32>literalToken) == 0 &&
         lastAcceptingState != -1
       ) {
-        let accOff = tblI32(p_lexDfaAcceptOffsets, lastAcceptingState);
+        let accOff = tblI32(dfaAccOffBase, lastAcceptingState);
         if (accOff != -1) {
-          let accCount = tblU16(p_lexDfaAcceptData, accOff + 1);
+          let accCount = tblU16(dfaAccDataBase, accOff + 1);
           for (let ti = 0; ti < accCount; ti++) {
-            let symId = tblU16(p_lexDfaAcceptData, accOff + 3 + ti * 2);
-            let symFlags = tblU16(p_lexDfaAcceptData, accOff + 4 + ti * 2);
+            let symId = tblU16(dfaAccDataBase, accOff + 3 + ti * 2);
+            let symFlags = tblU16(dfaAccDataBase, accOff + 4 + ti * 2);
             let isImm = (symFlags & 1) != 0;
             if ((!isImm || !skippedExtras) && load<u8>(expected_tokens + <u32>symId) == 1) {
               preferRegex = true;
@@ -739,12 +1032,12 @@ export function lex(pos: u32): i32 {
     if (lastAcceptingState != -1) {
       lexLen = lastAcceptingLen;
       srcLexLen = lexLen;
-      let accOff = tblI32(p_lexDfaAcceptOffsets, lastAcceptingState);
+      let accOff = tblI32(dfaAccOffBase, lastAcceptingState);
       if (accOff != -1) {
-        let accCount = tblU16(p_lexDfaAcceptData, accOff + 1);
-        let fallbackNonImm = tblU16(p_lexDfaAcceptData, accOff + 2);
-        let sym0 = tblU16(p_lexDfaAcceptData, accOff + 3);
-        let flags0 = tblU16(p_lexDfaAcceptData, accOff + 4);
+        let accCount = tblU16(dfaAccDataBase, accOff + 1);
+        let fallbackNonImm = tblU16(dfaAccDataBase, accOff + 2);
+        let sym0 = tblU16(dfaAccDataBase, accOff + 3);
+        let flags0 = tblU16(dfaAccDataBase, accOff + 4);
         let isWordToken = (flags0 & 2) != 0;
 
         if (isWordToken) {
@@ -753,15 +1046,15 @@ export function lex(pos: u32): i32 {
             if (mwkToken != 0) return mwkToken;
           }
           if (lexHasWordKeywords) {
-            let kwToken = matchWordKeyword(lexPos, lexLen, sym0);
+            let kwToken = matchWordKeyword(lexPos, lexLen, sym0, bufBase, inLen);
             if (kwToken != 0) return kwToken;
           }
         }
 
         if (accCount > 1 && expected_tokens != 0) {
           for (let ti = 0; ti < accCount; ti++) {
-            let sId = tblU16(p_lexDfaAcceptData, accOff + 3 + ti * 2);
-            let sFlags = tblU16(p_lexDfaAcceptData, accOff + 4 + ti * 2);
+            let sId = tblU16(dfaAccDataBase, accOff + 3 + ti * 2);
+            let sFlags = tblU16(dfaAccDataBase, accOff + 4 + ti * 2);
             let isImm = (sFlags & 1) != 0;
             if ((!isImm || !skippedExtras) && load<u8>(expected_tokens + <u32>sId) == 1) {
               return sId;
@@ -795,15 +1088,29 @@ export function lex(pos: u32): i32 {
 }
 
 export function lexExtraToken(pos: u32): i32 {
+  let inLen: u32 = inputLength;
+  let bufBase: usize = getInputBuffer();
   let scanP: u32 = pos;
-  while (scanP < inputLength) {
-    let c: i32 = peekChar(scanP);
+  let wsMask: u32 = lexWsSkipMask != 0 ? lexWsSkipMask : 15;
+  while (scanP < inLen) {
+    scanP = skipWsSimd(scanP, bufBase, inLen, wsMask);
+    if (scanP >= inLen) break;
+    let raw: u32 = load<u16>(bufBase + ((scanP as usize) << 1));
+    let c: i32;
+    let cLen: u32;
+    if (raw < 0xD800 || raw > 0xDBFF) {
+      c = <i32>raw;
+      cLen = 1;
+    } else {
+      c = peekChar(scanP);
+      cLen = peekCharLen(scanP);
+    }
     if (
       lexWsSkipMask != 0
         ? isWsSkipChar(c)
         : c == 32 || c == 0xFEFF || c == 9 || c == 10 || c == 13
     ) {
-      scanP += peekCharLen(scanP);
+      scanP += cLen;
       continue;
     }
     break;
@@ -812,24 +1119,22 @@ export function lexExtraToken(pos: u32): i32 {
   srcLexPos = scanP;
   lexLen = 0;
   srcLexLen = 0;
-  if (scanP >= inputLength) return -1;
+  if (scanP >= inLen) return -1;
 
   if (lexLineCommentCp0 != 0) {
     let c0: i32 = peekChar(scanP);
     if (c0 == lexLineCommentCp0) {
       if (lexLineCommentCp1 == 0) {
-        let end: u32 = scanP + peekCharLen(scanP);
-        while (end < inputLength && peekChar(end) != 10 && peekChar(end) != 13) end += peekCharLen(end);
+        let end: u32 = skipToLfOrCrSimd(scanP + peekCharLen(scanP), bufBase, inLen);
         lexLen = end - scanP;
         srcLexLen = lexLen;
         lexPos = end;
         return -2;
       } else {
         let c0Len: u32 = peekCharLen(scanP);
-        let c1: i32 = scanP + c0Len < inputLength ? peekChar(scanP + c0Len) : 0;
+        let c1: i32 = scanP + c0Len < inLen ? peekChar(scanP + c0Len) : 0;
         if (c1 == lexLineCommentCp1) {
-          let end: u32 = scanP + c0Len + peekCharLen(scanP + c0Len);
-          while (end < inputLength && peekChar(end) != 10 && peekChar(end) != 13) end += peekCharLen(end);
+          let end: u32 = skipToLfOrCrSimd(scanP + c0Len + peekCharLen(scanP + c0Len), bufBase, inLen);
           lexLen = end - scanP;
           srcLexLen = lexLen;
           lexPos = end;
@@ -843,15 +1148,20 @@ export function lexExtraToken(pos: u32): i32 {
     let c0: i32 = peekChar(scanP);
     if (c0 == lexNestedOpen0) {
       let c0Len: u32 = peekCharLen(scanP);
-      let c1: i32 = scanP + c0Len < inputLength ? peekChar(scanP + c0Len) : 0;
+      let c1: i32 = scanP + c0Len < inLen ? peekChar(scanP + c0Len) : 0;
       if (lexNestedOpen1 == 0 || c1 == lexNestedOpen1) {
         let end: u32 = scanP + c0Len + (lexNestedOpen1 != 0 ? peekCharLen(scanP + c0Len) : 0);
         let commentDepth: u32 = 1;
-        while (end < inputLength && commentDepth > 0) {
+        let canSimdNested: bool = lexNestedOpen0 > 0 && lexNestedOpen0 < 0xD800 && lexNestedClose0 > 0 && lexNestedClose0 < 0xD800;
+        while (end < inLen && commentDepth > 0) {
+          if (canSimdNested) {
+            end = skipToCharPairSimd(end, bufBase, inLen, <i16>lexNestedOpen0, <i16>lexNestedClose0);
+            if (end >= inLen) break;
+          }
           let cc = peekChar(end);
           let ccLen = peekCharLen(end);
-          let cn = end + ccLen < inputLength ? peekChar(end + ccLen) : 0;
-          let cnLen = end + ccLen < inputLength ? peekCharLen(end + ccLen) : 0;
+          let cn = end + ccLen < inLen ? peekChar(end + ccLen) : 0;
+          let cnLen = end + ccLen < inLen ? peekCharLen(end + ccLen) : 0;
           if (cc == lexNestedOpen0 && (lexNestedOpen1 == 0 || cn == lexNestedOpen1)) {
             commentDepth++;
             end += ccLen + (lexNestedOpen1 != 0 ? cnLen : 0);

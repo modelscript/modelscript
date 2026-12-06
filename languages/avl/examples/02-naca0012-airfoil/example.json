@@ -1,0 +1,12 @@
+{
+  "id": "avl-02-naca0012-airfoil",
+  "lang": "avl",
+  "subFormats": ["airfoil"],
+  "difficulty": 2,
+  "title": "NACA 0012 Symmetric Airfoil (XFOIL)",
+  "description": "XFOIL-compatible Selig coordinate distribution for the classic NACA 0012 symmetric airfoil.",
+  "category": "Retro Engineering",
+  "tags": ["avl"],
+  "activeFile": "naca0012.airfoil",
+  "isDefaultStarter": false
+}

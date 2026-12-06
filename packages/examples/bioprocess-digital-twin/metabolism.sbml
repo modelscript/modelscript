@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version1/core"
+      xmlns:fbc="http://www.sbml.org/sbml/level3/version1/fbc/version2"
+      level="3" version="1" fbc:required="false">
+  <model id="CentralCarbonMetabolism"
+         name="Fed-Batch Yeast Central Carbon Metabolism (Glycolysis, Fermentation &amp; Respiration)"
+         fbc:strict="true">
+    <listOfUnitDefinitions>
+      <unitDefinition id="mmol_per_gDW_per_h">
+        <listOfUnits>
+          <unit kind="mole" exponent="1" scale="-3" multiplier="1"/>
+          <unit kind="gram" exponent="-1" scale="0" multiplier="1"/>
+          <unit kind="second" exponent="-1" scale="0" multiplier="3600"/>
+        </listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+
+    <listOfCompartments>
+      <compartment id="c" name="Cytosol" spatialDimensions="3" size="1" constant="true"/>
+      <compartment id="e" name="Extracellular Medium" spatialDimensions="3" size="1" constant="true"/>
+    </listOfCompartments>
+
+    <listOfSpecies>
+      <species id="glc_e" name="D-Glucose (extracellular)" compartment="e"
+               initialConcentration="10.0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C6H12O6" fbc:charge="0"/>
+      <species id="glc_c" name="D-Glucose (cytosol)" compartment="c"
+               initialConcentration="1.0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C6H12O6" fbc:charge="0"/>
+      <species id="g6p_c" name="D-Glucose 6-phosphate" compartment="c"
+               initialConcentration="0.5" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C6H11O9P" fbc:charge="-2"/>
+      <species id="f6p_c" name="D-Fructose 6-phosphate" compartment="c"
+               initialConcentration="0.2" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C6H11O9P" fbc:charge="-2"/>
+      <species id="fbp_c" name="D-Fructose 1,6-bisphosphate" compartment="c"
+               initialConcentration="0.1" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C6H10O12P2" fbc:charge="-4"/>
+      <species id="g3p_c" name="Glyceraldehyde 3-phosphate" compartment="c"
+               initialConcentration="0.2" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C3H5O6P" fbc:charge="-2"/>
+      <species id="pyr_c" name="Pyruvate" compartment="c"
+               initialConcentration="0.4" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C3H3O3" fbc:charge="-1"/>
+      <species id="etoh_c" name="Ethanol (cytosol)" compartment="c"
+               initialConcentration="0.0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C2H6O" fbc:charge="0"/>
+      <species id="etoh_e" name="Ethanol (extracellular)" compartment="e"
+               initialConcentration="0.0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C2H6O" fbc:charge="0"/>
+      <species id="co2_c" name="Carbon Dioxide" compartment="c"
+               initialConcentration="0.01" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="CO2" fbc:charge="0"/>
+      <species id="o2_c" name="Dissolved Oxygen" compartment="c"
+               initialConcentration="0.25" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="O2" fbc:charge="0"/>
+      <species id="atp_c" name="ATP" compartment="c"
+               initialConcentration="2.5" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C10H12N5O13P3" fbc:charge="-4"/>
+      <species id="adp_c" name="ADP" compartment="c"
+               initialConcentration="0.8" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C10H12N5O10P2" fbc:charge="-3"/>
+      <species id="nad_c" name="NAD+" compartment="c"
+               initialConcentration="1.5" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C21H26N7O14P2" fbc:charge="-1"/>
+      <species id="nadh_c" name="NADH" compartment="c"
+               initialConcentration="0.3" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="C21H27N7O14P2" fbc:charge="-2"/>
+      <species id="pi_c" name="Orthophosphate" compartment="c"
+               initialConcentration="5.0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="HO4P" fbc:charge="-2"/>
+      <species id="h2o_c" name="Water" compartment="c"
+               initialConcentration="55.0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="H2O" fbc:charge="0"/>
+      <species id="h_c" name="Proton" compartment="c"
+               initialConcentration="1e-4" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"
+               fbc:chemicalFormula="H" fbc:charge="1"/>
+    </listOfSpecies>
+
+    <listOfParameters>
+      <parameter id="lb_zero" value="0" constant="true" units="mmol_per_gDW_per_h"/>
+      <parameter id="lb_glc" value="-10" constant="true" units="mmol_per_gDW_per_h"/>
+      <parameter id="lb_rev" value="-50" constant="true" units="mmol_per_gDW_per_h"/>
+      <parameter id="lb_atpm" value="1" constant="true" units="mmol_per_gDW_per_h"/>
+      <parameter id="ub_zero" value="0" constant="true" units="mmol_per_gDW_per_h"/>
+      <parameter id="ub_max" value="50" constant="true" units="mmol_per_gDW_per_h"/>
+      <parameter id="ub_resp" value="15" constant="true" units="mmol_per_gDW_per_h"/>
+    </listOfParameters>
+
+    <fbc:listOfObjectives fbc:activeObjective="obj_growth">
+      <fbc:objective fbc:id="obj_growth" fbc:type="maximize">
+        <fbc:listOfFluxObjectives>
+          <fbc:fluxObjective fbc:reaction="R_BIOMASS" fbc:coefficient="1"/>
+        </fbc:listOfFluxObjectives>
+      </fbc:objective>
+    </fbc:listOfObjectives>
+
+    <listOfReactions>
+      <!-- Glucose uptake transport (exchange convention: negative flux = uptake in dFBA) -->
+      <reaction id="R_GLCt" name="Glucose Facilitated Transport" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="glc_e" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="glc_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Hexokinase (HEX1): Glc + ATP -> G6P + ADP + H+ -->
+      <reaction id="R_HEX1" name="Hexokinase" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="glc_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="atp_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="g6p_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="adp_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="h_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Phosphoglucose Isomerase (PGI): G6P <-> F6P -->
+      <reaction id="R_PGI" name="Glucose-6-phosphate Isomerase" reversible="true"
+                fbc:lowerFluxBound="lb_rev" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="g6p_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="f6p_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Phosphofructokinase (PFK): F6P + ATP -> FBP + ADP + H+ -->
+      <reaction id="R_PFK" name="Phosphofructokinase" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="f6p_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="atp_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="fbp_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="adp_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="h_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Fructose-bisphosphate Aldolase + TPI (FBA): FBP -> 2 G3P -->
+      <reaction id="R_FBA" name="Fructose-bisphosphate Aldolase (lumped with TPI)" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="fbp_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="g3p_c" stoichiometry="2" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Lower Glycolysis (GAPD + PGK + PGM + ENO + PYK): G3P + NAD+ + 2 ADP + Pi -> Pyr + NADH + 2 ATP + H2O -->
+      <reaction id="R_GLY_LOW" name="Lower Glycolysis (G3P to Pyruvate)" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="g3p_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="nad_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="adp_c" stoichiometry="2" constant="true"/>
+          <speciesReference species="pi_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="pyr_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="nadh_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="atp_c" stoichiometry="2" constant="true"/>
+          <speciesReference species="h2o_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Ethanolic Fermentation (PDC + ADH): Pyr + NADH + 2 H+ -> EtOH + CO2 + NAD+ -->
+      <reaction id="R_FERM" name="Pyruvate Decarboxylase &amp; Alcohol Dehydrogenase" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="pyr_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="nadh_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="h_c" stoichiometry="2" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="etoh_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="co2_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="nad_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Oxidative Phosphorylation (RESP): NADH + 0.5 O2 + 3 H+ + 2 ADP + 2 Pi -> NAD+ + 2 ATP + 3 H2O -->
+      <reaction id="R_RESP" name="Mitochondrial NADH Oxidation" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_resp">
+        <listOfReactants>
+          <speciesReference species="nadh_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="o2_c" stoichiometry="0.5" constant="true"/>
+          <speciesReference species="h_c" stoichiometry="3" constant="true"/>
+          <speciesReference species="adp_c" stoichiometry="2" constant="true"/>
+          <speciesReference species="pi_c" stoichiometry="2" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="nad_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="atp_c" stoichiometry="2" constant="true"/>
+          <speciesReference species="h2o_c" stoichiometry="3" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Non-Growth-Associated ATP Maintenance (ATPM): ATP + H2O -> ADP + Pi + H+ -->
+      <reaction id="R_ATPM" name="ATP Maintenance Hydrolysis" reversible="false"
+                fbc:lowerFluxBound="lb_atpm" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="atp_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="h2o_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="adp_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="pi_c" stoichiometry="1" constant="true"/>
+          <speciesReference species="h_c" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Ethanol Secretion Transport -->
+      <reaction id="R_ETOHt" name="Ethanol Secretion" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="etoh_c" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="etoh_e" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+      </reaction>
+
+      <!-- Lumped Biomass Synthesis Pseudoreaction (objective target) -->
+      <reaction id="R_BIOMASS" name="Biomass Assembly Pseudoreaction" reversible="false"
+                fbc:lowerFluxBound="lb_zero" fbc:upperFluxBound="ub_max">
+        <listOfReactants>
+          <speciesReference species="g6p_c" stoichiometry="0.5" constant="true"/>
+          <speciesReference species="pyr_c" stoichiometry="1.0" constant="true"/>
+          <speciesReference species="atp_c" stoichiometry="4.0" constant="true"/>
+          <speciesReference species="nadh_c" stoichiometry="0.5" constant="true"/>
+          <speciesReference species="h2o_c" stoichiometry="3.5" constant="true"/>
+        </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="adp_c" stoichiometry="4.0" constant="true"/>
+          <speciesReference species="pi_c" stoichiometry="4.0" constant="true"/>
+          <speciesReference species="nad_c" stoichiometry="0.5" constant="true"/>
+          <speciesReference species="h_c" stoichiometry="3.5" constant="true"/>
+        </listOfProducts>
+      </reaction>
+    </listOfReactions>
+  </model>
+</sbml>

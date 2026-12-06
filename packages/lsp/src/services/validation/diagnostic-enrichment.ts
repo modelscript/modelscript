@@ -154,7 +154,7 @@ export function mapDiagnosticTags(
 }
 
 const LEGACY_DIAG_CODE_RE =
-  /^(M\d{4}|S\d{4}|X\d{4}|THREAD_[A-Z_]+|POLYGLOT_TWIN_DRIFT|division_by_zero|div_by_zero|math_domain|array_out_of_bounds)$/i;
+  /^(M\d{4}|S\d{4}|X\d{4}|THREAD_[A-Z_]+|POLYGLOT_THREAD_(?:DRIFT|DERIVED_EDIT|CYCLE|CONFLICTING_DRIVERS)|division_by_zero|div_by_zero|math_domain|array_out_of_bounds)$/i;
 
 /**
  * Extracts a lowercase rule slug from `diagnostic.data.rule` if present.

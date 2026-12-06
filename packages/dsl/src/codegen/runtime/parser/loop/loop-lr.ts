@@ -5,13 +5,52 @@
  */
 
 import { ParseHead, t_activeHeads, activeHeadsCount, allocParseHead, globalCursorDepth, cursorNodeStack, cursorContentStartStack, saveCursorCheckpoint, restoreCursorCheckpoint, rebuildFrontierSummary } from "../gss";
-import { allocNode, allocLeafNode, getNodeType, setNodeType, getNodeFlags, getNodePadding, getNodeLeadingPad, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, FLAG_IS_LIST, FLAG_INVISIBLE, FLAG_HAS_ERROR, FLAG_IS_TAINED, FLAG_IS_INSERTED, FLAG_EXTRACTED, FLAG_FRAGILE, getNodeEnvHash, setNodeReductionInfo, getInputBuffer, setNodeMerkleHash, getNodeMerkleHash, getNodeRawMerkleHash, EPHEMERAL_FLAGS } from "../../arena";
+import { allocNode, allocLeafNode, isLeafNode, getNodeType, setNodeType, getNodeFlags, getNodePadding, getNodeLeadingPad, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, FLAG_IS_LIST, FLAG_INVISIBLE, FLAG_HAS_ERROR, FLAG_IS_TAINED, FLAG_IS_INSERTED, FLAG_EXTRACTED, FLAG_FRAGILE, getNodeEnvHash, getNodeStartState, setNodeReductionInfo, getInputBuffer, setNodeMerkleHash, getNodeRawMerkleHash, EPHEMERAL_FLAGS } from "../../arena";
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength, peekChar, peekCharLen, inputEncoding } from "../../parser";
-import { TOKEN_EOF, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, token_bracket_deltas, isOpenBracketChar, isCloseBracketChar, updateBalanceHash, prod_lengths, prod_lhs, prod_is_invisible, prod_is_list, prod_aliases, alias_data, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, tempActions, initGlobalCursor, MAX_TERMINAL_ID, isReachableZeroDist, lookupGoto, action_disp_base, action_disp_check, action_disp_val, goto_disp_base, goto_disp_check, goto_disp_val, pure_reduce_la_row, pure_reduce_la_bits } from "../engine";
-import { lookupActions, resetFrontierLexMemo, stateCanAcceptFnBool, invokeLexer, g_skipPos, g_skipPad, skipExtraTokens, restoreLexerState, g_reduceLookahead } from "./loop-actions";
+import { TOKEN_EOF, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, token_bracket_deltas, isOpenBracketChar, isCloseBracketChar, updateBalanceHash, prod_lengths, prod_lhs, prod_is_invisible, prod_is_list, prod_aliases, alias_data, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, tempActions, initGlobalCursor, MAX_TERMINAL_ID, isReachableZeroDist, lookupGoto, action_disp_base, action_disp_check, action_disp_val, goto_disp_base, goto_disp_check, goto_disp_val, pure_reduce_la_row, pure_reduce_la_bits, p_elidableWrapperSym, elidableWrapperSymCount } from "../engine";
+import {
+  lookupActions,
+  resetFrontierLexMemo,
+  stateCanAcceptFnBool,
+  invokeLexer,
+  g_skipPos,
+  g_skipPad,
+  skipExtraTokens,
+  restoreLexerState,
+  g_reduceLookahead,
+  g_counter_lr_shifts,
+  g_counter_lr_reduces,
+  g_counter_lr_to_glr,
+  g_counter_reused_nodes,
+  g_glrUsed,
+  g_profileConflictsEnabled,
+  recordConflictProfile,
+  LA2_BASE_CAP,
+  t_la2BaseStack,
+  t_la2CandType,
+  t_la2CandTarget,
+  ensureLa2Buffers,
+  tryResolveConflictLA2FromStack,
+  setSkipNextGlrTrialLa2,
+} from "./loop-actions";
 import { cloneNodeShallow, isMutable } from "./loop-tree";
 import { g_lastSlicedEnd, concatLists, appendToList, extractListSlice } from "./loop-lists";
 import { g_oldTree, g_editStart, g_editOldEnd, g_editNewEnd, t_editRangesCount, mapNewPosToOldPos, mapOldPosToNewPos, isOldRangeEdited, findReusableNode, reuseLookaheadMatches } from "./loop-incremental";
+
+/**
+ * Attempts stack-aware bounded LA(2) conflict resolution without leaving LR mode.
+ * Returns the unique winning candidate index `0..candCount-1`, or `-1` to fall back to GLR.
+ */
+function tryResolveConflictLA2(currentState: i32, token: i32): i32 {
+  if (currentScannerState != 0 || token == TOKEN_EOF) return -1;
+  ensureLa2Buffers();
+  let win = lrStackDepth < LA2_BASE_CAP ? lrStackDepth : LA2_BASE_CAP;
+  let baseOff = lrStackDepth - win;
+  for (let k = 0; k < win; k++) {
+    t_la2BaseStack[k] = t_lrStateStack[baseOff + k] as i32;
+  }
+  return tryResolveConflictLA2FromStack(currentState, token, win);
+}
 
 /**
  * Transitions the parser from fast LR mode to full GLR mode.
@@ -22,6 +61,8 @@ import { g_oldTree, g_editStart, g_editOldEnd, g_editNewEnd, t_editRangesCount, 
  * @param scannerState The state of the lexer at transition time.
  */
 export function transitionToGlr(pos: u32, pendingPadding: u32, scannerState: u32): void {
+  g_counter_lr_to_glr++;
+  g_glrUsed = true;
   debugLog(8888, pos, lrStackDepth, scannerState);
   g_reduceLookahead = 0;
   let prevHead: ParseHead | null = null;
@@ -74,6 +115,7 @@ export function transitionToGlr(pos: u32, pendingPadding: u32, scannerState: u32
  * @returns The final accepted AST root node pointer, or 0 if transitioning to GLR.
  */
 export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad: u32 = 0): u32 {
+  setSkipNextGlrTrialLa2(false);
   let pos: u32 = startPos;
   let token: i32 = startToken;
   let pendingPadding: u32 = startPendingPad;
@@ -426,6 +468,7 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
                 canAccept = false;
               }
               if (canAccept) {
+                g_counter_reused_nodes++;
                 let clone = cloneNodeShallow(reusedNode);
                 setNodePadding(clone, totalPadding);
                 setNodeFlags(clone, getNodeFlags(clone) | FLAG_EXTRACTED);
@@ -463,6 +506,15 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
       }
     }
 
+    if (actionCount > 1) {
+      let la2Winner = tryResolveConflictLA2(currentState, token);
+      if (la2Winner >= 0) {
+        type = t_la2CandType[la2Winner] as u32;
+        target = t_la2CandTarget[la2Winner];
+        actionCount = 1;
+      }
+    }
+
     if (actionCount == 0 || actionCount > 1) {
       let defaultReduce = -1;
       let hasConflictingReduce = false;
@@ -496,6 +548,12 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
         type = ACTION_REDUCE;
         target = defaultReduce;
       } else {
+        if (g_profileConflictsEnabled) {
+          recordConflictProfile(currentState, token, actionCount);
+        }
+        if (actionCount > 1) {
+          setSkipNextGlrTrialLa2(true);
+        }
         debugLog(9301, currentState as u32, token as u32, actionCount as u32);
         debugLog(9302, lrStackDepth as u32, pos, srcLexPos);
         transitionToGlr(pos, pendingPadding, currentScannerState);
@@ -509,13 +567,14 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
     }
 
     if (type == ACTION_SHIFT) {
+      g_counter_lr_shifts++;
       consecutiveReductions = 0;
       let paddingLength = (srcLexPos > pos ? srcLexPos - pos : 0) + pendingPadding;
       let prevBal: u32 = lrStackDepth > 0 ? t_lrBalanceStack[lrStackDepth - 1] : 0;
       let curBalance: u32 = prevBal;
       if (token >= 0 && token <= MAX_TERMINAL_ID && changetype<usize>(token_bracket_deltas) != 0 && token_bracket_deltas[token] != 0) {
         curBalance = updateBalanceHash(prevBal, token);
-      } else {
+      } else if (lexLen <= 2) {
         let charLen = peekCharLen(lexPos);
         if (lexLen == charLen) {
           let c = peekChar(lexPos);
@@ -530,27 +589,6 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
 
       let leaf = allocLeafNode(token as u16, paddingLength, lexLen, curBalance & 0xff, false, currentState as u32);
 
-      let lh: u64 = 0xcbf29ce484222325;
-      lh ^= (token as u64);
-      lh = lh * 0x100000001b3;
-      lh ^= (lexLen as u64);
-      lh = lh * 0x100000001b3;
-      let inBuf = getInputBuffer();
-      if (inputEncoding == 0) {
-        let basePtr = inBuf + (srcLexPos as usize);
-        for (let i: u32 = 0; i < lexLen; i++) {
-          lh ^= load<u8>(basePtr + (i as usize)) as u64;
-          lh = lh * 0x100000001b3;
-        }
-      } else {
-        let basePtr = inBuf + ((srcLexPos as usize) << 1);
-        for (let i: u32 = 0; i < lexLen; i++) {
-          lh ^= load<u16>(basePtr + ((i as usize) << 1)) as u64;
-          lh = lh * 0x100000001b3;
-        }
-      }
-      setNodeMerkleHash(leaf, (lh & 0xffffffff) as u32, (lh >> 32) as u32);
-
       t_lrStateStack[lrStackDepth] = target;
       t_lrNodeStack[lrStackDepth] = leaf;
       t_lrScannerStack[lrStackDepth] = currentScannerState;
@@ -564,6 +602,7 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
       pos = g_skipPos;
 
     } else if (type == ACTION_REDUCE) {
+      g_counter_lr_reduces++;
       if (++consecutiveReductions > 5000) {
         transitionToGlr(pos, pendingPadding, currentScannerState);
         return 0;
@@ -652,6 +691,20 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
           );
         }
         setNodeReductionInfo(parentNode, prevState as u32, token as u32);
+      } else if (
+        popCount == 1 &&
+        prod_is_invisible[reduceProd] == 1 &&
+        prod_is_list[reduceProd] == 0 &&
+        prod_aliases[reduceProd] < 0 &&
+        p_elidableWrapperSym != 0 &&
+        (lhsSym as i32) < elidableWrapperSymCount &&
+        load<u8>(p_elidableWrapperSym + <usize>lhsSym) != 0 &&
+        t_lrNodeStack[childStartIdx] != 0 &&
+        getNodeType(t_lrNodeStack[childStartIdx]) != 0 &&
+        (getNodeFlags(t_lrNodeStack[childStartIdx]) & (FLAG_HAS_ERROR | FLAG_IS_INSERTED | FLAG_FRAGILE | FLAG_IS_LIST)) == 0 &&
+        (isLeafNode(t_lrNodeStack[childStartIdx]) || getNodeStartState(t_lrNodeStack[childStartIdx]) == (prevState as u32))
+      ) {
+        parentNode = t_lrNodeStack[childStartIdx];
       } else {
         parentNode = allocNode(lhsSym as u16, firstChildPadding, totalByteLength, prevBalance & 0xff, false, prevState as u32);
         if (prod_is_list[reduceProd] == 1) {
@@ -716,21 +769,6 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
           }
 
         setNodeReductionInfo(parentNode, prevState as u32, token as u32);
-
-        let ph: u64 = 0xcbf29ce484222325;
-        let semFlags = getNodeFlags(parentNode) & ~EPHEMERAL_FLAGS;
-        ph ^= (lhsSym as u64) | ((semFlags as u64) << 16);
-        ph = ph * 0x100000001b3;
-        ph ^= (totalByteLength as u64);
-        ph = ph * 0x100000001b3;
-        let ch = getNodeFirstChild(parentNode);
-        while (ch != 0) {
-          let chM = getNodeMerkleHash(ch);
-          ph ^= chM;
-          ph = ph * 0x100000001b3;
-          ch = getNodeNextSibling(ch);
-        }
-        setNodeMerkleHash(parentNode, (ph & 0xffffffff) as u32, (ph >> 32) as u32);
       }
 
       t_lrStateStack[lrStackDepth] = nextState;

@@ -176,7 +176,7 @@ function findSimulinkTargetSystemInsertLine(docText: string, section?: string): 
 
 /**
  * Computes `.mdl` TextEdits inserting either a native Simulink `Block` or a self-consistent
- * `SubSystem` `@twin` black-box stub preserving the foreign symbol's ports and parameters.
+ * `SubSystem` `@thread` black-box stub preserving the foreign symbol's ports and parameters.
  */
 export function buildSimulinkComponentDropEdits(opts: SimulinkDropBuildOptions): SimulinkDropTextEdit[] {
   const { docText, info, x, y, instanceName, section, batchState, sanitizeIdentifier, allocateUniqueIdentifier } = opts;
@@ -292,11 +292,11 @@ export function buildSimulinkComponentDropEdits(opts: SimulinkDropBuildOptions):
     .map((p) => `      ${sanitizeIdentifier(p.name, "Param")} "${p.defaultValue.replaceAll('"', "'")}"`);
 
   const subBlock = [
-    `    # @twin ${info.cleanName} (${info.sourceLanguage})`,
+    `    # @thread ${info.cleanName} (${info.sourceLanguage})`,
     `    Block {`,
     `      BlockType SubSystem`,
     `      Name "${instName}"`,
-    `      Tag "@twin ${info.cleanName}"`,
+    `      Tag "@thread ${info.cleanName}"`,
     `      Ports [${inPorts.length}, ${outPorts.length}]`,
     `      Position [${rx}, ${ry}, ${rx + 110}, ${ry + 64}]`,
     ...paramAttrs,

@@ -256,6 +256,12 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
     icon: "$(inspect)",
   },
   {
+    command: "modelscript.openHumanitiesViewer",
+    title: "Open Humanities & Heritage Viewer",
+    category: "ModelScript",
+    icon: "$(book)",
+  },
+  {
     command: "modelscript.trainingStudio.open",
     title: "ModelScript: Open Dynamic-m Training Studio",
     category: "ModelScript",
@@ -1131,6 +1137,16 @@ export function generatePackageJson(
     });
   }
 
+  // IFC BIM & 3D Structural/MEP Custom Editor
+  if (languages.some((l) => l.id === "ifc")) {
+    customEditors.push({
+      viewType: "modelscript.ifcEditor",
+      displayName: "3D BIM / IFC Viewer & Inspector",
+      selector: [{ filenamePattern: "*.ifc" }, { filenamePattern: "*.ifcspf" }],
+      priority: "option",
+    });
+  }
+
   // SysML Requirements Matrix & Element Table Custom Editors
   if (languages.some((l) => l.id === "sysml2" || l.id === "sysml")) {
     customEditors.push({
@@ -1355,6 +1371,11 @@ export function generatePackageJson(
       group: "0_editor@1",
     },
     {
+      command: "modelscript.openHumanitiesViewer",
+      when: "modelscript.activeEditorSupported || resourceExtname =~ /^\\.(tei|xml|hm|harris|conllu|edtf|mei|krn|crm|cidoc|rq|sparql|json)$/i",
+      group: "0_editor@13",
+    },
+    {
       command: "modelscript.openSpatialDiagram3D",
       when: "modelscript.activeEditorSupported",
       group: "0_editor@2",
@@ -1452,6 +1473,11 @@ export function generatePackageJson(
       when: "(activeCustomEditorId == modelscript.stepEditor || editorLangId == scad || resourceLangId == scad) && config.modelscript.ui.editorTitleActions == 'all' && modelscript.feature.caeWorkbench",
       group: "navigation@13",
     },
+    {
+      command: "modelscript.openHumanitiesViewer",
+      when: "(editorLangId == tei || resourceLangId == tei || editorLangId == harris-matrix || resourceLangId == harris-matrix || editorLangId == conllu || resourceLangId == conllu || editorLangId == edtf || resourceLangId == edtf || editorLangId == mei || resourceLangId == mei || editorLangId == humdrum || resourceLangId == humdrum || editorLangId == cidoc-crm || resourceLangId == cidoc-crm || editorLangId == sparql || resourceLangId == sparql || editorLangId == iiif || resourceLangId == iiif || resourceExtname =~ /^\\.(tei|epidoc\\.xml|hm|harris|conllu|edtf|mei|krn|crm|cidoc|iiif\\.json)$/i) && config.modelscript.ui.editorTitleActions != 'none'",
+      group: "navigation@2",
+    },
   ];
 
   const editorContextMenus: Record<string, unknown>[] = [
@@ -1513,6 +1539,7 @@ export function generatePackageJson(
     { command: "modelscript.projectModel", when: "modelscript.feature.polyglotProjection" },
     { command: "modelscript.openPolyglotVisualizer", when: "modelscript.feature.polyglotProjection" },
     { command: "modelscript.cosimOpenLivePlot", when: "modelscript.feature.coSimulation" },
+    { command: "modelscript.openHumanitiesViewer", when: "true" },
   ];
 
   const languageModelTools: Record<string, unknown>[] = [];
@@ -1558,6 +1585,9 @@ export function generatePackageJson(
     ];
     if (options?.features?.cad3dViewer || languages.some((l) => l.id === "step")) {
       diagramViewTypes.push("modelscript.stepEditor");
+    }
+    if (languages.some((l) => l.id === "ifc")) {
+      diagramViewTypes.push("modelscript.ifcEditor");
     }
     if (languages.some((l) => l.id === "fea")) {
       diagramViewTypes.push("modelscript.inpEditor");

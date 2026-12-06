@@ -4,7 +4,7 @@ import { isSecondaryOutputName } from "@modelscript/modelica/factory";
 import {
   bindRequirementsToModelica,
   Causality,
-  extractModelicaTwinAnnotations,
+  extractModelicaThreadAnnotations,
   parseSysmlRequirements,
   Variability,
 } from "@modelscript/runtime";
@@ -125,14 +125,14 @@ export async function computeModelReachability(
     }
 
     const moText = doc?.getText() ?? context.documentManager?.documentTrees?.get(moUri)?.text ?? "";
-    const twinMap = extractModelicaTwinAnnotations(moText);
+    const threadMap = extractModelicaThreadAnnotations(moText);
     const moPrefix = getWorkspacePrefix(moUri);
 
-    // Collect SysML v2 requirements only from the same workspace or explicitly linked via twin annotations
+    // Collect SysML v2 requirements only from the same workspace or explicitly linked via thread annotations
     for (const d of allOpenDocs) {
       const dUri: string = d?.uri ?? "";
       if (dUri.endsWith(".sysml") || dUri.endsWith(".kerml") || d?.languageId === "sysml2") {
-        if (twinMap.size > 0 || getWorkspacePrefix(dUri) === moPrefix) {
+        if (threadMap.size > 0 || getWorkspacePrefix(dUri) === moPrefix) {
           const txt = typeof d.getText === "function" ? d.getText() : d.text;
           if (typeof txt === "string") sysmlTexts.push(txt);
         }
@@ -142,7 +142,7 @@ export async function computeModelReachability(
       for (const [tUri, entry] of context.documentManager.documentTrees.entries()) {
         if (
           (tUri.endsWith(".sysml") || tUri.endsWith(".kerml")) &&
-          (twinMap.size > 0 || getWorkspacePrefix(tUri) === moPrefix)
+          (threadMap.size > 0 || getWorkspacePrefix(tUri) === moPrefix)
         ) {
           if (typeof entry?.text === "string") sysmlTexts.push(entry.text);
         }
@@ -298,7 +298,7 @@ export async function computeModelReachability(
     }
 
     if (sysmlReqs.length > 0) {
-      const boundReqs = bindRequirementsToModelica(sysmlReqs, states, twinMap);
+      const boundReqs = bindRequirementsToModelica(sysmlReqs, states, threadMap);
       for (const br of boundReqs) {
         const vName = states[br.stateIndex];
         if (vName && (br.operator === "<=" || br.operator === "<")) {

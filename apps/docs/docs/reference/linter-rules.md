@@ -1,6 +1,6 @@
 ---
 title: Linter Rules Reference
-description: Every diagnostic rule ModelScript ships — 2647 rules across 174 languages, with codes, severities and message templates generated from the source.
+description: Every diagnostic rule ModelScript ships — 3247 rules across 251 languages, with codes, severities and message templates generated from the source.
 outline: [2, 2]
 pageClass: lint-reference
 ---
@@ -9,7 +9,7 @@ pageClass: lint-reference
 
 # Linter Rules Reference
 
-ModelScript ships **2647 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **3247 diagnostic rules** across **251 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -28,182 +28,259 @@ The **CLI** column below shows which command reports each language's rules.
 
 ## Rule index
 
-| Language                                  | Package                     | Rules | CLI                     |
-| :---------------------------------------- | :-------------------------- | ----: | :---------------------- |
-| [Modelica](#modelica)                     | `@modelscript/modelica`     |   334 | `msx lint`              |
-| [AMPL](#ampl)                             | `@modelscript/ampl`         |    19 | `msx lint`              |
-| [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`       |   119 | `msx lint`              |
-| [ReqIF](#reqif)                           | `@modelscript/reqif`        |    13 | `msx reqif lint`        |
-| [MagicDraw / Cameo](#magicdraw)           | `@modelscript/magicdraw`    |    14 | `msx magicdraw lint`    |
-| [NIST OSCAL](#oscal)                      | `@modelscript/oscal`        |    13 | `msx oscal`             |
-| [SSP](#ssp)                               | `@modelscript/ssp`          |    18 | `msx lint`              |
-| [OWL2](#owl2)                             | `@modelscript/owl2`         |    24 | `msx lint`              |
-| [SPARQL 1.1](#sparql)                     | `@modelscript/sparql`       |     5 | Language server / API   |
-| [STEP (ISO 10303)](#step)                 | `@modelscript/step`         |    14 | `msx lint`              |
-| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`          |    13 | `msx qif validate`      |
-| [OpenSCAD](#scad)                         | `@modelscript/scad`         |    13 | `msx lint`              |
-| [CFD (SU2 / OpenFOAM)](#cfd)              | `@modelscript/cfd`          |    12 | `msx lint`              |
-| [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`          |    12 | `msx lint`              |
-| [OpenUSD](#usd)                           | `@modelscript/usd`          |     7 | Language server / API   |
-| [CSV](#csv)                               | `@modelscript/csv`          |     7 | `msx lint`              |
-| [C](#c)                                   | `@modelscript/c`            |    34 | `msx lint`              |
-| [Fortran](#fortran)                       | `@modelscript/fortran`      |    34 | `msx lint`              |
-| [JSBSim](#jsbsim)                         | `@modelscript/jsbsim`       |    10 | `msx jsbsim lint`       |
-| [NASA ROCETS](#rocets)                    | `@modelscript/rocets`       |    14 | `msx lint`              |
-| [CCSDS](#ccsds)                           | `@modelscript/ccsds`        |     8 | `msx ccsds lint`        |
-| [EASY5](#easy5)                           | `@modelscript/easy5`        |    12 | `msx lint`              |
-| [20-sim](#twentysim)                      | `@modelscript/twentysim`    |     8 | `msx twentysim lint`    |
-| [AUTOSAR](#autosar)                       | `@modelscript/autosar`      |    15 | `msx autosar lint`      |
-| [MATLAB Simulink](#simulink)              | `@modelscript/simulink`     |    10 | `msx simulink lint`     |
-| [GT-SUITE](#gtsuite)                      | `@modelscript/gtsuite`      |    15 | `msx lint`              |
-| [ASAM OpenDRIVE](#opendrive)              | `@modelscript/opendrive`    |    11 | `msx opendrive lint`    |
-| [ASAM OpenSCENARIO](#openscenario)        | `@modelscript/openscenario` |    13 | `msx openscenario lint` |
-| [ASAM OSI](#asam-osi)                     | `@modelscript/asam-osi`     |    10 | Language server / API   |
-| [CAN DBC](#can-dbc)                       | `@modelscript/can-dbc`      |    10 | Language server / API   |
-| [MCAP](#mcap)                             | `@modelscript/mcap`         |    10 | `msx mcap lint`         |
-| [ASAM MDF4](#mdf4)                        | `@modelscript/mdf4`         |    10 | `msx mdf4 lint`         |
-| [GTFS](#gtfs)                             | `@modelscript/gtfs`         |     7 | `msx lint`              |
-| [GENSYS](#gensys)                         | `@modelscript/gensys`       |    10 | `msx gensys lint`       |
-| [SIMPACK](#simpack)                       | `@modelscript/simpack`      |    10 | `msx simpack lint`      |
-| [PSCAD / EMTDC](#pscad)                   | `@modelscript/pscad`        |    55 | `msx lint`              |
-| [PSS/E](#psse)                            | `@modelscript/psse`         |    90 | `msx lint`              |
-| [DIgSILENT PowerFactory](#powerfactory)   | `@modelscript/powerfactory` |     6 | `msx powerfactory`      |
-| [GE Vernova PSLF](#pslf)                  | `@modelscript/pslf`         |    10 | `msx pslf lint`         |
-| [CIM / CGMES](#cgmes)                     | `@modelscript/cgmes`        |    10 | `msx cgmes lint`        |
-| [OpenDSS](#opendss)                       | `@modelscript/opendss`      |    13 | `msx opendss lint`      |
-| [OCPP](#ocpp)                             | `@modelscript/ocpp`         |     5 | `msx lint`              |
-| [OpenADR](#openadr)                       | `@modelscript/openadr`      |     4 | `msx lint`              |
-| [LBNL TOUGH](#tough)                      | `@modelscript/tough`        |     5 | `msx lint`              |
-| [MATPOWER](#matpower)                     | `@modelscript/matpower`     |    10 | `msx matpower lint`     |
-| [IEEE COMTRADE](#comtrade)                | `@modelscript/comtrade`     |     5 | `msx comtrade lint`     |
-| [IEC 61850 SCL](#scl)                     | `@modelscript/scl`          |     6 | `msx scl lint`          |
-| [ATP-EMTP](#atp)                          | `@modelscript/atp`          |     4 | `msx atp lint`          |
-| [IEEE 1815 / DNP3](#dnp3)                 | `@modelscript/dnp3`         |     4 | `msx dnp3 lint`         |
-| [ASPEN OneLiner / CAPE](#oneliner)        | `@modelscript/oneliner`     |     4 | `msx oneliner lint`     |
-| [SEL Relay Settings](#sel)                | `@modelscript/sel`          |     4 | `msx sel lint`          |
-| [IEEE C37.118 Synchrophasor](#c37118)     | `@modelscript/c37118`       |     6 | Language server / API   |
-| [Eaton CYME](#cyme)                       | `@modelscript/cyme`         |     6 | Language server / API   |
-| [GridLAB-D](#gridlabd)                    | `@modelscript/gridlabd`     |    10 | Language server / API   |
-| [IEC 60870-5-104](#iec104)                | `@modelscript/iec104`       |     7 | Language server / API   |
-| [PLS-CADD](#plscadd)                      | `@modelscript/plscadd`      |     6 | Language server / API   |
-| [PowerWorld Simulator](#powerworld)       | `@modelscript/powerworld`   |     7 | Language server / API   |
-| [PyPSA](#pypsa)                           | `@modelscript/pypsa`        |     7 | Language server / API   |
-| [RTDS / RSCAD](#rtds)                     | `@modelscript/rtds`         |     6 | Language server / API   |
-| [OLGA](#olga)                             | `@modelscript/olga`         |    13 | `msx olga lint`         |
-| [PipelineStudio](#lps)                    | `@modelscript/lps`          |    12 | `msx lint`              |
-| [ECLIPSE](#eclipse)                       | `@modelscript/eclipse`      |    10 | `msx eclipse lint`      |
-| [CWLS LAS Well Logs](#las)                | `@modelscript/las`          |     7 | `msx lint`              |
-| [RELAP5-3D](#relap5)                      | `@modelscript/relap5`       |    10 | `msx relap5 lint`       |
-| [SIMA / SIMO / RIFLEX](#sima)             | `@modelscript/sima`         |    15 | `msx lint`              |
-| [SPICE](#spice)                           | `@modelscript/spice`        |    13 | `msx lint`              |
-| [atopile](#atopile)                       | `@modelscript/atopile`      |     4 | `msx atopile lint`      |
-| [KiCad ECAD](#kicad)                      | `@modelscript/kicad`        |    21 | `msx kicad lint`        |
-| [Verilog-A / AMS](#verilog-a)             | `@modelscript/verilog-a`    |    10 | `msx verilog-a lint`    |
-| [IBIS](#ibis)                             | `@modelscript/ibis`         |     9 | `msx ibis lint`         |
-| [Touchstone](#touchstone)                 | `@modelscript/touchstone`   |    10 | `msx touchstone lint`   |
-| [OpenROADM & Telcordia .sor](#optical)    | `@modelscript/optical`      |     7 | `msx optical lint`      |
-| [NSMA WG16 & Planet Antenna](#ran)        | `@modelscript/ran`          |     5 | `msx ran`               |
-| [TIA-598-D Outside Plant](#fiber)         | `@modelscript/fiber`        |     6 | `msx fiber`             |
-| [URDF / Xacro](#urdf)                     | `@modelscript/urdf`         |    14 | `msx lint`              |
-| [PLCopen / IEC 61131-3](#plcopen)         | `@modelscript/plcopen`      |    13 | `msx plcopen lint`      |
-| [AutomationML (IEC 62714)](#automationml) | `@modelscript/automationml` |    12 | `msx aml lint`          |
-| [MSC Adams](#adams)                       | `@modelscript/adams`        |     9 | `msx adams lint`        |
-| [EnergyPlus](#energyplus)                 | `@modelscript/energyplus`   |     8 | `msx energyplus lint`   |
-| [EPANET](#epanet)                         | `@modelscript/epanet`       |     8 | `msx epanet lint`       |
-| [EPA SWMM](#swmm)                         | `@modelscript/swmm`         |    13 | `msx swmm lint`         |
-| [USACE HEC-RAS](#hec-ras)                 | `@modelscript/hec-ras`      |     8 | `msx lint`              |
-| [USGS MODFLOW](#modflow)                  | `@modelscript/modflow`      |     6 | `msx lint`              |
-| [EPA LandGEM](#landgem)                   | `@modelscript/landgem`      |     6 | `msx lint`              |
-| [USACE HEC-HMS](#hec-hms)                 | `@modelscript/hec-hms`      |     6 | `msx hec-hms lint`      |
-| [OGC WaterML 2.0](#waterml)               | `@modelscript/waterml`      |     5 | `msx waterml lint`      |
-| [IWA Activated Sludge Models](#asm)       | `@modelscript/asm`          |     5 | `msx asm lint`          |
-| [Aspen Plus / HYSYS](#aspen)              | `@modelscript/aspen`        |    18 | `msx aspen lint`        |
-| [gPROMS / PML](#gproms)                   | `@modelscript/gproms`       |    10 | Language server / API   |
-| [Cantera](#cantera)                       | `@modelscript/cantera`      |    13 | Language server / API   |
-| [PHREEQC](#phreeqc)                       | `@modelscript/phreeqc`      |    10 | Language server / API   |
-| [SMILES / SDF](#smiles)                   | `@modelscript/smiles`       |    10 | Language server / API   |
-| [SBML](#sbml)                             | `@modelscript/sbml`         |    10 | `msx sbml lint`         |
-| [Antimony](#antimony)                     | `@modelscript/antimony`     |    10 | Language server / API   |
-| [BioNetGen (BNGL)](#bngl)                 | `@modelscript/bngl`         |    10 | Language server / API   |
-| [SBOL3](#sbol)                            | `@modelscript/sbol`         |    10 | Language server / API   |
-| [SED-ML](#sedml)                          | `@modelscript/sedml`        |    10 | Language server / API   |
-| [NMTRAN (NONMEM)](#nmtran)                | `@modelscript/nmtran`       |    10 | Language server / API   |
-| [MLXTRAN (Monolix)](#mlxtran)             | `@modelscript/mlxtran`      |    10 | Language server / API   |
-| [PDB / mmCIF](#pdb)                       | `@modelscript/pdb`          |    10 | Language server / API   |
-| [GenBank / FASTA](#genbank)               | `@modelscript/genbank`      |    10 | Language server / API   |
-| [CellML](#cellml)                         | `@modelscript/cellml`       |    10 | `msx cellml validate`   |
-| [NMODL (NEURON)](#nmodl)                  | `@modelscript/nmodl`        |    10 | Language server / API   |
-| [OpenSim](#opensim)                       | `@modelscript/opensim`      |    10 | `msx opensim validate`  |
-| [FEBio / SOFA](#febio)                    | `@modelscript/febio`        |    10 | `msx febio validate`    |
-| [DICOM-RT](#dicom-rt)                     | `@modelscript/dicom-rt`     |    10 | `msx dicom-rt validate` |
-| [TOPAS / GATE](#topas)                    | `@modelscript/topas`        |    10 | `msx topas validate`    |
-| [NIfTI / NRRD](#nifti)                    | `@modelscript/nifti`        |    10 | `msx nifti validate`    |
-| [3MF Medical](#three-mf)                  | `@modelscript/three-mf`     |    10 | `msx three-mf validate` |
-| [OpenIGTLink / PLUS](#igtl)               | `@modelscript/igtl`         |    10 | `msx igtl validate`     |
-| [ACSL](#acsl)                             | `@modelscript/acsl`         |    14 | Language server / API   |
-| [CSMP / CSSL-67](#csmp)                   | `@modelscript/csmp`         |    15 | Language server / API   |
-| [DYNAMO](#dynamo)                         | `@modelscript/dynamo`       |     7 | Language server / API   |
-| [ESL](#esl)                               | `@modelscript/esl`          |     7 | Language server / API   |
-| [GPSS](#gpss)                             | `@modelscript/gpss`         |    17 | Language server / API   |
-| [SIMSCRIPT II.5](#simscript)              | `@modelscript/simscript`    |    13 | Language server / API   |
-| [SLAM II](#slam)                          | `@modelscript/slam`         |    14 | Language server / API   |
-| [VHDL (IEEE 1076)](#vhdl)                 | `@modelscript/vhdl`         |    16 | Language server / API   |
-| [Verilog (IEEE 1364)](#verilog)           | `@modelscript/verilog`      |     9 | Language server / API   |
-| [Lustre](#lustre)                         | `@modelscript/lustre`       |    16 | Language server / API   |
-| [Esterel](#esterel)                       | `@modelscript/esterel`      |    18 | Language server / API   |
-| [SDL-88](#sdl)                            | `@modelscript/sdl`          |    16 | Language server / API   |
-| [EDIF 2.0.0](#edif)                       | `@modelscript/edif`         |    21 | Language server / API   |
-| [GDSII](#gdsii)                           | `@modelscript/gdsii`        |    12 | Language server / API   |
-| [CIF 2.0](#cif)                           | `@modelscript/cif`          |    16 | Language server / API   |
-| [Gerber RS-274-D/X](#gerber)              | `@modelscript/gerber`       |    14 | Language server / API   |
-| [MCNP](#mcnp)                             | `@modelscript/mcnp`         |    20 | Language server / API   |
-| [MELCOR](#melcor)                         | `@modelscript/melcor`       |    18 | Language server / API   |
-| [SCALE / KENO / ORIGEN](#scale)           | `@modelscript/scale`        |    18 | Language server / API   |
-| [SINDA / FLUINT](#sinda)                  | `@modelscript/sinda`        |    14 | Language server / API   |
-| [TRASYS](#trasys)                         | `@modelscript/trasys`       |    14 | Language server / API   |
-| [NEC-2](#nec2)                            | `@modelscript/nec2`         |    16 | Language server / API   |
-| [USAF Digital DATCOM](#datcom)            | `@modelscript/datcom`       |    18 | Language server / API   |
-| [NASA CEA](#cea)                          | `@modelscript/cea`          |    20 | Language server / API   |
-| [GAMS](#gams)                             | `@modelscript/gams`         |    15 | Language server / API   |
-| [IBM MPS](#mps)                           | `@modelscript/mps`          |    20 | Language server / API   |
-| [CPLEX LP / LINDO](#cplex-lp)             | `@modelscript/cplex-lp`     |    12 | Language server / API   |
-| [IGES 5.3](#iges)                         | `@modelscript/iges`         |    20 | Language server / API   |
-| [AutoCAD DXF](#dxf)                       | `@modelscript/dxf`          |    20 | Language server / API   |
-| [G-code / RS-274](#gcode)                 | `@modelscript/gcode`        |    12 | Language server / API   |
-| [APT (ISO 4342)](#apt)                    | `@modelscript/apt`          |    14 | Language server / API   |
-| [LS-DYNA / DYNA3D](#lsdyna)               | `@modelscript/lsdyna`       |    23 | Language server / API   |
-| [ANSYS APDL](#apdl)                       | `@modelscript/apdl`         |    18 | Language server / API   |
-| [NASA PLOT3D](#plot3d)                    | `@modelscript/plot3d`       |    14 | Language server / API   |
-| [TRNSYS](#trnsys)                         | `@modelscript/trnsys`       |    13 | Language server / API   |
-| [DOE-2 BDL](#doe2)                        | `@modelscript/doe2`         |    15 | Language server / API   |
-| [CHEMKIN](#chemkin)                       | `@modelscript/chemkin`      |    12 | Language server / API   |
-| [MDL Molfile / SDF](#molfile)             | `@modelscript/molfile`      |    13 | Language server / API   |
-| [Gaussian Input](#gaussian)               | `@modelscript/gaussian`     |    19 | Language server / API   |
-| [IEEE CDF & BPA IPF](#ieee-cdf)           | `@modelscript/ieee-cdf`     |    15 | Language server / API   |
-| [USACE HEC-1](#hec1)                      | `@modelscript/hec1`         |    16 | Language server / API   |
-| [USACE HEC-2](#hec2)                      | `@modelscript/hec2`         |    12 | Language server / API   |
-| [SEG-Y](#segy)                            | `@modelscript/segy`         |    12 | Language server / API   |
-| [FITS 4.0](#fits)                         | `@modelscript/fits`         |    16 | Language server / API   |
-| [NetCDF Classic / CDL](#netcdf)           | `@modelscript/netcdf`       |    18 | Language server / API   |
-| [NASA CDF](#nasa-cdf)                     | `@modelscript/nasa-cdf`     |    19 | Language server / API   |
-| [WMO GRIB Ed. 1](#grib)                   | `@modelscript/grib`         |    17 | Language server / API   |
-| [WMO BUFR](#bufr)                         | `@modelscript/bufr`         |    14 | Language server / API   |
-| [USGS DEM](#usgs-dem)                     | `@modelscript/usgs-dem`     |    13 | Language server / API   |
-| [NCSA HDF4](#hdf4)                        | `@modelscript/hdf4`         |    17 | Language server / API   |
-| [ARINC 429](#arinc429)                    | `@modelscript/arinc429`     |    13 | Language server / API   |
-| [NMEA 0183](#nmea0183)                    | `@modelscript/nmea0183`     |    14 | Language server / API   |
-| [RINEX v2](#rinex)                        | `@modelscript/rinex`        |    13 | Language server / API   |
-| [IRIG 106 / TMATS](#irig106)              | `@modelscript/irig106`      |    11 | Language server / API   |
-| [ENDF-6](#endf6)                          | `@modelscript/endf6`        |    18 | Language server / API   |
-| [JCAMP-DX](#jcamp-dx)                     | `@modelscript/jcamp-dx`     |    15 | Language server / API   |
-| [IUCr Crystallographic CIF](#iucr-cif)    | `@modelscript/iucr-cif`     |    14 | Language server / API   |
-| [3D Systems STL](#stl)                    | `@modelscript/stl`          |    13 | Language server / API   |
-| [Wavefront OBJ / MTL](#obj)               | `@modelscript/obj`          |    10 | Language server / API   |
-| [Intel HEX](#ihex)                        | `@modelscript/ihex`         |    17 | Language server / API   |
-| [Motorola S-Record](#srec)                | `@modelscript/srec`         |     9 | Language server / API   |
-| [JEDEC JESD3](#jedec)                     | `@modelscript/jedec`        |    16 | Language server / API   |
-| [ASN.1 (X.208 / X.680)](#asn1)            | `@modelscript/asn1`         |    17 | Language server / API   |
-| [modelscript](#modelscript)               | `@modelscript/modelscript`  |    11 | `msx hub`               |
+| Language                                  | Package                      | Rules | CLI                     |
+| :---------------------------------------- | :--------------------------- | ----: | :---------------------- |
+| [Modelica](#modelica)                     | `@modelscript/modelica`      |   334 | `msx lint`              |
+| [AMPL](#ampl)                             | `@modelscript/ampl`          |    19 | `msx lint`              |
+| [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`        |   121 | `msx lint`              |
+| [ReqIF](#reqif)                           | `@modelscript/reqif`         |    13 | `msx reqif lint`        |
+| [MagicDraw / Cameo](#magicdraw)           | `@modelscript/magicdraw`     |    14 | `msx magicdraw lint`    |
+| [NIST OSCAL](#oscal)                      | `@modelscript/oscal`         |    13 | `msx oscal`             |
+| [SSP](#ssp)                               | `@modelscript/ssp`           |    18 | `msx lint`              |
+| [OWL2](#owl2)                             | `@modelscript/owl2`          |    24 | `msx lint`              |
+| [SPARQL 1.1](#sparql)                     | `@modelscript/sparql`        |     5 | Language server / API   |
+| [STEP (ISO 10303)](#step)                 | `@modelscript/step`          |    14 | `msx lint`              |
+| [IFC (ISO 16739)](#ifc)                   | `@modelscript/ifc`           |    22 | `msx lint`              |
+| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`           |    13 | `msx qif validate`      |
+| [OpenSCAD](#scad)                         | `@modelscript/scad`          |    13 | `msx lint`              |
+| [CFD (SU2 / OpenFOAM)](#cfd)              | `@modelscript/cfd`           |    12 | `msx lint`              |
+| [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`           |    12 | `msx lint`              |
+| [OpenUSD](#usd)                           | `@modelscript/usd`           |     7 | Language server / API   |
+| [CSV](#csv)                               | `@modelscript/csv`           |     7 | `msx lint`              |
+| [C](#c)                                   | `@modelscript/c`             |    34 | `msx lint`              |
+| [Fortran](#fortran)                       | `@modelscript/fortran`       |    34 | `msx lint`              |
+| [JSBSim](#jsbsim)                         | `@modelscript/jsbsim`        |    10 | `msx jsbsim lint`       |
+| [NASA ROCETS](#rocets)                    | `@modelscript/rocets`        |    14 | `msx lint`              |
+| [CCSDS](#ccsds)                           | `@modelscript/ccsds`         |     8 | `msx ccsds lint`        |
+| [EASY5](#easy5)                           | `@modelscript/easy5`         |    12 | `msx lint`              |
+| [20-sim](#twentysim)                      | `@modelscript/twentysim`     |     8 | `msx twentysim lint`    |
+| [AUTOSAR](#autosar)                       | `@modelscript/autosar`       |    15 | `msx autosar lint`      |
+| [MATLAB Simulink](#simulink)              | `@modelscript/simulink`      |    10 | `msx simulink lint`     |
+| [GT-SUITE](#gtsuite)                      | `@modelscript/gtsuite`       |    15 | `msx lint`              |
+| [ASAM OpenDRIVE](#opendrive)              | `@modelscript/opendrive`     |    11 | `msx opendrive lint`    |
+| [ASAM OpenSCENARIO](#openscenario)        | `@modelscript/openscenario`  |    13 | `msx openscenario lint` |
+| [ASAM OSI](#asam-osi)                     | `@modelscript/asam-osi`      |    10 | Language server / API   |
+| [CAN DBC](#can-dbc)                       | `@modelscript/can-dbc`       |    10 | Language server / API   |
+| [MCAP](#mcap)                             | `@modelscript/mcap`          |    10 | `msx mcap lint`         |
+| [ASAM MDF4](#mdf4)                        | `@modelscript/mdf4`          |    10 | `msx mdf4 lint`         |
+| [GTFS](#gtfs)                             | `@modelscript/gtfs`          |     7 | `msx lint`              |
+| [GENSYS](#gensys)                         | `@modelscript/gensys`        |    10 | `msx gensys lint`       |
+| [SIMPACK](#simpack)                       | `@modelscript/simpack`       |    10 | `msx simpack lint`      |
+| [PSCAD / EMTDC](#pscad)                   | `@modelscript/pscad`         |    55 | `msx lint`              |
+| [PSS/E](#psse)                            | `@modelscript/psse`          |    90 | `msx lint`              |
+| [DIgSILENT PowerFactory](#powerfactory)   | `@modelscript/powerfactory`  |     6 | `msx powerfactory`      |
+| [GE Vernova PSLF](#pslf)                  | `@modelscript/pslf`          |    10 | `msx pslf lint`         |
+| [CIM / CGMES](#cgmes)                     | `@modelscript/cgmes`         |    10 | `msx cgmes lint`        |
+| [OpenDSS](#opendss)                       | `@modelscript/opendss`       |    13 | `msx opendss lint`      |
+| [OCPP](#ocpp)                             | `@modelscript/ocpp`          |     5 | `msx lint`              |
+| [OpenADR](#openadr)                       | `@modelscript/openadr`       |     4 | `msx lint`              |
+| [LBNL TOUGH](#tough)                      | `@modelscript/tough`         |     5 | `msx lint`              |
+| [MATPOWER](#matpower)                     | `@modelscript/matpower`      |    10 | `msx matpower lint`     |
+| [IEEE COMTRADE](#comtrade)                | `@modelscript/comtrade`      |     5 | `msx comtrade lint`     |
+| [IEC 61850 SCL](#scl)                     | `@modelscript/scl`           |     6 | `msx scl lint`          |
+| [ATP-EMTP](#atp)                          | `@modelscript/atp`           |     4 | `msx atp lint`          |
+| [IEEE 1815 / DNP3](#dnp3)                 | `@modelscript/dnp3`          |     4 | `msx dnp3 lint`         |
+| [ASPEN OneLiner / CAPE](#oneliner)        | `@modelscript/oneliner`      |     4 | `msx oneliner lint`     |
+| [SEL Relay Settings](#sel)                | `@modelscript/sel`           |     4 | `msx sel lint`          |
+| [IEEE C37.118 Synchrophasor](#c37118)     | `@modelscript/c37118`        |     6 | Language server / API   |
+| [Eaton CYME](#cyme)                       | `@modelscript/cyme`          |     6 | Language server / API   |
+| [GridLAB-D](#gridlabd)                    | `@modelscript/gridlabd`      |    10 | Language server / API   |
+| [IEC 60870-5-104](#iec104)                | `@modelscript/iec104`        |     7 | Language server / API   |
+| [PLS-CADD](#plscadd)                      | `@modelscript/plscadd`       |     6 | Language server / API   |
+| [PowerWorld Simulator](#powerworld)       | `@modelscript/powerworld`    |     7 | Language server / API   |
+| [PyPSA](#pypsa)                           | `@modelscript/pypsa`         |     7 | Language server / API   |
+| [RTDS / RSCAD](#rtds)                     | `@modelscript/rtds`          |     6 | Language server / API   |
+| [OLGA](#olga)                             | `@modelscript/olga`          |    13 | `msx olga lint`         |
+| [PipelineStudio](#lps)                    | `@modelscript/lps`           |    12 | `msx lint`              |
+| [ECLIPSE](#eclipse)                       | `@modelscript/eclipse`       |    10 | `msx eclipse lint`      |
+| [CWLS LAS Well Logs](#las)                | `@modelscript/las`           |     7 | `msx lint`              |
+| [RELAP5-3D](#relap5)                      | `@modelscript/relap5`        |    10 | `msx relap5 lint`       |
+| [SIMA / SIMO / RIFLEX](#sima)             | `@modelscript/sima`          |    15 | `msx lint`              |
+| [SPICE](#spice)                           | `@modelscript/spice`         |    13 | `msx lint`              |
+| [atopile](#atopile)                       | `@modelscript/atopile`       |     4 | `msx atopile lint`      |
+| [KiCad ECAD](#kicad)                      | `@modelscript/kicad`         |    21 | `msx kicad lint`        |
+| [Verilog-A / AMS](#verilog-a)             | `@modelscript/verilog-a`     |    10 | `msx verilog-a lint`    |
+| [IBIS](#ibis)                             | `@modelscript/ibis`          |     9 | `msx ibis lint`         |
+| [Touchstone](#touchstone)                 | `@modelscript/touchstone`    |    10 | `msx touchstone lint`   |
+| [OpenROADM & Telcordia .sor](#optical)    | `@modelscript/optical`       |     7 | `msx optical lint`      |
+| [NSMA WG16 & Planet Antenna](#ran)        | `@modelscript/ran`           |     5 | `msx ran`               |
+| [TIA-598-D Outside Plant](#fiber)         | `@modelscript/fiber`         |     6 | `msx fiber`             |
+| [URDF / Xacro](#urdf)                     | `@modelscript/urdf`          |    14 | `msx lint`              |
+| [PLCopen / IEC 61131-3](#plcopen)         | `@modelscript/plcopen`       |    13 | `msx plcopen lint`      |
+| [AutomationML (IEC 62714)](#automationml) | `@modelscript/automationml`  |    12 | `msx aml lint`          |
+| [MSC Adams](#adams)                       | `@modelscript/adams`         |     9 | `msx adams lint`        |
+| [EnergyPlus](#energyplus)                 | `@modelscript/energyplus`    |     8 | `msx energyplus lint`   |
+| [EPANET](#epanet)                         | `@modelscript/epanet`        |     8 | `msx epanet lint`       |
+| [EPA SWMM](#swmm)                         | `@modelscript/swmm`          |    13 | `msx swmm lint`         |
+| [USACE HEC-RAS](#hec-ras)                 | `@modelscript/hec-ras`       |     8 | `msx lint`              |
+| [USGS MODFLOW](#modflow)                  | `@modelscript/modflow`       |     6 | `msx lint`              |
+| [EPA LandGEM](#landgem)                   | `@modelscript/landgem`       |     6 | `msx lint`              |
+| [USACE HEC-HMS](#hec-hms)                 | `@modelscript/hec-hms`       |     6 | `msx hec-hms lint`      |
+| [OGC WaterML 2.0](#waterml)               | `@modelscript/waterml`       |     5 | `msx waterml lint`      |
+| [IWA Activated Sludge Models](#asm)       | `@modelscript/asm`           |     5 | `msx asm lint`          |
+| [Aspen Plus / HYSYS](#aspen)              | `@modelscript/aspen`         |    18 | `msx aspen lint`        |
+| [gPROMS / PML](#gproms)                   | `@modelscript/gproms`        |    10 | Language server / API   |
+| [Cantera](#cantera)                       | `@modelscript/cantera`       |    13 | Language server / API   |
+| [PHREEQC](#phreeqc)                       | `@modelscript/phreeqc`       |    10 | Language server / API   |
+| [SMILES / SDF](#smiles)                   | `@modelscript/smiles`        |    10 | Language server / API   |
+| [DEXPI / Proteus XML](#dexpi)             | `@modelscript/dexpi`         |     8 | Language server / API   |
+| [ISA-88 BatchML](#batchml)                | `@modelscript/batchml`       |     8 | Language server / API   |
+| [DWSIM](#dwsim)                           | `@modelscript/dwsim`         |     8 | Language server / API   |
+| [ThermoML](#thermoml)                     | `@modelscript/thermoml`      |     8 | Language server / API   |
+| [LAMMPS](#lammps)                         | `@modelscript/lammps`        |     7 | Language server / API   |
+| [GROMACS](#gromacs)                       | `@modelscript/gromacs`       |     8 | Language server / API   |
+| [InChI / SMARTS / SMIRKS](#inchi)         | `@modelscript/inchi`         |     8 | Language server / API   |
+| [SBML](#sbml)                             | `@modelscript/sbml`          |    13 | `msx sbml lint`         |
+| [Antimony](#antimony)                     | `@modelscript/antimony`      |    10 | Language server / API   |
+| [BioNetGen (BNGL)](#bngl)                 | `@modelscript/bngl`          |    10 | Language server / API   |
+| [SBOL3](#sbol)                            | `@modelscript/sbol`          |    10 | Language server / API   |
+| [SED-ML](#sedml)                          | `@modelscript/sedml`         |    10 | Language server / API   |
+| [NMTRAN (NONMEM)](#nmtran)                | `@modelscript/nmtran`        |    10 | Language server / API   |
+| [MLXTRAN (Monolix)](#mlxtran)             | `@modelscript/mlxtran`       |    10 | Language server / API   |
+| [PharmML](#pharmml)                       | `@modelscript/pharmml`       |     7 | Language server / API   |
+| [PDB / mmCIF](#pdb)                       | `@modelscript/pdb`           |    10 | Language server / API   |
+| [PDBx / mmCIF](#mmcif)                    | `@modelscript/mmcif`         |     7 | Language server / API   |
+| [COBRA / Escher](#cobra)                  | `@modelscript/cobra`         |     8 | Language server / API   |
+| [Kappa](#kappa)                           | `@modelscript/kappa`         |     8 | Language server / API   |
+| [Autoprotocol](#autoprotocol)             | `@modelscript/autoprotocol`  |     7 | Language server / API   |
+| [Allotrope ASM](#allotrope)               | `@modelscript/allotrope`     |     8 | Language server / API   |
+| [PhysiCell / MultiCellDS](#physicell)     | `@modelscript/physicell`     |     8 | Language server / API   |
+| [GenBank / FASTA](#genbank)               | `@modelscript/genbank`       |    10 | Language server / API   |
+| [CellML](#cellml)                         | `@modelscript/cellml`        |    10 | `msx cellml validate`   |
+| [NMODL (NEURON)](#nmodl)                  | `@modelscript/nmodl`         |    10 | Language server / API   |
+| [OpenSim](#opensim)                       | `@modelscript/opensim`       |    10 | `msx opensim validate`  |
+| [FEBio / SOFA](#febio)                    | `@modelscript/febio`         |    10 | `msx febio validate`    |
+| [DICOM-RT](#dicom-rt)                     | `@modelscript/dicom-rt`      |    10 | `msx dicom-rt validate` |
+| [TOPAS / GATE](#topas)                    | `@modelscript/topas`         |    10 | `msx topas validate`    |
+| [NIfTI / NRRD](#nifti)                    | `@modelscript/nifti`         |    10 | `msx nifti validate`    |
+| [3MF Medical](#three-mf)                  | `@modelscript/three-mf`      |    10 | `msx three-mf validate` |
+| [OpenIGTLink / PLUS](#igtl)               | `@modelscript/igtl`          |    10 | `msx igtl validate`     |
+| [ACSL](#acsl)                             | `@modelscript/acsl`          |    14 | Language server / API   |
+| [CSMP / CSSL-67](#csmp)                   | `@modelscript/csmp`          |    15 | Language server / API   |
+| [DYNAMO](#dynamo)                         | `@modelscript/dynamo`        |     7 | Language server / API   |
+| [ESL](#esl)                               | `@modelscript/esl`           |     7 | Language server / API   |
+| [GPSS](#gpss)                             | `@modelscript/gpss`          |    17 | Language server / API   |
+| [SIMSCRIPT II.5](#simscript)              | `@modelscript/simscript`     |    13 | Language server / API   |
+| [SLAM II](#slam)                          | `@modelscript/slam`          |    14 | Language server / API   |
+| [VHDL (IEEE 1076)](#vhdl)                 | `@modelscript/vhdl`          |    16 | Language server / API   |
+| [Verilog (IEEE 1364)](#verilog)           | `@modelscript/verilog`       |     9 | Language server / API   |
+| [Lustre](#lustre)                         | `@modelscript/lustre`        |    16 | Language server / API   |
+| [Esterel](#esterel)                       | `@modelscript/esterel`       |    18 | Language server / API   |
+| [SDL-88](#sdl)                            | `@modelscript/sdl`           |    16 | Language server / API   |
+| [EDIF 2.0.0](#edif)                       | `@modelscript/edif`          |    21 | Language server / API   |
+| [GDSII](#gdsii)                           | `@modelscript/gdsii`         |    12 | Language server / API   |
+| [CIF 2.0](#cif)                           | `@modelscript/cif`           |    16 | Language server / API   |
+| [Gerber RS-274-D/X](#gerber)              | `@modelscript/gerber`        |    14 | Language server / API   |
+| [MCNP](#mcnp)                             | `@modelscript/mcnp`          |    20 | Language server / API   |
+| [MELCOR](#melcor)                         | `@modelscript/melcor`        |    18 | Language server / API   |
+| [SCALE / KENO / ORIGEN](#scale)           | `@modelscript/scale`         |    18 | Language server / API   |
+| [SINDA / FLUINT](#sinda)                  | `@modelscript/sinda`         |    14 | Language server / API   |
+| [TRASYS](#trasys)                         | `@modelscript/trasys`        |    14 | Language server / API   |
+| [NEC-2](#nec2)                            | `@modelscript/nec2`          |    16 | Language server / API   |
+| [USAF Digital DATCOM](#datcom)            | `@modelscript/datcom`        |    18 | Language server / API   |
+| [NASA CEA](#cea)                          | `@modelscript/cea`           |    20 | Language server / API   |
+| [GAMS](#gams)                             | `@modelscript/gams`          |    15 | Language server / API   |
+| [IBM MPS](#mps)                           | `@modelscript/mps`           |    20 | Language server / API   |
+| [CPLEX LP / LINDO](#cplex-lp)             | `@modelscript/cplex-lp`      |    12 | Language server / API   |
+| [IGES 5.3](#iges)                         | `@modelscript/iges`          |    20 | Language server / API   |
+| [AutoCAD DXF](#dxf)                       | `@modelscript/dxf`           |    20 | Language server / API   |
+| [G-code / RS-274](#gcode)                 | `@modelscript/gcode`         |    12 | Language server / API   |
+| [APT (ISO 4342)](#apt)                    | `@modelscript/apt`           |    14 | Language server / API   |
+| [LS-DYNA / DYNA3D](#lsdyna)               | `@modelscript/lsdyna`        |    23 | Language server / API   |
+| [ANSYS APDL](#apdl)                       | `@modelscript/apdl`          |    18 | Language server / API   |
+| [NASA PLOT3D](#plot3d)                    | `@modelscript/plot3d`        |    14 | Language server / API   |
+| [TRNSYS](#trnsys)                         | `@modelscript/trnsys`        |    13 | Language server / API   |
+| [DOE-2 BDL](#doe2)                        | `@modelscript/doe2`          |    15 | Language server / API   |
+| [CHEMKIN](#chemkin)                       | `@modelscript/chemkin`       |    12 | Language server / API   |
+| [MDL Molfile / SDF](#molfile)             | `@modelscript/molfile`       |    13 | Language server / API   |
+| [Gaussian Input](#gaussian)               | `@modelscript/gaussian`      |    19 | Language server / API   |
+| [IEEE CDF & BPA IPF](#ieee-cdf)           | `@modelscript/ieee-cdf`      |    15 | Language server / API   |
+| [USACE HEC-1](#hec1)                      | `@modelscript/hec1`          |    16 | Language server / API   |
+| [USACE HEC-2](#hec2)                      | `@modelscript/hec2`          |    12 | Language server / API   |
+| [SEG-Y](#segy)                            | `@modelscript/segy`          |    12 | Language server / API   |
+| [FITS 4.0](#fits)                         | `@modelscript/fits`          |    16 | Language server / API   |
+| [NetCDF Classic / CDL](#netcdf)           | `@modelscript/netcdf`        |    18 | Language server / API   |
+| [NASA CDF](#nasa-cdf)                     | `@modelscript/nasa-cdf`      |    19 | Language server / API   |
+| [WMO GRIB Ed. 1](#grib)                   | `@modelscript/grib`          |    17 | Language server / API   |
+| [WMO BUFR](#bufr)                         | `@modelscript/bufr`          |    14 | Language server / API   |
+| [USGS DEM](#usgs-dem)                     | `@modelscript/usgs-dem`      |    13 | Language server / API   |
+| [NCSA HDF4](#hdf4)                        | `@modelscript/hdf4`          |    17 | Language server / API   |
+| [ARINC 429](#arinc429)                    | `@modelscript/arinc429`      |    13 | Language server / API   |
+| [NMEA 0183](#nmea0183)                    | `@modelscript/nmea0183`      |    14 | Language server / API   |
+| [RINEX v2](#rinex)                        | `@modelscript/rinex`         |    13 | Language server / API   |
+| [IRIG 106 / TMATS](#irig106)              | `@modelscript/irig106`       |    11 | Language server / API   |
+| [ENDF-6](#endf6)                          | `@modelscript/endf6`         |    18 | Language server / API   |
+| [JCAMP-DX](#jcamp-dx)                     | `@modelscript/jcamp-dx`      |    15 | Language server / API   |
+| [IUCr Crystallographic CIF](#iucr-cif)    | `@modelscript/iucr-cif`      |    14 | Language server / API   |
+| [3D Systems STL](#stl)                    | `@modelscript/stl`           |    13 | Language server / API   |
+| [Wavefront OBJ / MTL](#obj)               | `@modelscript/obj`           |    10 | Language server / API   |
+| [Intel HEX](#ihex)                        | `@modelscript/ihex`          |    17 | Language server / API   |
+| [Motorola S-Record](#srec)                | `@modelscript/srec`          |     9 | Language server / API   |
+| [JEDEC JESD3](#jedec)                     | `@modelscript/jedec`         |    16 | Language server / API   |
+| [ASN.1 (X.208 / X.680)](#asn1)            | `@modelscript/asn1`          |    17 | Language server / API   |
+| [Ada 83/2012](#ada)                       | `@modelscript/ada`           |    10 | Language server / API   |
+| [ALGOL 60](#algol60)                      | `@modelscript/algol60`       |     8 | Language server / API   |
+| [APL](#apl)                               | `@modelscript/apl`           |     7 | Language server / API   |
+| [ASCEND](#ascend)                         | `@modelscript/ascend`        |     8 | Language server / API   |
+| [MIT AVL](#avl)                           | `@modelscript/avl`           |    12 | Language server / API   |
+| [Berkeley BLIF](#blif)                    | `@modelscript/blif`          |    11 | Language server / API   |
+| [Bond Graph](#bondgraph)                  | `@modelscript/bondgraph`     |     8 | Language server / API   |
+| [Csound](#csound)                         | `@modelscript/csound`        |     8 | Language server / API   |
+| [Excellon NC Drill](#excellon)            | `@modelscript/excellon`      |     9 | Language server / API   |
+| [FASTA](#fasta)                           | `@modelscript/fasta`         |    11 | Language server / API   |
+| [ANS Forth](#forth)                       | `@modelscript/forth`         |     7 | Language server / API   |
+| [GAMESS-US](#gamess)                      | `@modelscript/gamess`        |     8 | Language server / API   |
+| [GASP IV](#gasp4)                         | `@modelscript/gasp4`         |     7 | Language server / API   |
+| [HP-GL / HP-GL/2](#hpgl)                  | `@modelscript/hpgl`          |    12 | Language server / API   |
+| [OMG IDL / Interactive Data](#idl)        | `@modelscript/idl`           |     8 | Language server / API   |
+| [Cadence LEF / DEF](#lef-def)             | `@modelscript/lef-def`       |     8 | Language server / API   |
+| [Common Lisp](#lisp)                      | `@modelscript/lisp`          |     9 | Language server / API   |
+| [MATLAB / Octave](#matlab)                | `@modelscript/matlab`        |    10 | Language server / API   |
+| [MIMIC](#mimic)                           | `@modelscript/mimic`         |     7 | Language server / API   |
+| [Omola](#omola)                           | `@modelscript/omola`         |     9 | Language server / API   |
+| [ORNL ORIGEN](#origen)                    | `@modelscript/origen`        |     8 | Language server / API   |
+| [PALASM](#palasm)                         | `@modelscript/palasm`        |     8 | Language server / API   |
+| [NASA PDS3](#pds3)                        | `@modelscript/pds3`          |    10 | Language server / API   |
+| [Plankalkül](#plankalkul)                 | `@modelscript/plankalkul`    |     8 | Language server / API   |
+| [SAP IV / SAP2000](#sap)                  | `@modelscript/sap`           |    13 | Language server / API   |
+| [SCPI (IEEE 488.2)](#scpi)                | `@modelscript/scpi`          |     9 | Language server / API   |
+| [SDFormat (Gazebo)](#sdf)                 | `@modelscript/sdf`           |     9 | Language server / API   |
+| [Simula 67](#simula67)                    | `@modelscript/simula67`      |    11 | Language server / API   |
+| [NAIF SPICE Kernels](#spice-kernels)      | `@modelscript/spice-kernels` |     9 | Language server / API   |
+| [ICES STRUDL](#strudl)                    | `@modelscript/strudl`        |    10 | Language server / API   |
+| [NORAD TLE / 3LE](#tle)                   | `@modelscript/tle`           |     8 | Language server / API   |
+| [VTK Legacy](#vtk)                        | `@modelscript/vtk`           |     8 | Language server / API   |
+| [Zemax ZMX](#zemax)                       | `@modelscript/zemax`         |    10 | Language server / API   |
+| [OGC CityGML](#citygml)                   | `@modelscript/citygml`       |     6 | Language server / API   |
+| [CIDOC-CRM](#cidoc-crm)                   | `@modelscript/cidoc-crm`     |     9 | Language server / API   |
+| [CoNLL-U](#conllu)                        | `@modelscript/conllu`        |     7 | Language server / API   |
+| [TEI P5 / EpiDoc](#tei)                   | `@modelscript/tei`           |     7 | Language server / API   |
+| [MEI XML](#mei)                           | `@modelscript/mei`           |     8 | Language server / API   |
+| [ABC Notation](#abc)                      | `@modelscript/abc`           |     5 | Language server / API   |
+| [Humdrum **kern](#humdrum)                | `@modelscript/humdrum`       |     5 | Language server / API   |
+| [GNU LilyPond](#lilypond)                 | `@modelscript/lilypond`      |     5 | Language server / API   |
+| [MusicXML](#musicxml)                     | `@modelscript/musicxml`      |     6 | Language server / API   |
+| [ANNIS Query Language](#annisql)          | `@modelscript/annisql`       |     4 | Language server / API   |
+| [CQP Corpus Query](#cqp)                  | `@modelscript/cqp`           |     5 | Language server / API   |
+| [CLDF](#cldf)                             | `@modelscript/cldf`          |     5 | Language server / API   |
+| [ELAN EAF](#elan)                         | `@modelscript/elan`          |     8 | Language server / API   |
+| [Praat TextGrid](#textgrid)               | `@modelscript/textgrid`      |     5 | Language server / API   |
+| [OntoLex-Lemon](#ontolex)                 | `@modelscript/ontolex`       |     6 | Language server / API   |
+| [LMNL](#lmnl)                             | `@modelscript/lmnl`          |     4 | Language server / API   |
+| [TAGML](#tagml)                           | `@modelscript/tagml`         |     6 | Language server / API   |
+| [CITE / CTS Exchange](#cts)               | `@modelscript/cts`           |     5 | Language server / API   |
+| [BibTeX / BibLaTeX](#bibtex)              | `@modelscript/bibtex`        |     5 | Language server / API   |
+| [RIS Citations](#ris)                     | `@modelscript/ris`           |     5 | Language server / API   |
+| [LOC MODS XML](#mods)                     | `@modelscript/mods`          |     5 | Language server / API   |
+| [EAC-CPF](#eac-cpf)                       | `@modelscript/eac-cpf`       |     7 | Language server / API   |
+| [EAD3](#ead3)                             | `@modelscript/ead3`          |     7 | Language server / API   |
+| [ISO 8601-2 EDTF](#edtf)                  | `@modelscript/edtf`          |     5 | Language server / API   |
+| [Fountain](#fountain)                     | `@modelscript/fountain`      |     4 | Language server / API   |
+| [GEDCOM 5.5/7.0](#gedcom)                 | `@modelscript/gedcom`        |     5 | Language server / API   |
+| [Harris Matrix](#harris-matrix)           | `@modelscript/harris-matrix` |     6 | Language server / API   |
+| [IIIF Presentation](#iiif)                | `@modelscript/iiif`          |     7 | Language server / API   |
+| [Linked Places (LPF)](#lpf)               | `@modelscript/lpf`           |     5 | Language server / API   |
+| [modelscript](#modelscript)               | `@modelscript/modelscript`   |    11 | `msx hub`               |
 
 ## Modelica {#modelica}
 
@@ -606,7 +683,7 @@ Mathematical programming & optimization (LP, MILP, NLP). **19 rules** · `@model
 
 ## SysML v2 / KerML {#sysml2}
 
-Systems architecture & requirements. **119 rules** · `@modelscript/sysml2` · Source: `languages/sysml2/src/errors.ts` · [Language guide](../languages/sysml2.md)
+Systems architecture & requirements. **121 rules** · `@modelscript/sysml2` · Source: `languages/sysml2/src/errors.ts` · [Language guide](../languages/sysml2.md)
 
 **`S1xxx` — Syntax, parsing & naming conventions**
 
@@ -636,27 +713,29 @@ Systems architecture & requirements. **119 rules** · `@modelscript/sysml2` · S
 
 **`S3xxx` — Type system & static checking**
 
-| Code                                   | Rule                                 | Severity                                | Message                                                                                                                                                                                            |
-| :------------------------------------- | :----------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span id="sysml2-s3001"></span>`S3001` | `type-mismatch`                      | <Badge type="danger" text="error" />    | Type mismatch: cannot assign value of type '<code>&lt;actualType&gt;</code>' to feature '<code>&lt;featureName&gt;</code>' with declared type '<code>&lt;declaredType&gt;</code>'.                 |
-| <span id="sysml2-s3002"></span>`S3002` | `incompatible-port-connection`       | <Badge type="danger" text="error" />    | Incompatible port connection between '<code>&lt;p1&gt;</code>' (<code>&lt;t1&gt;</code>) and '<code>&lt;p2&gt;</code>' (<code>&lt;t2&gt;</code>).                                                  |
-| <span id="sysml2-s3003"></span>`S3003` | `dimensional-mismatch`               | <Badge type="danger" text="error" />    | Dimensional mismatch: cannot assign value of dimension '<code>&lt;actualDim&gt;</code>' to feature '<code>&lt;featureName&gt;</code>' with declared dimension '<code>&lt;targetDim&gt;</code>'.    |
-| <span id="sysml2-s3004"></span>`S3004` | `validate-multiplicity-bounds`       | <Badge type="danger" text="error" />    | Invalid multiplicity bounds: lower bound (<code>&lt;lowerOrDetail&gt;</code>) cannot be greater than upper bound (<code>&lt;upper&gt;</code>).                                                     |
-| <span id="sysml2-s3005"></span>`S3005` | `target-not-requirement`             | <Badge type="danger" text="error" />    | Target '<code>&lt;target&gt;</code>' is not a Requirement                                                                                                                                          |
-| <span id="sysml2-s3006"></span>`S3006` | `verify-target-not-a-requirement`    | <Badge type="danger" text="error" />    | Verify target '<code>&lt;target&gt;</code>' is not a Requirement                                                                                                                                   |
-| <span id="sysml2-s3007"></span>`S3007` | `dimensional-connection-mismatch`    | <Badge type="danger" text="error" />    | Dimensional mismatch in connection between '<code>&lt;sourceName&gt;</code>' (<code>&lt;sourceDim&gt;</code>) and '<code>&lt;targetName&gt;</code>' (<code>&lt;targetDim&gt;</code>).              |
-| <span id="sysml2-s3008"></span>`S3008` | `port-conjugation-mismatch`          | <Badge type="danger" text="error" />    | Port conjugation mismatch between '<code>&lt;sourceName&gt;</code>' and '<code>&lt;targetName&gt;</code>' of port type '<code>&lt;portType&gt;</code>'.                                            |
-| <span id="sysml2-s3009"></span>`S3009` | `binding-connector-type-mismatch`    | <Badge type="danger" text="error" />    | Binding connector type mismatch between '<code>&lt;sourceName&gt;</code>' (<code>&lt;sourceType&gt;</code>) and '<code>&lt;targetName&gt;</code>' (<code>&lt;targetType&gt;</code>).               |
-| <span id="sysml2-s3010"></span>`S3010` | `usage-definition-kind-mismatch`     | <Badge type="danger" text="error" />    | Usage '<code>&lt;usageName&gt;</code>' (<code>&lt;usageKind&gt;</code>) cannot be typed by '<code>&lt;actualType&gt;</code>'; expected <code>&lt;expectedKind&gt;</code>.                          |
-| <span id="sysml2-s3011"></span>`S3011` | `disjoint-classifier-specialization` | <Badge type="danger" text="error" />    | '<code>&lt;subName&gt;</code>' (<code>&lt;subKind&gt;</code>) cannot specialize disjoint classifier '<code>&lt;superName&gt;</code>' (<code>&lt;superKind&gt;</code>).                             |
-| <span id="sysml2-s3012"></span>`S3012` | `redefinition-type-not-conforming`   | <Badge type="danger" text="error" />    | Feature '<code>&lt;featureName&gt;</code>' type '<code>&lt;subType&gt;</code>' does not conform to specialized feature '<code>&lt;baseFeature&gt;</code>' type '<code>&lt;baseType&gt;</code>'.    |
-| <span id="sysml2-s3013"></span>`S3013` | `subsetting-multiplicity-widening`   | <Badge type="warning" text="warning" /> | Multiplicity &#91;<code>&lt;subMult&gt;</code>&#93; on '<code>&lt;featureName&gt;</code>' violates conformance with &#91;<code>&lt;baseMult&gt;</code>&#93; on '<code>&lt;baseFeature&gt;</code>'. |
-| <span id="sysml2-s3014"></span>`S3014` | `redefinition-modifier-conformance`  | <Badge type="danger" text="error" />    | Specialization modifier conformance violation on '<code>&lt;featureName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                  |
-| <span id="sysml2-s3015"></span>`S3015` | `invocation-signature-mismatch`      | <Badge type="danger" text="error" />    | Invalid invocation of '<code>&lt;callee&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                  |
-| <span id="sysml2-s3016"></span>`S3016` | `trigger-expression-type-mismatch`   | <Badge type="danger" text="error" />    | '<code>&lt;construct&gt;</code>' expression expects '<code>&lt;expectedType&gt;</code>', got '<code>&lt;actualType&gt;</code>'.                                                                    |
-| <span id="sysml2-s3017"></span>`S3017` | `multiplicity-bound-not-natural`     | <Badge type="danger" text="error" />    | Multiplicity bound '<code>&lt;boundText&gt;</code>' must evaluate to a non-negative integer ('Natural') or '&#42;'.                                                                                |
-| <span id="sysml2-s3018"></span>`S3018` | `invalid-cast-or-type-test`          | <Badge type="warning" text="warning" /> | Invalid '<code>&lt;op&gt;</code>' expression: '<code>&lt;sourceType&gt;</code>' and '<code>&lt;targetType&gt;</code>' are mutually disjoint types.                                                 |
-| <span id="sysml2-s3019"></span>`S3019` | `validate-constructor-arg-type`      | <Badge type="danger" text="error" />    | Invalid constructor argument for '<code>&lt;typeName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                     |
+| Code                                   | Rule                                           | Severity                                | Message                                                                                                                                                                                                                          |
+| :------------------------------------- | :--------------------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="sysml2-s3001"></span>`S3001` | `type-mismatch`                                | <Badge type="danger" text="error" />    | Type mismatch: cannot assign value of type '<code>&lt;actualType&gt;</code>' to feature '<code>&lt;featureName&gt;</code>' with declared type '<code>&lt;declaredType&gt;</code>'.                                               |
+| <span id="sysml2-s3002"></span>`S3002` | `incompatible-port-connection`                 | <Badge type="danger" text="error" />    | Incompatible port connection between '<code>&lt;p1&gt;</code>' (<code>&lt;t1&gt;</code>) and '<code>&lt;p2&gt;</code>' (<code>&lt;t2&gt;</code>).                                                                                |
+| <span id="sysml2-s3003"></span>`S3003` | `dimensional-mismatch`                         | <Badge type="danger" text="error" />    | Dimensional mismatch: cannot assign value of dimension '<code>&lt;actualDim&gt;</code>' to feature '<code>&lt;featureName&gt;</code>' with declared dimension '<code>&lt;targetDim&gt;</code>'.                                  |
+| <span id="sysml2-s3004"></span>`S3004` | `validate-multiplicity-bounds`                 | <Badge type="danger" text="error" />    | Invalid multiplicity bounds: lower bound (<code>&lt;lowerOrDetail&gt;</code>) cannot be greater than upper bound (<code>&lt;upper&gt;</code>).                                                                                   |
+| <span id="sysml2-s3005"></span>`S3005` | `target-not-requirement`                       | <Badge type="danger" text="error" />    | Target '<code>&lt;target&gt;</code>' is not a Requirement                                                                                                                                                                        |
+| <span id="sysml2-s3006"></span>`S3006` | `verify-target-not-a-requirement`              | <Badge type="danger" text="error" />    | Verify target '<code>&lt;target&gt;</code>' is not a Requirement                                                                                                                                                                 |
+| <span id="sysml2-s3007"></span>`S3007` | `dimensional-connection-mismatch`              | <Badge type="danger" text="error" />    | Dimensional mismatch in connection between '<code>&lt;sourceName&gt;</code>' (<code>&lt;sourceDim&gt;</code>) and '<code>&lt;targetName&gt;</code>' (<code>&lt;targetDim&gt;</code>).                                            |
+| <span id="sysml2-s3008"></span>`S3008` | `port-conjugation-mismatch`                    | <Badge type="danger" text="error" />    | Port conjugation mismatch between '<code>&lt;sourceName&gt;</code>' and '<code>&lt;targetName&gt;</code>' of port type '<code>&lt;portType&gt;</code>'.                                                                          |
+| <span id="sysml2-s3009"></span>`S3009` | `binding-connector-type-mismatch`              | <Badge type="danger" text="error" />    | Binding connector type mismatch between '<code>&lt;sourceName&gt;</code>' (<code>&lt;sourceType&gt;</code>) and '<code>&lt;targetName&gt;</code>' (<code>&lt;targetType&gt;</code>).                                             |
+| <span id="sysml2-s3010"></span>`S3010` | `usage-definition-kind-mismatch`               | <Badge type="danger" text="error" />    | Usage '<code>&lt;usageName&gt;</code>' (<code>&lt;usageKind&gt;</code>) cannot be typed by '<code>&lt;actualType&gt;</code>'; expected <code>&lt;expectedKind&gt;</code>.                                                        |
+| <span id="sysml2-s3011"></span>`S3011` | `disjoint-classifier-specialization`           | <Badge type="danger" text="error" />    | '<code>&lt;subName&gt;</code>' (<code>&lt;subKind&gt;</code>) cannot specialize disjoint classifier '<code>&lt;superName&gt;</code>' (<code>&lt;superKind&gt;</code>).                                                           |
+| <span id="sysml2-s3012"></span>`S3012` | `redefinition-type-not-conforming`             | <Badge type="danger" text="error" />    | Feature '<code>&lt;featureName&gt;</code>' type '<code>&lt;subType&gt;</code>' does not conform to specialized feature '<code>&lt;baseFeature&gt;</code>' type '<code>&lt;baseType&gt;</code>'.                                  |
+| <span id="sysml2-s3013"></span>`S3013` | `subsetting-multiplicity-widening`             | <Badge type="warning" text="warning" /> | Multiplicity &#91;<code>&lt;subMult&gt;</code>&#93; on '<code>&lt;featureName&gt;</code>' violates conformance with &#91;<code>&lt;baseMult&gt;</code>&#93; on '<code>&lt;baseFeature&gt;</code>'.                               |
+| <span id="sysml2-s3014"></span>`S3014` | `redefinition-modifier-conformance`            | <Badge type="danger" text="error" />    | Specialization modifier conformance violation on '<code>&lt;featureName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                |
+| <span id="sysml2-s3015"></span>`S3015` | `invocation-signature-mismatch`                | <Badge type="danger" text="error" />    | Invalid invocation of '<code>&lt;callee&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                                |
+| <span id="sysml2-s3016"></span>`S3016` | `trigger-expression-type-mismatch`             | <Badge type="danger" text="error" />    | '<code>&lt;construct&gt;</code>' expression expects '<code>&lt;expectedType&gt;</code>', got '<code>&lt;actualType&gt;</code>'.                                                                                                  |
+| <span id="sysml2-s3017"></span>`S3017` | `multiplicity-bound-not-natural`               | <Badge type="danger" text="error" />    | Multiplicity bound '<code>&lt;boundText&gt;</code>' must evaluate to a non-negative integer ('Natural') or '&#42;'.                                                                                                              |
+| <span id="sysml2-s3018"></span>`S3018` | `invalid-cast-or-type-test`                    | <Badge type="warning" text="warning" /> | Invalid '<code>&lt;op&gt;</code>' expression: '<code>&lt;sourceType&gt;</code>' and '<code>&lt;targetType&gt;</code>' are mutually disjoint types.                                                                               |
+| <span id="sysml2-s3019"></span>`S3019` | `validate-constructor-arg-type`                | <Badge type="danger" text="error" />    | Invalid constructor argument for '<code>&lt;typeName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                   |
+| <span id="sysml2-s3020"></span>`S3020` | `validate-redefinition-multiplicity-narrowing` | <Badge type="danger" text="error" />    | Redefinition multiplicity '&#91;<code>&lt;redefMult&gt;</code>&#93;' on '<code>&lt;featureName&gt;</code>' cannot widen inherited multiplicity '&#91;<code>&lt;targetMult&gt;</code>&#93;' of '<code>&lt;targetName&gt;</code>'. |
+| <span id="sysml2-s3021"></span>`S3021` | `validate-flow-item-type-conformance`          | <Badge type="danger" text="error" />    | Flow item type mismatch: <code>&lt;detail&gt;</code>.                                                                                                                                                                            |
 
 **`S4xxx` — Structural & metamodel semantics**
 
@@ -911,6 +990,35 @@ B-Rep CAD assemblies & AP242 PMI. **14 rules** · `@modelscript/step` · Source:
 | <span id="step-m1012"></span>`M1012` | `vertex-tolerance-gap`           | <Badge type="warning" text="warning" /> | Distance between vertices '#<code>&lt;v1&gt;</code>' and '#<code>&lt;v2&gt;</code>' (<code>&lt;gap&gt;</code>m) exceeds AP242 tolerance. |
 | <span id="step-m1013"></span>`M1013` | `self-intersecting-wire`         | <Badge type="danger" text="error" />    | Face boundary loop wire '#<code>&lt;wireId&gt;</code>' intersects itself.                                                                |
 | <span id="step-m1014"></span>`M1014` | `unreferenced-presentation-item` | <Badge type="warning" text="warning" /> | Geometric presentation style assignment '#<code>&lt;styleId&gt;</code>' references unlinked item.                                        |
+
+## IFC (ISO 16739) {#ifc}
+
+BIM geometry, IDS/Z3 code compliance, 4D/5D/6D & multi-physics. **22 rules** · `@modelscript/ifc` · Source: `languages/ifc/src/errors.ts` · [Language guide](../languages/ifc.md)
+
+| Code                                | Rule                            | Severity                                | Message                                                                                                                                                                  |
+| :---------------------------------- | :------------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="ifc-m1001"></span>`M1001` | `ifc-syntax-error`              | <Badge type="danger" text="error" />    | IFC SPF syntax error: <code>&lt;detail&gt;</code>.                                                                                                                       |
+| <span id="ifc-m1002"></span>`M1002` | `missing-iso-header`            | <Badge type="danger" text="error" />    | IFC exchange file is missing mandatory opening tag 'ISO-10303-21;'.                                                                                                      |
+| <span id="ifc-m1003"></span>`M1003` | `missing-iso-trailer`           | <Badge type="danger" text="error" />    | IFC exchange file is missing mandatory closing tag 'END-ISO-10303-21;'.                                                                                                  |
+| <span id="ifc-m1004"></span>`M1004` | `missing-file-schema`           | <Badge type="danger" text="error" />    | IFC HEADER section is missing mandatory 'FILE&#95;SCHEMA' declaration.                                                                                                   |
+| <span id="ifc-m1005"></span>`M1005` | `unsupported-ifc-schema`        | <Badge type="danger" text="error" />    | Unsupported IFC schema '<code>&lt;schema&gt;</code>'; expected 'IFC2X3', 'IFC4', or 'IFC4X3&#42;'.                                                                       |
+| <span id="ifc-m2001"></span>`M2001` | `dangling-entity-ref`           | <Badge type="danger" text="error" />    | Referenced IFC entity '#<code>&lt;refId&gt;</code>' is not declared in the DATA section.                                                                                 |
+| <span id="ifc-m2002"></span>`M2002` | `duplicate-entity-id`           | <Badge type="danger" text="error" />    | IFC entity ID '#<code>&lt;entityId&gt;</code>' is declared more than once in the DATA section.                                                                           |
+| <span id="ifc-m2003"></span>`M2003` | `duplicate-global-id`           | <Badge type="danger" text="error" />    | Duplicate IFC GlobalId '<code>&lt;globalId&gt;</code>' already assigned to entity '#<code>&lt;otherId&gt;</code>'.                                                       |
+| <span id="ifc-m2004"></span>`M2004` | `invalid-global-id`             | <Badge type="warning" text="warning" /> | IFC GlobalId '<code>&lt;globalId&gt;</code>' does not match the 22-character compressed Base64 IFC-GUID format.                                                          |
+| <span id="ifc-m2005"></span>`M2005` | `cyclic-hierarchy`              | <Badge type="danger" text="error" />    | Cyclic '<code>&lt;kind&gt;</code>' hierarchy detected involving entity '#<code>&lt;entityId&gt;</code>'.                                                                 |
+| <span id="ifc-m3001"></span>`M3001` | `unknown-ifc-entity`            | <Badge type="warning" text="warning" /> | Unknown or unrecognized IFC entity keyword '<code>&lt;keyword&gt;</code>'.                                                                                               |
+| <span id="ifc-m3002"></span>`M3002` | `attribute-arity-mismatch`      | <Badge type="danger" text="error" />    | Entity '<code>&lt;keyword&gt;</code>' has <code>&lt;actual&gt;</code> attribute(s), expected <code>&lt;expected&gt;</code>.                                              |
+| <span id="ifc-m3003"></span>`M3003` | `invalid-enum-literal`          | <Badge type="danger" text="error" />    | Invalid enumeration literal '<code>&lt;literal&gt;</code>' for '<code>&lt;keyword&gt;</code>.<code>&lt;attrName&gt;</code>'.                                             |
+| <span id="ifc-m3004"></span>`M3004` | `missing-unit-assignment`       | <Badge type="warning" text="warning" /> | IfcProject '#<code>&lt;projectId&gt;</code>' is missing a valid 'IfcUnitAssignment' in UnitsInContext.                                                                   |
+| <span id="ifc-m4001"></span>`M4001` | `orphaned-building-element`     | <Badge type="danger" text="error" />    | Building element '<code>&lt;ifcType&gt;</code>' '#<code>&lt;entityId&gt;</code>' is not contained in any 'IfcBuildingStorey' or 'IfcBuilding'.                           |
+| <span id="ifc-m4002"></span>`M4002` | `missing-ifc-project`           | <Badge type="danger" text="error" />    | IFC model is missing a mandatory 'IfcProject' root entity.                                                                                                               |
+| <span id="ifc-m4003"></span>`M4003` | `missing-space-boundary`        | <Badge type="warning" text="warning" /> | IfcSpace '<code>&lt;spaceName&gt;</code>' '#<code>&lt;spaceId&gt;</code>' has no 'IfcRelSpaceBoundary' thermal/spatial boundary links.                                   |
+| <span id="ifc-m4004"></span>`M4004` | `express-where-violation`       | <Badge type="danger" text="error" />    | EXPRESS WHERE rule '<code>&lt;ruleName&gt;</code>' violated: <code>&lt;detail&gt;</code>.                                                                                |
+| <span id="ifc-m5001"></span>`M5001` | `ids-requirement-failed`        | <Badge type="danger" text="error" />    | IDS specification '<code>&lt;specName&gt;</code>' failed: <code>&lt;detail&gt;</code>.                                                                                   |
+| <span id="ifc-m5002"></span>`M5002` | `hard-geometric-clash`          | <Badge type="danger" text="error" />    | Hard 3D clash between <code>&lt;elemA&gt;</code> and <code>&lt;elemB&gt;</code> (penetration <code>&lt;depthMm&gt;</code> mm).                                           |
+| <span id="ifc-m5003"></span>`M5003` | `soft-clearance-violation`      | <Badge type="warning" text="warning" /> | Soft clearance violation between <code>&lt;elemA&gt;</code> and <code>&lt;elemB&gt;</code> (<code>&lt;distMm&gt;</code> mm &lt; required <code>&lt;reqMm&gt;</code> mm). |
+| <span id="ifc-m5004"></span>`M5004` | `missing-fire-thermal-property` | <Badge type="warning" text="warning" /> | Element '<code>&lt;ifcType&gt;</code>' '#<code>&lt;entityId&gt;</code>' is missing fire rating or thermal transmittance properties.                                      |
 
 ## QIF (ISO 23952) {#qif}
 
@@ -2417,9 +2525,113 @@ Molecular graph parsing & Joback property estimation. **10 rules** · `@modelscr
 | <span id="smiles-m9309"></span>`M9309` | `invalid-tetrahedral-chirality` | <Badge type="warning" text="warning" /> | Chiral center '<code>&lt;atomIndex&gt;</code>' in '<code>&lt;moleculeName&gt;</code>' has fewer than 4 distinct substituents.                                                                                                                    |
 | <span id="smiles-m9310"></span>`M9310` | `empty-molecular-graph`         | <Badge type="danger" text="error" />    | Molecule entry '<code>&lt;moleculeName&gt;</code>' contains zero atoms.                                                                                                                                                                          |
 
+## DEXPI / Proteus XML {#dexpi}
+
+Process plant P&ID equipment, piping topology & ISA-5.1 schematics. **8 rules** · `@modelscript/dexpi` · Source: `languages/dexpi/src/errors.ts` · [Language guide](../languages/dexpi.md)
+
+| Code                                  | Rule                          | Severity                                | Message                                                                                                                                              |
+| :------------------------------------ | :---------------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="dexpi-m8901"></span>`M8901` | `missing-plant-model`         | <Badge type="danger" text="error" />    | DEXPI document is missing required <code>&lt;PlantModel&gt;</code> root element.                                                                     |
+| <span id="dexpi-m8902"></span>`M8902` | `duplicate-tag-name`          | <Badge type="danger" text="error" />    | Duplicate TagName '<code>&lt;tagName&gt;</code>' declared on <code>&lt;kind&gt;</code> element.                                                      |
+| <span id="dexpi-m8903"></span>`M8903` | `duplicate-id`                | <Badge type="danger" text="error" />    | Duplicate ID '<code>&lt;id&gt;</code>' declared on <code>&lt;kind&gt;</code> element.                                                                |
+| <span id="dexpi-m8904"></span>`M8904` | `dangling-piping-connection`  | <Badge type="danger" text="error" />    | Piping segment '<code>&lt;segmentId&gt;</code>' connection <code>&lt;direction&gt;</code> references undefined element '<code>&lt;refId&gt;</code>'. |
+| <span id="dexpi-m8905"></span>`M8905` | `missing-connection-endpoint` | <Badge type="warning" text="warning" /> | Piping segment '<code>&lt;segmentId&gt;</code>' connection is missing <code>&lt;missingEnd&gt;</code> endpoint.                                      |
+| <span id="dexpi-m8906"></span>`M8906` | `missing-equipment-class`     | <Badge type="danger" text="error" />    | Equipment '<code>&lt;equipLabel&gt;</code>' is missing required 'ComponentClass' attribute.                                                          |
+| <span id="dexpi-m8907"></span>`M8907` | `missing-equipment-tag`       | <Badge type="warning" text="warning" /> | Equipment '<code>&lt;equipId&gt;</code>' is missing 'TagName' attribute.                                                                             |
+| <span id="dexpi-m8908"></span>`M8908` | `invalid-nominal-parameter`   | <Badge type="danger" text="error" />    | Element '<code>&lt;elemId&gt;</code>' specifies non-positive <code>&lt;paramName&gt;</code> (<code>&lt;value&gt;</code>).                            |
+
+## ISA-88 BatchML {#batchml}
+
+B2MML master recipes, procedural state machines & equipment bindings. **8 rules** · `@modelscript/batchml` · Source: `languages/batchml/src/errors.ts` · [Language guide](../languages/batchml.md)
+
+| Code                                    | Rule                            | Severity                                | Message                                                                                                                           |
+| :-------------------------------------- | :------------------------------ | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="batchml-m8951"></span>`M8951` | `missing-master-recipe`         | <Badge type="danger" text="error" />    | BatchML document contains no <code>&lt;MasterRecipe&gt;</code> element.                                                           |
+| <span id="batchml-m8952"></span>`M8952` | `duplicate-id`                  | <Badge type="danger" text="error" />    | Duplicate ID '<code>&lt;id&gt;</code>' declared on <code>&lt;kind&gt;</code> in master recipe '<code>&lt;recipeId&gt;</code>'.    |
+| <span id="batchml-m8953"></span>`M8953` | `unreachable-step`              | <Badge type="danger" text="error" />    | Step '<code>&lt;stepId&gt;</code>' in master recipe '<code>&lt;recipeId&gt;</code>' is unreachable from the initial step.         |
+| <span id="batchml-m8954"></span>`M8954` | `dangling-transition-reference` | <Badge type="danger" text="error" />    | Transition '<code>&lt;transId&gt;</code>' <code>&lt;direction&gt;</code> references undefined step '<code>&lt;stepId&gt;</code>'. |
+| <span id="batchml-m8955"></span>`M8955` | `missing-equipment-requirement` | <Badge type="danger" text="error" />    | Recipe element or step '<code>&lt;targetId&gt;</code>' references undefined equipment requirement '<code>&lt;eqReqId&gt;</code>'. |
+| <span id="batchml-m8956"></span>`M8956` | `missing-initial-step`          | <Badge type="warning" text="warning" /> | Master recipe '<code>&lt;recipeId&gt;</code>' has steps but no explicit initial (Begin) step.                                     |
+| <span id="batchml-m8957"></span>`M8957` | `empty-procedure-logic`         | <Badge type="warning" text="warning" /> | Master recipe '<code>&lt;recipeId&gt;</code>' defines no steps in <code>&lt;ProcedureLogic&gt;</code>.                            |
+| <span id="batchml-m8958"></span>`M8958` | `invalid-transition-condition`  | <Badge type="warning" text="warning" /> | Transition '<code>&lt;transId&gt;</code>' is missing a <code>&lt;Condition&gt;</code> expression.                                 |
+
+## DWSIM {#dwsim}
+
+Chemical process flowsheets, thermodynamic flash & DEXPI bridging. **8 rules** · `@modelscript/dwsim` · Source: `languages/dwsim/src/errors.ts` · [Language guide](../languages/dwsim.md)
+
+| Code                                  | Rule                          | Severity                                | Message                                                                                                                                                         |
+| :------------------------------------ | :---------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="dwsim-m9601"></span>`M9601` | `missing-simulation-data`     | <Badge type="danger" text="error" />    | DWSIM document is missing required &lt;DWSIM&#95;Simulation&#95;Data&gt; root element.                                                                          |
+| <span id="dwsim-m9602"></span>`M9602` | `missing-property-package`    | <Badge type="danger" text="error" />    | DWSIM flowsheet defines no <code>&lt;PropertyPackages&gt;</code> thermodynamic property package.                                                                |
+| <span id="dwsim-m9603"></span>`M9603` | `unresolved-property-package` | <Badge type="danger" text="error" />    | Simulation object '<code>&lt;objName&gt;</code>' references undefined property package '<code>&lt;pkgRef&gt;</code>'.                                           |
+| <span id="dwsim-m9604"></span>`M9604` | `dangling-stream-connection`  | <Badge type="danger" text="error" />    | Connection on '<code>&lt;sourceName&gt;</code>' (<code>&lt;direction&gt;</code>) references undefined simulation object or stream '<code>&lt;refId&gt;</code>'. |
+| <span id="dwsim-m9605"></span>`M9605` | `invalid-stream-temperature`  | <Badge type="danger" text="error" />    | Material stream '<code>&lt;streamName&gt;</code>' specifies non-positive temperature (<code>&lt;value&gt;</code> K).                                            |
+| <span id="dwsim-m9606"></span>`M9606` | `invalid-stream-pressure`     | <Badge type="danger" text="error" />    | Material stream '<code>&lt;streamName&gt;</code>' specifies non-positive pressure (<code>&lt;value&gt;</code> Pa).                                              |
+| <span id="dwsim-m9607"></span>`M9607` | `duplicate-object-id`         | <Badge type="danger" text="error" />    | Duplicate ID or Name '<code>&lt;id&gt;</code>' declared on <code>&lt;kind&gt;</code>.                                                                           |
+| <span id="dwsim-m9608"></span>`M9608` | `negative-mass-flow`          | <Badge type="warning" text="warning" /> | Material stream '<code>&lt;streamName&gt;</code>' specifies negative mass flow (<code>&lt;value&gt;</code> kg/s).                                               |
+
+## ThermoML {#thermoml}
+
+IUPAC experimental thermophysical & phase-equilibrium property XML. **8 rules** · `@modelscript/thermoml` · Source: `languages/thermoml/src/errors.ts` · [Language guide](../languages/thermoml.md)
+
+| Code                                     | Rule                        | Severity                                | Message                                                                                                                                                            |
+| :--------------------------------------- | :-------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="thermoml-m9651"></span>`M9651` | `missing-data-report`       | <Badge type="danger" text="error" />    | ThermoML document is missing required <code>&lt;DataReport&gt;</code> root element.                                                                                |
+| <span id="thermoml-m9652"></span>`M9652` | `duplicate-compound-num`    | <Badge type="danger" text="error" />    | Duplicate Compound RegNum nOrgNum '<code>&lt;orgNum&gt;</code>' declared in ThermoML document.                                                                     |
+| <span id="thermoml-m9653"></span>`M9653` | `missing-compound-ref`      | <Badge type="danger" text="error" />    | PureOrMixtureData dataset #<code>&lt;datasetNum&gt;</code> references undefined Compound nOrgNum '<code>&lt;orgNum&gt;</code>'.                                    |
+| <span id="thermoml-m9654"></span>`M9654` | `negative-temperature`      | <Badge type="danger" text="error" />    | PureOrMixtureData dataset #<code>&lt;datasetNum&gt;</code> point #<code>&lt;pointIdx&gt;</code> specifies non-positive temperature (<code>&lt;value&gt;</code> K). |
+| <span id="thermoml-m9655"></span>`M9655` | `negative-pressure`         | <Badge type="danger" text="error" />    | PureOrMixtureData dataset #<code>&lt;datasetNum&gt;</code> point #<code>&lt;pointIdx&gt;</code> specifies negative pressure (<code>&lt;value&gt;</code>).          |
+| <span id="thermoml-m9656"></span>`M9656` | `invalid-mole-fraction-sum` | <Badge type="danger" text="error" />    | PureOrMixtureData dataset #<code>&lt;datasetNum&gt;</code> point #<code>&lt;pointIdx&gt;</code> has invalid mole fraction sum (<code>&lt;value&gt;</code>).        |
+| <span id="thermoml-m9657"></span>`M9657` | `undefined-variable-number` | <Badge type="warning" text="warning" /> | PureOrMixtureData dataset #<code>&lt;datasetNum&gt;</code> NumValues references undefined Variable nVarNumber '<code>&lt;varNum&gt;</code>'.                       |
+| <span id="thermoml-m9658"></span>`M9658` | `undefined-property-number` | <Badge type="warning" text="warning" /> | PureOrMixtureData dataset #<code>&lt;datasetNum&gt;</code> NumValues references undefined Property nPropNumber '<code>&lt;propNum&gt;</code>'.                     |
+
+## LAMMPS {#lammps}
+
+Molecular dynamics input scripts, force fields & ensemble observables. **7 rules** · `@modelscript/lammps` · Source: `languages/lammps/src/errors.ts` · [Language guide](../languages/lammps.md)
+
+| Code                                   | Rule                      | Severity                                | Message                                                                                                                                              |
+| :------------------------------------- | :------------------------ | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="lammps-m9501"></span>`M9501` | `missing-pair-coeff`      | <Badge type="danger" text="error" />    | Pair style '<code>&lt;pairStyle&gt;</code>' is configured without any 'pair&#95;coeff' interaction coefficients.                                     |
+| <span id="lammps-m9502"></span>`M9502` | `missing-time-integrator` | <Badge type="danger" text="error" />    | Simulation executes 'run <code>&lt;steps&gt;</code>' without an active time-integration fix (e.g., fix nve, nvt, or npt).                            |
+| <span id="lammps-m9503"></span>`M9503` | `excessive-timestep`      | <Badge type="warning" text="warning" /> | Timestep '<code>&lt;dt&gt;</code>' exceeds recommended stability bound (<code>&lt;maxRecommended&gt;</code>) for '<code>&lt;units&gt;</code>' units. |
+| <span id="lammps-m9504"></span>`M9504` | `non-positive-timestep`   | <Badge type="danger" text="error" />    | Timestep must be strictly positive (found <code>&lt;dt&gt;</code>).                                                                                  |
+| <span id="lammps-m9505"></span>`M9505` | `invalid-units-style`     | <Badge type="danger" text="error" />    | Unrecognized LAMMPS units style '<code>&lt;style&gt;</code>'; expected lj, real, metal, si, cgs, electron, micro, or nano.                           |
+| <span id="lammps-m9506"></span>`M9506` | `negative-pair-coeff`     | <Badge type="danger" text="error" />    | Invalid pair&#95;coeff (<code>&lt;typeI&gt;</code> <code>&lt;typeJ&gt;</code>): <code>&lt;detail&gt;</code>.                                         |
+| <span id="lammps-m9507"></span>`M9507` | `missing-atom-style`      | <Badge type="warning" text="warning" /> | Script does not explicitly declare 'atom&#95;style' (defaults to 'atomic').                                                                          |
+
+## GROMACS {#gromacs}
+
+Biomolecular MD parameters, topologies & thermostat/barostat ODEs. **8 rules** · `@modelscript/gromacs` · Source: `languages/gromacs/src/errors.ts` · [Language guide](../languages/gromacs.md)
+
+| Code                                    | Rule                        | Severity                                | Message                                                                                                                                                                         |
+| :-------------------------------------- | :-------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="gromacs-m9601"></span>`M9601` | `excessive-timestep`        | <Badge type="warning" text="warning" /> | Timestep 'dt = <code>&lt;dt&gt;</code>' ps exceeds recommended GROMACS MD stability bound (<code>&lt;maxRecommended&gt;</code> ps).                                             |
+| <span id="gromacs-m9602"></span>`M9602` | `non-positive-timestep`     | <Badge type="danger" text="error" />    | Timestep 'dt' must be strictly positive (found <code>&lt;dt&gt;</code>).                                                                                                        |
+| <span id="gromacs-m9603"></span>`M9603` | `missing-thermostat-params` | <Badge type="danger" text="error" />    | Thermostat 'tcoupl = <code>&lt;tcoupl&gt;</code>' requires missing parameter(s): <code>&lt;value&gt;</code>.                                                                    |
+| <span id="gromacs-m9604"></span>`M9604` | `missing-barostat-params`   | <Badge type="danger" text="error" />    | Barostat 'pcoupl = <code>&lt;pcoupl&gt;</code>' requires missing parameter(s): <code>&lt;value&gt;</code>.                                                                      |
+| <span id="gromacs-m9605"></span>`M9605` | `non-positive-nsteps`       | <Badge type="danger" text="error" />    | Parameter 'nsteps' must be strictly positive (found <code>&lt;nsteps&gt;</code>).                                                                                               |
+| <span id="gromacs-m9606"></span>`M9606` | `thermostat-group-mismatch` | <Badge type="danger" text="error" />    | Coupling group count mismatch: 'tc-grps' defines <code>&lt;tcCount&gt;</code> group(s) while '<code>&lt;paramName&gt;</code>' defines <code>&lt;paramCount&gt;</code> value(s). |
+| <span id="gromacs-m9607"></span>`M9607` | `invalid-coulombtype`       | <Badge type="warning" text="warning" /> | Unrecognized electrostatic method 'coulombtype = <code>&lt;coulombtype&gt;</code>'; expected PME, Cut-off, Reaction-Field, or Ewald.                                            |
+| <span id="gromacs-m9608"></span>`M9608` | `missing-system-section`    | <Badge type="warning" text="warning" /> | Topology declares '&#91; moleculetype &#93;' or '&#91; atoms &#93;' without a '&#91; system &#93;' section.                                                                     |
+
+## InChI / SMARTS / SMIRKS {#inchi}
+
+IUPAC layered chemical identifiers, substructure queries & reaction stoichiometry. **8 rules** · `@modelscript/inchi` · Source: `languages/inchi/src/errors.ts` · [Language guide](../languages/inchi.md)
+
+| Code                                  | Rule                        | Severity                                | Message                                                                                                                                      |
+| :------------------------------------ | :-------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="inchi-m9601"></span>`M9601` | `invalid-inchi-prefix`      | <Badge type="danger" text="error" />    | Invalid InChI prefix or version '<code>&lt;prefix&gt;</code>'; expected standard 'InChI=1S/' or non-standard 'InChI=1/'.                     |
+| <span id="inchi-m9602"></span>`M9602` | `missing-formula-layer`     | <Badge type="danger" text="error" />    | InChI identifier '<code>&lt;raw&gt;</code>' is missing the mandatory chemical formula layer.                                                 |
+| <span id="inchi-m9603"></span>`M9603` | `invalid-formula-layer`     | <Badge type="danger" text="error" />    | InChI chemical formula layer '<code>&lt;formula&gt;</code>' contains invalid element symbols or stoichiometry.                               |
+| <span id="inchi-m9604"></span>`M9604` | `unbalanced-brackets`       | <Badge type="danger" text="error" />    | Unbalanced delimiters (<code>&lt;detail&gt;</code>) in SMARTS/SMIRKS pattern '<code>&lt;pattern&gt;</code>'.                                 |
+| <span id="inchi-m9605"></span>`M9605` | `unclosed-ring`             | <Badge type="danger" text="error" />    | Unclosed ring closure label(s) &#91;<code>&lt;value&gt;</code>&#93; in SMARTS/SMIRKS pattern '<code>&lt;pattern&gt;</code>'.                 |
+| <span id="inchi-m9606"></span>`M9606` | `invalid-smirks-syntax`     | <Badge type="danger" text="error" />    | Malformed Reaction SMIRKS '<code>&lt;raw&gt;</code>'; expected non-empty reactants and products separated by '&gt;&gt;' or '&gt;agents&gt;'. |
+| <span id="inchi-m9607"></span>`M9607` | `unbalanced-reaction-atoms` | <Badge type="warning" text="warning" /> | Reaction SMIRKS stoichiometry or formal charge mismatch between reactants and products: <code>&lt;detail&gt;</code>.                         |
+| <span id="inchi-m9608"></span>`M9608` | `unknown-inchi-layer`       | <Badge type="warning" text="warning" /> | Unrecognized InChI layer prefix '/<code>&lt;layerPrefix&gt;</code>'.                                                                         |
+
 ## SBML {#sbml}
 
-Biochemical reaction networks. **10 rules** · `@modelscript/sbml` · Source: `languages/sbml/src/errors.ts` · [Language guide](../languages/sbml.md)
+Biochemical reaction networks. **13 rules** · `@modelscript/sbml` · Source: `languages/sbml/src/errors.ts` · [Language guide](../languages/sbml.md)
 
 | Code                                 | Rule                                    | Severity                                | Message                                                                                                                                                                     |
 | :----------------------------------- | :-------------------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2433,6 +2645,9 @@ Biochemical reaction networks. **10 rules** · `@modelscript/sbml` · Source: `l
 | <span id="sbml-m8808"></span>`M8808` | `negative-stoichiometry`                | <Badge type="danger" text="error" />    | Species reference for '<code>&lt;speciesId&gt;</code>' in reaction '<code>&lt;reactionId&gt;</code>' specifies non-positive stoichiometry (<code>&lt;stoich&gt;</code>).    |
 | <span id="sbml-m8809"></span>`M8809` | `undefined-kinetic-parameter`           | <Badge type="warning" text="warning" /> | Kinetic law formula in reaction '<code>&lt;reactionId&gt;</code>' references identifier '<code>&lt;id&gt;</code>' not found in parameters or species.                       |
 | <span id="sbml-m8810"></span>`M8810` | `circular-species-assignment`           | <Badge type="info" text="info" />       | Reaction '<code>&lt;reactionId&gt;</code>' lists '<code>&lt;speciesId&gt;</code>' as both reactant and product with identical stoichiometry; consider defining as modifier. |
+| <span id="sbml-m8811"></span>`M8811` | `fbc-atom-imbalance`                    | <Badge type="danger" text="error" />    | Reaction '<code>&lt;reactionId&gt;</code>' is not atom-balanced (<code>&lt;imbalanceSummary&gt;</code>).                                                                    |
+| <span id="sbml-m8812"></span>`M8812` | `fbc-charge-imbalance`                  | <Badge type="danger" text="error" />    | Reaction '<code>&lt;reactionId&gt;</code>' is not charge-balanced (net charge delta: <code>&lt;netCharge&gt;</code>).                                                       |
+| <span id="sbml-m8813"></span>`M8813` | `fbc-invalid-chemical-formula`          | <Badge type="danger" text="error" />    | Species '<code>&lt;speciesId&gt;</code>' has invalid fbc:chemicalFormula '<code>&lt;formula&gt;</code>'.                                                                    |
 
 ## Antimony {#antimony}
 
@@ -2536,6 +2751,20 @@ Monolix PK/PD longitudinal & compartmental models. **10 rules** · `@modelscript
 | <span id="mlxtran-m9429"></span>`M9429` | `syntax-error`                    | <Badge type="danger" text="error" />    | MLXTRAN syntax error: <code>&lt;detail&gt;</code>.                                                                                                                   |
 | <span id="mlxtran-m9430"></span>`M9430` | `unbalanced-compartment-transfer` | <Badge type="danger" text="error" />    | Compartment transfer references invalid or identical compartment index ('from=<code>&lt;from&gt;</code>', 'to=<code>&lt;to&gt;</code>').                             |
 
+## PharmML {#pharmml}
+
+DDMoRe NLME variability, structural PK/PD ODEs & trial designs. **7 rules** · `@modelscript/pharmml` · Source: `languages/pharmml/src/errors.ts` · [Language guide](../languages/pharmml.md)
+
+| Code                                    | Rule                           | Severity                                | Message                                                                                                                                       |
+| :-------------------------------------- | :----------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="pharmml-m9401"></span>`M9401` | `missing-structural-parameter` | <Badge type="danger" text="error" />    | Structural model variable '<code>&lt;variableId&gt;</code>' references undeclared parameter or symbol '<code>&lt;symbolId&gt;</code>'.        |
+| <span id="pharmml-m9402"></span>`M9402` | `invalid-variability-level`    | <Badge type="danger" text="error" />    | Invalid variability level or model type '<code>&lt;levelDetail&gt;</code>' in '<code>&lt;contextId&gt;</code>'.                               |
+| <span id="pharmml-m9403"></span>`M9403` | `negative-clearance-or-volume` | <Badge type="danger" text="error" />    | Pharmacokinetic <code>&lt;kind&gt;</code> parameter '<code>&lt;paramId&gt;</code>' specifies non-positive value (<code>&lt;value&gt;</code>). |
+| <span id="pharmml-m9404"></span>`M9404` | `undefined-observation-output` | <Badge type="danger" text="error" />    | Observation model '<code>&lt;obsId&gt;</code>' references undefined structural output '<code>&lt;outputId&gt;</code>'.                        |
+| <span id="pharmml-m9405"></span>`M9405` | `negative-dose-amount`         | <Badge type="danger" text="error" />    | Trial design intervention '<code>&lt;interventionId&gt;</code>' specifies non-positive dose amount (<code>&lt;amount&gt;</code>).             |
+| <span id="pharmml-m9406"></span>`M9406` | `invalid-arm-size`             | <Badge type="danger" text="error" />    | Trial design arm '<code>&lt;armId&gt;</code>' specifies non-positive subject size (<code>&lt;size&gt;</code>).                                |
+| <span id="pharmml-m9407"></span>`M9407` | `empty-structural-model`       | <Badge type="warning" text="warning" /> | PharmML model '<code>&lt;modelName&gt;</code>' does not define any structural variables or differential equations.                            |
+
 ## PDB / mmCIF {#pdb}
 
 3D protein structures, Ramachandran & GNM dynamics. **10 rules** · `@modelscript/pdb` · Source: `languages/pdb/src/errors.ts` · [Language guide](../languages/pdb.md)
@@ -2552,6 +2781,94 @@ Monolix PK/PD longitudinal & compartmental models. **10 rules** · `@modelscript
 | <span id="pdb-m9258"></span>`M9258` | `unresolved-conect-serial`   | <Badge type="danger" text="error" />    | CONECT record for atom serial '<code>&lt;conectSerial&gt;</code>' references unresolved atom serial '<code>&lt;missingSerial&gt;</code>'.                                                                                                                                  |
 | <span id="pdb-m9259"></span>`M9259` | `duplicate-atom-serial`      | <Badge type="danger" text="error" />    | Duplicate atom serial number '<code>&lt;serial&gt;</code>' declared on atom '<code>&lt;atomName&gt;</code>'.                                                                                                                                                               |
 | <span id="pdb-m9260"></span>`M9260` | `empty-pdb-structure`        | <Badge type="danger" text="error" />    | Macromolecular structure '<code>&lt;structureId&gt;</code>' contains zero atomic coordinate records.                                                                                                                                                                       |
+
+## PDBx / mmCIF {#mmcif}
+
+Macromolecular crystallographic loop tables, radius of gyration & DAE observables. **7 rules** · `@modelscript/mmcif` · Source: `languages/mmcif/src/errors.ts` · [Language guide](../languages/mmcif.md)
+
+| Code                                  | Rule                    | Severity                                | Message                                                                                                                                                               |
+| :------------------------------------ | :---------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="mmcif-m9701"></span>`M9701` | `missing-data-header`   | <Badge type="danger" text="error" />    | mmCIF file is missing a required 'data&#95;<code>&lt;id&gt;</code>' block header.                                                                                     |
+| <span id="mmcif-m9702"></span>`M9702` | `malformed-coordinate`  | <Badge type="danger" text="error" />    | Malformed Cartesian coordinate in '&#95;atom&#95;site' (atom <code>&lt;atomId&gt;</code>, field '<code>&lt;field&gt;</code>'): found '<code>&lt;rawValue&gt;</code>'. |
+| <span id="mmcif-m9703"></span>`M9703` | `unknown-entity-ref`    | <Badge type="danger" text="error" />    | Atom <code>&lt;atomId&gt;</code> references unknown '&#95;atom&#95;site.label&#95;entity&#95;id' value '<code>&lt;entityId&gt;</code>' not declared in '&#95;entity'. |
+| <span id="mmcif-m9704"></span>`M9704` | `unknown-chain-ref`     | <Badge type="warning" text="warning" /> | Atom <code>&lt;atomId&gt;</code> references unknown or missing chain identifier '<code>&lt;chainId&gt;</code>'.                                                       |
+| <span id="mmcif-m9705"></span>`M9705` | `unknown-chem-comp-ref` | <Badge type="warning" text="warning" /> | Atom <code>&lt;atomId&gt;</code> references residue '<code>&lt;compId&gt;</code>' not declared in '&#95;chem&#95;comp'.                                               |
+| <span id="mmcif-m9706"></span>`M9706` | `empty-atom-site`       | <Badge type="warning" text="warning" /> | mmCIF document does not contain any valid '&#95;atom&#95;site' atomic coordinates.                                                                                    |
+| <span id="mmcif-m9707"></span>`M9707` | `loop-column-mismatch`  | <Badge type="danger" text="error" />    | mmCIF 'loop&#95;' table has <code>&lt;valueCount&gt;</code> values which is not a multiple of its <code>&lt;tagCount&gt;</code> declared column tags.                 |
+
+## COBRA / Escher {#cobra}
+
+Genome-scale metabolic reconstructions, flux bounds & stoichiometric ODEs. **8 rules** · `@modelscript/cobra` · Source: `languages/cobra/src/errors.ts` · [Language guide](../languages/cobra.md)
+
+| Code                                  | Rule                         | Severity                                | Message                                                                                                                                                        |
+| :------------------------------------ | :--------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="cobra-m9701"></span>`M9701` | `invalid-json-syntax`        | <Badge type="danger" text="error" />    | Invalid COBRA/Escher JSON syntax: <code>&lt;detail&gt;</code>.                                                                                                 |
+| <span id="cobra-m9702"></span>`M9702` | `undefined-metabolite-ref`   | <Badge type="danger" text="error" />    | Reaction '<code>&lt;reactionId&gt;</code>' references undefined metabolite '<code>&lt;metaboliteId&gt;</code>'.                                                |
+| <span id="cobra-m9703"></span>`M9703` | `inverted-flux-bounds`       | <Badge type="danger" text="error" />    | Reaction '<code>&lt;reactionId&gt;</code>' has inverted flux bounds: lower&#95;bound (<code>&lt;lb&gt;</code>) &gt; upper&#95;bound (<code>&lt;ub&gt;</code>). |
+| <span id="cobra-m9704"></span>`M9704` | `missing-objective-reaction` | <Badge type="warning" text="warning" /> | Metabolic model '<code>&lt;modelId&gt;</code>' does not specify any reaction with a non-zero 'objective&#95;coefficient'.                                      |
+| <span id="cobra-m9705"></span>`M9705` | `undefined-compartment`      | <Badge type="warning" text="warning" /> | Metabolite '<code>&lt;metaboliteId&gt;</code>' references undeclared compartment '<code>&lt;compartmentId&gt;</code>'.                                         |
+| <span id="cobra-m9706"></span>`M9706` | `undefined-gene-ref`         | <Badge type="warning" text="warning" /> | Reaction '<code>&lt;reactionId&gt;</code>' gene&#95;reaction&#95;rule references undefined gene '<code>&lt;geneId&gt;</code>'.                                 |
+| <span id="cobra-m9707"></span>`M9707` | `duplicate-metabolite-id`    | <Badge type="danger" text="error" />    | Duplicate metabolite identifier '<code>&lt;metaboliteId&gt;</code>'.                                                                                           |
+| <span id="cobra-m9708"></span>`M9708` | `duplicate-reaction-id`      | <Badge type="danger" text="error" />    | Duplicate reaction identifier '<code>&lt;reactionId&gt;</code>'.                                                                                               |
+
+## Kappa {#kappa}
+
+Site-graph rule-based biochemical signaling & mass-action ODE expansion. **8 rules** · `@modelscript/kappa` · Source: `languages/kappa/src/errors.ts` · [Language guide](../languages/kappa.md)
+
+| Code                                  | Rule                     | Severity                                | Message                                                                                                                                                                               |
+| :------------------------------------ | :----------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="kappa-m9521"></span>`M9521` | `undeclared-agent`       | <Badge type="danger" text="error" />    | Agent '<code>&lt;agentName&gt;</code>' used in <code>&lt;context&gt;</code> is not declared via '%agent:'.                                                                            |
+| <span id="kappa-m9522"></span>`M9522` | `undeclared-site`        | <Badge type="danger" text="error" />    | Site '<code>&lt;siteName&gt;</code>' on agent '<code>&lt;agentName&gt;</code>' in <code>&lt;context&gt;</code> is not declared in '%agent:'.                                          |
+| <span id="kappa-m9523"></span>`M9523` | `invalid-internal-state` | <Badge type="danger" text="error" />    | Internal state '<code>&lt;state&gt;</code>' on '<code>&lt;agentName&gt;</code>(<code>&lt;siteName&gt;</code>)' is not declared in '%agent:'.                                          |
+| <span id="kappa-m9524"></span>`M9524` | `negative-rate-constant` | <Badge type="danger" text="error" />    | Reaction rule '<code>&lt;ruleName&gt;</code>' specifies a negative rate constant (<code>&lt;rate&gt;</code>).                                                                         |
+| <span id="kappa-m9525"></span>`M9525` | `dangling-bond-index`    | <Badge type="danger" text="error" />    | Dangling bond index '&#91;<code>&lt;bondId&gt;</code>&#93;' in <code>&lt;context&gt;</code> appears <code>&lt;count&gt;</code> time(s); each bond index must connect exactly 2 sites. |
+| <span id="kappa-m9526"></span>`M9526` | `negative-init-count`    | <Badge type="danger" text="error" />    | Initial condition '%init:' specifies a negative copy count (<code>&lt;count&gt;</code>).                                                                                              |
+| <span id="kappa-m9527"></span>`M9527` | `duplicate-agent-decl`   | <Badge type="warning" text="warning" /> | Agent '<code>&lt;agentName&gt;</code>' is declared multiple times via '%agent:'.                                                                                                      |
+| <span id="kappa-m9528"></span>`M9528` | `empty-kappa-model`      | <Badge type="warning" text="warning" /> | Kappa model contains no '%agent:' declarations or reaction rules.                                                                                                                     |
+
+## Autoprotocol {#autoprotocol}
+
+Automated liquid-handling, thermocycling & container volume/thermal DAEs. **7 rules** · `@modelscript/autoprotocol` · Source: `languages/autoprotocol/src/errors.ts` · [Language guide](../languages/autoprotocol.md)
+
+| Code                                         | Rule                         | Severity                                | Message                                                                                                                                                                                                  |
+| :------------------------------------------- | :--------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="autoprotocol-m9541"></span>`M9541` | `undefined-container-ref`    | <Badge type="danger" text="error" />    | Instruction #<code>&lt;index&gt;</code>1 ('<code>&lt;op&gt;</code>') references undefined container '<code>&lt;containerName&gt;</code>' not declared in 'refs'.                                         |
+| <span id="autoprotocol-m9542"></span>`M9542` | `negative-volume`            | <Badge type="danger" text="error" />    | Instruction #<code>&lt;index&gt;</code>1 ('<code>&lt;op&gt;</code>') specifies a negative volume (<code>&lt;volumeUl&gt;</code> uL).                                                                     |
+| <span id="autoprotocol-m9543"></span>`M9543` | `negative-duration`          | <Badge type="danger" text="error" />    | Instruction #<code>&lt;index&gt;</code>1 ('<code>&lt;op&gt;</code>') specifies a negative duration (<code>&lt;durationS&gt;</code> s).                                                                   |
+| <span id="autoprotocol-m9544"></span>`M9544` | `temperature-out-of-range`   | <Badge type="danger" text="error" />    | Instruction #<code>&lt;index&gt;</code>1 ('<code>&lt;op&gt;</code>') temperature (<code>&lt;tempC&gt;</code> C) is outside valid range &#91;<code>&lt;minC&gt;</code>, <code>&lt;maxC&gt;</code>&#93; C. |
+| <span id="autoprotocol-m9545"></span>`M9545` | `invalid-thermocycle-cycles` | <Badge type="danger" text="error" />    | Thermocycle instruction #<code>&lt;index&gt;</code>1 specifies an invalid cycle count (<code>&lt;cycles&gt;</code>).                                                                                     |
+| <span id="autoprotocol-m9546"></span>`M9546` | `empty-protocol`             | <Badge type="warning" text="warning" /> | Autoprotocol document defines no container 'refs' or 'instructions'.                                                                                                                                     |
+| <span id="autoprotocol-m9547"></span>`M9547` | `json-parse-error`           | <Badge type="danger" text="error" />    | Failed to parse Autoprotocol JSON: <code>&lt;detail&gt;</code>.                                                                                                                                          |
+
+## Allotrope ASM {#allotrope}
+
+Analytical chemistry & chromatography ASM JSON channels and peak reconstructions. **8 rules** · `@modelscript/allotrope` · Source: `languages/allotrope/src/errors.ts` · [Language guide](../languages/allotrope.md)
+
+| Code                                      | Rule                            | Severity                                | Message                                                                                                                                                              |
+| :---------------------------------------- | :------------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="allotrope-m9601"></span>`M9601` | `missing-asm-manifest`          | <Badge type="danger" text="error" />    | Allotrope ASM document is missing required '&#36;asm.manifest' property.                                                                                             |
+| <span id="allotrope-m9602"></span>`M9602` | `missing-measurement-aggregate` | <Badge type="warning" text="warning" /> | Allotrope ASM document does not contain a 'measurement aggregate document' with measurements.                                                                        |
+| <span id="allotrope-m9603"></span>`M9603` | `invalid-measurement-unit`      | <Badge type="danger" text="error" />    | Measurement quantity '<code>&lt;quantityName&gt;</code>' in '<code>&lt;measurementId&gt;</code>' specifies invalid or unrecognized unit '<code>&lt;unit&gt;</code>'. |
+| <span id="allotrope-m9604"></span>`M9604` | `negative-peak-area`            | <Badge type="danger" text="error" />    | Chromatography peak '<code>&lt;peakLabel&gt;</code>' specifies negative peak area (<code>&lt;value&gt;</code>).                                                      |
+| <span id="allotrope-m9605"></span>`M9605` | `negative-retention-time`       | <Badge type="danger" text="error" />    | Chromatography peak '<code>&lt;peakLabel&gt;</code>' specifies negative retention time (<code>&lt;value&gt;</code>).                                                 |
+| <span id="allotrope-m9606"></span>`M9606` | `invalid-quantity-value`        | <Badge type="danger" text="error" />    | Measurement quantity '<code>&lt;quantityName&gt;</code>' in '<code>&lt;measurementId&gt;</code>' specifies non-finite numeric value.                                 |
+| <span id="allotrope-m9607"></span>`M9607` | `empty-peak-list`               | <Badge type="warning" text="warning" /> | Chromatography measurement '<code>&lt;measurementId&gt;</code>' declares an empty 'peak list'.                                                                       |
+| <span id="allotrope-m9608"></span>`M9608` | `duplicate-measurement-id`      | <Badge type="danger" text="error" />    | Duplicate measurement identifier '<code>&lt;measurementId&gt;</code>' declared in ASM aggregate document.                                                            |
+
+## PhysiCell / MultiCellDS {#physicell}
+
+Multicellular agent-based tissue microenvironments & substrate diffusion DAEs. **8 rules** · `@modelscript/physicell` · Source: `languages/physicell/src/errors.ts` · [Language guide](../languages/physicell.md)
+
+| Code                                      | Rule                             | Severity                                | Message                                                                                                                                                                                         |
+| :---------------------------------------- | :------------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="physicell-m9701"></span>`M9701` | `missing-physicell-root`         | <Badge type="danger" text="error" />    | PhysiCell document is missing required &lt;PhysiCell&#95;settings&gt; or <code>&lt;MultiCellDS&gt;</code> root element.                                                                         |
+| <span id="physicell-m9702"></span>`M9702` | `negative-diffusion-coefficient` | <Badge type="danger" text="error" />    | Substrate '<code>&lt;substrateName&gt;</code>' specifies negative diffusion coefficient (<code>&lt;value&gt;</code>).                                                                           |
+| <span id="physicell-m9703"></span>`M9703` | `negative-decay-rate`            | <Badge type="danger" text="error" />    | Substrate '<code>&lt;substrateName&gt;</code>' specifies negative decay rate (<code>&lt;value&gt;</code>).                                                                                      |
+| <span id="physicell-m9704"></span>`M9704` | `invalid-domain-bounds`          | <Badge type="danger" text="error" />    | Domain axis '<code>&lt;axis&gt;</code>' has invalid bounds (<code>&lt;axis&gt;</code>&#95;min=<code>&lt;minVal&gt;</code> &gt;= <code>&lt;axis&gt;</code>&#95;max=<code>&lt;maxVal&gt;</code>). |
+| <span id="physicell-m9705"></span>`M9705` | `non-positive-dt`                | <Badge type="danger" text="error" />    | Overall time step '<code>&lt;dtName&gt;</code>' specifies non-positive value (<code>&lt;value&gt;</code>).                                                                                      |
+| <span id="physicell-m9706"></span>`M9706` | `negative-cell-rate`             | <Badge type="danger" text="error" />    | Cell definition '<code>&lt;cellName&gt;</code>' specifies negative <code>&lt;rateKind&gt;</code> rate (<code>&lt;value&gt;</code>).                                                             |
+| <span id="physicell-m9707"></span>`M9707` | `duplicate-substrate-id`         | <Badge type="danger" text="error" />    | Duplicate substrate '<code>&lt;substrateName&gt;</code>' declared in &lt;microenvironment&#95;setup&gt;.                                                                                        |
+| <span id="physicell-m9708"></span>`M9708` | `undefined-secretion-substrate`  | <Badge type="warning" text="warning" /> | Cell definition '<code>&lt;cellName&gt;</code>' references undeclared substrate '<code>&lt;substrateName&gt;</code>'.                                                                           |
 
 ## GenBank / FASTA {#genbank}
 
@@ -4115,6 +4432,905 @@ ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer. **17 rules**
 | <span id="asn1-asn15004"></span>`ASN15004` | `invalid-oid-arcs`          | <Badge type="danger" text="error" />    | Invalid OBJECT IDENTIFIER arc sequence: <code>&lt;detail&gt;</code>.                                                                                                                  |
 | <span id="asn1-asn15005"></span>`ASN15005` | `truncated-tlv`             | <Badge type="danger" text="error" />    | Truncated BER/DER TLV payload: <code>&lt;detail&gt;</code>.                                                                                                                           |
 | <span id="asn1-asn15006"></span>`ASN15006` | `trailing-tlv-bytes`        | <Badge type="warning" text="warning" /> | BER/DER buffer contains <code>&lt;count&gt;</code> trailing unparsed byte(s) after top-level TLV.                                                                                     |
+
+## Ada 83/2012 {#ada}
+
+Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `@modelscript/ada` · Source: `languages/ada/src/errors.ts`
+
+| Code                                | Rule                    | Severity                                | Message                                                                                                   |
+| :---------------------------------- | :---------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
+| <span id="ada-m1001"></span>`M1001` | `syntax-error`          | <Badge type="danger" text="error" />    | Ada syntax error: <code>&lt;detail&gt;</code>.                                                            |
+| <span id="ada-m1002"></span>`M1002` | `missing-semicolon`     | <Badge type="danger" text="error" />    | Expected ';' after <code>&lt;context&gt;</code>.                                                          |
+| <span id="ada-m1003"></span>`M1003` | `mismatched-end-label`  | <Badge type="danger" text="error" />    | Mismatched end identifier: expected '<code>&lt;expected&gt;</code>', found '<code>&lt;actual&gt;</code>'. |
+| <span id="ada-m2001"></span>`M2001` | `duplicate-declaration` | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for '<code>&lt;name&gt;</code>'.                          |
+| <span id="ada-m2002"></span>`M2002` | `undefined-symbol`      | <Badge type="danger" text="error" />    | Identifier '<code>&lt;name&gt;</code>' is undefined in the current Ada scope.                             |
+| <span id="ada-m3001"></span>`M3001` | `constant-assignment`   | <Badge type="danger" text="error" />    | Cannot assign to '<code>&lt;name&gt;</code>' because it is <code>&lt;reason&gt;</code>.                   |
+| <span id="ada-m3002"></span>`M3002` | `invalid-range-bounds`  | <Badge type="danger" text="error" />    | Invalid numeric constraint on type '<code>&lt;typeName&gt;</code>': <code>&lt;detail&gt;</code>.          |
+| <span id="ada-m3003"></span>`M3003` | `missing-return-type`   | <Badge type="danger" text="error" />    | Subprogram '<code>&lt;name&gt;</code>' return mismatch: <code>&lt;detail&gt;</code>.                      |
+| <span id="ada-m4001"></span>`M4001` | `unused-declaration`    | <Badge type="warning" text="warning" /> | Declared Ada object '<code>&lt;name&gt;</code>' is never referenced.                                      |
+| <span id="ada-m4002"></span>`M4002` | `empty-unit`            | <Badge type="warning" text="warning" /> | Ada unit '<code>&lt;name&gt;</code>' contains no declarations or statements.                              |
+
+## ALGOL 60 {#algol60}
+
+Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@modelscript/algol60` · Source: `languages/algol60/src/errors.ts`
+
+| Code                                    | Rule                       | Severity                                | Message                                                                                                                                         |
+| :-------------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="algol60-m1001"></span>`M1001` | `syntax-error`             | <Badge type="danger" text="error" />    | Syntax error in ALGOL 60 program: <code>&lt;detail&gt;</code>.                                                                                  |
+| <span id="algol60-m1002"></span>`M1002` | `unbalanced-block`         | <Badge type="danger" text="error" />    | Unbalanced ALGOL 60 begin/end block: <code>&lt;detail&gt;</code>.                                                                               |
+| <span id="algol60-m2001"></span>`M2001` | `duplicate-symbol`         | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for '<code>&lt;name&gt;</code>' in block scope.                                                 |
+| <span id="algol60-m2002"></span>`M2002` | `undefined-symbol`         | <Badge type="danger" text="error" />    | Identifier '<code>&lt;name&gt;</code>' is referenced without declaration in scope.                                                              |
+| <span id="algol60-m3001"></span>`M3001` | `value-spec-without-param` | <Badge type="danger" text="error" />    | Value specification '<code>&lt;paramName&gt;</code>' is not in the formal parameter list of procedure '<code>&lt;procName&gt;</code>'.          |
+| <span id="algol60-m3002"></span>`M3002` | `type-spec-without-param`  | <Badge type="danger" text="error" />    | Parameter type specification '<code>&lt;paramName&gt;</code>' is not in the formal parameter list of procedure '<code>&lt;procName&gt;</code>'. |
+| <span id="algol60-m4001"></span>`M4001` | `unused-variable`          | <Badge type="warning" text="warning" /> | Declared ALGOL 60 variable '<code>&lt;name&gt;</code>' is never referenced.                                                                     |
+| <span id="algol60-m4002"></span>`M4002` | `missing-program-block`    | <Badge type="warning" text="warning" /> | ALGOL 60 source does not contain an enclosing 'begin ... end' program block.                                                                    |
+
+## APL {#apl}
+
+Interactive array-oriented mathematical notation & tensor kernels. **7 rules** · `@modelscript/apl` · Source: `languages/apl/src/errors.ts`
+
+| Code                                | Rule               | Severity                                | Message                                                                                                    |
+| :---------------------------------- | :----------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| <span id="apl-m1001"></span>`M1001` | `syntax-error`     | <Badge type="danger" text="error" />    | Syntax error in APL source: <code>&lt;detail&gt;</code>.                                                   |
+| <span id="apl-m1002"></span>`M1002` | `unclosed-tradfn`  | <Badge type="danger" text="error" />    | Traditional function '∇ <code>&lt;name&gt;</code>' is missing a closing '∇' delimiter.                     |
+| <span id="apl-m2001"></span>`M2001` | `undefined-symbol` | <Badge type="danger" text="error" />    | VALUE ERROR: symbol '<code>&lt;name&gt;</code>' is referenced before being defined.                        |
+| <span id="apl-m2002"></span>`M2002` | `duplicate-tradfn` | <Badge type="danger" text="error" />    | Duplicate traditional function definition for '<code>&lt;name&gt;</code>'.                                 |
+| <span id="apl-m3001"></span>`M3001` | `domain-error`     | <Badge type="danger" text="error" />    | DOMAIN ERROR: <code>&lt;detail&gt;</code>.                                                                 |
+| <span id="apl-m3002"></span>`M3002` | `shape-mismatch`   | <Badge type="danger" text="error" />    | LENGTH ERROR: incompatible vector lengths (<code>&lt;leftLen&gt;</code> vs <code>&lt;rightLen&gt;</code>). |
+| <span id="apl-m4001"></span>`M4001` | `unused-variable`  | <Badge type="warning" text="warning" /> | Assigned symbol '<code>&lt;name&gt;</code>' is never referenced or output via '⎕'.                         |
+
+## ASCEND {#ascend}
+
+Declarative equation-based process & engineering modeling. **8 rules** · `@modelscript/ascend` · Source: `languages/ascend/src/errors.ts`
+
+| Code                                   | Rule                    | Severity                                | Message                                                                                                                                |
+| :------------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="ascend-m1001"></span>`M1001` | `syntax-error`          | <Badge type="danger" text="error" />    | Syntax error in ASCEND source: <code>&lt;detail&gt;</code>.                                                                            |
+| <span id="ascend-m1002"></span>`M1002` | `mismatched-end`        | <Badge type="danger" text="error" />    | Mismatched END identifier '<code>&lt;actual&gt;</code>'; expected '<code>&lt;expected&gt;</code>'.                                     |
+| <span id="ascend-m1003"></span>`M1003` | `unclosed-comment`      | <Badge type="danger" text="error" />    | Unclosed ASCEND block comment '(&#42; ... &#42;)'.                                                                                     |
+| <span id="ascend-m2001"></span>`M2001` | `duplicate-symbol`      | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for '<code>&lt;name&gt;</code>'.                                                       |
+| <span id="ascend-m2002"></span>`M2002` | `undefined-symbol`      | <Badge type="danger" text="error" />    | Symbol '<code>&lt;name&gt;</code>' is not declared in MODEL '<code>&lt;modelName&gt;</code>'.                                          |
+| <span id="ascend-m3001"></span>`M3001` | `invalid-dof-operation` | <Badge type="danger" text="error" />    | Cannot apply '<code>&lt;op&gt;</code>' to undeclared variable '<code>&lt;target&gt;</code>' in MODEL '<code>&lt;modelName&gt;</code>'. |
+| <span id="ascend-m3002"></span>`M3002` | `empty-model`           | <Badge type="danger" text="error" />    | MODEL '<code>&lt;modelName&gt;</code>' has no variable declarations or equations.                                                      |
+| <span id="ascend-m4001"></span>`M4001` | `unused-variable`       | <Badge type="warning" text="warning" /> | Declared variable '<code>&lt;name&gt;</code>' in MODEL '<code>&lt;modelName&gt;</code>' is never referenced in any equation or method. |
+
+## MIT AVL {#avl}
+
+Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@modelscript/avl` · Source: `languages/avl/src/errors.ts`
+
+| Code                                | Rule                         | Severity                                | Message                                                                                                                                                               |
+| :---------------------------------- | :--------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="avl-m1001"></span>`M1001` | `syntax-error`               | <Badge type="danger" text="error" />    | Syntax error in AVL/XFOIL input: <code>&lt;detail&gt;</code>.                                                                                                         |
+| <span id="avl-m1002"></span>`M1002` | `invalid-numeric-data`       | <Badge type="danger" text="error" />    | Invalid numeric data in <code>&lt;context&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                    |
+| <span id="avl-m2001"></span>`M2001` | `duplicate-surface`          | <Badge type="danger" text="error" />    | Duplicate SURFACE declaration '<code>&lt;name&gt;</code>'.                                                                                                            |
+| <span id="avl-m2002"></span>`M2002` | `duplicate-control`          | <Badge type="danger" text="error" />    | Duplicate CONTROL surface '<code>&lt;controlName&gt;</code>' in section of '<code>&lt;surfaceName&gt;</code>'.                                                        |
+| <span id="avl-m2003"></span>`M2003` | `undefined-airfoil-ref`      | <Badge type="danger" text="error" />    | Airfoil directive '<code>&lt;kind&gt;</code>' is missing a file path or designation.                                                                                  |
+| <span id="avl-m3001"></span>`M3001` | `invalid-reference-geometry` | <Badge type="danger" text="error" />    | Reference geometry parameter '<code>&lt;name&gt;</code>' must be strictly positive (got <code>&lt;value&gt;</code>).                                                  |
+| <span id="avl-m3002"></span>`M3002` | `invalid-section-geometry`   | <Badge type="danger" text="error" />    | Invalid section or airfoil geometry: <code>&lt;detail&gt;</code>.                                                                                                     |
+| <span id="avl-m3003"></span>`M3003` | `invalid-mach-number`        | <Badge type="danger" text="error" />    | Freestream Mach number <code>&lt;mach&gt;</code> is outside valid subsonic vortex-lattice range &#91;0, 1).                                                           |
+| <span id="avl-m3004"></span>`M3004` | `insufficient-sections`      | <Badge type="danger" text="error" />    | SURFACE '<code>&lt;surfaceName&gt;</code>' requires at least 2 SECTION definitions (found <code>&lt;count&gt;</code>).                                                |
+| <span id="avl-m4001"></span>`M4001` | `non-monotonic-coordinates`  | <Badge type="warning" text="warning" /> | Suspicious airfoil coordinate distribution: <code>&lt;detail&gt;</code>.                                                                                              |
+| <span id="avl-m4002"></span>`M4002` | `high-subsonic-mach`         | <Badge type="warning" text="warning" /> | High subsonic Mach number (<code>&lt;mach&gt;</code>) approaches transonic regime where Prandtl-Glauert correction loses accuracy.                                    |
+| <span id="avl-m4003"></span>`M4003` | `missing-airfoil-spec`       | <Badge type="warning" text="warning" /> | Section #<code>&lt;sectionIndex&gt;</code> of SURFACE '<code>&lt;surfaceName&gt;</code>' has no explicit NACA/AFILE/AIRFOIL specification; flat-plate camber assumed. |
+
+## Berkeley BLIF {#blif}
+
+Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@modelscript/blif` · Source: `languages/blif/src/errors.ts`
+
+| Code                                 | Rule                  | Severity                                | Message                                                                                                                                               |
+| :----------------------------------- | :-------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="blif-m1001"></span>`M1001` | `syntax-error`        | <Badge type="danger" text="error" />    | BLIF syntax error: <code>&lt;detail&gt;</code>.                                                                                                       |
+| <span id="blif-m1002"></span>`M1002` | `missing-end`         | <Badge type="danger" text="error" />    | Model '<code>&lt;modelName&gt;</code>' is missing a terminating '.end' directive.                                                                     |
+| <span id="blif-m1003"></span>`M1003` | `missing-model`       | <Badge type="danger" text="error" />    | Directive '<code>&lt;directive&gt;</code>' appears outside of a '.model' block.                                                                       |
+| <span id="blif-m2001"></span>`M2001` | `duplicate-signal`    | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for signal '<code>&lt;name&gt;</code>'.                                                               |
+| <span id="blif-m2002"></span>`M2002` | `undefined-signal`    | <Badge type="danger" text="error" />    | Signal '<code>&lt;name&gt;</code>' referenced in <code>&lt;context&gt;</code> has no driver or '.inputs' declaration.                                 |
+| <span id="blif-m2003"></span>`M2003` | `unknown-subckt`      | <Badge type="warning" text="warning" /> | Subcircuit model '<code>&lt;modelName&gt;</code>' is not defined in the current BLIF file.                                                            |
+| <span id="blif-m3001"></span>`M3001` | `cube-width-mismatch` | <Badge type="danger" text="error" />    | PLA cube for '.names ... <code>&lt;output&gt;</code>' has width <code>&lt;actual&gt;</code>, expected <code>&lt;expected&gt;</code> input literal(s). |
+| <span id="blif-m3002"></span>`M3002` | `invalid-cube-char`   | <Badge type="danger" text="error" />    | Invalid PLA cube pattern '<code>&lt;pattern&gt;</code>' in '.names ... <code>&lt;output&gt;</code>'; expected characters from &#123;0, 1, -&#125;.    |
+| <span id="blif-m3003"></span>`M3003` | `invalid-latch-spec`  | <Badge type="danger" text="error" />    | Invalid '.latch' specification for '<code>&lt;output&gt;</code>': <code>&lt;detail&gt;</code>.                                                        |
+| <span id="blif-m4001"></span>`M4001` | `unused-signal`       | <Badge type="warning" text="warning" /> | Signal '<code>&lt;name&gt;</code>' is declared or driven but never consumed.                                                                          |
+| <span id="blif-m4002"></span>`M4002` | `empty-names-cover`   | <Badge type="warning" text="warning" /> | Gate '.names ... <code>&lt;output&gt;</code>' has an empty PLA cover (evaluates to constant 0).                                                       |
+
+## Bond Graph {#bondgraph}
+
+Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `@modelscript/bondgraph` · Source: `languages/bondgraph/src/errors.ts`
+
+| Code                                      | Rule                      | Severity                                | Message                                                                                                |
+| :---------------------------------------- | :------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| <span id="bondgraph-m1001"></span>`M1001` | `syntax-error`            | <Badge type="danger" text="error" />    | Syntax error in bond graph model: <code>&lt;detail&gt;</code>.                                         |
+| <span id="bondgraph-m2001"></span>`M2001` | `duplicate-node`          | <Badge type="danger" text="error" />    | Duplicate bond graph element or junction declaration '<code>&lt;name&gt;</code>'.                      |
+| <span id="bondgraph-m2002"></span>`M2002` | `undefined-node`          | <Badge type="danger" text="error" />    | Power bond references undeclared node '<code>&lt;name&gt;</code>'.                                     |
+| <span id="bondgraph-m2003"></span>`M2003` | `duplicate-param`         | <Badge type="danger" text="error" />    | Duplicate parameter or initial condition declaration '<code>&lt;name&gt;</code>'.                      |
+| <span id="bondgraph-m3001"></span>`M3001` | `invalid-bond-topology`   | <Badge type="danger" text="error" />    | Invalid bond graph topology: <code>&lt;detail&gt;</code>.                                              |
+| <span id="bondgraph-m3002"></span>`M3002` | `invalid-parameter-value` | <Badge type="danger" text="error" />    | Invalid parameter value for '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                  |
+| <span id="bondgraph-m4001"></span>`M4001` | `missing-end`             | <Badge type="warning" text="warning" /> | Bond graph model is missing a terminating END statement.                                               |
+| <span id="bondgraph-m4002"></span>`M4002` | `disconnected-node`       | <Badge type="warning" text="warning" /> | Bond graph <code>&lt;kind&gt;</code> element '<code>&lt;name&gt;</code>' has no connected power bonds. |
+
+## Csound {#csound}
+
+Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@modelscript/csound` · Source: `languages/csound/src/errors.ts`
+
+| Code                                   | Rule                         | Severity                                | Message                                                                                                                               |
+| :------------------------------------- | :--------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="csound-m1001"></span>`M1001` | `syntax-error`               | <Badge type="danger" text="error" />    | Syntax error in Csound/MUSIC-N source: <code>&lt;detail&gt;</code>.                                                                   |
+| <span id="csound-m1002"></span>`M1002` | `unclosed-instr`             | <Badge type="danger" text="error" />    | Unmatched instr/endin instrument block: <code>&lt;detail&gt;</code>.                                                                  |
+| <span id="csound-m2001"></span>`M2001` | `duplicate-instrument`       | <Badge type="danger" text="error" />    | Duplicate instrument definition 'instr <code>&lt;id&gt;</code>'.                                                                      |
+| <span id="csound-m2002"></span>`M2002` | `undefined-symbol`           | <Badge type="danger" text="error" />    | Symbol '<code>&lt;name&gt;</code>' is referenced without being defined in scope.                                                      |
+| <span id="csound-m3001"></span>`M3001` | `invalid-header-consistency` | <Badge type="danger" text="error" />    | Invalid Csound header configuration: <code>&lt;detail&gt;</code>.                                                                     |
+| <span id="csound-m3002"></span>`M3002` | `invalid-opcode-arity`       | <Badge type="danger" text="error" />    | Unit generator '<code>&lt;opcode&gt;</code>' expects <code>&lt;expected&gt;</code> argument(s), received <code>&lt;actual&gt;</code>. |
+| <span id="csound-m4001"></span>`M4001` | `missing-output`             | <Badge type="warning" text="warning" /> | Csound output or termination warning: <code>&lt;detail&gt;</code>.                                                                    |
+| <span id="csound-m4002"></span>`M4002` | `unknown-opcode`             | <Badge type="warning" text="warning" /> | Unknown Csound/MUSIC-N unit generator '<code>&lt;opcode&gt;</code>'.                                                                  |
+
+## Excellon NC Drill {#excellon}
+
+PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelscript/excellon` · Source: `languages/excellon/src/errors.ts`
+
+| Code                                     | Rule                       | Severity                                | Message                                                                                                     |
+| :--------------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
+| <span id="excellon-m1001"></span>`M1001` | `syntax-error`             | <Badge type="danger" text="error" />    | Syntax error in Excellon NC drill file: <code>&lt;detail&gt;</code>.                                        |
+| <span id="excellon-m2001"></span>`M2001` | `duplicate-tool`           | <Badge type="danger" text="error" />    | Duplicate tool definition for '<code>&lt;toolName&gt;</code>' in Excellon header.                           |
+| <span id="excellon-m2002"></span>`M2002` | `undefined-tool`           | <Badge type="danger" text="error" />    | Tool '<code>&lt;toolName&gt;</code>' is selected without a prior tool definition.                           |
+| <span id="excellon-m3001"></span>`M3001` | `drill-before-tool-select` | <Badge type="danger" text="error" />    | Drill operation (<code>&lt;detail&gt;</code>) executed before any tool was selected.                        |
+| <span id="excellon-m3002"></span>`M3002` | `invalid-tool-diameter`    | <Badge type="danger" text="error" />    | Tool '<code>&lt;toolName&gt;</code>' specifies non-positive drill diameter (<code>&lt;diameter&gt;</code>). |
+| <span id="excellon-m3003"></span>`M3003` | `missing-header-end`       | <Badge type="danger" text="error" />    | Excellon header started with 'M48' is missing a terminating '%' or 'M95' record.                            |
+| <span id="excellon-m4001"></span>`M4001` | `missing-program-end`      | <Badge type="warning" text="warning" /> | Excellon NC drill program is missing a terminating 'M30' (or 'M02') end-of-program command.                 |
+| <span id="excellon-m4002"></span>`M4002` | `missing-unit-spec`        | <Badge type="warning" text="warning" /> | Excellon header does not specify 'INCH' or 'METRIC' units; defaulting to INCH.                              |
+| <span id="excellon-m4003"></span>`M4003` | `unused-tool`              | <Badge type="warning" text="warning" /> | Defined tool '<code>&lt;toolName&gt;</code>' is never selected or used in the drill body.                   |
+
+## FASTA {#fasta}
+
+Nucleotide & protein sequence alignment and bioinformatics records. **11 rules** · `@modelscript/fasta` · Source: `languages/fasta/src/errors.ts`
+
+| Code                                  | Rule                    | Severity                                | Message                                                                                                                                              |
+| :------------------------------------ | :---------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="fasta-m1001"></span>`M1001` | `syntax-error`          | <Badge type="danger" text="error" />    | Syntax error in FASTA/FASTQ document: <code>&lt;detail&gt;</code>.                                                                                   |
+| <span id="fasta-m1002"></span>`M1002` | `empty-document`        | <Badge type="danger" text="error" />    | FASTA/FASTQ document contains no sequence records.                                                                                                   |
+| <span id="fasta-m2001"></span>`M2001` | `duplicate-sequence-id` | <Badge type="danger" text="error" />    | Duplicate sequence identifier '<code>&lt;seqId&gt;</code>'.                                                                                          |
+| <span id="fasta-m2002"></span>`M2002` | `empty-sequence-id`     | <Badge type="danger" text="error" />    | Sequence header is missing an identifier.                                                                                                            |
+| <span id="fasta-m3001"></span>`M3001` | `fastq-length-mismatch` | <Badge type="danger" text="error" />    | FASTQ sequence '<code>&lt;seqId&gt;</code>' length (<code>&lt;seqLen&gt;</code>) does not match quality score length (<code>&lt;qualLen&gt;</code>). |
+| <span id="fasta-m3002"></span>`M3002` | `invalid-residue`       | <Badge type="danger" text="error" />    | Invalid <code>&lt;moleculeKind&gt;</code> residue '<code>&lt;residue&gt;</code>' in sequence '<code>&lt;seqId&gt;</code>'.                           |
+| <span id="fasta-m3003"></span>`M3003` | `empty-sequence`        | <Badge type="danger" text="error" />    | Sequence record '<code>&lt;seqId&gt;</code>' contains zero residues.                                                                                 |
+| <span id="fasta-m3004"></span>`M3004` | `invalid-quality-char`  | <Badge type="danger" text="error" />    | Invalid FASTQ Phred quality ASCII code <code>&lt;charCode&gt;</code> in read '<code>&lt;seqId&gt;</code>' (expected 33..126).                        |
+| <span id="fasta-m4001"></span>`M4001` | `low-quality-read`      | <Badge type="warning" text="warning" /> | Read '<code>&lt;seqId&gt;</code>' has low mean Phred quality (<code>&lt;value&gt;</code> &lt; 20.0).                                                 |
+| <span id="fasta-m4002"></span>`M4002` | `mixed-formats`         | <Badge type="warning" text="warning" /> | Document mixes <code>&lt;fastaCount&gt;</code> FASTA and <code>&lt;fastqCount&gt;</code> FASTQ records.                                              |
+| <span id="fasta-m4003"></span>`M4003` | `degenerate-residues`   | <Badge type="info" text="info" />       | Sequence '<code>&lt;seqId&gt;</code>' contains <code>&lt;value&gt;</code>% ambiguous residues (N/X).                                                 |
+
+## ANS Forth {#forth}
+
+Stack-based embedded control & real-time instrumentation language. **7 rules** · `@modelscript/forth` · Source: `languages/forth/src/errors.ts`
+
+| Code                                  | Rule                      | Severity                                | Message                                                                                                        |
+| :------------------------------------ | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
+| <span id="forth-m1001"></span>`M1001` | `syntax-error`            | <Badge type="danger" text="error" />    | Syntax error in Forth source: <code>&lt;detail&gt;</code>.                                                     |
+| <span id="forth-m1002"></span>`M1002` | `unbalanced-control-flow` | <Badge type="danger" text="error" />    | Unbalanced control-flow structure: <code>&lt;detail&gt;</code>.                                                |
+| <span id="forth-m2001"></span>`M2001` | `duplicate-symbol`        | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> definition for '<code>&lt;name&gt;</code>'.                                |
+| <span id="forth-m2002"></span>`M2002` | `undefined-word`          | <Badge type="danger" text="error" />    | Undefined Forth word '<code>&lt;name&gt;</code>'.                                                              |
+| <span id="forth-m3001"></span>`M3001` | `invalid-constant-value`  | <Badge type="danger" text="error" />    | CONSTANT '<code>&lt;name&gt;</code>' requires a preceding numeric literal on the stack.                        |
+| <span id="forth-m3002"></span>`M3002` | `stack-underflow`         | <Badge type="danger" text="error" />    | Potential data stack underflow in word '<code>&lt;wordName&gt;</code>' at operation '<code>&lt;op&gt;</code>'. |
+| <span id="forth-m4001"></span>`M4001` | `unused-symbol`           | <Badge type="warning" text="warning" /> | Declared <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>' is never referenced.                            |
+
+## GAMESS-US {#gamess}
+
+Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@modelscript/gamess` · Source: `languages/gamess/src/errors.ts`
+
+| Code                                   | Rule                     | Severity                                | Message                                                                                                          |
+| :------------------------------------- | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| <span id="gamess-m1001"></span>`M1001` | `syntax-error`           | <Badge type="danger" text="error" />    | Syntax error in GAMESS/MOPAC input deck: <code>&lt;detail&gt;</code>.                                            |
+| <span id="gamess-m1002"></span>`M1002` | `unclosed-group`         | <Badge type="danger" text="error" />    | GAMESS namelist group '<code>&lt;groupName&gt;</code>' is missing a terminating '&#36;END'.                      |
+| <span id="gamess-m2001"></span>`M2001` | `duplicate-parameter`    | <Badge type="danger" text="error" />    | Duplicate parameter or keyword '<code>&lt;paramName&gt;</code>' in '<code>&lt;scopeName&gt;</code>'.             |
+| <span id="gamess-m2002"></span>`M2002` | `unknown-element`        | <Badge type="danger" text="error" />    | Unknown chemical element symbol '<code>&lt;symbol&gt;</code>' in molecular geometry.                             |
+| <span id="gamess-m3001"></span>`M3001` | `invalid-electron-state` | <Badge type="danger" text="error" />    | Invalid electronic charge/multiplicity or geometry state: <code>&lt;detail&gt;</code>.                           |
+| <span id="gamess-m3002"></span>`M3002` | `invalid-zmatrix-ref`    | <Badge type="danger" text="error" />    | Z-matrix atom #<code>&lt;atomIndex&gt;</code> references invalid prior atom index <code>&lt;refIndex&gt;</code>. |
+| <span id="gamess-m4001"></span>`M4001` | `missing-method-keyword` | <Badge type="warning" text="warning" /> | Missing quantum chemistry method or control specification: <code>&lt;detail&gt;</code>.                          |
+| <span id="gamess-m4002"></span>`M4002` | `high-resource-limit`    | <Badge type="warning" text="warning" /> | Resource or parameter advisory: <code>&lt;detail&gt;</code>.                                                     |
+
+## GASP IV {#gasp4}
+
+Combined continuous and discrete-event simulation language. **7 rules** · `@modelscript/gasp4` · Source: `languages/gasp4/src/errors.ts`
+
+| Code                                  | Rule                       | Severity                                | Message                                                                        |
+| :------------------------------------ | :------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------- |
+| <span id="gasp4-m1001"></span>`M1001` | `syntax-error`             | <Badge type="danger" text="error" />    | GASP IV syntax error: <code>&lt;detail&gt;</code>.                             |
+| <span id="gasp4-m2001"></span>`M2001` | `duplicate-parameter`      | <Badge type="danger" text="error" />    | Duplicate PARAM declaration for '<code>&lt;name&gt;</code>'.                   |
+| <span id="gasp4-m2002"></span>`M2002` | `undefined-symbol`         | <Badge type="danger" text="error" />    | Undefined symbol '<code>&lt;name&gt;</code>' referenced in GASP IV expression. |
+| <span id="gasp4-m3001"></span>`M3001` | `invalid-state-index`      | <Badge type="danger" text="error" />    | Invalid GASP IV state/derivative usage: <code>&lt;detail&gt;</code>.           |
+| <span id="gasp4-m3002"></span>`M3002` | `unclosed-subroutine`      | <Badge type="danger" text="error" />    | SUBROUTINE '<code>&lt;name&gt;</code>' is missing a terminating END statement. |
+| <span id="gasp4-m4001"></span>`M4001` | `missing-fin`              | <Badge type="warning" text="warning" /> | GASP IV deck is missing a terminating FIN card.                                |
+| <span id="gasp4-m4002"></span>`M4002` | `missing-state-subroutine` | <Badge type="warning" text="warning" /> | Continuous state equations (SS/DD) appear without a SUBROUTINE STATE block.    |
+
+## HP-GL / HP-GL/2 {#hpgl}
+
+Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@modelscript/hpgl` · Source: `languages/hpgl/src/errors.ts`
+
+| Code                                 | Rule                      | Severity                                | Message                                                                                                                                |
+| :----------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="hpgl-m1001"></span>`M1001` | `syntax-error`            | <Badge type="danger" text="error" />    | Syntax error in HP-GL stream: <code>&lt;detail&gt;</code>.                                                                             |
+| <span id="hpgl-m1002"></span>`M1002` | `malformed-argument`      | <Badge type="danger" text="error" />    | Malformed argument '<code>&lt;token&gt;</code>' in HP-GL command '<code>&lt;mnemonic&gt;</code>'.                                      |
+| <span id="hpgl-m2001"></span>`M2001` | `unknown-command`         | <Badge type="danger" text="error" />    | Unknown HP-GL / HP-GL/2 command mnemonic '<code>&lt;mnemonic&gt;</code>'.                                                              |
+| <span id="hpgl-m2002"></span>`M2002` | `empty-program`           | <Badge type="danger" text="error" />    | HP-GL document contains no plotter commands.                                                                                           |
+| <span id="hpgl-m3001"></span>`M3001` | `odd-coordinate-count`    | <Badge type="danger" text="error" />    | HP-GL command '<code>&lt;mnemonic&gt;</code>' requires even (X, Y) coordinate pairs, received <code>&lt;count&gt;</code> parameter(s). |
+| <span id="hpgl-m3002"></span>`M3002` | `invalid-arity`           | <Badge type="danger" text="error" />    | HP-GL command '<code>&lt;mnemonic&gt;</code>' expects <code>&lt;expected&gt;</code> argument(s), received <code>&lt;actual&gt;</code>. |
+| <span id="hpgl-m3003"></span>`M3003` | `invalid-pen-number`      | <Badge type="danger" text="error" />    | Invalid pen carousel number '<code>&lt;pen&gt;</code>' in SP command; expected non-negative integer.                                   |
+| <span id="hpgl-m3004"></span>`M3004` | `invalid-parameter-range` | <Badge type="danger" text="error" />    | Parameter out of valid range in '<code>&lt;mnemonic&gt;</code>': <code>&lt;detail&gt;</code>.                                          |
+| <span id="hpgl-m3005"></span>`M3005` | `invalid-scaling-window`  | <Badge type="danger" text="error" />    | Degenerate <code>&lt;mnemonic&gt;</code> window: <code>&lt;detail&gt;</code>.                                                          |
+| <span id="hpgl-m4001"></span>`M4001` | `pen-not-parked`          | <Badge type="warning" text="warning" /> | Plotter stream terminates with pen <code>&lt;pen&gt;</code> still selected; add 'SP0;' to park the pen.                                |
+| <span id="hpgl-m4002"></span>`M4002` | `missing-initialize`      | <Badge type="warning" text="warning" /> | HP-GL stream does not begin with an 'IN;' initialize command.                                                                          |
+| <span id="hpgl-m4003"></span>`M4003` | `draw-without-pen`        | <Badge type="warning" text="warning" /> | Drawing command '<code>&lt;mnemonic&gt;</code>' issued while pen 0 (no pen) is active; select a pen with 'SPn;' first.                 |
+
+## OMG IDL / Interactive Data {#idl}
+
+Interface definition & scientific array data analysis language. **8 rules** · `@modelscript/idl` · Source: `languages/idl/src/errors.ts`
+
+| Code                                | Rule                  | Severity                                | Message                                                                                                    |
+| :---------------------------------- | :-------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| <span id="idl-m1001"></span>`M1001` | `syntax-error`        | <Badge type="danger" text="error" />    | Syntax error in IDL source: <code>&lt;detail&gt;</code>.                                                   |
+| <span id="idl-m1002"></span>`M1002` | `unclosed-block`      | <Badge type="danger" text="error" />    | Unclosed <code>&lt;kind&gt;</code> block '<code>&lt;name&gt;</code>' is missing a matching END terminator. |
+| <span id="idl-m2001"></span>`M2001` | `duplicate-routine`   | <Badge type="danger" text="error" />    | Duplicate <code>&lt;KIND&gt;</code> definition for '<code>&lt;name&gt;</code>'.                            |
+| <span id="idl-m2002"></span>`M2002` | `undefined-symbol`    | <Badge type="danger" text="error" />    | Variable '<code>&lt;name&gt;</code>' is referenced before being defined or passed as a parameter.          |
+| <span id="idl-m3001"></span>`M3001` | `invalid-array-alloc` | <Badge type="danger" text="error" />    | Invalid array allocation in <code>&lt;fnName&gt;</code>(): <code>&lt;detail&gt;</code>.                    |
+| <span id="idl-m3002"></span>`M3002` | `domain-error`        | <Badge type="danger" text="error" />    | Domain or structural error in IDL routine: <code>&lt;detail&gt;</code>.                                    |
+| <span id="idl-m4001"></span>`M4001` | `unused-variable`     | <Badge type="warning" text="warning" /> | Assigned variable '<code>&lt;name&gt;</code>' is never referenced, returned, or output.                    |
+| <span id="idl-m4002"></span>`M4002` | `missing-end`         | <Badge type="warning" text="warning" /> | IDL main program is missing a terminating END statement.                                                   |
+
+## Cadence LEF / DEF {#lef-def}
+
+IC physical design library exchange & routed netlist layout. **8 rules** · `@modelscript/lef-def` · Source: `languages/lef-def/src/errors.ts`
+
+| Code                                    | Rule                 | Severity                                | Message                                                                                                                                         |
+| :-------------------------------------- | :------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="lef-def-m1001"></span>`M1001` | `syntax-error`       | <Badge type="danger" text="error" />    | LEF/DEF syntax error: <code>&lt;detail&gt;</code>.                                                                                              |
+| <span id="lef-def-m1002"></span>`M1002` | `unclosed-block`     | <Badge type="danger" text="error" />    | Unclosed <code>&lt;blockKind&gt;</code> block '<code>&lt;name&gt;</code>'; expected 'END'.                                                      |
+| <span id="lef-def-m1003"></span>`M1003` | `mismatched-end`     | <Badge type="danger" text="error" />    | Mismatched block terminator: expected 'END <code>&lt;expected&gt;</code>', found 'END <code>&lt;actual&gt;</code>'.                             |
+| <span id="lef-def-m2001"></span>`M2001` | `duplicate-symbol`   | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration '<code>&lt;name&gt;</code>'.                                                                    |
+| <span id="lef-def-m2002"></span>`M2002` | `undefined-symbol`   | <Badge type="danger" text="error" />    | Undefined <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>' referenced in <code>&lt;context&gt;</code>.                                     |
+| <span id="lef-def-m3001"></span>`M3001` | `invalid-geometry`   | <Badge type="danger" text="error" />    | Invalid physical geometry for '<code>&lt;target&gt;</code>': <code>&lt;detail&gt;</code>.                                                       |
+| <span id="lef-def-m3002"></span>`M3002` | `count-mismatch`     | <Badge type="danger" text="error" />    | DEF section '<code>&lt;section&gt;</code>' declares <code>&lt;declared&gt;</code> item(s), but <code>&lt;actual&gt;</code> item(s) were parsed. |
+| <span id="lef-def-m4001"></span>`M4001` | `missing-terminator` | <Badge type="warning" text="warning" /> | LEF/DEF file is missing a terminating '<code>&lt;expected&gt;</code>' statement.                                                                |
+
+## Common Lisp {#lisp}
+
+Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@modelscript/lisp` · Source: `languages/lisp/src/errors.ts`
+
+| Code                                 | Rule                    | Severity                                | Message                                                                                                                         |
+| :----------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="lisp-m1001"></span>`M1001` | `syntax-error`          | <Badge type="danger" text="error" />    | Syntax error in LISP/Macsyma source: <code>&lt;detail&gt;</code>.                                                               |
+| <span id="lisp-m1002"></span>`M1002` | `unbalanced-parens`     | <Badge type="danger" text="error" />    | Unbalanced parentheses: <code>&lt;detail&gt;</code>.                                                                            |
+| <span id="lisp-m1003"></span>`M1003` | `unterminated-comment`  | <Badge type="danger" text="error" />    | Unterminated Macsyma block comment '/&#42; ... &#42;/'.                                                                         |
+| <span id="lisp-m2001"></span>`M2001` | `duplicate-symbol`      | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> definition for '<code>&lt;name&gt;</code>'.                                                 |
+| <span id="lisp-m2002"></span>`M2002` | `undefined-symbol`      | <Badge type="danger" text="error" />    | Symbol '<code>&lt;name&gt;</code>' is referenced without a binding in scope.                                                    |
+| <span id="lisp-m3001"></span>`M3001` | `invalid-special-form`  | <Badge type="danger" text="error" />    | Malformed LISP special form '<code>&lt;form&gt;</code>': <code>&lt;detail&gt;</code>.                                           |
+| <span id="lisp-m3002"></span>`M3002` | `arity-mismatch`        | <Badge type="danger" text="error" />    | Function '<code>&lt;callee&gt;</code>' expects <code>&lt;expected&gt;</code> argument(s), received <code>&lt;actual&gt;</code>. |
+| <span id="lisp-m4001"></span>`M4001` | `unused-symbol`         | <Badge type="warning" text="warning" /> | Local binding '<code>&lt;name&gt;</code>' is never referenced.                                                                  |
+| <span id="lisp-m4002"></span>`M4002` | `implicit-solve-target` | <Badge type="info" text="info" />       | Symbolic indeterminate '<code>&lt;name&gt;</code>' is treated as a free unknown.                                                |
+
+## MATLAB / Octave {#matlab}
+
+Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `@modelscript/matlab` · Source: `languages/matlab/src/errors.ts`
+
+| Code                                   | Rule                         | Severity                                | Message                                                                                                                             |
+| :------------------------------------- | :--------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="matlab-m1001"></span>`M1001` | `syntax-error`               | <Badge type="danger" text="error" />    | MATLAB syntax error: <code>&lt;detail&gt;</code>.                                                                                   |
+| <span id="matlab-m1002"></span>`M1002` | `unclosed-block`             | <Badge type="danger" text="error" />    | Unclosed '<code>&lt;keyword&gt;</code>' block: missing matching 'end'.                                                              |
+| <span id="matlab-m1003"></span>`M1003` | `unmatched-end`              | <Badge type="danger" text="error" />    | Unexpected 'end' keyword with no matching 'for', 'while', 'if', or 'function' block.                                                |
+| <span id="matlab-m1004"></span>`M1004` | `unclosed-bracket`           | <Badge type="danger" text="error" />    | Unclosed '<code>&lt;delimiter&gt;</code>' delimiter in MATLAB expression.                                                           |
+| <span id="matlab-m2001"></span>`M2001` | `duplicate-function`         | <Badge type="danger" text="error" />    | Duplicate function declaration '<code>&lt;name&gt;</code>' in M-file.                                                               |
+| <span id="matlab-m2002"></span>`M2002` | `undefined-symbol`           | <Badge type="danger" text="error" />    | Undefined variable or function '<code>&lt;name&gt;</code>' referenced in M-file.                                                    |
+| <span id="matlab-m3001"></span>`M3001` | `inconsistent-matrix-row`    | <Badge type="danger" text="error" />    | Matrix literal row dimension mismatch: expected <code>&lt;expectedCols&gt;</code> column(s), found <code>&lt;actualCols&gt;</code>. |
+| <span id="matlab-m3002"></span>`M3002` | `invalid-ode-call`           | <Badge type="danger" text="error" />    | Invalid '<code>&lt;solver&gt;</code>' solver invocation: <code>&lt;detail&gt;</code>.                                               |
+| <span id="matlab-m4001"></span>`M4001` | `unassigned-function-output` | <Badge type="warning" text="warning" /> | Output variable '<code>&lt;outputName&gt;</code>' of function '<code>&lt;functionName&gt;</code>' may not be assigned.              |
+| <span id="matlab-m4002"></span>`M4002` | `unused-variable`            | <Badge type="warning" text="warning" /> | Variable '<code>&lt;name&gt;</code>' is assigned but never read.                                                                    |
+
+## MIMIC {#mimic}
+
+Early continuous-system differential equation simulation language. **7 rules** · `@modelscript/mimic` · Source: `languages/mimic/src/errors.ts`
+
+| Code                                  | Rule                  | Severity                                | Message                                                                                                                                       |
+| :------------------------------------ | :-------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="mimic-m1001"></span>`M1001` | `syntax-error`        | <Badge type="danger" text="error" />    | Syntax error in MIMIC/MIDAS deck: <code>&lt;detail&gt;</code>.                                                                                |
+| <span id="mimic-m2001"></span>`M2001` | `duplicate-symbol`    | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for '<code>&lt;name&gt;</code>'.                                                              |
+| <span id="mimic-m2002"></span>`M2002` | `undefined-symbol`    | <Badge type="danger" text="error" />    | Symbol '<code>&lt;name&gt;</code>' is referenced without being declared or defined.                                                           |
+| <span id="mimic-m3001"></span>`M3001` | `invalid-block-arity` | <Badge type="danger" text="error" />    | MIMIC block '<code>&lt;opcode&gt;</code>' expects <code>&lt;expected&gt;</code> argument(s), received <code>&lt;actual&gt;</code>.            |
+| <span id="mimic-m3002"></span>`M3002` | `invalid-fin-limit`   | <Badge type="danger" text="error" />    | Invalid FIN(<code>&lt;variable&gt;</code>, <code>&lt;limit&gt;</code>) termination specification: limit must be finite and positive for time. |
+| <span id="mimic-m4001"></span>`M4001` | `missing-end`         | <Badge type="warning" text="warning" /> | MIMIC/MIDAS deck is missing a terminating END card.                                                                                           |
+| <span id="mimic-m4002"></span>`M4002` | `unused-symbol`       | <Badge type="warning" text="warning" /> | Declared constant or parameter '<code>&lt;name&gt;</code>' is never referenced in equations.                                                  |
+
+## Omola {#omola}
+
+Object-oriented modeling language precursor to Modelica. **9 rules** · `@modelscript/omola` · Source: `languages/omola/src/errors.ts`
+
+| Code                                  | Rule                     | Severity                                | Message                                                                                                    |
+| :------------------------------------ | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| <span id="omola-m1001"></span>`M1001` | `syntax-error`           | <Badge type="danger" text="error" />    | Syntax error in OMOLA model: <code>&lt;detail&gt;</code>.                                                  |
+| <span id="omola-m1002"></span>`M1002` | `mismatched-end-name`    | <Badge type="danger" text="error" />    | END identifier '<code>&lt;actual&gt;</code>' does not match class name '<code>&lt;expected&gt;</code>'.    |
+| <span id="omola-m1003"></span>`M1003` | `unclosed-class`         | <Badge type="danger" text="error" />    | Class '<code>&lt;className&gt;</code>' is missing a terminating END statement.                             |
+| <span id="omola-m2001"></span>`M2001` | `duplicate-symbol`       | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for '<code>&lt;name&gt;</code>'.                           |
+| <span id="omola-m2002"></span>`M2002` | `undefined-symbol`       | <Badge type="danger" text="error" />    | Symbol '<code>&lt;name&gt;</code>' is referenced in an equation or event without being declared.           |
+| <span id="omola-m3001"></span>`M3001` | `unbalanced-system`      | <Badge type="danger" text="error" />    | Structural error in class '<code>&lt;className&gt;</code>': <code>&lt;detail&gt;</code>.                   |
+| <span id="omola-m3002"></span>`M3002` | `differential-parameter` | <Badge type="danger" text="error" />    | Cannot differentiate parameter '<code>&lt;name&gt;</code>' using prime notation; declare it as a VARIABLE. |
+| <span id="omola-m4001"></span>`M4001` | `unused-symbol`          | <Badge type="warning" text="warning" /> | Declared <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>' is never referenced in equations or events. |
+| <span id="omola-m4002"></span>`M4002` | `empty-model`            | <Badge type="warning" text="warning" /> | Model '<code>&lt;className&gt;</code>' declares no equations or submodels.                                 |
+
+## ORNL ORIGEN {#origen}
+
+Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · `@modelscript/origen` · Source: `languages/origen/src/errors.ts`
+
+| Code                                   | Rule                     | Severity                                | Message                                                                                                            |
+| :------------------------------------- | :----------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+| <span id="origen-m1001"></span>`M1001` | `syntax-error`           | <Badge type="danger" text="error" />    | Syntax error in ORIGEN deck: <code>&lt;detail&gt;</code>.                                                          |
+| <span id="origen-m2001"></span>`M2001` | `duplicate-nuclide`      | <Badge type="danger" text="error" />    | Duplicate nuclide ZAI entry '<code>&lt;zai&gt;</code>' in input inventory.                                         |
+| <span id="origen-m2002"></span>`M2002` | `missing-input-nuclides` | <Badge type="danger" text="error" />    | ORIGEN deck contains irradiation/decay steps without any input nuclide ZAI inventory.                              |
+| <span id="origen-m3001"></span>`M3001` | `invalid-zai`            | <Badge type="danger" text="error" />    | Invalid ORIGEN ZAI nuclide identifier '<code>&lt;zai&gt;</code>': <code>&lt;reason&gt;</code>.                     |
+| <span id="origen-m3002"></span>`M3002` | `negative-concentration` | <Badge type="danger" text="error" />    | Nuclide '<code>&lt;zai&gt;</code>' has negative mass or concentration (<code>&lt;value&gt;</code>).                |
+| <span id="origen-m3003"></span>`M3003` | `invalid-step-time`      | <Badge type="danger" text="error" />    | Invalid <code>&lt;card&gt;</code> step duration (<code>&lt;time&gt;</code>); duration must be positive and finite. |
+| <span id="origen-m4001"></span>`M4001` | `missing-end`            | <Badge type="warning" text="warning" /> | ORIGEN deck is missing a terminating END card.                                                                     |
+| <span id="origen-m4002"></span>`M4002` | `missing-out`            | <Badge type="warning" text="warning" /> | ORIGEN deck does not specify an OUT output control card.                                                           |
+
+## PALASM {#palasm}
+
+Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@modelscript/palasm` · Source: `languages/palasm/src/errors.ts`
+
+| Code                                   | Rule                                | Severity                                | Message                                                                                                                                     |
+| :------------------------------------- | :---------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="palasm-m1001"></span>`M1001` | `syntax-error`                      | <Badge type="danger" text="error" />    | PALASM/ABEL syntax error: <code>&lt;detail&gt;</code>.                                                                                      |
+| <span id="palasm-m2001"></span>`M2001` | `duplicate-symbol`                  | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for signal '<code>&lt;name&gt;</code>'.                                                     |
+| <span id="palasm-m2002"></span>`M2002` | `undefined-signal`                  | <Badge type="danger" text="error" />    | Signal '<code>&lt;name&gt;</code>' is referenced without a PIN or NODE declaration.                                                         |
+| <span id="palasm-m3001"></span>`M3001` | `duplicate-pin-number`              | <Badge type="danger" text="error" />    | Physical pin <code>&lt;pinNumber&gt;</code> is assigned to both '<code>&lt;firstSignal&gt;</code>' and '<code>&lt;secondSignal&gt;</code>'. |
+| <span id="palasm-m3002"></span>`M3002` | `invalid-pin-number`                | <Badge type="danger" text="error" />    | Invalid physical pin number <code>&lt;pinNumber&gt;</code> for signal '<code>&lt;signal&gt;</code>' (expected a positive integer).          |
+| <span id="palasm-m3003"></span>`M3003` | `registered-combinatorial-mismatch` | <Badge type="warning" text="warning" /> | Registered assignment ':=' used on '<code>&lt;signal&gt;</code>' which is explicitly declared combinatorial.                                |
+| <span id="palasm-m4001"></span>`M4001` | `missing-end`                       | <Badge type="warning" text="warning" /> | ABEL module '<code>&lt;moduleName&gt;</code>' is missing a terminating END statement.                                                       |
+| <span id="palasm-m4002"></span>`M4002` | `no-equations`                      | <Badge type="warning" text="warning" /> | PLD design contains no Boolean equations or state transitions.                                                                              |
+
+## NASA PDS3 {#pds3}
+
+Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** · `@modelscript/pds3` · Source: `languages/pds3/src/errors.ts`
+
+| Code                                 | Rule                      | Severity                                | Message                                                                                                                                                |
+| :----------------------------------- | :------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="pds3-m1001"></span>`M1001` | `syntax-error`            | <Badge type="danger" text="error" />    | Syntax error in PDS3 ODL label: <code>&lt;detail&gt;</code>.                                                                                           |
+| <span id="pds3-m1002"></span>`M1002` | `unclosed-block`          | <Badge type="danger" text="error" />    | Unclosed PDS3 <code>&lt;KIND&gt;</code> block '<code>&lt;name&gt;</code>'; expected END&#95;<code>&lt;KIND&gt;</code>.                                 |
+| <span id="pds3-m1003"></span>`M1003` | `mismatched-block-end`    | <Badge type="danger" text="error" />    | Mismatched block terminator '<code>&lt;actualText&gt;</code>'; expected END&#95;<code>&lt;EXPECTEDKIND&gt;</code> = <code>&lt;expectedName&gt;</code>. |
+| <span id="pds3-m2001"></span>`M2001` | `duplicate-keyword`       | <Badge type="danger" text="error" />    | Duplicate PDS3 keyword '<code>&lt;key&gt;</code>' in <code>&lt;scope&gt;</code>.                                                                       |
+| <span id="pds3-m2002"></span>`M2002` | `unexpected-end-block`    | <Badge type="danger" text="error" />    | Unexpected '<code>&lt;terminator&gt;</code>' without a matching open OBJECT or GROUP block.                                                            |
+| <span id="pds3-m3001"></span>`M3001` | `invalid-pds-version`     | <Badge type="danger" text="error" />    | Invalid PDS&#95;VERSION&#95;ID '<code>&lt;version&gt;</code>'; expected 'PDS3'.                                                                        |
+| <span id="pds3-m3002"></span>`M3002` | `missing-pds-version`     | <Badge type="danger" text="error" />    | Missing required 'PDS&#95;VERSION&#95;ID = PDS3' header attribute in PDS3 ODL label.                                                                   |
+| <span id="pds3-m3003"></span>`M3003` | `invalid-unit-expression` | <Badge type="danger" text="error" />    | Empty or malformed PDS3 unit expression '&lt;<code>&lt;unit&gt;</code>&gt;' on attribute '<code>&lt;key&gt;</code>'.                                   |
+| <span id="pds3-m4001"></span>`M4001` | `missing-end-statement`   | <Badge type="warning" text="warning" /> | PDS3 ODL label is missing a terminating 'END' statement.                                                                                               |
+| <span id="pds3-m4002"></span>`M4002` | `empty-block`             | <Badge type="warning" text="warning" /> | PDS3 <code>&lt;KIND&gt;</code> block '<code>&lt;name&gt;</code>' contains no attributes or nested blocks.                                              |
+
+## Plankalkül {#plankalkul}
+
+Konrad Zuse's historical algorithmic & relational specification. **8 rules** · `@modelscript/plankalkul` · Source: `languages/plankalkul/src/errors.ts`
+
+| Code                                       | Rule                      | Severity                                | Message                                                                                                                          |
+| :----------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="plankalkul-m1001"></span>`M1001` | `syntax-error`            | <Badge type="danger" text="error" />    | Syntax error in Plankalkul plan: <code>&lt;detail&gt;</code>.                                                                    |
+| <span id="plankalkul-m1002"></span>`M1002` | `unclosed-plan`           | <Badge type="danger" text="error" />    | Plankalkul plan '<code>&lt;planName&gt;</code>' is missing its terminating 'Fin' keyword.                                        |
+| <span id="plankalkul-m2001"></span>`M2001` | `duplicate-parameter`     | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration for '<code>&lt;name&gt;</code>' in plan signature.                               |
+| <span id="plankalkul-m2002"></span>`M2002` | `undefined-variable`      | <Badge type="danger" text="error" />    | Plankalkul variable '<code>&lt;name&gt;</code>' is referenced without declaration or prior assignment.                           |
+| <span id="plankalkul-m3001"></span>`M3001` | `invalid-type-annotation` | <Badge type="danger" text="error" />    | Invalid Plankalkul type annotation '<code>&lt;rawType&gt;</code>': <code>&lt;detail&gt;</code>.                                  |
+| <span id="plankalkul-m3002"></span>`M3002` | `read-only-input-target`  | <Badge type="danger" text="error" />    | Cannot assign to input Vorwert variable '<code>&lt;name&gt;</code>'; assign to intermediate 'Z' or result 'R' variables instead. |
+| <span id="plankalkul-m4001"></span>`M4001` | `unused-variable`         | <Badge type="warning" text="warning" /> | Plankalkul variable '<code>&lt;name&gt;</code>' is declared or computed but never read.                                          |
+| <span id="plankalkul-m4002"></span>`M4002` | `unassigned-result`       | <Badge type="warning" text="warning" /> | Result variable '<code>&lt;name&gt;</code>' declared in plan signature is never assigned via '=&gt; <code>&lt;name&gt;</code>'.  |
+
+## SAP IV / SAP2000 {#sap}
+
+Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@modelscript/sap` · Source: `languages/sap/src/errors.ts`
+
+| Code                                | Rule                       | Severity                                | Message                                                                                                                                         |
+| :---------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="sap-m1001"></span>`M1001` | `syntax-error`             | <Badge type="danger" text="error" />    | Syntax error in SAP structural model: <code>&lt;detail&gt;</code>.                                                                              |
+| <span id="sap-m1002"></span>`M1002` | `unterminated-string`      | <Badge type="danger" text="error" />    | Unterminated quoted literal in SAP table record: <code>&lt;detail&gt;</code>.                                                                   |
+| <span id="sap-m2001"></span>`M2001` | `duplicate-joint`          | <Badge type="danger" text="error" />    | Duplicate joint definition '<code>&lt;jointId&gt;</code>' in JOINT COORDINATES.                                                                 |
+| <span id="sap-m2002"></span>`M2002` | `undefined-joint`          | <Badge type="danger" text="error" />    | Joint '<code>&lt;jointId&gt;</code>' referenced in <code>&lt;context&gt;</code> is not defined in JOINT COORDINATES.                            |
+| <span id="sap-m2003"></span>`M2003` | `duplicate-frame`          | <Badge type="danger" text="error" />    | Duplicate frame element definition '<code>&lt;frameId&gt;</code>' in CONNECTIVITY - FRAME.                                                      |
+| <span id="sap-m2004"></span>`M2004` | `duplicate-material`       | <Badge type="danger" text="error" />    | Duplicate material definition '<code>&lt;materialName&gt;</code>'.                                                                              |
+| <span id="sap-m2005"></span>`M2005` | `duplicate-load-pattern`   | <Badge type="danger" text="error" />    | Duplicate load pattern '<code>&lt;patternName&gt;</code>' in LOAD PATTERNS.                                                                     |
+| <span id="sap-m3001"></span>`M3001` | `invalid-elastic-modulus`  | <Badge type="danger" text="error" />    | Material '<code>&lt;materialName&gt;</code>' must have positive elastic modulus E1 &gt; 0 (got <code>&lt;value&gt;</code>).                     |
+| <span id="sap-m3002"></span>`M3002` | `invalid-poisson-ratio`    | <Badge type="danger" text="error" />    | Material '<code>&lt;materialName&gt;</code>' has invalid Poisson's ratio U12 = <code>&lt;value&gt;</code>; expected -1.0 &lt; U12 &lt; 0.5.     |
+| <span id="sap-m3003"></span>`M3003` | `degenerate-frame-element` | <Badge type="danger" text="error" />    | Frame element '<code>&lt;frameId&gt;</code>' connects joint '<code>&lt;jointId&gt;</code>' to itself.                                           |
+| <span id="sap-m3004"></span>`M3004` | `zero-length-frame`        | <Badge type="danger" text="error" />    | Frame element '<code>&lt;frameId&gt;</code>' between '<code>&lt;jointI&gt;</code>' and '<code>&lt;jointJ&gt;</code>' has zero geometric length. |
+| <span id="sap-m4001"></span>`M4001` | `missing-end-table-data`   | <Badge type="warning" text="warning" /> | SAP2000 table deck is missing a terminating 'END TABLE DATA' marker.                                                                            |
+| <span id="sap-m4002"></span>`M4002` | `empty-model`              | <Badge type="warning" text="warning" /> | SAP structural model contains no joints, frame elements, or classic SAP IV cards.                                                               |
+
+## SCPI (IEEE 488.2) {#scpi}
+
+Standard Commands for Programmable Instruments test sequences. **9 rules** · `@modelscript/scpi` · Source: `languages/scpi/src/errors.ts`
+
+| Code                                 | Rule                       | Severity                                | Message                                                                                                                                 |
+| :----------------------------------- | :------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="scpi-m1001"></span>`M1001` | `syntax-error`             | <Badge type="danger" text="error" />    | Syntax error in SCPI/IEEE-488.2 sequence: <code>&lt;detail&gt;</code>.                                                                  |
+| <span id="scpi-m1002"></span>`M1002` | `unclosed-string`          | <Badge type="danger" text="error" />    | Unterminated string literal on line <code>&lt;line&gt;</code>.                                                                          |
+| <span id="scpi-m2001"></span>`M2001` | `unknown-common-command`   | <Badge type="danger" text="error" />    | Unknown IEEE-488.2 common command '<code>&lt;cmd&gt;</code>'.                                                                           |
+| <span id="scpi-m2002"></span>`M2002` | `invalid-subsystem-header` | <Badge type="danger" text="error" />    | Malformed SCPI subsystem header '<code>&lt;header&gt;</code>'.                                                                          |
+| <span id="scpi-m3001"></span>`M3001` | `out-of-range-setpoint`    | <Badge type="danger" text="error" />    | Invalid setpoint for '<code>&lt;header&gt;</code>': <code>&lt;detail&gt;</code>.                                                        |
+| <span id="scpi-m3002"></span>`M3002` | `missing-argument`         | <Badge type="danger" text="error" />    | SCPI command '<code>&lt;header&gt;</code>' requires at least one parameter argument.                                                    |
+| <span id="scpi-m3003"></span>`M3003` | `query-with-value`         | <Badge type="danger" text="error" />    | Invalid query usage for '<code>&lt;header&gt;</code>': <code>&lt;detail&gt;</code>.                                                     |
+| <span id="scpi-m4001"></span>`M4001` | `missing-initialization`   | <Badge type="warning" text="warning" /> | Instrument sequence modifies setpoints or performs measurements without an initial '&#42;RST', '&#42;CLS', or '&#42;IDN?' command.      |
+| <span id="scpi-m4002"></span>`M4002` | `redundant-setpoint`       | <Badge type="warning" text="warning" /> | Redundant consecutive setpoint for '<code>&lt;header&gt;</code>' without an intervening measurement, trigger, or '&#42;OPC'/'&#42;WAI'. |
+
+## SDFormat (Gazebo) {#sdf}
+
+Simulation Description Format robots, sensors & physics worlds. **9 rules** · `@modelscript/sdf` · Source: `languages/sdf/src/errors.ts`
+
+| Code                                | Rule                   | Severity                                | Message                                                                                                                   |
+| :---------------------------------- | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
+| <span id="sdf-m1001"></span>`M1001` | `syntax-error`         | <Badge type="danger" text="error" />    | Syntax error in SDF file: <code>&lt;detail&gt;</code>.                                                                    |
+| <span id="sdf-m1002"></span>`M1002` | `unclosed-expression`  | <Badge type="danger" text="error" />    | Unclosed S-expression in SDF file: <code>&lt;detail&gt;</code>.                                                           |
+| <span id="sdf-m2001"></span>`M2001` | `duplicate-instance`   | <Badge type="danger" text="error" />    | Duplicate CELL instance '<code>&lt;instanceName&gt;</code>' in DELAYFILE.                                                 |
+| <span id="sdf-m2002"></span>`M2002` | `missing-celltype`     | <Badge type="danger" text="error" />    | CELL '<code>&lt;instanceName&gt;</code>' is missing a required CELLTYPE declaration.                                      |
+| <span id="sdf-m3001"></span>`M3001` | `invalid-delay-triple` | <Badge type="danger" text="error" />    | Invalid delay triple '<code>&lt;raw&gt;</code>': <code>&lt;reason&gt;</code>.                                             |
+| <span id="sdf-m3002"></span>`M3002` | `invalid-timescale`    | <Badge type="danger" text="error" />    | Invalid TIMESCALE specification '<code>&lt;raw&gt;</code>'. Expected a positive number with unit (s, ms, us, ns, ps, fs). |
+| <span id="sdf-m3003"></span>`M3003` | `negative-delay`       | <Badge type="warning" text="warning" /> | Negative path delay (<code>&lt;value&gt;</code>) in '<code>&lt;context&gt;</code>' may cause non-causal timing behavior.  |
+| <span id="sdf-m4001"></span>`M4001` | `missing-timescale`    | <Badge type="warning" text="warning" /> | DELAYFILE header is missing a TIMESCALE clause; defaulting to 1ns.                                                        |
+| <span id="sdf-m4002"></span>`M4002` | `empty-cell`           | <Badge type="info" text="info" />       | CELL '<code>&lt;instanceName&gt;</code>' contains neither DELAY nor TIMINGCHECK blocks.                                   |
+
+## Simula 67 {#simula67}
+
+Object-oriented discrete-event process simulation language. **11 rules** · `@modelscript/simula67` · Source: `languages/simula67/src/errors.ts`
+
+| Code                                     | Rule                             | Severity                                | Message                                                                                                                                      |
+| :--------------------------------------- | :------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="simula67-m1001"></span>`M1001` | `syntax-error`                   | <Badge type="danger" text="error" />    | Syntax error in SIMULA 67 source: <code>&lt;detail&gt;</code>.                                                                               |
+| <span id="simula67-m1002"></span>`M1002` | `unbalanced-block`               | <Badge type="danger" text="error" />    | Unbalanced BEGIN/END block structure: <code>&lt;detail&gt;</code>.                                                                           |
+| <span id="simula67-m2001"></span>`M2001` | `duplicate-symbol`               | <Badge type="danger" text="error" />    | Duplicate <code>&lt;kind&gt;</code> declaration '<code>&lt;name&gt;</code>' in scope '<code>&lt;scope&gt;</code>'.                           |
+| <span id="simula67-m2002"></span>`M2002` | `undefined-symbol`               | <Badge type="danger" text="error" />    | Identifier '<code>&lt;name&gt;</code>' is not declared in the current SIMULA 67 scope.                                                       |
+| <span id="simula67-m2003"></span>`M2003` | `undefined-ref-class`            | <Badge type="danger" text="error" />    | REF(<code>&lt;className&gt;</code>) on variable '<code>&lt;varName&gt;</code>' references undeclared class '<code>&lt;className&gt;</code>'. |
+| <span id="simula67-m3001"></span>`M3001` | `discrete-op-outside-simulation` | <Badge type="danger" text="error" />    | Discrete-event primitive '<code>&lt;op&gt;</code>' requires a SIMULATION block or PROCESS class context.                                     |
+| <span id="simula67-m3002"></span>`M3002` | `invalid-hold-duration`          | <Badge type="danger" text="error" />    | HOLD duration '<code>&lt;raw&gt;</code>' must be a positive time interval (&gt; 0).                                                          |
+| <span id="simula67-m3003"></span>`M3003` | `invalid-inspect-target`         | <Badge type="danger" text="error" />    | INSPECT target '<code>&lt;target&gt;</code>' must be declared as a REF(...) reference variable.                                              |
+| <span id="simula67-m3004"></span>`M3004` | `invalid-ref-assignment`         | <Badge type="danger" text="error" />    | Invalid assignment '<code>&lt;target&gt;</code> <code>&lt;op&gt;</code> ...': <code>&lt;detail&gt;</code>.                                   |
+| <span id="simula67-m4001"></span>`M4001` | `unused-declaration`             | <Badge type="warning" text="warning" /> | Declared <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>' is never referenced.                                                          |
+| <span id="simula67-m4002"></span>`M4002` | `passivate-outside-process`      | <Badge type="warning" text="warning" /> | PASSIVATE called outside a PROCESS class; ensure active coroutine context exists.                                                            |
+
+## NAIF SPICE Kernels {#spice-kernels}
+
+NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `@modelscript/spice-kernels` · Source: `languages/spice-kernels/src/errors.ts`
+
+| Code                                          | Rule                   | Severity                                | Message                                                                                                               |
+| :-------------------------------------------- | :--------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| <span id="spice-kernels-m1001"></span>`M1001` | `syntax-error`         | <Badge type="danger" text="error" />    | Syntax error in SPICE text kernel: <code>&lt;detail&gt;</code>.                                                       |
+| <span id="spice-kernels-m1002"></span>`M1002` | `unterminated-string`  | <Badge type="danger" text="error" />    | Unterminated string literal in SPICE text kernel: <code>&lt;detail&gt;</code>.                                        |
+| <span id="spice-kernels-m1003"></span>`M1003` | `unclosed-vector`      | <Badge type="danger" text="error" />    | Unclosed vector value list '(' for kernel variable '<code>&lt;key&gt;</code>'.                                        |
+| <span id="spice-kernels-m2001"></span>`M2001` | `duplicate-assignment` | <Badge type="danger" text="error" />    | Duplicate '=' assignment for kernel variable '<code>&lt;key&gt;</code>'; use '+=' to append elements.                 |
+| <span id="spice-kernels-m2002"></span>`M2002` | `undefined-symbol`     | <Badge type="danger" text="error" />    | Undefined SPICE path symbol '<code>&lt;name&gt;</code>' referenced in KERNELS&#95;TO&#95;LOAD.                        |
+| <span id="spice-kernels-m3001"></span>`M3001` | `invalid-kernel-value` | <Badge type="danger" text="error" />    | Invalid value for kernel variable '<code>&lt;key&gt;</code>': <code>&lt;detail&gt;</code>.                            |
+| <span id="spice-kernels-m4001"></span>`M4001` | `missing-kpl-header`   | <Badge type="warning" text="warning" /> | Missing NAIF KPL/<code>&lt;TYPE&gt;</code> architecture header (e.g. KPL/PCK, KPL/FK, KPL/LSK).                       |
+| <span id="spice-kernels-m4002"></span>`M4002` | `long-variable-name`   | <Badge type="warning" text="warning" /> | Kernel variable name '<code>&lt;key&gt;</code>' (<code>&lt;len&gt;</code> chars) exceeds the NAIF 32-character limit. |
+| <span id="spice-kernels-m4003"></span>`M4003` | `unclosed-begindata`   | <Badge type="warning" text="warning" /> | SPICE &#92;begindata section is not terminated by &#92;begintext.                                                     |
+
+## ICES STRUDL {#strudl}
+
+MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@modelscript/strudl` · Source: `languages/strudl/src/errors.ts`
+
+| Code                                   | Rule                        | Severity                                | Message                                                                                                                     |
+| :------------------------------------- | :-------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| <span id="strudl-m1001"></span>`M1001` | `syntax-error`              | <Badge type="danger" text="error" />    | Syntax error in STRUDL deck: <code>&lt;detail&gt;</code>.                                                                   |
+| <span id="strudl-m2001"></span>`M2001` | `duplicate-joint`           | <Badge type="danger" text="error" />    | Duplicate joint declaration for '<code>&lt;jointId&gt;</code>' in JOINT COORDINATES.                                        |
+| <span id="strudl-m2002"></span>`M2002` | `duplicate-member`          | <Badge type="danger" text="error" />    | Duplicate member declaration for '<code>&lt;memberId&gt;</code>' in MEMBER INCIDENCES.                                      |
+| <span id="strudl-m2003"></span>`M2003` | `undefined-joint`           | <Badge type="danger" text="error" />    | Undefined joint '<code>&lt;jointId&gt;</code>' referenced in <code>&lt;context&gt;</code>.                                  |
+| <span id="strudl-m2004"></span>`M2004` | `undefined-member`          | <Badge type="danger" text="error" />    | Undefined member '<code>&lt;memberId&gt;</code>' referenced in <code>&lt;context&gt;</code>.                                |
+| <span id="strudl-m3001"></span>`M3001` | `invalid-material-constant` | <Badge type="danger" text="error" />    | Invalid material constant '<code>&lt;name&gt;</code>' value <code>&lt;value&gt;</code>; expected a strictly positive value. |
+| <span id="strudl-m3002"></span>`M3002` | `degenerate-member`         | <Badge type="danger" text="error" />    | Degenerate structural member '<code>&lt;memberId&gt;</code>': <code>&lt;detail&gt;</code>.                                  |
+| <span id="strudl-m3003"></span>`M3003` | `no-supports`               | <Badge type="danger" text="error" />    | Structural model has no SUPPORT joints; stiffness matrix would be singular.                                                 |
+| <span id="strudl-m4001"></span>`M4001` | `missing-finish`            | <Badge type="warning" text="warning" /> | STRUDL deck is missing a terminating FINISH command.                                                                        |
+| <span id="strudl-m4002"></span>`M4002` | `missing-analysis`          | <Badge type="warning" text="warning" /> | STRUDL deck defines structural geometry without a STIFFNESS ANALYSIS command.                                               |
+
+## NORAD TLE / 3LE {#tle}
+
+Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@modelscript/tle` · Source: `languages/tle/src/errors.ts`
+
+| Code                                | Rule                         | Severity                                | Message                                                                                                                                             |
+| :---------------------------------- | :--------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="tle-m1001"></span>`M1001` | `syntax-error`               | <Badge type="danger" text="error" />    | Syntax error in NORAD TLE deck: <code>&lt;detail&gt;</code>.                                                                                        |
+| <span id="tle-m1002"></span>`M1002` | `invalid-line-length`        | <Badge type="danger" text="error" />    | TLE Line <code>&lt;lineNumber&gt;</code> must be exactly 69 columns wide, found <code>&lt;actualLength&gt;</code>.                                  |
+| <span id="tle-m2001"></span>`M2001` | `duplicate-catalog-entry`    | <Badge type="danger" text="error" />    | Duplicate NORAD catalog number '<code>&lt;catalogNumber&gt;</code>' in TLE catalog.                                                                 |
+| <span id="tle-m2002"></span>`M2002` | `catalog-number-mismatch`    | <Badge type="danger" text="error" />    | Catalog number mismatch between Line 1 (<code>&lt;line1Cat&gt;</code>) and Line 2 (<code>&lt;line2Cat&gt;</code>).                                  |
+| <span id="tle-m3001"></span>`M3001` | `checksum-mismatch`          | <Badge type="danger" text="error" />    | Modulo-10 checksum mismatch on TLE Line <code>&lt;lineNumber&gt;</code>: expected <code>&lt;expected&gt;</code>, found <code>&lt;actual&gt;</code>. |
+| <span id="tle-m3002"></span>`M3002` | `element-out-of-range`       | <Badge type="danger" text="error" />    | Orbital element '<code>&lt;field&gt;</code>' value <code>&lt;value&gt;</code> is outside valid domain <code>&lt;range&gt;</code>.                   |
+| <span id="tle-m4001"></span>`M4001` | `high-eccentricity-or-decay` | <Badge type="warning" text="warning" /> | Orbital regime warning: <code>&lt;detail&gt;</code>.                                                                                                |
+| <span id="tle-m4002"></span>`M4002` | `legacy-ephemeris-type`      | <Badge type="warning" text="warning" /> | Non-standard ephemeris type '<code>&lt;ephemerisType&gt;</code>' (0 is standard SGP4/SDP4).                                                         |
+
+## VTK Legacy {#vtk}
+
+Visualization Toolkit unstructured/structured grids & field data. **8 rules** · `@modelscript/vtk` · Source: `languages/vtk/src/errors.ts`
+
+| Code                                | Rule                   | Severity                                | Message                                                                                                                    |
+| :---------------------------------- | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| <span id="vtk-m1001"></span>`M1001` | `syntax-error`         | <Badge type="danger" text="error" />    | Syntax error in Legacy VTK file: <code>&lt;detail&gt;</code>.                                                              |
+| <span id="vtk-m1002"></span>`M1002` | `missing-header`       | <Badge type="danger" text="error" />    | Missing or invalid Legacy VTK header '# vtk DataFile Version x.y' on line 1.                                               |
+| <span id="vtk-m2001"></span>`M2001` | `duplicate-field`      | <Badge type="danger" text="error" />    | Duplicate field '<code>&lt;name&gt;</code>' declared in <code>&lt;section&gt;</code> section.                              |
+| <span id="vtk-m2002"></span>`M2002` | `missing-dataset`      | <Badge type="danger" text="error" />    | Missing or invalid VTK structural directive: <code>&lt;detail&gt;</code>.                                                  |
+| <span id="vtk-m3001"></span>`M3001` | `count-mismatch`       | <Badge type="danger" text="error" />    | Count mismatch in <code>&lt;section&gt;</code>: expected <code>&lt;expected&gt;</code>, found <code>&lt;actual&gt;</code>. |
+| <span id="vtk-m3002"></span>`M3002` | `invalid-cell-index`   | <Badge type="danger" text="error" />    | Cell vertex index <code>&lt;index&gt;</code> is out of bounds for mesh with <code>&lt;pointCount&gt;</code> points.        |
+| <span id="vtk-m4001"></span>`M4001` | `missing-lookup-table` | <Badge type="warning" text="warning" /> | SCALARS field '<code>&lt;name&gt;</code>' has no explicit LOOKUP&#95;TABLE declaration; assuming 'default'.                |
+| <span id="vtk-m4002"></span>`M4002` | `non-ascii-format`     | <Badge type="warning" text="warning" /> | VTK format '<code>&lt;format&gt;</code>' is not ASCII; binary payloads are only partially inspected.                       |
+
+## Zemax ZMX {#zemax}
+
+Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** · `@modelscript/zemax` · Source: `languages/zemax/src/errors.ts`
+
+| Code                                  | Rule                       | Severity                                | Message                                                                                                                                                 |
+| :------------------------------------ | :------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="zemax-m1001"></span>`M1001` | `syntax-error`             | <Badge type="danger" text="error" />    | Syntax error in Zemax/CODE V lens prescription: <code>&lt;detail&gt;</code>.                                                                            |
+| <span id="zemax-m1002"></span>`M1002` | `invalid-numeric-data`     | <Badge type="danger" text="error" />    | Invalid numeric argument for '<code>&lt;directive&gt;</code>': <code>&lt;detail&gt;</code>.                                                             |
+| <span id="zemax-m2001"></span>`M2001` | `duplicate-surface`        | <Badge type="danger" text="error" />    | Duplicate optical surface index 'SURF <code>&lt;index&gt;</code>'.                                                                                      |
+| <span id="zemax-m2002"></span>`M2002` | `surface-out-of-context`   | <Badge type="danger" text="error" />    | Surface attribute '<code>&lt;directive&gt;</code>' appears before any SURF/S surface declaration.                                                       |
+| <span id="zemax-m3001"></span>`M3001` | `invalid-aperture`         | <Badge type="danger" text="error" />    | Entrance pupil diameter (ENPD/EPD) must be strictly positive (got <code>&lt;value&gt;</code>).                                                          |
+| <span id="zemax-m3002"></span>`M3002` | `invalid-wavelength`       | <Badge type="danger" text="error" />    | Optical wavelength must be strictly positive (got <code>&lt;value&gt;</code>).                                                                          |
+| <span id="zemax-m3003"></span>`M3003` | `invalid-surface-geometry` | <Badge type="danger" text="error" />    | Invalid geometry on surface <code>&lt;surfaceIndex&gt;</code>: <code>&lt;detail&gt;</code>.                                                             |
+| <span id="zemax-m3004"></span>`M3004` | `missing-surfaces`         | <Badge type="danger" text="error" />    | Lens prescription defines no optical surfaces (SURF/S).                                                                                                 |
+| <span id="zemax-m4001"></span>`M4001` | `missing-aperture`         | <Badge type="warning" text="warning" /> | Lens prescription omits entrance pupil diameter (ENPD/EPD); paraxial F-number will use fallback aperture.                                               |
+| <span id="zemax-m4002"></span>`M4002` | `unknown-glass`            | <Badge type="warning" text="warning" /> | Unrecognized glass catalog material '<code>&lt;glassName&gt;</code>' on surface <code>&lt;surfaceIndex&gt;</code>; defaulting refractive index to 1.50. |
+
+## OGC CityGML {#citygml}
+
+3D urban & heritage BIM semantic city modeling and CAD projection. **6 rules** · `@modelscript/citygml` · Source: `languages/citygml/src/errors.ts`
+
+| Code                                    | Rule                       | Severity                             | Message                                                                                                                                                                 |
+| :-------------------------------------- | :------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="citygml-m1001"></span>`M1001` | `parse-error`              | <Badge type="danger" text="error" /> | CityGML XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                           |
+| <span id="citygml-m1002"></span>`M1002` | `mismatched-tag`           | <Badge type="danger" text="error" /> | Mismatched closing tag '&lt;/<code>&lt;closeName&gt;</code>&gt;' for opening tag '&lt;<code>&lt;openName&gt;</code>&gt;'.                                               |
+| <span id="citygml-m3001"></span>`M3001` | `invalid-lod-tag`          | <Badge type="danger" text="error" /> | Invalid or non-standard CityGML LoD representation tag '&lt;<code>&lt;tagName&gt;</code>&gt;'; expected <code>&lt;lod1Solid&gt;</code>..<code>&lt;lod4Solid&gt;</code>. |
+| <span id="citygml-m3002"></span>`M3002` | `negative-measured-height` | <Badge type="danger" text="error" /> | Invalid <code>&lt;measuredHeight&gt;</code> value '<code>&lt;rawValue&gt;</code>'; expected a non-negative finite height.                                               |
+| <span id="citygml-m4001"></span>`M4001` | `unclosed-linear-ring`     | <Badge type="danger" text="error" /> | Unclosed <code>&lt;LinearRing&gt;</code>: first vertex (<code>&lt;firstVertex&gt;</code>) does not match last vertex (<code>&lt;lastVertex&gt;</code>).                 |
+| <span id="citygml-m4002"></span>`M4002` | `invalid-poslist-3d`       | <Badge type="danger" text="error" /> | Invalid 3D <code>&lt;posList&gt;</code> coordinate count (<code>&lt;count&gt;</code>); expected a multiple of 3 with at least 12 values.                                |
+
+## CIDOC-CRM {#cidoc-crm}
+
+ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · `@modelscript/cidoc-crm` · Source: `languages/cidoc-crm/src/errors.ts`
+
+| Code                                          | Rule                   | Severity                                | Message                                                                                                                                                                                               |
+| :-------------------------------------------- | :--------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="cidoc-crm-crm1001"></span>`CRM1001` | `parse-error`          | <Badge type="danger" text="error" />    | CIDOC-CRM syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                           |
+| <span id="cidoc-crm-crm2001"></span>`CRM2001` | `unknown-crm-class`    | <Badge type="danger" text="error" />    | Unknown CIDOC-CRM / LRMoo class '<code>&lt;className&gt;</code>'.                                                                                                                                     |
+| <span id="cidoc-crm-crm2002"></span>`CRM2002` | `unknown-crm-property` | <Badge type="danger" text="error" />    | Unknown CIDOC-CRM / LRMoo property '<code>&lt;propName&gt;</code>'.                                                                                                                                   |
+| <span id="cidoc-crm-crm2003"></span>`CRM2003` | `undefined-entity`     | <Badge type="danger" text="error" />    | Referenced entity '<code>&lt;entityId&gt;</code>' is not declared in this document.                                                                                                                   |
+| <span id="cidoc-crm-crm2004"></span>`CRM2004` | `duplicate-entity`     | <Badge type="warning" text="warning" /> | Entity or timespan '<code>&lt;entityId&gt;</code>' is declared more than once.                                                                                                                        |
+| <span id="cidoc-crm-crm3001"></span>`CRM3001` | `domain-mismatch`      | <Badge type="danger" text="error" />    | Subject '<code>&lt;subjectId&gt;</code>' of class '<code>&lt;actualClass&gt;</code>' is not compatible with domain '<code>&lt;expectedDomain&gt;</code>' of property '<code>&lt;propName&gt;</code>'. |
+| <span id="cidoc-crm-crm3002"></span>`CRM3002` | `range-mismatch`       | <Badge type="danger" text="error" />    | Object '<code>&lt;objectLabel&gt;</code>' (<code>&lt;actualClass&gt;</code>) is not compatible with range '<code>&lt;expectedRange&gt;</code>' of property '<code>&lt;propName&gt;</code>'.           |
+| <span id="cidoc-crm-crm4001"></span>`CRM4001` | `temporal-anachronism` | <Badge type="danger" text="error" />    | Temporal anachronism: activity '<code>&lt;activityId&gt;</code>' (<code>&lt;activitySpan&gt;</code>) involves '<code>&lt;personId&gt;</code>' outside lifespan (<code>&lt;lifespan&gt;</code>).       |
+| <span id="cidoc-crm-crm4002"></span>`CRM4002` | `invalid-edtf`         | <Badge type="danger" text="error" />    | Invalid EDTF date or interval expression '<code>&lt;edtf&gt;</code>'.                                                                                                                                 |
+
+## CoNLL-U {#conllu}
+
+Universal Dependencies morphological & syntactic treebank format. **7 rules** · `@modelscript/conllu` · Source: `languages/conllu/src/errors.ts`
+
+| Code                                   | Rule                 | Severity                             | Message                                                                                                                                  |
+| :------------------------------------- | :------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="conllu-c1001"></span>`C1001` | `parse-error`        | <Badge type="danger" text="error" /> | CoNLL-U syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                |
+| <span id="conllu-c2001"></span>`C2001` | `wrong-column-count` | <Badge type="danger" text="error" /> | Expected 10 tab-separated columns on line <code>&lt;lineNumber&gt;</code>, found <code>&lt;found&gt;</code>.                             |
+| <span id="conllu-c2002"></span>`C2002` | `invalid-upos`       | <Badge type="danger" text="error" /> | Invalid UD v2 UPOS tag '<code>&lt;upos&gt;</code>' on token '<code>&lt;tokenId&gt;</code>'.                                              |
+| <span id="conllu-c3001"></span>`C3001` | `head-out-of-range`  | <Badge type="danger" text="error" /> | HEAD index '<code>&lt;head&gt;</code>' on token '<code>&lt;tokenId&gt;</code>' is out of range (expected 0..<code>&lt;maxId&gt;</code>). |
+| <span id="conllu-c3002"></span>`C3002` | `dependency-cycle`   | <Badge type="danger" text="error" /> | Dependency cycle detected in sentence: <code>&lt;cyclePath&gt;</code>.                                                                   |
+| <span id="conllu-c3003"></span>`C3003` | `missing-root`       | <Badge type="danger" text="error" /> | Sentence <code>&lt;sentenceIndex&gt;</code>1 has no root token (HEAD = 0).                                                               |
+| <span id="conllu-c3004"></span>`C3004` | `multiple-roots`     | <Badge type="danger" text="error" /> | Sentence <code>&lt;value&gt;</code> has multiple root tokens (HEAD = 0): <code>&lt;value&gt;</code>.                                     |
+
+## TEI P5 / EpiDoc {#tei}
+
+Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@modelscript/tei` · Source: `languages/tei/src/errors.ts`
+
+| Code                                | Rule                    | Severity                             | Message                                                                                                                                    |
+| :---------------------------------- | :---------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="tei-m1001"></span>`M1001` | `parse-error`           | <Badge type="danger" text="error" /> | TEI XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                  |
+| <span id="tei-m1002"></span>`M1002` | `mismatched-tag`        | <Badge type="danger" text="error" /> | Mismatched closing tag '&lt;/<code>&lt;closeName&gt;</code>&gt;' for opening tag '&lt;<code>&lt;openName&gt;</code>&gt;'.                  |
+| <span id="tei-m2001"></span>`M2001` | `undeclared-witness`    | <Badge type="danger" text="error" /> | Undeclared witness siglum '<code>&lt;siglum&gt;</code>' referenced in @wit attribute.                                                      |
+| <span id="tei-m2002"></span>`M2002` | `broken-reference`      | <Badge type="danger" text="error" /> | Broken internal reference '#<code>&lt;targetId&gt;</code>' in @<code>&lt;attrName&gt;</code> attribute.                                    |
+| <span id="tei-m3001"></span>`M3001` | `missing-tei-header`    | <Badge type="danger" text="error" /> | Missing required <code>&lt;teiHeader&gt;</code> element inside <code>&lt;TEI&gt;</code>.                                                   |
+| <span id="tei-m3002"></span>`M3002` | `empty-app`             | <Badge type="danger" text="error" /> | Empty <code>&lt;app&gt;</code> apparatus entry must contain at least one <code>&lt;lem&gt;</code> or <code>&lt;rdg&gt;</code>.             |
+| <span id="tei-m4001"></span>`M4001` | `invalid-gap-attribute` | <Badge type="danger" text="error" /> | Invalid <code>&lt;gap&gt;</code> attribute @<code>&lt;attrName&gt;</code>='<code>&lt;value&gt;</code>'; expected a positive numeric value. |
+
+## MEI XML {#mei}
+
+Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** · `@modelscript/mei` · Source: `languages/mei/src/errors.ts`
+
+| Code                                    | Rule                        | Severity                                | Message                                                                                                                                                                                                                 |
+| :-------------------------------------- | :-------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="mei-mei1001"></span>`MEI1001` | `parse-error`               | <Badge type="danger" text="error" />    | MEI XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                                               |
+| <span id="mei-mei1002"></span>`MEI1002` | `mismatched-tag`            | <Badge type="danger" text="error" />    | Mismatched MEI XML closing tag '&lt;/<code>&lt;closeTag&gt;</code>&gt;' for '&lt;<code>&lt;openTag&gt;</code>&gt;'.                                                                                                     |
+| <span id="mei-mei2001"></span>`MEI2001` | `invalid-pname`             | <Badge type="danger" text="error" />    | Invalid MEI '@pname' value '<code>&lt;pname&gt;</code>'; expected a pitch name in 'a'..'g'.                                                                                                                             |
+| <span id="mei-mei2002"></span>`MEI2002` | `invalid-oct`               | <Badge type="danger" text="error" />    | Invalid MEI '@oct' value '<code>&lt;oct&gt;</code>'; expected an integer octave in '0'..'9'.                                                                                                                            |
+| <span id="mei-mei3001"></span>`MEI3001` | `empty-measure`             | <Badge type="danger" text="error" />    | Empty MEI '<code>&lt;measure&gt;</code>' (<code>&lt;measureLabel&gt;</code>) contains no notational events.                                                                                                             |
+| <span id="mei-mei3002"></span>`MEI3002` | `measure-duration-mismatch` | <Badge type="danger" text="error" />    | Duration mismatch in measure <code>&lt;measureLabel&gt;</code> (staff <code>&lt;staffLabel&gt;</code>, layer <code>&lt;layerLabel&gt;</code>): got <code>&lt;actual&gt;</code>, expected <code>&lt;expected&gt;</code>. |
+| <span id="mei-mei4001"></span>`MEI4001` | `parallel-fifths`           | <Badge type="warning" text="warning" /> | Parallel fifths between <code>&lt;voiceA&gt;</code> and <code>&lt;voiceB&gt;</code> in measure <code>&lt;measureLabel&gt;</code> (<code>&lt;detail&gt;</code>).                                                         |
+| <span id="mei-mei4002"></span>`MEI4002` | `parallel-octaves`          | <Badge type="warning" text="warning" /> | Parallel octaves between <code>&lt;voiceA&gt;</code> and <code>&lt;voiceB&gt;</code> in measure <code>&lt;measureLabel&gt;</code> (<code>&lt;detail&gt;</code>).                                                        |
+
+## ABC Notation {#abc}
+
+Compact text music notation with rational barline balance checks. **5 rules** · `@modelscript/abc` · Source: `languages/abc/src/errors.ts`
+
+| Code                                    | Rule                      | Severity                             | Message                                                                                                                                       |
+| :-------------------------------------- | :------------------------ | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="abc-abc1001"></span>`ABC1001` | `parse-error`             | <Badge type="danger" text="error" /> | ABC syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                         |
+| <span id="abc-abc2001"></span>`ABC2001` | `missing-required-header` | <Badge type="danger" text="error" /> | Missing required ABC tune header '<code>&lt;field&gt;</code>:'.                                                                               |
+| <span id="abc-abc2002"></span>`ABC2002` | `invalid-meter`           | <Badge type="danger" text="error" /> | Invalid ABC 'M:' meter '<code>&lt;value&gt;</code>'; expected 'C', 'C&#124;', 'none', or '<code>&lt;num&gt;</code>/<code>&lt;den&gt;</code>'. |
+| <span id="abc-abc2003"></span>`ABC2003` | `invalid-unit-length`     | <Badge type="danger" text="error" /> | Invalid ABC 'L:' unit note length '<code>&lt;value&gt;</code>'; expected '1/&lt;power-of-2&gt;' (e.g. '1/8', '1/16').                         |
+| <span id="abc-abc3001"></span>`ABC3001` | `bar-duration-mismatch`   | <Badge type="danger" text="error" /> | Bar <code>&lt;barNumber&gt;</code> duration mismatch: got <code>&lt;actual&gt;</code> whole note(s), expected <code>&lt;expected&gt;</code>.  |
+
+## Humdrum **kern {#humdrum}
+
+Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@modelscript/humdrum` · Source: `languages/humdrum/src/errors.ts`
+
+| Code                                    | Rule                       | Severity                                | Message                                                                                                                                                                                       |
+| :-------------------------------------- | :------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="humdrum-h1001"></span>`H1001` | `parse-error`              | <Badge type="danger" text="error" />    | Humdrum syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                     |
+| <span id="humdrum-h2001"></span>`H2001` | `inconsistent-spine-count` | <Badge type="danger" text="error" />    | Expected <code>&lt;expected&gt;</code> spine column(s) on line <code>&lt;line&gt;</code>, found <code>&lt;found&gt;</code>.                                                                   |
+| <span id="humdrum-h2002"></span>`H2002` | `missing-spine-terminator` | <Badge type="danger" text="error" />    | Missing '&#42;-' spine terminator (<code>&lt;openSpines&gt;</code> active spine(s) still open at end of stream).                                                                              |
+| <span id="humdrum-h3001"></span>`H3001` | `invalid-kern-token`       | <Badge type="danger" text="error" />    | Invalid &#42;&#42;kern token '<code>&lt;token&gt;</code>' in spine <code>&lt;spineIndex&gt;</code>1: <code>&lt;reason&gt;</code>.                                                             |
+| <span id="humdrum-h4001"></span>`H4001` | `parallel-fifths-octaves`  | <Badge type="warning" text="warning" /> | Parallel <code>&lt;kind&gt;</code> detected between spines <code>&lt;spineA&gt;</code>1 and <code>&lt;spineB&gt;</code>1 (<code>&lt;prevPair&gt;</code> -&gt; <code>&lt;currPair&gt;</code>). |
+
+## GNU LilyPond {#lilypond}
+
+Music engraving DSL with rational meter and bar-check validation. **5 rules** · `@modelscript/lilypond` · Source: `languages/lilypond/src/errors.ts`
+
+| Code                                       | Rule                     | Severity                                | Message                                                                                                                                        |
+| :----------------------------------------- | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="lilypond-ly1001"></span>`LY1001` | `parse-error`            | <Badge type="danger" text="error" />    | LilyPond syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                     |
+| <span id="lilypond-ly1002"></span>`LY1002` | `unclosed-block`         | <Badge type="danger" text="error" />    | Unclosed or unmatched LilyPond '<code>&lt;delimiter&gt;</code>' block.                                                                         |
+| <span id="lilypond-ly2001"></span>`LY2001` | `missing-version`        | <Badge type="warning" text="warning" /> | Missing '&#92;version "..."' statement; add a LilyPond version header (e.g. '&#92;version "2.24.0"').                                          |
+| <span id="lilypond-ly3001"></span>`LY3001` | `invalid-pitch-duration` | <Badge type="danger" text="error" />    | Invalid LilyPond pitch/duration token '<code>&lt;token&gt;</code>': <code>&lt;reason&gt;</code>.                                               |
+| <span id="lilypond-ly3002"></span>`LY3002` | `bar-duration-mismatch`  | <Badge type="danger" text="error" />    | Bar check failed at bar <code>&lt;barNumber&gt;</code>: got <code>&lt;actual&gt;</code> whole note(s), expected <code>&lt;expected&gt;</code>. |
+
+## MusicXML {#musicxml}
+
+Standard sheet-music interchange with exact rational measure checks. **6 rules** · `@modelscript/musicxml` · Source: `languages/musicxml/src/errors.ts`
+
+| Code                                           | Rule                        | Severity                             | Message                                                                                                                                                                                                                                                                          |
+| :--------------------------------------------- | :-------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="musicxml-mxml1001"></span>`MXML1001` | `parse-error`               | <Badge type="danger" text="error" /> | MusicXML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                                                                                                       |
+| <span id="musicxml-mxml1002"></span>`MXML1002` | `mismatched-tag`            | <Badge type="danger" text="error" /> | Mismatched MusicXML closing tag '&lt;/<code>&lt;closeTag&gt;</code>&gt;' for '&lt;<code>&lt;openTag&gt;</code>&gt;'.                                                                                                                                                             |
+| <span id="musicxml-mxml2001"></span>`MXML2001` | `undeclared-part`           | <Badge type="danger" text="error" /> | Undeclared MusicXML '&lt;part id="<code>&lt;partId&gt;</code>"&gt;' is not listed in '&lt;part-list&gt;'.                                                                                                                                                                        |
+| <span id="musicxml-mxml2002"></span>`MXML2002` | `invalid-step`              | <Badge type="danger" text="error" /> | Invalid MusicXML '<code>&lt;step&gt;</code>' value '<code>&lt;step&gt;</code>'; expected a pitch step in 'A'..'G'.                                                                                                                                                               |
+| <span id="musicxml-mxml2003"></span>`MXML2003` | `invalid-octave`            | <Badge type="danger" text="error" /> | Invalid MusicXML '<code>&lt;octave&gt;</code>' value '<code>&lt;octave&gt;</code>'; expected an integer octave in '0'..'9'.                                                                                                                                                      |
+| <span id="musicxml-mxml3001"></span>`MXML3001` | `measure-duration-mismatch` | <Badge type="danger" text="error" /> | Duration mismatch in part '<code>&lt;partId&gt;</code>' measure <code>&lt;measureNumber&gt;</code>: got <code>&lt;actual&gt;</code> division(s), expected <code>&lt;expected&gt;</code> (<code>&lt;divisions&gt;</code>&#42;<code>&lt;beats&gt;</code>&#42;4/&lt;beat-type&gt;). |
+
+## ANNIS Query Language {#annisql}
+
+Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@modelscript/annisql` · Source: `languages/annisql/src/errors.ts`
+
+| Code                                        | Rule                 | Severity                             | Message                                                                                                         |
+| :------------------------------------------ | :------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
+| <span id="annisql-aql1001"></span>`AQL1001` | `parse-error`        | <Badge type="danger" text="error" /> | ANNISQL syntax error near '<code>&lt;snippet&gt;</code>'.                                                       |
+| <span id="annisql-aql2001"></span>`AQL2001` | `undefined-node-ref` | <Badge type="danger" text="error" /> | Undefined node reference '<code>&lt;ref&gt;</code>': query defines only <code>&lt;nodeCount&gt;</code> node(s). |
+| <span id="annisql-aql2002"></span>`AQL2002` | `empty-query`        | <Badge type="danger" text="error" /> | Empty ANNISQL query; expected at least one node expression or constraint.                                       |
+| <span id="annisql-aql3001"></span>`AQL3001` | `invalid-regex`      | <Badge type="danger" text="error" /> | Invalid regular expression '/<code>&lt;pattern&gt;</code>/': <code>&lt;detail&gt;</code>                        |
+
+## CQP Corpus Query {#cqp}
+
+Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@modelscript/cqp` · Source: `languages/cqp/src/errors.ts`
+
+| Code                                    | Rule                 | Severity                             | Message                                                                                                             |
+| :-------------------------------------- | :------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| <span id="cqp-cqp1001"></span>`CQP1001` | `parse-error`        | <Badge type="danger" text="error" /> | CQP syntax error near '<code>&lt;snippet&gt;</code>'.                                                               |
+| <span id="cqp-cqp2001"></span>`CQP2001` | `unknown-within-tag` | <Badge type="danger" text="error" /> | Unknown structural 'within' tag '<code>&lt;tagName&gt;</code>'.                                                     |
+| <span id="cqp-cqp2002"></span>`CQP2002` | `empty-query`        | <Badge type="danger" text="error" /> | Empty CQP query; expected at least one token pattern or query expression.                                           |
+| <span id="cqp-cqp3001"></span>`CQP3001` | `invalid-regex`      | <Badge type="danger" text="error" /> | Invalid regular expression '<code>&lt;pattern&gt;</code>': <code>&lt;detail&gt;</code>                              |
+| <span id="cqp-cqp3002"></span>`CQP3002` | `invalid-quantifier` | <Badge type="danger" text="error" /> | Invalid quantifier bounds '&#123;<code>&lt;min&gt;</code>,<code>&lt;max&gt;</code>&#125;': minimum exceeds maximum. |
+
+## CLDF {#cldf}
+
+Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `@modelscript/cldf` · Source: `languages/cldf/src/errors.ts`
+
+| Code                                       | Rule                  | Severity                             | Message                                                         |
+| :----------------------------------------- | :-------------------- | :----------------------------------- | :-------------------------------------------------------------- |
+| <span id="cldf-cldf1001"></span>`CLDF1001` | `parse-error`         | <Badge type="danger" text="error" /> | CLDF JSON syntax error near '<code>&lt;snippet&gt;</code>'.     |
+| <span id="cldf-cldf2001"></span>`CLDF2001` | `missing-context`     | <Badge type="danger" text="error" /> | CLDF '@context' error: <code>&lt;detail&gt;</code>              |
+| <span id="cldf-cldf2002"></span>`CLDF2002` | `missing-conforms-to` | <Badge type="danger" text="error" /> | CLDF 'dc:conformsTo' error: <code>&lt;detail&gt;</code>         |
+| <span id="cldf-cldf2003"></span>`CLDF2003` | `missing-tables`      | <Badge type="danger" text="error" /> | CLDF metadata is missing required 'tables' array property.      |
+| <span id="cldf-cldf3001"></span>`CLDF3001` | `invalid-foreign-key` | <Badge type="danger" text="error" /> | Invalid CLDF foreignKeys reference: <code>&lt;detail&gt;</code> |
+
+## ELAN EAF {#elan}
+
+Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@modelscript/elan` · Source: `languages/elan/src/errors.ts`
+
+| Code                                       | Rule                       | Severity                             | Message                                                                                                                                                                            |
+| :----------------------------------------- | :------------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="elan-elan1001"></span>`ELAN1001` | `parse-error`              | <Badge type="danger" text="error" /> | ELAN EAF XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                     |
+| <span id="elan-elan1002"></span>`ELAN1002` | `mismatched-tag`           | <Badge type="danger" text="error" /> | Mismatched closing tag '&lt;/<code>&lt;closeName&gt;</code>&gt;' for opening tag '&lt;<code>&lt;openName&gt;</code>&gt;'.                                                          |
+| <span id="elan-elan2001"></span>`ELAN2001` | `undefined-time-slot`      | <Badge type="danger" text="error" /> | Undefined time slot '<code>&lt;slotId&gt;</code>' referenced in '<code>&lt;attrName&gt;</code>'.                                                                                   |
+| <span id="elan-elan2002"></span>`ELAN2002` | `missing-parent-tier`      | <Badge type="danger" text="error" /> | Tier '<code>&lt;tierId&gt;</code>' references missing PARENT&#95;REF target tier '<code>&lt;parentRef&gt;</code>'.                                                                 |
+| <span id="elan-elan2003"></span>`ELAN2003` | `undefined-annotation-ref` | <Badge type="danger" text="error" /> | Annotation '<code>&lt;annId&gt;</code>' references undefined ANNOTATION&#95;REF target '<code>&lt;refId&gt;</code>'.                                                               |
+| <span id="elan-elan3001"></span>`ELAN3001` | `inverted-time-interval`   | <Badge type="danger" text="error" /> | Inverted time interval in annotation '<code>&lt;annId&gt;</code>': <code>&lt;slot1&gt;</code> (<code>&lt;t1&gt;</code>) &gt; <code>&lt;slot2&gt;</code> (<code>&lt;t2&gt;</code>). |
+| <span id="elan-elan4001"></span>`ELAN4001` | `duplicate-time-slot-id`   | <Badge type="danger" text="error" /> | Duplicate TIME&#95;SLOT&#95;ID '<code>&lt;slotId&gt;</code>'.                                                                                                                      |
+| <span id="elan-elan4002"></span>`ELAN4002` | `duplicate-annotation-id`  | <Badge type="danger" text="error" /> | Duplicate ANNOTATION&#95;ID '<code>&lt;annId&gt;</code>'.                                                                                                                          |
+
+## Praat TextGrid {#textgrid}
+
+Phonetic speech interval and point-tier annotation format. **5 rules** · `@modelscript/textgrid` · Source: `languages/textgrid/src/errors.ts`
+
+| Code                                       | Rule                        | Severity                             | Message                                                                                                                                                                                                           |
+| :----------------------------------------- | :-------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="textgrid-tg1001"></span>`TG1001` | `parse-error`               | <Badge type="danger" text="error" /> | TextGrid syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                                        |
+| <span id="textgrid-tg2001"></span>`TG2001` | `invalid-bounds`            | <Badge type="danger" text="error" /> | Invalid time bounds in <code>&lt;scope&gt;</code>: xmin (<code>&lt;xmin&gt;</code>) exceeds xmax (<code>&lt;xmax&gt;</code>).                                                                                     |
+| <span id="textgrid-tg2002"></span>`TG2002` | `tier-out-of-bounds`        | <Badge type="danger" text="error" /> | Tier '<code>&lt;tierName&gt;</code>' bounds &#91;<code>&lt;tierMin&gt;</code>, <code>&lt;tierMax&gt;</code>&#93; exceed global TextGrid range &#91;<code>&lt;docMin&gt;</code>, <code>&lt;docMax&gt;</code>&#93;. |
+| <span id="textgrid-tg2003"></span>`TG2003` | `interval-overlap-or-order` | <Badge type="danger" text="error" /> | Interval or point ordering/overlap error in tier '<code>&lt;tierName&gt;</code>': <code>&lt;detail&gt;</code>                                                                                                     |
+| <span id="textgrid-tg2004"></span>`TG2004` | `size-mismatch`             | <Badge type="danger" text="error" /> | Size mismatch in <code>&lt;scope&gt;</code>: declared size <code>&lt;declared&gt;</code>, found <code>&lt;actual&gt;</code>.                                                                                      |
+
+## OntoLex-Lemon {#ontolex}
+
+W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@modelscript/ontolex` · Source: `languages/ontolex/src/errors.ts`
+
+| Code                                        | Rule                     | Severity                             | Message                                                                              |
+| :------------------------------------------ | :----------------------- | :----------------------------------- | :----------------------------------------------------------------------------------- |
+| <span id="ontolex-ont1001"></span>`ONT1001` | `parse-error`            | <Badge type="danger" text="error" /> | OntoLex syntax error near '<code>&lt;snippet&gt;</code>'.                            |
+| <span id="ontolex-ont2001"></span>`ONT2001` | `missing-canonical-form` | <Badge type="danger" text="error" /> | Lexical entry '<code>&lt;entryId&gt;</code>' is missing a required 'canonical' form. |
+| <span id="ontolex-ont2002"></span>`ONT2002` | `duplicate-id`           | <Badge type="danger" text="error" /> | Duplicate <code>&lt;kind&gt;</code> identifier '<code>&lt;id&gt;</code>'.            |
+| <span id="ontolex-ont2003"></span>`ONT2003` | `undefined-lexicon-ref`  | <Badge type="danger" text="error" /> | Undefined lexicon reference '<code>&lt;lexiconId&gt;</code>'.                        |
+| <span id="ontolex-ont2004"></span>`ONT2004` | `undefined-sense-ref`    | <Badge type="danger" text="error" /> | Undefined sense reference '<code>&lt;senseId&gt;</code>'.                            |
+| <span id="ontolex-ont3001"></span>`ONT3001` | `invalid-bcp47-tag`      | <Badge type="danger" text="error" /> | Invalid BCP-47 language tag '<code>&lt;tag&gt;</code>'.                              |
+
+## LMNL {#lmnl}
+
+Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@modelscript/lmnl` · Source: `languages/lmnl/src/errors.ts`
+
+| Code                                 | Rule                   | Severity                             | Message                                                                                                                                         |
+| :----------------------------------- | :--------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="lmnl-m1001"></span>`M1001` | `parse-error`          | <Badge type="danger" text="error" /> | LMNL syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                          |
+| <span id="lmnl-m2001"></span>`M2001` | `unclosed-tag`         | <Badge type="danger" text="error" /> | Unclosed LMNL range tag '&#91;<code>&lt;tagName&gt;</code>&#125;'.                                                                              |
+| <span id="lmnl-m2002"></span>`M2002` | `mismatched-tag`       | <Badge type="danger" text="error" /> | Mismatched LMNL closing tag '&#123;<code>&lt;closeName&gt;</code>&#93;' does not match open tag '&#91;<code>&lt;expectedName&gt;</code>&#125;'. |
+| <span id="lmnl-m2003"></span>`M2003` | `malformed-annotation` | <Badge type="danger" text="error" /> | Malformed LMNL annotation: <code>&lt;detail&gt;</code>.                                                                                         |
+
+## TAGML {#tagml}
+
+Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@modelscript/tagml` · Source: `languages/tagml/src/errors.ts`
+
+| Code                                  | Rule                | Severity                             | Message                                                                                                                                      |
+| :------------------------------------ | :------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="tagml-m1001"></span>`M1001` | `parse-error`       | <Badge type="danger" text="error" /> | TAGML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                      |
+| <span id="tagml-m2001"></span>`M2001` | `unclosed-tag`      | <Badge type="danger" text="error" /> | Unclosed TAGML opening tag '&#91;<code>&lt;tagName&gt;</code>&gt;'.                                                                          |
+| <span id="tagml-m2002"></span>`M2002` | `mismatched-tag`    | <Badge type="danger" text="error" /> | Mismatched TAGML closing tag '&lt;<code>&lt;closeName&gt;</code>&#93;' does not match open tag '&#91;<code>&lt;expectedName&gt;</code>&gt;'. |
+| <span id="tagml-m2003"></span>`M2003` | `mismatched-layer`  | <Badge type="danger" text="error" /> | Layer mismatch on closing tag '&lt;<code>&lt;tagName&gt;</code>+<code>&lt;value&gt;</code>&#93;'; expected '+<code>&lt;value&gt;</code>'.    |
+| <span id="tagml-m2004"></span>`M2004` | `invalid-milestone` | <Badge type="danger" text="error" /> | Invalid TAGML milestone syntax: <code>&lt;detail&gt;</code>.                                                                                 |
+| <span id="tagml-m3001"></span>`M3001` | `duplicate-id`      | <Badge type="danger" text="error" /> | Duplicate @id='<code>&lt;idValue&gt;</code>' attribute in TAGML document.                                                                    |
+
+## CITE / CTS Exchange {#cts}
+
+Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@modelscript/cts` · Source: `languages/cts/src/errors.ts`
+
+| Code                                | Rule                    | Severity                                | Message                                                                    |
+| :---------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------- |
+| <span id="cts-m1001"></span>`M1001` | `syntax-error`          | <Badge type="danger" text="error" />    | CEX syntax error: <code>&lt;detail&gt;</code>.                             |
+| <span id="cts-m2001"></span>`M2001` | `unknown-block-header`  | <Badge type="danger" text="error" />    | Unknown CEX block header '#!<code>&lt;header&gt;</code>'.                  |
+| <span id="cts-m3001"></span>`M3001` | `malformed-cts-urn`     | <Badge type="danger" text="error" />    | Malformed CTS URN '<code>&lt;urn&gt;</code>': <code>&lt;reason&gt;</code>. |
+| <span id="cts-m3002"></span>`M3002` | `duplicate-passage-urn` | <Badge type="danger" text="error" />    | Duplicate passage URN '<code>&lt;urn&gt;</code>' in #!ctsdata block.       |
+| <span id="cts-m3003"></span>`M3003` | `empty-text-passage`    | <Badge type="warning" text="warning" /> | Empty text passage for CTS URN '<code>&lt;urn&gt;</code>' in #!ctsdata.    |
+
+## BibTeX / BibLaTeX {#bibtex}
+
+Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@modelscript/bibtex` · Source: `languages/bibtex/src/errors.ts`
+
+| Code                                   | Rule                     | Severity                             | Message                                                                                                                              |
+| :------------------------------------- | :----------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="bibtex-m1001"></span>`M1001` | `parse-error`            | <Badge type="danger" text="error" /> | BibTeX syntax error near '<code>&lt;snippet&gt;</code>'.                                                                             |
+| <span id="bibtex-m2001"></span>`M2001` | `duplicate-citation-key` | <Badge type="danger" text="error" /> | Duplicate citation key '<code>&lt;key&gt;</code>'.                                                                                   |
+| <span id="bibtex-m2002"></span>`M2002` | `undefined-macro`        | <Badge type="danger" text="error" /> | Undefined @string macro '<code>&lt;macroName&gt;</code>' referenced in field '<code>&lt;fieldName&gt;</code>'.                       |
+| <span id="bibtex-m3001"></span>`M3001` | `missing-required-field` | <Badge type="danger" text="error" /> | Entry '<code>&lt;key&gt;</code>' of type @<code>&lt;entryType&gt;</code> is missing required field '<code>&lt;fieldDesc&gt;</code>'. |
+| <span id="bibtex-m3002"></span>`M3002` | `invalid-year-or-edtf`   | <Badge type="danger" text="error" /> | Invalid <code>&lt;fieldName&gt;</code> value '<code>&lt;value&gt;</code>'; expected a valid year or ISO 8601-2 EDTF expression.      |
+
+## RIS Citations {#ris}
+
+Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** · `@modelscript/ris` · Source: `languages/ris/src/errors.ts`
+
+| Code                                | Rule                 | Severity                             | Message                                                                                                                 |
+| :---------------------------------- | :------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| <span id="ris-m1001"></span>`M1001` | `parse-error`        | <Badge type="danger" text="error" /> | RIS syntax error near '<code>&lt;snippet&gt;</code>'.                                                                   |
+| <span id="ris-m2001"></span>`M2001` | `malformed-tag-line` | <Badge type="danger" text="error" /> | Malformed RIS tag line '<code>&lt;line&gt;</code>'; expected 'XX - value' (matching ^&#91;A-Z0-9&#93;&#123;2&#125; - ). |
+| <span id="ris-m3001"></span>`M3001` | `missing-ty`         | <Badge type="danger" text="error" /> | RIS record is missing opening 'TY - ' (type of reference) tag.                                                          |
+| <span id="ris-m3002"></span>`M3002` | `missing-er`         | <Badge type="danger" text="error" /> | RIS record of type '<code>&lt;refType&gt;</code>' is missing closing 'ER - ' terminator.                                |
+| <span id="ris-m3003"></span>`M3003` | `invalid-year`       | <Badge type="danger" text="error" /> | Invalid publication year '<code>&lt;value&gt;</code>' in '<code>&lt;tag&gt;</code>' tag; expected YYYY or YYYY/MM/DD/.  |
+
+## LOC MODS XML {#mods}
+
+Library of Congress bibliographic metadata schema & validation. **5 rules** · `@modelscript/mods` · Source: `languages/mods/src/errors.ts`
+
+| Code                                 | Rule                 | Severity                             | Message                                                                                                                   |
+| :----------------------------------- | :------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
+| <span id="mods-m1001"></span>`M1001` | `parse-error`        | <Badge type="danger" text="error" /> | MODS XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                |
+| <span id="mods-m1002"></span>`M1002` | `mismatched-tag`     | <Badge type="danger" text="error" /> | Mismatched closing tag '&lt;/<code>&lt;closeName&gt;</code>&gt;' for opening tag '&lt;<code>&lt;openName&gt;</code>&gt;'. |
+| <span id="mods-m3001"></span>`M3001` | `missing-title-info` | <Badge type="danger" text="error" /> | Missing required <code>&lt;titleInfo&gt;</code> element inside <code>&lt;mods&gt;</code>.                                 |
+| <span id="mods-m3002"></span>`M3002` | `missing-title`      | <Badge type="danger" text="error" /> | Missing required <code>&lt;title&gt;</code> element inside <code>&lt;titleInfo&gt;</code>.                                |
+| <span id="mods-m4001"></span>`M4001` | `invalid-role-term`  | <Badge type="danger" text="error" /> | Invalid <code>&lt;roleTerm&gt;</code>: <code>&lt;detail&gt;</code>.                                                       |
+
+## EAC-CPF {#eac-cpf}
+
+Encoded Archival Context for corporate bodies, persons & families. **7 rules** · `@modelscript/eac-cpf` · Source: `languages/eac-cpf/src/errors.ts`
+
+| Code                                    | Rule                      | Severity                             | Message                                                                                                                                                                                |
+| :-------------------------------------- | :------------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="eac-cpf-m1001"></span>`M1001` | `parse-error`             | <Badge type="danger" text="error" /> | EAC-CPF XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                          |
+| <span id="eac-cpf-m1002"></span>`M1002` | `mismatched-tag`          | <Badge type="danger" text="error" /> | Mismatched closing tag '&lt;/<code>&lt;closeName&gt;</code>&gt;' for opening tag '&lt;<code>&lt;openName&gt;</code>&gt;'.                                                              |
+| <span id="eac-cpf-m3001"></span>`M3001` | `missing-control`         | <Badge type="danger" text="error" /> | Missing required <code>&lt;control&gt;</code> element inside &lt;eac-cpf&gt;.                                                                                                          |
+| <span id="eac-cpf-m3002"></span>`M3002` | `missing-cpf-description` | <Badge type="danger" text="error" /> | Missing required <code>&lt;cpfDescription&gt;</code> element inside &lt;eac-cpf&gt;.                                                                                                   |
+| <span id="eac-cpf-m3003"></span>`M3003` | `missing-identity`        | <Badge type="danger" text="error" /> | Missing required <code>&lt;identity&gt;</code> element inside <code>&lt;cpfDescription&gt;</code>.                                                                                     |
+| <span id="eac-cpf-m4001"></span>`M4001` | `invalid-entity-type`     | <Badge type="danger" text="error" /> | Invalid <code>&lt;entityType&gt;</code> value '<code>&lt;value&gt;</code>'; expected one of <code>&lt;value&gt;</code>.                                                                |
+| <span id="eac-cpf-m4002"></span>`M4002` | `inverted-exist-dates`    | <Badge type="danger" text="error" /> | Inverted <code>&lt;existDates&gt;</code> range: <code>&lt;fromDate&gt;</code> '<code>&lt;fromDate&gt;</code>' is later than <code>&lt;toDate&gt;</code> '<code>&lt;toDate&gt;</code>'. |
+
+## EAD3 {#ead3}
+
+Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@modelscript/ead3` · Source: `languages/ead3/src/errors.ts`
+
+| Code                                 | Rule                | Severity                             | Message                                                                                                                               |
+| :----------------------------------- | :------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="ead3-m1001"></span>`M1001` | `parse-error`       | <Badge type="danger" text="error" /> | EAD3 XML syntax error near '<code>&lt;snippet&gt;</code>'.                                                                            |
+| <span id="ead3-m1002"></span>`M1002` | `mismatched-tag`    | <Badge type="danger" text="error" /> | Mismatched closing tag '&lt;/<code>&lt;closeName&gt;</code>&gt;' for opening tag '&lt;<code>&lt;openName&gt;</code>&gt;'.             |
+| <span id="ead3-m3001"></span>`M3001` | `missing-control`   | <Badge type="danger" text="error" /> | Missing required <code>&lt;control&gt;</code> element inside <code>&lt;ead&gt;</code>.                                                |
+| <span id="ead3-m3002"></span>`M3002` | `missing-archdesc`  | <Badge type="danger" text="error" /> | Missing required <code>&lt;archdesc&gt;</code> element inside <code>&lt;ead&gt;</code>.                                               |
+| <span id="ead3-m3003"></span>`M3003` | `missing-did`       | <Badge type="danger" text="error" /> | Missing required <code>&lt;did&gt;</code> element inside &lt;<code>&lt;containerTag&gt;</code>&gt;.                                   |
+| <span id="ead3-m3004"></span>`M3004` | `missing-unittitle` | <Badge type="danger" text="error" /> | Missing required <code>&lt;unittitle&gt;</code> element inside <code>&lt;did&gt;</code> of &lt;<code>&lt;containerTag&gt;</code>&gt;. |
+| <span id="ead3-m4001"></span>`M4001` | `invalid-level`     | <Badge type="danger" text="error" /> | Invalid @level='<code>&lt;value&gt;</code>' on &lt;<code>&lt;tagName&gt;</code>&gt;; expected one of <code>&lt;value&gt;</code>.      |
+
+## ISO 8601-2 EDTF {#edtf}
+
+Extended Date/Time Format for uncertain & historical chronology. **5 rules** · `@modelscript/edtf` · Source: `languages/edtf/src/errors.ts`
+
+| Code                                 | Rule                  | Severity                             | Message                                                                                                  |
+| :----------------------------------- | :-------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| <span id="edtf-m1001"></span>`M1001` | `parse-error`         | <Badge type="danger" text="error" /> | EDTF syntax error near '<code>&lt;snippet&gt;</code>'.                                                   |
+| <span id="edtf-m2001"></span>`M2001` | `inverted-interval`   | <Badge type="danger" text="error" /> | Inverted EDTF interval: start '<code>&lt;start&gt;</code>' is later than end '<code>&lt;end&gt;</code>'. |
+| <span id="edtf-m3001"></span>`M3001` | `invalid-month`       | <Badge type="danger" text="error" /> | Invalid EDTF month '<code>&lt;month&gt;</code>'; expected 01-12 or season 21-24.                         |
+| <span id="edtf-m3002"></span>`M3002` | `invalid-day`         | <Badge type="danger" text="error" /> | Invalid EDTF day '<code>&lt;day&gt;</code>' in '<code>&lt;context&gt;</code>'.                           |
+| <span id="edtf-m3003"></span>`M3003` | `malformed-qualifier` | <Badge type="danger" text="error" /> | Malformed EDTF qualifier '<code>&lt;qualifier&gt;</code>'.                                               |
+
+## Fountain {#fountain}
+
+Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** · `@modelscript/fountain` · Source: `languages/fountain/src/errors.ts`
+
+| Code                                     | Rule                      | Severity                                | Message                                                                                                 |
+| :--------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------ |
+| <span id="fountain-f1001"></span>`F1001` | `parse-error`             | <Badge type="danger" text="error" />    | Fountain syntax error near '<code>&lt;snippet&gt;</code>'.                                              |
+| <span id="fountain-f2001"></span>`F2001` | `malformed-scene-heading` | <Badge type="danger" text="error" />    | Empty or malformed scene heading '<code>&lt;heading&gt;</code>' (expected location after scene prefix). |
+| <span id="fountain-f2002"></span>`F2002` | `empty-title-key`         | <Badge type="warning" text="warning" /> | Malformed or empty title-page entry '<code>&lt;line&gt;</code>' (expected 'Key: Value').                |
+| <span id="fountain-f3001"></span>`F3001` | `orphan-dialogue`         | <Badge type="danger" text="error" />    | Dialogue or parenthetical '<code>&lt;snippet&gt;</code>' has no preceding character cue.                |
+
+## GEDCOM 5.5/7.0 {#gedcom}
+
+Genealogical data interchange with kinship & chronology checks. **5 rules** · `@modelscript/gedcom` · Source: `languages/gedcom/src/errors.ts`
+
+| Code                                   | Rule                        | Severity                             | Message                                                                                                                                                                                                 |
+| :------------------------------------- | :-------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="gedcom-g1001"></span>`G1001` | `parse-error`               | <Badge type="danger" text="error" /> | GEDCOM syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                                |
+| <span id="gedcom-g2001"></span>`G2001` | `missing-header-or-trailer` | <Badge type="danger" text="error" /> | Missing required top-level '0 <code>&lt;missing&gt;</code>' record.                                                                                                                                     |
+| <span id="gedcom-g3001"></span>`G3001` | `broken-xref`               | <Badge type="danger" text="error" /> | Broken pointer reference '<code>&lt;xref&gt;</code>' on tag '<code>&lt;tag&gt;</code>' (no matching level-0 record).                                                                                    |
+| <span id="gedcom-g4001"></span>`G4001` | `ancestor-cycle`            | <Badge type="danger" text="error" /> | Parent-child ancestor cycle detected: <code>&lt;cyclePath&gt;</code>.                                                                                                                                   |
+| <span id="gedcom-g4002"></span>`G4002` | `chronological-anachronism` | <Badge type="danger" text="error" /> | Chronological anachronism: child '<code>&lt;childId&gt;</code>' (born <code>&lt;childDate&gt;</code>) is recorded before parent '<code>&lt;parentId&gt;</code>' (born <code>&lt;parentDate&gt;</code>). |
+
+## Harris Matrix {#harris-matrix}
+
+Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · `@modelscript/harris-matrix` · Source: `languages/harris-matrix/src/errors.ts`
+
+| Code                                            | Rule                      | Severity                             | Message                                                                                                                                                                                                                                                            |
+| :---------------------------------------------- | :------------------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="harris-matrix-hm1001"></span>`HM1001` | `parse-error`             | <Badge type="danger" text="error" /> | Harris Matrix syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                                                                                                                    |
+| <span id="harris-matrix-hm2001"></span>`HM2001` | `duplicate-unit`          | <Badge type="danger" text="error" /> | Duplicate stratigraphic unit '<code>&lt;unitId&gt;</code>'.                                                                                                                                                                                                        |
+| <span id="harris-matrix-hm2002"></span>`HM2002` | `undefined-context`       | <Badge type="danger" text="error" /> | Undefined context ID '<code>&lt;targetId&gt;</code>' referenced in '<code>&lt;relation&gt;</code>' of unit '<code>&lt;unitId&gt;</code>'.                                                                                                                          |
+| <span id="harris-matrix-hm2003"></span>`HM2003` | `self-reference`          | <Badge type="danger" text="error" /> | Stratigraphic unit '<code>&lt;unitId&gt;</code>' cannot reference itself in '<code>&lt;relation&gt;</code>'.                                                                                                                                                       |
+| <span id="harris-matrix-hm3001"></span>`HM3001` | `stratigraphic-cycle`     | <Badge type="danger" text="error" /> | Stratigraphic cycle detected (including cuts/equal relations): <code>&lt;cyclePath&gt;</code>.                                                                                                                                                                     |
+| <span id="harris-matrix-hm4001"></span>`HM4001` | `chronological-inversion` | <Badge type="danger" text="error" /> | Chronological inversion: unit '<code>&lt;laterId&gt;</code>' (<code>&lt;laterEdtf&gt;</code>) is stratigraphically later than '<code>&lt;earlierId&gt;</code>' (<code>&lt;earlierEdtf&gt;</code>) via '<code>&lt;relation&gt;</code>', but dates strictly earlier. |
+
+## IIIF Presentation {#iiif}
+
+International Image Interoperability Framework manifests & canvases. **7 rules** · `@modelscript/iiif` · Source: `languages/iiif/src/errors.ts`
+
+| Code                                       | Rule                     | Severity                             | Message                                                                                                       |
+| :----------------------------------------- | :----------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| <span id="iiif-iiif1001"></span>`IIIF1001` | `parse-error`            | <Badge type="danger" text="error" /> | IIIF JSON syntax error near '<code>&lt;snippet&gt;</code>'.                                                   |
+| <span id="iiif-iiif2001"></span>`IIIF2001` | `missing-context`        | <Badge type="danger" text="error" /> | IIIF Presentation 3.0 '@context' error: <code>&lt;detail&gt;</code>                                           |
+| <span id="iiif-iiif2002"></span>`IIIF2002` | `missing-id`             | <Badge type="danger" text="error" /> | IIIF <code>&lt;resourceKind&gt;</code> is missing required 'id' string property.                              |
+| <span id="iiif-iiif2003"></span>`IIIF2003` | `missing-type`           | <Badge type="danger" text="error" /> | IIIF <code>&lt;resourceKind&gt;</code> is missing required 'type' string property.                            |
+| <span id="iiif-iiif2004"></span>`IIIF2004` | `missing-items`          | <Badge type="danger" text="error" /> | IIIF <code>&lt;resourceKind&gt;</code> is missing required 'items' array property.                            |
+| <span id="iiif-iiif3001"></span>`IIIF3001` | `invalid-media-fragment` | <Badge type="danger" text="error" /> | Invalid IIIF media fragment: <code>&lt;detail&gt;</code>                                                      |
+| <span id="iiif-iiif3002"></span>`IIIF3002` | `broken-canvas-target`   | <Badge type="danger" text="error" /> | Annotation target '<code>&lt;targetId&gt;</code>' does not reference any Canvas declared in manifest 'items'. |
+
+## Linked Places (LPF) {#lpf}
+
+GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** · `@modelscript/lpf` · Source: `languages/lpf/src/errors.ts`
+
+| Code                                | Rule                         | Severity                             | Message                                                                                                                                                         |
+| :---------------------------------- | :--------------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="lpf-l1001"></span>`L1001` | `parse-error`                | <Badge type="danger" text="error" /> | LPF JSON syntax error near '<code>&lt;snippet&gt;</code>'.                                                                                                      |
+| <span id="lpf-l2001"></span>`L2001` | `missing-feature-collection` | <Badge type="danger" text="error" /> | LPF document root must be a GeoJSON-T FeatureCollection with a 'features' array (<code>&lt;detail&gt;</code>).                                                  |
+| <span id="lpf-l2002"></span>`L2002` | `missing-feature-identity`   | <Badge type="danger" text="error" /> | Feature&#91;<code>&lt;index&gt;</code>&#93; is missing required '<code>&lt;missingField&gt;</code>'.                                                            |
+| <span id="lpf-l3001"></span>`L3001` | `inverted-timespan`          | <Badge type="danger" text="error" /> | Inverted when.timespans interval: start ('<code>&lt;startStr&gt;</code>') is later than end ('<code>&lt;endStr&gt;</code>').                                    |
+| <span id="lpf-l3002"></span>`L3002` | `coordinate-out-of-range`    | <Badge type="danger" text="error" /> | Out-of-range WGS-84 coordinate &#91;<code>&lt;lon&gt;</code>, <code>&lt;lat&gt;</code>&#93; (expected lon in &#91;-180, 180&#93; and lat in &#91;-90, 90&#93;). |
 
 ## modelscript {#modelscript}
 

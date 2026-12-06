@@ -1,0 +1,12 @@
+{
+  "id": "omola-02-dc-motor",
+  "lang": "omola",
+  "subFormats": ["omola"],
+  "difficulty": 2,
+  "title": "Electromechanical DC Motor",
+  "description": "Coupled electrical and mechanical OMOLA model featuring multi-item PARAMETER lists, an Input TERMINAL, and coupled differential equations (i', omega').",
+  "category": "Retro Engineering",
+  "tags": ["omola"],
+  "activeFile": "motor.omola",
+  "isDefaultStarter": false
+}

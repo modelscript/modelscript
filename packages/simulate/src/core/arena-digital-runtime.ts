@@ -1396,6 +1396,10 @@ function evalDigitalExpr(
         const nid = arena.interner.intern(`${baseName}[${idxs.map((x) => Math.round(x)).join(",")}]`);
         return nid >= 0 && nid < env.length ? (env[nid] ?? 0) : 0;
       }
+      const arrTargetId = resolveDigitalArrayCtorSubscriptExprId(arena, exprId, env, preEnv, loopEnv);
+      if (arrTargetId >= 0) {
+        return evalDigitalExpr(arena, arrTargetId, env, preEnv, loopEnv);
+      }
       return evaluateArenaRuntime(arena, exprId, env, preEnv);
     }
     case ExprKind.Call: {
@@ -1581,6 +1585,46 @@ export function collectAlgorithmWrittenVarIdxs(arena: DAEBuilder): Set<number> {
 
 const DIGITAL_BREAK_SIGNAL = new Error("DIGITAL_BREAK_SIGNAL");
 
+function resolveDigitalArrayCtorSubscriptExprId(
+  arena: DAEBuilder,
+  exprId: number,
+  env: Float64Array,
+  preEnv: Float64Array,
+  loopEnv?: Map<string, number>,
+): number {
+  let rootBaseId = arena.getExprData1(exprId);
+  const subExprChain: number[] = [exprId];
+  while (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.Subscript) {
+    subExprChain.unshift(rootBaseId);
+    rootBaseId = arena.getExprData1(rootBaseId);
+  }
+  if (rootBaseId < 0 || arena.getExprKind(rootBaseId) !== ExprKind.ArrayCtor) {
+    return -1;
+  }
+  let curId = rootBaseId;
+  for (const subNodeId of subExprChain) {
+    const firstSub = arena.getExprLeft(subNodeId);
+    const rawCount = arena.getExprRight(subNodeId);
+    const subCount =
+      rawCount > 0 && rawCount !== 0xffffffff ? rawCount : firstSub >= 0 && firstSub !== 0xffffffff ? 1 : 0;
+    for (let s = 0; s < subCount; s++) {
+      if (curId < 0 || arena.getExprKind(curId) !== ExprKind.ArrayCtor) {
+        return -1;
+      }
+      const sExpr = getSubscriptArgExprId(arena, subNodeId, firstSub, s);
+      const idx0 = Math.round(evalDigitalExpr(arena, sExpr, env, preEnv, loopEnv)) - 1;
+      const count = arena.getExprData1(curId);
+      if (!Number.isFinite(idx0) || idx0 < 0 || idx0 >= count) {
+        return -1;
+      }
+      const redirect = arena.getExprRight(curId);
+      const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : curId;
+      curId = idx0 === 0 ? arena.getExprLeft(curId) : arena.getExprLeft(baseId + idx0);
+    }
+  }
+  return curId;
+}
+
 function readArrayCtorElements(
   arena: DAEBuilder,
   sourceExprId: number,
@@ -1683,7 +1727,13 @@ function evalDigitalSourceVector(
   }
   if (srcKind === ExprKind.Subscript) {
     const baseName = resolveSubscriptBaseName(arena, sourceExprId);
-    if (!baseName) return null;
+    if (!baseName) {
+      const arrTargetId = resolveDigitalArrayCtorSubscriptExprId(arena, sourceExprId, env, preEnv, loopEnv);
+      if (arrTargetId >= 0 && arena.getExprKind(arrTargetId) === ExprKind.ArrayCtor) {
+        return readArrayCtorElements(arena, arrTargetId, env, preEnv, loopEnv);
+      }
+      return null;
+    }
     const coords = expandSubscriptCoords(arena, sourceExprId, env, preEnv, loopEnv);
     if (coords.length === 0) return null;
     if (coords.length > 1) {

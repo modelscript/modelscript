@@ -1,0 +1,25 @@
+// Sample W3C OntoLex-Lemon / TEI Lex-0 computational lexicon
+prefix dbp: <http://dbpedia.org/resource/>;
+prefix lexinfo: <http://www.lexinfo.net/ontology/3.0/lexinfo#>;
+
+lexicon en_lex {
+  language: "en-US";
+}
+
+entry dog_n {
+  lexicon: en_lex;
+  pos: "noun";
+  canonical: "dog"@en-US;
+  form "dogs"@en-US;
+  sense dog_animal {
+    evokes: dbp:Dog;
+    definition: "A domesticated carnivorous mammal of the family Canidae.";
+    reference: <http://dbpedia.org/resource/Dog>;
+  }
+  sense dog_follow {
+    evokes: dbp:Pursuit;
+    definition: "To follow closely and persistently.";
+    reference: <http://example.org/concepts/Follow>;
+    relatedSense: dog_animal;
+  }
+}

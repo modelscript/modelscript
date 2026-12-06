@@ -1,0 +1,12 @@
+{
+  "id": "plankalkul-01-max-of-two",
+  "lang": "plankalkul",
+  "subFormats": ["plankalkul"],
+  "difficulty": 1,
+  "title": "Plankalkul Maximum of Two Values",
+  "description": "Computes the maximum of two 16-bit inputs V0 and V1 into result R0 using guarded Plankalkul conditional arrows.",
+  "category": "Retro Engineering",
+  "tags": ["plankalkul"],
+  "activeFile": "max2.pk",
+  "isDefaultStarter": true
+}

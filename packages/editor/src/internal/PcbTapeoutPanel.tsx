@@ -44,6 +44,7 @@ import {
 import { createCrossProbeChannel } from "./ecad-cross-probe";
 import { InteractivePcbCanvas } from "./InteractivePcbCanvas";
 import { InteractiveSchematicCanvas } from "./InteractiveSchematicCanvas";
+import { PcbStudioOverlay } from "./PcbStudioPanels";
 
 export interface PcbTapeoutPanelProps {
   source: string;
@@ -681,7 +682,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
   onOpenInVr,
 }) => {
   const isDark = colorMode === "dark";
-  const [panelMode, setPanelMode] = useState<"tapeout" | "editor">(initialMode);
+  const [panelMode, setPanelMode] = useState<"tapeout" | "editor" | "studio">(initialMode);
   const [drcPreset, setDrcPreset] = useState<"standard" | "hdi">("standard");
   const [autoRoute, setAutoRoute] = useState<boolean>(true);
   const [layerPeelMm, setLayerPeelMm] = useState<number>(0);
@@ -1009,6 +1010,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
               [
                 { id: "tapeout", label: "Tapeout & Fab" },
                 { id: "editor", label: isKiCadSchematic ? "Interactive Schematic" : "Interactive PCB" },
+                { id: "studio", label: "AI & Studio" },
               ] as const
             ).map((m) => (
               <button
@@ -1168,7 +1170,24 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
         <div style={{ color: palette.muted, padding: "12px 0" }}>Running PCB tapeout &amp; verification…</div>
       )}
 
-      {panelMode === "editor" ? (
+      {panelMode === "studio" ? (
+        <PcbStudioOverlay
+          kicadSexpr={dialect === "kicad" && !isKiCadSchematic ? source : undefined}
+          layout={tapeout?.layout ?? null}
+          colorMode={colorMode}
+          onApplyPcb={(kicadPcb, kicadSch) => {
+            onSourceChange?.(kicadPcb);
+            if (kicadSch && activeFileName) {
+              const schName = activeFileName.replace(/\.kicad_pcb$/i, ".kicad_sch");
+              if (schName !== activeFileName) {
+                onUpdateProjectFile?.(schName, kicadSch);
+              }
+            }
+            setPanelMode("tapeout");
+          }}
+          onClose={() => setPanelMode("tapeout")}
+        />
+      ) : panelMode === "editor" ? (
         isKiCadSchematic ? (
           <InteractiveSchematicCanvas
             source={source}

@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export {
+  AsyncCegarScheduler,
+  getSharedAsyncCegarScheduler,
+  type AsyncCegarResult,
+  type AsyncCegarSchedulerOptions,
+  type AsyncCegarTask,
+} from "./async-cegar-scheduler.js";
 export * from "./cad-metrics-service.js";
 export {
   CollaborationDocumentSession,
@@ -18,6 +25,7 @@ export * from "./polyglot-workspace-verifier.js";
 export * from "./probabilistic-verdict-service.js";
 export * from "./reasoner-service.js";
 export * from "./server-lifecycle.js";
+export * from "./sysml-polyglot-oracle-runner.js";
 export * from "./validation-service.js";
 export * from "./workspace-linter-dispatch.js";
 export * from "./workspace-manager.js";

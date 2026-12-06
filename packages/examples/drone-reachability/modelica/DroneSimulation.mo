@@ -1,16 +1,16 @@
 model DroneSimulation "Drone flight dynamics linked to SysML v2, CAD, FEA, and CFD"
   // Multi-domain parameterization via TGG & Nelson-Oppen Theory Coordination:
   parameter Real m = 1.2 "Total mass [kg] (FEA structural oracle)"
-    annotation(twin = "SysML2::DroneReachabilitySystem::DroneAssembly.totalMass");
+    annotation(__modelscript(thread = "<- SysML2::DroneReachabilitySystem::DroneAssembly.totalMass"));
   parameter Real A = 0.03 "Frontal area [m²] (CAD procedural geometry)"
-    annotation(twin = "SysML2::DroneReachabilitySystem::DroneAssembly.totalFrontalArea");
+    annotation(__modelscript(thread = "<- SysML2::DroneReachabilitySystem::DroneAssembly.totalFrontalArea"));
   parameter Real Cd = 0.80 "Drag coefficient (CFD surface pressure simulation)"
-    annotation(twin = "SysML2::DroneReachabilitySystem::DroneAssembly.aeroDragCoeff");
+    annotation(__modelscript(thread = "<- SysML2::DroneReachabilitySystem::DroneAssembly.aeroDragCoeff"));
   parameter Real rho = 1.225 "Air density [kg/m³]";
 
   // Closed-loop flight ceiling climb autopilot:
   parameter Real z_target = 11.0 "Ceiling altitude setpoint [m]"
-    annotation(twin = "SysML2::DroneReachabilitySystem::FlightCeilingRequirement.z_target");
+    annotation(__modelscript(thread = "<- SysML2::DroneReachabilitySystem::FlightCeilingRequirement.z_target"));
   parameter Real kz = 3.1 "Altitude feedback gain [N/m]";
   parameter Real kv = 1.35 "Velocity damping gain [N/(m/s)]";
 

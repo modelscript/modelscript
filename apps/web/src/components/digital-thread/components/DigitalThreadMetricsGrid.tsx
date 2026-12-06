@@ -13,7 +13,7 @@ export const DigitalThreadMetricsGrid: React.FC<DigitalThreadMetricsGridProps> =
   return (
     <MetricsGrid>
       <MetricCard>
-        <MetricLabel>Total Digital Thread Twins</MetricLabel>
+        <MetricLabel>Total Digital Thread Links</MetricLabel>
         <MetricValue>
           <SyncIcon size={24} fill="#06b6d4" />
           {metrics.total}

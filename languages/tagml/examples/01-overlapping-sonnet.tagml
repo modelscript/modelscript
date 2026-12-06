@@ -1,0 +1,9 @@
+[! Overlapping syntactic and metrical layers in TAGML !]
+[text+doc @id="doc-1">
+[lg+verse type="sonnet">
+[l+verse n="1">[s+syntax>Shall I compare thee <l]
+[l+verse n="2">to a summer's day?<s]<l]
+[l+verse n="3">[q+speech speaker="poet">Thou art more lovely<l]
+[l+verse n="4">and more temperate.<q]<l]
+<lg]
+<text]

@@ -761,7 +761,7 @@ export class WorkspaceManager {
 
   /**
    * Automatically discovers cross-language links, requirement bindings, and matching scalar parameters
-   * for `uri` from source CSTs, imports, `@twin`/`implements` annotations, and `UnifiedWorkspace` symbols,
+   * for `uri` from source CSTs, imports, `@thread`/`implements` annotations, and `UnifiedWorkspace` symbols,
    * registering hypergraph slots and formal theory constraints in `this.coordinator`.
    */
   public discoverThreadsForDocument(

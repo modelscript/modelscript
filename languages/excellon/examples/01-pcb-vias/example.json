@@ -1,0 +1,12 @@
+{
+  "id": "excellon-01-pcb-vias",
+  "lang": "excellon",
+  "subFormats": ["excellon"],
+  "difficulty": 1,
+  "title": "PCB Via Drill Array (Imperial TZ)",
+  "description": "Standard imperial Excellon Format 2 NC drill file defining two carbide drill bits (15 mil vias and 35 mil mounting holes) with trailing-zero preservation.",
+  "category": "Retro Engineering",
+  "tags": ["excellon"],
+  "activeFile": "vias.drl",
+  "isDefaultStarter": true
+}

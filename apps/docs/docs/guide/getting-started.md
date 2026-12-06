@@ -211,7 +211,7 @@ msx verify DroneSimulation drone_specs.sysml DroneSimulation.mo --contracts --si
 
 # Inspect the multi-domain digital thread alignment graph and verify twin parity
 msx polyglot thread DroneSimulation.mo
-msx polyglot check-twins drone_specs.sysml DroneSimulation.mo
+msx polyglot check-threads drone_specs.sysml DroneSimulation.mo
 
 # Export a regulatory Design History File (DHF) compliance status summary
 msx dhf status drone_specs.sysml DroneSimulation.mo

@@ -3164,8 +3164,8 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         width: "100%",
         height: "100%",
         overflowY: "auto",
-        padding: "16px 20px 28px 20px",
-        gap: 18,
+        padding: "12px 16px 20px 16px",
+        gap: 12,
         backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
         color: textPrimary,
         fontSize: 14,
@@ -3178,13 +3178,13 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 12,
-          paddingBottom: 12,
+          gap: 10,
+          paddingBottom: 8,
           borderBottom: `1px solid ${borderCol}`,
         }}
       >
         <div>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>{analysis.domainLabel}</div>
+          <div style={{ fontSize: 15, fontWeight: 700 }}>{analysis.domainLabel}</div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

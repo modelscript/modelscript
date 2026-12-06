@@ -27,6 +27,7 @@ import {
   formatSysML2Value,
   fromJsNumber,
   fromNumberLiteralText,
+  isNumericValue,
   makeUndecided,
   modSysML2Values,
   mulSysML2Values,
@@ -83,6 +84,37 @@ export interface MultiplicityBounds {
 }
 
 const MAX_CALC_DEPTH = 64;
+
+function exactBigIntSqrt(n: bigint): bigint | null {
+  if (n < 0n) return null;
+  if (n < 2n) return n;
+  let x = n;
+  let y = (x + 1n) >> 1n;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) >> 1n;
+  }
+  return x * x === n ? x : null;
+}
+
+function exactSqrtRational(r: Rational): Rational | null {
+  if (r.isNegative()) return null;
+  const sn = exactBigIntSqrt(r.num);
+  const sd = exactBigIntSqrt(r.den);
+  if (sn === null || sd === null) return null;
+  return new Rational(sn, sd);
+}
+
+function formatSiDimensionUnit(dim: readonly number[]): string {
+  const labels = ["m", "kg", "s", "A", "K", "mol", "cd"];
+  const parts: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const exp = dim[i] ?? 0;
+    if (exp === 0) continue;
+    parts.push(exp === 1 ? labels[i]! : `${labels[i]}^${exp}`);
+  }
+  return parts.length > 0 ? parts.join("*") : "1";
+}
 
 function isPackageLike(entry: SymbolEntry): boolean {
   return entry.ruleName === "Package" || entry.ruleName === "LibraryPackage" || entry.kind === "Module";
@@ -298,9 +330,33 @@ export function extractBodyResultExpressionText(db: QueryDB, entry: SymbolEntry)
 
 export class SysML2ModelEvaluator {
   public readonly db: QueryDB;
+  private readonly featureReportCache = new Map<string, EvaluationReport>();
 
   constructor(db: QueryDB) {
     this.db = db;
+  }
+
+  public clearCache(): void {
+    this.featureReportCache.clear();
+  }
+
+  private buildFeatureCacheKey(sym: SymbolEntry, ctx: ModelEvalContext): string {
+    const stackKey = ctx.featuringStack.map((s) => s.id).join(",");
+    let localsKey = "";
+    if (ctx.locals.size > 0) {
+      localsKey = Array.from(ctx.locals.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([k, v]) => `${k}=${v.kind}:${formatSysML2Value(v)}`)
+        .join(";");
+    }
+    let aliasesKey = "";
+    if (ctx.symbolAliases && ctx.symbolAliases.size > 0) {
+      aliasesKey = Array.from(ctx.symbolAliases.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([k, s]) => `${k}=${s.id}`)
+        .join(";");
+    }
+    return `${sym.id}|${stackKey}|${localsKey}|${aliasesKey}`;
   }
 
   public createContext(featuringStack: SymbolEntry[] = [], locals?: Record<string, SysML2Value>): ModelEvalContext {
@@ -476,6 +532,10 @@ export class SysML2ModelEvaluator {
 
   /** Evaluates a feature symbol (e.g. `Demo::carTotal`) to an exact `SysML2Value`. */
   public evaluateFeature(sym: SymbolEntry, ctx: ModelEvalContext = this.createContext()): SysML2Value {
+    return this.evaluateFeatureReport(sym, ctx).value;
+  }
+
+  private evaluateFeatureUncached(sym: SymbolEntry, ctx: ModelEvalContext): SysML2Value {
     const owner = ctx.featuringStack[ctx.featuringStack.length - 1];
     const visitKey = `${sym.id}:${owner?.id ?? "root"}`;
     if (ctx.visiting.has(visitKey)) {
@@ -852,6 +912,13 @@ export class SysML2ModelEvaluator {
             }
           }
         }
+        // Check KerML Time::TimeOf / Time::DurationOf on occurrence symbols before evaluating args
+        if ((shortFn === "timeof" || shortFn === "durationof") && node.args.length >= 1) {
+          const targetRef = this.resolveSymbolFromAst(node.args[0]!, ctx, lexicalScopeId);
+          if (targetRef) {
+            return this.evaluateOccurrenceTiming(shortFn, targetRef.sym, ctx, targetRef.stack);
+          }
+        }
         const argVals = node.args.map((a) => this.evaluateAst(a, ctx, lexicalScopeId));
         return this.evalIntrinsic(shortFn, argVals);
       }
@@ -866,8 +933,9 @@ export class SysML2ModelEvaluator {
           if (fnLower === "select" || fnLower === "reject") {
             const kept: SysML2Value[] = [];
             for (const item of items) {
-              const nextLocals = new Map(ctx.locals);
-              nextLocals.set(p0, item);
+              const baseLocals = new Map(ctx.locals);
+              baseLocals.set(p0, item);
+              const nextLocals = this.bindLambdaLocals(node.lambda, baseLocals, ctx, lexicalScopeId);
               const res = unwrapSingletonSequence(
                 this.evaluateAst(node.lambda.body, { ...ctx, locals: nextLocals }, lexicalScopeId),
               );
@@ -883,8 +951,9 @@ export class SysML2ModelEvaluator {
             return {
               kind: "sequence",
               items: items.map((item) => {
-                const nextLocals = new Map(ctx.locals);
-                nextLocals.set(p0, item);
+                const baseLocals = new Map(ctx.locals);
+                baseLocals.set(p0, item);
+                const nextLocals = this.bindLambdaLocals(node.lambda!, baseLocals, ctx, lexicalScopeId);
                 return this.evaluateAst(node.lambda!.body, { ...ctx, locals: nextLocals }, lexicalScopeId);
               }),
             };
@@ -892,8 +961,9 @@ export class SysML2ModelEvaluator {
           if (fnLower === "forall" || fnLower === "exists") {
             let undecidedSeen: SysML2Value | null = null;
             for (const item of items) {
-              const nextLocals = new Map(ctx.locals);
-              nextLocals.set(p0, item);
+              const baseLocals = new Map(ctx.locals);
+              baseLocals.set(p0, item);
+              const nextLocals = this.bindLambdaLocals(node.lambda, baseLocals, ctx, lexicalScopeId);
               const res = unwrapSingletonSequence(
                 this.evaluateAst(node.lambda.body, { ...ctx, locals: nextLocals }, lexicalScopeId),
               );
@@ -911,9 +981,10 @@ export class SysML2ModelEvaluator {
             const p1 = node.lambda.params[1] ?? "y";
             let acc = items[0]!;
             for (let i = 1; i < items.length; i++) {
-              const nextLocals = new Map(ctx.locals);
-              nextLocals.set(p0, acc);
-              nextLocals.set(p1, items[i]!);
+              const baseLocals = new Map(ctx.locals);
+              baseLocals.set(p0, acc);
+              baseLocals.set(p1, items[i]!);
+              const nextLocals = this.bindLambdaLocals(node.lambda, baseLocals, ctx, lexicalScopeId);
               acc = this.evaluateAst(node.lambda.body, { ...ctx, locals: nextLocals }, lexicalScopeId);
               if (acc.kind === "undecided") return acc;
             }
@@ -1002,7 +1073,28 @@ export class SysML2ModelEvaluator {
       }
       case "LambdaExpr":
         return makeUndecided("unsupported_construct", "Standalone lambda cannot be evaluated without application");
+      case "QuantifiedExpr":
+        return makeUndecided(
+          "unsupported_construct",
+          `Unbounded quantifier '${node.quantifier} ${node.varName}' requires formal solver verification`,
+        );
     }
+  }
+
+  private bindLambdaLocals(
+    lambda: Extract<SysML2ExprAst, { kind: "LambdaExpr" }>,
+    baseLocals: Map<string, SysML2Value>,
+    ctx: ModelEvalContext,
+    scopeId: number | null,
+  ): Map<string, SysML2Value> {
+    const nextLocals = new Map(baseLocals);
+    if (lambda.localBindings) {
+      for (const b of lambda.localBindings) {
+        const val = this.evaluateAst(b.expr, { ...ctx, locals: nextLocals }, scopeId);
+        nextLocals.set(b.name, val);
+      }
+    }
+    return nextLocals;
   }
 
   private resolveCalcSymbol(name: string, scopeId: number | null): SymbolEntry | null {
@@ -1227,6 +1319,117 @@ export class SysML2ModelEvaluator {
     );
   }
 
+  private resolveSymbolFromAst(
+    ast: SysML2ExprAst,
+    ctx: ModelEvalContext,
+    lexicalScopeId: number | null,
+  ): { sym: SymbolEntry; stack: SymbolEntry[] } | null {
+    if (ast.kind === "Identifier") {
+      if (ctx.locals.has(ast.name)) return null;
+      if (ast.name.includes(".")) {
+        const parts = ast.name.split(".");
+        let cur: SymbolEntry | null =
+          ctx.symbolAliases?.get(parts[0]!) ??
+          this.resolveInFeaturingStack(parts[0]!, ctx)?.sym ??
+          this.resolveQualified(parts[0]!, lexicalScopeId);
+        const stack = [...ctx.featuringStack];
+        for (let i = 1; i < parts.length && cur; i++) {
+          stack.push(cur);
+          cur = this.findMemberSymbol(cur, parts[i]!);
+        }
+        return cur ? { sym: cur, stack } : null;
+      }
+      const hit =
+        ctx.symbolAliases?.get(ast.name) ??
+        this.resolveInFeaturingStack(ast.name, ctx)?.sym ??
+        this.resolveQualified(ast.name, lexicalScopeId);
+      return hit ? { sym: hit, stack: [...ctx.featuringStack] } : null;
+    }
+    if (ast.kind === "MemberExpr") {
+      const parent = this.resolveSymbolFromAst(ast.target, ctx, lexicalScopeId);
+      if (!parent) return null;
+      const mem = this.findMemberSymbol(parent.sym, ast.member);
+      return mem ? { sym: mem, stack: [...parent.stack, parent.sym] } : null;
+    }
+    return null;
+  }
+
+  private evaluateOccurrenceTiming(
+    fnName: "timeof" | "durationof",
+    occSym: SymbolEntry,
+    ctx: ModelEvalContext,
+    baseStack: SymbolEntry[],
+  ): SysML2Value {
+    const occCtx: ModelEvalContext = { ...ctx, featuringStack: [...baseStack, occSym] };
+
+    const evalMemberAttr = (names: readonly string[]): SysML2Value | null => {
+      for (const name of names) {
+        const mem = this.findMemberSymbol(occSym, name);
+        if (!mem) continue;
+        const val = unwrapSingletonSequence(this.evaluateFeature(mem, occCtx));
+        if (val.kind !== "undecided") return val;
+      }
+      return null;
+    };
+
+    const evalMetadataTiming = (names: readonly string[]): SysML2Value | null => {
+      const nameSet = new Set(names.map((n) => n.toLowerCase()));
+      for (const cls of this.collectTypeChain(occSym)) {
+        for (const c of this.db.childrenOf(cls.id)) {
+          if (c.ruleName !== "MetadataUsage" && c.ruleName !== "PrefixMetadataUsage") continue;
+          for (const f of this.db.childrenOf(c.id)) {
+            const fname = getEffectiveMemberName(this.db, f).toLowerCase();
+            if (!nameSet.has(fname)) continue;
+            const valText = extractFeatureValueExpressionText(this.db, f);
+            if (!valText) continue;
+            const v = unwrapSingletonSequence(this.evaluateExpression(valText, cls));
+            if (v.kind !== "undecided") return v;
+          }
+          const rawMeta = this.db.cstText(c.startOffset, c.endOffset, c) ?? "";
+          const openIdx = rawMeta.indexOf("{");
+          const closeIdx = rawMeta.lastIndexOf("}");
+          if (openIdx !== -1 && closeIdx > openIdx) {
+            const body = rawMeta.slice(openIdx + 1, closeIdx);
+            for (const stmt of body.split(";")) {
+              const m = /^\s*(?:(?:redefines|:>>)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(stmt.trim());
+              if (!m || !nameSet.has(m[1]!.toLowerCase())) continue;
+              const v = unwrapSingletonSequence(this.evaluateExpression(m[2]!.trim(), cls));
+              if (v.kind !== "undecided") return v;
+            }
+          }
+        }
+      }
+      return null;
+    };
+
+    const occDisplay = getEffectiveMemberName(this.db, occSym) || occSym.name;
+    if (fnName === "timeof") {
+      const direct = evalMemberAttr(["startTime", "start", "time"]);
+      if (direct) return direct;
+      const meta = evalMetadataTiming(["startTime", "start", "time"]);
+      if (meta) return meta;
+      return makeUndecided("unbound_feature", `Occurrence '${occDisplay}' has no bound time`, occSym.name);
+    }
+
+    const directDur = evalMemberAttr(["duration"]);
+    if (directDur) return directDur;
+    const endAttr = evalMemberAttr(["endTime", "end"]);
+    const startAttr = evalMemberAttr(["startTime", "start"]);
+    if (endAttr && startAttr) {
+      const diff = subSysML2Values(endAttr, startAttr);
+      if (diff.kind !== "undecided") return diff;
+    }
+    const metaDur = evalMetadataTiming(["duration"]);
+    if (metaDur) return metaDur;
+    const metaEnd = evalMetadataTiming(["endTime", "end"]);
+    const metaStart = evalMetadataTiming(["startTime", "start"]);
+    if (metaEnd && metaStart) {
+      const diff = subSysML2Values(metaEnd, metaStart);
+      if (diff.kind !== "undecided") return diff;
+    }
+    return makeUndecided("unbound_feature", `Occurrence '${occDisplay}' has no bound duration`, occSym.name);
+  }
+
   private evalIntrinsic(fnName: string, args: SysML2Value[]): SysML2Value {
     const flatItems = (v: SysML2Value): readonly SysML2Value[] => (v.kind === "sequence" ? v.items : [v]);
     if (fnName === "sum") {
@@ -1275,8 +1478,151 @@ export class SysML2ModelEvaluator {
       if (a.kind === "undecided") return a;
       return { kind: "string", value: a.kind === "string" ? a.value : formatSysML2Value(a) };
     }
+    if (fnName === "timeof" || fnName === "durationof") {
+      const occ = args[0];
+      if (!occ) {
+        return makeUndecided("unbound_feature", `Missing occurrence argument in '${fnName}()'`);
+      }
+      if (occ.kind === "undecided") {
+        return occ.reason === "unbound_feature" ? occ : makeUndecided("unbound_feature", occ.message, occ.symbol);
+      }
+      if (occ.kind === "instance") {
+        if (fnName === "timeof") {
+          const t = occ.fields.get("startTime") ?? occ.fields.get("start") ?? occ.fields.get("time");
+          if (t && t.kind !== "undecided") return t;
+        } else {
+          const d = occ.fields.get("duration");
+          if (d && d.kind !== "undecided") return d;
+          const end = occ.fields.get("endTime") ?? occ.fields.get("end");
+          const start = occ.fields.get("startTime") ?? occ.fields.get("start");
+          if (end && start && end.kind !== "undecided" && start.kind !== "undecided") {
+            return subSysML2Values(end, start);
+          }
+        }
+      }
+      return makeUndecided("unbound_feature", `Occurrence has no bound ${fnName === "timeof" ? "time" : "duration"}`);
+    }
     for (const a of args) {
       if (a.kind === "undecided") return a;
+    }
+    if (fnName === "dot") {
+      if (args.length !== 2 || args[0]!.kind !== "sequence" || args[1]!.kind !== "sequence") {
+        return makeUndecided("unsupported_construct", "dot(u, v) requires two sequence/vector operands");
+      }
+      const u = args[0]!.items;
+      const v = args[1]!.items;
+      if (u.length !== v.length) {
+        return makeUndecided("unsupported_construct", `dot() vector length mismatch (${u.length} vs ${v.length})`);
+      }
+      for (let i = 0; i < u.length; i++) {
+        if (
+          (!isNumericValue(u[i]!) && u[i]!.kind !== "quantity") ||
+          (!isNumericValue(v[i]!) && v[i]!.kind !== "quantity")
+        ) {
+          return makeUndecided("unsupported_construct", "dot() requires numeric or quantity sequence elements");
+        }
+      }
+      if (u.length === 0) return { kind: "integer", value: 0n };
+      let acc = mulSysML2Values(u[0]!, v[0]!);
+      if (acc.kind === "undecided") return acc;
+      for (let i = 1; i < u.length; i++) {
+        const prod = mulSysML2Values(u[i]!, v[i]!);
+        if (prod.kind === "undecided") return prod;
+        acc = addSysML2Values(acc, prod);
+        if (acc.kind === "undecided") return acc;
+      }
+      return acc;
+    }
+    if (fnName === "cross") {
+      if (args.length !== 2 || args[0]!.kind !== "sequence" || args[1]!.kind !== "sequence") {
+        return makeUndecided("unsupported_construct", "cross(u, v) requires two 3D sequence/vector operands");
+      }
+      const u = args[0]!.items;
+      const v = args[1]!.items;
+      if (u.length !== 3 || v.length !== 3) {
+        return makeUndecided(
+          "unsupported_construct",
+          `cross() requires 3D vectors (got lengths ${u.length} and ${v.length})`,
+        );
+      }
+      for (let i = 0; i < 3; i++) {
+        if (
+          (!isNumericValue(u[i]!) && u[i]!.kind !== "quantity") ||
+          (!isNumericValue(v[i]!) && v[i]!.kind !== "quantity")
+        ) {
+          return makeUndecided("unsupported_construct", "cross() requires numeric or quantity sequence elements");
+        }
+      }
+      const c0 = subSysML2Values(mulSysML2Values(u[1]!, v[2]!), mulSysML2Values(u[2]!, v[1]!));
+      if (c0.kind === "undecided") return c0;
+      const c1 = subSysML2Values(mulSysML2Values(u[2]!, v[0]!), mulSysML2Values(u[0]!, v[2]!));
+      if (c1.kind === "undecided") return c1;
+      const c2 = subSysML2Values(mulSysML2Values(u[0]!, v[1]!), mulSysML2Values(u[1]!, v[0]!));
+      if (c2.kind === "undecided") return c2;
+      return { kind: "sequence", items: [c0, c1, c2] };
+    }
+    if (fnName === "norm") {
+      if (args.length !== 1 || args[0]!.kind !== "sequence") {
+        return makeUndecided("unsupported_construct", "norm(v) requires one sequence/vector operand");
+      }
+      const items = args[0]!.items;
+      for (const item of items) {
+        if (!isNumericValue(item) && item.kind !== "quantity") {
+          return makeUndecided("unsupported_construct", "norm() requires numeric or quantity sequence elements");
+        }
+      }
+      if (items.length === 0) return { kind: "integer", value: 0n };
+      let sumSq = mulSysML2Values(items[0]!, items[0]!);
+      if (sumSq.kind === "undecided") return sumSq;
+      for (let i = 1; i < items.length; i++) {
+        const sq = mulSysML2Values(items[i]!, items[i]!);
+        if (sq.kind === "undecided") return sq;
+        sumSq = addSysML2Values(sumSq, sq);
+        if (sumSq.kind === "undecided") return sumSq;
+      }
+      if (sumSq.kind === "quantity") {
+        const halfDim = [
+          sumSq.dimension[0] / 2,
+          sumSq.dimension[1] / 2,
+          sumSq.dimension[2] / 2,
+          sumSq.dimension[3] / 2,
+          sumSq.dimension[4] / 2,
+          sumSq.dimension[5] / 2,
+          sumSq.dimension[6] / 2,
+        ] as const;
+        const scaleSqrt = exactSqrtRational(sumSq.scale);
+        const firstItem = items[0]!;
+        const unitDisp =
+          firstItem.kind === "quantity" && sumSq.unitDisplay === `${firstItem.unitDisplay}^2`
+            ? firstItem.unitDisplay
+            : formatSiDimensionUnit(halfDim);
+        if (typeof sumSq.magnitude !== "number" && scaleSqrt) {
+          const magSqrt = exactSqrtRational(sumSq.magnitude);
+          return {
+            kind: "quantity",
+            magnitude: magSqrt ?? Math.sqrt(sumSq.magnitude.toNumber()),
+            dimension: halfDim,
+            scale: scaleSqrt,
+            unitDisplay: unitDisp,
+          };
+        }
+        const siSq =
+          (typeof sumSq.magnitude === "number" ? sumSq.magnitude : sumSq.magnitude.toNumber()) * sumSq.scale.toNumber();
+        return {
+          kind: "quantity",
+          magnitude: Math.sqrt(siSq),
+          dimension: halfDim,
+          scale: Rational.ONE,
+          unitDisplay: formatSiDimensionUnit(halfDim),
+        };
+      }
+      const r = toRational(sumSq);
+      if (r && !r.isNegative()) {
+        const sr = exactSqrtRational(r);
+        if (sr) return normalizeNumericScalar(sr);
+      }
+      const n = toJsNumber(sumSq) ?? Number.NaN;
+      return { kind: "approx", value: Math.sqrt(n) };
     }
     if (fnName === "min" || fnName === "max") {
       const items = args.length === 1 && args[0]!.kind === "sequence" ? args[0]!.items : args;
@@ -1314,11 +1660,8 @@ export class SysML2ModelEvaluator {
       case "sqrt": {
         const r = args[0] ? toRational(args[0]) : null;
         if (r && !r.isNegative()) {
-          const sn = Math.round(Math.sqrt(Number(r.num)));
-          const sd = Math.round(Math.sqrt(Number(r.den)));
-          if (BigInt(sn) * BigInt(sn) === r.num && BigInt(sd) * BigInt(sd) === r.den) {
-            return normalizeNumericScalar(new Rational(BigInt(sn), BigInt(sd)));
-          }
+          const sr = exactSqrtRational(r);
+          if (sr) return normalizeNumericScalar(sr);
         }
         return { kind: "approx", value: Math.sqrt(x) };
       }
@@ -1408,10 +1751,35 @@ export class SysML2ModelEvaluator {
 
   /** Evaluates a feature with full dependency provenance and hidden inherited-default failure reporting. */
   public evaluateFeatureReport(sym: SymbolEntry, ctx: ModelEvalContext = this.createContext()): EvaluationReport {
+    const canReadCache = ctx.depth === 0;
+    const canWriteCache = ctx.visiting.size === 0 && ctx.depth === 0;
+    const cacheKey = canReadCache ? this.buildFeatureCacheKey(sym, ctx) : "";
+
+    if (canReadCache) {
+      const cached = this.featureReportCache.get(cacheKey);
+      if (cached) {
+        if (ctx.dependencies) {
+          ctx.dependencies.push(...cached.dependencies);
+        }
+        if (ctx.hiddenDefaultFailures) {
+          ctx.hiddenDefaultFailures.push(...cached.hiddenDefaultFailures);
+        }
+        return cached;
+      }
+    }
+
     const dependencies: EvaluationDependency[] = [];
     const hiddenDefaultFailures: InheritedDefaultFailure[] = [];
-    const value = this.evaluateFeature(sym, { ...ctx, dependencies, hiddenDefaultFailures });
-    return {
+    const value = this.evaluateFeatureUncached(sym, { ...ctx, dependencies, hiddenDefaultFailures });
+
+    if (ctx.dependencies) {
+      ctx.dependencies.push(...dependencies);
+    }
+    if (ctx.hiddenDefaultFailures) {
+      ctx.hiddenDefaultFailures.push(...hiddenDefaultFailures);
+    }
+
+    const report: EvaluationReport = {
       value,
       dependencies,
       hiddenDefaultFailures,
@@ -1426,6 +1794,12 @@ export class SysML2ModelEvaluator {
         return { ok: true, value };
       },
     };
+
+    if (canWriteCache) {
+      this.featureReportCache.set(cacheKey, report);
+    }
+
+    return report;
   }
 
   /** Evaluates an expression string with full dependency provenance and hidden inherited-default failure reporting. */

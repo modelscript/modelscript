@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-type ProviderPackageKey = "cfd" | "fea" | "scad" | "step" | "urdf" | "cad" | "simulate";
+type ProviderPackageKey = "cfd" | "fea" | "ifc" | "scad" | "step" | "urdf" | "cad" | "simulate";
 
 export interface PolyglotProviderFileHint {
   uri?: string | undefined;
@@ -13,6 +13,7 @@ const packageLoadCache = new Map<ProviderPackageKey, Promise<Record<string, unkn
 const PACKAGE_IMPORTERS: Record<ProviderPackageKey, () => Promise<Record<string, unknown>>> = {
   cfd: () => import("@modelscript/cfd") as Promise<Record<string, unknown>>,
   fea: () => import("@modelscript/fea") as Promise<Record<string, unknown>>,
+  ifc: () => import("@modelscript/ifc") as Promise<Record<string, unknown>>,
   scad: () => import("@modelscript/scad") as Promise<Record<string, unknown>>,
   step: () => import("@modelscript/step") as Promise<Record<string, unknown>>,
   urdf: () => import("@modelscript/urdf") as Promise<Record<string, unknown>>,
@@ -50,6 +51,8 @@ function detectNeededProviderPackages(files: ReadonlyArray<PolyglotProviderFileH
       needed.add("scad");
     } else if (clean.endsWith(".step") || clean.endsWith(".stp")) {
       needed.add("step");
+    } else if (clean.endsWith(".ifc") || clean.endsWith(".ifcspf")) {
+      needed.add("ifc");
     } else if (clean.endsWith(".urdf")) {
       needed.add("urdf");
     }
@@ -70,7 +73,7 @@ function detectNeededProviderPackages(files: ReadonlyArray<PolyglotProviderFileH
   if (hasModelica && needed.size > 0) {
     needed.add("cfd");
   }
-  if (needed.has("scad") || needed.has("step") || needed.has("urdf")) {
+  if (needed.has("scad") || needed.has("step") || needed.has("urdf") || needed.has("ifc")) {
     needed.add("cad");
   }
   if (needed.has("cfd") || needed.has("fea")) {
@@ -90,7 +93,7 @@ export async function loadPolyglotCoordinatorProviders(
 ): Promise<Record<string, unknown>> {
   const keys: ProviderPackageKey[] = files
     ? Array.from(detectNeededProviderPackages(files))
-    : ["cfd", "fea", "scad", "step", "urdf", "cad", "simulate"];
+    : ["cfd", "fea", "ifc", "scad", "step", "urdf", "cad", "simulate"];
 
   if (keys.length === 0) {
     return {};
@@ -102,6 +105,7 @@ export async function loadPolyglotCoordinatorProviders(
   const providers: Record<string, unknown> = {};
   const cfd = byKey.get("cfd");
   const fea = byKey.get("fea");
+  const ifc = byKey.get("ifc");
   const scad = byKey.get("scad");
   const step = byKey.get("step");
   const urdf = byKey.get("urdf");
@@ -120,6 +124,10 @@ export async function loadPolyglotCoordinatorProviders(
   }
   if (step) {
     providers["scanStepEntities"] = step["scanStepEntities"];
+  }
+  if (ifc) {
+    providers["indexIfcDocument"] = ifc["indexIfcDocument"];
+    providers["verifyIfcBuildingCodes"] = ifc["verifyIfcBuildingCodes"];
   }
   if (urdf) {
     providers["parseUrdf"] = urdf["parseUrdf"];

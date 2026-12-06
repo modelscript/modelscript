@@ -109,7 +109,7 @@ end fluidProps;
       extractArenaStringParams: () => new Map(),
       sysmlReqs: [],
       reqFingerprint: "none",
-      twinMap: new Map(),
+      threadMap: new Map(),
       daeVerificationCache: new Map(),
       budgetMs: 1000,
       formalVerificationOnSave: true,

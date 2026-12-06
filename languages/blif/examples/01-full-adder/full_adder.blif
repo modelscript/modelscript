@@ -1,0 +1,14 @@
+# Berkeley BLIF 1-bit Full Adder
+.model full_adder
+.inputs a b cin
+.outputs sum cout
+.names a b cin sum
+100 1
+010 1
+001 1
+111 1
+.names a b cin cout
+11- 1
+1-1 1
+-11 1
+.end

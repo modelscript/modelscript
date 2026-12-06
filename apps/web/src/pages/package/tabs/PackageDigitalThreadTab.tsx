@@ -27,9 +27,9 @@ export const PackageDigitalThreadTab: React.FC<PackageDigitalThreadTabProps> = (
 }) => {
   return (
     <>
-      <SectionTitle as="h3">Digital Thread Twins &amp; Parity Matrix</SectionTitle>
+      <SectionTitle as="h3">Digital Thread Links &amp; Parity Matrix</SectionTitle>
       <Text as="p" style={{ color: "var(--color-text-muted)", marginBottom: 24, fontSize: 14 }}>
-        Inspect interconnected cyber-physical twins spanning continuous Modelica differential equations, SysML v2
+        Inspect interconnected digital thread links spanning continuous Modelica differential equations, SysML v2
         requirements &amp; block definitions, and STEP CAD 3D solids with real-time physical quantity parity.
       </Text>
       <DigitalThreadExplorer

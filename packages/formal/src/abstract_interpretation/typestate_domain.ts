@@ -380,10 +380,156 @@ export const HEAP_LEAK_PROTOCOL: TypestateProtocol = {
   },
 };
 
+export const OPTIONAL_ARG_PROTOCOL: TypestateProtocol = {
+  name: "OPTIONAL_ARG_PROTOCOL",
+  states: ["Unchecked", "Present", "Absent"],
+  initialState: "Unchecked",
+  terminalStates: new Set(["Unchecked", "Present", "Absent"]),
+  transitions: buildTransitionMap([
+    { from: new Set(["Unchecked", "Present"]), op: "present_true", to: "Present" },
+    { from: new Set(["Unchecked", "Absent"]), op: "present_false", to: "Absent" },
+    { from: new Set(["Present"]), op: "use", to: "Present" },
+  ]),
+  leakRule: "F-OPTIONAL",
+  leakMessage: (resourceId, activeStates) =>
+    `Optional argument '${resourceId}' remained in states: ${activeStates.join(", ")}`,
+  invalidOpDiagnostic: (_resourceId, fromState, op) => {
+    if (op === "use" && fromState === "Absent") {
+      return {
+        rule: "OPTIONAL_ABSENT_USE",
+        message: (id) => `Optional dummy argument '${id}' accessed on branch where PRESENT(${id}) is false`,
+      };
+    }
+    if (op === "use" && fromState === "Unchecked") {
+      return {
+        rule: "OPTIONAL_UNCHECKED_USE",
+        message: (id) => `Optional dummy argument '${id}' accessed without a dominating PRESENT(${id}) guard`,
+      };
+    }
+    return {
+      rule: "F-OPTIONAL",
+      message: (id, st) => `Invalid optional-argument operation '${op}' on '${id}' in state '${st}'`,
+    };
+  },
+};
+
+export const ALLOCATABLE_PROTOCOL: TypestateProtocol = {
+  name: "ALLOCATABLE_PROTOCOL",
+  states: ["Unallocated", "Allocated", "Deallocated"],
+  initialState: "Unallocated",
+  terminalStates: new Set(["Unallocated", "Allocated", "Deallocated"]),
+  transitions: buildTransitionMap([
+    { from: new Set(["Unallocated", "Deallocated"]), op: "allocate", to: "Allocated" },
+    { from: new Set(["Unallocated", "Allocated", "Deallocated"]), op: "allocated_true", to: "Allocated" },
+    { from: new Set(["Unallocated", "Allocated", "Deallocated"]), op: "allocated_false", to: "Unallocated" },
+    { from: new Set(["Allocated"]), op: "access", to: "Allocated" },
+    { from: new Set(["Allocated"]), op: "deallocate", to: "Deallocated" },
+    { from: new Set(["Allocated"]), op: "move_alloc_out", to: "Unallocated" },
+    { from: new Set(["Unallocated", "Deallocated"]), op: "move_alloc_in", to: "Allocated" },
+  ]),
+  leakRule: "F-ALLOCATABLE",
+  leakMessage: (resourceId, activeStates) =>
+    `Allocatable '${resourceId}' remained in states: ${activeStates.join(", ")}`,
+  invalidOpDiagnostic: (_resourceId, fromState, op) => {
+    if (op === "access" && (fromState === "Unallocated" || fromState === "Deallocated")) {
+      return {
+        rule: "ALLOCATABLE_UNALLOCATED_ACCESS",
+        message: (id, st) => `Access to allocatable '${id}' while in '${st}' state`,
+      };
+    }
+    if (op === "deallocate" && (fromState === "Unallocated" || fromState === "Deallocated")) {
+      return {
+        rule: "ALLOCATABLE_DOUBLE_DEALLOCATE",
+        message: (id, st) => `Deallocate on allocatable '${id}' while already in '${st}' state`,
+      };
+    }
+    if (op === "allocate" && fromState === "Allocated") {
+      return {
+        rule: "ALLOCATABLE_ALREADY_ALLOCATED",
+        message: (id) => `Allocate called on '${id}' while already allocated`,
+      };
+    }
+    return {
+      rule: "F-ALLOCATABLE",
+      message: (id, st) => `Invalid allocatable operation '${op}' on '${id}' in state '${st}'`,
+    };
+  },
+};
+
+export const IRQ_PROTOCOL: TypestateProtocol = {
+  name: "IRQ_PROTOCOL",
+  states: ["Enabled", "Disabled"],
+  initialState: "Enabled",
+  terminalStates: new Set(["Enabled"]),
+  transitions: buildTransitionMap([
+    { from: new Set(["Enabled"]), op: "disable_irq", to: "Disabled" },
+    { from: new Set(["Disabled"]), op: "enable_irq", to: "Enabled" },
+  ]),
+  leakRule: "IRQ_LEFT_DISABLED",
+  leakMessage: (resourceId, activeStates) =>
+    `Scope/function exit while interrupt state '${resourceId}' may remain disabled (states: ${activeStates.join(", ")})`,
+  invalidOpDiagnostic: (_resourceId, fromState, op) => {
+    if (op === "disable_irq" && fromState === "Disabled") {
+      return {
+        rule: "IRQ_DOUBLE_DISABLE",
+        message: (id) => `Interrupts '${id}' disabled twice without intermediate enable`,
+      };
+    }
+    if (op === "enable_irq" && fromState === "Enabled") {
+      return {
+        rule: "IRQ_UNBALANCED_ENABLE",
+        message: (id) => `Interrupts '${id}' enabled without a matching disable`,
+      };
+    }
+    return {
+      rule: "IRQ_PROTOCOL",
+      message: (id, st) => `Invalid IRQ operation '${op}' on '${id}' in state '${st}'`,
+    };
+  },
+};
+
+export const DMA_PROTOCOL: TypestateProtocol = {
+  name: "DMA_PROTOCOL",
+  states: ["Idle", "Active"],
+  initialState: "Idle",
+  terminalStates: new Set(["Idle"]),
+  transitions: buildTransitionMap([
+    { from: new Set(["Idle"]), op: "dma_start", to: "Active" },
+    { from: new Set(["Active"]), op: "dma_wait", to: "Idle" },
+    { from: new Set(["Active"]), op: "dma_complete", to: "Idle" },
+    { from: new Set(["Idle"]), op: "cpu_write", to: "Idle" },
+  ]),
+  leakRule: "DMA_ACTIVE_ON_EXIT",
+  leakMessage: (resourceId, activeStates) =>
+    `Scope/function exit while DMA transfer on '${resourceId}' may still be active (states: ${activeStates.join(", ")})`,
+  invalidOpDiagnostic: (_resourceId, fromState, op) => {
+    if (op === "cpu_write" && fromState === "Active") {
+      return {
+        rule: "DMA_CPU_WRITE_RACE",
+        message: (id) => `CPU write to DMA buffer '${id}' while DMA transfer is still active`,
+      };
+    }
+    if (op === "dma_start" && fromState === "Active") {
+      return {
+        rule: "DMA_DOUBLE_START",
+        message: (id) => `DMA transfer started on '${id}' while a previous transfer is active`,
+      };
+    }
+    return {
+      rule: "DMA_PROTOCOL",
+      message: (id, st) => `Invalid DMA operation '${op}' on '${id}' in state '${st}'`,
+    };
+  },
+};
+
 export const BUILTIN_TYPESTATE_PROTOCOLS: readonly TypestateProtocol[] = [
   FILE_PROTOCOL,
   MUTEX_PROTOCOL,
   HEAP_LEAK_PROTOCOL,
+  OPTIONAL_ARG_PROTOCOL,
+  ALLOCATABLE_PROTOCOL,
+  IRQ_PROTOCOL,
+  DMA_PROTOCOL,
 ];
 
 // =============================================================================

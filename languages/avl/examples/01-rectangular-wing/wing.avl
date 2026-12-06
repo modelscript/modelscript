@@ -1,0 +1,18 @@
+Rectangular Wing
+0.15
+0 0 0.0
+12.0 1.5 8.0
+0.375 0.0 0.0
+SURFACE
+Main Wing
+8 1.0 12 -2.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 1.5 0.0
+NACA
+2412
+SECTION
+0.0 4.0 0.0 1.5 0.0
+NACA
+2412

@@ -1,0 +1,12 @@
+{
+  "id": "hpgl-02-bode-grid",
+  "lang": "hpgl",
+  "subFormats": ["hpgl"],
+  "difficulty": 2,
+  "title": "Bode Plot Axes & Label Grid",
+  "description": "Scaled Bode magnitude grid using VS velocity selection, IP physical reference window, SC user scaling, and LB text annotation.",
+  "category": "Retro Engineering",
+  "tags": ["hpgl"],
+  "activeFile": "bode.plt",
+  "isDefaultStarter": false
+}

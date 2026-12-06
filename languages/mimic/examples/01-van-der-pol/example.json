@@ -1,0 +1,12 @@
+{
+  "id": "mimic-01-van-der-pol",
+  "lang": "mimic",
+  "subFormats": ["mimic"],
+  "difficulty": 1,
+  "title": "Van der Pol Oscillator",
+  "description": "Classic nonlinear relaxation oscillator written in MIDAS/MIMIC operational block cards (CON, PAR, MPY, SUB, INT, FIN, OUT).",
+  "category": "Retro Engineering",
+  "tags": ["mimic"],
+  "activeFile": "vanderpol.mim",
+  "isDefaultStarter": true
+}

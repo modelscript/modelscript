@@ -34,6 +34,8 @@ import {
   checkElementFilterEvaluability,
   checkEvaluatedMultiplicityBounds,
   checkFeatureValueOverriding,
+  checkFlowItemTypeConformance,
+  checkRedefinitionMultiplicityNarrowing,
   runNormativeValidationChecks,
 } from "./sota-lints/normative-validation.js";
 import {
@@ -61,6 +63,7 @@ export {
   checkElementFilterEvaluability,
   checkEvaluatedMultiplicityBounds,
   checkFeatureValueOverriding,
+  checkFlowItemTypeConformance,
   checkIndividualAndPortionRules,
   checkInheritedMemberShadowing,
   checkInvalidCastOrTypeTest,
@@ -69,6 +72,7 @@ export {
   checkMultiplicityNaturalBounds,
   checkOpaqueInterfaceCompatibility,
   checkParallelStateAndSingletonMembers,
+  checkRedefinitionMultiplicityNarrowing,
   checkRequirementDecompositionAndVacuity,
   checkSequenceIndexBounds,
   checkSpatialEnvelopes,
@@ -155,6 +159,8 @@ export const sotaPackageLints = {
 export const normativeValidationLints = {
   featureValueOverriding: checkFeatureValueOverriding,
   evaluatedMultiplicityBounds: checkEvaluatedMultiplicityBounds,
+  redefinitionMultiplicityNarrowing: checkRedefinitionMultiplicityNarrowing,
+  flowItemTypeConformance: checkFlowItemTypeConformance,
   constructorArguments: checkConstructorArguments,
   elementFilterEvaluability: checkElementFilterEvaluability,
   bodyContextLegality: checkBodyContextLegality,

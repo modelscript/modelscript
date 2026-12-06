@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.language.base.json",
+  "include": ["src/**/*.ts"],
+  "exclude": ["dist", "node_modules", "tests"],
+  "references": [
+    {
+      "path": "../../packages/dsl"
+    },
+    {
+      "path": "../../packages/runtime"
+    }
+  ]
+}

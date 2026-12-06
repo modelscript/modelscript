@@ -21,7 +21,7 @@ describe("Milestone 4: Cross-Language Go to Definition & Hover in LSP", () => {
     const modelicaUri = "file:///workspace/Drone.mo";
     const modelicaText = `model Drone
   part motor: Propulsion::Motor;
-  Real speed annotation(twin="SysML2::Propulsion::Motor::rpm");
+  Real speed annotation(__modelscript(thread="SysML2::Propulsion::Motor::rpm"));
   part rotor annotation(CAD(uri="cad://motor_chassis.step", part="rotor_assembly"));
 end Drone;
 `;
@@ -99,7 +99,7 @@ END-ISO-10303-21;
       resourceId: modelicaUri,
       metadata: {
         typeSpecifier: "Propulsion::Motor",
-        twin: "SysML2::Propulsion::Motor",
+        thread: "SysML2::Propulsion::Motor",
       },
     });
 
@@ -120,7 +120,7 @@ END-ISO-10303-21;
       metadata: {
         unit: "rad/s",
         type: "Modelica.SIunits.AngularVelocity",
-        twin: "SysML2::Propulsion::Motor::rpm",
+        thread: "SysML2::Propulsion::Motor::rpm",
       },
     });
 
@@ -157,7 +157,7 @@ END-ISO-10303-21;
       resourceId: sysmlUri,
       metadata: {
         qualifiedName: "Propulsion::Motor",
-        twin: "Modelica::Drone::motor",
+        thread: "Modelica::Drone::motor",
         cadBinding: "cad://motor_chassis.step#100",
       },
     });
@@ -360,7 +360,7 @@ END-ISO-10303-21;
     assert.strictEqual(typeDefResult.uri, ws.sysmlUri);
   });
 
-  it("Modelica -> SysML2: navigates to SysML2 attribute definition via twin annotation", () => {
+  it("Modelica -> SysML2: navigates to SysML2 attribute definition via thread annotation", () => {
     const ws = setupPolyglotWorkspace();
 
     let defHandler: any = null;
@@ -373,9 +373,9 @@ END-ISO-10303-21;
 
     registerDefinitionProvider(connection, ws.documents, ws.documentLSPBridges, ws.documentTrees, ws.validationService);
 
-    // Click on "SysML2::Propulsion::Motor::rpm" in twin annotation
-    const twinOffset = ws.modelicaText.indexOf("SysML2::Propulsion::Motor::rpm");
-    const pos = ws.modelicaDoc.positionAt(twinOffset);
+    // Click on "SysML2::Propulsion::Motor::rpm" in thread annotation
+    const threadOffset = ws.modelicaText.indexOf("SysML2::Propulsion::Motor::rpm");
+    const pos = ws.modelicaDoc.positionAt(threadOffset);
 
     const result = defHandler({
       textDocument: { uri: ws.modelicaUri },
@@ -470,7 +470,7 @@ END-ISO-10303-21;
     assert.strictEqual(result.range.start.line, 1); // line 2 (0-indexed line 1) in Drone.mo
   });
 
-  it("Hover: displays Polyglot Digital Thread Twin details, resource link, and physical quantity parity", async () => {
+  it("Hover: displays Polyglot Digital Thread details, resource link, and physical quantity parity", async () => {
     const ws = setupPolyglotWorkspace();
 
     let hoverHandler: any = null;
@@ -495,7 +495,7 @@ END-ISO-10303-21;
     assert.ok(result);
     const md = result.contents.value;
 
-    assert.ok(md.includes("### 🔗 Polyglot Digital Thread Twin"), "Should contain Digital Thread Twin header");
+    assert.ok(md.includes("### 🔗 Polyglot Digital Thread"), "Should contain Digital Thread header");
     assert.ok(md.includes("**Domain:** SysML v2"), "Should indicate SysML v2 domain");
     assert.ok(md.includes("`Motor` (`part def`)"), "Should describe counterpart Motor");
     assert.ok(md.includes("Propulsion.sysml"), "Should link to Propulsion.sysml");
@@ -525,7 +525,7 @@ END-ISO-10303-21;
     assert.ok(result);
     const md = result.contents.value;
 
-    assert.ok(md.includes("### 🔗 Polyglot Digital Thread Twin"));
+    assert.ok(md.includes("### 🔗 Polyglot Digital Thread"));
     assert.ok(md.includes("SysML v2"));
     assert.ok(md.includes("Motor"));
   });

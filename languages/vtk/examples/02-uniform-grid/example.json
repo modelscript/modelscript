@@ -1,0 +1,12 @@
+{
+  "id": "vtk-02-uniform-grid",
+  "lang": "vtk",
+  "subFormats": ["vtk"],
+  "difficulty": 2,
+  "title": "Uniform Thermal Grid",
+  "description": "Legacy ASCII VTK STRUCTURED_POINTS 2x2x2 voxel grid with point pressure scalar field.",
+  "category": "Retro Engineering",
+  "tags": ["vtk"],
+  "activeFile": "grid.vtk",
+  "isDefaultStarter": false
+}

@@ -14,7 +14,7 @@ export {
 } from "./diagram/modelica-diagram-backend.js";
 
 export { Owl2DiagramBackend, type Owl2BackendDeps } from "@modelscript/owl2/diagram";
-export { SysML2DiagramBackend, type SysML2BackendDeps } from "@modelscript/sysml2";
+export { SysML2DiagramBackend, type SysML2BackendDeps } from "@modelscript/sysml2/diagram-backend";
 
 export type {
   DiagramDispatchDeps,

@@ -231,6 +231,14 @@ interface KiCadPkgIndexArgs {
   format: "pretty" | "json";
 }
 
+interface KiCadBridgeArgs {
+  port: number;
+  host: string;
+  projectDir?: string | undefined;
+  token?: string | undefined;
+  printPlugin: boolean;
+}
+
 function readRequiredFile(rawPath: string): { filePath: string; content: string } {
   const filePath = path.resolve(process.cwd(), rawPath);
   if (!fs.existsSync(filePath)) {
@@ -2394,10 +2402,88 @@ export const KiCadPkgIndexCommand: CommandModule<{}, KiCadPkgIndexArgs> = {
   },
 };
 
+export const KiCadBridgeCommand: CommandModule<{}, KiCadBridgeArgs> = {
+  command: "bridge",
+  describe: "Start the local HTTP bridge server for the KiCad pcbnew ActionPlugin or print the plugin Python script",
+  builder: (yargs) =>
+    yargs
+      .option("port", {
+        alias: "p",
+        default: 8787,
+        description: "HTTP port to listen on (use 0 for an ephemeral port)",
+        type: "number",
+      })
+      .option("host", {
+        alias: "H",
+        default: "127.0.0.1",
+        description: "Host interface to bind",
+        type: "string",
+      })
+      .option("project-dir", {
+        description: "Default KiCad project directory for /api/check and /api/apply",
+        type: "string",
+      })
+      .option("token", {
+        description: "Optional Bearer token required for /api/* endpoints",
+        type: "string",
+      })
+      .option("print-plugin", {
+        default: false,
+        description: "Print the KiCad pcbnew.ActionPlugin Python script and exit",
+        type: "boolean",
+      }) as unknown as Argv<KiCadBridgeArgs>,
+  handler: async (args) => {
+    const kicadMod = (await import("@modelscript/kicad")) as typeof import("@modelscript/kicad") & {
+      createKiCadBridgeServer?: (options?: {
+        host?: string | undefined;
+        port?: number | undefined;
+        projectDir?: string | undefined;
+        token?: string | undefined;
+      }) => {
+        start(): Promise<{ url: string; port: number }>;
+        stop(): Promise<void>;
+      };
+    };
+
+    const urlHost = args.host.includes(":") && !args.host.startsWith("[") ? `[${args.host}]` : args.host;
+    if (args.printPlugin) {
+      const serverUrl = `http://${urlHost}:${args.port}`;
+      console.log(kicadMod.generateKiCadActionPluginPy({ serverUrl }));
+      return;
+    }
+
+    if (typeof kicadMod.createKiCadBridgeServer !== "function") {
+      throw new Error("createKiCadBridgeServer is not exported by @modelscript/kicad.");
+    }
+
+    const projectDir = args.projectDir ? path.resolve(process.cwd(), args.projectDir) : undefined;
+    const bridge = kicadMod.createKiCadBridgeServer({
+      host: args.host,
+      port: args.port,
+      projectDir,
+      token: args.token,
+    });
+    const started = await bridge.start();
+    console.log(`KiCad bridge listening on ${started.url}`);
+    console.log(`Plugin download: ${started.url}/api/plugin.py`);
+    if (projectDir) {
+      console.log(`Project directory: ${projectDir}`);
+    }
+
+    await new Promise<void>((resolve) => {
+      const onSignal = () => {
+        void bridge.stop().finally(() => resolve());
+      };
+      process.once("SIGINT", onSignal);
+      process.once("SIGTERM", onSignal);
+    });
+  },
+};
+
 export const KiCad: CommandModule = {
   command: "kicad <action>",
   describe:
-    "KiCad ECAD (.kicad_pcb, .kicad_sch) linting, ERC, DRC, formal verification, CEGIS auto-repair, autorouting, supply-chain BOM, via 3D EM, constraints, IBIS eye simulation, package registry, panelization, fab drawings, ECO/TGG, Touchstone, electro-thermal, STL, dataset generation, zone pouring, SVG plotting, RLGC parasitics, consistency, BOM/POS/Gerber manufacturing, and IPC-2581/IDX/Specctra/SPICE translation",
+    "KiCad ECAD (.kicad_pcb, .kicad_sch) linting, ERC, DRC, formal verification, CEGIS auto-repair, autorouting, supply-chain BOM, via 3D EM, constraints, IBIS eye simulation, package registry, panelization, fab drawings, ECO/TGG, Touchstone, electro-thermal, STL, dataset generation, zone pouring, SVG plotting, RLGC parasitics, consistency, BOM/POS/Gerber manufacturing, local ActionPlugin bridge, and IPC-2581/IDX/Specctra/SPICE translation",
   builder: (yargs) =>
     yargs
       .command(KiCadLintCommand)
@@ -2429,9 +2515,10 @@ export const KiCad: CommandModule = {
       .command(KiCadToIdxCommand)
       .command(KiCadToSpecctraCommand)
       .command(KiCadToSpiceCommand)
+      .command(KiCadBridgeCommand)
       .demandCommand(
         1,
-        "Please specify an action (lint, parasitics, consistency, drc, verify, repair, autoroute, supply-chain, via-em, constraints, ibis, pkg-index, panelize, fab-drawing, eco, touchstone, thermal, stl, dataset, fill-zones, plot, bom, pos, gerber, to-ipc2581, from-ipc2581, to-idx, to-specctra, or to-spice)",
+        "Please specify an action (lint, parasitics, consistency, drc, verify, repair, autoroute, supply-chain, via-em, constraints, ibis, pkg-index, panelize, fab-drawing, eco, touchstone, thermal, stl, dataset, fill-zones, plot, bom, pos, gerber, to-ipc2581, from-ipc2581, to-idx, to-specctra, to-spice, or bridge)",
       ),
   handler: () => {},
 };

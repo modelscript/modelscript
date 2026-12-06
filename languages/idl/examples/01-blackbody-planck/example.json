@@ -1,0 +1,12 @@
+{
+  "id": "idl-01-blackbody-planck",
+  "lang": "idl",
+  "subFormats": ["idl"],
+  "difficulty": 1,
+  "title": "Planck Blackbody Radiance Spectrum",
+  "description": "Computes spectral blackbody radiance across wavelength and temperature using Planck's radiation law in IDL.",
+  "category": "Retro Engineering",
+  "tags": ["idl", "astronomy", "planck", "blackbody"],
+  "activeFile": "planck.pro",
+  "isDefaultStarter": true
+}

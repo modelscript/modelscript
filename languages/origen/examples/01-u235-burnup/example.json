@@ -1,0 +1,12 @@
+{
+  "id": "origen-01-u235-burnup",
+  "lang": "origen",
+  "subFormats": ["origen"],
+  "difficulty": 1,
+  "title": "U-235 PWR Burnup and 10-Year Decay",
+  "description": "Pressurized water reactor (PWR) LEU fuel irradiation and 10-year spent-fuel cooling deck in ORNL ORIGEN2 (TIT, BAS, LIB, INP, IRP, DEC, OUT, END).",
+  "category": "Retro Engineering",
+  "tags": ["origen"],
+  "activeFile": "u235.ori",
+  "isDefaultStarter": true
+}

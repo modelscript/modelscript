@@ -1,0 +1,12 @@
+{
+  "id": "excellon-02-metric-slots",
+  "lang": "excellon",
+  "subFormats": ["excellon"],
+  "difficulty": 2,
+  "title": "Metric Mounting Holes & G85 Slot",
+  "description": "Metric Excellon NC drill program with leading-zero suppression, a 0.800 mm alignment hole, and a 3.200 mm G85 milled slot.",
+  "category": "Retro Engineering",
+  "tags": ["excellon"],
+  "activeFile": "mount.xln",
+  "isDefaultStarter": false
+}

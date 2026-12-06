@@ -1,0 +1,12 @@
+{
+  "id": "lef-def-02-top-floorplan",
+  "lang": "lef-def",
+  "subFormats": ["lef-def"],
+  "difficulty": 2,
+  "title": "Top-Level Chip Floorplan (DEF)",
+  "description": "Cadence DEF 5.8 floorplan with DIEAREA bounding box, placed standard-cell COMPONENTS, and signal NETS connectivity.",
+  "category": "Retro Engineering",
+  "tags": ["lef-def"],
+  "activeFile": "chip.def",
+  "isDefaultStarter": false
+}

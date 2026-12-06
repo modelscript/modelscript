@@ -879,7 +879,7 @@ export interface SimulinkDropOptions {
 
 /**
  * Computes `.mdl` TextEdits inserting either a native Simulink `Block` or a self-consistent
- * `SubSystem` `@twin` black-box stub preserving the foreign symbol's ports and parameters.
+ * `SubSystem` `@thread` black-box stub preserving the foreign symbol's ports and parameters.
  */
 export function computeSimulinkComponentDropEdits(opts: SimulinkDropOptions): TextEdit[] {
   if (!registeredSimulinkDropBuilder) {

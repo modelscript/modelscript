@@ -60,8 +60,10 @@ export interface LanguageAuditResult {
 }
 
 const CORE_FOUNDATIONAL_LANGUAGES = new Set(["modelica", "sysml2"]);
-const CURATED_ALPHA_LANGUAGES = new Set(["usd", "qif", "reqif"]);
+const CURATED_ALPHA_LANGUAGES = new Set(["usd", "qif", "reqif", "tei", "cidoc-crm", "conllu", "mei"]);
 const CAD_LANGUAGES = new Set([
+  "citygml",
+  "ifc",
   "step",
   "scad",
   "three-mf",

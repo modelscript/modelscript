@@ -1,0 +1,12 @@
+{
+  "id": "pds3-02-mgs-mola",
+  "lang": "pds3",
+  "subFormats": ["pds3"],
+  "difficulty": 2,
+  "title": "Mars Global Surveyor MOLA Calibration",
+  "description": "PDS3 ODL instrument label for the Mars Orbiter Laser Altimeter (MOLA) recording spacecraft orbital altitude and laser calibration parameters.",
+  "category": "Retro Engineering",
+  "tags": ["pds3", "mola", "lidar", "calibration"],
+  "activeFile": "mola.odl",
+  "isDefaultStarter": false
+}

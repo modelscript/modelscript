@@ -530,7 +530,7 @@ function mapCorrespondenceCodeAndRule(
   }
 }
 
-function enrichSysmlTwinMetadata(db: SymbolIndex, sysmlItems: readonly { uri: string; text: string }[]): void {
+function enrichSysmlThreadMetadata(db: SymbolIndex, sysmlItems: readonly { uri: string; text: string }[]): void {
   const textByUri = new Map<string, string>();
   for (const item of sysmlItems) {
     textByUri.set(item.uri, item.text);
@@ -542,12 +542,12 @@ function enrichSysmlTwinMetadata(db: SymbolIndex, sysmlItems: readonly { uri: st
     if (!docText) continue;
 
     const existing = sym.metadata as Record<string, unknown> | undefined;
-    if (existing?.["twin"] || existing?.["implements"] || existing?.["counterpart"]) continue;
+    if (existing?.["thread"] || existing?.["twin"] || existing?.["implements"] || existing?.["counterpart"]) continue;
 
-    // 1. Check direct MetadataUsage / PrefixMetadataUsage children (`@twin { target = "..."; }`, `metadata twin { ... }`)
+    // 1. Check direct MetadataUsage / PrefixMetadataUsage children (`@thread { target = "..."; }`, `metadata thread { ... }`)
     const childIds = db.childrenOf.get(sym.id) ?? [];
     let discoveredTarget: string | undefined;
-    let relationField: "twin" | "implements" = "twin";
+    let relationField: "thread" | "implements" = "thread";
 
     for (const cid of childIds) {
       const child = db.symbols.get(cid);
@@ -557,12 +557,12 @@ function enrichSysmlTwinMetadata(db: SymbolIndex, sysmlItems: readonly { uri: st
         .map((gid) => db.symbols.get(gid))
         .find((g) => g?.ruleName === "MetadataTyping");
       const metaName = (typingGrandchild?.name || child.name || "").trim().toLowerCase();
-      const isTwinMeta =
-        metaName === "twin" ||
+      const isThreadMeta =
+        metaName === "thread" ||
         metaName === "counterpart" ||
         metaName === "implements" ||
-        /^\s*(?:@|#|metadata\s+)(?:twin|counterpart|implements)\b/i.test(slice);
-      if (!isTwinMeta) continue;
+        /^\s*(?:@|#|metadata\s+)(?:thread|counterpart|implements)\b/i.test(slice);
+      if (!isThreadMeta) continue;
       if (metaName === "implements" || /^\s*(?:@|#|metadata\s+)implements\b/i.test(slice)) {
         relationField = "implements";
       }
@@ -573,7 +573,7 @@ function enrichSysmlTwinMetadata(db: SymbolIndex, sysmlItems: readonly { uri: st
       }
     }
 
-    // 2. Fallback: header-only `@twin("...")` or `SysML(implements = "...")` before `{`
+    // 2. Fallback: header-only `@thread("...")` or `SysML(implements = "...")` before `{`
     if (!discoveredTarget && (sym.kind === "Definition" || sym.kind === "Usage")) {
       const fullSlice = docText.slice(sym.startOffset, sym.endOffset);
       const braceIdx = fullSlice.indexOf("{");
@@ -583,15 +583,16 @@ function enrichSysmlTwinMetadata(db: SymbolIndex, sysmlItems: readonly { uri: st
         discoveredTarget = sysmlImpl;
         relationField = "implements";
       } else {
-        const inlineTwin = /@(?:twin|counterpart)\s*\(\s*"([^"]+)"\s*\)/i.exec(header)?.[1]?.trim();
-        if (inlineTwin) {
-          discoveredTarget = inlineTwin;
+        const inlineThread = /@(?:thread|counterpart)\s*\(\s*"([^"]+)"\s*\)/i.exec(header)?.[1]?.trim();
+        if (inlineThread) {
+          discoveredTarget = inlineThread;
         }
       }
     }
 
     if (discoveredTarget) {
-      sym.metadata = { ...(existing ?? {}), [relationField]: discoveredTarget };
+      const cleanedTarget = discoveredTarget.replace(/^(?:<->|->|<-)\s*/, "").trim();
+      sym.metadata = { ...(existing ?? {}), [relationField]: cleanedTarget };
     }
   }
 }
@@ -607,7 +608,7 @@ function collectCliTggAndDriftDiagnostics(params: {
   const { u, db, modelicaItems, sysmlItems, astMap, diagnostics } = params;
 
   if (sysmlItems.length > 0) {
-    enrichSysmlTwinMetadata(db, sysmlItems);
+    enrichSysmlThreadMetadata(db, sysmlItems);
   }
 
   const dbView = {
@@ -690,7 +691,12 @@ function collectCliTggAndDriftDiagnostics(params: {
       continue;
     }
 
-    const explicitLinks = links.filter((l) => l.relationKind === "twin" || l.relationKind === "implements");
+    const explicitLinks = links.filter(
+      (l) =>
+        (l.relationKind as string) === "thread" ||
+        (l.relationKind as string) === "twin" ||
+        l.relationKind === "implements",
+    );
     const srcTransformer = getTransformer(normLang);
     const validatedPairs = new Set<string>();
 
@@ -914,10 +920,16 @@ export const Lint: CommandModule<{}, LintArgs> = {
 
     let recognizedExts: Set<string>;
     if (args.language) {
-      const resolved = await LanguageResolver.resolve(undefined, args.language);
-      recognizedExts = new Set(resolved.manifest.extensions.map((e) => e.toLowerCase()));
+      if (args.language.toLowerCase() === "ifc") {
+        recognizedExts = new Set([".ifc", ".ifcspf"]);
+      } else {
+        const resolved = await LanguageResolver.resolve(undefined, args.language);
+        recognizedExts = new Set(resolved.manifest.extensions.map((e) => e.toLowerCase()));
+      }
     } else {
       recognizedExts = new Set(LanguageResolver.getAllExtensions().map((e) => e.toLowerCase()));
+      recognizedExts.add(".ifc");
+      recognizedExts.add(".ifcspf");
     }
 
     for (const p of allPaths) {
@@ -938,6 +950,13 @@ export const Lint: CommandModule<{}, LintArgs> = {
         lowerFile.endsWith(".sys2")
       ) {
         sysmlItems.push({ uri: `file://${file}`, text: content });
+      } else if (lowerFile.endsWith(".ifc") || lowerFile.endsWith(".ifcspf")) {
+        genericItems.push({
+          uri: `file://${file}`,
+          text: content,
+          langId: "ifc",
+          langName: "IFC",
+        });
       } else {
         try {
           const lang = await LanguageResolver.resolve(file, args.language);
@@ -1906,6 +1925,45 @@ export const Lint: CommandModule<{}, LintArgs> = {
           continue;
         }
 
+        if (langId === "ifc") {
+          try {
+            const { indexIfcDocument, lintIfcContent } = await import("@modelscript/ifc");
+            const ifcIndex = indexIfcDocument(item.text);
+            const ifcDiags = lintIfcContent(item.text, ifcIndex);
+            for (const d of ifcDiags) {
+              const startOffset = lineColToByte(item.text, d.line, d.column);
+              const endOffset =
+                d.endLine !== undefined && d.endColumn !== undefined
+                  ? lineColToByte(item.text, d.endLine, d.endColumn)
+                  : startOffset + 1;
+              diagnostics.push({
+                severity: d.severity,
+                lintName: d.rule,
+                code: d.code,
+                domain: "ifc",
+                message: d.message,
+                symbolId: null,
+                resourceId: filePath,
+                startOffset,
+                endOffset,
+              });
+            }
+          } catch (e: unknown) {
+            diagnostics.push({
+              severity: "error",
+              lintName: "ifc-parse-error",
+              code: "IFC1001",
+              domain: "ifc",
+              message: e instanceof Error ? e.message : String(e),
+              symbolId: null,
+              resourceId: filePath,
+              startOffset: 0,
+              endOffset: Math.min(item.text.length, 10),
+            });
+          }
+          continue;
+        }
+
         if (langId === "lps") {
           try {
             const { parseLps, lintLpsModel } = await import("@modelscript/lps");
@@ -2282,7 +2340,12 @@ export const Lint: CommandModule<{}, LintArgs> = {
 
       for (const [langId, rootUri] of langRoots.entries()) {
         try {
-          const wsDiags = await lintWorkspaceByLanguage(langId, cliWorkspaceDocs, rootUri);
+          const wsDiags = await lintWorkspaceByLanguage(
+            langId,
+            cliWorkspaceDocs,
+            rootUri,
+            args.formal ? { tier: "formal" } : undefined,
+          );
           for (const d of wsDiags) {
             const targetUri = d.uri || rootUri;
             const resPath = targetUri.replace(/^file:\/\//, "");

@@ -7,6 +7,7 @@ export * from "./admin";
 export * from "./artifacts";
 export * from "./billing";
 export type { ComputeProfileInfo } from "./billing";
+export * from "./biochem";
 export * from "./bots";
 export * from "./client";
 export * from "./compute";

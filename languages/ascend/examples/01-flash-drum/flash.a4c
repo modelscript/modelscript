@@ -1,0 +1,14 @@
+(* ASCEND Isothermal Flash Balance *)
+MODEL flash_drum;
+  F, V, L IS_A molar_rate;
+  z, y, x, K IS_A factor;
+  F = V + L;
+  F * z = V * y + L * x;
+  y = K * x;
+METHODS
+  METHOD specify;
+    FIX F;
+    FIX z;
+    FIX K;
+  END specify;
+END flash_drum;

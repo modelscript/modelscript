@@ -108,7 +108,7 @@ export interface ModelScriptFeatureFlags {
   caeWorkbench: boolean;
   /** FMI 2.0/3.0 co-simulation orchestrator and live MQTT participants (Tier: preview). */
   coSimulation: boolean;
-  /** Cross-domain Digital Thread twin alignment, hover cards, and sync (Tier: experimental). */
+  /** Cross-domain Digital Thread alignment, hover cards, and sync (Tier: experimental). */
   digitalThread: boolean;
   /** Cross-domain model projection & 3D polyglot visualizer (Tier: experimental). */
   polyglotProjection: boolean;

@@ -43,7 +43,7 @@ export const CORE_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Lightweight static routing table of all 63 heritage 1960s–1980s engineering
+ * Lightweight static routing table of all 96 heritage 1940s–1990s engineering
  * language & data-format IDs handled by `./heritage-plugins.js`.
  */
 export const HERITAGE_LANGUAGE_IDS: ReadonlySet<string> = new Set([
@@ -110,6 +110,39 @@ export const HERITAGE_LANGUAGE_IDS: ReadonlySet<string> = new Set([
   "srec",
   "jedec",
   "asn1",
+  "simula67",
+  "mimic",
+  "ascend",
+  "omola",
+  "bondgraph",
+  "gasp4",
+  "matlab",
+  "ada",
+  "algol60",
+  "apl",
+  "forth",
+  "idl",
+  "plankalkul",
+  "lisp",
+  "tle",
+  "spice-kernels",
+  "avl",
+  "origen",
+  "pds3",
+  "palasm",
+  "blif",
+  "sdf",
+  "lef-def",
+  "excellon",
+  "hpgl",
+  "scpi",
+  "strudl",
+  "sap",
+  "vtk",
+  "csound",
+  "zemax",
+  "gamess",
+  "fasta",
 ]);
 
 /**
@@ -246,6 +279,91 @@ export const HERITAGE_EXTENSIONS: ReadonlySet<string> = new Set([
   ".jedec",
   ".asn",
   ".asn1",
+  ".sim67",
+  ".mim",
+  ".mimic",
+  ".midas",
+  ".a4c",
+  ".a4l",
+  ".asc",
+  ".om",
+  ".omola",
+  ".bg",
+  ".enp",
+  ".enport",
+  ".gasp",
+  ".g4",
+  ".adb",
+  ".ads",
+  ".ada",
+  ".alg",
+  ".a60",
+  ".algol",
+  ".apl",
+  ".aplf",
+  ".dyalog",
+  ".fth",
+  ".4th",
+  ".forth",
+  ".fs",
+  ".pro",
+  ".idl",
+  ".pk",
+  ".plk",
+  ".plankalkul",
+  ".lsp",
+  ".lisp",
+  ".max",
+  ".tle",
+  ".3le",
+  ".tf",
+  ".tpc",
+  ".tls",
+  ".tm",
+  ".ti",
+  ".tsc",
+  ".avl",
+  ".mass",
+  ".airfoil",
+  ".ori",
+  ".origen",
+  ".o2",
+  ".lbl",
+  ".pds",
+  ".odl",
+  ".pal",
+  ".abl",
+  ".pld",
+  ".cupl",
+  ".blif",
+  ".mv",
+  ".sdf3",
+  ".lef",
+  ".def",
+  ".drl",
+  ".xln",
+  ".exc",
+  ".hpgl",
+  ".plt",
+  ".hpg",
+  ".scpi",
+  ".gpib",
+  ".strudl",
+  ".gti",
+  ".s2k",
+  ".sap",
+  ".sap4",
+  ".vtk",
+  ".orc",
+  ".sco",
+  ".csd",
+  ".zmx",
+  ".len",
+  ".mop",
+  ".zmat",
+  ".fastq",
+  ".fna",
+  ".faa",
 ]);
 
 export type DomainPluginCluster =
@@ -257,7 +375,8 @@ export type DomainPluginCluster =
   | "aerospace-controls"
   | "cad-continuum"
   | "bio-chem-medical"
-  | "systems-scientific";
+  | "systems-scientific"
+  | "humanities";
 
 export type LoadablePluginCluster = "heritage" | DomainPluginCluster;
 
@@ -274,6 +393,7 @@ export const ALL_LOADABLE_CLUSTERS: readonly LoadablePluginCluster[] = [
   "cad-continuum",
   "bio-chem-medical",
   "systems-scientific",
+  "humanities",
 ];
 
 /**
@@ -358,7 +478,7 @@ export const DOMAIN_CLUSTER_LANGUAGE_IDS: Readonly<Record<DomainPluginCluster, R
     "automationml",
     "twentysim",
   ]),
-  "cad-continuum": new Set(["qif", "usd", "fea", "cfd", "three-mf"]),
+  "cad-continuum": new Set(["qif", "usd", "fea", "cfd", "three-mf", "ifc"]),
   "bio-chem-medical": new Set([
     "sbml",
     "antimony",
@@ -383,6 +503,37 @@ export const DOMAIN_CLUSTER_LANGUAGE_IDS: Readonly<Record<DomainPluginCluster, R
     "igtl",
   ]),
   "systems-scientific": new Set(["ampl", "magicdraw", "ssp", "reqif", "oscal", "sparql", "fortran", "c"]),
+  humanities: new Set([
+    "tei",
+    "bibtex",
+    "edtf",
+    "conllu",
+    "mei",
+    "harris-matrix",
+    "cidoc-crm",
+    "iiif",
+    "tagml",
+    "cts",
+    "ead3",
+    "elan",
+    "cldf",
+    "cqp",
+    "humdrum",
+    "fountain",
+    "lpf",
+    "gedcom",
+    "eac-cpf",
+    "mods",
+    "ris",
+    "lmnl",
+    "textgrid",
+    "ontolex",
+    "annisql",
+    "musicxml",
+    "abc",
+    "lilypond",
+    "citygml",
+  ]),
 };
 
 /**
@@ -390,7 +541,7 @@ export const DOMAIN_CLUSTER_LANGUAGE_IDS: Readonly<Record<DomainPluginCluster, R
  */
 export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, ReadonlySet<string>>> = {
   pscad: new Set([".pscx", ".pslx", ".pswx", ".psmx", ".psout"]),
-  psse: new Set([".raw", ".dyr", ".seq", ".con", ".mon", ".sav", ".out"]),
+  psse: new Set([".raw", ".dyr", ".con", ".mon", ".sav", ".out"]),
   "power-electronics": new Set([
     ".cgmes",
     ".cim",
@@ -444,7 +595,6 @@ export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, Rea
     ".planet",
     ".fiber.geojson",
     ".osp.json",
-    ".m",
     ".matpower",
     ".cff",
     ".scd",
@@ -601,6 +751,8 @@ export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, Rea
     ".foam",
     ".3mf",
     ".3mf.model",
+    ".ifc",
+    ".ifcspf",
   ]),
   "bio-chem-medical": new Set([
     ".sbml",
@@ -666,6 +818,48 @@ export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, Rea
     ".c",
     ".h",
   ]),
+  humanities: new Set([
+    ".tei",
+    ".epidoc.xml",
+    ".bib",
+    ".edtf",
+    ".conllu",
+    ".mei",
+    ".hm",
+    ".harris",
+    ".crm",
+    ".cidoc",
+    ".iiif.json",
+    ".iiif",
+    ".tagml",
+    ".cex",
+    ".ead",
+    ".ead3.xml",
+    ".eaf",
+    ".cldf.json",
+    ".cqp",
+    ".krn",
+    ".fountain",
+    ".lpf.json",
+    ".ged",
+    ".gedcom",
+    ".eac-cpf.xml",
+    ".mods",
+    ".mods.xml",
+    ".ris",
+    ".lmnl",
+    ".textgrid",
+    ".ontolex",
+    ".lemon",
+    ".aql",
+    ".annis",
+    ".musicxml",
+    ".mxl.xml",
+    ".abc",
+    ".ly",
+    ".gml",
+    ".citygml",
+  ]),
 };
 
 /**
@@ -676,15 +870,19 @@ export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, Rea
 export const AMBIGUOUS_EXTENSION_CLUSTERS: Readonly<Record<string, readonly LoadablePluginCluster[]>> = {
   ".i": ["heritage", "fluid-process-nuclear"],
   ".key": ["heritage", "fluid-process-nuclear"],
+  ".m": ["heritage", "power-electronics"],
   ".sdf": ["heritage", "multibody-robotics"],
+  ".seq": ["heritage", "psse"],
   ".sim": ["heritage", "multibody-robotics"],
+  ".fasta": ["heritage", "bio-chem-medical"],
+  ".fa": ["heritage", "bio-chem-medical"],
   ".inp": ["cad-continuum", "fluid-process-nuclear", "multibody-robotics"],
   ".dat": ["cad-continuum", "fluid-process-nuclear", "power-electronics", "systems-scientific"],
   ".cfg": ["cad-continuum", "power-electronics"],
   ".sub": ["psse", "power-electronics", "multibody-robotics"],
   ".mod": ["systems-scientific", "bio-chem-medical"],
   ".mps": ["heritage", "systems-scientific"],
-  ".run": ["multibody-robotics", "systems-scientific"],
+  ".run": ["heritage", "multibody-robotics", "systems-scientific"],
   ".ssd": ["systems-scientific", "power-electronics"],
   ".xml": [
     "aerospace-controls",
@@ -816,6 +1014,12 @@ const DEFAULT_CLUSTER_LOADERS: LazyClusterLoaders = {
       const { registerSystemsScientificPlugins } = await import("./clusters/systems-scientific-plugins.js");
       registerSystemsScientificPlugins(options.workspaceManager);
       options.connection?.console.info("[lsp] Systems & scientific language plugins registered.");
+    }),
+  humanities: async (options: CorePluginsOptions) =>
+    loadOptionalCluster("humanities", options, async () => {
+      const { registerHumanitiesPlugins } = await import("./clusters/humanities-plugins.js");
+      registerHumanitiesPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Digital humanities & cultural heritage language plugins registered.");
     }),
 };
 

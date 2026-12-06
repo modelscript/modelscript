@@ -23,12 +23,24 @@ import {
   createRadialContactShadowTexture,
   createRotundaEnvironmentHdri,
 } from "./procedural-pbr.js";
-import { getRotundaEnvironmentExposure, type RotundaEnvironmentId, type RotundaScaleMode } from "./types.js";
+import { SparkSplatEnvironment, type ResolvedSplatEnvironmentConfig } from "./splat-environment.js";
+import {
+  getRotundaEnvironmentExposure,
+  type RotundaEnvironmentId,
+  type RotundaEnvironmentRenderMode,
+  type RotundaScaleMode,
+  type RotundaSplatLoadStatus,
+} from "./types.js";
 
 export interface RotundaEnvironmentProps {
   environment: RotundaEnvironmentId;
   plinthCenter: [number, number, number];
   scaleMode: RotundaScaleMode;
+  renderMode?: RotundaEnvironmentRenderMode | undefined;
+  splatConfig?: ResolvedSplatEnvironmentConfig | null | undefined;
+  splatLodBudget?: number | undefined;
+  isInXr?: boolean | undefined;
+  onSplatStatusChange?: ((status: RotundaSplatLoadStatus, error?: string | null) => void) | undefined;
 }
 
 export interface EnvironmentSceneBackdrop {
@@ -57,7 +69,7 @@ export function getEnvironmentSceneBackdrop(env: RotundaEnvironmentId): Environm
   }
 }
 
-interface SceneBackdropSyncProps {
+export interface SceneBackdropSyncProps {
   environment: RotundaEnvironmentId;
   background: string | null;
   fogColor?: string | undefined;
@@ -74,7 +86,7 @@ interface SceneBackdropSyncProps {
  * per-environment tone-mapping exposure, and high-definition procedural equirectangular HDRI PMREM IBL
  * (`scene.environment`) directly onto the root scene — zero per-frame stereo cost on Quest 2/3.
  */
-function SceneBackdropAndHdriSync({
+export function SceneBackdropAndHdriSync({
   environment,
   background,
   fogColor,
@@ -1147,13 +1159,46 @@ function PassthroughEnvironment({ plinthX, plinthZ, bayScale }: SubEnvProps): Re
 
 const NOOP_ENV_RAYCAST: THREE.Object3D["raycast"] = () => {};
 
+function splatConfigEqual(
+  a: ResolvedSplatEnvironmentConfig | null | undefined,
+  b: ResolvedSplatEnvironmentConfig | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.url === b.url &&
+    a.enableLod === b.enableLod &&
+    a.lodScale === b.lodScale &&
+    a.floorShadowOpacity === b.floorShadowOpacity &&
+    a.position[0] === b.position[0] &&
+    a.position[1] === b.position[1] &&
+    a.position[2] === b.position[2] &&
+    a.rotation[0] === b.rotation[0] &&
+    a.rotation[1] === b.rotation[1] &&
+    a.rotation[2] === b.rotation[2] &&
+    a.scale[0] === b.scale[0] &&
+    a.scale[1] === b.scale[1] &&
+    a.scale[2] === b.scale[2]
+  );
+}
+
 /**
- * Renders the active photorealistic procedural 3D environment + matched equirectangular
- * HDRI/PMREM IBL for the Engineering Rotunda VR Mode with zero external asset dependencies
- * and full GPU resource disposal on switch/unmount.
+ * Renders the active photorealistic procedural 3D environment (or Spark 3D Gaussian Splat
+ * backdrop when `renderMode === "splat"` and a valid `splatConfig` is provided) + matched
+ * equirectangular HDRI/PMREM IBL for the Engineering Rotunda VR Mode with full GPU resource
+ * disposal on switch/unmount.
  */
 export const RotundaEnvironment = memo(
-  function RotundaEnvironment({ environment, plinthCenter, scaleMode }: RotundaEnvironmentProps): ReactElement {
+  function RotundaEnvironment({
+    environment,
+    plinthCenter,
+    scaleMode,
+    renderMode = "procedural",
+    splatConfig = null,
+    splatLodBudget = 1_200_000,
+    isInXr = false,
+    onSplatStatusChange,
+  }: RotundaEnvironmentProps): ReactElement {
     const envRootRef = useRef<THREE.Group | null>(null);
     const plinthX = plinthCenter[0];
     const plinthZ = plinthCenter[2];
@@ -1167,7 +1212,7 @@ export const RotundaEnvironment = memo(
           obj.raycast = NOOP_ENV_RAYCAST;
         }
       });
-    }, [environment, scaleMode]);
+    }, [environment, scaleMode, renderMode, splatConfig?.url]);
 
     let content: ReactElement;
     switch (environment) {
@@ -1191,15 +1236,34 @@ export const RotundaEnvironment = memo(
         break;
     }
 
+    const useSparkSplat = environment !== "passthrough" && renderMode === "splat" && splatConfig !== null;
+
     return (
       <group ref={envRootRef} name="rotunda-environment-root">
-        {content}
+        {useSparkSplat && splatConfig ? (
+          <SparkSplatEnvironment
+            environment={environment}
+            config={splatConfig}
+            plinthCenter={plinthCenter}
+            isInXr={isInXr}
+            splatLodBudget={splatLodBudget}
+            fallback={content}
+            onStatusChange={onSplatStatusChange}
+          />
+        ) : (
+          content
+        )}
       </group>
     );
   },
   (prev, next) =>
     prev.environment === next.environment &&
     prev.scaleMode === next.scaleMode &&
+    prev.renderMode === next.renderMode &&
+    prev.splatLodBudget === next.splatLodBudget &&
+    prev.isInXr === next.isInXr &&
+    prev.onSplatStatusChange === next.onSplatStatusChange &&
+    splatConfigEqual(prev.splatConfig, next.splatConfig) &&
     prev.plinthCenter[0] === next.plinthCenter[0] &&
     prev.plinthCenter[1] === next.plinthCenter[1] &&
     prev.plinthCenter[2] === next.plinthCenter[2],

@@ -258,7 +258,9 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<NmodlTabId>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<NmodlTabId>(() => (isInspectorMode ? "overview" : "diagram"));
+  const effectiveTab: NmodlTabId = isInspectorMode && activeTab === "diagram" ? "overview" : activeTab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -356,10 +358,10 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
         subtitle="NEURON NMODL Electrophysiology"
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "NMODL", tone: "info" }}
         actions={
-          (activeTab === "diagram" && host.exportFile) ||
+          (effectiveTab === "diagram" && host.exportFile) ||
           (mode === "artifact" && host.openInModelScriptEditor && code) ? (
             <>
-              {activeTab === "diagram" && host.exportFile && (
+              {effectiveTab === "diagram" && host.exportFile && (
                 <PanelButton
                   onClick={() => host.exportFile?.("nmodl-mechanism.svg", svg, "image/svg+xml")}
                   disabled={!svg}
@@ -383,17 +385,25 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<NmodlTabId>
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelect={setActiveTab}
-        tabs={[
-          { id: "diagram", label: "Mechanism Diagram" },
-          { id: "overview", label: "Neuron Block" },
-          { id: "parameters", label: "Parameters", count: params.length },
-          { id: "states", label: "States", count: states.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "overview", label: "Neuron Block" },
+                { id: "parameters", label: "Parameters", count: params.length },
+                { id: "states", label: "States", count: states.length },
+              ]
+            : [
+                { id: "diagram", label: "Mechanism Diagram" },
+                { id: "overview", label: "Neuron Block" },
+                { id: "parameters", label: "Parameters", count: params.length },
+                { id: "states", label: "States", count: states.length },
+              ]
+        }
       />
 
-      {activeTab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={svg}
           canvasTheme={canvasTheme}
@@ -405,7 +415,7 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "overview" && (
+      {effectiveTab === "overview" && (
         <div
           style={{
             flex: 1,
@@ -453,7 +463,7 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
         </div>
       )}
 
-      {activeTab === "parameters" && (
+      {effectiveTab === "parameters" && (
         <PanelDataGrid
           rows={params}
           columns={paramColumns}
@@ -464,7 +474,7 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "states" && (
+      {effectiveTab === "states" && (
         <PanelDataGrid
           rows={states}
           columns={stateColumns}

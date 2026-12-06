@@ -283,6 +283,21 @@ export interface FoldingRuleConfig<RuleName extends string = string> {
  * Configuration options passed to the `language(...)` function.
  * Modeled after Tree-sitter's Grammar API.
  */
+/**
+ * Declarative BFO/IOF ontology mapping block for `defineLanguage({ ontology: ... })`.
+ */
+export interface DeclarativeOntologyMapping {
+  readonly classes?: Record<string, string> | undefined;
+  readonly ports?:
+    | Record<string, { readonly portClass?: string | undefined; readonly physicalDomain?: string | undefined }>
+    | undefined;
+  readonly processes?: readonly string[] | undefined;
+  readonly requirements?: readonly string[] | undefined;
+}
+
+/**
+ * Configuration options passed to `defineLanguage(...)`.
+ */
 export interface LanguageOptions<
   RuleName extends string = string,
   FieldName extends string = string,
@@ -323,6 +338,11 @@ export interface LanguageOptions<
    * Domain-Specific Abstract Interpretation & Solver Domains (DAE, Simulation, Reasoner, Octagon)
    */
   domains?: Record<string, Record<string, unknown>> | undefined;
+
+  /**
+   * Declarative BFO 2020 / IOF Core / QUDT Semantic Ontology Projection Mappings
+   */
+  ontology?: DeclarativeOntologyMapping | undefined;
 
   /**
    * Declarative Dataflow & Control Flow Analysis Configuration

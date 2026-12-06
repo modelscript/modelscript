@@ -1,0 +1,12 @@
+{
+  "id": "gamess-01-water-rhf",
+  "lang": "gamess",
+  "subFormats": ["gamess"],
+  "difficulty": 1,
+  "title": "GAMESS Water RHF Single-Point Energy",
+  "description": "Restricted Hartree-Fock 6-31G(d) energy calculation on H2O using C2v (CNV 2) molecular point-group symmetry in GAMESS.",
+  "category": "Retro Engineering",
+  "tags": ["gamess"],
+  "activeFile": "water.gms",
+  "isDefaultStarter": true
+}

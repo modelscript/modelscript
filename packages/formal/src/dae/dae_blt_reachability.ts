@@ -26,6 +26,7 @@ import {
   evaluateSysmlRequirementsOnIntervals,
   invertSquareMatrix2D,
   linkRequirementCalculators,
+  type ModelicaThreadBinding,
   type SysmlRequirement,
 } from "@modelscript/runtime";
 import { IntervalDual, compileArenaToDae, createDualDomain } from "./arena_dae_compiler.js";
@@ -78,8 +79,8 @@ export interface DaeBltReachabilityOptions {
   requirements?: LinearSafetyRequirement[] | undefined;
   /** Optional SysML requirements to bind dynamically against state variables */
   sysmlRequirements?: SysmlRequirement[] | undefined;
-  /** Optional Modelica twin annotations map (varName -> twinTarget) */
-  twinMap?: Map<string, string> | undefined;
+  /** Optional Modelica thread annotations map (varName -> thread bindings) */
+  threadMap?: Map<string, ModelicaThreadBinding[]> | undefined;
   /** Optional Modelica string parameter values for standard lookup-table dispatch */
   stringParams?: ReadonlyMap<string, string> | undefined;
   /** Whether to record per-step trajectory points */
@@ -332,7 +333,7 @@ export class DaeBltReachabilityEngine {
             const bound = bindRequirementsToModelica(
               this.options.sysmlRequirements,
               compiled.stateNames,
-              this.options.twinMap,
+              this.options.threadMap,
             );
             for (const b of bound) {
               if (b.name) zonotopeBoundKeys.add(b.name);
@@ -548,7 +549,7 @@ export class DaeBltReachabilityEngine {
         const intervalIssues = evaluateSysmlRequirementsOnIntervals(
           remainingReqs,
           varIntervalEnv,
-          this.options.twinMap,
+          this.options.threadMap,
           stringEnv,
         );
 
@@ -575,7 +576,7 @@ export class DaeBltReachabilityEngine {
               const stepIssues = evaluateSysmlRequirementsOnIntervals(
                 targetReq,
                 stepEnv,
-                this.options.twinMap,
+                this.options.threadMap,
                 stringEnv,
               );
               const defMatch = stepIssues.find((si) => si.severity === "definite" && si.varName === iss.varName);

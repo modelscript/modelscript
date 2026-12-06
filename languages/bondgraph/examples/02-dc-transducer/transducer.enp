@@ -1,0 +1,17 @@
+SYSTEM MotorDrive
+SE Vsrc = 24.0
+R Ra = 1.5
+I La = 0.02
+GY Km = 0.65
+I Jm = 0.04
+R Bm = 0.08
+JUNCTION 1 Elec
+JUNCTION 1 Mech
+BOND Vsrc -> Elec
+BOND Elec -> Ra
+BOND Elec -> La
+BOND Elec -> Km
+BOND Km -> Mech
+BOND Mech -> Jm
+BOND Mech -> Bm
+END

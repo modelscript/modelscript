@@ -138,6 +138,7 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   hec2: () => import("@modelscript/hec2") as Promise<Record<string, unknown>>,
   ibis: () => import("@modelscript/ibis") as Promise<Record<string, unknown>>,
   iec104: () => import("@modelscript/iec104") as Promise<Record<string, unknown>>,
+  ifc: () => import("@modelscript/ifc") as Promise<Record<string, unknown>>,
   "ieee-cdf": () => import("@modelscript/ieee-cdf") as Promise<Record<string, unknown>>,
   iges: () => import("@modelscript/iges") as Promise<Record<string, unknown>>,
   igtl: () => import("@modelscript/igtl") as Promise<Record<string, unknown>>,

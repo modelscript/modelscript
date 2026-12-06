@@ -22,6 +22,7 @@ import { isAccountBlocked, isIpTrustedProxy, verifySessionJwt } from "./middlewa
 import { shutdownRateLimiters } from "./middleware/rate-limiter.js";
 import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
+import { attachPcbCollabWebSocket } from "./routes/pcb-collab-ws.js";
 import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { attachCanvasWebSocket, defaultCanvasRoomManager } from "./services/canvas-collab-service.js";
 import { shutdownSharedSimWorkerPool } from "./services/simulation/sim-worker-pool.js";
@@ -268,8 +269,9 @@ attachCosimWebSocket(server, mqttClient, {
 });
 attachCollabWebSocket(server);
 attachCanvasWebSocket(server);
+attachPcbCollabWebSocket(server);
 log.info("WebSocket streams attached", {
-  paths: ["/api/v1/cosim/stream", "/api/v1/collab/stream", "/api/v1/canvas/stream"],
+  paths: ["/api/v1/cosim/stream", "/api/v1/collab/stream", "/api/v1/canvas/stream", "/api/v1/pcb-collab/stream"],
 });
 
 // ── Graceful shutdown ──

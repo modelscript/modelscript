@@ -59,6 +59,7 @@ import {
 
 import { ChunkedUint32Array, UnmanagedUint32Array, createChunkedUint32Array } from "../core/array";
 import { debugLog } from "./engine";
+import { markNodeFragile, resetDeferredPool } from "./loop/loop-deferred";
 
 /** Maximum number of GSS parse heads stored per frontier buffer. */
 export const ARENA_BUFFER_SIZE: i32 = 4096;
@@ -174,6 +175,8 @@ export function initGSS(): void {
   activeHeadsCount = 0;
   nextHeadsCount = 0;
   pausedHeadsCount = 0;
+  gss_merges = 0;
+  resetDeferredPool();
 }
 
 /** Clears both `t_activeHeadProbe` and `t_nextHeadProbe` in O(1) via generation counter bump. */
@@ -198,6 +201,8 @@ export let configEnableActivePruning: bool = true;
 export let gssBestAcceptingHead: u32 = 0;
 /** Pointer to the furthest-progressed GSS head that died without shifting or accepting (used for fallback trees). */
 export let gssBestDyingHead: u32 = 0;
+/** Number of GSS frontier merges performed during the current parse. */
+export let gss_merges: u32 = 0;
 
 /** Byte offset in `FrontierSummary` for the 8-element `u32` array of healthy head byte positions. */
 const FS_OFF_HEALTHY_POS: usize = 68;
@@ -768,11 +773,26 @@ export function pruneDominatedHeads(newHead: ParseHead, frontier: UnmanagedUint3
 export function pushActiveHead(headPtr: u32): boolean {
   if (activeHeadsCount >= (ARENA_BUFFER_SIZE as u32)) return false;
   let newHead = changetype<ParseHead>(headPtr);
+  if (activeHeadsCount == 0) {
+    let probeKey: u32 = (((newHead.state as u32) * 31) ^ newHead.pos) & HEAD_PROBE_MASK;
+    if (
+      changetype<usize>(t_activeHeadProbe) != 0 &&
+      changetype<usize>(t_activeHeadProbeGen) != 0 &&
+      changetype<usize>(t_activeHeadNext) != 0
+    ) {
+      bumpActiveProbeGen();
+      t_activeHeadNext[0] = 0;
+      t_activeHeadProbeGen[probeKey] = activeHeadProbeGen;
+      t_activeHeadProbe[probeKey] = 1;
+    }
+    t_activeHeads[0] = headPtr;
+    activeHeadsCount = 1;
+    addToFrontierSummary(t_activeSummary, newHead);
+    if (!newHead.inErrorState) g_expectedVersion++;
+    return true;
+  }
   if (betterVersionExists(newHead, t_activeHeads, activeHeadsCount, false)) {
     return false;
-  }
-  if (activeHeadsCount == 0 && changetype<usize>(t_activeHeadProbe) != 0) {
-    bumpActiveProbeGen();
   }
   let probeKey: u32 = (((newHead.state as u32) * 31) ^ newHead.pos) & HEAD_PROBE_MASK;
   if (
@@ -828,6 +848,7 @@ function isBetterHead(a: ParseHead, b: ParseHead): bool {
 
 /** Copies every alternative predecessor edge of `from` onto `to`. */
 function inheritEdges(to: ParseHead, from: ParseHead): void {
+  if (from.hasMergeAncestor) to.hasMergeAncestor = true;
   let curr = from.firstEdge;
   let baseDelta = from.dynamicPrec - to.dynamicPrec;
   while (curr != 0) {
@@ -860,12 +881,13 @@ function mergeIntoFrontierSlot(frontier: UnmanagedUint32Array, i: u32, newHead: 
     let loser = winner == newHead ? existingHead : newHead;
     inheritEdges(winner, loser);
     if (winner.astNode != 0 && loser.astNode != 0 && winner.astNode != loser.astNode) {
-      setNodeFlags(winner.astNode, getNodeFlags(winner.astNode) | FLAG_FRAGILE);
+      markNodeFragile(winner.astNode);
     }
     frontier[i] = changetype<u32>(winner);
     if (winner == newHead) {
       rebuildFrontierSummary(isNext ? 1 : 0, frontier, isNext ? nextHeadsCount : activeHeadsCount);
     }
+    gss_merges++;
     return MERGE_DONE;
   }
 
@@ -881,6 +903,7 @@ function mergeIntoFrontierSlot(frontier: UnmanagedUint32Array, i: u32, newHead: 
     ) {
       rebuildFrontierSummary(isNext ? 1 : 0, frontier, isNext ? nextHeadsCount : activeHeadsCount);
     }
+    gss_merges++;
     return MERGE_DONE;
   }
 
@@ -896,11 +919,25 @@ function mergeIntoFrontierSlot(frontier: UnmanagedUint32Array, i: u32, newHead: 
 export function pushNextHead(headPtr: u32): boolean {
   if (nextHeadsCount >= (ARENA_BUFFER_SIZE as u32)) return false;
   let newHead = changetype<ParseHead>(headPtr);
+  if (nextHeadsCount == 0) {
+    let probeKey: u32 = (((newHead.state as u32) * 31) ^ newHead.pos) & HEAD_PROBE_MASK;
+    if (
+      changetype<usize>(t_nextHeadProbe) != 0 &&
+      changetype<usize>(t_nextHeadProbeGen) != 0 &&
+      changetype<usize>(t_nextHeadNext) != 0
+    ) {
+      bumpNextProbeGen();
+      t_nextHeadNext[0] = 0;
+      t_nextHeadProbeGen[probeKey] = nextHeadProbeGen;
+      t_nextHeadProbe[probeKey] = 1;
+    }
+    t_nextHeads[0] = headPtr;
+    nextHeadsCount = 1;
+    addToFrontierSummary(t_nextSummary, newHead);
+    return true;
+  }
   if (betterVersionExists(newHead, t_nextHeads, nextHeadsCount, true)) {
     return false;
-  }
-  if (nextHeadsCount == 0 && changetype<usize>(t_nextHeadProbe) != 0) {
-    bumpNextProbeGen();
   }
   let probeKey: u32 = (((newHead.state as u32) * 31) ^ newHead.pos) & HEAD_PROBE_MASK;
   if (
@@ -1036,6 +1073,7 @@ export function gssAddPredecessor(head: ParseHead, pred: ParseHead | null, astNo
   newEdge.nextEdge = head.firstEdge;
   newEdge.dynamicPrec = dynPrecDelta;
   head.firstEdge = edgePtr;
+  head.hasMergeAncestor = true;
 }
 
 /**
@@ -1076,6 +1114,10 @@ export function gssMergeHeads(existingHead: ParseHead, newHead: ParseHead): void
       existingHead.pendingPadding = newHead.pendingPadding;
       existingHead.scannerState = newHead.scannerState;
       existingHead.consecutiveInsertions = newHead.consecutiveInsertions;
+      existingHead.stackDepth = newHead.stackDepth;
+      existingHead.rootValid = newHead.rootValid;
+      existingHead.hasErrorAncestor = newHead.hasErrorAncestor;
+      existingHead.hasMergeAncestor = existingHead.hasMergeAncestor || newHead.hasMergeAncestor;
       gssAddPredecessor(existingHead, oldPrev, oldNode, shiftDelta);
     } else {
       // Self-predecessor epsilon reduction with higher dynamic precedence: preserve the winning score
@@ -1109,7 +1151,7 @@ export function gssMergeHeads(existingHead: ParseHead, newHead: ParseHead): void
     existingHead.nodeCount = newHead.nodeCount;
   }
   if (existingHead.astNode != 0) {
-    setNodeFlags(existingHead.astNode, getNodeFlags(existingHead.astNode) | FLAG_FRAGILE);
+    markNodeFragile(existingHead.astNode);
   }
 }
 
@@ -1191,6 +1233,18 @@ export class ParseHead {
 
   /** True if this head has been dominated by a better head and should be ignored/compacted. */
   isDead: bool;
+
+  /** Stack depth along primary `prev` links (O(1) GLR->LR eligibility check). */
+  stackDepth: u32;
+
+  /** True if this head or any ancestor on its primary chain has merged DAG edges. */
+  hasMergeAncestor: bool;
+
+  /** True if this head or any ancestor on its primary chain has error recovery state. */
+  hasErrorAncestor: bool;
+
+  /** True if the bottom-most stack head (prev == null) is the clean root (state == 0 && astNode == 0). */
+  rootValid: bool;
 }
 
 /**
@@ -1244,6 +1298,10 @@ export function allocParseHead(
   h.pausedLookahead = pausedLookahead;
   h.processed = false;
   h.isDead = false;
+  h.stackDepth = prev != null ? prev.stackDepth + 1 : 1;
+  h.hasMergeAncestor = firstEdge != 0 || (prev != null && prev.hasMergeAncestor);
+  h.hasErrorAncestor = inErrorState || errorNode != 0 || (prev != null && prev.hasErrorAncestor);
+  h.rootValid = prev != null ? prev.rootValid : (state == 0 && astNode == 0);
   return h;
 }
 

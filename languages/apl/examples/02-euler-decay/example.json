@@ -1,0 +1,12 @@
+{
+  "id": "apl-02-euler-decay",
+  "lang": "apl",
+  "subFormats": ["apl"],
+  "difficulty": 2,
+  "title": "Exponential Radioactive Decay Step",
+  "description": "Traditional APL del-function (∇) computing single-step exponential decay using dyadic arguments LAMBDA and N0.",
+  "category": "Retro Engineering",
+  "tags": ["apl", "tradfn", "exponential-decay"],
+  "activeFile": "decay.aplf",
+  "isDefaultStarter": false
+}

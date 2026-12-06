@@ -15,11 +15,14 @@ import {
   CFGEdgeKind,
   CongruenceDomain,
   CongruenceValue,
+  DMA_PROTOCOL,
   FILE_PROTOCOL,
+  FixpointSolver,
   FloatErrorDomain,
   FloatErrorValue,
   GenericCFG,
   HEAP_LEAK_PROTOCOL,
+  IRQ_PROTOCOL,
   KnownBitsDomain,
   KnownBitsValue,
   MUTEX_PROTOCOL,
@@ -43,9 +46,31 @@ import {
   type OwnershipViolation,
   type RTECheckResult,
   type TypestateViolation,
+  type VerificationSummary,
 } from "@modelscript/formal";
 import { checkIntegerOverflow, checkShiftUB, INTEGER_TYPE_SPECS, NumericalInterval } from "@modelscript/runtime";
-import type { CExpr, CStmt } from "../ast.js";
+import { parseCScript, type CExpr, type CStmt } from "../ast.js";
+
+export interface CKnownBitsDiagnostic {
+  code: "C_VERIFY_TAUTOLOGICAL_BITMASK" | "C_VERIFY_MISALIGNED_CAST";
+  severity: "error" | "warning";
+  message: string;
+  line: number;
+  col: number;
+  column: number;
+}
+
+export interface CTypestateCfgDiagnostic {
+  code: string;
+  rule: string;
+  protocol: string;
+  resourceId: string;
+  severity: "error" | "warning";
+  message: string;
+  line: number;
+  col: number;
+  column: number;
+}
 
 export interface CCfgEdgeCondition {
   readonly expr: CExpr;
@@ -71,6 +96,27 @@ export interface CCfgTransferOptions {
   checkFloatNanInf?: boolean | undefined;
   /** Enable floating-point precision/cancellation RTE checks via `FloatErrorDomain`. */
   checkFloatPrecision?: boolean | undefined;
+  /** Optional callback receiving `KnownBitsDomain` diagnostics (tautological bitmask / misaligned cast). */
+  onKnownBitsDiagnostic?: ((diag: CKnownBitsDiagnostic) => void) | undefined;
+  /** Optional callback receiving structured `TypestateDomain` violations. */
+  onTypestateViolation?: ((diag: CTypestateCfgDiagnostic) => void) | undefined;
+}
+
+export interface CCfgExtendedOptions extends CCfgTransferOptions {
+  maxIterations?: number | undefined;
+  inputIntervals?: Record<string, { min: number; max: number }> | undefined;
+}
+
+export interface CCfgExtendedResult {
+  typestateViolations: CTypestateCfgDiagnostic[];
+  knownBitsDiagnostics: CKnownBitsDiagnostic[];
+  unreachableLines: Set<number>;
+  intervals: Map<string, { min: number; max: number }>;
+  intervalsByLine: Map<number, Map<string, { min: number; max: number }>>;
+  rteChecks: RTECheckResult[];
+  visitedLines?: Set<number> | undefined;
+  rteCheckLocations?: Map<number, { line: number; col: number }> | undefined;
+  summary?: VerificationSummary | undefined;
 }
 
 export interface COwnershipAnalysisResult {
@@ -421,6 +467,14 @@ export class CtoCFGLowerer {
             makeEdgeCondition(stmt.condition, true),
           );
         } else {
+          headerBlock.addInstruction(
+            this.cfg.createInstruction("c_branch", undefined, ["1"], {
+              condition: undefined,
+              isUnboundedFor: true,
+              line: stmt.line,
+              col: stmt.col,
+            }),
+          );
           this.cfg.addEdge(headerBlock.id, bodyBlock.id, CFGEdgeKind.Normal);
         }
 
@@ -553,9 +607,27 @@ export class CtoCFGLowerer {
         if (bodyEnd !== null) {
           this.cfg.addEdge(bodyEnd.id, condBlock.id, CFGEdgeKind.Normal);
         }
+        condBlock.addInstruction(
+          this.cfg.createInstruction("c_branch", undefined, [formatCExpr(stmt.condition)], {
+            condition: stmt.condition,
+            line: stmt.line,
+            col: stmt.col,
+          }),
+        );
         this.cfg.addEdge(condBlock.id, bodyBlock.id, CFGEdgeKind.TrueBranch, makeEdgeCondition(stmt.condition, false));
         this.cfg.addEdge(condBlock.id, exitBlock.id, CFGEdgeKind.FalseBranch, makeEdgeCondition(stmt.condition, true));
         return exitBlock;
+      }
+
+      case "expr": {
+        cur.addInstruction(
+          this.cfg.createInstruction("c_expr", undefined, [formatCExpr(stmt.expr)], {
+            stmt,
+            line: stmt.line,
+            col: stmt.col,
+          }),
+        );
+        return cur;
       }
 
       default:
@@ -652,6 +724,9 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
   }
   const pointerVars = new Set<string>();
   const pointerSizes = new Map<string, number>();
+  const pointerElemSizes = new Map<string, number>();
+  const dmaBufferToChannel = new Map<string, string>();
+  const paramPtrVars = new Set<string>();
   const summaries = options.summaries;
   const knownBitsDomain = new KnownBitsDomain(32);
   const typestateDomain = new TypestateDomain();
@@ -666,6 +741,150 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
   const checkFloatNanInf = options.checkFloatNanInf ?? false;
   const checkFloatPrecision = options.checkFloatPrecision ?? false;
   const checkHeapLeaks = options.checkHeapLeaks ?? false;
+  const onKnownBitsDiagnostic = options.onKnownBitsDiagnostic;
+  const onTypestateViolation = options.onTypestateViolation;
+
+  function requiredPointerAlignment(typeStr: string): number {
+    const t = typeStr.toLowerCase();
+    if (!t.includes("*")) return 1;
+    if (/\b(double|long\s+long|int64_t|uint64_t|intmax_t|uintmax_t)\b/.test(t)) return 8;
+    if (/\b(int|float|int32_t|uint32_t|uint|long)\b/.test(t)) return 4;
+    if (/\b(short|int16_t|uint16_t)\b/.test(t)) return 2;
+    return 1;
+  }
+
+  function pointerElementByteSize(typeStr: string): number {
+    const t = typeStr.toLowerCase();
+    if (/\b(double|long\s+long|int64_t|uint64_t|size_t|intptr_t|uintptr_t)\b/.test(t)) return 8;
+    if (/\b(int|float|int32_t|uint32_t|long)\b/.test(t)) return 4;
+    if (/\b(short|int16_t|uint16_t)\b/.test(t)) return 2;
+    return 1;
+  }
+
+  function evalPointerKnownBits(expr: CExpr, state: ReducedProductState): KnownBitsValue {
+    const width = 32;
+    switch (expr.kind) {
+      case "number":
+        return Number.isInteger(expr.value)
+          ? KnownBitsValue.const(BigInt(Math.trunc(expr.value)), width)
+          : KnownBitsValue.top(width);
+      case "var": {
+        if (state.knownBits.get(expr.name) && !state.knownBits.get(expr.name).isTop()) {
+          const kb = state.knownBits.get(expr.name);
+          return kb.width === width ? kb : kb.zeroExtend(width);
+        }
+        return KnownBitsValue.top(width);
+      }
+      case "addressof": {
+        const targetName = expr.target?.kind === "var" ? expr.target.name : expr.varName;
+        const elemSz = pointerElemSizes.get(targetName) ?? 4;
+        const alignMask = elemSz >= 8 ? 7n : elemSz >= 4 ? 3n : elemSz >= 2 ? 1n : 0n;
+        return alignMask > 0n ? KnownBitsValue.fromBits(alignMask, 0n, width) : KnownBitsValue.top(width);
+      }
+      case "cast":
+        return evalPointerKnownBits(expr.expr, state);
+      case "call": {
+        const fn = expr.callee.toLowerCase();
+        if (fn === "malloc" || fn === "calloc" || fn === "realloc") {
+          return KnownBitsValue.fromBits(7n, 0n, width);
+        }
+        return KnownBitsValue.top(width);
+      }
+      case "binary": {
+        if (expr.op === "+" || expr.op === "-") {
+          const baseKb = evalPointerKnownBits(expr.left, state);
+          if (baseKb.isTop()) return KnownBitsValue.top(width);
+          let offKb = evalKnownBits(expr.right, state);
+          if (expr.left.kind === "var") {
+            const elemSz = pointerElemSizes.get(expr.left.name) ?? 1;
+            if (elemSz > 1) {
+              const offConst = tryEvalConstBigInt(expr.right);
+              offKb =
+                offConst !== null
+                  ? KnownBitsValue.const(offConst * BigInt(elemSz), width)
+                  : KnownBitsValue.fromBits(BigInt(elemSz - 1), 0n, width);
+            }
+          }
+          return expr.op === "+" ? baseKb.add(offKb) : baseKb.sub(offKb);
+        }
+        return evalKnownBits(expr, state);
+      }
+      default:
+        return evalKnownBits(expr, state);
+    }
+  }
+
+  function gcdBigLocal(a: bigint, b: bigint): bigint {
+    let x = a < 0n ? -a : a;
+    let y = b < 0n ? -b : b;
+    while (y !== 0n) {
+      const t = x % y;
+      x = y;
+      y = t;
+    }
+    return x;
+  }
+
+  function checkMisalignedCastExpr(expr: CExpr, state: ReducedProductState, instLine: number, instCol: number): void {
+    if (!onKnownBitsDiagnostic || expr.kind !== "cast") return;
+    const reqAlign = requiredPointerAlignment(expr.targetType);
+    if (reqAlign <= 1) return;
+    const alignMask = BigInt(reqAlign - 1);
+    const kb = evalPointerKnownBits(expr.expr, state);
+    const definiteBadBits = (kb.knownOne & alignMask) !== 0n;
+    let congruenceConflict = false;
+    if (kb.congruence && kb.congruence.modulus !== 0n) {
+      const g = gcdBigLocal(kb.congruence.modulus, BigInt(reqAlign));
+      if (g > 1n && kb.congruence.remainder % g !== 0n) {
+        congruenceConflict = true;
+      }
+    }
+    const partialWeakerAlign = (kb.knownZero & alignMask) !== alignMask && (kb.knownZero & alignMask) !== 0n;
+    if (definiteBadBits || congruenceConflict || partialWeakerAlign) {
+      const line = expr.line ?? instLine;
+      const col = expr.col ?? instCol;
+      onKnownBitsDiagnostic({
+        code: "C_VERIFY_MISALIGNED_CAST",
+        severity: definiteBadBits || congruenceConflict ? "error" : "warning",
+        message: `Misaligned pointer cast to '${expr.targetType}': pointer known-bits '${kb.toString()}' violate ${reqAlign}-byte alignment.`,
+        line,
+        col,
+        column: col,
+      });
+    }
+  }
+
+  function checkTautologicalBitmaskExpr(expr: CExpr, instLine: number, instCol: number): void {
+    if (!onKnownBitsDiagnostic || expr.kind !== "binary") return;
+    if (expr.op !== "==" && expr.op !== "!=") return;
+    const bitExpr =
+      expr.left.kind === "binary" && expr.left.op === "&"
+        ? expr.left
+        : expr.right.kind === "binary" && expr.right.op === "&"
+          ? expr.right
+          : null;
+    if (!bitExpr) return;
+    const otherExpr = bitExpr === expr.left ? expr.right : expr.left;
+    const maskLeft = tryEvalConstBigInt(bitExpr.left);
+    const maskRight = tryEvalConstBigInt(bitExpr.right);
+    const maskConst = maskRight ?? maskLeft;
+    const valConst = tryEvalConstBigInt(otherExpr);
+    if (maskConst === null || valConst === null) return;
+    const mask32 = maskConst & 0xffffffffn;
+    const val32 = valConst & 0xffffffffn;
+    if ((val32 & ~mask32) !== 0n) {
+      const line = expr.line ?? instLine;
+      const col = expr.col ?? instCol;
+      onKnownBitsDiagnostic({
+        code: "C_VERIFY_TAUTOLOGICAL_BITMASK",
+        severity: "warning",
+        message: `Tautological bitmask comparison '${formatCExpr(expr)}': value 0x${val32.toString(16)} has bits outside mask 0x${mask32.toString(16)}.`,
+        line,
+        col,
+        column: col,
+      });
+    }
+  }
 
   function exprIsFloatingPoint(expr: CExpr): boolean {
     switch (expr.kind) {
@@ -733,6 +952,8 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
     violations: readonly TypestateViolation[],
     instId: number,
     collector: (c: RTECheckResult) => void,
+    line = 1,
+    col = 1,
   ): void {
     for (const v of violations) {
       let category: RTECheckResult["category"] = "use_after_free";
@@ -740,7 +961,11 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         category = "double_free";
       } else if (v.message.includes("NULL")) {
         category = "null_dereference";
-      } else if (v.protocol === MUTEX_PROTOCOL.name) {
+      } else if (
+        v.protocol === MUTEX_PROTOCOL.name ||
+        v.protocol === IRQ_PROTOCOL.name ||
+        v.protocol === DMA_PROTOCOL.name
+      ) {
         category = "alias_violation";
       }
       collector({
@@ -749,6 +974,42 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         verdict: v.kind === "definite" ? "definite_bug" : "potential_bug",
         description: `[${v.rule}] ${v.message}`,
       });
+      if (onTypestateViolation) {
+        onTypestateViolation({
+          code: v.rule,
+          rule: v.rule,
+          protocol: v.protocol,
+          resourceId: v.resourceId,
+          severity: v.kind === "definite" ? "error" : "warning",
+          message: v.message,
+          line,
+          col,
+          column: col,
+        });
+      }
+    }
+  }
+
+  function checkDmaCpuWrite(
+    targetName: string,
+    stateRef: { state: ReducedProductState },
+    instId: number,
+    collector: (c: RTECheckResult) => void,
+    line: number,
+    col: number,
+  ): void {
+    const ts = stateRef.state.typestate;
+    if (ts.isTopState || ts.isBottomState) return;
+    const candidateIds = new Set<string>([targetName]);
+    const mapped = dmaBufferToChannel.get(targetName);
+    if (mapped) candidateIds.add(mapped);
+    for (const resId of candidateIds) {
+      const entry = ts.getResource(resId);
+      if (entry?.protocolName === DMA_PROTOCOL.name) {
+        const tr = typestateDomain.transition(ts, resId, DMA_PROTOCOL, "cpu_write");
+        stateRef.state = withTypestate(stateRef.state, tr.state);
+        emitTypestateViolations(tr.violations, instId, collector, line, col);
+      }
     }
   }
 
@@ -1469,6 +1730,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         return NumericalInterval.TOP;
       }
       case "cast": {
+        checkMisalignedCastExpr(expr, stateRef.state, expr.line ?? 1, expr.col ?? 1);
         const inner = evalInterval(expr.expr, stateRef, instId, collector);
         const t = expr.targetType.trim().toLowerCase();
         if (t === "bool") {
@@ -1524,8 +1786,26 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             }
             return new NumericalInterval(l.low + r.low, l.high + r.high);
           }
-          case "-":
-            return new NumericalInterval(l.low - r.high, l.high - r.low);
+          case "-": {
+            let diffIv = new NumericalInterval(l.low - r.high, l.high - r.low);
+            if (expr.left.kind === "var" && expr.right.kind === "var") {
+              const idxL = stateRef.state.varIndices.get(expr.left.name);
+              const idxR = stateRef.state.varIndices.get(expr.right.name);
+              const oct = stateRef.state.octagon;
+              if (idxL !== undefined && idxR !== undefined && idxL < oct.numVars && idxR < oct.numVars) {
+                const dim = oct.dim;
+                const pL = idxL * 2;
+                const pR = idxR * 2;
+                const octInfHalf = 1e8;
+                const upperRaw = oct.matrix[pL * dim + pR];
+                const lowerRaw = oct.matrix[pR * dim + pL];
+                const octHi = upperRaw !== undefined && upperRaw < octInfHalf ? upperRaw : Infinity;
+                const octLo = lowerRaw !== undefined && lowerRaw < octInfHalf ? -lowerRaw : -Infinity;
+                diffIv = diffIv.meet(new NumericalInterval(octLo, octHi));
+              }
+            }
+            return diffIv;
+          }
           case "*": {
             const prods = [l.low * r.low, l.low * r.high, l.high * r.low, l.high * r.high].filter(
               (v) => !Number.isNaN(v),
@@ -1596,10 +1876,12 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             if (l.high < r.low) return NumericalInterval.ZERO;
             return new NumericalInterval(0, 1);
           case "==":
+            checkTautologicalBitmaskExpr(expr, expr.line ?? 1, expr.col ?? 1);
             if (l.isConstant() && r.isConstant() && l.low === r.low) return NumericalInterval.ONE;
             if (l.high < r.low || r.high < l.low) return NumericalInterval.ZERO;
             return new NumericalInterval(0, 1);
           case "!=":
+            checkTautologicalBitmaskExpr(expr, expr.line ?? 1, expr.col ?? 1);
             if (l.high < r.low || r.high < l.low) return NumericalInterval.ONE;
             if (l.isConstant() && r.isConstant() && l.low === r.low) return NumericalInterval.ZERO;
             return new NumericalInterval(0, 1);
@@ -1691,7 +1973,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             const ts = ensureTypestateInit(stateRef.state.typestate);
             const tr = typestateDomain.transition(ts, resName, FILE_PROTOCOL, "fclose");
             stateRef.state = withTypestate(stateRef.state, tr.state);
-            emitTypestateViolations(tr.violations, instId, collector);
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
           }
           return NumericalInterval.ZERO;
         }
@@ -1702,7 +1984,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             const ts = ensureTypestateInit(stateRef.state.typestate);
             const tr = typestateDomain.transition(ts, resName, FILE_PROTOCOL, "fread");
             stateRef.state = withTypestate(stateRef.state, tr.state);
-            emitTypestateViolations(tr.violations, instId, collector);
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
           }
           return NumericalInterval.TOP;
         }
@@ -1713,7 +1995,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             const ts = ensureTypestateInit(stateRef.state.typestate);
             const tr = typestateDomain.transition(ts, resName, FILE_PROTOCOL, "fwrite");
             stateRef.state = withTypestate(stateRef.state, tr.state);
-            emitTypestateViolations(tr.violations, instId, collector);
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
           }
           return NumericalInterval.TOP;
         }
@@ -1723,7 +2005,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             const ts = ensureTypestateInit(stateRef.state.typestate);
             const tr = typestateDomain.transition(ts, resName, MUTEX_PROTOCOL, "lock");
             stateRef.state = withTypestate(stateRef.state, tr.state);
-            emitTypestateViolations(tr.violations, instId, collector);
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
             const cycles = typestateDomain.detectLockOrderCycles(tr.state);
             for (const cycle of cycles) {
               collector({
@@ -1732,6 +2014,19 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
                 verdict: "definite_bug",
                 description: `[CON31-C] ${cycle.message}`,
               });
+              if (onTypestateViolation) {
+                onTypestateViolation({
+                  code: "CON31-C",
+                  rule: "CON31-C",
+                  protocol: MUTEX_PROTOCOL.name,
+                  resourceId: resName,
+                  severity: "error",
+                  message: cycle.message,
+                  line: expr.line ?? 1,
+                  col: expr.col ?? 1,
+                  column: expr.col ?? 1,
+                });
+              }
             }
           }
           return NumericalInterval.ZERO;
@@ -1742,9 +2037,107 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             const ts = ensureTypestateInit(stateRef.state.typestate);
             const tr = typestateDomain.transition(ts, resName, MUTEX_PROTOCOL, "unlock");
             stateRef.state = withTypestate(stateRef.state, tr.state);
-            emitTypestateViolations(tr.violations, instId, collector);
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
           }
           return NumericalInterval.ZERO;
+        }
+        if (
+          fnName === "disable_irq" ||
+          fnName === "__disable_irq" ||
+          fnName === "cli" ||
+          fnName === "_disable" ||
+          fnName === "irq_disable" ||
+          fnName === "local_irq_disable"
+        ) {
+          const irqId = extractResourceName(expr.args[0]) ?? "__irq__";
+          const ts = ensureTypestateInit(stateRef.state.typestate);
+          const tr = typestateDomain.transition(ts, irqId, IRQ_PROTOCOL, "disable_irq");
+          stateRef.state = withTypestate(stateRef.state, tr.state);
+          emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+          return NumericalInterval.ZERO;
+        }
+        if (
+          fnName === "enable_irq" ||
+          fnName === "__enable_irq" ||
+          fnName === "sti" ||
+          fnName === "_enable" ||
+          fnName === "irq_enable" ||
+          fnName === "local_irq_enable"
+        ) {
+          const irqId = extractResourceName(expr.args[0]) ?? "__irq__";
+          const ts = ensureTypestateInit(stateRef.state.typestate);
+          const tr = typestateDomain.transition(ts, irqId, IRQ_PROTOCOL, "enable_irq");
+          stateRef.state = withTypestate(stateRef.state, tr.state);
+          emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+          return NumericalInterval.ZERO;
+        }
+        if (
+          fnName === "dma_start" ||
+          fnName === "hal_dma_start" ||
+          fnName === "hal_dma_start_it" ||
+          fnName === "dma_begin"
+        ) {
+          const dmaId = extractResourceName(expr.args[0]) ?? "__dma__";
+          if (expr.args.length >= 3) {
+            const srcBuf = extractResourceName(expr.args[1]);
+            const dstBuf = extractResourceName(expr.args[2]);
+            if (srcBuf) dmaBufferToChannel.set(srcBuf, dmaId);
+            if (dstBuf) dmaBufferToChannel.set(dstBuf, dmaId);
+          }
+          const ts = ensureTypestateInit(stateRef.state.typestate);
+          const tr = typestateDomain.transition(ts, dmaId, DMA_PROTOCOL, "dma_start");
+          stateRef.state = withTypestate(stateRef.state, tr.state);
+          emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+          return NumericalInterval.ZERO;
+        }
+        if (
+          fnName === "dma_wait" ||
+          fnName === "hal_dma_pollfortransfer" ||
+          fnName === "dma_complete" ||
+          fnName === "dma_sync"
+        ) {
+          let ts = ensureTypestateInit(stateRef.state.typestate);
+          const arg0 = extractResourceName(expr.args[0]);
+          if (arg0 && ts.getResource(arg0)?.protocolName === DMA_PROTOCOL.name) {
+            const tr = typestateDomain.transition(ts, arg0, DMA_PROTOCOL, "dma_wait");
+            ts = tr.state;
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+          } else if (expr.args.length === 0) {
+            let found = false;
+            for (const [resId, entry] of ts.resources) {
+              if (entry.protocolName === DMA_PROTOCOL.name) {
+                found = true;
+                const tr = typestateDomain.transition(ts, resId, DMA_PROTOCOL, "dma_wait");
+                ts = tr.state;
+                emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+              }
+            }
+            if (!found) {
+              const tr = typestateDomain.transition(ts, "__dma__", DMA_PROTOCOL, "dma_wait");
+              ts = tr.state;
+              emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+            }
+          } else {
+            const dmaId = arg0 ?? "__dma__";
+            const tr = typestateDomain.transition(ts, dmaId, DMA_PROTOCOL, "dma_wait");
+            ts = tr.state;
+            emitTypestateViolations(tr.violations, instId, collector, expr.line ?? 1, expr.col ?? 1);
+          }
+          stateRef.state = withTypestate(stateRef.state, ts);
+          return NumericalInterval.ZERO;
+        }
+        if (
+          (fnName === "memcpy" ||
+            fnName === "memmove" ||
+            fnName === "memset" ||
+            fnName === "strcpy" ||
+            fnName === "strncpy") &&
+          expr.args.length >= 1
+        ) {
+          const dstName = extractResourceName(expr.args[0]);
+          if (dstName) {
+            checkDmaCpuWrite(dstName, stateRef, instId, collector, expr.line ?? 1, expr.col ?? 1);
+          }
         }
         const summary = summaries?.get(expr.kind === "call" ? expr.callee : fnName);
         if (summary?.returnInterval && !summary.returnInterval.isBottom()) {
@@ -2262,6 +2655,8 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         if (!param) return stateRef.state;
         if (param.isPointer) {
           pointerVars.add(param.name);
+          paramPtrVars.add(param.name);
+          pointerElemSizes.set(param.name, pointerElementByteSize(param.type));
           const paramLoc = `param:${param.name}`;
           const mem = stateRef.state.memory
             .allocLocation(paramLoc, "param", { liveness: "alive" })
@@ -2304,6 +2699,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
 
         if (stmt.arraySize !== undefined) {
           staticArraySizes.set(stmt.name, stmt.arraySize);
+          pointerElemSizes.set(stmt.name, pointerElementByteSize(stmt.varType));
           const mem = stateRef.state.memory.allocLocation(`stack:${stmt.name}`, "stack", {
             size: NumericalInterval.const(stmt.arraySize),
             liveness: "alive",
@@ -2318,12 +2714,14 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           }
           return cloneWith(stateRef.state, {
             intervals: stateRef.state.intervals.set(`${stmt.name}[]`, elemIv),
+            knownBits: stateRef.state.knownBits.set(stmt.name, KnownBitsValue.fromBits(7n, 0n, 32)),
             isBottomState: false,
           });
         }
 
         if (stmt.isPointer) {
           pointerVars.add(stmt.name);
+          pointerElemSizes.set(stmt.name, pointerElementByteSize(stmt.varType));
           const ptrSlot = `stack:${stmt.name}`;
           let mem = stateRef.state.memory.allocLocation(ptrSlot, "stack", { liveness: "alive" });
           stateRef.state = withMemory(stateRef.state, mem);
@@ -2341,20 +2739,32 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           }
           stateRef.state = withMemory(stateRef.state, mem);
 
+          if (stmt.init) {
+            if (stmt.init.kind === "cast") {
+              checkMisalignedCastExpr(stmt.init, stateRef.state, stmt.line ?? 1, stmt.col ?? 1);
+            }
+            const ptrKb = evalPointerKnownBits(stmt.init, stateRef.state);
+            if (!ptrKb.isTop()) {
+              stateRef.state = withKnownBits(stateRef.state, stateRef.state.knownBits.set(stmt.name, ptrKb));
+            }
+          }
+
           let ts = ensureTypestateInit(stateRef.state.typestate);
-          if (stmt.init?.kind === "call") {
-            const calleeLower = stmt.init.callee.toLowerCase();
+          if (stmt.init?.kind === "call" || (stmt.init?.kind === "cast" && stmt.init.expr.kind === "call")) {
+            const callExpr =
+              stmt.init.kind === "cast" ? (stmt.init.expr as Extract<CExpr, { kind: "call" }>) : stmt.init;
+            const calleeLower = callExpr.callee.toLowerCase();
             if (calleeLower === "fopen") {
               ts = typestateDomain.initResource(ts, stmt.name, FILE_PROTOCOL);
-              const tr = typestateDomain.transition(ts, stmt.name, FILE_PROTOCOL, fopenOpFromArgs(stmt.init.args));
+              const tr = typestateDomain.transition(ts, stmt.name, FILE_PROTOCOL, fopenOpFromArgs(callExpr.args));
               ts = tr.state;
-              emitTypestateViolations(tr.violations, inst.id, collector);
+              emitTypestateViolations(tr.violations, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
             } else if (calleeLower === "malloc" || calleeLower === "calloc" || calleeLower === "realloc") {
-              const heapId = `heap:${stmt.init.line ?? inst.id}:${stmt.init.col ?? 0}`;
+              const heapId = `heap:${callExpr.line ?? inst.id}:${callExpr.col ?? 0}`;
               ts = typestateDomain.initResource(ts, heapId, HEAP_LEAK_PROTOCOL);
               const tr = typestateDomain.transition(ts, heapId, HEAP_LEAK_PROTOCOL, "malloc");
               ts = tr.state;
-              emitTypestateViolations(tr.violations, inst.id, collector);
+              emitTypestateViolations(tr.violations, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
             }
           } else if (stmt.varType.includes("FILE")) {
             ts = typestateDomain.initResource(ts, stmt.name, FILE_PROTOCOL);
@@ -2440,24 +2850,34 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           }
           stateRef.state = withMemory(stateRef.state, stateRef.state.memory.writeSlot(ptrSlot, ptrVal));
 
-          if (stmt.expr.kind === "call") {
-            const calleeLower = stmt.expr.callee.toLowerCase();
+          if (stmt.expr.kind === "cast") {
+            checkMisalignedCastExpr(stmt.expr, stateRef.state, stmt.line ?? 1, stmt.col ?? 1);
+          }
+          const ptrKb = evalPointerKnownBits(stmt.expr, stateRef.state);
+          if (!ptrKb.isTop()) {
+            stateRef.state = withKnownBits(stateRef.state, stateRef.state.knownBits.set(stmt.target.name, ptrKb));
+          }
+
+          if (stmt.expr.kind === "call" || (stmt.expr.kind === "cast" && stmt.expr.expr.kind === "call")) {
+            const callExpr =
+              stmt.expr.kind === "cast" ? (stmt.expr.expr as Extract<CExpr, { kind: "call" }>) : stmt.expr;
+            const calleeLower = callExpr.callee.toLowerCase();
             let ts = ensureTypestateInit(stateRef.state.typestate);
             if (calleeLower === "fopen") {
               const tr = typestateDomain.transition(
                 ts,
                 stmt.target.name,
                 FILE_PROTOCOL,
-                fopenOpFromArgs(stmt.expr.args),
+                fopenOpFromArgs(callExpr.args),
               );
               ts = tr.state;
-              emitTypestateViolations(tr.violations, inst.id, collector);
+              emitTypestateViolations(tr.violations, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
             } else if (calleeLower === "malloc" || calleeLower === "calloc" || calleeLower === "realloc") {
-              const heapId = `heap:${stmt.expr.line ?? inst.id}:${stmt.expr.col ?? 0}`;
+              const heapId = `heap:${callExpr.line ?? inst.id}:${callExpr.col ?? 0}`;
               ts = typestateDomain.initResource(ts, heapId, HEAP_LEAK_PROTOCOL);
               const tr = typestateDomain.transition(ts, heapId, HEAP_LEAK_PROTOCOL, "malloc");
               ts = tr.state;
-              emitTypestateViolations(tr.violations, inst.id, collector);
+              emitTypestateViolations(tr.violations, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
             }
             stateRef.state = withTypestate(stateRef.state, ts);
           }
@@ -2467,6 +2887,7 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         const rhsIv = evalInterval(stmt.expr, stateRef, inst.id, collector);
 
         if (stmt.target.type === "deref") {
+          checkDmaCpuWrite(stmt.target.pointerName, stateRef, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
           const pSlot = resolveMemorySlot(stmt.target.pointerName, stateRef.state);
           const pVal = stateRef.state.memory.readSlot(pSlot);
           const check = stateRef.state.memory.derefRead(pVal);
@@ -2479,10 +2900,30 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
               ? evalPtr(stmt.expr, stateRef, inst.id, collector, false)
               : ptrNull();
           const writeRes = stateRef.state.memory.derefWrite(pVal, rhsPtr);
-          return withMemory(stateRef.state, writeRes.state);
+          let nextState = withMemory(stateRef.state, writeRes.state);
+          if (paramPtrVars.has(stmt.target.pointerName) && !nextState.typestate.isTopState) {
+            let ts = nextState.typestate;
+            for (const t of rhsPtr.targets.values()) {
+              if (ts.getResource(t.locId)?.protocolName === HEAP_LEAK_PROTOCOL.name) {
+                ts = typestateDomain.addPointsTo(ts, `out:${stmt.target.pointerName}`, t.locId);
+              }
+            }
+            nextState = withTypestate(nextState, ts);
+          }
+          return nextState;
+        }
+
+        if (stmt.target.type === "derefExpr") {
+          const baseName = extractResourceName(stmt.target.expr);
+          if (baseName) {
+            checkDmaCpuWrite(baseName, stateRef, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
+          }
+          evalPtr(stmt.target.expr, stateRef, inst.id, collector, true);
+          return stateRef.state;
         }
 
         if (stmt.target.type === "subscript") {
+          checkDmaCpuWrite(stmt.target.arrayName, stateRef, inst.id, collector, stmt.line ?? 1, stmt.col ?? 1);
           evalInterval(
             {
               kind: "subscript",
@@ -2617,7 +3058,16 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
       case "c_branch": {
         const cond = inst.metadata?.["condition"] as CExpr | undefined;
         if (cond) {
+          checkTautologicalBitmaskExpr(cond, cond.line ?? 1, cond.col ?? 1);
           evalInterval(cond, stateRef, inst.id, collector);
+        }
+        return stateRef.state;
+      }
+
+      case "c_expr": {
+        const stmt = inst.metadata?.["stmt"] as Extract<CStmt, { kind: "expr" }> | undefined;
+        if (stmt) {
+          evalInterval(stmt.expr, stateRef, inst.id, collector);
         }
         return stateRef.state;
       }
@@ -2661,10 +3111,12 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
       case "c_func_exit": {
         const ts = stateRef.state.typestate;
         if (!ts.isTopState) {
+          const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+          const col = typeof inst.metadata?.["col"] === "number" ? inst.metadata["col"] : 1;
           const exitViolations = typestateDomain
             .checkScopeExit(ts)
             .filter((v) => checkHeapLeaks || v.protocol !== HEAP_LEAK_PROTOCOL.name);
-          emitTypestateViolations(exitViolations, inst.id, collector);
+          emitTypestateViolations(exitViolations, inst.id, collector, line, col);
         }
         return stateRef.state;
       }
@@ -2687,6 +3139,612 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
   };
 
   return { instructionTransfer, edgeTransfer };
+}
+
+function blankPreprocessorLines(source: string): string {
+  return source.replace(/^([ \t]*#[^\r\n]*)/gm, (m) => " ".repeat(m.length));
+}
+
+function evalSimpleLoopInterval(expr: CExpr | undefined, state: ReducedProductState): NumericalInterval {
+  if (!expr) return NumericalInterval.TOP;
+  switch (expr.kind) {
+    case "number":
+      return NumericalInterval.const(expr.value);
+    case "boolean":
+      return NumericalInterval.const(expr.value ? 1 : 0);
+    case "var":
+      return state.intervals.get(expr.name);
+    case "cast":
+      return evalSimpleLoopInterval(expr.expr, state);
+    case "unary": {
+      const inner = evalSimpleLoopInterval(expr.expr, state);
+      if (expr.op === "-") return new NumericalInterval(-inner.high, -inner.low);
+      if (expr.op === "+") return inner;
+      return NumericalInterval.TOP;
+    }
+    case "binary": {
+      const l = evalSimpleLoopInterval(expr.left, state);
+      const r = evalSimpleLoopInterval(expr.right, state);
+      if (expr.op === "+") return new NumericalInterval(l.low + r.low, l.high + r.high);
+      if (expr.op === "-") return new NumericalInterval(l.low - r.high, l.high - r.low);
+      if (expr.op === "*") {
+        const prods = [l.low * r.low, l.low * r.high, l.high * r.low, l.high * r.high].filter((v) => !Number.isNaN(v));
+        return prods.length === 0
+          ? NumericalInterval.TOP
+          : new NumericalInterval(Math.min(...prods), Math.max(...prods));
+      }
+      return NumericalInterval.TOP;
+    }
+    default:
+      return NumericalInterval.TOP;
+  }
+}
+
+function extractExprStepForVar(
+  expr: CExpr | undefined,
+  varName: string,
+  state: ReducedProductState,
+): { delta: NumericalInterval; nonMonotonicReset: boolean } {
+  if (!expr) return { delta: NumericalInterval.ZERO, nonMonotonicReset: false };
+  if (expr.kind === "cast") return extractExprStepForVar(expr.expr, varName, state);
+  if (expr.kind === "update" && expr.target.kind === "var" && expr.target.name === varName) {
+    return {
+      delta: NumericalInterval.const(expr.op === "++" ? 1 : -1),
+      nonMonotonicReset: false,
+    };
+  }
+  if (expr.kind === "assignExpr" && expr.target.kind === "var" && expr.target.name === varName) {
+    const rhsIv = evalSimpleLoopInterval(expr.value, state);
+    if (expr.op === "+=") return { delta: rhsIv, nonMonotonicReset: false };
+    if (expr.op === "-=") return { delta: new NumericalInterval(-rhsIv.high, -rhsIv.low), nonMonotonicReset: false };
+    if (expr.op === "=") {
+      if (expr.value.kind === "binary" && (expr.value.op === "+" || expr.value.op === "-")) {
+        if (expr.value.left.kind === "var" && expr.value.left.name === varName) {
+          const stepIv = evalSimpleLoopInterval(expr.value.right, state);
+          return {
+            delta: expr.value.op === "+" ? stepIv : new NumericalInterval(-stepIv.high, -stepIv.low),
+            nonMonotonicReset: false,
+          };
+        }
+        if (expr.value.op === "+" && expr.value.right.kind === "var" && expr.value.right.name === varName) {
+          return { delta: evalSimpleLoopInterval(expr.value.left, state), nonMonotonicReset: false };
+        }
+      }
+      return { delta: NumericalInterval.ZERO, nonMonotonicReset: true };
+    }
+    return { delta: NumericalInterval.ZERO, nonMonotonicReset: true };
+  }
+  return { delta: NumericalInterval.ZERO, nonMonotonicReset: false };
+}
+
+function extractBlockStepForVar(
+  block: BasicBlock,
+  varName: string,
+  state: ReducedProductState,
+): { delta: NumericalInterval; nonMonotonicReset: boolean } {
+  let totalLow = 0;
+  let totalHigh = 0;
+  let nonMonotonicReset = false;
+
+  for (const inst of block.instructions) {
+    if (inst.op === "c_assign") {
+      const stmt = inst.metadata?.["stmt"] as Extract<CStmt, { kind: "assign" }> | undefined;
+      if (stmt && stmt.target.type === "var" && stmt.target.name === varName) {
+        const rhsIv = evalSimpleLoopInterval(stmt.expr, state);
+        if (stmt.op === "+=") {
+          totalLow += rhsIv.low;
+          totalHigh += rhsIv.high;
+        } else if (stmt.op === "-=") {
+          totalLow -= rhsIv.high;
+          totalHigh -= rhsIv.low;
+        } else if (stmt.op === "=") {
+          if (stmt.expr.kind === "binary" && (stmt.expr.op === "+" || stmt.expr.op === "-")) {
+            if (stmt.expr.left.kind === "var" && stmt.expr.left.name === varName) {
+              const stepIv = evalSimpleLoopInterval(stmt.expr.right, state);
+              if (stmt.expr.op === "+") {
+                totalLow += stepIv.low;
+                totalHigh += stepIv.high;
+              } else {
+                totalLow -= stepIv.high;
+                totalHigh -= stepIv.low;
+              }
+              continue;
+            }
+            if (stmt.expr.op === "+" && stmt.expr.right.kind === "var" && stmt.expr.right.name === varName) {
+              const stepIv = evalSimpleLoopInterval(stmt.expr.left, state);
+              totalLow += stepIv.low;
+              totalHigh += stepIv.high;
+              continue;
+            }
+          }
+          nonMonotonicReset = true;
+        } else {
+          nonMonotonicReset = true;
+        }
+      }
+    } else if (inst.op === "c_expr") {
+      const stmt = inst.metadata?.["stmt"] as Extract<CStmt, { kind: "expr" }> | undefined;
+      if (stmt) {
+        const res = extractExprStepForVar(stmt.expr, varName, state);
+        totalLow += res.delta.low;
+        totalHigh += res.delta.high;
+        if (res.nonMonotonicReset) nonMonotonicReset = true;
+      }
+    }
+  }
+
+  return {
+    delta: new NumericalInterval(totalLow, totalHigh),
+    nonMonotonicReset,
+  };
+}
+
+function unwrapLoopVarExpr(
+  expr: CExpr,
+  state: ReducedProductState,
+): { varName: string; inlineDelta: NumericalInterval } | null {
+  if (expr.kind === "cast") return unwrapLoopVarExpr(expr.expr, state);
+  if (expr.kind === "var") return { varName: expr.name, inlineDelta: NumericalInterval.ZERO };
+  if (expr.kind === "update" && expr.target.kind === "var") {
+    return {
+      varName: expr.target.name,
+      inlineDelta: NumericalInterval.const(expr.op === "++" ? 1 : -1),
+    };
+  }
+  if (expr.kind === "assignExpr" && expr.target.kind === "var") {
+    const res = extractExprStepForVar(expr, expr.target.name, state);
+    if (!res.nonMonotonicReset && !res.delta.isDefiniteZero()) {
+      return { varName: expr.target.name, inlineDelta: res.delta };
+    }
+  }
+  return null;
+}
+
+function isLoopConditionProvablyBounded(
+  condExpr: CExpr | undefined,
+  cfg: GenericCFG,
+  loop: { headerBlockId: number; backEdgeFromBlockId: number; bodyBlockIds: Set<number> },
+  headerEntry: ReducedProductState,
+  summary: VerificationSummary,
+  idom: Map<number, number>,
+): boolean {
+  if (!condExpr) return false;
+
+  let cur = condExpr;
+  while (cur.kind === "cast") cur = cur.expr;
+
+  if (cur.kind === "number") return cur.value === 0;
+  if (cur.kind === "boolean") return !cur.value;
+  if (cur.kind !== "binary") return false;
+
+  if (cur.op === "&&") {
+    return (
+      isLoopConditionProvablyBounded(cur.left, cfg, loop, headerEntry, summary, idom) ||
+      isLoopConditionProvablyBounded(cur.right, cfg, loop, headerEntry, summary, idom)
+    );
+  }
+  if (cur.op === "||") {
+    return (
+      isLoopConditionProvablyBounded(cur.left, cfg, loop, headerEntry, summary, idom) &&
+      isLoopConditionProvablyBounded(cur.right, cfg, loop, headerEntry, summary, idom)
+    );
+  }
+
+  if (cur.op !== "<" && cur.op !== "<=" && cur.op !== ">" && cur.op !== ">=" && cur.op !== "!=") {
+    return false;
+  }
+
+  let indInfo = unwrapLoopVarExpr(cur.left, headerEntry);
+  let boundExpr: CExpr = cur.right;
+  let rel: "<" | "<=" | ">" | ">=" | "!=" = cur.op;
+
+  if (!indInfo) {
+    indInfo = unwrapLoopVarExpr(cur.right, headerEntry);
+    boundExpr = cur.left;
+    rel = flipRelOp(cur.op) as typeof rel;
+  }
+  if (!indInfo) return false;
+
+  const { varName, inlineDelta } = indInfo;
+  const boundIv = evalSimpleLoopInterval(boundExpr, headerEntry);
+  if (boundIv.isBottom()) return false;
+
+  const headerBlock = cfg.getBlock(loop.headerBlockId);
+  let initIv: NumericalInterval | null = null;
+  if (headerBlock) {
+    for (const predId of headerBlock.predecessors) {
+      if (loop.bodyBlockIds.has(predId) || predId === loop.headerBlockId) continue;
+      const predExit = summary.blockExitStates.get(predId);
+      if (!predExit || predExit.isBottom()) continue;
+      const pIv = predExit.intervals.get(varName);
+      initIv = initIv ? initIv.join(pIv) : pIv;
+    }
+  }
+  const effectiveInit = initIv ?? headerEntry.intervals.get(varName);
+
+  const dominates = (a: number, b: number): boolean => {
+    let curr = b;
+    while (true) {
+      if (curr === a) return true;
+      const parent = idom.get(curr);
+      if (parent === undefined || parent === curr) return false;
+      curr = parent;
+    }
+  };
+
+  let guaranteedDeltaLow = inlineDelta.low;
+  let guaranteedDeltaHigh = inlineDelta.high;
+  let hasUnsafeReset = false;
+
+  for (const bId of loop.bodyBlockIds) {
+    if (bId === loop.headerBlockId) continue;
+    const block = cfg.getBlock(bId);
+    if (!block) continue;
+    const bEntry = summary.blockEntryStates.get(bId);
+    if (!bEntry || bEntry.isBottom()) continue;
+    const step = extractBlockStepForVar(block, varName, bEntry);
+    if (step.nonMonotonicReset) {
+      hasUnsafeReset = true;
+      break;
+    }
+    if (dominates(bId, loop.backEdgeFromBlockId)) {
+      guaranteedDeltaLow += step.delta.low;
+      guaranteedDeltaHigh += step.delta.high;
+    } else if (!step.delta.isDefiniteZero()) {
+      // Conditional modification of induction variable: only safe if same direction or non-reversing
+      if ((rel === "<" || rel === "<=") && step.delta.low < 0) hasUnsafeReset = true;
+      if ((rel === ">" || rel === ">=") && step.delta.high > 0) hasUnsafeReset = true;
+    }
+  }
+
+  if (hasUnsafeReset) return false;
+
+  if (rel === "<" || rel === "<=") {
+    return (
+      Number.isFinite(boundIv.high) &&
+      Number.isFinite(effectiveInit.low) &&
+      Number.isFinite(guaranteedDeltaLow) &&
+      guaranteedDeltaLow > 0
+    );
+  }
+  if (rel === ">" || rel === ">=") {
+    return (
+      Number.isFinite(boundIv.low) &&
+      Number.isFinite(effectiveInit.high) &&
+      Number.isFinite(guaranteedDeltaHigh) &&
+      guaranteedDeltaHigh < 0
+    );
+  }
+  // `!=` termination: constant target and unit step starting on the converging side
+  if (boundIv.isConstant() && Number.isFinite(boundIv.low)) {
+    if (
+      guaranteedDeltaLow === 1 &&
+      guaranteedDeltaHigh === 1 &&
+      Number.isFinite(effectiveInit.low) &&
+      effectiveInit.low <= boundIv.low
+    ) {
+      return true;
+    }
+    if (
+      guaranteedDeltaLow === -1 &&
+      guaranteedDeltaHigh === -1 &&
+      Number.isFinite(effectiveInit.high) &&
+      effectiveInit.high >= boundIv.low
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Runs extended CFG-based formal verification (`CtoCFGLowerer` + `FixpointSolver`
+ * over `ReducedProductState`), collecting `TypestateDomain` violations
+ * (`FILE_PROTOCOL`, `MUTEX_PROTOCOL` + lock-order cycles, `HEAP_LEAK_PROTOCOL`,
+ * `IRQ_PROTOCOL`, `DMA_PROTOCOL`), `KnownBitsDomain` diagnostics
+ * (`C_VERIFY_TAUTOLOGICAL_BITMASK`, `C_VERIFY_MISALIGNED_CAST`), semantically
+ * unreachable CFG lines, converged intervals, and RTE checks.
+ */
+export function verifyCCfgExtended(
+  sourceOrStmts: string | CStmt[],
+  options: CCfgExtendedOptions = {},
+): CCfgExtendedResult {
+  const stmts = typeof sourceOrStmts === "string" ? parseCScript(blankPreprocessorLines(sourceOrStmts)) : sourceOrStmts;
+
+  const typestateViolations: CTypestateCfgDiagnostic[] = [];
+  const knownBitsDiagnostics: CKnownBitsDiagnostic[] = [];
+  const seenTypestate = new Set<string>();
+  const seenKb = new Set<string>();
+  const unreachableLines = new Set<number>();
+  const visitedLines = new Set<number>();
+  const rteCheckLocations = new Map<number, { line: number; col: number }>();
+  const intervals = new Map<string, { min: number; max: number }>();
+  const intervalsByLine = new Map<number, Map<string, { min: number; max: number }>>();
+  const rteChecks: RTECheckResult[] = [];
+  let lastSummary: VerificationSummary | undefined;
+
+  const funcs = stmts.filter((s): s is Extract<CStmt, { kind: "func" }> => s.kind === "func");
+  const globalDecls = stmts.filter((s) => s.kind !== "func");
+  const units: CStmt[][] = funcs.length > 0 ? funcs.map((fn) => [...globalDecls, fn]) : stmts.length > 0 ? [stmts] : [];
+
+  const combinedLockEdges = new Map<string, Set<string>>();
+  const lockEdgeLines = new Map<string, { line: number; col: number }>();
+  const typestateDomain = new TypestateDomain();
+
+  const recordIntervalsInto = (
+    target: Map<string, { min: number; max: number }>,
+    env: ReducedProductState["intervals"],
+  ): void => {
+    for (const [k, iv] of env.entries()) {
+      if (iv.isBottom()) continue;
+      const prev = target.get(k);
+      if (prev) {
+        target.set(k, { min: Math.min(prev.min, iv.low), max: Math.max(prev.max, iv.high) });
+      } else {
+        target.set(k, { min: iv.low, max: iv.high });
+      }
+    }
+  };
+
+  for (const unit of units) {
+    const cfg = new CtoCFGLowerer().lower(unit);
+    const { instructionTransfer, edgeTransfer } = createCCfgTransferFunctions({
+      ...options,
+      checkHeapLeaks: options.checkHeapLeaks ?? true,
+      onTypestateViolation: (diag) => {
+        const key = `${diag.rule}:${diag.resourceId}:${diag.line}:${diag.message}`;
+        if (!seenTypestate.has(key)) {
+          seenTypestate.add(key);
+          typestateViolations.push(diag);
+        }
+      },
+      onKnownBitsDiagnostic: (diag) => {
+        const key = `${diag.code}:${diag.line}:${diag.message}`;
+        if (!seenKb.has(key)) {
+          seenKb.add(key);
+          knownBitsDiagnostics.push(diag);
+        }
+      },
+    });
+
+    let initState = ReducedProductState.top(32);
+    if (options.inputIntervals) {
+      let ivEnv = initState.intervals;
+      for (const [k, b] of Object.entries(options.inputIntervals)) {
+        ivEnv = ivEnv.set(k, new NumericalInterval(b.min, b.max));
+      }
+      initState = new ReducedProductState(
+        ivEnv,
+        initState.octagon,
+        initState.varIndices,
+        initState.arraySegments,
+        false,
+        initState.tvpi,
+        initState.memory,
+        initState.knownBits,
+        initState.typestate,
+        initState.floatErrors,
+        initState.congruence,
+      ).reduce();
+    }
+
+    const solver = new FixpointSolver(cfg, instructionTransfer, undefined, options.maxIterations ?? 20, edgeTransfer);
+    const summary = solver.solve(initState);
+    lastSummary = summary;
+    rteChecks.push(...summary.checks);
+
+    for (const b of cfg.blocks.values()) {
+      for (const ins of b.instructions) {
+        const line = typeof ins.metadata?.["line"] === "number" ? ins.metadata["line"] : 1;
+        const col = typeof ins.metadata?.["col"] === "number" ? ins.metadata["col"] : 1;
+        rteCheckLocations.set(ins.id, { line, col });
+      }
+    }
+
+    // Check for unbounded loops inside mutex / IRQ critical sections
+    const loops = cfg.detectNaturalLoops();
+    if (loops.length > 0) {
+      const idom = cfg.computeDominators();
+      for (const loop of loops) {
+        const headerEntry = summary.blockEntryStates.get(loop.headerBlockId);
+        if (!headerEntry || headerEntry.isBottom() || headerEntry.typestate.isTopState) continue;
+
+        const heldCritical: Array<{ resourceId: string; protocolName: string; definite: boolean }> = [];
+        for (const [resId, entry] of headerEntry.typestate.resources) {
+          if (entry.protocolName === MUTEX_PROTOCOL.name && entry.states.has("locked")) {
+            heldCritical.push({
+              resourceId: resId,
+              protocolName: entry.protocolName,
+              definite: entry.states.size === 1,
+            });
+          } else if (entry.protocolName === IRQ_PROTOCOL.name && entry.states.has("Disabled")) {
+            heldCritical.push({
+              resourceId: resId,
+              protocolName: entry.protocolName,
+              definite: entry.states.size === 1,
+            });
+          }
+        }
+        if (heldCritical.length === 0) continue;
+
+        const headerBlock = cfg.getBlock(loop.headerBlockId);
+        const backBlock = cfg.getBlock(loop.backEdgeFromBlockId);
+        const branchInst =
+          headerBlock?.instructions.find((ins) => ins.op === "c_branch") ??
+          backBlock?.instructions.find((ins) => ins.op === "c_branch");
+        let condExpr = branchInst?.metadata?.["condition"] as CExpr | undefined;
+        if (!condExpr && !branchInst?.metadata?.["isUnboundedFor"]) {
+          const trueEdge =
+            cfg.edges.find((e) => e.fromBlockId === loop.headerBlockId && e.kind === CFGEdgeKind.TrueBranch) ??
+            cfg.edges.find(
+              (e) =>
+                e.fromBlockId === loop.backEdgeFromBlockId &&
+                e.toBlockId === loop.headerBlockId &&
+                e.kind === CFGEdgeKind.TrueBranch,
+            );
+          if (trueEdge && isCCfgEdgeCondition(trueEdge.conditionExpr)) {
+            condExpr = trueEdge.conditionExpr.expr;
+          }
+        }
+
+        if (isLoopConditionProvablyBounded(condExpr, cfg, loop, headerEntry, summary, idom)) {
+          continue;
+        }
+
+        const loopLine =
+          typeof branchInst?.metadata?.["line"] === "number"
+            ? branchInst.metadata["line"]
+            : typeof headerBlock?.instructions[0]?.metadata?.["line"] === "number"
+              ? headerBlock.instructions[0].metadata["line"]
+              : 1;
+        const loopCol =
+          typeof branchInst?.metadata?.["col"] === "number"
+            ? branchInst.metadata["col"]
+            : typeof headerBlock?.instructions[0]?.metadata?.["col"] === "number"
+              ? headerBlock.instructions[0].metadata["col"]
+              : 1;
+
+        for (const held of heldCritical) {
+          const protoLabel = held.protocolName === MUTEX_PROTOCOL.name ? "mutex" : "interrupts";
+          const stateLabel = held.protocolName === MUTEX_PROTOCOL.name ? "locked" : "disabled";
+          const msg = `Unbounded loop inside critical section while ${protoLabel} '${held.resourceId}' may remain ${stateLabel}.`;
+          const key = `C_VERIFY_UNBOUNDED_CRITICAL_SECTION:${held.resourceId}:${loopLine}:${msg}`;
+          if (!seenTypestate.has(key)) {
+            seenTypestate.add(key);
+            typestateViolations.push({
+              code: "C_VERIFY_UNBOUNDED_CRITICAL_SECTION",
+              rule: "C_VERIFY_UNBOUNDED_CRITICAL_SECTION",
+              protocol: held.protocolName,
+              resourceId: held.resourceId,
+              severity: held.definite ? "error" : "warning",
+              message: msg,
+              line: loopLine,
+              col: loopCol,
+              column: loopCol,
+            });
+          }
+        }
+      }
+    }
+
+    // Collect lock-order edges across all blocks/functions for cross-function cycle detection
+    for (const b of cfg.blocks.values()) {
+      const exitSt = summary.blockExitStates.get(b.id);
+      if (!exitSt || exitSt.isBottom() || exitSt.typestate.isTopState) continue;
+      for (const [fromLock, toSet] of exitSt.typestate.lockOrderEdges) {
+        let dest = combinedLockEdges.get(fromLock);
+        if (!dest) {
+          dest = new Set();
+          combinedLockEdges.set(fromLock, dest);
+        }
+        for (const toLock of toSet) {
+          dest.add(toLock);
+          const edgeKey = `${fromLock}->${toLock}`;
+          if (!lockEdgeLines.has(edgeKey)) {
+            const firstInstLine =
+              b.instructions.find((ins) => typeof ins.metadata?.["line"] === "number")?.metadata?.["line"] ?? 1;
+            lockEdgeLines.set(edgeKey, {
+              line: typeof firstInstLine === "number" ? firstInstLine : 1,
+              col: 1,
+            });
+          }
+        }
+      }
+    }
+
+    // Collect unreachable lines and converged intervals
+    for (const b of cfg.blocks.values()) {
+      const realInsts = b.instructions.filter(
+        (ins) => ins.op !== "c_func_enter" && ins.op !== "c_param" && ins.op !== "c_func_exit",
+      );
+      if (realInsts.length === 0) continue;
+
+      const entrySt = summary.blockEntryStates.get(b.id);
+      const exitSt = summary.blockExitStates.get(b.id);
+      if (!entrySt || entrySt.isBottom()) {
+        for (const ins of realInsts) {
+          const line = ins.metadata?.["line"];
+          if (typeof line === "number") {
+            unreachableLines.add(line);
+          }
+        }
+        continue;
+      }
+
+      const activeSt = exitSt && !exitSt.isBottom() ? exitSt : entrySt;
+      for (const ins of realInsts) {
+        const line = ins.metadata?.["line"];
+        if (typeof line === "number") {
+          visitedLines.add(line);
+          let lineMap = intervalsByLine.get(line);
+          if (!lineMap) {
+            lineMap = new Map();
+            intervalsByLine.set(line, lineMap);
+          }
+          recordIntervalsInto(lineMap, activeSt.intervals);
+        }
+      }
+    }
+
+    // Extract exit intervals for this function
+    let foundFuncExit = false;
+    for (const b of cfg.blocks.values()) {
+      if (b.label.startsWith("func_exit_") || cfg.exitBlockIds.has(b.id)) {
+        const st = summary.blockExitStates.get(b.id);
+        if (st && !st.isBottom()) {
+          recordIntervalsInto(intervals, st.intervals);
+          foundFuncExit = true;
+        }
+      }
+    }
+    if (!foundFuncExit) {
+      for (const b of cfg.blocks.values()) {
+        const st = summary.blockExitStates.get(b.id);
+        if (st && !st.isBottom()) {
+          recordIntervalsInto(intervals, st.intervals);
+        }
+      }
+    }
+  }
+
+  // Detect global/cross-function mutex lock-order cycles
+  if (combinedLockEdges.size > 0) {
+    const mergedTs = TypestateState.empty().withLockOrderEdges(combinedLockEdges);
+    const globalCycles = typestateDomain.detectLockOrderCycles(mergedTs);
+    for (const cycle of globalCycles) {
+      const firstEdge = cycle.cycle.length >= 2 ? `${cycle.cycle[0]}->${cycle.cycle[1]}` : "";
+      const loc = lockEdgeLines.get(firstEdge) ?? { line: 1, col: 1 };
+      const key = `CON31-C:${cycle.cycle[0] ?? "mutex"}:${cycle.message}`;
+      if (!typestateViolations.some((v) => v.rule === "CON31-C" && v.message === cycle.message)) {
+        if (!seenTypestate.has(key)) {
+          seenTypestate.add(key);
+          typestateViolations.push({
+            code: "CON31-C",
+            rule: "CON31-C",
+            protocol: MUTEX_PROTOCOL.name,
+            resourceId: cycle.cycle[0] ?? "mutex",
+            severity: "error",
+            message: cycle.message,
+            line: loc.line,
+            col: loc.col,
+            column: loc.col,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    typestateViolations,
+    knownBitsDiagnostics,
+    unreachableLines,
+    intervals,
+    intervalsByLine,
+    rteChecks,
+    visitedLines,
+    rteCheckLocations,
+    ...(lastSummary ? { summary: lastSummary } : {}),
+  };
 }
 
 /**

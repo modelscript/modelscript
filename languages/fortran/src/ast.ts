@@ -159,6 +159,7 @@ export interface FortranRoutineSignature {
   constants: Record<string, number>;
   arrays: Record<string, FortranArraySpec>;
   usedModules?: string[] | undefined;
+  optionals?: string[] | undefined;
 }
 
 export interface FortranUnitAst {
@@ -348,6 +349,7 @@ function collectSignatureStatements(
   constants: Record<string, number>,
   arrays: Record<string, FortranArraySpec>,
   usedModules: Set<string>,
+  optionals: Set<string>,
 ): void {
   for (const rawStmt of stmtNodes) {
     const stmt = unwrapStatementNode(rawStmt);
@@ -402,6 +404,7 @@ function collectSignatureStatements(
     if (stmt.type === "DeclarationStatement") {
       let intent: "in" | "out" | "inout" | null = null;
       let isAllocatableAttr = false;
+      let isOptionalAttr = false;
       let attrDimSpec: { dims: { lower: number; upper: number }[]; deferred: boolean; rank: number } | null = null;
 
       for (const ch of stmt.children) {
@@ -418,6 +421,8 @@ function collectSignatureStatements(
             else if (normIntent === "in") intent = "in";
           } else if (ac.type === "ALLOCATABLE_KEYWORD") {
             isAllocatableAttr = true;
+          } else if (ac.type === "OPTIONAL_KEYWORD") {
+            isOptionalAttr = true;
           } else if (ac.type === "DimensionList") {
             attrDimSpec = extractDimensionSpecFromCst(ac, constants);
           }
@@ -431,6 +436,7 @@ function collectSignatureStatements(
         if (decl.type !== "Declarator") continue;
         const vName = decl.children.find((c) => c.type === "IDENTIFIER")?.text.trim();
         if (!vName) continue;
+        if (isOptionalAttr) optionals.add(vName);
 
         if (intent === "in") {
           inputs.add(vName);
@@ -496,6 +502,7 @@ function extractSignatureFromUnitCst(
   const constants: Record<string, number> = { ...inheritedConstants };
   const arrays: Record<string, FortranArraySpec> = {};
   const usedModules = new Set<string>();
+  const optionals = new Set<string>();
 
   if (unitNode) {
     if (unitNode.type === "SubroutineDeclaration" || unitNode.type === "SeparateModuleSubprogram") {
@@ -528,7 +535,7 @@ function extractSignatureFromUnitCst(
     }
   }
 
-  collectSignatureStatements(stmtNodes, inputs, outputs, locals, constants, arrays, usedModules);
+  collectSignatureStatements(stmtNodes, inputs, outputs, locals, constants, arrays, usedModules, optionals);
 
   if (!unitNode && norm) {
     for (const r of norm.localReals) {
@@ -550,6 +557,7 @@ function extractSignatureFromUnitCst(
     constants,
     arrays,
     usedModules: Array.from(usedModules),
+    ...(optionals.size > 0 ? { optionals: Array.from(optionals) } : {}),
   };
 }
 

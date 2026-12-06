@@ -23,6 +23,26 @@ import type { ExtrudedWaferStyle } from "./svg-extruder.js";
 /** Selectable 3D VR / Spatial environments for the Engineering Rotunda. */
 export type RotundaEnvironmentId = "atrium" | "warehouse" | "office" | "outdoors" | "dark-lab" | "passthrough";
 
+/** Backdrop rendering pipeline used for Rotunda environments. */
+export type RotundaEnvironmentRenderMode = "procedural" | "splat";
+
+/** Async load status for a Spark 3D Gaussian Splat environment backdrop. */
+export type RotundaSplatLoadStatus = "idle" | "loading" | "ready" | "error";
+
+/** Configuration for a 3D Gaussian Splat (.spz/.ply/.splat/.ksplat/.rad) environment backdrop. */
+export interface RotundaEnvironmentSplatConfig {
+  url: string;
+  position?: readonly [number, number, number] | undefined;
+  rotation?: readonly [number, number, number] | undefined;
+  scale?: number | readonly [number, number, number] | undefined;
+  enableLod?: boolean | undefined;
+  lodScale?: number | undefined;
+  floorShadowOpacity?: number | undefined;
+}
+
+/** Per-environment map of custom or host-supplied Gaussian Splat backdrops. */
+export type RotundaSplatEnvironmentMap = Partial<Record<RotundaEnvironmentId, RotundaEnvironmentSplatConfig | string>>;
+
 /** Default hero environment used when no explicit / recommended environment is supplied. */
 export const DEFAULT_ROTUNDA_ENVIRONMENT: RotundaEnvironmentId = "atrium";
 
@@ -90,6 +110,8 @@ export interface RotundaEnvironmentMeta {
    * mid-tones ~35–40% darker than three's ACES Filmic at the same exposure.
    */
   toneMappingExposure: number;
+  /** Optional default 3D Gaussian Splat backdrop preset for this environment. */
+  defaultSplat?: RotundaEnvironmentSplatConfig | undefined;
 }
 
 /** Canvas-level tone mapping operator shared by every Rotunda environment. */
@@ -106,6 +128,12 @@ export const ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentMeta[] = [
     orbColor: "#e0f2fe",
     skyColor: "#eef2f6",
     toneMappingExposure: 1.0,
+    defaultSplat: {
+      url: "/splats/atrium.spz",
+      position: [0, 1.5, 0],
+      rotation: [Math.PI, 0, 0],
+      scale: 1,
+    },
   },
   {
     id: "warehouse",
@@ -117,6 +145,12 @@ export const ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentMeta[] = [
     orbColor: "#f59e0b",
     skyColor: "#cbd5e1",
     toneMappingExposure: 1.4,
+    defaultSplat: {
+      url: "/splats/warehouse.spz",
+      position: [0, 1.5, 0],
+      rotation: [Math.PI, 0, 0],
+      scale: 1,
+    },
   },
   {
     id: "office",
@@ -127,6 +161,12 @@ export const ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentMeta[] = [
     orbColor: "#e2e8f0",
     skyColor: "#e8eef5",
     toneMappingExposure: 1.4,
+    defaultSplat: {
+      url: "/splats/office.spz",
+      position: [0, 1.4, 0],
+      rotation: [Math.PI, 0, 0],
+      scale: 1,
+    },
   },
   {
     id: "outdoors",
@@ -137,6 +177,12 @@ export const ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentMeta[] = [
     orbColor: "#4e9f3d",
     skyColor: "#8ec5f8",
     toneMappingExposure: 1.35,
+    defaultSplat: {
+      url: "/splats/outdoors.spz",
+      position: [0, 1.5, 0],
+      rotation: [Math.PI, 0, 0],
+      scale: 1,
+    },
   },
   {
     id: "dark-lab",
@@ -147,6 +193,12 @@ export const ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentMeta[] = [
     orbColor: "#0e7490",
     skyColor: "#050914",
     toneMappingExposure: 1.45,
+    defaultSplat: {
+      url: "/splats/dark-lab.spz",
+      position: [0, 1.5, 0],
+      rotation: [Math.PI, 0, 0],
+      scale: 1,
+    },
   },
   {
     id: "passthrough",
@@ -206,6 +258,10 @@ export interface RotundaCadPartInput {
 /** Interactive state for the Engineering Rotunda workstation. */
 export interface RotundaState {
   environment: RotundaEnvironmentId;
+  /** Backdrop rendering pipeline ("procedural" built-in Three.js vs "splat" via @sparkjsdev/spark). */
+  environmentRenderMode: RotundaEnvironmentRenderMode;
+  /** User/runtime-configured 3D Gaussian Splat backdrop overrides keyed by environment ID. */
+  customSplatEnvironments: Partial<Record<RotundaEnvironmentId, RotundaEnvironmentSplatConfig>>;
   activeModelIndex: number;
   /** Target carousel page offset (unwrapped integer step for continuous orbital wrap animation). */
   carouselStep: number;
@@ -339,6 +395,17 @@ export const DEFAULT_DESK_THEME: CanvasBoardThemeId = "blueprint";
 
 export type RotundaAction =
   | { type: "setEnvironment"; environment: RotundaEnvironmentId }
+  | { type: "setEnvironmentRenderMode"; mode: RotundaEnvironmentRenderMode }
+  | { type: "setEnvironmentSplatConfig"; environment: RotundaEnvironmentId; config: RotundaEnvironmentSplatConfig }
+  | {
+      type: "updateEnvironmentSplatTransform";
+      environment: RotundaEnvironmentId;
+      url: string;
+      position?: readonly [number, number, number] | undefined;
+      rotation?: readonly [number, number, number] | undefined;
+      scale?: number | readonly [number, number, number] | undefined;
+    }
+  | { type: "clearEnvironmentSplatConfig"; environment: RotundaEnvironmentId }
   | { type: "pageModel"; delta: number; modelCount: number }
   | { type: "selectModelIndex"; index: number; modelCount: number }
   | { type: "rotatePlinth"; deltaYaw: number }
@@ -412,6 +479,8 @@ export function createInitialRotundaState(overrides?: Partial<RotundaState>): Ro
     overrides?.splitCodeOpen ?? Boolean(overrides?.codeOverlayOpen && initialActiveView !== "code");
   return {
     environment: DEFAULT_ROTUNDA_ENVIRONMENT,
+    environmentRenderMode: "procedural",
+    customSplatEnvironments: {},
     activeModelIndex: 0,
     carouselStep: 0,
     plinthYaw: 0,
@@ -470,6 +539,42 @@ export function rotundaReducer(state: RotundaState, action: RotundaAction): Rotu
   switch (action.type) {
     case "setEnvironment":
       return { ...state, environment: action.environment };
+    case "setEnvironmentRenderMode":
+      return { ...state, environmentRenderMode: action.mode };
+    case "setEnvironmentSplatConfig":
+      return {
+        ...state,
+        customSplatEnvironments: {
+          ...state.customSplatEnvironments,
+          [action.environment]: action.config,
+        },
+      };
+    case "updateEnvironmentSplatTransform": {
+      const existing = state.customSplatEnvironments[action.environment];
+      const nextConfig: RotundaEnvironmentSplatConfig = {
+        ...existing,
+        url: existing?.url ?? action.url,
+        ...(action.position !== undefined ? { position: action.position } : {}),
+        ...(action.rotation !== undefined ? { rotation: action.rotation } : {}),
+        ...(action.scale !== undefined ? { scale: action.scale } : {}),
+      };
+      return {
+        ...state,
+        customSplatEnvironments: {
+          ...state.customSplatEnvironments,
+          [action.environment]: nextConfig,
+        },
+      };
+    }
+    case "clearEnvironmentSplatConfig": {
+      if (!(action.environment in state.customSplatEnvironments)) {
+        return state;
+      }
+      const next = Object.fromEntries(
+        Object.entries(state.customSplatEnvironments).filter(([key]) => key !== action.environment),
+      ) as Partial<Record<RotundaEnvironmentId, RotundaEnvironmentSplatConfig>>;
+      return { ...state, customSplatEnvironments: next };
+    }
     case "pageModel": {
       if (action.modelCount <= 0) return state;
       const nextStep = state.carouselStep + action.delta;
@@ -1350,6 +1455,10 @@ export interface EngineeringRotundaProps {
   mode?: SurfacePresentationMode | undefined;
   /** Initial environment preset. */
   initialEnvironment?: RotundaEnvironmentId | undefined;
+  /** Initial backdrop rendering mode (`"procedural"` default, or `"splat"` for Spark 3DGS). */
+  initialEnvironmentRenderMode?: RotundaEnvironmentRenderMode | undefined;
+  /** Host-configured 3D Gaussian Splat (.spz/.ply/.splat/.ksplat/.rad) backdrops keyed by environment ID. */
+  splatEnvironments?: RotundaSplatEnvironmentMap | undefined;
   /** Initial drafting desk sheet theme (`"blueprint"` default, `"light"`, or `"dark"`). */
   initialDeskTheme?: CanvasBoardThemeId | undefined;
   /** Controlled or initial simulation time in seconds. */

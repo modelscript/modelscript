@@ -151,6 +151,18 @@ copyIfChanged(
   path.join(outDir, "modelscript-core.wasm"),
 );
 copyIfChanged(path.join(repoRoot, "packages/lsp/dist/msl-icons.json.gz"), path.join(outDir, "msl-icons.json.gz"));
+copyIfChanged(
+  path.join(repoRoot, "packages/lsp/dist/sysml2-kerml-snapshot.json.gz"),
+  path.join(outDir, "sysml2-kerml-snapshot.json.gz"),
+);
+copyIfChanged(
+  path.join(repoRoot, "packages/lsp/dist/pscad-master-lib-symbols.json.gz"),
+  path.join(outDir, "pscad-master-lib-symbols.json.gz"),
+);
+copyIfChanged(
+  path.join(repoRoot, "packages/lsp/dist/pscad-master-lib-diagrams.json.gz"),
+  path.join(outDir, "pscad-master-lib-diagrams.json.gz"),
+);
 const sharedXmlTables = path.join(repoRoot, "packages/dsl/dist/xml/parser.tables.bin");
 const sharedXmlWasm = path.join(repoRoot, "packages/dsl/dist/xml/parser.wasm");
 if (fs.existsSync(sharedXmlTables)) {
@@ -185,7 +197,9 @@ if (includeOfflineStdlibs) {
 
 // Stage ESM LSP server + chunks so worker `{ type: "module" }` loads on first try
 const lspEsmRoot = path.join(repoRoot, "packages/lsp/dist/esm");
+const outEsmRoot = path.join(outDir, "esm");
 if (fs.existsSync(lspEsmRoot)) {
+  const expectedEsmFiles = new Set<string>();
   const walkEsm = (dir: string, rel: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
@@ -193,11 +207,28 @@ if (fs.existsSync(lspEsmRoot)) {
       if (entry.isDirectory()) {
         walkEsm(full, nextRel);
       } else if (entry.name.endsWith(".js") && !entry.name.endsWith(".map")) {
-        copyIfChanged(full, path.join(outDir, "esm", nextRel));
+        expectedEsmFiles.add(nextRel);
+        copyIfChanged(full, path.join(outEsmRoot, nextRel));
       }
     }
   };
   walkEsm(lspEsmRoot, "");
+
+  // Prune stale hashed ESM chunks from prior builds
+  if (fs.existsSync(outEsmRoot)) {
+    const pruneEsm = (dir: string, rel: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        const nextRel = rel ? path.join(rel, entry.name) : entry.name;
+        if (entry.isDirectory()) {
+          pruneEsm(full, nextRel);
+        } else if (!expectedEsmFiles.has(nextRel)) {
+          fs.unlinkSync(full);
+        }
+      }
+    };
+    pruneEsm(outEsmRoot, "");
+  }
 }
 
 // Stage SUNDIALS CVODE WASM solver assets for in-browser simulation

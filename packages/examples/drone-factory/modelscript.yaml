@@ -1,0 +1,53 @@
+name: "@examples/drone-factory"
+version: "0.1.0"
+description: "End-to-end 3-part electro-mechanical quadrotor motor pod & avionics generative factory process plan (Ti-6Al-4V LPBF+HT+CNC, PEEK injection molding, SAC305 SMT reflow, and automated assembly)"
+license: "AGPL-3.0-or-later"
+
+dependencies:
+  "@mfg-process/lpbf-additive": "^0.1.0"
+  "@mfg-process/vacuum-heat-treat": "^0.1.0"
+  "@mfg-process/cnc-3axis-milling": "^0.1.0"
+  "@mfg-process/injection-molding": "^0.1.0"
+  "@mfg-process/smt-reflow-soldering": "^0.1.0"
+  "@mfg-process/qif-cmm-inspection": "^0.1.0"
+  "@mfg-process/assembly-fastening-joining": "^0.1.0"
+  "@mfg-material/ti-6al-4v": "^0.1.0"
+  "@mfg-material/peek-450g": "^0.1.0"
+  "@mfg-material/sac305-solder-paste": "^0.1.0"
+  "@mfg-tool/eos-m290-lpbf": "^0.1.0"
+  "@mfg-tool/vacuum-furnace-1200c": "^0.1.0"
+  "@mfg-tool/haas-vf2-carbide-10mm": "^0.1.0"
+  "@mfg-tool/arburg-allrounder-470": "^0.1.0"
+  "@mfg-tool/heller-1913-reflow-oven": "^0.1.0"
+  "@mfg-tool/zeiss-contura-cmm": "^0.1.0"
+  "@mfg-tool/atlas-copco-assembly-cell": "^0.1.0"
+  "@mfg-tool/fanuc-m20id": "^0.1.0"
+
+manufacturing:
+  kind: process-plan
+  taxonomy:
+    - "DIN8580:1.1"
+    - "DIN8580:1.2"
+    - "DIN8580:3.2"
+    - "DIN8580:4.1"
+    - "DIN8580:4.7"
+    - "DIN8580:6.1"
+    - "QIF:3.0"
+  provides:
+    - "LayerwiseConsolidation.LPBF"
+    - "StressRelief"
+    - "MaterialRemoval.Milling"
+    - "PolymerMeltInjection"
+    - "LiquidusReflowJoining"
+    - "MechanicalFastening"
+    - "DimensionalMetrology.QIF"
+  targets:
+    - gcode
+    - plcopen
+    - ros2
+    - qif
+    - aasx
+  qualification:
+    standards:
+      - "AS9100"
+    certified: true

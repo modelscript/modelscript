@@ -433,7 +433,7 @@ export const DigitalThreadExplorerViewer: React.FC<DigitalThreadExplorerViewerPr
           <MetricCard style={{ padding: 40, textAlign: "center", alignItems: "center" }}>
             <SyncIcon size={36} fill="var(--color-fg-muted)" />
             <Heading as="h4" style={{ fontSize: 16, marginTop: 8 }}>
-              No Matching Digital Thread Twins
+              No Matching Digital Thread Links
             </Heading>
             <Text style={{ fontSize: 13, color: "var(--color-fg-muted)" }}>
               Try adjusting search keywords or domain filters to inspect cross-language twin bindings.

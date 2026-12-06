@@ -1240,6 +1240,14 @@ await yargs(rawArgs)
   )
   .command(
     lazy(
+      "ifc <action> [file]",
+      "Inspect, lint, validate IDS, detect 3D clashes, verify building codes, slice floorplans, lower to thermal DAE, and run TGG rules for IFC models (.ifc, .ifcspf)",
+      () => import("./commands/ifc.js"),
+      "IfcCommand",
+    ),
+  )
+  .command(
+    lazy(
       "oscal <action> [files..]",
       "Inspect, resolve profiles, verify NIST SP 800-53 / SP 800-82 CPS compliance, and project NIST OSCAL models (.oscal.json, .oscal.yaml, .oscal.xml)",
       () => import("./commands/oscal.js"),
@@ -1583,6 +1591,46 @@ await yargs(rawArgs)
       "Plan, shard, and dispatch headless polyglot parameter sweeps locally or to ModelScript HPC (templates, run)",
       () => import("./commands/sweep.js"),
       "Sweep",
+    ),
+  )
+  .command(
+    lazy(
+      "mfg <action> [target]",
+      "Validate, simulate, optimize, distill, verify, and export Unit Manufacturing Process plans",
+      () => import("./commands/mfg.js"),
+      "Mfg",
+    ),
+  )
+  .command(
+    lazy(
+      "factory <action> [target]",
+      "Synthesize, lay out, simulate, optimize, animate, and virtually commission complete factories",
+      () => import("./commands/factory.js"),
+      "Factory",
+    ),
+  )
+  .command(
+    lazy(
+      "biochem <action> [target]",
+      "Run biochemical & chemical engineering balances, PT flash, Joback properties, dFBA, and OMEX/PEtab/DEXPI/BatchML validation",
+      () => import("./commands/biochem.js"),
+      "BiochemCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "humanities <action> [target]",
+      "Verify historical chronologies, Harris matrices, stemmata, standoff spans, and quantitative humanities DAE models",
+      () => import("./commands/humanities.js"),
+      "HumanitiesCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "exchange <action> [target]",
+      "Detect, validate, solve, convert, or render engineering exchange files (OpenSees, LandXML, DWSIM, Gmsh, SDF/MJCF, SV/UPF, OPC UA)",
+      () => import("./commands/eng-exchange.js"),
+      "EngExchangeCommand",
     ),
   )
   .strictCommands()

@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.language.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx"
+  },
+  "include": ["*.ts", "src/**/*.ts", "src-gen/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["dist", "node_modules", "tests"],
+  "references": [
+    {
+      "path": "../../packages/cad"
+    },
+    {
+      "path": "../../packages/design-tokens"
+    },
+    {
+      "path": "../../packages/dsl"
+    },
+    {
+      "path": "../modelica"
+    },
+    {
+      "path": "../../packages/runtime"
+    }
+  ]
+}

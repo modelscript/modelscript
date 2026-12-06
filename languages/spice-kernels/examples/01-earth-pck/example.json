@@ -1,0 +1,12 @@
+{
+  "id": "spice-kernels-01-earth-pck",
+  "lang": "spice-kernels",
+  "subFormats": ["spice-kernels"],
+  "difficulty": 1,
+  "title": "Earth Planetary Constants Kernel (PCK)",
+  "description": "NASA JPL SPICE Text PCK defining Earth's gravitational parameter GM, triaxial ellipsoid radii, and J2 zonal harmonic.",
+  "category": "Retro Engineering",
+  "tags": ["spice-kernels"],
+  "activeFile": "earth.tpc",
+  "isDefaultStarter": true
+}

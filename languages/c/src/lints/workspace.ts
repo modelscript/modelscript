@@ -10,6 +10,7 @@ import {
   type WorkspaceDocumentInput,
   type WorkspaceLintDiagnostic,
 } from "@modelscript/runtime";
+import { verifyCWorkspace } from "../formal/workspace-verifier.js";
 import { C_STD_LIB_HEADERS } from "../stdlib/c-std-lib-data.js";
 import {
   extractCHeaderSymbols,
@@ -19,6 +20,11 @@ import {
   type CDiagnosticTag,
   type CHeaderSymbols,
 } from "./rules.js";
+
+export interface CWorkspaceLintOptions {
+  formalVerification?: boolean | undefined;
+  tier?: "fast" | "deep" | "formal" | undefined;
+}
 
 export interface CWorkspaceLintDiagnostic extends WorkspaceLintDiagnostic {
   endCol?: number | undefined;
@@ -122,7 +128,15 @@ function mergeHeaderSymbols(target: CHeaderSymbols, src: CHeaderSymbols): void {
  * `.h` files with the WASM GLR parser, detecting missing headers or cycles,
  * and running `lintCSource` with imported header symbols.
  */
-export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: string): CWorkspaceLintDiagnostic[] {
+export function lintCWorkspace(
+  workspace: WorkspaceDocumentInput,
+  rootUriOrOptions?: string | CWorkspaceLintOptions,
+  maybeOptions?: CWorkspaceLintOptions,
+): CWorkspaceLintDiagnostic[] {
+  const rootUri = typeof rootUriOrOptions === "string" ? rootUriOrOptions : undefined;
+  const options: CWorkspaceLintOptions =
+    (typeof rootUriOrOptions === "object" && rootUriOrOptions !== null ? rootUriOrOptions : maybeOptions) ?? {};
+
   const docs = collectWorkspaceDocuments(workspace);
   const diagnostics: CWorkspaceLintDiagnostic[] = [];
   const entries = Array.from(docs.entries());
@@ -270,6 +284,29 @@ export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: stri
               })),
             }
           : {}),
+      });
+    }
+  }
+
+  if (options.formalVerification === true || options.tier === "formal") {
+    const verifyResult = verifyCWorkspace(entries.map(([uri, source]) => ({ uri, source })));
+    for (const vd of verifyResult.diagnostics) {
+      const col = vd.column ?? vd.col ?? 1;
+      const duplicate = diagnostics.some(
+        (existing) => existing.uri === vd.uri && existing.line === vd.line && existing.code === vd.code,
+      );
+      if (duplicate) continue;
+      diagnostics.push({
+        uri: vd.uri,
+        code: vd.code,
+        rule: vd.code.toLowerCase().replace(/_/g, "-"),
+        severity: vd.severity,
+        message: vd.message,
+        line: vd.line,
+        column: col,
+        endLine: vd.line,
+        endColumn: col + 1,
+        endCol: col + 1,
       });
     }
   }

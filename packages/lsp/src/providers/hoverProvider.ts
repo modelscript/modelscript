@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Tree } from "@modelscript/dsl/utils";
-import { getSymbolDomain, LanguageDomainId, type QueryDB } from "@modelscript/runtime";
+import { getSymbolDomain, LanguageDomainId, type GenericWorkspaceFile, type QueryDB } from "@modelscript/runtime";
 import { Connection, Hover, Range, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { resolveFeatureFlags, type LspContext } from "../lsp-context.js";
@@ -16,6 +16,7 @@ import {
   uriBasename,
 } from "../utils/lexical-utils.js";
 import { getAlmExternalHover } from "./almHover.js";
+import { getHoverThreadSensitivities } from "./threads-language-support.js";
 import { getWasmCstHover } from "./wasm-cst-intelligence.js";
 
 interface HoverSymbolLike {
@@ -103,12 +104,18 @@ interface HoverTreeEntryLike {
 
 export interface HoverValidationServiceLike {
   documentLSPBridges: ReadonlyMap<string, HoverBridgeLike>;
-  documentManager?: { documentTrees?: ReadonlyMap<string, HoverTreeEntryLike> } | undefined;
+  documentManager?:
+    | {
+        documents?: { all?(): Iterable<TextDocument> } | undefined;
+        documentTrees?: ReadonlyMap<string, HoverTreeEntryLike & { text?: string | undefined }> | undefined;
+      }
+    | undefined;
   context?: { settings?: LspContext["settings"] } | undefined;
   workspaceManager?:
     | {
         unifiedWorkspace?: {
           getIndex?(): { symbols?: Map<number, HoverSymbolLike> } | undefined;
+          getAllDocumentEntries?(): Array<{ uri?: string; text?: string }>;
           syncTggCorrespondences?(idx: unknown): void;
           tggCorrespondenceIndexer?: {
             getSlotsForSymbol?(id: number): number[];
@@ -207,7 +214,7 @@ function domainToLang(domainName: string): string {
   }
 }
 
-function enhanceWithDigitalThreadTwin(
+function enhanceWithDigitalThread(
   hoverContent: string,
   _token: string,
   text: string,
@@ -216,7 +223,7 @@ function enhanceWithDigitalThreadTwin(
   bridge: HoverBridgeLike | undefined,
   validationService: HoverValidationServiceLike | undefined,
 ): string {
-  if (hoverContent.includes("### 🔗 Polyglot Digital Thread Twin")) {
+  if (hoverContent.includes("### 🔗 Polyglot Digital Thread")) {
     return hoverContent;
   }
 
@@ -256,7 +263,7 @@ function enhanceWithDigitalThreadTwin(
     }
   }
 
-  // 1b. Check TggCorrespondenceIndexer + DigitalThreadHypergraph directly (zero-@twin correspondences)
+  // 1b. Check TggCorrespondenceIndexer + DigitalThreadHypergraph directly (zero-@thread correspondences)
   if (!counterpartEntry && refEntry?.id !== undefined && uw?.tggCorrespondenceIndexer) {
     try {
       const uIdx = typeof uw.getIndex === "function" ? uw.getIndex() : undefined;
@@ -278,20 +285,36 @@ function enhanceWithDigitalThreadTwin(
         if (counterpartEntry) break;
       }
     } catch {
-      // TGG correspondence lookup unavailable; continue to explicit twin metadata fallback below.
+      // TGG correspondence lookup unavailable; continue to explicit thread metadata fallback below.
     }
   }
 
-  // 2. Fallback: Check explicit twin metadata / legacy lineHints via Salsa resolvePolyglotSymbol
-  const twinCand =
-    refEntry?.metadata?.["twin"] ||
+  // 2. Fallback: Check explicit thread metadata / legacy lineHints via Salsa resolvePolyglotSymbol
+  const rawThreadMeta = refEntry?.metadata?.["thread"];
+  const firstThreadMeta = Array.isArray(rawThreadMeta) ? rawThreadMeta[0] : rawThreadMeta;
+  const threadDirection: string | undefined =
+    (firstThreadMeta &&
+    typeof firstThreadMeta === "object" &&
+    "direction" in firstThreadMeta &&
+    typeof (firstThreadMeta as { direction?: unknown }).direction === "string"
+      ? (firstThreadMeta as { direction: string }).direction
+      : undefined) ||
+    (typeof refEntry?.metadata?.["threadDirection"] === "string" ? refEntry.metadata["threadDirection"] : undefined) ||
+    lineHints.threadDirection;
+  const threadCand =
+    (firstThreadMeta &&
+    typeof firstThreadMeta === "object" &&
+    "target" in firstThreadMeta &&
+    typeof (firstThreadMeta as { target?: unknown }).target === "string"
+      ? (firstThreadMeta as { target: string }).target
+      : firstThreadMeta) ||
     refEntry?.metadata?.["counterpart"] ||
     refEntry?.metadata?.["implements"] ||
-    lineHints.twin;
+    lineHints.thread;
 
-  if (!counterpartEntry && twinCand && typeof qe?.resolvePolyglotSymbol === "function") {
+  if (!counterpartEntry && threadCand && typeof qe?.resolvePolyglotSymbol === "function") {
     try {
-      const symId = qe.resolvePolyglotSymbol(String(twinCand));
+      const symId = qe.resolvePolyglotSymbol(String(threadCand));
       if (symId !== null && symId !== undefined) {
         counterpartEntry = qe.resolveEntry(symId) ?? null;
         if (counterpartEntry) {
@@ -339,10 +362,10 @@ function enhanceWithDigitalThreadTwin(
     }
   }
 
-  // If we have counterpart info or CAD annotation or thread element, construct twin section
+  // If we have counterpart info or CAD annotation or thread element, construct Digital Thread section
   const cadCallPart = lineHints.cadCallPart;
   if (counterpartEntry || threadElem || cadCallPart) {
-    const cName = counterpartEntry?.name || threadElem?.name || cadCallPart || String(twinCand);
+    const cName = counterpartEntry?.name || threadElem?.name || cadCallPart || String(threadCand);
     const cKind =
       counterpartEntry?.ruleName ||
       counterpartEntry?.kind ||
@@ -354,10 +377,13 @@ function enhanceWithDigitalThreadTwin(
     const lines: string[] = [
       "",
       "---",
-      "### 🔗 Polyglot Digital Thread Twin",
+      "### 🔗 Polyglot Digital Thread",
       `- **Domain:** ${cDomain}`,
       `- **Counterpart:** \`${cName}\` (\`${cKind}\`)`,
     ];
+    if (threadDirection) {
+      lines.push(`- **Direction:** \`${threadDirection}\``);
+    }
 
     if (cUri) {
       const bName = uriBasename(cUri);
@@ -448,6 +474,55 @@ function enhanceWithCadLink(
   }
 
   return hoverContent;
+}
+
+function appendThreadSensitivityToHover(
+  baseContent: string,
+  hoveredToken: string,
+  documentUri: string,
+  documentText: string,
+  documents: TextDocuments<TextDocument>,
+  validationService: HoverValidationServiceLike | undefined,
+  context: LspContext | undefined,
+): string {
+  if (!hoveredToken || baseContent.includes("**Sensitivity:**")) return baseContent;
+
+  const openFilesByUri = new Map<string, GenericWorkspaceFile>();
+  const addOpenDoc = (u: string | undefined, content: string | undefined) => {
+    if (!u || typeof content !== "string" || !content.trim()) return;
+    if (/^(?:builtin|modelica|msl|sysml2):/i.test(u)) return;
+    const key = u.replace(/^([a-z0-9+-]+):\/(?!\/)/i, "$1:///").toLowerCase();
+    if (!openFilesByUri.has(key)) {
+      openFilesByUri.set(key, { uri: u, fileName: uriBasename(u), content });
+    }
+  };
+  addOpenDoc(documentUri, documentText);
+  if (typeof documents.all === "function") {
+    for (const d of documents.all()) addOpenDoc(d.uri, d.getText());
+  }
+  if (typeof context?.documentManager?.documents?.all === "function") {
+    for (const d of context.documentManager.documents.all()) addOpenDoc(d.uri, d.getText());
+  }
+  if (typeof validationService?.documentManager?.documents?.all === "function") {
+    for (const d of validationService.documentManager.documents.all()) addOpenDoc(d.uri, d.getText());
+  }
+  if (typeof validationService?.workspaceManager?.unifiedWorkspace?.getAllDocumentEntries === "function") {
+    for (const e of validationService.workspaceManager.unifiedWorkspace.getAllDocumentEntries()) {
+      addOpenDoc(e.uri, e.text);
+    }
+  }
+
+  const openFiles = Array.from(openFilesByUri.values());
+  if (openFiles.length < 2) return baseContent;
+
+  const sensitivities = getHoverThreadSensitivities(openFiles, hoveredToken);
+  if (sensitivities.length === 0) return baseContent;
+
+  const sensLine = `- **Sensitivity:** ${sensitivities.map((s) => `\`${s.formatted}\``).join("; ")}`;
+  if (baseContent.includes("### 🔗 Polyglot Digital Thread")) {
+    return `${baseContent}\n${sensLine}`;
+  }
+  return `${baseContent}\n\n---\n### 🔗 Polyglot Digital Thread\n- **Parameter:** \`${hoveredToken}\`\n${sensLine}`;
 }
 
 export function registerHoverProvider(
@@ -564,7 +639,38 @@ export function registerHoverProvider(
     const pluginForHover = globalLanguageRegistry.getPluginForUri(params.textDocument.uri, text);
     if (pluginForHover?.customHandlers?.hover) {
       const customHover = pluginForHover.customHandlers.hover(offset, text, params.textDocument.uri);
-      if (customHover) return customHover;
+      if (customHover) {
+        const activeSettings = context?.settings ?? validationService?.context?.settings;
+        const features = resolveFeatureFlags(activeSettings);
+        const allowDigitalThread = activeSettings ? features.digitalThread : true;
+        if (allowDigitalThread) {
+          const { token: customTok } = extractWordAtOffset(text, offset);
+          const rawVal =
+            typeof customHover.contents === "string"
+              ? customHover.contents
+              : "value" in customHover.contents
+                ? customHover.contents.value
+                : "";
+          if (rawVal) {
+            const enriched = appendThreadSensitivityToHover(
+              rawVal,
+              customTok,
+              document.uri,
+              text,
+              documents,
+              validationService,
+              context,
+            );
+            if (enriched !== rawVal) {
+              return {
+                ...customHover,
+                contents: { kind: "markdown" as const, value: enriched.trim() },
+              };
+            }
+          }
+        }
+        return customHover;
+      }
     }
 
     // ── Standard polyglot hover (Modelica/SysML/OWL2 — requires bridge) ──
@@ -628,7 +734,7 @@ export function registerHoverProvider(
             const kind = entry.kind || entry.ruleName || "definition";
             const resName = entry.resourceId ? uriBasename(entry.resourceId) : "";
             const resLink = entry.resourceId ? `\n- **Resource:** [\`${resName}\`](${entry.resourceId})` : "";
-            hoverContent = `\`\`\`${domainToLang(domainName)}\n${entry.name}: ${kind}\n\`\`\`\n\n---\n### 🔗 Polyglot Digital Thread Twin\n- **Domain:** ${domainName}\n- **Counterpart:** \`${entry.name}\` (\`${kind}\`)${resLink}`;
+            hoverContent = `\`\`\`${domainToLang(domainName)}\n${entry.name}: ${kind}\n\`\`\`\n\n---\n### 🔗 Polyglot Digital Thread\n- **Domain:** ${domainName}\n- **Counterpart:** \`${entry.name}\` (\`${kind}\`)${resLink}`;
             hoverRange = {
               start: document.positionAt(tokStart),
               end: document.positionAt(tokEnd),
@@ -812,15 +918,25 @@ export function registerHoverProvider(
           const qdb = sysmlQe.toQueryDB();
           const evaluator = new SysML2ModelEvaluator(qdb);
           let targetSym: import("@modelscript/runtime").SymbolEntry | undefined;
-          let bestSpan = Number.POSITIVE_INFINITY;
-          for (const sym of qdb.allEntries()) {
-            if (sym.resourceId !== document.uri && sym.resourceId !== effectiveHoverUri) continue;
-            if (sym.kind !== "Usage") continue;
-            if (offset >= sym.startOffset && offset <= sym.endOffset) {
-              const span = sym.endOffset - sym.startOffset;
-              if (span < bestSpan) {
-                bestSpan = span;
-                targetSym = sym;
+          const bridgeEntry = bridge?.findEntryAtOffset?.(offset);
+          if (bridgeEntry && bridgeEntry.kind === "Usage" && !bridgeEntry.resourceId?.startsWith("sysml2://stdlib/")) {
+            const qdbEntry = qdb.symbol(bridgeEntry.id);
+            if (qdbEntry && qdbEntry.kind === "Usage" && !qdbEntry.resourceId?.startsWith("sysml2://stdlib/")) {
+              targetSym = qdbEntry;
+            }
+          }
+          if (!targetSym) {
+            let bestSpan = Number.POSITIVE_INFINITY;
+            for (const sym of qdb.allEntries()) {
+              if (sym.resourceId?.startsWith("sysml2://stdlib/")) continue;
+              if (sym.resourceId !== document.uri && sym.resourceId !== effectiveHoverUri) continue;
+              if (sym.kind !== "Usage") continue;
+              if (offset >= sym.startOffset && offset <= sym.endOffset) {
+                const span = sym.endOffset - sym.startOffset;
+                if (span < bestSpan) {
+                  bestSpan = span;
+                  targetSym = sym;
+                }
               }
             }
           }
@@ -839,7 +955,7 @@ export function registerHoverProvider(
                 ? [parentSym]
                 : [];
             const report = evaluator.evaluateFeatureReport(targetSym, evaluator.createContext(stack));
-            if (report.value.kind !== "undecided") {
+            const ensureHoverRange = () => {
               if (!hoverRange) {
                 const { start: tokenStart, end: tokenEnd } = extractWordAtOffset(text, offset);
                 hoverRange = {
@@ -847,8 +963,32 @@ export function registerHoverProvider(
                   end: document.positionAt(tokenEnd),
                 };
               }
+            };
+            if (report.value.kind !== "undecided") {
+              ensureHoverRange();
               const formattedVal = formatSysML2Value(report.value);
               hoverContent += `\n\n---\n**Evaluated Value (Exact Rational / SI):** \`${formattedVal}\``;
+            } else {
+              const qeBound =
+                typeof sysmlQe.crossDomainBinding === "function" ? sysmlQe.crossDomainBinding(targetSym.id) : undefined;
+              const boundIds = qeBound && qeBound.length > 0 ? qeBound : (qdb.crossDomainBinding?.(targetSym.id) ?? []);
+              for (const boundId of boundIds) {
+                const boundSym = qdb.symbol(boundId) ?? sysmlQe.resolveEntry?.(boundId);
+                if (!boundSym) continue;
+                const rawVal = boundSym.metadata?.["value"] ?? boundSym.metadata?.["defaultValue"];
+                const hasBoundScalar =
+                  (typeof rawVal === "number" && Number.isFinite(rawVal)) ||
+                  typeof rawVal === "bigint" ||
+                  typeof rawVal === "boolean" ||
+                  (typeof rawVal === "string" && rawVal.length > 0);
+                if (!hasBoundScalar) continue;
+                ensureHoverRange();
+                const boundValStr = String(rawVal);
+                const rawUnit = boundSym.metadata?.["unit"];
+                const boundUnit = typeof rawUnit === "string" && rawUnit.trim().length > 0 ? rawUnit.trim() : "";
+                hoverContent += `\n\n---\n**Polyglot Digital Thread Value (Digital Thread):** \`${boundValStr}${boundUnit ? ` [${boundUnit}]` : ""}\` *(linked from \`${boundSym.name ?? boundId}\`)*`;
+                break;
+              }
             }
           }
         } catch {
@@ -882,7 +1022,7 @@ export function registerHoverProvider(
       }
     }
 
-    // Enhance hover with coupled 3D CAD navigation link (Workstream 4) and Digital Thread Twin
+    // Enhance hover with coupled 3D CAD navigation link (Workstream 4) and Digital Thread
     const { token: hoveredToken } = extractWordAtOffset(text, offset);
 
     const activeSettings = context?.settings ?? validationService?.context?.settings;
@@ -891,7 +1031,7 @@ export function registerHoverProvider(
     const allowDemo = activeSettings ? features.demos : true;
 
     if (allowDigitalThread) {
-      hoverContent = enhanceWithDigitalThreadTwin(
+      hoverContent = enhanceWithDigitalThread(
         hoverContent,
         hoveredToken,
         text,
@@ -900,6 +1040,25 @@ export function registerHoverProvider(
         bridge,
         validationService,
       );
+
+      const withSens = appendThreadSensitivityToHover(
+        hoverContent,
+        hoveredToken,
+        document.uri,
+        text,
+        documents,
+        validationService,
+        context,
+      );
+      if (withSens !== hoverContent) {
+        hoverContent = withSens;
+        if (!hoverRange) {
+          hoverRange = {
+            start: document.positionAt(activeWord.start),
+            end: document.positionAt(activeWord.end),
+          };
+        }
+      }
     }
     hoverContent = enhanceWithCadLink(hoverContent, hoveredToken, text, offset, allowDemo);
 

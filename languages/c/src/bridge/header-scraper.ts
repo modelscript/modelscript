@@ -2,6 +2,7 @@
 
 import { createWasmParserSync } from "@modelscript/c/parser";
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
+import type { CParamSpec, CPrototypeSpec } from "@modelscript/formal";
 import { collectCstNodes, extractCstLeafNodes, type CstNodeLike } from "@modelscript/runtime";
 
 function getCWasmParser() {
@@ -12,7 +13,9 @@ export interface CFunctionParam {
   name: string;
   type: string;
   isPointer: boolean;
+  pointerDepth?: number | undefined;
   isConst: boolean;
+  rank?: number | undefined;
 }
 
 export interface CFunctionPrototype {
@@ -20,6 +23,7 @@ export interface CFunctionPrototype {
   name: string;
   params: CFunctionParam[];
   rawSignature: string;
+  line?: number | undefined;
 }
 
 export interface CStructField {
@@ -80,8 +84,26 @@ function extractDeclaratorIdentifier(declarator: CstNodeLike): string | undefine
   return undefined;
 }
 
+function extractAllCstTokens(root: CstNodeLike | null | undefined): CstNodeLike[] {
+  if (!root) return [];
+  const out: CstNodeLike[] = [];
+  const stack: CstNodeLike[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    const kids = node.children ?? node.namedChildren ?? [];
+    if (kids.length === 0) {
+      out.push(node);
+    } else {
+      for (let i = kids.length - 1; i >= 0; i--) {
+        stack.push(kids[i]!);
+      }
+    }
+  }
+  return out;
+}
+
 function parseParameterNode(paramNode: CstNodeLike, idx: number): CFunctionParam | null {
-  const leaves = extractCstLeafNodes(paramNode)
+  const leaves = extractAllCstTokens(paramNode)
     .map((l) => l.text?.trim() ?? "")
     .filter(Boolean);
   if (leaves.length === 0 || (leaves.length === 1 && leaves[0] === "void")) {
@@ -90,9 +112,17 @@ function parseParameterNode(paramNode: CstNodeLike, idx: number): CFunctionParam
 
   let isConst = false;
   let isPointer = false;
+  let pointerDepth = 0;
+  let rank = 0;
   for (const tok of leaves) {
     if (tok === "const") isConst = true;
-    if (tok === "*") isPointer = true;
+    if (tok === "*") {
+      isPointer = true;
+      pointerDepth++;
+    }
+    if (tok === "[") {
+      rank++;
+    }
   }
 
   const declaratorNode = getChildByType(paramNode, "Declarator");
@@ -100,9 +130,19 @@ function parseParameterNode(paramNode: CstNodeLike, idx: number): CFunctionParam
   const paramName = declName || `u${idx + 1}`;
 
   const typeTokens: string[] = [];
+  let bracketDepth = 0;
   for (let i = 0; i < leaves.length; i++) {
     const tok = leaves[i]!;
-    if (declName && i === leaves.length - 1 && tok === declName) continue;
+    if (tok === "[") {
+      bracketDepth++;
+      continue;
+    }
+    if (tok === "]") {
+      if (bracketDepth > 0) bracketDepth--;
+      continue;
+    }
+    if (bracketDepth > 0) continue;
+    if (declName && tok === declName && i >= leaves.length - 1 - rank * 2) continue;
     if (tok === "*" || C_QUALIFIERS.has(tok)) continue;
     typeTokens.push(tok);
   }
@@ -111,7 +151,9 @@ function parseParameterNode(paramNode: CstNodeLike, idx: number): CFunctionParam
     name: paramName,
     type: typeTokens.length > 0 ? typeTokens.join(" ") : "double",
     isPointer,
+    pointerDepth,
     isConst,
+    ...(rank > 0 ? { rank } : {}),
   };
 }
 
@@ -221,7 +263,10 @@ export function scrapeCHeader(headerText: string): ScrapedCHeader {
 
       let starCount = 0;
       for (const child of getAllChildren(innerDecl)) {
-        if (child.text === "*") starCount++;
+        if (child === fnDecl) continue;
+        for (const leaf of extractAllCstTokens(child)) {
+          if (leaf.text === "*") starCount++;
+        }
       }
       const returnType = baseReturnTokens.join(" ") + (starCount > 0 ? "*".repeat(starCount) : "");
 
@@ -235,11 +280,13 @@ export function scrapeCHeader(headerText: string): ScrapedCHeader {
         }
       }
 
+      const startRow = decl.startPosition?.row;
       functions.push({
         returnType,
         name: fnName,
         params,
         rawSignature: (decl.text ?? "").trim(),
+        ...(typeof startRow === "number" ? { line: startRow + 1 } : {}),
       });
     }
   }
@@ -249,4 +296,38 @@ export function scrapeCHeader(headerText: string): ScrapedCHeader {
     structs,
     typedefs,
   };
+}
+
+/**
+ * Extracts `CPrototypeSpec[]` from C header declarations (for `@modelscript/formal`'s
+ * `verifyBindCBoundary`), converting `scrapeCHeader(source).functions` while preserving
+ * `isPointer`, `pointerDepth`, `isConst`, `cType`, `returnType`, `name`, and `uri`.
+ */
+export function extractBindCCPrototypes(source: string, uri?: string): CPrototypeSpec[] {
+  const scraped = scrapeCHeader(source);
+  return scraped.functions.map((fn): CPrototypeSpec => {
+    const params: CParamSpec[] = fn.params.map((p): CParamSpec => {
+      const pointerDepth = p.pointerDepth ?? (p.isPointer ? 1 : 0);
+      const baseWithConst = p.isConst && !/\bconst\b/.test(p.type) ? `const ${p.type}` : p.type;
+      const cType =
+        pointerDepth > 0 && !baseWithConst.includes("*")
+          ? `${baseWithConst} ${"*".repeat(pointerDepth)}`
+          : baseWithConst;
+      return {
+        name: p.name,
+        cType,
+        isPointer: p.isPointer,
+        pointerDepth,
+        isConst: p.isConst,
+        ...(p.rank !== undefined && p.rank > 0 ? { rank: p.rank } : {}),
+      };
+    });
+    return {
+      name: fn.name,
+      returnType: fn.returnType,
+      params,
+      ...(fn.line !== undefined ? { line: fn.line } : {}),
+      ...(uri !== undefined ? { uri } : {}),
+    };
+  });
 }

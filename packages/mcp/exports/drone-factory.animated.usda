@@ -1,0 +1,923 @@
+#usda 1.0
+(
+    defaultPrim = "drone_avionics_motor_pod"
+    startTimeCode = 0
+    endTimeCode = 862802.88
+    timeCodesPerSecond = 30.0
+    metersPerUnit = 1.0
+    upAxis = "Z"
+    customLayerData = {
+        string creator = "ModelScript Factory OpenUSD Animator"
+    }
+)
+
+def Xform "drone_avionics_motor_pod" (
+    kind = "assembly"
+)
+{
+    def Scope "Materials"
+    {
+        def Material "Mat_0_assy_join_1_join_housing_bracket_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_0_assy_join_1_join_housing_bracket_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_1_assy_join_2_join_housing_pcb_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_1_assy_join_2_join_housing_pcb_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_2_avionics_housing_op_10_molding_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_2_avionics_housing_op_10_molding_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_3_avionics_housing_op_20_inspect_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_3_avionics_housing_op_20_inspect_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_4_flight_controller_pcb_op_10_smt_reflow_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_4_flight_controller_pcb_op_10_smt_reflow_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_5_flight_controller_pcb_op_20_inspect_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_5_flight_controller_pcb_op_20_inspect_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_6_motor_bracket_op_10_lpbf_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_6_motor_bracket_op_10_lpbf_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_7_motor_bracket_op_10_lpbf_m2"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_7_motor_bracket_op_10_lpbf_m2/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_8_motor_bracket_op_10_lpbf_m3"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_8_motor_bracket_op_10_lpbf_m3/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_9_motor_bracket_op_10_lpbf_m4"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_9_motor_bracket_op_10_lpbf_m4/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_10_motor_bracket_op_10_lpbf_m5"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_10_motor_bracket_op_10_lpbf_m5/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_11_motor_bracket_op_10_lpbf_m6"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_11_motor_bracket_op_10_lpbf_m6/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_12_motor_bracket_op_20_heat_treat_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_12_motor_bracket_op_20_heat_treat_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_13_motor_bracket_op_20_heat_treat_m2"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_13_motor_bracket_op_20_heat_treat_m2/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_14_motor_bracket_op_20_heat_treat_m3"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_14_motor_bracket_op_20_heat_treat_m3/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_15_motor_bracket_op_20_heat_treat_m4"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_15_motor_bracket_op_20_heat_treat_m4/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_16_motor_bracket_op_20_heat_treat_m5"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_16_motor_bracket_op_20_heat_treat_m5/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_17_motor_bracket_op_20_heat_treat_m6"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_17_motor_bracket_op_20_heat_treat_m6/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_18_motor_bracket_op_30_cnc_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_18_motor_bracket_op_30_cnc_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_19_motor_bracket_op_40_inspect_m1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_19_motor_bracket_op_40_inspect_m1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.133, 0.773, 0.369)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_20_wp_1"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_20_wp_1/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_21_wp_2"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_21_wp_2/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_22_wp_21"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_22_wp_21/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_23_wp_22"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_23_wp_22/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_24_wp_23"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_24_wp_23/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_25_wp_3"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_25_wp_3/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_26_wp_4"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_26_wp_4/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_27_wp_5"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_27_wp_5/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+        def Material "Mat_28_wp_6"
+        {
+            token outputs:surface.connect = </drone_avionics_motor_pod/Materials/Mat_28_wp_6/PreviewSurface.outputs:surface>
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.58, 0.639, 0.722)
+                float inputs:metallic = 0.25
+                float inputs:roughness = 0.4
+                token outputs:surface
+            }
+        }
+    }
+
+    def Xform "station"
+    {
+        def Xform "assy_join_1_join_housing_bracket_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_0_assy_join_1_join_housing_bracket_m1>
+            double3 xformOp:translate.timeSamples = {
+                774962.88: (11.57, 30.85, 0.0),
+                775682.88: (11.57, 30.85, 0.0),
+                818162.88: (11.57, 30.85, 0.0),
+                818882.88: (11.57, 30.85, 0.0),
+                861362.88: (11.57, 30.85, 0.0),
+                862082.88: (11.57, 30.85, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                774962.88: (0.0, 0.0, 0.0),
+                775682.88: (0.0, 0.0, 0.0),
+                818162.88: (0.0, 0.0, 0.0),
+                818882.88: (0.0, 0.0, 0.0),
+                861362.88: (0.0, 0.0, 0.0),
+                862082.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "assy_join_2_join_housing_pcb_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_1_assy_join_2_join_housing_pcb_m1>
+            double3 xformOp:translate.timeSamples = {
+                775682.88: (5.9, 37.75, 0.0),
+                776402.88: (5.9, 37.75, 0.0),
+                818882.88: (5.9, 37.75, 0.0),
+                819602.88: (5.9, 37.75, 0.0),
+                862082.88: (5.9, 37.75, 0.0),
+                862802.88: (5.9, 37.75, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                775682.88: (0.0, 0.0, 0.0),
+                776402.88: (0.0, 0.0, 0.0),
+                818882.88: (0.0, 0.0, 0.0),
+                819602.88: (0.0, 0.0, 0.0),
+                862082.88: (0.0, 0.0, 0.0),
+                862802.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "avionics_housing_op_10_molding_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_2_avionics_housing_op_10_molding_m1>
+            double3 xformOp:translate.timeSamples = {
+                761379.69: (5.735, 30.85, 0.0),
+                761882.88: (5.735, 30.85, 0.0),
+                804579.69: (5.735, 30.85, 0.0),
+                805082.88: (5.735, 30.85, 0.0),
+                847779.69: (5.735, 30.85, 0.0),
+                848282.88: (5.735, 30.85, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                761379.69: (0.0, 0.0, 0.0),
+                761882.88: (0.0, 0.0, 0.0),
+                804579.69: (0.0, 0.0, 0.0),
+                805082.88: (0.0, 0.0, 0.0),
+                847779.69: (0.0, 0.0, 0.0),
+                848282.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "avionics_housing_op_20_inspect_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_3_avionics_housing_op_20_inspect_m1>
+            double3 xformOp:translate.timeSamples = {
+                761882.88: (8.57, 30.85, 0.0),
+                764582.88: (8.57, 30.85, 0.0),
+                805082.88: (8.57, 30.85, 0.0),
+                807782.88: (8.57, 30.85, 0.0),
+                848282.88: (8.57, 30.85, 0.0),
+                850982.88: (8.57, 30.85, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                761882.88: (0.0, 0.0, 0.0),
+                764582.88: (0.0, 0.0, 0.0),
+                805082.88: (0.0, 0.0, 0.0),
+                807782.88: (0.0, 0.0, 0.0),
+                848282.88: (0.0, 0.0, 0.0),
+                850982.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "flight_controller_pcb_op_10_smt_reflow_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_4_flight_controller_pcb_op_10_smt_reflow_m1>
+            double3 xformOp:translate.timeSamples = {
+                764582.88: (14.32, 30.85, 0.0),
+                772262.88: (14.32, 30.85, 0.0),
+                807782.88: (14.32, 30.85, 0.0),
+                815462.88: (14.32, 30.85, 0.0),
+                850982.88: (14.32, 30.85, 0.0),
+                858662.88: (14.32, 30.85, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                764582.88: (0.0, 0.0, 0.0),
+                772262.88: (0.0, 0.0, 0.0),
+                807782.88: (0.0, 0.0, 0.0),
+                815462.88: (0.0, 0.0, 0.0),
+                850982.88: (0.0, 0.0, 0.0),
+                858662.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "flight_controller_pcb_op_20_inspect_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_5_flight_controller_pcb_op_20_inspect_m1>
+            double3 xformOp:translate.timeSamples = {
+                772262.88: (2.9, 37.75, 0.0),
+                774962.88: (2.9, 37.75, 0.0),
+                815462.88: (2.9, 37.75, 0.0),
+                818162.88: (2.9, 37.75, 0.0),
+                858662.88: (2.9, 37.75, 0.0),
+                861362.88: (2.9, 37.75, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                772262.88: (0.0, 0.0, 0.0),
+                774962.88: (0.0, 0.0, 0.0),
+                815462.88: (0.0, 0.0, 0.0),
+                818162.88: (0.0, 0.0, 0.0),
+                858662.88: (0.0, 0.0, 0.0),
+                861362.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_10_lpbf_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_6_motor_bracket_op_10_lpbf_m1>
+            double3 xformOp:translate.timeSamples = {
+                0: (2.6, 5.4, 0.0),
+                269152.95: (2.6, 5.4, 0.0),
+                776402.88: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                0: (0.0, 0.0, 0.0),
+                269152.95: (0.0, 0.0, 0.0),
+                776402.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_10_lpbf_m2" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_7_motor_bracket_op_10_lpbf_m2>
+            double3 xformOp:translate.timeSamples = {
+                43200: (2.6, 5.4, 0.0),
+                312352.95: (2.6, 5.4, 0.0),
+                819602.88: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                43200: (0.0, 0.0, 0.0),
+                312352.95: (0.0, 0.0, 0.0),
+                819602.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_10_lpbf_m3" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_8_motor_bracket_op_10_lpbf_m3>
+            double3 xformOp:translate.timeSamples = {
+                86400: (2.6, 5.4, 0.0),
+                355552.95: (2.6, 5.4, 0.0),
+                862802.88: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                86400: (0.0, 0.0, 0.0),
+                355552.95: (0.0, 0.0, 0.0),
+                862802.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_10_lpbf_m4" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_9_motor_bracket_op_10_lpbf_m4>
+            double3 xformOp:translate.timeSamples = {
+                129600: (2.6, 5.4, 0.0),
+                398752.95: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                129600: (0.0, 0.0, 0.0),
+                398752.95: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_10_lpbf_m5" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_10_motor_bracket_op_10_lpbf_m5>
+            double3 xformOp:translate.timeSamples = {
+                172800: (2.6, 5.4, 0.0),
+                441952.95: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                172800: (0.0, 0.0, 0.0),
+                441952.95: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_10_lpbf_m6" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_11_motor_bracket_op_10_lpbf_m6>
+            double3 xformOp:translate.timeSamples = {
+                216000: (2.6, 5.4, 0.0),
+                485152.95: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                216000: (0.0, 0.0, 0.0),
+                485152.95: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_20_heat_treat_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_12_motor_bracket_op_20_heat_treat_m1>
+            double3 xformOp:translate.timeSamples = {
+                269152.95: (7.7, 11.65, 0.0),
+                757117.2: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                269152.95: (0.0, 0.0, 0.0),
+                757117.2: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_20_heat_treat_m2" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_13_motor_bracket_op_20_heat_treat_m2>
+            double3 xformOp:translate.timeSamples = {
+                312352.95: (7.7, 11.65, 0.0),
+                800317.2: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                312352.95: (0.0, 0.0, 0.0),
+                800317.2: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_20_heat_treat_m3" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_14_motor_bracket_op_20_heat_treat_m3>
+            double3 xformOp:translate.timeSamples = {
+                355552.95: (7.7, 11.65, 0.0),
+                843517.2: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                355552.95: (0.0, 0.0, 0.0),
+                843517.2: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_20_heat_treat_m4" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_15_motor_bracket_op_20_heat_treat_m4>
+            double3 xformOp:translate.timeSamples = {
+                398752.95: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                398752.95: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_20_heat_treat_m5" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_16_motor_bracket_op_20_heat_treat_m5>
+            double3 xformOp:translate.timeSamples = {
+                441952.95: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                441952.95: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_20_heat_treat_m6" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_17_motor_bracket_op_20_heat_treat_m6>
+            double3 xformOp:translate.timeSamples = {
+                485152.95: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                485152.95: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_30_cnc_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_18_motor_bracket_op_30_cnc_m1>
+            double3 xformOp:translate.timeSamples = {
+                757117.2: (13.581, 24.25, 0.0),
+                758679.69: (13.581, 24.25, 0.0),
+                800317.2: (13.581, 24.25, 0.0),
+                801879.69: (13.581, 24.25, 0.0),
+                843517.2: (13.581, 24.25, 0.0),
+                845079.69: (13.581, 24.25, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                757117.2: (0.0, 0.0, 0.0),
+                758679.69: (0.0, 0.0, 0.0),
+                800317.2: (0.0, 0.0, 0.0),
+                801879.69: (0.0, 0.0, 0.0),
+                843517.2: (0.0, 0.0, 0.0),
+                845079.69: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "motor_bracket_op_40_inspect_m1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_19_motor_bracket_op_40_inspect_m1>
+            double3 xformOp:translate.timeSamples = {
+                758679.69: (2.9, 30.85, 0.0),
+                761379.69: (2.9, 30.85, 0.0),
+                801879.69: (2.9, 30.85, 0.0),
+                804579.69: (2.9, 30.85, 0.0),
+                845079.69: (2.9, 30.85, 0.0),
+                847779.69: (2.9, 30.85, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                758679.69: (0.0, 0.0, 0.0),
+                761379.69: (0.0, 0.0, 0.0),
+                801879.69: (0.0, 0.0, 0.0),
+                804579.69: (0.0, 0.0, 0.0),
+                845079.69: (0.0, 0.0, 0.0),
+                847779.69: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+    }
+    def Xform "workpiece"
+    {
+        def Xform "wp_1" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_20_wp_1>
+            double3 xformOp:translate.timeSamples = {
+                0: (2.6, 5.4, 0.0),
+                269152.95: (7.7, 11.65, 0.0),
+                757117.2: (13.581, 24.25, 0.0),
+                758679.69: (2.9, 30.85, 0.0),
+                761379.69: (5.735, 30.85, 0.0),
+                761882.88: (8.57, 30.85, 0.0),
+                764582.88: (14.32, 30.85, 0.0),
+                772262.88: (2.9, 37.75, 0.0),
+                774962.88: (11.57, 30.85, 0.0),
+                775682.88: (5.9, 37.75, 0.0),
+                776402.88: (5.9, 37.75, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                0: (0.0, 0.0, 0.0),
+                269152.95: (0.0, 0.0, 50.79),
+                757117.2: (0.0, 0.0, 64.98),
+                758679.69: (0.0, 0.0, 148.29),
+                761379.69: (0.0, 0.0, 0.0),
+                761882.88: (0.0, 0.0, 0.0),
+                764582.88: (0.0, 0.0, 0.0),
+                772262.88: (0.0, 0.0, 148.86),
+                774962.88: (0.0, 0.0, -38.51),
+                775682.88: (0.0, 0.0, 129.41),
+                776402.88: (0.0, 0.0, 129.41),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_2" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_21_wp_2>
+            double3 xformOp:translate.timeSamples = {
+                43200: (2.6, 5.4, 0.0),
+                312352.95: (7.7, 11.65, 0.0),
+                800317.2: (13.581, 24.25, 0.0),
+                801879.69: (2.9, 30.85, 0.0),
+                804579.69: (5.735, 30.85, 0.0),
+                805082.88: (8.57, 30.85, 0.0),
+                807782.88: (14.32, 30.85, 0.0),
+                815462.88: (2.9, 37.75, 0.0),
+                818162.88: (11.57, 30.85, 0.0),
+                818882.88: (5.9, 37.75, 0.0),
+                819602.88: (5.9, 37.75, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                43200: (0.0, 0.0, 0.0),
+                312352.95: (0.0, 0.0, 50.79),
+                800317.2: (0.0, 0.0, 64.98),
+                801879.69: (0.0, 0.0, 148.29),
+                804579.69: (0.0, 0.0, 0.0),
+                805082.88: (0.0, 0.0, 0.0),
+                807782.88: (0.0, 0.0, 0.0),
+                815462.88: (0.0, 0.0, 148.86),
+                818162.88: (0.0, 0.0, -38.51),
+                818882.88: (0.0, 0.0, 129.41),
+                819602.88: (0.0, 0.0, 129.41),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_21" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_22_wp_21>
+            double3 xformOp:translate.timeSamples = {
+                776402.88: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                776402.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_22" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_23_wp_22>
+            double3 xformOp:translate.timeSamples = {
+                819602.88: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                819602.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_23" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_24_wp_23>
+            double3 xformOp:translate.timeSamples = {
+                862802.88: (2.6, 5.4, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                862802.88: (0.0, 0.0, 0.0),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_3" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_25_wp_3>
+            double3 xformOp:translate.timeSamples = {
+                86400: (2.6, 5.4, 0.0),
+                355552.95: (7.7, 11.65, 0.0),
+                843517.2: (13.581, 24.25, 0.0),
+                845079.69: (2.9, 30.85, 0.0),
+                847779.69: (5.735, 30.85, 0.0),
+                848282.88: (8.57, 30.85, 0.0),
+                850982.88: (14.32, 30.85, 0.0),
+                858662.88: (2.9, 37.75, 0.0),
+                861362.88: (11.57, 30.85, 0.0),
+                862082.88: (5.9, 37.75, 0.0),
+                862802.88: (5.9, 37.75, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                86400: (0.0, 0.0, 0.0),
+                355552.95: (0.0, 0.0, 50.79),
+                843517.2: (0.0, 0.0, 64.98),
+                845079.69: (0.0, 0.0, 148.29),
+                847779.69: (0.0, 0.0, 0.0),
+                848282.88: (0.0, 0.0, 0.0),
+                850982.88: (0.0, 0.0, 0.0),
+                858662.88: (0.0, 0.0, 148.86),
+                861362.88: (0.0, 0.0, -38.51),
+                862082.88: (0.0, 0.0, 129.41),
+                862802.88: (0.0, 0.0, 129.41),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_4" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_26_wp_4>
+            double3 xformOp:translate.timeSamples = {
+                129600: (2.6, 5.4, 0.0),
+                398752.95: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                129600: (0.0, 0.0, 0.0),
+                398752.95: (0.0, 0.0, 50.79),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_5" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_27_wp_5>
+            double3 xformOp:translate.timeSamples = {
+                172800: (2.6, 5.4, 0.0),
+                441952.95: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                172800: (0.0, 0.0, 0.0),
+                441952.95: (0.0, 0.0, 50.79),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+        def Xform "wp_6" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            rel material:binding = </drone_avionics_motor_pod/Materials/Mat_28_wp_6>
+            double3 xformOp:translate.timeSamples = {
+                216000: (2.6, 5.4, 0.0),
+                485152.95: (7.7, 11.65, 0.0),
+            }
+            float3 xformOp:rotateXYZ.timeSamples = {
+                216000: (0.0, 0.0, 0.0),
+                485152.95: (0.0, 0.0, 50.79),
+            }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+    }
+}

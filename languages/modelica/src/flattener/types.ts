@@ -119,6 +119,7 @@ export interface FlattenOptions {
   arrayMode?: ("scalarize" | "preserve") | undefined;
   functionInlining?: boolean | undefined;
   omcCompatibility?: boolean | undefined;
+  skipConstantTableInlining?: boolean | undefined;
   eliminateAliases?: boolean | undefined;
   scalarizeBindings?: boolean | undefined;
   scalarizeMinMax?: boolean | undefined;

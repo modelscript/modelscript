@@ -1,0 +1,8 @@
+MODULE counter2
+TITLE '2-bit synchronous counter'
+CLK, RST PIN 1, 2;
+Q0, Q1 PIN 19, 18 ISTYPE 'reg';
+EQUATIONS
+Q0 := !RST & !Q0;
+Q1 := !RST & (Q1 $ Q0);
+END

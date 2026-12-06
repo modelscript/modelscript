@@ -51,7 +51,10 @@ function classifyDiagnosticGate(d: vscode.Diagnostic): VerificationGateId {
     code === "M5104" ||
     code.startsWith("X7") ||
     code.startsWith("THREAD_") ||
-    code === "POLYGLOT_TWIN_DRIFT"
+    code === "POLYGLOT_THREAD_DRIFT" ||
+    code === "POLYGLOT_THREAD_DERIVED_EDIT" ||
+    code === "POLYGLOT_THREAD_CYCLE" ||
+    code === "POLYGLOT_THREAD_CONFLICTING_DRIVERS"
   ) {
     return "digitalThread";
   }

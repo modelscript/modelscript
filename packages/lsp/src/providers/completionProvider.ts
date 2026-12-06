@@ -6,17 +6,31 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge } from "../lsp-bridge.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstTreeLike } from "../utils/ast-utils.js";
+import {
+  getThreadsCompletions,
+  type ThreadDocumentLike,
+  type ThreadSymbolIndexLike,
+} from "./threads-language-support.js";
 import { getWasmCstCompletions } from "./wasm-cst-intelligence.js";
 import { getGenericXmlCompletions, isXmlCompletionTarget } from "./xml-completion.js";
 
 export type CompletionTreeEntryLike =
-  { tree?: Tree | CstTreeLike | null | undefined } | Tree | CstTreeLike | null | undefined;
+  { tree?: Tree | CstTreeLike | null | undefined; text?: string | undefined } | Tree | CstTreeLike | null | undefined;
+
+export interface CompletionWorkspaceManagerLike {
+  unifiedWorkspace?:
+    | {
+        getIndex?(): ThreadSymbolIndexLike | null | undefined;
+      }
+    | undefined;
+}
 
 export function registerCompletionProvider(
   connection: Connection,
   documents: TextDocuments<TextDocument>,
   documentLSPBridges: Map<string, LSPBridge>,
   documentTrees?: ReadonlyMap<string, CompletionTreeEntryLike>,
+  workspaceManager?: CompletionWorkspaceManagerLike,
 ) {
   connection.onCompletion((params): CompletionItem[] => {
     // NOTE: We intentionally do NOT call flushValidation() here.
@@ -28,6 +42,33 @@ export function registerCompletionProvider(
 
     const text = document.getText();
     const offset = document.offsetAt(params.position);
+
+    const isThreadsDoc = params.textDocument.uri.toLowerCase().endsWith(".threads");
+    const lineStart = text.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+    const lineBeforeCursor = text.slice(lineStart, offset);
+    if (isThreadsDoc || lineBeforeCursor.toLowerCase().includes("@thread:")) {
+      const openDocs: ThreadDocumentLike[] =
+        typeof documents.all === "function" ? Array.from(documents.all()) : [document];
+      if (documentTrees) {
+        const seenUris = new Set(openDocs.map((d) => d.uri));
+        for (const [tUri, tEntry] of documentTrees.entries()) {
+          if (
+            !seenUris.has(tUri) &&
+            tEntry &&
+            typeof tEntry === "object" &&
+            "text" in tEntry &&
+            typeof tEntry.text === "string"
+          ) {
+            openDocs.push({ uri: tUri, text: tEntry.text });
+          }
+        }
+      }
+      const unifiedIndex = workspaceManager?.unifiedWorkspace?.getIndex?.() ?? undefined;
+      const threadItems = getThreadsCompletions(text, params.position, openDocs, unifiedIndex);
+      if (isThreadsDoc || threadItems.length > 0) {
+        return threadItems;
+      }
+    }
 
     const plugin = globalLanguageRegistry.getPluginForUri(params.textDocument.uri, text);
     if (plugin?.customHandlers?.complete) {

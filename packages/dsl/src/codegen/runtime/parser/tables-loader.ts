@@ -11,7 +11,7 @@
 import { atomicChunkAlloc, atomicChunkFree } from "../arena";
 import { setActiveLanguageHooks, setLspTablePtr, setParserScalars } from "../parser";
 import { tgg_init_bytecode } from "../polyglot/tgg_bytecode_vm";
-import { bindParserTable, markTablesLoadedFromBlob } from "./engine";
+import { bindParserTable, initElidableWrappers, markTablesLoadedFromBlob } from "./engine";
 import { initExtras, setLexerTablePtr } from "./lexer-engine";
 
 const MSTB_MAGIC: u32 = 0x4254534d; // "MSTB"
@@ -86,5 +86,6 @@ export function initTablesFromBlob(blobPtr: usize, blobLen: u32): i32 {
   }
 
   initExtras();
+  initElidableWrappers();
   return 0;
 }

@@ -216,7 +216,9 @@ function renderCanteraNetworkSvg(mech: CanteraMechanism, theme: "dark" | "light"
 }
 
 export const CanteraPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMode, mode, isFullScreen, host }) => {
-  const [tab, setTab] = useState<CanteraTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<CanteraTab>(() => (isInspectorMode ? "species" : "diagram"));
+  const effectiveTab: CanteraTab = isInspectorMode && tab === "diagram" ? "species" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -325,9 +327,10 @@ export const CanteraPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
         title={title}
         subtitle={`${phases.length} phases · ${species.length} species · ${reactions.length} reactions`}
         actions={
-          (tab === "diagram" && host.exportFile) || (mode === "artifact" && host.openInModelScriptEditor && code) ? (
+          (effectiveTab === "diagram" && host.exportFile) ||
+          (mode === "artifact" && host.openInModelScriptEditor && code) ? (
             <>
-              {tab === "diagram" && host.exportFile && (
+              {effectiveTab === "diagram" && host.exportFile && (
                 <PanelButton
                   onClick={() => host.exportFile?.("cantera-reaction-network.svg", svg, "image/svg+xml")}
                   disabled={!svg}
@@ -357,16 +360,24 @@ export const CanteraPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as CanteraTab)}
-        tabs={[
-          { id: "diagram", label: "Reaction Network" },
-          { id: "species", label: `Species (${species.length})` },
-          { id: "reactions", label: `Reactions (${reactions.length})` },
-          { id: "phases", label: `Phases (${phases.length})` },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "species", label: `Species (${species.length})` },
+                { id: "reactions", label: `Reactions (${reactions.length})` },
+                { id: "phases", label: `Phases (${phases.length})` },
+              ]
+            : [
+                { id: "diagram", label: "Reaction Network" },
+                { id: "species", label: `Species (${species.length})` },
+                { id: "reactions", label: `Reactions (${reactions.length})` },
+                { id: "phases", label: `Phases (${phases.length})` },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={svg}
           canvasTheme={canvasTheme}
@@ -377,7 +388,7 @@ export const CanteraPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage={error ?? "No chemical species or reactions parsed."}
         />
       )}
-      {tab === "species" && (
+      {effectiveTab === "species" && (
         <PanelDataGrid
           rows={species}
           columns={speciesColumns}
@@ -387,7 +398,7 @@ export const CanteraPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage="No chemical species parsed."
         />
       )}
-      {tab === "reactions" && (
+      {effectiveTab === "reactions" && (
         <PanelDataGrid
           rows={indexedReactions}
           columns={reactionColumns}
@@ -400,7 +411,7 @@ export const CanteraPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage="No chemical reactions parsed."
         />
       )}
-      {tab === "phases" && (
+      {effectiveTab === "phases" && (
         <PanelDataGrid
           rows={phases}
           columns={phaseColumns}

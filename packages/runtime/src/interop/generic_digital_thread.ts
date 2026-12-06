@@ -18,9 +18,15 @@ import { OntologyTheoryOracle } from "../formal/oracles/ontology_oracle.js";
 import { ToleranceStackOracle } from "../formal/oracles/tolerance_stack_oracle.js";
 import { PolyglotDriftChecker, type PolyglotModelSource } from "../formal/polyglot_drift_checker.js";
 import {
-  extractModelicaTwinAnnotations,
+  extractModelicaThreadAnnotations,
   parseSysmlRequirements,
+  parseThreadTargetModifiers,
   type SysmlRequirement,
+  type ThreadComputedRef,
+  type ThreadRelationTag,
+  type ThreadRollupExpr,
+  type ThreadSyncPolicy,
+  type ThreadTransform,
 } from "../formal/requirement_binder.js";
 import { SemanticTheoryCoordinator, type ConflictClause, type SharedEquality } from "../formal/theory_coordinator.js";
 import type { SymbolIndex } from "../runtime.js";
@@ -42,6 +48,9 @@ export interface GenericDigitalThreadOptions {
   autoAlignByAlias?: boolean | undefined;
   legacyDirectivesEnabled?: boolean | undefined;
   editedFileIndex?: number | undefined;
+  variant?: string | undefined;
+  computedValues?: Record<string, number> | undefined;
+  staleComputedKeys?: Set<string> | string[] | undefined;
 }
 
 export interface GenericTheoryConstraints {
@@ -85,11 +94,28 @@ export interface GenericDirective {
   fileIndex: number;
   fileName: string;
   line: number;
-  kind: "@twin" | "@port_map" | "@mesh_source" | "annotation(twin)" | "subject" | "*INCLUDE" | "geometry" | "owl2";
+  kind:
+    | "@thread"
+    | "@port_map"
+    | "@mesh_source"
+    | "annotation(__modelscript.thread)"
+    | "sidecar"
+    | "subject"
+    | "*INCLUDE"
+    | "geometry"
+    | "owl2";
   sourceExpr: string;
   direction: "->" | "<-" | "<->";
   targetExpr: string;
   rawText: string;
+  toleranceRel?: number | undefined;
+  toleranceAbs?: number | undefined;
+  transform?: ThreadTransform | undefined;
+  policy?: ThreadSyncPolicy | undefined;
+  variant?: string | undefined;
+  relation?: ThreadRelationTag | undefined;
+  rollup?: ThreadRollupExpr | undefined;
+  computed?: ThreadComputedRef | undefined;
 }
 
 export interface GenericExtractedArtifact {
@@ -134,8 +160,11 @@ export interface GenericVariableLink {
     valueText: string;
   }>;
   oracleName: string;
-  status: "SAT" | "UNSAT";
+  status: "SAT" | "UNSAT" | "STALE";
   marginText: string;
+  relation?: ThreadRelationTag | undefined;
+  policy?: ThreadSyncPolicy | undefined;
+  variant?: string | undefined;
 }
 
 export interface GenericPortBinding {
@@ -267,6 +296,7 @@ const EXT_TO_LANG: Array<{ ext: string; lang: string; domain: ThreadDomain }> = 
   { ext: ".cellml", lang: "cellml", domain: ThreadDomain.Modelica },
   { ext: ".c", lang: "c", domain: ThreadDomain.Software },
   { ext: ".h", lang: "c", domain: ThreadDomain.Software },
+  { ext: ".threads", lang: "threads", domain: ThreadDomain.Verification },
 ];
 
 const LANG_DISPLAY_DOMAIN: Record<string, string> = {
@@ -274,6 +304,7 @@ const LANG_DISPLAY_DOMAIN: Record<string, string> = {
   "verilog-a": "Verilog-A",
   sbml: "SBML",
   cellml: "CellML",
+  threads: "DigitalThread",
 };
 
 export function classifyWorkspaceFile(f: GenericWorkspaceFile): {
@@ -417,6 +448,58 @@ function lineColAtOffset(text: string, offset: number): { line: number; col: num
   };
 }
 
+function buildParsedThreadDirective(params: {
+  fileIndex: number;
+  fileName: string;
+  line: number;
+  kind: "@thread" | "sidecar";
+  lhsRaw: string;
+  direction: "->" | "<-" | "<->";
+  rhsRaw: string;
+  rawText: string;
+}): GenericDirective | undefined {
+  const { fileIndex, fileName, line, kind, lhsRaw, direction, rhsRaw, rawText } = params;
+  const parsedLhs = parseThreadTargetModifiers(lhsRaw);
+  const parsedRhs = parseThreadTargetModifiers(rhsRaw);
+  if (!parsedLhs.target || !parsedRhs.target) return undefined;
+
+  const toleranceRel = parsedRhs.toleranceRel ?? parsedLhs.toleranceRel;
+  const toleranceAbs = parsedRhs.toleranceAbs ?? parsedLhs.toleranceAbs;
+  const policy = parsedRhs.policy ?? parsedLhs.policy;
+  const variant = parsedRhs.variant ?? parsedLhs.variant;
+  const relation = parsedRhs.relation ?? parsedLhs.relation;
+
+  const rollup = parsedRhs.rollup ?? parsedLhs.rollup;
+  const computed = !rollup ? (parsedRhs.computed ?? parsedLhs.computed) : undefined;
+  const transform = parsedRhs.transform ?? parsedLhs.transform;
+
+  const sourceExpr = parsedLhs.rollup
+    ? parsedLhs.rollup.rawExpr
+    : parsedLhs.computed && !parsedRhs.computed
+      ? parsedLhs.computed.rawExpr
+      : parsedLhs.target;
+  const targetExpr = parsedRhs.target;
+
+  return {
+    fileIndex,
+    fileName,
+    line,
+    kind,
+    sourceExpr,
+    direction,
+    targetExpr,
+    rawText,
+    ...(toleranceRel !== undefined ? { toleranceRel } : {}),
+    ...(toleranceAbs !== undefined ? { toleranceAbs } : {}),
+    ...(transform !== undefined ? { transform } : {}),
+    ...(policy !== undefined ? { policy } : {}),
+    ...(variant !== undefined ? { variant } : {}),
+    ...(relation !== undefined ? { relation } : {}),
+    ...(rollup !== undefined ? { rollup } : {}),
+    ...(computed !== undefined ? { computed } : {}),
+  };
+}
+
 function extractDirectivesFromLines(
   fileIndex: number,
   fileName: string,
@@ -424,35 +507,54 @@ function extractDirectivesFromLines(
 ): { directives: GenericDirective[]; unitHints: Map<string, string> } {
   const directives: GenericDirective[] = [];
   const unitHints = new Map<string, string>();
+  if (fileName.toLowerCase().endsWith(".threads")) {
+    return { directives, unitHints };
+  }
   const lines = content.split("\n");
 
   for (let i = 0; i < lines.length; i++) {
     const lineText = lines[i]!;
     const lineNum = i + 1;
 
-    const twinIdx = lineText.indexOf("@twin:");
+    const threadIdx = lineText.indexOf("@thread:");
     const portIdx = lineText.indexOf("@port_map:");
-    const markerIdx = twinIdx >= 0 ? twinIdx : portIdx;
-    const markerLen = twinIdx >= 0 ? "@twin:".length : "@port_map:".length;
+    const markerIdx = threadIdx >= 0 ? threadIdx : portIdx;
+    const markerLen = threadIdx >= 0 ? "@thread:".length : "@port_map:".length;
     if (markerIdx >= 0) {
       const rest = lineText.slice(markerIdx + markerLen).trim();
       const arrow = rest.includes("<->") ? "<->" : rest.includes("->") ? "->" : rest.includes("<-") ? "<-" : undefined;
       if (arrow) {
         const arrowPos = rest.indexOf(arrow);
-        const src = rest.slice(0, arrowPos).trim().split(/\s+/)[0] ?? "";
         const afterArrow = rest.slice(arrowPos + arrow.length).trim();
-        const dst = stripCommentTrailer(afterArrow.split(/\s+/)[0] ?? "");
-        if (src && dst) {
-          directives.push({
+        if (threadIdx >= 0) {
+          const lhsRaw = rest.slice(0, arrowPos).trim();
+          const cleanedAfterArrow = stripCommentTrailer(afterArrow.replace(/(?:\*\/|--!?>|\*\)).*$/, "").trim());
+          const built = buildParsedThreadDirective({
             fileIndex,
             fileName,
             line: lineNum,
-            kind: twinIdx >= 0 ? "@twin" : "@port_map",
-            sourceExpr: src,
+            kind: "@thread",
+            lhsRaw,
             direction: arrow,
-            targetExpr: dst,
+            rhsRaw: cleanedAfterArrow,
             rawText: lineText.trim(),
           });
+          if (built) directives.push(built);
+        } else {
+          const src = rest.slice(0, arrowPos).trim().split(/\s+/)[0] ?? "";
+          const dst = stripCommentTrailer(afterArrow.split(/\s+/)[0] ?? "");
+          if (src && dst) {
+            directives.push({
+              fileIndex,
+              fileName,
+              line: lineNum,
+              kind: "@port_map",
+              sourceExpr: src,
+              direction: arrow,
+              targetExpr: dst,
+              rawText: lineText.trim(),
+            });
+          }
         }
       }
     }
@@ -697,7 +799,7 @@ function extractGenericArtifact(
     }
   } else if (lang === "modelica") {
     const cst = parseModelicaCst(file.content);
-    const twins = extractModelicaTwinAnnotations(file.content);
+    const threads = extractModelicaThreadAnnotations(file.content);
     if (cst.modelName && cst.modelName !== "Model") {
       namespaceFqn = `Modelica::${cst.modelName}`;
     }
@@ -738,18 +840,28 @@ function extractGenericArtifact(
         unit: lhsParam?.unit ?? unitHints.get(eq.lhs) ?? "",
       });
     }
-    for (const [compName, twinTargetFqn] of twins.entries()) {
+    for (const [compName, bindings] of threads.entries()) {
       const compParam = parameters.get(compName);
-      directives.push({
-        fileIndex: index,
-        fileName: file.fileName,
-        line: compParam?.line ?? 1,
-        kind: "annotation(twin)",
-        sourceExpr: compName,
-        direction: "<->",
-        targetExpr: twinTargetFqn,
-        rawText: `annotation(twin = "${twinTargetFqn}")`,
-      });
+      for (const binding of bindings) {
+        directives.push({
+          fileIndex: index,
+          fileName: file.fileName,
+          line: binding.line ?? compParam?.line ?? 1,
+          kind: "annotation(__modelscript.thread)",
+          sourceExpr: compName,
+          direction: binding.direction,
+          targetExpr: binding.target,
+          rawText: binding.rawText,
+          ...(binding.toleranceRel !== undefined ? { toleranceRel: binding.toleranceRel } : {}),
+          ...(binding.toleranceAbs !== undefined ? { toleranceAbs: binding.toleranceAbs } : {}),
+          ...(binding.transform !== undefined ? { transform: binding.transform } : {}),
+          ...(binding.policy !== undefined ? { policy: binding.policy } : {}),
+          ...(binding.variant !== undefined ? { variant: binding.variant } : {}),
+          ...(binding.relation !== undefined ? { relation: binding.relation } : {}),
+          ...(binding.rollup !== undefined ? { rollup: binding.rollup } : {}),
+          ...(binding.computed !== undefined ? { computed: binding.computed } : {}),
+        });
+      }
     }
   } else if (lang === "spice") {
     const lines = file.content.split("\n");
@@ -1180,6 +1292,35 @@ function extractGenericArtifact(
         owlAxioms.push({ kind: "type", cls: typeMatch[1]!, individual: typeMatch[2]!, line: i + 1 });
       }
     }
+  } else if (lang === "threads") {
+    const lines = file.content.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i]!.trim();
+      if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) continue;
+      const arrow = trimmed.includes("<->")
+        ? "<->"
+        : trimmed.includes("->")
+          ? "->"
+          : trimmed.includes("<-")
+            ? "<-"
+            : undefined;
+      if (!arrow) continue;
+      const arrowPos = trimmed.indexOf(arrow);
+      const lhsRaw = trimmed.slice(0, arrowPos).trim();
+      const rhsRaw = trimmed.slice(arrowPos + arrow.length).trim();
+      if (!lhsRaw || !rhsRaw) continue;
+      const built = buildParsedThreadDirective({
+        fileIndex: index,
+        fileName: file.fileName,
+        line: i + 1,
+        kind: "sidecar",
+        lhsRaw,
+        direction: arrow,
+        rhsRaw,
+        rawText: trimmed,
+      });
+      if (built) directives.push(built);
+    }
   } else {
     addCommentMaskedAssignments();
   }
@@ -1236,16 +1377,53 @@ function resolveParameterByExpr(
   const shortName = clean.split(/::|\./).pop() ?? clean;
   const isQualified = clean.includes("::") || clean.includes(".");
 
+  const findParamInArtifact = (
+    art: GenericExtractedArtifact,
+    memberExpr: string,
+  ): GenericArtifactParameter | undefined => {
+    const direct = art.parameters.get(memberExpr);
+    if (direct) return direct;
+    const normMember = norm(memberExpr);
+    for (const p of art.parameters.values()) {
+      const pNorm = norm(p.fqn);
+      if (p.name === memberExpr || pNorm === normMember || pNorm.endsWith(`::${normMember}`)) {
+        return p;
+      }
+    }
+    const leaf = memberExpr.split(/::|\./).pop();
+    if (leaf) return art.parameters.get(leaf);
+    return undefined;
+  };
+
   // 0. Unqualified local name resolves to origin artifact first
   if (!isQualified) {
     const local = artifacts[originIdx]?.parameters.get(shortName);
     if (local) return { artifact: artifacts[originIdx]!, param: local };
   }
 
-  // 1. Exact or qualified-suffix FQN match across artifacts (prefer foreign artifacts when qualified)
   const orderedArts = isQualified
     ? [...artifacts.filter((a) => a.index !== originIdx), ...(artifacts[originIdx] ? [artifacts[originIdx]!] : [])]
     : artifacts;
+
+  // 0b. Explicit fileName::param or basename.ext::param resolution (e.g. `frame.scad::r`, `frame.step::#10`, `Sim.mo::bore_d`)
+  const colonIdx = clean.indexOf("::");
+  let filePrefixHasExt = false;
+  if (colonIdx > 0) {
+    const filePrefix = clean.slice(0, colonIdx).trim().toLowerCase();
+    const memberExpr = clean.slice(colonIdx + 2).trim();
+    filePrefixHasExt = /\.[a-z0-9]+$/i.test(filePrefix);
+    if (memberExpr) {
+      for (const art of orderedArts) {
+        const baseName = (art.fileName.split(/[\\/]/).pop() ?? art.fileName).toLowerCase();
+        if (art.fileName.toLowerCase() === filePrefix || baseName === filePrefix) {
+          const p = findParamInArtifact(art, memberExpr);
+          if (p) return { artifact: art, param: p };
+        }
+      }
+    }
+  }
+
+  // 1. Exact or qualified-suffix FQN match across artifacts (prefer foreign artifacts when qualified)
   for (const art of orderedArts) {
     for (const p of art.parameters.values()) {
       const pNorm = norm(p.fqn);
@@ -1260,6 +1438,24 @@ function resolveParameterByExpr(
       const p = art.parameters.get(shortName);
       if (p) return { artifact: art, param: p };
     }
+  }
+  // 2b. File stem match (e.g. `frame::r` matching `frame.scad`)
+  if (colonIdx > 0 && !filePrefixHasExt) {
+    const filePrefix = clean.slice(0, colonIdx).trim().toLowerCase();
+    const memberExpr = clean.slice(colonIdx + 2).trim();
+    if (memberExpr) {
+      for (const art of orderedArts) {
+        const baseName = art.fileName.split(/[\\/]/).pop() ?? art.fileName;
+        const stem = baseName.replace(/\.[^.]+$/, "").toLowerCase();
+        if (stem === filePrefix) {
+          const p = findParamInArtifact(art, memberExpr);
+          if (p) return { artifact: art, param: p };
+        }
+      }
+    }
+  }
+  if (filePrefixHasExt) {
+    return undefined;
   }
   // 3. Cross-file shortName / suffix fallback
   for (const art of orderedArts) {
@@ -1277,6 +1473,95 @@ function resolveParameterByExpr(
   return undefined;
 }
 
+function mapRelationTagToThreadRelation(tag?: ThreadRelationTag): ThreadRelation {
+  switch (tag) {
+    case "satisfies":
+      return ThreadRelation.Satisfies;
+    case "derives":
+      return ThreadRelation.DerivesFrom;
+    case "verifies":
+      return ThreadRelation.Verifies;
+    case "calibrates":
+      return ThreadRelation.Calibrates;
+    case "manufactures":
+      return ThreadRelation.Manufactures;
+    case "measures":
+      return ThreadRelation.Measures;
+    case "allocates":
+      return ThreadRelation.AllocatesTo;
+    case "aligned":
+    default:
+      return ThreadRelation.Aligned;
+  }
+}
+
+function fnv1a32(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function variantToBranchId(variant?: string): number {
+  if (!variant) return 0;
+  return fnv1a32(variant) || 1;
+}
+
+function resolveArtifactByTarget(
+  artifacts: GenericExtractedArtifact[],
+  originIdx: number,
+  targetExpr: string,
+): GenericExtractedArtifact | undefined {
+  const clean = targetExpr.trim();
+  if (!clean) return undefined;
+  const cleanLower = clean.toLowerCase();
+  const orderedArts = [
+    ...artifacts.filter((a) => a.index !== originIdx),
+    ...(artifacts[originIdx] ? [artifacts[originIdx]!] : []),
+  ];
+
+  // Match explicit file name or stem (e.g. "housing.scad" or "CAD::Housing" or "Housing")
+  for (const art of orderedArts) {
+    const baseName = (art.fileName.split(/[\\/]/).pop() ?? art.fileName).toLowerCase();
+    const stem = baseName.replace(/\.[^.]+$/, "");
+    if (
+      art.fileName.toLowerCase() === cleanLower ||
+      baseName === cleanLower ||
+      stem === cleanLower ||
+      art.namespaceFqn.toLowerCase() === cleanLower ||
+      cleanLower.startsWith(`${art.namespaceFqn.toLowerCase()}::`) ||
+      cleanLower.startsWith(`${art.namespaceFqn.toLowerCase()}.`)
+    ) {
+      return art;
+    }
+  }
+
+  // Match domain::stem prefix (e.g. "CAD::Housing" matching "housing.scad" in CAD domain)
+  const colonIdx = clean.indexOf("::");
+  if (colonIdx > 0) {
+    const prefix = clean.slice(0, colonIdx).trim().toLowerCase();
+    const suffix = clean
+      .slice(colonIdx + 2)
+      .trim()
+      .toLowerCase();
+    const suffixHead = suffix.split(/::|\./)[0] ?? suffix;
+    for (const art of orderedArts) {
+      const baseName = (art.fileName.split(/[\\/]/).pop() ?? art.fileName).toLowerCase();
+      const stem = baseName.replace(/\.[^.]+$/, "");
+      if (
+        (art.domainName.toLowerCase() === prefix || art.lang.toLowerCase() === prefix) &&
+        (baseName === suffixHead || stem === suffixHead || art.namespaceFqn.toLowerCase().endsWith(`::${suffixHead}`))
+      ) {
+        return art;
+      }
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Evaluates an arbitrary N-file, N-language digital thread workspace without
  * restricting to hardcoded 4-pane scenarios.
@@ -1288,7 +1573,10 @@ export function evaluateGenericDigitalThread(
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const artifacts = files.map((f, idx) => extractGenericArtifact(f, idx, options));
   const paneDiagnostics: CoordinatorDiagnosticLike[][] = artifacts.map(() => []);
-  const allDirectives = options?.legacyDirectivesEnabled === false ? [] : artifacts.flatMap((a) => a.directives);
+  const rawDirectives = options?.legacyDirectivesEnabled === false ? [] : artifacts.flatMap((a) => a.directives);
+  const allDirectives = options?.variant
+    ? rawDirectives.filter((d) => !d.variant || d.variant === options.variant)
+    : rawDirectives;
   const conflicts: ConflictClause[] = [];
   const providers = options?.providers;
 
@@ -1369,9 +1657,10 @@ export function evaluateGenericDigitalThread(
     }
   }
 
-  // 4. Process explicit @twin / annotation(twin) links + declarative TGG correspondences, per-component hypergraph slots, & surgical writeback
+  // 4. Process explicit @thread / annotation(__modelscript.thread) links + declarative TGG correspondences, per-component hypergraph slots, & surgical writeback
   const variableLinks: GenericVariableLink[] = [];
   const conflictedFiles = new Set<number>();
+  const staleFiles = new Set<number>();
   const pendingEdits = new Map<number, Array<{ start: number; end: number; text: string }>>();
   const suggestedEdits: GenericSuggestedEdit[] = [];
   let componentSlotIdx = 0;
@@ -1444,7 +1733,7 @@ export function evaluateGenericDigitalThread(
             seenTggPairs.add(pairKey);
             const alreadyExplicit = allDirectives.some(
               (d) =>
-                (d.kind === "@twin" || d.kind === "annotation(twin)") &&
+                (d.kind === "@thread" || d.kind === "annotation(__modelscript.thread)" || d.kind === "sidecar") &&
                 ((d.sourceExpr.endsWith(pA.name) && d.targetExpr.endsWith(pB.name)) ||
                   (d.sourceExpr.endsWith(pB.name) && d.targetExpr.endsWith(pA.name))),
             );
@@ -1453,7 +1742,7 @@ export function evaluateGenericDigitalThread(
                 fileIndex: artA.index,
                 fileName: artA.fileName,
                 line: pA.line,
-                kind: "@twin",
+                kind: "@thread",
                 sourceExpr: pA.fqn,
                 direction: "<->",
                 targetExpr: pB.fqn,
@@ -1466,147 +1755,1179 @@ export function evaluateGenericDigitalThread(
     }
   }
 
+  interface ResolvedThreadParam {
+    artifact: GenericExtractedArtifact;
+    param: GenericArtifactParameter;
+  }
+
+  interface ResolvedThreadLink {
+    kind: "link";
+    d: GenericDirective;
+    lhs: ResolvedThreadParam;
+    rhs: ResolvedThreadParam;
+    authority?: ResolvedThreadParam | undefined;
+    derived?: ResolvedThreadParam | undefined;
+  }
+
+  interface ResolvedRollupLink {
+    kind: "rollup";
+    d: GenericDirective;
+    rollup: ThreadRollupExpr;
+    derived: ResolvedThreadParam;
+    operands: ResolvedThreadParam[];
+    rollupIsLhs: boolean;
+  }
+
+  const resolvedLinks: ResolvedThreadLink[] = [];
+  const resolvedRollups: ResolvedRollupLink[] = [];
+  const computedDirectives: GenericDirective[] = [];
+  const paramByFqn = new Map<string, ResolvedThreadParam>();
+
+  const seenSuggestedKeys = new Set<string>();
+  const seenPendingKeys = new Set<string>();
+
+  const convertBaseValueToTargetUnit = (baseValue: number, unit: string): number => {
+    const key = unit
+      .trim()
+      .toLowerCase()
+      .replace(/^\[|\]$/g, "");
+    const spec = key ? UNIT_TABLE[key] : undefined;
+    if (spec) {
+      const val = (baseValue - (spec.offset ?? 0)) / spec.scale;
+      return val === 0 || !Number.isFinite(val) ? val : Number(val.toPrecision(6));
+    }
+    const targetUnitFactor = unit ? normalizeValueToBaseUnit(1, unit).value || 1 : 1;
+    return Number((baseValue / targetUnitFactor).toPrecision(6));
+  };
+
+  const evaluateLinkMetrics = (lhsVal: number, rhsVal: number, d: GenericDirective) => {
+    const scale = d.transform?.scale ?? 1;
+    const offset = d.transform?.offset ?? 0;
+    const expectedLhsVal = scale * rhsVal + offset;
+    const absDiff = Math.abs(lhsVal - expectedLhsVal);
+    const relDiff = absDiff / Math.max(1e-9, Math.abs(lhsVal), Math.abs(expectedLhsVal));
+    const relTol = d.toleranceRel ?? 1e-3;
+    const withinTol = (d.toleranceAbs !== undefined && absDiff <= d.toleranceAbs) || relDiff <= relTol;
+    return { scale, offset, expectedLhsVal, absDiff, relDiff, relTol, withinTol };
+  };
+
+  const assertLinkConstraint = (
+    lhsFqn: string,
+    rhsFqn: string,
+    lhsVal: number,
+    expectedLhsVal: number,
+    d: GenericDirective,
+  ) => {
+    const scale = d.transform?.scale ?? 1;
+    const offset = d.transform?.offset ?? 0;
+    const hasCustomTol = d.toleranceRel !== undefined || d.toleranceAbs !== undefined;
+    if (scale === 1 && offset === 0 && !hasCustomTol) {
+      coordinator.assertLiteral({
+        predicate: "equal",
+        args: [lhsFqn, rhsFqn],
+        domain: "constraint",
+      });
+      return;
+    }
+    if (lhsFqn === rhsFqn) return;
+    const eps = Math.max(
+      1e-9,
+      d.toleranceAbs ?? 0,
+      (d.toleranceRel ?? 1e-3) * Math.max(1e-9, Math.abs(lhsVal), Math.abs(expectedLhsVal)),
+    );
+    coordinator.assertLiteral({
+      predicate: "hyperplane",
+      args: [{ [lhsFqn]: 1, [rhsFqn]: -scale }, "<=", offset + eps],
+      domain: "constraint",
+    });
+    coordinator.assertLiteral({
+      predicate: "hyperplane",
+      args: [{ [lhsFqn]: 1, [rhsFqn]: -scale }, ">=", offset - eps],
+      domain: "constraint",
+    });
+  };
+
+  const queueWritebackEdit = (
+    target: ResolvedThreadParam,
+    sourceFileName: string,
+    sourceBaseValue: number,
+    allowPending: boolean,
+  ) => {
+    const convertedVal = convertBaseValueToTargetUnit(sourceBaseValue, target.param.unit);
+    const sugKey = `${target.artifact.index}:${target.param.line}:${target.param.valueStart ?? -1}:${target.param.valueEnd ?? -1}:${convertedVal}`;
+    if (!seenSuggestedKeys.has(sugKey)) {
+      seenSuggestedKeys.add(sugKey);
+      suggestedEdits.push({
+        fileIndex: target.artifact.index,
+        uri: target.artifact.uri,
+        fileName: target.artifact.fileName,
+        line: target.param.line,
+        startOffset: target.param.valueStart,
+        endOffset: target.param.valueEnd,
+        newText: String(convertedVal),
+        description: `Sync '${target.param.fqn}' -> ${convertedVal}${target.param.unit ? ` ${target.param.unit}` : ""} (from ${sourceFileName})`,
+      });
+    }
+    if (
+      allowPending &&
+      options?.editedFileIndex !== undefined &&
+      target.param.valueStart !== undefined &&
+      target.param.valueEnd !== undefined
+    ) {
+      const pendKey = `${target.artifact.index}:${target.param.valueStart}:${target.param.valueEnd}`;
+      if (!seenPendingKeys.has(pendKey)) {
+        seenPendingKeys.add(pendKey);
+        const list = pendingEdits.get(target.artifact.index) ?? [];
+        list.push({
+          start: target.param.valueStart,
+          end: target.param.valueEnd,
+          text: String(convertedVal),
+        });
+        pendingEdits.set(target.artifact.index, list);
+      }
+    }
+  };
+
+  const pushVariableLinkRecord = (
+    link: { d: GenericDirective; lhs: ResolvedThreadParam; rhs: ResolvedThreadParam },
+    linkSat: boolean,
+    relDiff: number,
+    statusOverride?: "SAT" | "UNSAT" | "STALE",
+    marginTextOverride?: string,
+    extraBindings?: Array<{ domainLabel: string; fqn: string; bindingSyntax: string; valueText: string }>,
+    labelOverride?: string,
+    boundsOverride?: string,
+  ) => {
+    const { d, lhs, rhs } = link;
+    const status = statusOverride ?? (linkSat ? "SAT" : "UNSAT");
+    const labelArrow = d.direction === "->" ? "→" : d.direction === "<-" ? "←" : "↔";
+    variableLinks.push({
+      symbol: lhs.param.name,
+      canonicalFqn: lhs.param.fqn,
+      bindingMechanism: d.kind,
+      label: labelOverride ?? `${lhs.param.name} ${labelArrow} ${rhs.param.name}`,
+      valueFormatted: `${lhs.param.value}${lhs.param.unit ? ` ${lhs.param.unit}` : ""}`,
+      boundsFormatted: boundsOverride ?? `== ${rhs.param.value}${rhs.param.unit ? ` ${rhs.param.unit}` : ""}`,
+      unit: lhs.param.unit || rhs.param.unit,
+      sourceDomain: lhs.artifact.domainName,
+      targetDomains: [rhs.artifact.domainName],
+      domainBindings: extraBindings ?? [
+        {
+          domainLabel: lhs.artifact.domainName,
+          fqn: lhs.param.fqn,
+          bindingSyntax: d.kind,
+          valueText: `${lhs.param.value} ${lhs.param.unit}`.trim(),
+        },
+        {
+          domainLabel: rhs.artifact.domainName,
+          fqn: rhs.param.fqn,
+          bindingSyntax: d.kind,
+          valueText: `${rhs.param.value} ${rhs.param.unit}`.trim(),
+        },
+      ],
+      oracleName: "ConstraintTheoryOracle",
+      status,
+      marginText:
+        marginTextOverride ??
+        (status === "SAT" ? "Aligned" : status === "STALE" ? "Pending approval" : `Δ ${(relDiff * 100).toFixed(2)}%`),
+      ...(d.relation !== undefined ? { relation: d.relation } : {}),
+      ...(d.policy !== undefined ? { policy: d.policy } : {}),
+      ...(d.variant !== undefined ? { variant: d.variant } : {}),
+    });
+  };
+
+  const handleLinkDivergence = (params: {
+    compSlot: number;
+    d: GenericDirective;
+    lhsLabel: string;
+    lhsValueText: string;
+    lhsSpan: { fileIndex: number; line: number; startCol: number; endCol: number };
+    lhsFqn: string;
+    rhsLabel: string;
+    rhsValueText: string;
+    rhsSpan?: { fileIndex: number; line: number; startCol: number; endCol: number } | undefined;
+    rhsFqn: string;
+    writeTarget?: ResolvedThreadParam | undefined;
+    sourceName: string;
+    targetBaseValue: number;
+    allowPending: boolean;
+    isDerivedEdited: boolean;
+    revertTarget?: ResolvedThreadParam | undefined;
+    authorityLabel?: string | undefined;
+    authorityFileName?: string | undefined;
+  }): { status: "UNSAT" | "STALE"; didDerivedEdit?: boolean } => {
+    const {
+      compSlot,
+      d,
+      lhsLabel,
+      lhsValueText,
+      lhsSpan,
+      lhsFqn,
+      rhsLabel,
+      rhsValueText,
+      rhsSpan,
+      rhsFqn,
+      writeTarget,
+      sourceName,
+      targetBaseValue,
+      allowPending,
+      isDerivedEdited,
+      revertTarget,
+      authorityLabel,
+      authorityFileName,
+    } = params;
+
+    if (d.policy === "locked") {
+      const msg = `Locked digital thread violation: '${lhsLabel}' (${lhsValueText}) != '${rhsLabel}' (${rhsValueText}).`;
+      const conflict: ConflictClause = {
+        literals: [],
+        explanation: msg,
+        culpritEntities: [lhsFqn, rhsFqn],
+        theoryName: "ConstraintTheoryOracle",
+      };
+      conflicts.push(conflict);
+      hypergraph.recordTheoryConflict(compSlot, conflict);
+      conflictedFiles.add(lhsSpan.fileIndex);
+      paneDiagnostics[lhsSpan.fileIndex]!.push({
+        startLine: lhsSpan.line,
+        startCol: lhsSpan.startCol,
+        endLine: lhsSpan.line,
+        endCol: lhsSpan.endCol,
+        severity: "error",
+        code: "POLYGLOT_THREAD_LOCKED_VIOLATION",
+        message: msg,
+      });
+      if (rhsSpan) {
+        conflictedFiles.add(rhsSpan.fileIndex);
+        paneDiagnostics[rhsSpan.fileIndex]!.push({
+          startLine: rhsSpan.line,
+          startCol: rhsSpan.startCol,
+          endLine: rhsSpan.line,
+          endCol: rhsSpan.endCol,
+          severity: "error",
+          code: "POLYGLOT_THREAD_LOCKED_VIOLATION",
+          message: msg,
+        });
+      }
+      return { status: "UNSAT" };
+    }
+
+    if (d.policy === "approve") {
+      const targetArtifact = writeTarget?.artifact;
+      const diagTarget = writeTarget
+        ? {
+            fileIndex: writeTarget.artifact.index,
+            line: writeTarget.param.line,
+            startCol: writeTarget.param.startCol,
+            endCol: writeTarget.param.endCol,
+          }
+        : lhsSpan;
+      const msg = `Approval required for digital thread sync: '${lhsLabel}' (${lhsValueText}) != '${rhsLabel}' (${rhsValueText}).`;
+      hypergraph.markStale(compSlot);
+      if (targetArtifact) {
+        hypergraph.markBlastRadiusStale(targetArtifact.domain, (targetArtifact.index + 1) * 100, {
+          branchId: variantToBranchId(d.variant),
+        });
+      }
+      staleFiles.add(diagTarget.fileIndex);
+      paneDiagnostics[diagTarget.fileIndex]!.push({
+        startLine: diagTarget.line,
+        startCol: diagTarget.startCol,
+        endLine: diagTarget.line,
+        endCol: diagTarget.endCol,
+        severity: "warning",
+        code: "POLYGLOT_THREAD_APPROVAL_REQUIRED",
+        message: msg,
+      });
+      if (writeTarget) {
+        queueWritebackEdit(writeTarget, sourceName, targetBaseValue, false);
+      }
+      return { status: "STALE" };
+    }
+
+    if (isDerivedEdited && revertTarget && authorityLabel && authorityFileName) {
+      const msg = `Cannot modify derived parameter '${revertTarget.param.fqn}': it is unidirectionally driven by authoritative parameter '${authorityLabel}' (${authorityFileName}).`;
+      const conflict: ConflictClause = {
+        literals: [],
+        explanation: msg,
+        culpritEntities: [revertTarget.param.fqn, authorityLabel],
+        theoryName: "ConstraintTheoryOracle",
+      };
+      conflicts.push(conflict);
+      hypergraph.recordTheoryConflict(compSlot, conflict);
+      conflictedFiles.add(revertTarget.artifact.index);
+      const convertedAuthVal = convertBaseValueToTargetUnit(targetBaseValue, revertTarget.param.unit);
+      paneDiagnostics[revertTarget.artifact.index]!.push({
+        startLine: revertTarget.param.line,
+        startCol: revertTarget.param.startCol,
+        endLine: revertTarget.param.line,
+        endCol: revertTarget.param.endCol,
+        severity: "error",
+        code: "POLYGLOT_THREAD_DERIVED_EDIT",
+        message: msg,
+        data: {
+          revertEdit: {
+            uri: revertTarget.artifact.uri,
+            fileName: revertTarget.artifact.fileName,
+            line: revertTarget.param.line,
+            startOffset: revertTarget.param.valueStart,
+            endOffset: revertTarget.param.valueEnd,
+            newText: String(convertedAuthVal),
+            description: `Revert '${revertTarget.param.fqn}' to ${convertedAuthVal}${revertTarget.param.unit ? ` ${revertTarget.param.unit}` : ""} (from ${authorityFileName})`,
+          },
+          promoteEdit: {
+            uri: artifacts[d.fileIndex]?.uri,
+            fileName: d.fileName,
+            line: d.line,
+            direction: d.direction,
+            rawText: d.rawText,
+          },
+        },
+      });
+      return { status: "UNSAT", didDerivedEdit: true };
+    }
+
+    if (writeTarget) {
+      queueWritebackEdit(writeTarget, sourceName, targetBaseValue, allowPending);
+    }
+    const msg = `Digital thread value divergence: '${lhsLabel}' (${lhsValueText}) != '${rhsLabel}' (${rhsValueText}).`;
+    const conflict: ConflictClause = {
+      literals: [],
+      explanation: msg,
+      culpritEntities: [lhsFqn, rhsFqn],
+      theoryName: "ConstraintTheoryOracle",
+    };
+    conflicts.push(conflict);
+    hypergraph.recordTheoryConflict(compSlot, conflict);
+    conflictedFiles.add(lhsSpan.fileIndex);
+    paneDiagnostics[lhsSpan.fileIndex]!.push({
+      startLine: lhsSpan.line,
+      startCol: lhsSpan.startCol,
+      endLine: lhsSpan.line,
+      endCol: lhsSpan.endCol,
+      severity: "error",
+      code: "POLYGLOT_THREAD_DRIFT",
+      message: msg,
+    });
+    if (rhsSpan) {
+      conflictedFiles.add(rhsSpan.fileIndex);
+      paneDiagnostics[rhsSpan.fileIndex]!.push({
+        startLine: rhsSpan.line,
+        startCol: rhsSpan.startCol,
+        endLine: rhsSpan.line,
+        endCol: rhsSpan.endCol,
+        severity: "error",
+        code: "POLYGLOT_THREAD_DRIFT",
+        message: msg,
+      });
+    }
+    return { status: "UNSAT" };
+  };
+
   for (const d of allDirectives) {
-    if (d.kind === "@twin" || d.kind === "annotation(twin)") {
-      const lhs = resolveParameterByExpr(artifacts, d.fileIndex, d.sourceExpr);
-      const rhs = resolveParameterByExpr(artifacts, d.fileIndex, d.targetExpr);
-      if (lhs && rhs) {
-        const compSlot = hypergraph.createThread(3000 + ++componentSlotIdx, 1, ThreadRelation.Aligned);
-        hypergraph.bindDomainNode(compSlot, lhs.artifact.domain, (lhs.artifact.index + 1) * 100);
-        hypergraph.bindDomainNode(compSlot, rhs.artifact.domain, (rhs.artifact.index + 1) * 100);
+    if (d.kind === "@thread" || d.kind === "annotation(__modelscript.thread)" || d.kind === "sidecar") {
+      if (d.rollup) {
+        const rollupIsLhs = d.sourceExpr === d.rollup.rawExpr;
+        const targetExpr = rollupIsLhs ? d.targetExpr : d.sourceExpr;
+        const isNonInvertible =
+          d.direction === "<->" || (!rollupIsLhs && d.direction === "->") || (rollupIsLhs && d.direction === "<-");
+        const targetEntry = resolveParameterByExpr(artifacts, d.fileIndex, targetExpr);
+        const opEntries = d.rollup.operands.map((op) => resolveParameterByExpr(artifacts, d.fileIndex, op));
 
-        const lhsNorm = normalizeValueToBaseUnit(lhs.param.value, lhs.param.unit);
-        const rhsNorm = normalizeValueToBaseUnit(rhs.param.value, rhs.param.unit);
-
-        if (lhsNorm.dim && rhsNorm.dim && !areDimensionsEqual(lhsNorm.dim, rhsNorm.dim)) {
-          const msg = `Dimensional mismatch across '${lhs.param.fqn}' (${lhs.param.unit}) and '${rhs.param.fqn}' (${rhs.param.unit}).`;
+        if (isNonInvertible) {
+          const validOps = opEntries.filter((o): o is ResolvedThreadParam => Boolean(o));
+          const compSlot = hypergraph.createThread(
+            3000 + ++componentSlotIdx,
+            1,
+            mapRelationTagToThreadRelation(d.relation),
+            variantToBranchId(d.variant),
+          );
+          if (targetEntry) {
+            hypergraph.bindDomainNode(compSlot, targetEntry.artifact.domain, (targetEntry.artifact.index + 1) * 100);
+          }
+          for (const op of validOps) {
+            hypergraph.bindDomainNode(compSlot, op.artifact.domain, (op.artifact.index + 1) * 100);
+          }
+          const msg = `Non-invertible rollup expression '${d.rollup.rawExpr}' cannot be used with '${d.direction}' link to '${targetExpr}'.`;
           const conflict: ConflictClause = {
             literals: [],
             explanation: msg,
-            culpritEntities: [lhs.param.fqn, rhs.param.fqn],
+            culpritEntities: [targetEntry?.param.fqn ?? targetExpr, ...validOps.map((o) => o.param.fqn)],
+            theoryName: "ConstraintTheoryOracle",
+          };
+          conflicts.push(conflict);
+          hypergraph.recordTheoryConflict(compSlot, conflict);
+          const diagFileIdx = targetEntry?.artifact.index ?? d.fileIndex;
+          conflictedFiles.add(diagFileIdx);
+          conflictedFiles.add(d.fileIndex);
+          paneDiagnostics[diagFileIdx]!.push({
+            startLine: targetEntry?.param.line ?? d.line,
+            startCol: targetEntry?.param.startCol ?? 1,
+            endLine: targetEntry?.param.line ?? d.line,
+            endCol: targetEntry?.param.endCol ?? 20,
+            severity: "error",
+            code: "POLYGLOT_THREAD_NON_INVERTIBLE",
+            message: msg,
+          });
+          if (targetEntry && validOps[0]) {
+            pushVariableLinkRecord(
+              { d, lhs: targetEntry, rhs: validOps[0] },
+              false,
+              1,
+              "UNSAT",
+              "Non-invertible",
+              [
+                {
+                  domainLabel: targetEntry.artifact.domainName,
+                  fqn: targetEntry.param.fqn,
+                  bindingSyntax: d.kind,
+                  valueText: `${targetEntry.param.value} ${targetEntry.param.unit}`.trim(),
+                },
+                ...validOps.map((op) => ({
+                  domainLabel: op.artifact.domainName,
+                  fqn: op.param.fqn,
+                  bindingSyntax: d.kind,
+                  valueText: `${op.param.value} ${op.param.unit}`.trim(),
+                })),
+              ],
+              `${targetEntry.param.name} ↔ ${d.rollup.rawExpr}`,
+            );
+          }
+          continue;
+        }
+
+        if (targetEntry && opEntries.length > 0 && opEntries.every(Boolean)) {
+          const validOps = opEntries as ResolvedThreadParam[];
+          paramByFqn.set(targetEntry.param.fqn, targetEntry);
+          for (const op of validOps) paramByFqn.set(op.param.fqn, op);
+          resolvedRollups.push({
+            kind: "rollup",
+            d,
+            rollup: d.rollup,
+            derived: targetEntry,
+            operands: validOps,
+            rollupIsLhs,
+          });
+        }
+        continue;
+      }
+
+      if (d.computed) {
+        computedDirectives.push(d);
+        continue;
+      }
+
+      const lhs = resolveParameterByExpr(artifacts, d.fileIndex, d.sourceExpr);
+      const rhs = resolveParameterByExpr(artifacts, d.fileIndex, d.targetExpr);
+      if (lhs && rhs) {
+        paramByFqn.set(lhs.param.fqn, lhs);
+        paramByFqn.set(rhs.param.fqn, rhs);
+        const authority = d.direction === "->" ? lhs : d.direction === "<-" ? rhs : undefined;
+        const derived = d.direction === "->" ? rhs : d.direction === "<-" ? lhs : undefined;
+        resolvedLinks.push({ kind: "link", d, lhs, rhs, authority, derived });
+      }
+    }
+  }
+
+  type UniEdgeItem = ResolvedThreadLink | ResolvedRollupLink;
+  const uniLinks = resolvedLinks.filter((l) => l.authority && l.derived);
+  const biLinks = resolvedLinks.filter((l) => !l.authority || !l.derived);
+
+  // 4a. Detect directed cycles among unidirectional (-> / <-) parameter links & rollups
+  const uniAdj = new Map<string, Array<{ toFqn: string; link: UniEdgeItem }>>();
+  for (const link of uniLinks) {
+    const fromFqn = link.authority!.param.fqn;
+    const toFqn = link.derived!.param.fqn;
+    const list = uniAdj.get(fromFqn) ?? [];
+    list.push({ toFqn, link });
+    uniAdj.set(fromFqn, list);
+  }
+  for (const rlink of resolvedRollups) {
+    const toFqn = rlink.derived.param.fqn;
+    const seenOpFqns = new Set<string>();
+    for (const op of rlink.operands) {
+      const fromFqn = op.param.fqn;
+      if (seenOpFqns.has(fromFqn)) continue;
+      seenOpFqns.add(fromFqn);
+      const list = uniAdj.get(fromFqn) ?? [];
+      list.push({ toFqn, link: rlink });
+      uniAdj.set(fromFqn, list);
+    }
+  }
+
+  const cyclicLinks = new Set<UniEdgeItem>();
+  const cyclicNodes = new Set<string>();
+  const seenCycleKeys = new Set<string>();
+  const dfsState = new Map<string, 0 | 1 | 2>();
+  const dfsNodeStack: string[] = [];
+  const dfsEdgeStack: UniEdgeItem[] = [];
+
+  const detectCycles = (u: string) => {
+    dfsState.set(u, 1);
+    dfsNodeStack.push(u);
+    for (const edge of uniAdj.get(u) ?? []) {
+      const v = edge.toFqn;
+      const st = dfsState.get(v) ?? 0;
+      if (st === 1) {
+        const startIdx = dfsNodeStack.indexOf(v);
+        const cycleNodes = dfsNodeStack.slice(startIdx);
+        const cycleEdges = [...dfsEdgeStack.slice(startIdx), edge.link];
+        for (const ce of cycleEdges) cyclicLinks.add(ce);
+        for (const cn of cycleNodes) cyclicNodes.add(cn);
+        const key = [...cycleNodes].sort().join("|");
+        if (!seenCycleKeys.has(key)) {
+          seenCycleKeys.add(key);
+          const msg = `Directed cycle in unidirectional digital thread links: ${[...cycleNodes, v].join(" -> ")}.`;
+          conflicts.push({
+            literals: [],
+            explanation: msg,
+            culpritEntities: cycleNodes,
+            theoryName: "ConstraintTheoryOracle",
+          });
+          const seenDiags = new Set<string>();
+          for (const nodeFqn of cycleNodes) {
+            const pEntry = paramByFqn.get(nodeFqn);
+            if (!pEntry) continue;
+            conflictedFiles.add(pEntry.artifact.index);
+            const diagKey = `${pEntry.artifact.index}:${pEntry.param.line}:${pEntry.param.startCol}`;
+            if (!seenDiags.has(diagKey)) {
+              seenDiags.add(diagKey);
+              paneDiagnostics[pEntry.artifact.index]!.push({
+                startLine: pEntry.param.line,
+                startCol: pEntry.param.startCol,
+                endLine: pEntry.param.line,
+                endCol: pEntry.param.endCol,
+                severity: "error",
+                code: "POLYGLOT_THREAD_CYCLE",
+                message: msg,
+              });
+            }
+          }
+        }
+      } else if (st === 0) {
+        dfsEdgeStack.push(edge.link);
+        detectCycles(v);
+        dfsEdgeStack.pop();
+      }
+    }
+    dfsNodeStack.pop();
+    dfsState.set(u, 2);
+  };
+
+  for (const nodeFqn of uniAdj.keys()) {
+    if ((dfsState.get(nodeFqn) ?? 0) === 0) {
+      detectCycles(nodeFqn);
+    }
+  }
+
+  // 4b-uni. Topological traversal of acyclic unidirectional links & rollups for transitive propagation,
+  // conflicting driver detection, and derived-side edit protection
+  const effectiveNorm = new Map<string, { value: number; dim?: DimensionVector | undefined; fileName: string }>();
+  for (const art of artifacts) {
+    for (const p of art.parameters.values()) {
+      const n = normalizeValueToBaseUnit(p.value, p.unit);
+      effectiveNorm.set(p.fqn, { value: n.value, dim: n.dim, fileName: art.fileName });
+    }
+  }
+
+  const reachableFromEdit = new Set<string>();
+  if (options?.editedFileIndex !== undefined) {
+    const editedArt = artifacts[options.editedFileIndex];
+    if (editedArt) {
+      for (const p of editedArt.parameters.values()) {
+        reachableFromEdit.add(p.fqn);
+      }
+    }
+  }
+
+  const acyclicUniLinks = uniLinks.filter((l) => !cyclicLinks.has(l));
+  const acyclicRollups = resolvedRollups.filter((r) => !cyclicLinks.has(r));
+  const incomingByTarget = new Map<string, UniEdgeItem[]>();
+  const outgoingTargetsBySource = new Map<string, string[]>();
+  const inDegree = new Map<string, number>();
+
+  for (const link of acyclicUniLinks) {
+    const src = link.authority!.param.fqn;
+    const dst = link.derived!.param.fqn;
+    const inc = incomingByTarget.get(dst) ?? [];
+    inc.push(link);
+    incomingByTarget.set(dst, inc);
+    const out = outgoingTargetsBySource.get(src) ?? [];
+    out.push(dst);
+    outgoingTargetsBySource.set(src, out);
+    inDegree.set(dst, (inDegree.get(dst) ?? 0) + 1);
+    if (!inDegree.has(src)) inDegree.set(src, 0);
+  }
+  for (const rlink of acyclicRollups) {
+    const dst = rlink.derived.param.fqn;
+    const inc = incomingByTarget.get(dst) ?? [];
+    inc.push(rlink);
+    incomingByTarget.set(dst, inc);
+    const seenOps = new Set<string>();
+    for (const op of rlink.operands) {
+      const src = op.param.fqn;
+      if (seenOps.has(src)) continue;
+      seenOps.add(src);
+      const out = outgoingTargetsBySource.get(src) ?? [];
+      out.push(dst);
+      outgoingTargetsBySource.set(src, out);
+      inDegree.set(dst, (inDegree.get(dst) ?? 0) + 1);
+      if (!inDegree.has(src)) inDegree.set(src, 0);
+    }
+  }
+
+  const processedUniLinks = new Set<UniEdgeItem>();
+  const conflictingDriverTargets = new Set<string>();
+
+  const areVariantsCompatible = (varA?: string, varB?: string): boolean => {
+    if (!varA || !varB) return true;
+    return varA === varB;
+  };
+
+  const evaluateRollupBase = (rlink: ResolvedRollupLink): { value: number; dim?: DimensionVector | undefined } => {
+    const vals = rlink.operands.map((op) => effectiveNorm.get(op.param.fqn)!.value);
+    let aggVal = 0;
+    switch (rlink.rollup.op) {
+      case "sum":
+      case "add":
+        aggVal = vals.reduce((a, b) => a + b, 0);
+        break;
+      case "min":
+        aggVal = Math.min(...vals);
+        break;
+      case "max":
+        aggVal = Math.max(...vals);
+        break;
+      case "avg":
+        aggVal = vals.reduce((a, b) => a + b, 0) / vals.length;
+        break;
+      case "sub":
+        aggVal = vals[0]! - vals.slice(1).reduce((a, b) => a + b, 0);
+        break;
+    }
+    const scale = rlink.d.transform?.scale ?? 1;
+    const offset = rlink.d.transform?.offset ?? 0;
+    return {
+      value: scale * aggVal + offset,
+      dim: effectiveNorm.get(rlink.operands[0]!.param.fqn)!.dim,
+    };
+  };
+
+  const processTargetNodeLinks = (targetFqn: string) => {
+    const inc = incomingByTarget.get(targetFqn) ?? [];
+    if (inc.length === 0) return;
+
+    const computeDriverTargetBase = (item: UniEdgeItem): { value: number; dim?: DimensionVector | undefined } => {
+      if (item.kind === "rollup") {
+        return evaluateRollupBase(item);
+      }
+      const auth = item.authority!;
+      const eff = effectiveNorm.get(auth.param.fqn)!;
+      const scale = item.d.transform?.scale ?? 1;
+      const offset = item.d.transform?.offset ?? 0;
+      const targetVal =
+        auth === item.rhs
+          ? scale * eff.value + offset
+          : Math.abs(scale) > 1e-12
+            ? (eff.value - offset) / scale
+            : eff.value;
+      return { value: targetVal, dim: eff.dim };
+    };
+
+    // Check for conflicting upstream drivers when >1 unidirectional driver targets the same parameter (respecting variants)
+    const conflictingItems = new Set<UniEdgeItem>();
+    if (inc.length > 1) {
+      const computedTargets = inc.map((item) => computeDriverTargetBase(item));
+      for (let i = 0; i < inc.length; i++) {
+        for (let j = i + 1; j < inc.length; j++) {
+          if (!areVariantsCompatible(inc[i]!.d.variant, inc[j]!.d.variant)) continue;
+          const a = computedTargets[i]!;
+          const b = computedTargets[j]!;
+          const dimDiff = Boolean(a.dim && b.dim && !areDimensionsEqual(a.dim, b.dim));
+          const valDiff = Math.abs(a.value - b.value) / Math.max(1e-9, Math.abs(a.value), Math.abs(b.value));
+          if (dimDiff || valDiff > 1e-3) {
+            conflictingItems.add(inc[i]!);
+            conflictingItems.add(inc[j]!);
+          }
+        }
+      }
+      if (conflictingItems.size > 0) {
+        conflictingDriverTargets.add(targetFqn);
+        const conflictList = inc.filter((item) => conflictingItems.has(item));
+        const targetEntry = conflictList[0]!.derived!;
+        const driverDescs = conflictList.map((item) => {
+          if (item.kind === "rollup") {
+            return `'${item.rollup.rawExpr}' (${evaluateRollupBase(item).value})`;
+          }
+          const auth = item.authority!;
+          const eff = effectiveNorm.get(auth.param.fqn)!;
+          return `'${auth.param.fqn}' (${eff.value})`;
+        });
+        const culpritFqns: string[] = [targetFqn];
+        for (const item of conflictList) {
+          if (item.kind === "rollup") {
+            for (const op of item.operands) culpritFqns.push(op.param.fqn);
+          } else {
+            culpritFqns.push(item.authority!.param.fqn);
+          }
+        }
+        const msg = `Conflicting unidirectional drivers for '${targetFqn}': ${driverDescs.join(" vs ")}.`;
+        conflicts.push({
+          literals: [],
+          explanation: msg,
+          culpritEntities: culpritFqns,
+          theoryName: "ConstraintTheoryOracle",
+        });
+        conflictedFiles.add(targetEntry.artifact.index);
+        for (const item of conflictList) {
+          if (item.kind === "rollup") {
+            for (const op of item.operands) conflictedFiles.add(op.artifact.index);
+          } else {
+            conflictedFiles.add(item.authority!.artifact.index);
+          }
+        }
+        paneDiagnostics[targetEntry.artifact.index]!.push({
+          startLine: targetEntry.param.line,
+          startCol: targetEntry.param.startCol,
+          endLine: targetEntry.param.line,
+          endCol: targetEntry.param.endCol,
+          severity: "error",
+          code: "POLYGLOT_THREAD_CONFLICTING_DRIVERS",
+          message: msg,
+        });
+      }
+    }
+
+    for (const item of inc) {
+      processedUniLinks.add(item);
+      const itemHasDriverConflict = conflictingItems.has(item);
+
+      if (item.kind === "rollup") {
+        const { d, rollup, derived, operands } = item;
+        const compSlot = hypergraph.createThread(
+          3000 + ++componentSlotIdx,
+          1,
+          mapRelationTagToThreadRelation(d.relation),
+          variantToBranchId(d.variant),
+        );
+        hypergraph.bindDomainNode(compSlot, derived.artifact.domain, (derived.artifact.index + 1) * 100);
+        for (const op of operands) {
+          hypergraph.bindDomainNode(compSlot, op.artifact.domain, (op.artifact.index + 1) * 100);
+        }
+
+        const derivedOrig = normalizeValueToBaseUnit(derived.param.value, derived.param.unit);
+        const firstOpDim = effectiveNorm.get(operands[0]!.param.fqn)!.dim;
+        const opDimMismatch = operands.some((op) => {
+          const opDim = effectiveNorm.get(op.param.fqn)!.dim;
+          return Boolean(firstOpDim && opDim && !areDimensionsEqual(firstOpDim, opDim));
+        });
+        const targetDimMismatch = Boolean(
+          derivedOrig.dim && firstOpDim && !areDimensionsEqual(derivedOrig.dim, firstOpDim),
+        );
+        const dimMismatch = opDimMismatch || targetDimMismatch;
+
+        if (dimMismatch) {
+          const msg = `Dimensional mismatch across rollup '${rollup.rawExpr}' and '${derived.param.fqn}' (${derived.param.unit}).`;
+          const conflict: ConflictClause = {
+            literals: [],
+            explanation: msg,
+            culpritEntities: [derived.param.fqn, ...operands.map((o) => o.param.fqn)],
             theoryName: "DimensionalTheoryOracle",
           };
           conflicts.push(conflict);
           hypergraph.recordTheoryConflict(compSlot, conflict);
-          conflictedFiles.add(lhs.artifact.index);
-          conflictedFiles.add(rhs.artifact.index);
-          paneDiagnostics[lhs.artifact.index]!.push({
-            startLine: lhs.param.line,
-            startCol: lhs.param.startCol,
-            endLine: lhs.param.line,
-            endCol: lhs.param.endCol,
+          conflictedFiles.add(derived.artifact.index);
+          for (const op of operands) conflictedFiles.add(op.artifact.index);
+          paneDiagnostics[derived.artifact.index]!.push({
+            startLine: derived.param.line,
+            startCol: derived.param.startCol,
+            endLine: derived.param.line,
+            endCol: derived.param.endCol,
             severity: "error",
             code: "POLYGLOT_DIM_MISMATCH",
             message: msg,
           });
         }
 
-        coordinator.assertLiteral({
-          predicate: "equal",
-          args: [lhs.param.fqn, rhs.param.fqn],
-          domain: "constraint",
-        });
+        const rollupEval = evaluateRollupBase(item);
+        const absDiff = Math.abs(derivedOrig.value - rollupEval.value);
+        const relDiff = absDiff / Math.max(1e-9, Math.abs(derivedOrig.value), Math.abs(rollupEval.value));
+        const relTol = d.toleranceRel ?? 1e-3;
+        const withinTol = (d.toleranceAbs !== undefined && absDiff <= d.toleranceAbs) || relDiff <= relTol;
+        const convertedRollupVal = convertBaseValueToTargetUnit(rollupEval.value, derived.param.unit);
 
-        const relDiff =
-          Math.abs(lhsNorm.value - rhsNorm.value) / Math.max(1e-9, Math.abs(lhsNorm.value), Math.abs(rhsNorm.value));
-        const linkSat =
-          relDiff <= 1e-3 && !(lhsNorm.dim && rhsNorm.dim && !areDimensionsEqual(lhsNorm.dim, rhsNorm.dim));
-        if (!linkSat && relDiff > 1e-3) {
-          // Prepare unit-aware surgical writeback & IDE/LSP suggestedEdits
-          const authoritativeIdx = options?.editedFileIndex ?? 0;
-          const target =
-            lhs.artifact.index === authoritativeIdx ? rhs : rhs.artifact.index === authoritativeIdx ? lhs : rhs;
-          const source = target === rhs ? lhs : rhs;
-          const sourceNorm = source === lhs ? lhsNorm : rhsNorm;
-          const targetUnitFactor = target.param.unit ? normalizeValueToBaseUnit(1, target.param.unit).value || 1 : 1;
-          const convertedVal = Number((sourceNorm.value / targetUnitFactor).toPrecision(6));
-          suggestedEdits.push({
-            fileIndex: target.artifact.index,
-            uri: target.artifact.uri,
-            fileName: target.artifact.fileName,
-            line: target.param.line,
-            startOffset: target.param.valueStart,
-            endOffset: target.param.valueEnd,
-            newText: String(convertedVal),
-            description: `Sync '${target.param.fqn}' -> ${convertedVal}${target.param.unit ? ` ${target.param.unit}` : ""} (from ${source.artifact.fileName})`,
-          });
-          if (
-            options?.editedFileIndex !== undefined &&
-            target.param.valueStart !== undefined &&
-            target.param.valueEnd !== undefined
-          ) {
-            const list = pendingEdits.get(target.artifact.index) ?? [];
-            list.push({
-              start: target.param.valueStart,
-              end: target.param.valueEnd,
-              text: String(convertedVal),
-            });
-            pendingEdits.set(target.artifact.index, list);
+        if (!dimMismatch && !itemHasDriverConflict && !(d.policy === "approve" && !withinTol)) {
+          if (rollup.op === "sum" || rollup.op === "add" || rollup.op === "sub") {
+            const uniqueOps = new Set(operands.map((o) => o.param.fqn));
+            if (uniqueOps.size === operands.length && !uniqueOps.has(derived.param.fqn)) {
+              const scale = d.transform?.scale ?? 1;
+              const offset = d.transform?.offset ?? 0;
+              const coeffs: Record<string, number> = { [derived.param.fqn]: 1 };
+              operands.forEach((op, idx) => {
+                const sign = rollup.op === "sub" && idx > 0 ? -1 : 1;
+                coeffs[op.param.fqn] = -scale * sign;
+              });
+              const eps = Math.max(
+                1e-9,
+                d.toleranceAbs ?? 0,
+                relTol * Math.max(1e-9, Math.abs(derivedOrig.value), Math.abs(rollupEval.value)),
+              );
+              coordinator.assertLiteral({
+                predicate: "hyperplane",
+                args: [coeffs, "<=", offset + eps],
+                domain: "constraint",
+              });
+              coordinator.assertLiteral({
+                predicate: "hyperplane",
+                args: [coeffs, ">=", offset - eps],
+                domain: "constraint",
+              });
+            }
           }
-
-          const msg = `Digital thread value divergence: '${lhs.param.fqn}' (${lhs.param.value} ${lhs.param.unit}) != '${rhs.param.fqn}' (${rhs.param.value} ${rhs.param.unit}).`;
-          const conflict: ConflictClause = {
-            literals: [],
-            explanation: msg,
-            culpritEntities: [lhs.param.fqn, rhs.param.fqn],
-            theoryName: "ConstraintTheoryOracle",
-          };
-          conflicts.push(conflict);
-          hypergraph.recordTheoryConflict(compSlot, conflict);
-          conflictedFiles.add(lhs.artifact.index);
-          conflictedFiles.add(rhs.artifact.index);
-          paneDiagnostics[lhs.artifact.index]!.push({
-            startLine: lhs.param.line,
-            startCol: lhs.param.startCol,
-            endLine: lhs.param.line,
-            endCol: lhs.param.endCol,
-            severity: "error",
-            code: "POLYGLOT_TWIN_DRIFT",
-            message: msg,
-          });
-          paneDiagnostics[rhs.artifact.index]!.push({
-            startLine: rhs.param.line,
-            startCol: rhs.param.startCol,
-            endLine: rhs.param.line,
-            endCol: rhs.param.endCol,
-            severity: "error",
-            code: "POLYGLOT_TWIN_DRIFT",
-            message: msg,
-          });
-        } else if (linkSat) {
-          hypergraph.recordTheorySat(compSlot, []);
         }
 
-        variableLinks.push({
-          symbol: lhs.param.name,
-          canonicalFqn: lhs.param.fqn,
-          bindingMechanism: d.kind,
-          label: `${lhs.param.name} ↔ ${rhs.param.name}`,
-          valueFormatted: `${lhs.param.value}${lhs.param.unit ? ` ${lhs.param.unit}` : ""}`,
-          boundsFormatted: `== ${rhs.param.value}${rhs.param.unit ? ` ${rhs.param.unit}` : ""}`,
-          unit: lhs.param.unit || rhs.param.unit,
-          sourceDomain: lhs.artifact.domainName,
-          targetDomains: [rhs.artifact.domainName],
-          domainBindings: [
-            {
-              domainLabel: lhs.artifact.domainName,
-              fqn: lhs.param.fqn,
-              bindingSyntax: d.kind,
-              valueText: `${lhs.param.value} ${lhs.param.unit}`.trim(),
+        const linkSat = withinTol && !dimMismatch && !itemHasDriverConflict;
+        let linkStatus: "SAT" | "UNSAT" | "STALE" = linkSat ? "SAT" : "UNSAT";
+
+        if (itemHasDriverConflict) {
+          hypergraph.recordTheoryConflict(compSlot, conflicts[conflicts.length - 1]!);
+        } else if (!dimMismatch && !withinTol) {
+          const isDerivedEdited =
+            options?.editedFileIndex !== undefined &&
+            derived.artifact.index === options.editedFileIndex &&
+            operands.every((op) => op.artifact.index !== options.editedFileIndex);
+          const allowPending =
+            options?.editedFileIndex !== undefined &&
+            operands.some((op) => op.artifact.index === options.editedFileIndex || reachableFromEdit.has(op.param.fqn));
+
+          const outcome = handleLinkDivergence({
+            compSlot,
+            d,
+            lhsLabel: derived.param.fqn,
+            lhsValueText: `${derived.param.value} ${derived.param.unit}`.trim(),
+            lhsSpan: {
+              fileIndex: derived.artifact.index,
+              line: derived.param.line,
+              startCol: derived.param.startCol,
+              endCol: derived.param.endCol,
             },
+            lhsFqn: derived.param.fqn,
+            rhsLabel: rollup.rawExpr,
+            rhsValueText: `${convertedRollupVal} ${derived.param.unit}`.trim(),
+            rhsFqn: operands[0]!.param.fqn,
+            writeTarget: derived,
+            sourceName: rollup.rawExpr,
+            targetBaseValue: rollupEval.value,
+            allowPending,
+            isDerivedEdited,
+            revertTarget: derived,
+            authorityLabel: rollup.rawExpr,
+            authorityFileName: operands.map((o) => o.artifact.fileName).join(", "),
+          });
+          linkStatus = outcome.status;
+          if (d.policy !== "approve" && d.policy !== "locked") {
+            effectiveNorm.set(derived.param.fqn, {
+              value: rollupEval.value,
+              dim: derivedOrig.dim ?? rollupEval.dim,
+              fileName: derived.artifact.fileName,
+            });
+            if (allowPending && !outcome.didDerivedEdit) {
+              reachableFromEdit.add(derived.param.fqn);
+            }
+          }
+        } else if (linkSat) {
+          hypergraph.recordTheorySat(compSlot, []);
+          if (
+            options?.editedFileIndex !== undefined &&
+            operands.some((op) => op.artifact.index === options.editedFileIndex || reachableFromEdit.has(op.param.fqn))
+          ) {
+            reachableFromEdit.add(derived.param.fqn);
+          }
+        }
+
+        pushVariableLinkRecord(
+          { d, lhs: derived, rhs: operands[0]! },
+          linkSat,
+          relDiff,
+          linkStatus,
+          undefined,
+          [
             {
-              domainLabel: rhs.artifact.domainName,
-              fqn: rhs.param.fqn,
+              domainLabel: derived.artifact.domainName,
+              fqn: derived.param.fqn,
               bindingSyntax: d.kind,
-              valueText: `${rhs.param.value} ${rhs.param.unit}`.trim(),
+              valueText: `${derived.param.value} ${derived.param.unit}`.trim(),
             },
+            ...operands.map((op) => ({
+              domainLabel: op.artifact.domainName,
+              fqn: op.param.fqn,
+              bindingSyntax: d.kind,
+              valueText: `${op.param.value} ${op.param.unit}`.trim(),
+            })),
           ],
-          oracleName: "ConstraintTheoryOracle",
-          status: linkSat ? "SAT" : "UNSAT",
-          marginText: linkSat ? "Aligned" : `Δ ${(relDiff * 100).toFixed(2)}%`,
+          `${derived.param.name} ← ${rollup.rawExpr}`,
+          `== ${convertedRollupVal}${derived.param.unit ? ` ${derived.param.unit}` : ""}`,
+        );
+        continue;
+      }
+
+      const link = item;
+      const { d, lhs, rhs } = link;
+      const authority = link.authority!;
+      const derived = link.derived!;
+
+      const compSlot = hypergraph.createThread(
+        3000 + ++componentSlotIdx,
+        1,
+        mapRelationTagToThreadRelation(d.relation),
+        variantToBranchId(d.variant),
+      );
+      hypergraph.bindDomainNode(compSlot, lhs.artifact.domain, (lhs.artifact.index + 1) * 100);
+      hypergraph.bindDomainNode(compSlot, rhs.artifact.domain, (rhs.artifact.index + 1) * 100);
+
+      const authEff = effectiveNorm.get(authority.param.fqn)!;
+      const derivedOrig = normalizeValueToBaseUnit(derived.param.value, derived.param.unit);
+      const lhsNorm = authority === lhs ? authEff : derivedOrig;
+      const rhsNorm = authority === rhs ? authEff : derivedOrig;
+
+      const dimMismatch = Boolean(lhsNorm.dim && rhsNorm.dim && !areDimensionsEqual(lhsNorm.dim, rhsNorm.dim));
+      if (dimMismatch) {
+        const msg = `Dimensional mismatch across '${lhs.param.fqn}' (${lhs.param.unit}) and '${rhs.param.fqn}' (${rhs.param.unit}).`;
+        const conflict: ConflictClause = {
+          literals: [],
+          explanation: msg,
+          culpritEntities: [lhs.param.fqn, rhs.param.fqn],
+          theoryName: "DimensionalTheoryOracle",
+        };
+        conflicts.push(conflict);
+        hypergraph.recordTheoryConflict(compSlot, conflict);
+        conflictedFiles.add(lhs.artifact.index);
+        conflictedFiles.add(rhs.artifact.index);
+        paneDiagnostics[lhs.artifact.index]!.push({
+          startLine: lhs.param.line,
+          startCol: lhs.param.startCol,
+          endLine: lhs.param.line,
+          endCol: lhs.param.endCol,
+          severity: "error",
+          code: "POLYGLOT_DIM_MISMATCH",
+          message: msg,
         });
       }
+
+      const { scale, offset, expectedLhsVal, relDiff, withinTol } = evaluateLinkMetrics(
+        lhsNorm.value,
+        rhsNorm.value,
+        d,
+      );
+      const expectedDerivedBase =
+        authority === rhs
+          ? scale * authEff.value + offset
+          : Math.abs(scale) > 1e-12
+            ? (authEff.value - offset) / scale
+            : authEff.value;
+
+      if (!(d.policy === "approve" && !withinTol)) {
+        assertLinkConstraint(lhs.param.fqn, rhs.param.fqn, lhsNorm.value, expectedLhsVal, d);
+      }
+
+      const linkSat = withinTol && !dimMismatch && !itemHasDriverConflict;
+      let linkStatus: "SAT" | "UNSAT" | "STALE" = linkSat ? "SAT" : "UNSAT";
+
+      if (itemHasDriverConflict) {
+        hypergraph.recordTheoryConflict(compSlot, conflicts[conflicts.length - 1]!);
+      } else if (!dimMismatch && !withinTol) {
+        const isDerivedEdited =
+          options?.editedFileIndex !== undefined &&
+          derived.artifact.index === options.editedFileIndex &&
+          authority.artifact.index !== options.editedFileIndex;
+        const allowPending =
+          options?.editedFileIndex !== undefined &&
+          (authority.artifact.index === options.editedFileIndex || reachableFromEdit.has(authority.param.fqn));
+
+        const outcome = handleLinkDivergence({
+          compSlot,
+          d,
+          lhsLabel: lhs.param.fqn,
+          lhsValueText: `${lhs.param.value} ${lhs.param.unit}`.trim(),
+          lhsSpan: {
+            fileIndex: lhs.artifact.index,
+            line: lhs.param.line,
+            startCol: lhs.param.startCol,
+            endCol: lhs.param.endCol,
+          },
+          lhsFqn: lhs.param.fqn,
+          rhsLabel: rhs.param.fqn,
+          rhsValueText: `${rhs.param.value} ${rhs.param.unit}`.trim(),
+          rhsSpan: {
+            fileIndex: rhs.artifact.index,
+            line: rhs.param.line,
+            startCol: rhs.param.startCol,
+            endCol: rhs.param.endCol,
+          },
+          rhsFqn: rhs.param.fqn,
+          writeTarget: derived,
+          sourceName: authEff.fileName,
+          targetBaseValue: expectedDerivedBase,
+          allowPending,
+          isDerivedEdited,
+          revertTarget: derived,
+          authorityLabel: authority.param.fqn,
+          authorityFileName: authority.artifact.fileName,
+        });
+        linkStatus = outcome.status;
+        if (d.policy !== "approve" && d.policy !== "locked") {
+          effectiveNorm.set(derived.param.fqn, {
+            value: expectedDerivedBase,
+            dim: derivedOrig.dim ?? authEff.dim,
+            fileName: derived.artifact.fileName,
+          });
+          if (allowPending && !outcome.didDerivedEdit) {
+            reachableFromEdit.add(derived.param.fqn);
+          }
+        }
+      } else if (linkSat) {
+        hypergraph.recordTheorySat(compSlot, []);
+        if (
+          options?.editedFileIndex !== undefined &&
+          (authority.artifact.index === options.editedFileIndex || reachableFromEdit.has(authority.param.fqn))
+        ) {
+          reachableFromEdit.add(derived.param.fqn);
+        }
+      }
+
+      pushVariableLinkRecord(link, linkSat, relDiff, linkStatus);
     }
+  };
+
+  const topoQueue: string[] = [];
+  for (const [fqn, deg] of inDegree.entries()) {
+    if (deg === 0) topoQueue.push(fqn);
+  }
+  for (let qi = 0; qi < topoQueue.length; qi++) {
+    const u = topoQueue[qi]!;
+    processTargetNodeLinks(u);
+    for (const v of outgoingTargetsBySource.get(u) ?? []) {
+      const nextDeg = (inDegree.get(v) ?? 1) - 1;
+      inDegree.set(v, nextDeg);
+      if (nextDeg === 0) topoQueue.push(v);
+    }
+  }
+
+  // Record cyclic / remaining unidirectional links without propagation
+  for (const link of uniLinks) {
+    if (processedUniLinks.has(link)) continue;
+    const { d, lhs, rhs } = link;
+    const compSlot = hypergraph.createThread(
+      3000 + ++componentSlotIdx,
+      1,
+      mapRelationTagToThreadRelation(d.relation),
+      variantToBranchId(d.variant),
+    );
+    hypergraph.bindDomainNode(compSlot, lhs.artifact.domain, (lhs.artifact.index + 1) * 100);
+    hypergraph.bindDomainNode(compSlot, rhs.artifact.domain, (rhs.artifact.index + 1) * 100);
+    const lhsNorm = normalizeValueToBaseUnit(lhs.param.value, lhs.param.unit);
+    const rhsNorm = normalizeValueToBaseUnit(rhs.param.value, rhs.param.unit);
+    const { expectedLhsVal, relDiff } = evaluateLinkMetrics(lhsNorm.value, rhsNorm.value, d);
+    assertLinkConstraint(lhs.param.fqn, rhs.param.fqn, lhsNorm.value, expectedLhsVal, d);
+    if (conflicts.length > 0) {
+      hypergraph.recordTheoryConflict(compSlot, conflicts[0]!);
+    }
+    pushVariableLinkRecord(link, false, relDiff);
+  }
+
+  // 4c-bi. Process bidirectional (<->) links
+  for (const link of biLinks) {
+    const { d, lhs, rhs } = link;
+    const compSlot = hypergraph.createThread(
+      3000 + ++componentSlotIdx,
+      1,
+      mapRelationTagToThreadRelation(d.relation),
+      variantToBranchId(d.variant),
+    );
+    hypergraph.bindDomainNode(compSlot, lhs.artifact.domain, (lhs.artifact.index + 1) * 100);
+    hypergraph.bindDomainNode(compSlot, rhs.artifact.domain, (rhs.artifact.index + 1) * 100);
+
+    const lhsNorm = normalizeValueToBaseUnit(lhs.param.value, lhs.param.unit);
+    const rhsNorm = normalizeValueToBaseUnit(rhs.param.value, rhs.param.unit);
+    const dimMismatch = Boolean(lhsNorm.dim && rhsNorm.dim && !areDimensionsEqual(lhsNorm.dim, rhsNorm.dim));
+
+    if (dimMismatch) {
+      const msg = `Dimensional mismatch across '${lhs.param.fqn}' (${lhs.param.unit}) and '${rhs.param.fqn}' (${rhs.param.unit}).`;
+      const conflict: ConflictClause = {
+        literals: [],
+        explanation: msg,
+        culpritEntities: [lhs.param.fqn, rhs.param.fqn],
+        theoryName: "DimensionalTheoryOracle",
+      };
+      conflicts.push(conflict);
+      hypergraph.recordTheoryConflict(compSlot, conflict);
+      conflictedFiles.add(lhs.artifact.index);
+      conflictedFiles.add(rhs.artifact.index);
+      paneDiagnostics[lhs.artifact.index]!.push({
+        startLine: lhs.param.line,
+        startCol: lhs.param.startCol,
+        endLine: lhs.param.line,
+        endCol: lhs.param.endCol,
+        severity: "error",
+        code: "POLYGLOT_DIM_MISMATCH",
+        message: msg,
+      });
+    }
+
+    const { scale, offset, expectedLhsVal, relDiff, withinTol } = evaluateLinkMetrics(lhsNorm.value, rhsNorm.value, d);
+    if (!(d.policy === "approve" && !withinTol)) {
+      assertLinkConstraint(lhs.param.fqn, rhs.param.fqn, lhsNorm.value, expectedLhsVal, d);
+    }
+
+    const linkSat = withinTol && !dimMismatch;
+    let linkStatus: "SAT" | "UNSAT" | "STALE" = linkSat ? "SAT" : "UNSAT";
+    if (!dimMismatch && !withinTol) {
+      // Prepare unit-aware surgical writeback & IDE/LSP suggestedEdits
+      const authoritativeIdx = options?.editedFileIndex ?? 0;
+      const target =
+        lhs.artifact.index === authoritativeIdx ? rhs : rhs.artifact.index === authoritativeIdx ? lhs : rhs;
+      const source = target === rhs ? lhs : rhs;
+      const sourceBase = source === lhs ? lhsNorm.value : rhsNorm.value;
+      const targetBaseValue =
+        target === rhs
+          ? Math.abs(scale) > 1e-12
+            ? (sourceBase - offset) / scale
+            : sourceBase
+          : scale * sourceBase + offset;
+
+      const outcome = handleLinkDivergence({
+        compSlot,
+        d,
+        lhsLabel: lhs.param.fqn,
+        lhsValueText: `${lhs.param.value} ${lhs.param.unit}`.trim(),
+        lhsSpan: {
+          fileIndex: lhs.artifact.index,
+          line: lhs.param.line,
+          startCol: lhs.param.startCol,
+          endCol: lhs.param.endCol,
+        },
+        lhsFqn: lhs.param.fqn,
+        rhsLabel: rhs.param.fqn,
+        rhsValueText: `${rhs.param.value} ${rhs.param.unit}`.trim(),
+        rhsSpan: {
+          fileIndex: rhs.artifact.index,
+          line: rhs.param.line,
+          startCol: rhs.param.startCol,
+          endCol: rhs.param.endCol,
+        },
+        rhsFqn: rhs.param.fqn,
+        writeTarget: target,
+        sourceName: source.artifact.fileName,
+        targetBaseValue,
+        allowPending: true,
+        isDerivedEdited: false,
+      });
+      linkStatus = outcome.status;
+    } else if (linkSat) {
+      hypergraph.recordTheorySat(compSlot, []);
+    }
+
+    pushVariableLinkRecord(link, linkSat, relDiff, linkStatus);
   }
 
   // 4b. Optional alias-based drift detection (opt-in via autoAlignByAlias)
@@ -1699,6 +3020,7 @@ export function evaluateGenericDigitalThread(
 
   // 6. Run CAD/FEA/CFD/STEP subgraph physics & port bindings when providers are available
   const portBindings: GenericPortBinding[] = [];
+  const feaMaxVonMisesByFile = new Map<number, number>();
   const scadArtifacts = artifacts.filter((a) => a.lang === "scad" && a.scadEval);
   const feaArtifacts = artifacts.filter((a) => a.lang === "fea" && a.feaDoc);
   const cfdArtifacts = artifacts.filter((a) => a.lang === "cfd" && a.cfdDoc);
@@ -1787,6 +3109,7 @@ export function evaluateGenericDigitalThread(
           const nodalLoads = new Map<number, [number, number, number]>();
           for (const nid of loadNodes) nodalLoads.set(nid, [perNode, 0, 0]);
           const feaOut = solver.step({ fixedNodes, nodalLoads });
+          feaMaxVonMisesByFile.set(fea.index, feaOut.maxVonMisesStress);
           coordinator.assertLiteral({
             predicate: "bound",
             args: [`${fea.namespaceFqn}::max_von_mises_stress`, "==", feaOut.maxVonMisesStress],
@@ -1969,6 +3292,278 @@ export function evaluateGenericDigitalThread(
     }
   }
 
+  // 6b. Evaluate Computed / Solver-Output Ref directives
+  const staleComputedSet = options?.staleComputedKeys ? new Set(options.staleComputedKeys) : undefined;
+  for (const d of computedDirectives) {
+    const comp = d.computed!;
+    const computedIsLhs = d.sourceExpr === comp.rawExpr;
+    const paramExpr = computedIsLhs ? d.targetExpr : d.sourceExpr;
+    const targetParam = resolveParameterByExpr(artifacts, d.fileIndex, paramExpr);
+    const sourceArt = resolveArtifactByTarget(artifacts, d.fileIndex, comp.target);
+
+    const compSlot = hypergraph.createThread(
+      3000 + ++componentSlotIdx,
+      1,
+      mapRelationTagToThreadRelation(d.relation),
+      variantToBranchId(d.variant),
+    );
+    if (targetParam) {
+      hypergraph.bindDomainNode(compSlot, targetParam.artifact.domain, (targetParam.artifact.index + 1) * 100);
+    }
+    if (sourceArt) {
+      hypergraph.bindDomainNode(compSlot, sourceArt.domain, (sourceArt.index + 1) * 100);
+    }
+
+    const argsJoinedNoSpace = (comp.args ?? []).join(",");
+    const argsJoinedSpace = (comp.args ?? []).join(", ");
+    const compFnKey = `${comp.target}.${comp.fn}`;
+    const compCallKey = `${compFnKey}(${argsJoinedNoSpace})`;
+    const isMarkedStale = Boolean(
+      staleComputedSet &&
+      (staleComputedSet.has(comp.rawExpr) ||
+        staleComputedSet.has(compFnKey) ||
+        staleComputedSet.has(compCallKey) ||
+        staleComputedSet.has(comp.target)),
+    );
+
+    let resolvedVal: number | undefined;
+    let fromFeaSolverPa = false;
+    if (options?.computedValues) {
+      const candidates = [
+        comp.rawExpr,
+        `${compFnKey}(${argsJoinedNoSpace})`,
+        `${compFnKey}(${argsJoinedSpace})`,
+        compFnKey,
+        ...(comp.args?.[0] ? [`${comp.target}.${comp.args[0]}`, `${compFnKey}.${comp.args[0]}`] : []),
+      ];
+      for (const k of candidates) {
+        const v = options.computedValues[k];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          resolvedVal = v;
+          break;
+        }
+      }
+    }
+
+    if (resolvedVal === undefined && sourceArt) {
+      if (comp.fn === "volume") {
+        const scadAny = sourceArt.scadEval as
+          (ScadEvalResultLike & { volume?: unknown; surfaceArea?: unknown; area?: unknown }) | undefined;
+        if (typeof scadAny?.volume === "number" && Number.isFinite(scadAny.volume)) {
+          resolvedVal = scadAny.volume;
+        } else if (providers?.computeMeshVolumeAndArea && scadAny?.mesh) {
+          resolvedVal = providers.computeMeshVolumeAndArea(scadAny.mesh).volume;
+        } else if (typeof scadAny?.variables?.["volume"] === "number" && Number.isFinite(scadAny.variables["volume"])) {
+          resolvedVal = scadAny.variables["volume"];
+        }
+      } else if (comp.fn === "area" || comp.fn === "projected_area") {
+        const scadAny = sourceArt.scadEval as
+          (ScadEvalResultLike & { surfaceArea?: unknown; area?: unknown }) | undefined;
+        if (typeof scadAny?.surfaceArea === "number" && Number.isFinite(scadAny.surfaceArea)) {
+          resolvedVal = scadAny.surfaceArea;
+        } else if (typeof scadAny?.area === "number" && Number.isFinite(scadAny.area)) {
+          resolvedVal = scadAny.area;
+        } else if (providers?.computeMeshVolumeAndArea && scadAny?.mesh) {
+          resolvedVal = providers.computeMeshVolumeAndArea(scadAny.mesh).surfaceArea;
+        }
+      } else if (comp.fn === "max_von_mises") {
+        const solverVal = feaMaxVonMisesByFile.get(sourceArt.index);
+        if (typeof solverVal === "number" && Number.isFinite(solverVal)) {
+          resolvedVal = solverVal;
+          fromFeaSolverPa = true;
+        } else {
+          const feaAny = sourceArt.feaDoc as
+            (InpDocLike & { maxVonMisesStress?: unknown; max_von_mises?: unknown }) | undefined;
+          if (typeof feaAny?.maxVonMisesStress === "number" && Number.isFinite(feaAny.maxVonMisesStress)) {
+            resolvedVal = feaAny.maxVonMisesStress;
+          } else if (typeof feaAny?.max_von_mises === "number" && Number.isFinite(feaAny.max_von_mises)) {
+            resolvedVal = feaAny.max_von_mises;
+          } else {
+            resolvedVal =
+              sourceArt.parameters.get("max_von_mises")?.value ??
+              sourceArt.parameters.get("max_von_mises_stress")?.value;
+          }
+        }
+      } else if (comp.args?.[0]) {
+        const eqMatch = evaluatedEquations.find((eq) => eq.paneIndex === sourceArt.index && eq.lhs === comp.args![0]);
+        if (eqMatch && Number.isFinite(eqMatch.evaluatedValue)) {
+          resolvedVal = eqMatch.evaluatedValue;
+        }
+      }
+    }
+
+    if (isMarkedStale || resolvedVal === undefined) {
+      const diagFileIdx = targetParam?.artifact.index ?? d.fileIndex;
+      const msg = isMarkedStale
+        ? `Computed solver/geometry reference '${comp.rawExpr}' is stale.`
+        : `Computed solver/geometry reference '${comp.rawExpr}' has no resolved value.`;
+      hypergraph.markStale(compSlot);
+      if (targetParam) {
+        hypergraph.markBlastRadiusStale(targetParam.artifact.domain, (targetParam.artifact.index + 1) * 100, {
+          branchId: variantToBranchId(d.variant),
+        });
+      }
+      staleFiles.add(diagFileIdx);
+      paneDiagnostics[diagFileIdx]!.push({
+        startLine: targetParam?.param.line ?? d.line,
+        startCol: targetParam?.param.startCol ?? 1,
+        endLine: targetParam?.param.line ?? d.line,
+        endCol: targetParam?.param.endCol ?? 20,
+        severity: "warning",
+        code: "POLYGLOT_THREAD_COMPUTED_STALE",
+        message: msg,
+      });
+      if (targetParam) {
+        const compArtifact = sourceArt ?? targetParam.artifact;
+        pushVariableLinkRecord(
+          {
+            d,
+            lhs: targetParam,
+            rhs: {
+              artifact: compArtifact,
+              param: {
+                name: comp.rawExpr,
+                fqn: comp.rawExpr,
+                value: NaN,
+                rawValueText: "STALE",
+                unit: targetParam.param.unit,
+                line: d.line,
+                startCol: 1,
+                endCol: 1,
+              },
+            },
+          },
+          false,
+          0,
+          "STALE",
+          "Computed value stale",
+          [
+            {
+              domainLabel: targetParam.artifact.domainName,
+              fqn: targetParam.param.fqn,
+              bindingSyntax: d.kind,
+              valueText: `${targetParam.param.value} ${targetParam.param.unit}`.trim(),
+            },
+            {
+              domainLabel: sourceArt?.domainName ?? comp.target,
+              fqn: comp.rawExpr,
+              bindingSyntax: d.kind,
+              valueText: "STALE",
+            },
+          ],
+          `${targetParam.param.name} ← ${comp.rawExpr}`,
+          "STALE",
+        );
+      }
+      continue;
+    }
+
+    if (!targetParam) continue;
+
+    const computedBase = fromFeaSolverPa
+      ? normalizeValueToBaseUnit(resolvedVal, "Pa").value
+      : normalizeValueToBaseUnit(resolvedVal, targetParam.param.unit).value;
+    const scale = d.transform?.scale ?? 1;
+    const offset = d.transform?.offset ?? 0;
+    const expectedParamBase = scale * computedBase + offset;
+    const convertedExpectedVal = convertBaseValueToTargetUnit(expectedParamBase, targetParam.param.unit);
+    const paramNorm =
+      effectiveNorm.get(targetParam.param.fqn) ??
+      normalizeValueToBaseUnit(targetParam.param.value, targetParam.param.unit);
+
+    const absDiff = Math.abs(paramNorm.value - expectedParamBase);
+    const relDiff = absDiff / Math.max(1e-9, Math.abs(paramNorm.value), Math.abs(expectedParamBase));
+    const relTol = d.toleranceRel ?? 1e-3;
+    const withinTol = (d.toleranceAbs !== undefined && absDiff <= d.toleranceAbs) || relDiff <= relTol;
+
+    let linkStatus: "SAT" | "UNSAT" | "STALE" = withinTol ? "SAT" : "UNSAT";
+    if (withinTol) {
+      hypergraph.recordTheorySat(compSlot, []);
+    } else {
+      const computedIsAuth =
+        (!computedIsLhs && d.direction === "<-") || (computedIsLhs && d.direction === "->") || d.direction === "<->";
+      const isDerivedEdited =
+        computedIsAuth &&
+        d.direction !== "<->" &&
+        options?.editedFileIndex !== undefined &&
+        targetParam.artifact.index === options.editedFileIndex &&
+        sourceArt?.index !== options.editedFileIndex;
+      const allowPending =
+        computedIsAuth &&
+        options?.editedFileIndex !== undefined &&
+        (sourceArt
+          ? sourceArt.index === options.editedFileIndex
+          : options.editedFileIndex !== targetParam.artifact.index);
+
+      const outcome = handleLinkDivergence({
+        compSlot,
+        d,
+        lhsLabel: targetParam.param.fqn,
+        lhsValueText: `${targetParam.param.value} ${targetParam.param.unit}`.trim(),
+        lhsSpan: {
+          fileIndex: targetParam.artifact.index,
+          line: targetParam.param.line,
+          startCol: targetParam.param.startCol,
+          endCol: targetParam.param.endCol,
+        },
+        lhsFqn: targetParam.param.fqn,
+        rhsLabel: comp.rawExpr,
+        rhsValueText: `${convertedExpectedVal} ${targetParam.param.unit}`.trim(),
+        rhsFqn: comp.rawExpr,
+        writeTarget: computedIsAuth ? targetParam : undefined,
+        sourceName: sourceArt?.fileName ?? comp.rawExpr,
+        targetBaseValue: expectedParamBase,
+        allowPending,
+        isDerivedEdited,
+        revertTarget: targetParam,
+        authorityLabel: comp.rawExpr,
+        authorityFileName: sourceArt?.fileName ?? comp.target,
+      });
+      linkStatus = outcome.status;
+    }
+
+    const compArtifact = sourceArt ?? targetParam.artifact;
+    pushVariableLinkRecord(
+      {
+        d,
+        lhs: targetParam,
+        rhs: {
+          artifact: compArtifact,
+          param: {
+            name: comp.rawExpr,
+            fqn: comp.rawExpr,
+            value: convertedExpectedVal,
+            rawValueText: String(convertedExpectedVal),
+            unit: targetParam.param.unit,
+            line: d.line,
+            startCol: 1,
+            endCol: 1,
+          },
+        },
+      },
+      withinTol,
+      relDiff,
+      linkStatus,
+      undefined,
+      [
+        {
+          domainLabel: targetParam.artifact.domainName,
+          fqn: targetParam.param.fqn,
+          bindingSyntax: d.kind,
+          valueText: `${targetParam.param.value} ${targetParam.param.unit}`.trim(),
+        },
+        {
+          domainLabel: compArtifact.domainName,
+          fqn: comp.rawExpr,
+          bindingSyntax: d.kind,
+          valueText: `${convertedExpectedVal} ${targetParam.param.unit}`.trim(),
+        },
+      ],
+      `${targetParam.param.name} ${d.direction === "->" && !computedIsLhs ? "→" : "←"} ${comp.rawExpr}`,
+      `== ${convertedExpectedVal}${targetParam.param.unit ? ` ${targetParam.param.unit}` : ""}`,
+    );
+  }
+
   // 7. Run Nelson-Oppen SAT fixpoint
   const satRes = coordinator.checkSat();
   if (!satRes.isSat && satRes.conflict) {
@@ -1999,6 +3594,8 @@ export function evaluateGenericDigitalThread(
     const slot = artSlots[idx]!;
     if (conflictedFiles.has(art.index)) {
       hypergraph.recordTheoryConflict(slot, conflicts[0] ?? satRes.conflict!);
+    } else if (staleFiles.has(art.index)) {
+      hypergraph.markStale(slot);
     } else {
       hypergraph.recordTheorySat(slot, satRes.sharedEqualities);
     }
@@ -2029,7 +3626,7 @@ export function evaluateGenericDigitalThread(
     namespaceFqn: a.namespaceFqn,
     domainName: a.domainName,
     oracleName: DOMAIN_META[a.domain]?.oracle ?? "ConstraintTheoryOracle",
-    status: conflictedFiles.has(a.index) ? "CONFLICT" : "SYNCED",
+    status: conflictedFiles.has(a.index) ? "CONFLICT" : staleFiles.has(a.index) ? "STALE" : "SYNCED",
     distanceFromEdit: a.index === (options?.editedFileIndex ?? 0) ? 0 : 1,
   }));
 

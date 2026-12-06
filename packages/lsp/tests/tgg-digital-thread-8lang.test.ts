@@ -129,7 +129,7 @@ async function create8LangHarness() {
   };
 }
 
-describe("TGG-Driven Cross-Language Digital Thread (8 Languages, Zero @twin Comments)", () => {
+describe("TGG-Driven Cross-Language Digital Thread (8 Languages, Zero @thread Comments)", () => {
   test("1. 4-way N-ary alignment (SysML2 <-> Modelica <-> OpenSCAD <-> STEP), fieldAlias m<->mass, tag_port, and negative collision isolation", async () => {
     const { workspaceManager, openAndIndex } = await create8LangHarness();
     const uws = workspaceManager.unifiedWorkspace;
@@ -501,7 +501,11 @@ describe("TGG-Driven Cross-Language Digital Thread (8 Languages, Zero @twin Comm
       { symbolIndex: uws.getIndex() },
     );
 
-    assert.equal(result.isSat, false, "Drift between SysML2 mass=1.2 and Modelica m=1.8 should be UNSAT without @twin");
+    assert.equal(
+      result.isSat,
+      false,
+      "Drift between SysML2 mass=1.2 and Modelica m=1.8 should be UNSAT without @thread",
+    );
     assert.ok(
       result.conflicts.some((c) => c.explanation.includes("1.2") && c.explanation.includes("1.8")),
       "Conflict explanation should report the mass=1.2 vs m=1.8 value divergence",
@@ -513,7 +517,7 @@ describe("TGG-Driven Cross-Language Digital Thread (8 Languages, Zero @twin Comm
         {
           uri: sysmlUri,
           fileName: "DriftBracket.sysml",
-          content: `${sysmlText}\n// @twin: DriftBracket.mass <-> Modelica::Fake.m`,
+          content: `${sysmlText}\n// @thread: DriftBracket.mass <-> Modelica::Fake.m`,
           lang: "sysml2",
         },
         { uri: moUri, fileName: "DriftBracket.mo", content: moText, lang: "modelica" },
@@ -528,7 +532,7 @@ describe("TGG-Driven Cross-Language Digital Thread (8 Languages, Zero @twin Comm
     assert.equal(
       pureTggResult.directiveLinks.filter((d) => !d.rawText.startsWith("TGG(")).length,
       0,
-      "Pure TGG mode should ignore legacy @twin comment directives",
+      "Pure TGG mode should ignore legacy @thread comment directives",
     );
   });
 

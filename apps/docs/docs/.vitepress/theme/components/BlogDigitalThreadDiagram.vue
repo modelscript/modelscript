@@ -59,7 +59,7 @@ const mode = ref<"code" | "passive">("code");
         <!-- Column 2 lower: TGG Hypergraph -->
         <rect x="260" y="184" width="220" height="122" rx="11" class="dt-box-tgg" />
         <text x="370" y="209" text-anchor="middle" class="dt-box-title">TGG Hyperedges + Salsa DB</text>
-        <text x="370" y="229" text-anchor="middle" class="dt-node-sub">Bidirectional @twin &amp; port rules</text>
+        <text x="370" y="229" text-anchor="middle" class="dt-node-sub">Bidirectional @thread &amp; port rules</text>
         <text x="370" y="248" text-anchor="middle" class="dt-mono">STEP::#30 ⇄ SysML2 ⇄ Modelica</text>
         <text x="370" y="268" text-anchor="middle" class="dt-mono">PSS/E Bus101 ⇄ SysML2 ⇄ Report</text>
         <text x="370" y="289" text-anchor="middle" class="dt-node-sub">Incremental O(ΔN) invalidation</text>

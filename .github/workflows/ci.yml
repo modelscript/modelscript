@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 env:
-  PREREQ_PROJECTS: "@modelscript/dsl,@modelscript/runtime,@modelscript/solve,@modelscript/simulate,@modelscript/cad,@modelscript/diagram,@modelscript/exchange,@modelscript/lsp,@modelscript/csv,@modelscript/las,@modelscript/modelica,@modelscript/psse,@modelscript/mps,@modelscript/sparql,@modelscript/c,@modelscript/fortran,@modelscript/step,@modelscript/sysml2,@modelscript/simpack,@modelscript/adams,@modelscript/urdf,@modelscript/opendrive,@modelscript/openscenario,@modelscript/plcopen,@modelscript/hec-ras,@modelscript/can-dbc"
+  PREREQ_PROJECTS: "@modelscript/dsl,@modelscript/runtime,@modelscript/solve,@modelscript/simulate,@modelscript/cad,@modelscript/diagram,@modelscript/exchange,@modelscript/lsp,@modelscript/embed,@modelscript/ide-packager,@modelscript/webgpu-slm,@modelscript/csv,@modelscript/las,@modelscript/modelica,@modelscript/psse,@modelscript/mps,@modelscript/sparql,@modelscript/c,@modelscript/fortran,@modelscript/step,@modelscript/sysml2,@modelscript/simpack,@modelscript/adams,@modelscript/urdf,@modelscript/opendrive,@modelscript/openscenario,@modelscript/plcopen,@modelscript/hec-ras,@modelscript/can-dbc"
   TOP_LEVEL_APPS: "@modelscript/cli,@modelscript/api,@modelscript/mcp,@modelscript/ide,@modelscript/web,@modelscript/docs"
 
 jobs:
@@ -96,7 +96,7 @@ jobs:
             languages/*/dist
             languages/*/src-gen
             languages/*/assets
-          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
+          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'packages/embed/src/**', 'packages/ide-packager/src/**', 'packages/webgpu-slm/src/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
           restore-keys: |
             ${{ runner.os }}-prereqs-
       - name: Calculate Affected Bounds
@@ -189,7 +189,7 @@ jobs:
       - name: Compute Prerequisite Cache Key
         id: prereqs-key
         run: |
-          echo "key=${{ runner.os }}-prereqs-${{ env.MS_WASM_OPT }}-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}" >> "$GITHUB_OUTPUT"
+          echo "key=${{ runner.os }}-prereqs-${{ env.MS_WASM_OPT }}-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'packages/embed/src/**', 'packages/ide-packager/src/**', 'packages/webgpu-slm/src/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}" >> "$GITHUB_OUTPUT"
       - name: Restore Prerequisite Build Cache
         id: restore-prereqs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -377,13 +377,17 @@ jobs:
         with:
           path: |
             scripts/ModelicaStandardLibrary_v4.1.0.zip
+            scripts/OpenIPSL_v3.1.0.zip
             data/libraries/Modelica/4.1.0/extracted
-          key: ${{ runner.os }}-msl-v4.1.0
+          key: ${{ runner.os }}-msl-openipsl-v4.1.0-v3.1.0
       - name: Download and Extract MSL
         if: steps.shard-plan.outputs.needs_msl == 'true'
         run: |
           if [ ! -f "scripts/ModelicaStandardLibrary_v4.1.0.zip" ] || [ ! -d "data/libraries/Modelica/4.1.0/extracted/Modelica" ]; then
             node scripts/build/download-msl.cjs --version=4.1.0 --extract --outDir=data/libraries/Modelica/4.1.0/extracted
+          fi
+          if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
+            npx tsx scripts/build/sync-stdlibs.ts --lib=OpenIPSL
           fi
       - name: Cache FMI Simulator
         id: cache-fmusim
@@ -746,10 +750,10 @@ jobs:
             npx nx run @modelscript/web:build --excludeTaskDependencies
           else
             if [ "${{ needs.build_prereqs.outputs.cli_affected }}" = "true" ]; then
-              npx nx run @modelscript/cli:build --excludeTaskDependencies
+              npx nx run @modelscript/cli:build
             fi
             if [ "${{ needs.build_prereqs.outputs.web_affected }}" = "true" ]; then
-              npx nx run @modelscript/web:build --excludeTaskDependencies
+              npx nx run @modelscript/web:build
             fi
           fi
       - name: Build VS Code Extension

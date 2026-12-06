@@ -251,7 +251,7 @@ describe("TggSymbolProjectionTable & TggCorrespondenceIndexer", () => {
         parentId: 200,
       }),
 
-      // SysML2 architecture referencing PSCAD type + satisfying ReqIF requirement directly without @twin comments
+      // SysML2 architecture referencing PSCAD type + satisfying ReqIF requirement directly without @thread comments
       sym({ id: 300, name: "PlantController", language: "sysml2", kind: "Class", ruleName: "PartDefinition" }),
       sym({
         id: 301,

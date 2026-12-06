@@ -1,0 +1,39 @@
+name: "@examples/ti64-bracket-mfg"
+version: "0.1.0"
+description: "Ti-6Al-4V aerospace bracket multi-stage Unit Manufacturing Process plan (LPBF additive -> vacuum stress relief -> 3-axis finish CNC milling -> QIF inspection)"
+license: "AGPL-3.0-or-later"
+main: "models/cnc_milling_l0.mo"
+languages:
+  - modelica
+
+dependencies:
+  "@mfg-process/lpbf-additive": "^0.1.0"
+  "@mfg-process/vacuum-heat-treat": "^0.1.0"
+  "@mfg-process/cnc-3axis-milling": "^0.1.0"
+  "@mfg-material/ti-6al-4v": "^0.1.0"
+  "@mfg-tool/eos-m290-lpbf": "^0.1.0"
+  "@mfg-tool/vacuum-furnace-1200c": "^0.1.0"
+  "@mfg-tool/haas-vf2-carbide-10mm": "^0.1.0"
+
+manufacturing:
+  kind: process-plan
+  taxonomy:
+    - "DIN8580:3.2"
+    - "ISO52900:PBF-LB"
+    - "LPBF+HT+CNC"
+  provides:
+    - "MaterialRemoval.Milling"
+    - "SurfaceFinish.Ra"
+    - "StressRelief"
+  fidelities:
+    L0-dae: "./models/cnc_milling_l0.mo"
+  targets:
+    - gcode
+    - plcopen
+    - ros2
+    - qif
+    - aasx
+  qualification:
+    standards:
+      - "AS9100"
+    certified: true

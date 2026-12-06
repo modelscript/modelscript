@@ -71,7 +71,8 @@ export function registerTreeHandlers(context: LspContext) {
         // Ensure zero-I/O built-in PSCAD MASTER library is mounted when opening PSCAD schematics.
         if (/\.(pscx|pslx|pswx|psmx)($|\?|#)/i.test(params.uri) && !mountedLibraryMetadata.has("MASTER")) {
           try {
-            const { ensureBuiltInPscadLibraryRegistered } = await import("@modelscript/pscad");
+            const { ensureBuiltInPscadLibraryRegistered } =
+              await import("@modelscript/pscad/catalog/library-package-adapter");
             const pkg = ensureBuiltInPscadLibraryRegistered();
             if (pkg) {
               mountedLibraryMetadata.set("MASTER", {

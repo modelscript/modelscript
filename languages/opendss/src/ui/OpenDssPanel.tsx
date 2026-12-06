@@ -656,7 +656,9 @@ export const OpenDssPanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [tab, setTab] = useState<DssTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<DssTab>(() => (isInspectorMode ? "all" : "diagram"));
+  const effectiveTab: DssTab = isInspectorMode && tab === "diagram" ? "all" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -667,7 +669,7 @@ export const OpenDssPanel: React.FC<LanguagePanelProps> = ({
     [parsed],
   );
 
-  const visible = tab === "lines" ? lines : tab === "loads" ? loads : parsed.elements;
+  const visible = effectiveTab === "lines" ? lines : effectiveTab === "loads" ? loads : parsed.elements;
   const title = (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || `OpenDSS: ${parsed.circuitName}`;
 
   const svg = useMemo(() => {
@@ -711,9 +713,9 @@ export const OpenDssPanel: React.FC<LanguagePanelProps> = ({
 
   const emptyMessage =
     parsed.error ??
-    (tab === "lines"
+    (effectiveTab === "lines"
       ? "No OpenDSS lines declared in this circuit."
-      : tab === "loads"
+      : effectiveTab === "loads"
         ? "No OpenDSS loads or DER elements declared in this circuit."
         : "No matching OpenDSS circuit elements parsed.");
 
@@ -724,9 +726,10 @@ export const OpenDssPanel: React.FC<LanguagePanelProps> = ({
         subtitle={`${parsed.buses.size} buses · ${lines.length} lines · ${loads.length} loads/DER`}
         badge={parsed.error ? { label: "Parse Error", tone: "danger" } : { label: "OpenDSS", tone: "info" }}
         actions={
-          (tab === "diagram" && host?.exportFile) || (mode === "artifact" && host?.openInModelScriptEditor && code) ? (
+          (effectiveTab === "diagram" && host?.exportFile) ||
+          (mode === "artifact" && host?.openInModelScriptEditor && code) ? (
             <>
-              {tab === "diagram" && host?.exportFile && (
+              {effectiveTab === "diagram" && host?.exportFile && (
                 <PanelButton
                   onClick={() => host.exportFile?.("opendss-feeder-topology.svg", svg, "image/svg+xml")}
                   disabled={!svg}
@@ -755,16 +758,24 @@ export const OpenDssPanel: React.FC<LanguagePanelProps> = ({
         ]}
       />
       <PanelTabBar<DssTab>
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={setTab}
-        tabs={[
-          { id: "diagram", label: "Feeder Topology" },
-          { id: "all", label: "All", count: parsed.elements.length },
-          { id: "lines", label: "Lines", count: lines.length },
-          { id: "loads", label: "Loads & DER", count: loads.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "all", label: "All", count: parsed.elements.length },
+                { id: "lines", label: "Lines", count: lines.length },
+                { id: "loads", label: "Loads & DER", count: loads.length },
+              ]
+            : [
+                { id: "diagram", label: "Feeder Topology" },
+                { id: "all", label: "All", count: parsed.elements.length },
+                { id: "lines", label: "Lines", count: lines.length },
+                { id: "loads", label: "Loads & DER", count: loads.length },
+              ]
+        }
       />
-      {tab === "diagram" ? (
+      {effectiveTab === "diagram" ? (
         <PanelSvgStage
           svg={svg}
           canvasTheme={canvasTheme}

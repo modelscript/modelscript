@@ -13,11 +13,15 @@
  */
 
 import {
+  analyzeMultiDimAffineDependence,
   ArraySegmentState,
   CongruenceDomain,
   CongruenceEnv,
   CongruenceValue,
   TvpiState,
+  type MultiDimAffineExpr,
+  type MultiDimAffineSubscript,
+  type MultiDimAffineTerm,
   type RTECheckResult,
 } from "@modelscript/formal";
 import { NumericalInterval } from "@modelscript/runtime";
@@ -2147,5 +2151,744 @@ export function verifyFortranArraysAndAliasing(
     congruenceVarsCount: totalCongruenceVars,
     checks,
     isCertifiedSafe: !hasBug,
+  };
+}
+
+// =============================================================================
+// Affine Loop-Carried Dependence & Parallel Loop Race Verifier
+// =============================================================================
+
+export interface FortranLoopRaceDiagnostic {
+  readonly code: "F_VERIFY_LOOP_RACE";
+  readonly unitName: string;
+  readonly arrayName: string;
+  readonly loopKind: "do_concurrent" | "omp_parallel_do";
+  readonly loopVar: string;
+  readonly line: number;
+  readonly writeLine: number;
+  readonly otherLine: number;
+  readonly accessKind: "RAW" | "WAR" | "WAW";
+  readonly witness?: { readonly i: number; readonly j: number } | undefined;
+  readonly multiDimWitness?: Readonly<Record<string, { readonly i: number; readonly j: number }>> | undefined;
+  readonly message: string;
+}
+
+export interface FortranLoopParallelSafetyReport {
+  readonly parallelLoopsAnalyzed: number;
+  readonly provenRaceFreeLoops: number;
+  readonly diagnostics: FortranLoopRaceDiagnostic[];
+  readonly checks: RTECheckResult[];
+  readonly isCertifiedSafe: boolean;
+}
+
+interface LoopIndexSpec {
+  readonly loopVar: string;
+  readonly startExprText: string;
+  readonly endExprText: string;
+  readonly stepExprText?: string | undefined;
+}
+
+interface ParallelLoopBlock {
+  readonly unitName: string;
+  readonly loopKind: "do_concurrent" | "omp_parallel_do";
+  readonly loopVar: string;
+  readonly indices: LoopIndexSpec[];
+  readonly collapseCount: number;
+  readonly privateVars: Set<string>;
+  readonly reductionVars: Set<string>;
+  readonly headerLine: number;
+  readonly bodyLines: RawLine[];
+}
+
+interface ActiveLoopVarInfo {
+  readonly loopVar: string;
+  readonly bounds: NumericalInterval;
+  readonly rawLow: number;
+  readonly step: number;
+  readonly isNormalized: boolean;
+  readonly isParallel: boolean;
+}
+
+interface RecordedArrayAccess {
+  readonly arrayUpper: string;
+  readonly subscripts: FortranSubscript[];
+  readonly mode: "read" | "write";
+  readonly line: number;
+  readonly activeLoops: ReadonlyMap<string, ActiveLoopVarInfo>;
+}
+
+function parseClauseVarLists(clauseText: string, privateVars: Set<string>, reductionVars: Set<string>): void {
+  const privRe = /\b(?:PRIVATE|FIRSTPRIVATE|LASTPRIVATE|LOCAL|LOCAL_INIT)\s*\(([^)]*)\)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = privRe.exec(clauseText)) !== null) {
+    for (const part of splitTopLevelCommas(m[1] ?? "")) {
+      const id = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(part.trim());
+      if (id?.[1]) privateVars.add(id[1].toUpperCase());
+    }
+  }
+  const redRe = /\b(?:REDUCTION|REDUCE)\s*\(([^)]*)\)/gi;
+  while ((m = redRe.exec(clauseText)) !== null) {
+    const inner = m[1] ?? "";
+    const colonIdx = inner.indexOf(":");
+    const varsPart = colonIdx !== -1 ? inner.slice(colonIdx + 1) : inner;
+    for (const part of splitTopLevelCommas(varsPart)) {
+      const id = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(part.trim());
+      if (id?.[1]) reductionVars.add(id[1].toUpperCase());
+    }
+  }
+}
+
+function parseCollapseClause(clauseText: string): number {
+  const m = /\bCOLLAPSE\s*\(\s*(\d+)\s*\)/i.exec(clauseText);
+  if (m?.[1]) {
+    const n = Number.parseInt(m[1], 10);
+    if (Number.isFinite(n) && n >= 1) return n;
+  }
+  return 1;
+}
+
+function splitBalancedParen(text: string, openIdx: number): { inner: string; rest: string } | null {
+  if (text[openIdx] !== "(") return null;
+  let depth = 1;
+  let i = openIdx + 1;
+  while (i < text.length && depth > 0) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+    i++;
+  }
+  if (depth !== 0) return null;
+  return {
+    inner: text.slice(openIdx + 1, i - 1),
+    rest: text.slice(i).trim(),
+  };
+}
+
+function parseDoConcurrentIndices(headerInner: string): LoopIndexSpec[] {
+  let body = headerInner.trim();
+  const dcolIdx = body.indexOf("::");
+  if (dcolIdx !== -1) body = body.slice(dcolIdx + 2).trim();
+  const indices: LoopIndexSpec[] = [];
+  for (const spec of splitTopLevelCommas(body)) {
+    const eqIdx = spec.indexOf("=");
+    if (eqIdx === -1) continue;
+    const loopVar = spec.slice(0, eqIdx).trim().toUpperCase();
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(loopVar)) continue;
+    const rangeParts = splitTopLevelColons(spec.slice(eqIdx + 1));
+    indices.push({
+      loopVar,
+      startExprText: rangeParts[0] || "1",
+      endExprText: rangeParts[1] || "100",
+      stepExprText: rangeParts[2],
+    });
+  }
+  return indices;
+}
+
+function extractMultiDimAffineRaw(
+  expr: FortranExpr,
+  constants: Record<string, number>,
+): { coeffs: Map<string, number>; offset: number } | null {
+  switch (expr.kind) {
+    case "number":
+      return Number.isInteger(expr.value) ? { coeffs: new Map(), offset: Math.trunc(expr.value) } : null;
+    case "var": {
+      const up = expr.name.toUpperCase();
+      if (constants[up] !== undefined) {
+        return { coeffs: new Map(), offset: Math.trunc(constants[up]!) };
+      }
+      return { coeffs: new Map([[up, 1]]), offset: 0 };
+    }
+    case "unary": {
+      const inner = extractMultiDimAffineRaw(expr.expr, constants);
+      if (!inner) return null;
+      if (expr.op !== "-") return inner;
+      const negated = new Map<string, number>();
+      for (const [k, v] of inner.coeffs) negated.set(k, -v);
+      return { coeffs: negated, offset: -inner.offset };
+    }
+    case "binary": {
+      const l = extractMultiDimAffineRaw(expr.left, constants);
+      const r = extractMultiDimAffineRaw(expr.right, constants);
+      if (!l || !r) return null;
+      if (expr.op === "+" || expr.op === "-") {
+        const sign = expr.op === "+" ? 1 : -1;
+        const coeffs = new Map(l.coeffs);
+        for (const [k, v] of r.coeffs) {
+          const next = (coeffs.get(k) ?? 0) + sign * v;
+          if (next === 0) coeffs.delete(k);
+          else coeffs.set(k, next);
+        }
+        return { coeffs, offset: l.offset + sign * r.offset };
+      }
+      if (expr.op === "*") {
+        if (l.coeffs.size === 0) {
+          const coeffs = new Map<string, number>();
+          for (const [k, v] of r.coeffs) coeffs.set(k, v * l.offset);
+          return { coeffs, offset: r.offset * l.offset };
+        }
+        if (r.coeffs.size === 0) {
+          const coeffs = new Map<string, number>();
+          for (const [k, v] of l.coeffs) coeffs.set(k, v * r.offset);
+          return { coeffs, offset: l.offset * r.offset };
+        }
+        return null;
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Verifies single- and multi-dimensional `DO CONCURRENT` and nested `!$OMP PARALLEL DO` loops
+ * for loop-carried array data races using `analyzeMultiDimAffineDependence` from `@modelscript/formal`
+ * (separable GCD + Banerjee interval bounds + witness search).
+ */
+export function verifyFortranLoopParallelSafety(
+  source: string,
+  options: FortranArrayAliasingOptions = {},
+): FortranLoopParallelSafetyReport {
+  const rawLines = source.split(/\r?\n/);
+  const constants: Record<string, number> = { ...(options.moduleConstants ?? {}) };
+  const intervals = new Map<string, NumericalInterval>();
+  if (options.inputBounds) {
+    for (const [k, [lo, hi]] of Object.entries(options.inputBounds)) {
+      intervals.set(k.toUpperCase(), new NumericalInterval(lo, hi));
+    }
+  }
+
+  // Merge physical lines while keeping !$OMP directives intact
+  const logicalLines: RawLine[] = [];
+  let pending = "";
+  let pendingLine = 1;
+  let inCont = false;
+  for (let i = 0; i < rawLines.length; i++) {
+    const lineNo = i + 1;
+    const raw = rawLines[i] ?? "";
+    const trimmedStart = raw.trimStart();
+    if (/^!\$OMP\b/i.test(trimmedStart)) {
+      if (pending) {
+        logicalLines.push({ text: pending, line: pendingLine });
+        pending = "";
+        inCont = false;
+      }
+      if (/^!\$OMP&/i.test(trimmedStart) && logicalLines.length > 0) {
+        const prev = logicalLines.pop()!;
+        const extra = trimmedStart.slice(6).trim();
+        logicalLines.push({ text: `${prev.text} ${extra}`.trim(), line: prev.line });
+      } else {
+        const cleanOmp = trimmedStart.replace(/&\s*$/, "").trim();
+        logicalLines.push({ text: cleanOmp, line: lineNo });
+      }
+      continue;
+    }
+    const stripped = stripInlineComment(raw).trimEnd();
+    if (!stripped.trim()) {
+      if (!inCont) continue;
+    }
+    const hasCont = stripped.endsWith("&");
+    let seg = hasCont ? stripped.slice(0, -1).trimEnd() : stripped;
+    if (inCont && seg.trimStart().startsWith("&")) seg = seg.trimStart().slice(1);
+    if (!inCont) {
+      pendingLine = lineNo;
+      pending = seg.trim();
+    } else {
+      pending = `${pending} ${seg.trim()}`.trim();
+    }
+    if (hasCont) {
+      inCont = true;
+    } else {
+      if (pending) logicalLines.push({ text: pending, line: pendingLine });
+      pending = "";
+      inCont = false;
+    }
+  }
+  if (pending) logicalLines.push({ text: pending, line: pendingLine });
+
+  // Collect constants and parallel loops per unit
+  const loops: ParallelLoopBlock[] = [];
+  let currentUnit = "main";
+  let pendingOmpClauses: { privateVars: Set<string>; reductionVars: Set<string>; collapseCount: number } | null = null;
+
+  for (let idx = 0; idx < logicalLines.length; idx++) {
+    const entry = logicalLines[idx]!;
+    const t = entry.text.trim();
+    const upper = t.toUpperCase();
+
+    const unitM =
+      /^(?:(?:PURE|ELEMENTAL|RECURSIVE|REAL(?:\s*(?:\*\s*\d+|\([^)]*\)))?|INTEGER(?:\s*(?:\*\s*\d+|\([^)]*\)))?|DOUBLE\s+PRECISION|LOGICAL)\s+)*(?:SUBROUTINE|FUNCTION|PROGRAM|MODULE)\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(
+        t,
+      );
+    if (unitM && !/^END\b/i.test(upper)) {
+      currentUnit = unitM[1]!;
+      pendingOmpClauses = null;
+      continue;
+    }
+    if (/^END\s*(?:SUBROUTINE|FUNCTION|PROGRAM|MODULE)\b/i.test(upper)) {
+      pendingOmpClauses = null;
+      continue;
+    }
+
+    // Track PARAMETER constants
+    if (/^PARAMETER\s*\(/i.test(upper)) {
+      const m = /^PARAMETER\s*\((.+)\)$/i.exec(t);
+      if (m?.[1]) {
+        for (const p of splitTopLevelCommas(m[1])) {
+          const eq = p.indexOf("=");
+          if (eq !== -1) {
+            const nm = p.slice(0, eq).trim().toUpperCase();
+            const val = evalConstExprString(p.slice(eq + 1), constants);
+            if (nm && val !== undefined) constants[nm] = val;
+          }
+        }
+      }
+      continue;
+    }
+    if (/::/.test(t) && /\bPARAMETER\b/i.test(t)) {
+      const dcol = t.indexOf("::");
+      for (const item of splitTopLevelCommas(t.slice(dcol + 2))) {
+        const parsed = parseDeclaratorNameAndDims(item);
+        if (parsed?.initText) {
+          const val = evalConstExprString(parsed.initText, constants);
+          if (val !== undefined) constants[parsed.name.toUpperCase()] = val;
+        }
+      }
+      continue;
+    }
+
+    // !$OMP PARALLEL DO [...]
+    if (/^!\$OMP\s+PARALLEL\s+DO\b/i.test(t)) {
+      const priv = new Set<string>();
+      const red = new Set<string>();
+      parseClauseVarLists(t, priv, red);
+      const collapseCount = parseCollapseClause(t);
+      pendingOmpClauses = { privateVars: priv, reductionVars: red, collapseCount };
+      continue;
+    }
+    if (/^!\$OMP\b/i.test(t)) {
+      continue;
+    }
+
+    // DO CONCURRENT (...)
+    const doConcM = /^DO\s+CONCURRENT\s*\(/i.exec(t);
+    if (doConcM) {
+      const openIdx = t.indexOf("(");
+      const splitP = splitBalancedParen(t, openIdx);
+      if (splitP) {
+        const indices = parseDoConcurrentIndices(splitP.inner);
+        if (indices.length > 0) {
+          const privateVars = new Set<string>();
+          const reductionVars = new Set<string>();
+          parseClauseVarLists(splitP.rest, privateVars, reductionVars);
+
+          const bodyLines: RawLine[] = [];
+          let depth = 1;
+          let j = idx + 1;
+          while (j < logicalLines.length && depth > 0) {
+            const innerEntry = logicalLines[j]!;
+            const innerT = innerEntry.text.trim();
+            if (/^DO\b/i.test(innerT)) depth++;
+            else if (/^END\s*DO\b/i.test(innerT)) {
+              depth--;
+              if (depth === 0) break;
+            }
+            bodyLines.push(innerEntry);
+            j++;
+          }
+          loops.push({
+            unitName: currentUnit,
+            loopKind: "do_concurrent",
+            loopVar: indices[0]!.loopVar,
+            indices,
+            collapseCount: indices.length,
+            privateVars,
+            reductionVars,
+            headerLine: entry.line,
+            bodyLines,
+          });
+          idx = j;
+          pendingOmpClauses = null;
+          continue;
+        }
+      }
+    }
+
+    // !$OMP PARALLEL DO followed by DO var = start, end [, step]
+    if (pendingOmpClauses) {
+      const doM = /^DO\s+(?:\d+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/i.exec(t);
+      if (doM?.[1] && doM[2]) {
+        const loopVar = doM[1].toUpperCase();
+        const boundsParts = splitTopLevelCommas(doM[2]);
+        const spec: LoopIndexSpec = {
+          loopVar,
+          startExprText: boundsParts[0] ?? "1",
+          endExprText: boundsParts[1] ?? "100",
+          stepExprText: boundsParts[2],
+        };
+        const bodyLines: RawLine[] = [];
+        let depth = 1;
+        let j = idx + 1;
+        while (j < logicalLines.length && depth > 0) {
+          const innerEntry = logicalLines[j]!;
+          const innerT = innerEntry.text.trim();
+          if (/^DO\b/i.test(innerT)) depth++;
+          else if (/^END\s*DO\b/i.test(innerT)) {
+            depth--;
+            if (depth === 0) break;
+          }
+          bodyLines.push(innerEntry);
+          j++;
+        }
+        loops.push({
+          unitName: currentUnit,
+          loopKind: "omp_parallel_do",
+          loopVar,
+          indices: [spec],
+          collapseCount: pendingOmpClauses.collapseCount,
+          privateVars: pendingOmpClauses.privateVars,
+          reductionVars: pendingOmpClauses.reductionVars,
+          headerLine: entry.line,
+          bodyLines,
+        });
+        idx = j;
+      }
+      pendingOmpClauses = null;
+    }
+  }
+
+  const buildLoopVarInfo = (spec: LoopIndexSpec, isParallel: boolean): ActiveLoopVarInfo => {
+    const startIv = evalExprInterval(parseExprText(spec.startExprText), constants, intervals);
+    const endIv = evalExprInterval(parseExprText(spec.endExprText), constants, intervals);
+    const stepConst = spec.stepExprText ? evalConstExprString(spec.stepExprText, constants) : 1;
+    const step = stepConst !== undefined && stepConst !== 0 ? stepConst : 1;
+
+    const rawLow = Number.isFinite(startIv.low) ? Math.trunc(startIv.low) : 1;
+    const rawHigh = Number.isFinite(endIv.high) ? Math.trunc(endIv.high) : 100;
+    const isNormalized = step !== 1;
+    const bounds = isNormalized
+      ? step > 0
+        ? new NumericalInterval(0, Math.floor((rawHigh - rawLow) / step))
+        : new NumericalInterval(0, Math.floor((rawLow - rawHigh) / -step))
+      : new NumericalInterval(rawLow, rawHigh);
+    return {
+      loopVar: spec.loopVar,
+      bounds,
+      rawLow,
+      step,
+      isNormalized,
+      isParallel,
+    };
+  };
+
+  const diagnostics: FortranLoopRaceDiagnostic[] = [];
+  const checks: RTECheckResult[] = [];
+  let nextInstId = options.startInstId ?? 35000;
+  let provenRaceFreeLoops = 0;
+
+  const collectReads = (
+    expr: FortranExpr,
+    line: number,
+    activeLoops: ReadonlyMap<string, ActiveLoopVarInfo>,
+    out: RecordedArrayAccess[],
+  ): void => {
+    switch (expr.kind) {
+      case "arrayAccess": {
+        const up = expr.name.toUpperCase();
+        out.push({ arrayUpper: up, subscripts: expr.subscripts, mode: "read", line, activeLoops });
+        for (const s of expr.subscripts) {
+          if (s.kind === "index") collectReads(s.expr, line, activeLoops, out);
+          else {
+            if (s.start) collectReads(s.start, line, activeLoops, out);
+            if (s.end) collectReads(s.end, line, activeLoops, out);
+            if (s.stride) collectReads(s.stride, line, activeLoops, out);
+          }
+        }
+        return;
+      }
+      case "unary":
+        collectReads(expr.expr, line, activeLoops, out);
+        return;
+      case "binary":
+        collectReads(expr.left, line, activeLoops, out);
+        collectReads(expr.right, line, activeLoops, out);
+        return;
+      case "math":
+        for (const a of expr.args) collectReads(a, line, activeLoops, out);
+        return;
+      case "arrayConstructor":
+        for (const el of expr.elements) collectReads(el, line, activeLoops, out);
+        return;
+      default:
+        return;
+    }
+  };
+
+  const collectStmtAccesses = (
+    stmts: readonly FortranStmt[],
+    line: number,
+    activeLoops: ReadonlyMap<string, ActiveLoopVarInfo>,
+    out: RecordedArrayAccess[],
+  ): void => {
+    for (const st of stmts) {
+      if (st.kind === "assign") {
+        collectReads(st.expr, line, activeLoops, out);
+        if (st.target.type === "array") {
+          for (const sub of st.target.subscripts) {
+            if (sub.kind === "index") collectReads(sub.expr, line, activeLoops, out);
+          }
+          out.push({
+            arrayUpper: st.target.name.toUpperCase(),
+            subscripts: st.target.subscripts,
+            mode: "write",
+            line,
+            activeLoops,
+          });
+        }
+      } else if (st.kind === "call") {
+        for (const a of st.args) collectReads(a, line, activeLoops, out);
+      } else if (st.kind === "if") {
+        collectReads(st.condition, line, activeLoops, out);
+        collectStmtAccesses(st.thenBody, line, activeLoops, out);
+        if (st.elseBody) collectStmtAccesses(st.elseBody, line, activeLoops, out);
+      }
+    }
+  };
+
+  for (const loop of loops) {
+    const loopStack: ActiveLoopVarInfo[] = loop.indices.map((spec) => buildLoopVarInfo(spec, true));
+    const snapshotActiveLoops = (): Map<string, ActiveLoopVarInfo> => {
+      const m = new Map<string, ActiveLoopVarInfo>();
+      for (const info of loopStack) {
+        m.set(info.loopVar, info);
+      }
+      return m;
+    };
+
+    const accesses: RecordedArrayAccess[] = [];
+    const nestedKindStack: ("do" | "do_concurrent")[] = [];
+
+    for (const bodyEntry of loop.bodyLines) {
+      const bt = bodyEntry.text.trim();
+      if (!bt || /^!\$OMP\b/i.test(bt)) continue;
+
+      const innerDoConcM = /^DO\s+CONCURRENT\s*\(/i.exec(bt);
+      if (innerDoConcM) {
+        const openIdx = bt.indexOf("(");
+        const splitP = splitBalancedParen(bt, openIdx);
+        const innerIndices = splitP ? parseDoConcurrentIndices(splitP.inner) : [];
+        for (const sp of innerIndices) {
+          loopStack.push(buildLoopVarInfo(sp, true));
+        }
+        nestedKindStack.push("do_concurrent");
+        continue;
+      }
+
+      const innerDoM = /^DO\s+(?:\d+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/i.exec(bt);
+      if (innerDoM?.[1] && innerDoM[2]) {
+        const innerVar = innerDoM[1].toUpperCase();
+        const parts = splitTopLevelCommas(innerDoM[2]);
+        const isParallelInner = loop.loopKind === "omp_parallel_do" && loopStack.length < loop.collapseCount;
+        loopStack.push(
+          buildLoopVarInfo(
+            {
+              loopVar: innerVar,
+              startExprText: parts[0] ?? "1",
+              endExprText: parts[1] ?? "100",
+              stepExprText: parts[2],
+            },
+            isParallelInner,
+          ),
+        );
+        nestedKindStack.push("do");
+        continue;
+      }
+
+      if (/^END\s*DO\b/i.test(bt)) {
+        const poppedKind = nestedKindStack.pop();
+        if (poppedKind && loopStack.length > loop.indices.length) {
+          loopStack.pop();
+        }
+        continue;
+      }
+
+      let parsed: FortranStmt[] = [];
+      try {
+        parsed = parseFortranScript(bt);
+      } catch {
+        parsed = [];
+      }
+      if (parsed.length > 0) {
+        collectStmtAccesses(parsed, bodyEntry.line, snapshotActiveLoops(), accesses);
+      }
+    }
+
+    const toMultiDimAffineSubscript = (
+      subscripts: readonly FortranSubscript[],
+      activeLoops: ReadonlyMap<string, ActiveLoopVarInfo>,
+    ): MultiDimAffineSubscript | null => {
+      const dims: MultiDimAffineExpr[] = [];
+      for (const sub of subscripts) {
+        if (sub.kind !== "index") return null;
+        const raw = extractMultiDimAffineRaw(sub.expr, constants);
+        if (!raw) return null;
+        const terms: MultiDimAffineTerm[] = [];
+        let offset = raw.offset;
+        for (const [varUpper, coeff] of raw.coeffs) {
+          const info = activeLoops.get(varUpper);
+          if (!info) return null;
+          if (info.isNormalized) {
+            terms.push({ coeff: coeff * info.step, loopVar: varUpper });
+            offset += coeff * info.rawLow;
+          } else {
+            terms.push({ coeff, loopVar: varUpper });
+          }
+        }
+        dims.push({ terms, offset });
+      }
+      return dims;
+    };
+
+    let loopHasRace = false;
+    const seenPairs = new Set<string>();
+
+    for (let wIdx = 0; wIdx < accesses.length; wIdx++) {
+      const w = accesses[wIdx]!;
+      if (w.mode !== "write") continue;
+      if (loop.privateVars.has(w.arrayUpper) || loop.reductionVars.has(w.arrayUpper)) continue;
+
+      const wSub = toMultiDimAffineSubscript(w.subscripts, w.activeLoops);
+      if (!wSub || wSub.length === 0) continue;
+
+      for (let oIdx = 0; oIdx < accesses.length; oIdx++) {
+        const o = accesses[oIdx]!;
+        if (o.arrayUpper !== w.arrayUpper) continue;
+        if (o.mode === "write" && oIdx < wIdx) continue;
+        if (w.subscripts.length !== o.subscripts.length || w.subscripts.length === 0) continue;
+
+        const pairKey = `${w.arrayUpper}:${w.line}:${o.line}:${wIdx === oIdx ? "self" : o.mode}`;
+        if (seenPairs.has(pairKey)) continue;
+
+        const oSub = toMultiDimAffineSubscript(o.subscripts, o.activeLoops);
+        if (!oSub || oSub.length !== wSub.length) continue;
+
+        const boundsByVar = new Map<string, NumericalInterval>();
+        const combinedLoops = new Map<string, ActiveLoopVarInfo>();
+        for (const [k, info] of w.activeLoops) {
+          boundsByVar.set(k.toLowerCase(), info.bounds);
+          combinedLoops.set(k, info);
+        }
+        for (const [k, info] of o.activeLoops) {
+          if (!boundsByVar.has(k.toLowerCase())) {
+            boundsByVar.set(k.toLowerCase(), info.bounds);
+            combinedLoops.set(k, info);
+          }
+        }
+
+        const dep = analyzeMultiDimAffineDependence(wSub, oSub, boundsByVar);
+        if (!dep.dependent) continue;
+
+        const mappedMultiWitness: Record<string, { readonly i: number; readonly j: number }> = {};
+        if (dep.witness) {
+          for (const [varLower, wPair] of Object.entries(dep.witness)) {
+            const info = combinedLoops.get(varLower.toUpperCase());
+            if (info && info.isNormalized) {
+              mappedMultiWitness[varLower] = {
+                i: info.rawLow + wPair.i * info.step,
+                j: info.rawLow + wPair.j * info.step,
+              };
+            } else {
+              mappedMultiWitness[varLower] = wPair;
+            }
+          }
+        }
+
+        // For nested loops where only outer loop(s) are parallel (e.g. !$OMP PARALLEL DO without COLLAPSE),
+        // if every parallel loop variable is forced identical (i === j), distinct threads cannot collide.
+        const parallelInfos = Array.from(combinedLoops.values()).filter((info) => info.isParallel);
+        if (parallelInfos.length > 0) {
+          const allParallelForcedSame = parallelInfos.every((info) => {
+            const wv = mappedMultiWitness[info.loopVar.toLowerCase()];
+            return wv !== undefined && wv.i === wv.j;
+          });
+          if (allParallelForcedSame) continue;
+        }
+
+        // Choose primary witness preferring a parallel loop variable with i !== j
+        let primaryWitness: { readonly i: number; readonly j: number } | undefined;
+        let primaryLoopVar = loop.loopVar;
+        for (const info of parallelInfos) {
+          const wv = mappedMultiWitness[info.loopVar.toLowerCase()];
+          if (wv && wv.i !== wv.j) {
+            primaryWitness = wv;
+            primaryLoopVar = info.loopVar;
+            break;
+          }
+        }
+        if (!primaryWitness) {
+          for (const [varLower, wv] of Object.entries(mappedMultiWitness)) {
+            if (wv.i !== wv.j) {
+              primaryWitness = wv;
+              primaryLoopVar = varLower.toUpperCase();
+              break;
+            }
+          }
+        }
+        if (!primaryWitness && Object.keys(mappedMultiWitness).length > 0) {
+          const firstEntry = Object.entries(mappedMultiWitness)[0]!;
+          primaryWitness = firstEntry[1];
+          primaryLoopVar = firstEntry[0].toUpperCase();
+        }
+
+        seenPairs.add(pairKey);
+        loopHasRace = true;
+        const accessKind: "RAW" | "WAR" | "WAW" = o.mode === "write" ? "WAW" : w.line <= o.line ? "RAW" : "WAR";
+        const witnessStr = primaryWitness ? ` at iterations (i=${primaryWitness.i}, j=${primaryWitness.j})` : "";
+        const loopHeaderVars = loop.indices.map((ind) => ind.loopVar).join(", ");
+        const msg = `Loop-carried ${accessKind} data race on '${w.arrayUpper}' in ${loop.loopKind === "do_concurrent" ? "DO CONCURRENT" : "!$OMP PARALLEL DO"} (${loopHeaderVars})${witnessStr} between lines ${w.line} and ${o.line}.`;
+
+        diagnostics.push({
+          code: "F_VERIFY_LOOP_RACE",
+          unitName: loop.unitName,
+          arrayName: w.arrayUpper,
+          loopKind: loop.loopKind,
+          loopVar: primaryLoopVar,
+          line: w.line,
+          writeLine: w.line,
+          otherLine: o.line,
+          accessKind,
+          ...(primaryWitness ? { witness: primaryWitness } : {}),
+          ...(Object.keys(mappedMultiWitness).length > 0 ? { multiDimWitness: mappedMultiWitness } : {}),
+          message: msg,
+        });
+        checks.push({
+          instId: nextInstId++,
+          category: "alias_violation",
+          verdict: "definite_bug",
+          description: `[F_VERIFY_LOOP_RACE] ${msg}`,
+          astNodeId: w.line,
+          ...(primaryWitness ? { witnessValues: { i: String(primaryWitness.i), j: String(primaryWitness.j) } } : {}),
+        });
+      }
+    }
+
+    if (!loopHasRace) {
+      provenRaceFreeLoops++;
+      checks.push({
+        instId: nextInstId++,
+        category: "alias_violation",
+        verdict: "proven_safe",
+        description: `Parallel loop (${loop.loopKind === "do_concurrent" ? "DO CONCURRENT" : "!$OMP PARALLEL DO"} ${loop.indices.map((ind) => ind.loopVar).join(", ")}) on line ${loop.headerLine} proven race-free.`,
+        astNodeId: loop.headerLine,
+      });
+    }
+  }
+
+  return {
+    parallelLoopsAnalyzed: loops.length,
+    provenRaceFreeLoops,
+    diagnostics,
+    checks,
+    isCertifiedSafe: diagnostics.length === 0,
   };
 }

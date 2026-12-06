@@ -244,6 +244,7 @@ export function runCoordinator() {
 
   let shardIndex = null;
   let totalShards = null;
+  let finalizeShardDirs = null;
   if (shardSpec) {
     const parts = shardSpec.split("/");
     const k = parseInt(parts[0], 10);
@@ -349,10 +350,36 @@ export function runCoordinator() {
     const chosenProjects = shards[shardIndex - 1] || [];
     const chosenDirs = chosenProjects.map((name) => projectDirMap.get(name)).filter(Boolean);
 
-    if (writeDirs) {
+    const writeBuiltDirs = (extraDirs = []) => {
+      if (!writeDirs) return;
       const outPath = path.resolve(repoRoot, writeDirs);
       fs.mkdirSync(path.dirname(outPath), { recursive: true });
-      fs.writeFileSync(outPath, chosenDirs.join("\n") + (chosenDirs.length ? "\n" : ""), "utf-8");
+      const merged = Array.from(new Set([...chosenDirs, ...extraDirs])).sort((a, b) => a.localeCompare(b));
+      fs.writeFileSync(outPath, merged.join("\n") + (merged.length ? "\n" : ""), "utf-8");
+    };
+
+    const preExistingDistDirs = new Set();
+    if (writeDirs && !dryRun && chosenProjects.length > 0) {
+      for (const relDir of projectDirMap.values()) {
+        if (fs.existsSync(path.join(repoRoot, relDir, "dist"))) {
+          preExistingDistDirs.add(relDir);
+        }
+      }
+    }
+
+    finalizeShardDirs = () => {
+      if (!writeDirs) return;
+      const newlyBuilt = [];
+      for (const relDir of projectDirMap.values()) {
+        if (!preExistingDistDirs.has(relDir) && fs.existsSync(path.join(repoRoot, relDir, "dist"))) {
+          newlyBuilt.push(relDir);
+        }
+      }
+      writeBuiltDirs(newlyBuilt);
+    };
+
+    if (writeDirs) {
+      writeBuiltDirs();
     }
 
     console.log(
@@ -444,6 +471,7 @@ export function runCoordinator() {
         if (nxRes.status !== 0) {
           process.exit(nxRes.status ?? 1);
         }
+        finalizeShardDirs();
       }
 
       if (batchLangDirs.length > 0) {
@@ -459,6 +487,9 @@ export function runCoordinator() {
           env,
         });
         child.on("exit", (code, signal) => {
+          if (!signal && (code ?? 0) === 0) {
+            finalizeShardDirs();
+          }
           if (signal) process.kill(process.pid, signal);
           else process.exit(code ?? 0);
         });
@@ -509,6 +540,9 @@ export function runCoordinator() {
   });
 
   child.on("exit", (code, signal) => {
+    if (!signal && (code ?? 0) === 0 && finalizeShardDirs) {
+      finalizeShardDirs();
+    }
     if (signal) {
       process.kill(process.pid, signal);
     } else {

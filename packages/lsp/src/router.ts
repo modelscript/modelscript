@@ -69,6 +69,7 @@ export function registerAllLspProviders(context: LspContext): void {
     documents,
     validationService.documentLSPBridges,
     documentManager.documentTrees,
+    workspaceManager,
   );
 
   registerHoverProvider(connection, documents, validationService, context);

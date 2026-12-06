@@ -1,8 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export * from "./bfo_vocabulary.js";
+export { bgpIndexRemoveFact, compactBgpIndex } from "./bgp-engine.js";
+export * from "./biochem_packs.js";
+export * from "./bisimulation_checker.js";
+export * from "./component_catalog.js";
+export * from "./conformance_suite.js";
+export * from "./domain_packs.js";
+export * from "./dred_engine.js";
+export * from "./engineering_domain_packs.js";
+export * from "./engineering_rules.js";
+export * from "./federated_dossier.js";
+export * from "./hypergraph_bridge.js";
+export * from "./incremental_audit.js";
+export * from "./language_adapters.js";
+export * from "./manufacturing_shacl.js";
 export * from "./paged_store.js";
 export * from "./parallel_reasoner.js";
+export * from "./policy_store.js";
+export * from "./polyglot_audit.js";
+export * from "./probabilistic_ontology.js";
+export * from "./rdf_export.js";
+export * from "./semantic_attestation.js";
+export * from "./semantic_blast_radius.js";
+export * from "./semantic_history.js";
 export * from "./semantic_projector.js";
+export * from "./semantic_repairs.js";
+export * from "./snapshot_persistence.js";
+export * from "./source_enricher.js";
+export * from "./swrl_int_engine.js";
 export * from "./symbol-types.js";
+export * from "./temporal_bridge.js";
+export * from "./verification_feedback.js";
+export * from "./warm_start_snapshot.js";
+export type { OntologyAccelerator } from "./wasm-reasoner.js";
 export * from "./wasm_ontology.js";

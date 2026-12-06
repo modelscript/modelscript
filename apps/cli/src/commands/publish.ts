@@ -136,6 +136,12 @@ export const Publish: CommandModule<{}, PublishArgs> = {
           const parsed = parseModelScriptYaml(readFileSync(manifestPath, "utf-8"), manifestPath);
           name = parsed.name;
           version = parsed.version || "0.0.0";
+          if (parsed.manufacturing) {
+            const mfg = parsed.manufacturing;
+            const targetsInfo = mfg.targets?.length ? ` targets=[${mfg.targets.join(", ")}]` : "";
+            const certInfo = mfg.qualification?.certified ? " [certified]" : "";
+            console.log(`🏭 Validated manufacturing manifest: kind=${mfg.kind}${targetsInfo}${certInfo}`);
+          }
         } catch (err) {
           console.error(`Error: Failed to parse ${manifestPath}: ${err instanceof Error ? err.message : err}`);
           process.exit(1);

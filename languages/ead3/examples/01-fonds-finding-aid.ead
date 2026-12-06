@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ead xmlns="http://ead3.archivists.org/schema/">
+  <control>
+    <recordid instanceurl="https://archives.example.org/records/MS-1958">MS-1958</recordid>
+    <filedesc>
+      <titlestmt>
+        <titleproper>Ada Lovelace Correspondence and Analytical Engine Notes</titleproper>
+      </titlestmt>
+    </filedesc>
+  </control>
+  <archdesc level="fonds">
+    <did>
+      <unittitle>Ada Lovelace Papers</unittitle>
+      <unitdate normal="1834/1852">1834-1852</unitdate>
+      <unitid>MS-1958</unitid>
+    </did>
+    <dsc>
+      <c level="series">
+        <did>
+          <unittitle>Series I: Mathematical Correspondence</unittitle>
+          <unitdate normal="1840/1844">1840-1844</unitdate>
+        </did>
+        <c level="file">
+          <did>
+            <unittitle>Letters to Charles Babbage</unittitle>
+            <unitdate normal="1843">1843</unitdate>
+          </did>
+          <c level="item">
+            <did>
+              <unittitle>Note G: Bernoulli Numbers Algorithm Draft</unittitle>
+              <unitdate normal="1843-07">July 1843</unitdate>
+            </did>
+          </c>
+        </c>
+      </c>
+    </dsc>
+  </archdesc>
+</ead>

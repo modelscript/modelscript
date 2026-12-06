@@ -28,7 +28,9 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<GtSuiteTabId>("schematic");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<GtSuiteTabId>(() => (isInspectorMode ? "parts" : "schematic"));
+  const effectiveTab: GtSuiteTabId = isInspectorMode && activeTab === "schematic" ? "parts" : activeTab;
 
   const computed = useMemo(() => {
     if (!code.trim()) {
@@ -109,7 +111,7 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "GT-SUITE", tone: "info" }}
         actions={
           <>
-            {activeTab === "schematic" && host.exportFile && (
+            {effectiveTab === "schematic" && host.exportFile && (
               <PanelButton
                 onClick={() => host.exportFile?.("gtsuite-schematic.svg", svg, "image/svg+xml")}
                 disabled={!svg}
@@ -132,17 +134,25 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<GtSuiteTabId>
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelect={setActiveTab}
-        tabs={[
-          { id: "schematic", label: "System Schematic" },
-          { id: "parts", label: "Components", count: computed.model?.components?.length ?? 0 },
-          { id: "connections", label: "Connections", count: computed.model?.connections?.length ?? 0 },
-          { id: "lints", label: "Lints", count: computed.lints.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "parts", label: "Components", count: computed.model?.components?.length ?? 0 },
+                { id: "connections", label: "Connections", count: computed.model?.connections?.length ?? 0 },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+            : [
+                { id: "schematic", label: "System Schematic" },
+                { id: "parts", label: "Components", count: computed.model?.components?.length ?? 0 },
+                { id: "connections", label: "Connections", count: computed.model?.connections?.length ?? 0 },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+        }
       />
 
-      {activeTab === "schematic" && (
+      {effectiveTab === "schematic" && (
         <PanelSvgStage
           svg={svg}
           onRevealLine={host.onRevealLine}
@@ -150,7 +160,7 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "parts" && (
+      {effectiveTab === "parts" && (
         <PanelDataGrid
           rows={components}
           columns={componentColumns}
@@ -160,7 +170,7 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "connections" && (
+      {effectiveTab === "connections" && (
         <PanelDataGrid
           rows={connections}
           columns={connectionColumns}
@@ -170,7 +180,7 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "lints" && (
+      {effectiveTab === "lints" && (
         <div
           style={{
             flex: 1,

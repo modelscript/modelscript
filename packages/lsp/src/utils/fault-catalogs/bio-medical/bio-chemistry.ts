@@ -294,15 +294,15 @@ export const BIO_CHEMISTRY_FAULTS: Record<string, readonly FaultDefinition[]> = 
       },
     },
     {
-      id: "twin-drift",
-      title: "@twin cross-file parameter drift",
-      description: "Injects an undeclared parameter override V_twin_missing in @twin alignment (M9422)",
+      id: "thread-drift",
+      title: "@thread cross-file parameter drift",
+      description: "Injects an undeclared parameter override V_thread_missing in @thread alignment (M9422)",
       category: "digital-thread",
       code: "M9422",
       anchor: {
         fallbackRegex: /^OUTPUT:/m,
         position: "before",
-        snippet: "; @twin: V <-> PKModel::Compartment.Volume_L\nV_override = -5.0 * V_twin_missing\n",
+        snippet: "; @thread: V <-> PKModel::Compartment.Volume_L\nV_override = -5.0 * V_thread_missing\n",
       },
     },
     {

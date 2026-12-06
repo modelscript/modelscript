@@ -10,14 +10,16 @@ import {
   Variability,
   VarType,
   varTypeName,
+  type DaeDiagnostic,
   type SymbolEntry,
+  type SymbolId,
 } from "@modelscript/runtime";
 import { type SyntaxNode } from "../../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../../errors.js";
-import { resolveQualified } from "../../../queries.js";
+import { getShortClassSpecifierNode, resolveQualified } from "../../../queries.js";
 import { getElementDiagRange } from "../../support/range-utils.js";
 import { getFlatteningState, getNamedArrayShape, setExprArrayShape } from "../../support/state.js";
-import type { LoweringContext } from "../../types.js";
+import type { ComponentInstanceData, LoweringContext } from "../../types.js";
 import {
   findOperatorRecordComponentType,
   getArrayCtorElements,
@@ -33,14 +35,27 @@ import {
   isAsciiDigitsOnly,
   isDottedIdentifierChain,
   resolveScopedName,
+  stripLeadingDots,
 } from "../cst-utils.js";
 import { castToRealExpr, evalDaeExpr, exprContainsNonConstantRef, getExprDims, isRealExpr } from "../eval.js";
-import { vectorizeFunctionCall } from "../functions.js";
+import { getSymbolQualifiedName, vectorizeFunctionCall } from "../functions.js";
+import { isScalarRecordCallExpr, lowerResolvedUserFunctionCall } from "./function-calls/user-function-lowering.js";
 
-import { asStateExt, collectCstIdentifiers, cstHasTokenText, getDaeExtMeta } from "./helpers.js";
+import {
+  asDaeExt,
+  asFlattenerExt,
+  asStateExt,
+  collectCstIdentifiers,
+  cstHasTokenText,
+  findLastItem,
+  getDaeExtMeta,
+} from "./helpers.js";
 import type {
   BuiltinCallParams,
+  EffectiveModLike,
+  LowererDaeExt,
   LowerExprFn,
+  ModArgLike,
   NameResolver,
   OperatorFnData,
   OverconstrainedGraphExt,
@@ -517,9 +532,339 @@ export function lowerSpecialBuiltinCSTExpression(
   return null;
 }
 
+/**
+ * Resolves component-scoped function calls (including `outer` -> `inner` components
+ * such as `world.gravityAcceleration(...)` and `redeclare function` modifiers on components).
+ */
+function tryLowerComponentFunctionCall(params: BuiltinCallParams): number | null {
+  const { node, cleanFnName, argExprIds, argNodes, namedArgs, dae, ctx, state } = params;
+  const { prefix = "", db, flattener } = ctx;
+  if (!db || !flattener || dae.classKind === "function") return null;
+  if (!cleanFnName || cleanFnName.startsWith(".") || !cleanFnName.includes(".")) return null;
+
+  const parts = cleanFnName.split(".");
+  if (parts.length < 2) return null;
+  const compPath = parts.slice(0, -1).join(".");
+  const fnBaseName = parts[parts.length - 1]!;
+  if (!compPath || !fnBaseName) return null;
+
+  const currentScope = flattener.currentClassId ?? flattener.currentRootClassId;
+  const rootClassId = flattener.currentRootClassId;
+  if (!currentScope || !rootClassId) return null;
+
+  const scopedCompPath = prefix ? `${prefix}.${compPath}` : compPath;
+  let mappedInner = state.outerToInner?.get(scopedCompPath);
+  const firstInScope = db.query<(n: string) => SymbolEntry | null>("resolveName", currentScope)?.(parts[0]!);
+  if (!mappedInner && (!firstInScope || firstInScope.kind !== "Component")) {
+    return null;
+  }
+
+  let isOuterComp = Boolean(mappedInner);
+  if (!mappedInner && firstInScope?.kind === "Component") {
+    const firstCi = db.query<ComponentInstanceData>("componentInstance", firstInScope.id);
+    if (firstCi?.isOuter) {
+      isOuterComp = true;
+      if (parts.length === 2) {
+        const innerGlobal = flattener.innerDeclarations?.get("")?.get(parts[0]!);
+        if (innerGlobal) mappedInner = innerGlobal;
+      }
+    }
+  }
+
+  const targetCompPath = mappedInner ?? scopedCompPath;
+  const targetParts = targetCompPath.split(".");
+
+  // Walk targetCompPath from rootClassId to collect component class and effective modifications
+  let curClassId: SymbolId | null = rootClassId;
+  let targetCompEntry: SymbolEntry | null = null;
+  let targetCompClassId: SymbolId | null = null;
+  let parentNestedMods: ModArgLike[] = [];
+  let compMods: ModArgLike[] = [];
+
+  for (let i = 0; i < targetParts.length && curClassId; i++) {
+    const seg = targetParts[i]!;
+    let compEntry: SymbolEntry | null =
+      db.query<(n: string) => SymbolEntry | null>("resolveName", curClassId)?.(seg) ?? null;
+    if ((!compEntry || compEntry.kind !== "Component") && i === 0) {
+      const implicitInners = (flattener as unknown as { implicitInners?: { name: string; classId: SymbolId }[] })
+        .implicitInners;
+      const imp = implicitInners?.find((im) => im.name === seg);
+      if (imp) {
+        targetCompEntry = null;
+        targetCompClassId = imp.classId;
+        compEntry = null;
+        if (i === targetParts.length - 1) {
+          compMods = [];
+          break;
+        }
+        curClassId = imp.classId;
+        continue;
+      }
+    }
+    if (!compEntry || compEntry.kind !== "Component") {
+      return null;
+    }
+
+    const segModsFromParent = parentNestedMods.filter((m) => !m.isBreak && m.name === seg);
+    const redeclSeg = findLastItem(segModsFromParent, (m) =>
+      Boolean(m.isRedeclare || (m as ModArgLike).isRedeclaration || m.redeclaredTypeSpecifier || m.redeclaredClassId),
+    );
+    const effMod = db.query<EffectiveModLike | null>("effectiveModification", compEntry.id);
+    const mergedSegArgs: ModArgLike[] = [...(effMod?.args ?? [])];
+    for (const pm of segModsFromParent) {
+      if (pm.nestedArgs?.length) mergedSegArgs.push(...pm.nestedArgs);
+      if (pm.args?.length) mergedSegArgs.push(...pm.args);
+    }
+
+    let segClassId: SymbolId | null = db.query<SymbolId | null>("classInstance", compEntry.id) ?? null;
+    if (redeclSeg?.redeclaredClassId) {
+      segClassId = redeclSeg.redeclaredClassId;
+    } else if (redeclSeg?.redeclaredTypeSpecifier) {
+      const spec = stripLeadingDots(redeclSeg.redeclaredTypeSpecifier);
+      const specScope: SymbolId = redeclSeg.evaluationScopeId ?? redeclSeg.ownerClassId ?? curClassId;
+      const specSym: SymbolEntry | null =
+        db.query<(n: string) => SymbolEntry | null>("resolveName", specScope)?.(spec) ??
+        db.query<(n: string) => SymbolEntry | null>("resolveName", rootClassId)?.(spec) ??
+        null;
+      if (specSym && (specSym.kind === "Class" || specSym.kind === "Function")) {
+        segClassId = specSym.id;
+      }
+    } else if (!segClassId) {
+      const ci = db.query<ComponentInstanceData>("componentInstance", compEntry.id);
+      const tSpec = ci?.typeSpecifier ? stripLeadingDots(ci.typeSpecifier) : null;
+      if (tSpec) {
+        const tSym = db.query<(n: string) => SymbolEntry | null>("resolveName", curClassId)?.(tSpec);
+        if (tSym) segClassId = tSym.id;
+      }
+    }
+
+    if (i === targetParts.length - 1) {
+      targetCompEntry = compEntry;
+      targetCompClassId = segClassId;
+      compMods = mergedSegArgs;
+    } else {
+      parentNestedMods = mergedSegArgs;
+      curClassId = segClassId;
+    }
+  }
+
+  if (!targetCompClassId) return null;
+
+  const redeclArg = findLastItem(
+    compMods,
+    (a) =>
+      !a.isBreak &&
+      a.name === fnBaseName &&
+      Boolean(a.isRedeclare || a.isRedeclaration || a.redeclaredTypeSpecifier || a.redeclaredClassId),
+  );
+  const memberFn = db.query<(n: string) => SymbolEntry | null>("resolveName", targetCompClassId)?.(fnBaseName) ?? null;
+  const memberCst = memberFn ? db.cstNode(memberFn.id) : null;
+  const isMemberShortFunc = Boolean(memberCst && getShortClassSpecifierNode(memberCst));
+
+  if (!isOuterComp && !redeclArg && !isMemberShortFunc) {
+    return null;
+  }
+
+  let matchingFnSym: SymbolEntry | null = null;
+  let enclosingScopeId: SymbolId = targetCompClassId;
+  let extraModifiers: ModArgLike[] | undefined;
+
+  if (redeclArg) {
+    let redeclSym: SymbolEntry | null = redeclArg.redeclaredClassId
+      ? (db.symbol(redeclArg.redeclaredClassId) ?? null)
+      : null;
+    if (!redeclSym && redeclArg.redeclaredTypeSpecifier) {
+      const rawSpec = stripLeadingDots(redeclArg.redeclaredTypeSpecifier);
+      const lookupScope =
+        redeclArg.evaluationScopeId ?? redeclArg.ownerClassId ?? targetCompEntry?.parentId ?? rootClassId;
+      redeclSym =
+        db.query<(n: string) => SymbolEntry | null>("resolveName", lookupScope)?.(rawSpec) ??
+        db.query<(n: string) => SymbolEntry | null>("resolveName", rootClassId)?.(rawSpec) ??
+        db.byName(rawSpec.split(".").pop()!).find((e) => {
+          if ((e.kind !== "Class" && e.kind !== "Function") || !flattener.isFunctionSym?.(e)) return false;
+          if (!rawSpec.includes(".")) return true;
+          const qn = getSymbolQualifiedName(db, e.id);
+          return qn === rawSpec || qn.endsWith(`.${rawSpec}`);
+        }) ??
+        null;
+    }
+    if (
+      redeclSym &&
+      (redeclSym.kind === "Class" || redeclSym.kind === "Function") &&
+      flattener.isFunctionSym?.(redeclSym)
+    ) {
+      matchingFnSym = redeclSym;
+      enclosingScopeId =
+        redeclArg.evaluationScopeId ?? redeclArg.ownerClassId ?? targetCompEntry?.parentId ?? rootClassId;
+      const rawSub = [...(redeclArg.nestedArgs ?? []), ...(redeclArg.args ?? [])];
+      if (rawSub.length > 0) {
+        extraModifiers = rawSub.map((sa) => ({
+          ...sa,
+          ownerClassId: sa.ownerClassId ?? redeclSym!.id,
+          evaluationScopeId: sa.evaluationScopeId ?? enclosingScopeId,
+        }));
+      }
+    }
+  }
+
+  if (!matchingFnSym) {
+    if (
+      memberFn &&
+      (memberFn.kind === "Class" || memberFn.kind === "Function") &&
+      flattener.isFunctionSym?.(memberFn)
+    ) {
+      matchingFnSym = memberFn;
+      enclosingScopeId = targetCompClassId;
+      if (isMemberShortFunc) {
+        const shortMod = db.query<EffectiveModLike | null>("effectiveModification", memberFn.id);
+        if (shortMod?.args && shortMod.args.length > 0) {
+          let rootDaeForMod: LowererDaeExt = asDaeExt(flattener.currentRootDae ?? dae);
+          while (rootDaeForMod.parentDae) rootDaeForMod = rootDaeForMod.parentDae;
+          const rootEvalParams = getFlatteningState(rootDaeForMod as unknown as DAEBuilder).evaluatedParams;
+          const rewritten: ModArgLike[] = [];
+          for (const sa of shortMod.args) {
+            if (sa.isBreak || sa.value?.kind !== "expression" || !sa.value.text) continue;
+            const rawText = sa.value.text.trim();
+            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(rawText)) {
+              const targetVarName = `${targetCompPath}.${rawText}`;
+              const tIdx = rootDaeForMod.getVarIdxByName(targetVarName);
+              if (tIdx >= 0) {
+                const isConstOrEval =
+                  rootDaeForMod.getVarVariability(tIdx) === Variability.Constant ||
+                  Boolean(rootEvalParams?.has(targetVarName));
+                if (isConstOrEval) {
+                  const valExpr = rootDaeForMod.getVarExpression(tIdx);
+                  if (valExpr !== undefined && valExpr >= 0) {
+                    const ek = rootDaeForMod.getExprKind(valExpr);
+                    if (ek === ExprKind.EnumLiteral) {
+                      rewritten.push({
+                        ...sa,
+                        ownerClassId: sa.ownerClassId ?? memberFn.id,
+                        evaluationScopeId: sa.evaluationScopeId ?? targetCompClassId,
+                        value: { kind: "expression", text: String(rootDaeForMod.getExprData1(valExpr)) },
+                      });
+                      continue;
+                    }
+                    if (ek === ExprKind.RealLiteral) {
+                      rewritten.push({
+                        ...sa,
+                        ownerClassId: sa.ownerClassId ?? memberFn.id,
+                        evaluationScopeId: sa.evaluationScopeId ?? targetCompClassId,
+                        value: { kind: "literal", value: rootDaeForMod.getExprRealValue(valExpr) },
+                      });
+                      continue;
+                    }
+                    if (ek === ExprKind.IntLiteral) {
+                      rewritten.push({
+                        ...sa,
+                        ownerClassId: sa.ownerClassId ?? memberFn.id,
+                        evaluationScopeId: sa.evaluationScopeId ?? targetCompClassId,
+                        value: { kind: "literal", value: rootDaeForMod.getExprData1(valExpr) },
+                      });
+                      continue;
+                    }
+                    if (ek === ExprKind.BoolLiteral) {
+                      rewritten.push({
+                        ...sa,
+                        ownerClassId: sa.ownerClassId ?? memberFn.id,
+                        evaluationScopeId: sa.evaluationScopeId ?? targetCompClassId,
+                        value: { kind: "literal", value: rootDaeForMod.getExprData1(valExpr) !== 0 },
+                      });
+                      continue;
+                    }
+                  }
+                }
+                rewritten.push({
+                  ...sa,
+                  ownerClassId: sa.ownerClassId ?? memberFn.id,
+                  evaluationScopeId: sa.evaluationScopeId ?? targetCompClassId,
+                  value: { kind: "expression", text: targetVarName },
+                });
+              }
+            }
+          }
+          if (rewritten.length > 0) {
+            extraModifiers = rewritten;
+          }
+        }
+      }
+    }
+  }
+
+  if (!matchingFnSym) return null;
+
+  const rootQual = getSymbolQualifiedName(db, rootClassId);
+  const compSpecPrefix = rootQual ? `${rootQual}.${targetCompPath}` : targetCompPath;
+  const specializedQualifiedName = `${compSpecPrefix}.${fnBaseName}`;
+  flattener.calledFunctionSymIds?.add(matchingFnSym.id);
+
+  let rootDae: LowererDaeExt = asDaeExt(flattener.currentRootDae ?? dae);
+  while (rootDae.parentDae) rootDae = rootDae.parentDae;
+
+  let fnDae = dae.getFunction(specializedQualifiedName) ?? rootDae.getFunction(specializedQualifiedName);
+  if (!fnDae) {
+    const fExt = asFlattenerExt(flattener)!;
+    const prevCompPrefix = fExt.currentFunctionComponentPrefix;
+    const prevSpecPrefix = fExt.currentFunctionSpecializedPrefix;
+    fExt.currentFunctionComponentPrefix = targetCompPath;
+    fExt.currentFunctionSpecializedPrefix = compSpecPrefix;
+    let flattened: DAEBuilder;
+    try {
+      flattened =
+        flattener.flattenFunction?.(
+          matchingFnSym.id,
+          specializedQualifiedName,
+          extraModifiers,
+          dae,
+          enclosingScopeId,
+        ) ?? dae;
+    } finally {
+      fExt.currentFunctionComponentPrefix = prevCompPrefix;
+      fExt.currentFunctionSpecializedPrefix = prevSpecPrefix;
+    }
+    asDaeExt(flattened).symId = matchingFnSym.id;
+    if (flattened.diagnostics.some((d) => d.severity === "error")) {
+      for (const d of flattened.diagnostics) {
+        (d as DaeDiagnostic & { fromFunction?: boolean }).fromFunction = true;
+        if (!dae.diagnostics.some((existing) => existing.message === d.message)) {
+          dae.diagnostics.push(d);
+        }
+      }
+      flattener.failedFunctionIds?.add(matchingFnSym.id);
+      return dae.addCallExpr(specializedQualifiedName, argExprIds);
+    }
+    fnDae = flattened;
+    dae.addFunction(specializedQualifiedName, fnDae);
+    rootDae.addFunction(specializedQualifiedName, fnDae);
+    if (fnDae.functions && fnDae.functions.size > 0) {
+      for (const [nestedName, nestedFn] of fnDae.functions.entries()) {
+        rootDae.addFunction(nestedName, nestedFn);
+      }
+    }
+  } else {
+    dae.addFunction(specializedQualifiedName, fnDae);
+  }
+
+  return lowerResolvedUserFunctionCall({
+    node,
+    fnName: specializedQualifiedName,
+    cleanFnName: specializedQualifiedName,
+    fnDae,
+    argExprIds,
+    argNodes,
+    namedArgs,
+    dae,
+    ctx,
+  });
+}
+
 export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | null {
   const { node, fnName, cleanFnName, argsNode, argExprIds, argNodes, namedArgs, dae, ctx, state } = params;
   const { prefix = "", db, flattener } = ctx;
+  const compFnCall = tryLowerComponentFunctionCall(params);
+  if (compFnCall !== null) {
+    return compFnCall;
+  }
   if (cleanFnName === "identity") {
     let cur: SyntaxNode | null | undefined = node;
     while (
@@ -1599,9 +1944,11 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
 
   // Attempt automatic function vectorization (Modelica Section 12.4.6) when array arguments
   // are passed to a scalar function parameter.
-  const vectorizedCall = vectorizeFunctionCall(cleanFnName || fnName, argExprIds, dae, flattener, db);
-  if (vectorizedCall !== null) {
-    return vectorizedCall;
+  if (!argExprIds.some((aid) => isScalarRecordCallExpr(aid, dae, db, flattener))) {
+    const vectorizedCall = vectorizeFunctionCall(cleanFnName || fnName, argExprIds, dae, flattener, db);
+    if (vectorizedCall !== null) {
+      return vectorizedCall;
+    }
   }
   // array(e1, e2, ...): verify all arguments share identical dimensions and construct an ArrayCtor
   if (fnName === "array" || cleanFnName === "array") {

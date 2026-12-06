@@ -7,10 +7,17 @@ import path from "node:path";
 import semver from "semver";
 
 import { getStdlibById, getStdlibCatalog } from "@modelscript/exchange";
+import type { ManufacturingManifestSection } from "@modelscript/runtime";
 import type { LibraryDatabase } from "../../database.js";
+import {
+  matchesManufacturingFilter,
+  rowToManufacturingSummary,
+  type ManufacturingCapabilityFilter,
+  type ManufacturingSummaryDto,
+} from "../../database/repositories/manufacturing.js";
 import type { JobQueue } from "../../jobs.js";
 import { optionalAuth } from "../../middleware/auth-middleware.js";
-import { type InferObject, registerTypedRoute } from "../../middleware/typed-route.js";
+import { registerTypedRoute, type InferObject } from "../../middleware/typed-route.js";
 import type { LibraryStorage } from "../../storage.js";
 import { comparePackageVulnerabilities } from "../../util/osv-scanner.js";
 import { resolveInstallableSpace } from "../../util/space-as-package.js";
@@ -131,6 +138,23 @@ const PACKAGE_LIST_ITEM_SCHEMA = {
     isYanked: { type: "boolean", required: true },
     language: { type: "string", required: true },
     domains: { type: "array", required: true, items: { type: "string" } },
+    manufacturing: {
+      type: "object",
+      properties: {
+        kind: { type: "string", required: true },
+        taxonomy: { type: "array", items: { type: "string" } },
+        provides: { type: "array", items: { type: "string" } },
+        targets: { type: "array", items: { type: "string" } },
+        certified: { type: "boolean" },
+        toleranceMinMm: { type: "number" },
+        roughnessMinUm: { type: "number" },
+        maxPowerKw: { type: "number" },
+        maxTempK: { type: "number" },
+        maxSpindleRpm: { type: "number" },
+        qualifiedMaterials: { type: "array", items: { type: "string" } },
+      },
+      additionalProperties: true,
+    },
     jobStatus: PACKAGE_JOB_STATUS_SCHEMA,
   },
 } as const;
@@ -200,6 +224,26 @@ export function createCatalogAndMetadataRouter(
           sort: { type: "string", description: "Sort order: recommended, name, recent, dependents, or downloads." },
           limit: { type: "number", description: "Maximum number of packages to return (1-200)." },
           offset: { type: "number", description: "Number of packages to skip for pagination." },
+          mfgKind: {
+            type: "string",
+            description: "Filter by manufacturing package kind (ump, material, tool, process-plan).",
+          },
+          taxonomy: { type: "string", description: "Filter by manufacturing taxonomy code (e.g. DIN8580:3.2)." },
+          trait: { type: "string", description: "Filter by provided manufacturing physical trait." },
+          material: { type: "string", description: "Filter by qualified material compatibility." },
+          maxToleranceMm: { type: "number", description: "Filter by minimum achievable tolerance <= maxToleranceMm." },
+          maxRoughnessUm: {
+            type: "number",
+            description: "Filter by minimum achievable roughness Ra <= maxRoughnessUm.",
+          },
+          target: {
+            type: "string",
+            description: "Filter by supported execution target (gcode, qif, plcopen, aasx, etc.).",
+          },
+          qualified: {
+            type: "string",
+            description: "When 'true', filter to certified/qualified manufacturing packages.",
+          },
         },
       } as const,
       responses: {
@@ -223,6 +267,22 @@ export function createCatalogAndMetadataRouter(
       const rawAuthor = typeof query.author === "string" ? query.author.trim().toLowerCase() : undefined;
       const authorFilter = rawAuthor ? rawAuthor.replace(/^@/, "") : undefined;
       const rawSort = typeof query.sort === "string" ? query.sort.trim().toLowerCase() : undefined;
+      const mfgFilter: ManufacturingCapabilityFilter = {
+        ...(typeof query.mfgKind === "string" && query.mfgKind.trim() ? { kind: query.mfgKind.trim() } : {}),
+        ...(typeof query.taxonomy === "string" && query.taxonomy.trim() ? { taxonomy: query.taxonomy.trim() } : {}),
+        ...(typeof query.trait === "string" && query.trait.trim() ? { trait: query.trait.trim() } : {}),
+        ...(typeof query.material === "string" && query.material.trim() ? { material: query.material.trim() } : {}),
+        ...(typeof query.maxToleranceMm === "number" && Number.isFinite(query.maxToleranceMm)
+          ? { maxToleranceMm: query.maxToleranceMm }
+          : {}),
+        ...(typeof query.maxRoughnessUm === "number" && Number.isFinite(query.maxRoughnessUm)
+          ? { maxRoughnessUm: query.maxRoughnessUm }
+          : {}),
+        ...(typeof query.target === "string" && query.target.trim() ? { target: query.target.trim() } : {}),
+        ...(query.qualified === "true" ? { certified: true } : {}),
+      };
+      const hasMfgFilter = Object.keys(mfgFilter).length > 0;
+      const mfgCapsByLatest = database.listManufacturingCapabilitiesByLatest();
 
       const snapshot = database.getLibraryDiscoverySnapshot(req.user?.id);
       const catalogLibraries = getStdlibCatalog().libraries;
@@ -296,6 +356,15 @@ export function createCatalogAndMetadataRouter(
           let pkgProfile: string | undefined;
           let resourcesCount = 0;
           let classCount = 0;
+          let manufacturingSummary: ManufacturingSummaryDto | undefined;
+
+          const dbMfgRow = latestVersion ? database.getManufacturingCapability(name, latestVersion) : null;
+          const latestMfgRow = dbMfgRow ?? mfgCapsByLatest.get(name) ?? null;
+          if (latestMfgRow) {
+            manufacturingSummary = rowToManufacturingSummary(latestMfgRow);
+            domainSet.add("manufacturing");
+            domainSet.add(manufacturingSummary.kind);
+          }
 
           if (latestVersion) {
             const classSummary = snapshot.classSummaryByKey.get(`${name}@${latestVersion}`);
@@ -347,6 +416,42 @@ export function createCatalogAndMetadataRouter(
                     if (declRes > resourcesCount) resourcesCount = declRes;
                     if (prof?.includes("data-package") || declRes > 0 || msxM?.["nativeFormat"] === "datapackage") {
                       domainSet.add("dataset");
+                    }
+                    if (
+                      !manufacturingSummary &&
+                      parsedM["manufacturing"] &&
+                      typeof parsedM["manufacturing"] === "object"
+                    ) {
+                      const mfgObj = parsedM["manufacturing"] as ManufacturingManifestSection;
+                      if (typeof mfgObj.kind === "string") {
+                        manufacturingSummary = {
+                          kind: mfgObj.kind,
+                          ...(mfgObj.taxonomy?.length ? { taxonomy: mfgObj.taxonomy } : {}),
+                          ...(mfgObj.provides?.length ? { provides: mfgObj.provides } : {}),
+                          ...(mfgObj.targets?.length ? { targets: mfgObj.targets } : {}),
+                          certified: mfgObj.qualification?.certified === true,
+                          ...(typeof mfgObj.envelope?.toleranceMinMm === "number"
+                            ? { toleranceMinMm: mfgObj.envelope.toleranceMinMm }
+                            : {}),
+                          ...(typeof mfgObj.envelope?.roughnessMinUm === "number"
+                            ? { roughnessMinUm: mfgObj.envelope.roughnessMinUm }
+                            : {}),
+                          ...(typeof mfgObj.envelope?.maxPowerKw === "number"
+                            ? { maxPowerKw: mfgObj.envelope.maxPowerKw }
+                            : {}),
+                          ...(typeof mfgObj.envelope?.maxTempK === "number"
+                            ? { maxTempK: mfgObj.envelope.maxTempK }
+                            : {}),
+                          ...(typeof mfgObj.envelope?.maxSpindleRpm === "number"
+                            ? { maxSpindleRpm: mfgObj.envelope.maxSpindleRpm }
+                            : {}),
+                          ...(mfgObj.envelope?.qualifiedMaterials?.length
+                            ? { qualifiedMaterials: mfgObj.envelope.qualifiedMaterials }
+                            : {}),
+                        };
+                        domainSet.add("manufacturing");
+                        domainSet.add(manufacturingSummary.kind);
+                      }
                     }
                   } catch {
                     // ignore
@@ -454,6 +559,7 @@ export function createCatalogAndMetadataRouter(
             isYanked,
             language: catalogLib?.language || "modelica",
             domains,
+            ...(manufacturingSummary ? { manufacturing: manufacturingSummary } : {}),
             jobStatus,
           };
         }),
@@ -468,13 +574,25 @@ export function createCatalogAndMetadataRouter(
         : [];
       const queryLower = queryTokens.join(" ");
 
-      const scopedPackages = authorFilter
-        ? allPackages.filter((pkg) => {
-            const auth = pkg.author ? pkg.author.replace(/^@/, "").toLowerCase() : undefined;
-            const scp = pkg.scope ? pkg.scope.replace(/^@/, "").toLowerCase() : undefined;
-            return auth === authorFilter || scp === authorFilter;
-          })
-        : allPackages;
+      const scopedPackages = allPackages.filter((pkg) => {
+        if (authorFilter) {
+          const auth = pkg.author ? pkg.author.replace(/^@/, "").toLowerCase() : undefined;
+          const scp = pkg.scope ? pkg.scope.replace(/^@/, "").toLowerCase() : undefined;
+          if (auth !== authorFilter && scp !== authorFilter) return false;
+        }
+        if (hasMfgFilter) {
+          if (!pkg.manufacturing) return false;
+          if (mfgFilter.material && pkg.manufacturing.kind === "material") {
+            const { material: matQuery, ...restFilter } = mfgFilter;
+            if (!matchesManufacturingFilter(pkg.manufacturing, restFilter)) return false;
+            const hay = `${pkg.name} ${pkg.description ?? ""}`.toLowerCase();
+            if (!hay.includes(matQuery.toLowerCase())) return false;
+          } else if (!matchesManufacturingFilter(pkg.manufacturing, mfgFilter)) {
+            return false;
+          }
+        }
+        return true;
+      });
 
       const filteredPackages =
         queryTokens.length > 0

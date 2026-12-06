@@ -8,8 +8,10 @@ import type { SpatialNodePose3D } from "@modelscript/rotunda/spatial-diagram-sta
 import type {
   RotundaAnimationControllerLike,
   RotundaEnvironmentId,
+  RotundaEnvironmentRenderMode,
   RotundaModelEntry,
   RotundaScenarioPreset,
+  RotundaSplatEnvironmentMap,
 } from "@modelscript/rotunda/types.js";
 import React from "react";
 
@@ -19,6 +21,8 @@ export interface SpatialVrSurfaceProps {
   document: CanvasDocument;
   mode: SurfacePresentationMode;
   initialEnvironment?: RotundaEnvironmentId | undefined;
+  initialEnvironmentRenderMode?: RotundaEnvironmentRenderMode | undefined;
+  splatEnvironments?: RotundaSplatEnvironmentMap | undefined;
   simulationTime?: number | undefined;
   onSimulationTimeChange?: ((time: number) => void) | undefined;
   models?: readonly RotundaModelEntry[] | undefined;
@@ -57,6 +61,8 @@ export function SpatialVrSurface({
   document: doc,
   mode,
   initialEnvironment,
+  initialEnvironmentRenderMode,
+  splatEnvironments,
   simulationTime,
   onSimulationTimeChange,
   models,
@@ -79,6 +85,8 @@ export function SpatialVrSurface({
       document={doc}
       mode={mode}
       initialEnvironment={initialEnvironment}
+      initialEnvironmentRenderMode={initialEnvironmentRenderMode}
+      splatEnvironments={splatEnvironments}
       simulationTime={simulationTime}
       onSimulationTimeChange={onSimulationTimeChange}
       models={models}

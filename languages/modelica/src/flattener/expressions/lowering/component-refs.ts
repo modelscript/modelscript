@@ -1196,22 +1196,140 @@ export function lowerComponentRefCSTExpression(
             }
           }
         }
+        // Dynamic array subscripting on a scalarized array (e.g. `set1.expr[set1.firstActiveIndex]`):
+        // emit `ExprKind.Subscript(Name("set1.expr"), [Name("set1.firstActiveIndex")])` so type
+        // inference (`inferArenaExprShapeAndType`) and runtime evaluation resolve the element type
+        // from `${base}[1]` rather than falling back to Real.
+        if (
+          dae.classKind !== "function" &&
+          !(flattener?.activeLoopVars && flattener.activeLoopVars.size > 0) &&
+          dae.getVarIdxByName(candidate) < 0 &&
+          rawParts.length > 0 &&
+          rawParts[rawParts.length - 1]!.hasSubscripts &&
+          rawParts[rawParts.length - 1]!.subscripts.some((s) => !s.isSlice && s.values.length === 0)
+        ) {
+          const lastPart = rawParts[rawParts.length - 1]!;
+          const baseParts = [
+            ...parts.slice(0, -1),
+            substitutions?.has(lastPart.ident) && typeof substitutions.get(lastPart.ident) === "string"
+              ? (substitutions.get(lastPart.ident) as string)
+              : lastPart.ident,
+          ];
+          let baseJoined = baseParts.join(".");
+          const localBaseCand = resolveScopedName(baseJoined, prefix, dae, state.innerOuterComponents, true);
+          if (
+            imports &&
+            imports.has(baseParts[0]!) &&
+            dae.getVarIdxByName(localBaseCand) < 0 &&
+            !dae.hasArrayElements(localBaseCand)
+          ) {
+            baseJoined = [imports.get(baseParts[0]!)!, ...baseParts.slice(1)].join(".");
+          }
+          const baseCandidate = resolveScopedName(baseJoined, prefix, dae, state.innerOuterComponents, true);
+          const baseNamedShape = getNamedArrayShape(dae, baseCandidate);
+          const baseVarIdx = dae.getVarIdxByName(baseCandidate);
+          if (
+            dae.hasArrayElements(baseCandidate) ||
+            (baseVarIdx >= 0 && (dae.getVarShape(baseVarIdx)?.length ?? 0) > 0) ||
+            (baseNamedShape && baseNamedShape.length > 0)
+          ) {
+            const subExprs: number[] = [];
+            for (const s of lastPart.subscripts) {
+              if (s.text === ":") {
+                subExprs.push(dae.addColonExpr());
+              } else if (s.node) {
+                const exprNode = s.node.children?.find((k) => k.type === "expression") ?? s.node;
+                const eId = lowerExpr(exprNode, dae, prefix, substitutions, imports, db, flattener);
+                if (eId >= 0) {
+                  subExprs.push(eId);
+                } else if (s.values.length === 1) {
+                  subExprs.push(dae.addIntLiteral(s.values[0]!));
+                } else {
+                  subExprs.push(dae.addExpression(ExprKind.Name, dae.interner.intern(s.scalarText ?? s.text)));
+                }
+              } else if (s.values.length === 1) {
+                subExprs.push(dae.addIntLiteral(s.values[0]!));
+              } else {
+                subExprs.push(dae.addExpression(ExprKind.Name, dae.interner.intern(s.scalarText ?? s.text)));
+              }
+            }
+            if (subExprs.length > 0) {
+              const baseExprId = dae.addExpression(ExprKind.Name, dae.interner.intern(baseCandidate));
+              return dae.addSubscriptExpr(baseExprId, subExprs);
+            }
+          }
+        }
         let vIdx = -1;
         if (!flattener?.activeLoopVars?.has(joined) && (!parts[0] || !flattener?.activeLoopVars?.has(parts[0]))) {
           vIdx = dae.getVarIdxByName(candidate);
-          if (vIdx < 0 && dae.classKind === "function" && asDaeExt(dae).componentPrefix) {
+          const isSelfBinding = Boolean(
+            flattener?.currentBindingCompName && flattener.currentBindingCompName === candidate,
+          );
+          const compPrefix = asDaeExt(dae).componentPrefix;
+          if (
+            dae.classKind === "function" &&
+            (vIdx < 0 || isSelfBinding) &&
+            (compPrefix || isSelfBinding || flattener?.currentBindingCompName)
+          ) {
             let rootDae: LowererDaeExt = asDaeExt(dae);
             while (rootDae.parentDae) rootDae = rootDae.parentDae;
-            const compCand = `${asDaeExt(dae).componentPrefix}.${candidate}`;
-            const compVIdx = rootDae.getVarIdxByName(compCand);
-            if (compVIdx >= 0 && rootDae.getVarVariability(compVIdx) === Variability.Constant) {
-              const exprId = rootDae.getVarExpression(compVIdx);
-              if (exprId !== undefined && exprId >= 0) {
-                const k = rootDae.getExprKind(exprId);
-                if (k === ExprKind.RealLiteral) return dae.addRealLiteral(rootDae.getExprRealValue(exprId));
-                if (k === ExprKind.IntLiteral) return dae.addIntLiteral(rootDae.getExprData1(exprId));
-                if (k === ExprKind.BoolLiteral) return dae.addBoolLiteral(rootDae.getExprData1(exprId) !== 0);
+            const rootDaeBuilder = rootDae as unknown as DAEBuilder;
+            const rootEvalParams = getFlatteningState(rootDaeBuilder).evaluatedParams;
+            const copyRootLiteral = (srcExprId: number | undefined): number | null => {
+              if (srcExprId === undefined || srcExprId < 0) return null;
+              const k = rootDae.getExprKind(srcExprId);
+              if (k === ExprKind.RealLiteral) return dae.addRealLiteral(rootDae.getExprRealValue(srcExprId));
+              if (k === ExprKind.IntLiteral) return dae.addIntLiteral(rootDae.getExprData1(srcExprId));
+              if (k === ExprKind.BoolLiteral) return dae.addBoolLiteral(rootDae.getExprData1(srcExprId) !== 0);
+              if (k === ExprKind.EnumLiteral) {
+                return dae.addEnumLiteral(
+                  rootDae.getExprData1(srcExprId),
+                  rootDae.interner.resolve(rootDae.getExprLeft(srcExprId)) ?? "",
+                );
               }
+              return null;
+            };
+            const tryResolveFromRootDae = (targetName: string): number | null => {
+              const targetVIdx = rootDae.getVarIdxByName(targetName);
+              if (targetVIdx >= 0) {
+                const isConstOrEval =
+                  rootDae.getVarVariability(targetVIdx) === Variability.Constant ||
+                  Boolean(rootEvalParams?.has(targetName));
+                if (isConstOrEval) {
+                  const lit = copyRootLiteral(rootDae.getVarExpression(targetVIdx));
+                  if (lit !== null) return lit;
+                }
+                return dae.addExpression(ExprKind.Name, dae.interner.intern(targetName));
+              }
+              if (
+                !isAssignmentLhs &&
+                !noArrayExpand &&
+                flattener?.options?.arrayMode !== "preserve" &&
+                rootDaeBuilder.hasArrayElements(targetName)
+              ) {
+                const elemIndices = rootDaeBuilder.getArrayElementIndices(targetName);
+                if (elemIndices.length > 0) {
+                  const elems: number[] = [];
+                  for (const eIdx of elemIndices) {
+                    const eName = rootDaeBuilder.getVarName(eIdx);
+                    const isConstOrEval =
+                      rootDaeBuilder.getVarVariability(eIdx) === Variability.Constant ||
+                      Boolean(rootEvalParams?.has(eName));
+                    const lit = isConstOrEval ? copyRootLiteral(rootDaeBuilder.getVarExpression(eIdx)) : null;
+                    elems.push(lit !== null ? lit : dae.addExpression(ExprKind.Name, dae.interner.intern(eName)));
+                  }
+                  return dae.addArrayCtorExpr(elems);
+                }
+              }
+              return null;
+            };
+            if (compPrefix) {
+              const resolvedCompRef = tryResolveFromRootDae(`${compPrefix}.${candidate}`);
+              if (resolvedCompRef !== null) return resolvedCompRef;
+            }
+            if (flattener?.currentBindingCompName) {
+              const resolvedRootRef = tryResolveFromRootDae(candidate);
+              if (resolvedRootRef !== null) return resolvedRootRef;
             }
           }
           if (vIdx >= 0) {

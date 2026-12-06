@@ -21,6 +21,9 @@ export function resolveOptProfile(argv = process.argv, env = process.env) {
   const isCI = env.CI === "true" || env.CI === "1" || env.GITHUB_ACTIONS === "true";
   const envOpt = (env.MS_WASM_OPT || "").trim().toLowerCase();
 
+  if (envOpt === "o3" || envOpt === "speed") {
+    return "o3";
+  }
   if (argv.includes("--release") || envOpt === "full" || envOpt === "3" || envOpt === "s") {
     return "full";
   }
@@ -40,22 +43,24 @@ export function resolveOptProfile(argv = process.argv, env = process.env) {
 }
 
 /**
- * @param {"none" | "fast" | "o2" | "full" | string} profile
+ * @param {"none" | "fast" | "o2" | "o3" | "full" | string} profile
  * @returns {string[]}
  */
 export function getAscOptFlags(profile) {
   if (profile === "full") return ["--optimize"];
+  if (profile === "o3") return ["--optimizeLevel", "3", "--shrinkLevel", "0"];
   if (profile === "o2") return ["--optimizeLevel", "2", "--shrinkLevel", "0"];
   if (profile === "fast") return ["--optimizeLevel", "1", "--shrinkLevel", "0"];
   return [];
 }
 
 /**
- * @param {"none" | "fast" | "o2" | "full" | string} profile
+ * @param {"none" | "fast" | "o2" | "o3" | "full" | string} profile
  * @returns {string | null}
  */
 export function getWasmOptFlag(profile) {
   if (profile === "full") return "-Os";
+  if (profile === "o3") return "-O3";
   if (profile === "o2") return "-O2";
   if (profile === "fast") return "-O1";
   return null;

@@ -8,18 +8,24 @@
  */
 
 import { collectWasmSyntaxErrors, getOrLoadLanguageWasmParser } from "@modelscript/dsl";
+import {
+  computeSourceFingerprint,
+  getSharedVerificationProofCache,
+  type AiCegarRefinerOptions,
+  type FloatPrecision,
+} from "@modelscript/formal";
 import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
 import { parseCScript, type CStmt } from "./ast.js";
 import { scrapeCHeader } from "./bridge/header-scraper.js";
 import { verifyAcslContracts } from "./formal/acsl-contract-verifier.js";
-import { analyzeCOwnershipAndBorrows } from "./formal/c-cfg-lowerer.js";
+import { analyzeCOwnershipAndBorrows, type CCfgExtendedResult } from "./formal/c-cfg-lowerer.js";
 import { verifyMisraPreprocessor } from "./formal/cst-to-cfg-lowerer.js";
 import { verifyControlLoopStability, verifyEmbeddedConcurrency } from "./formal/embedded-concurrency-verifier.js";
 import { buildMisraComplianceReport, type MisraInputDiagnostic } from "./formal/misra-compliance.js";
 import { checkMisraEssentialTypes } from "./formal/misra-essential-types.js";
 import { verifyMisraSemanticRules } from "./formal/misra-semantic-checks.js";
-import { verifyCRoutine } from "./formal/verifier.js";
-import { lintCSource, type CDiagnostic, type CLintOptions } from "./lints/rules.js";
+import { verifyCRoutineUnified, type CUnifiedVerificationResult, type CVerificationResult } from "./formal/verifier.js";
+import { lintCSource, type CDiagnostic, type CLintOptions, type FormalCAnalysisFacts } from "./lints/rules.js";
 import {
   getStdCHeaderDeclarations,
   getStdCHeaderDescription,
@@ -277,25 +283,174 @@ export interface LspLocation {
   range: LspRange;
 }
 
+export type CValidateOptions = CLintOptions & {
+  misra?: boolean | undefined;
+  acsl?: boolean | undefined;
+  ownership?: boolean | undefined;
+  controlLoop?: boolean | undefined;
+  floatPrecision?: FloatPrecision | undefined;
+  floatErrorTolerance?: number | undefined;
+  floatRelErrorTolerance?: number | undefined;
+  checkFloatPrecision?: boolean | undefined;
+  checkFloatNanInf?: boolean | undefined;
+  aiCegar?: boolean | AiCegarRefinerOptions | undefined;
+  shape?: boolean | undefined;
+  taint?: boolean | undefined;
+  typestate?: boolean | undefined;
+  knownBits?: boolean | undefined;
+  useProofCache?: boolean | undefined;
+};
+
+const LSP_PROOF_LRU_MAX = 128;
+const lspValidationLru = new Map<string, LspDiagnostic[]>();
+
+function buildLspCacheSalt(options: CValidateOptions): string {
+  return JSON.stringify({
+    declaredBounds: options.declaredBounds ?? null,
+    includedStdHeaders: options.includedStdHeaders ? Array.from(options.includedStdHeaders) : null,
+    freestanding: options.freestanding ?? false,
+    misra: options.misra ?? false,
+    acsl: options.acsl ?? null,
+    ownership: options.ownership !== false,
+    controlLoop: options.controlLoop ?? false,
+    floatPrecision: options.floatPrecision ?? null,
+    floatErrorTolerance: options.floatErrorTolerance ?? null,
+    floatRelErrorTolerance: options.floatRelErrorTolerance ?? null,
+    checkFloatPrecision: options.checkFloatPrecision ?? false,
+    checkFloatNanInf: options.checkFloatNanInf ?? false,
+    aiCegar: options.aiCegar ?? false,
+    shape: options.shape !== false,
+    taint: options.taint !== false,
+    typestate: options.typestate !== false,
+    knownBits: options.knownBits !== false,
+  });
+}
+
+function cloneLspDiagnostics(diags: readonly LspDiagnostic[]): LspDiagnostic[] {
+  return diags.map((d) => ({
+    ...d,
+    range: {
+      start: { ...d.range.start },
+      end: { ...d.range.end },
+    },
+    ...(d.tags ? { tags: [...d.tags] } : {}),
+    ...(d.relatedInformation
+      ? {
+          relatedInformation: d.relatedInformation.map((r) => ({
+            ...r,
+            location: {
+              ...r.location,
+              range: {
+                start: { ...r.location.range.start },
+                end: { ...r.location.range.end },
+              },
+            },
+          })),
+        }
+      : {}),
+  }));
+}
+
 /**
  * Validates C source code returning LSP diagnostics.
  */
 export function validateC(
   source: string,
-  options: CLintOptions & {
-    misra?: boolean | undefined;
-    acsl?: boolean | undefined;
-    ownership?: boolean | undefined;
-    controlLoop?: boolean | undefined;
-  } = {},
+  options: CValidateOptions = {},
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
+  const canUseLspCache =
+    !cstTree &&
+    options.useProofCache !== false &&
+    !options.formalFacts &&
+    !options.externalTypes &&
+    !options.externalFunctions &&
+    !options.externalGlobals &&
+    !options.externalMacros &&
+    !options.externalFuncMacros;
+
+  let lspFingerprint: string | undefined;
+  const proofCache = canUseLspCache ? getSharedVerificationProofCache() : undefined;
+
+  if (canUseLspCache && proofCache) {
+    lspFingerprint = computeSourceFingerprint(source, buildLspCacheSalt(options));
+    const cachedDiags = lspValidationLru.get(lspFingerprint);
+    if (cachedDiags && proofCache.has(lspFingerprint, "c-lsp")) {
+      proofCache.getOrCompute(lspFingerprint, "c-lsp", () => ({
+        status: cachedDiags.some((d) => d.severity === 1) ? "FALSIFIED" : "CERTIFIED_SAFE",
+        invariantOrCertificate: `c-lsp:${cachedDiags.length}-diags`,
+        domain: "formal_proof",
+      }));
+      lspValidationLru.delete(lspFingerprint);
+      lspValidationLru.set(lspFingerprint, cachedDiags);
+      return cloneLspDiagnostics(cachedDiags);
+    }
+  }
+
   const diags: LspDiagnostic[] = [];
 
   const lines = source.split(/\r?\n/);
 
-  // 1. Run static lint rules
-  const rawLints: CDiagnostic[] = lintCSource(source, options);
+  // 0. Run unified formal verification pass so converged intervals and unreachable lines feed lint suppression
+  let unifiedRes: CUnifiedVerificationResult | undefined;
+  let verifyRes: CVerificationResult | undefined;
+  let cfgExtRes: CCfgExtendedResult | undefined;
+  try {
+    unifiedRes = verifyCRoutineUnified(source, {
+      arraySizes: options.declaredBounds,
+      ...(options.acsl === true ? { acsl: true } : {}),
+      ...(options.floatPrecision !== undefined ? { floatPrecision: options.floatPrecision } : {}),
+      ...(options.floatErrorTolerance !== undefined ? { floatErrorTolerance: options.floatErrorTolerance } : {}),
+      ...(options.floatRelErrorTolerance !== undefined
+        ? { floatRelErrorTolerance: options.floatRelErrorTolerance }
+        : {}),
+      ...(options.checkFloatPrecision !== undefined ? { checkFloatPrecision: options.checkFloatPrecision } : {}),
+      ...(options.checkFloatNanInf !== undefined ? { checkFloatNanInf: options.checkFloatNanInf } : {}),
+      ...(options.aiCegar !== undefined ? { aiCegar: options.aiCegar } : {}),
+      shape: options.shape,
+      taint: options.taint,
+      typestate: options.typestate,
+      knownBits: options.knownBits,
+      useProofCache: options.useProofCache,
+    });
+    verifyRes = unifiedRes.routineResult;
+    cfgExtRes = unifiedRes.cfgExtended;
+  } catch {
+    // Formal verifier is best-effort on incomplete/malformed LSP buffers
+  }
+
+  const mergedIntervals = new Map<string, { min: number; max: number }>();
+  if (unifiedRes) {
+    for (const [k, iv] of unifiedRes.intervals) {
+      mergedIntervals.set(k, iv);
+    }
+  }
+  if (options.formalFacts?.intervals) {
+    for (const [k, iv] of options.formalFacts.intervals) {
+      mergedIntervals.set(k, iv);
+    }
+  }
+
+  const mergedUnreachable = new Set<number>([
+    ...(unifiedRes?.unreachableLines ?? []),
+    ...(options.formalFacts?.unreachableLines ?? []),
+  ]);
+
+  const mergedFormalFacts: FormalCAnalysisFacts = {
+    intervals: mergedIntervals,
+    unreachableLines: mergedUnreachable,
+    ...(options.formalFacts?.intervalsByLine
+      ? { intervalsByLine: options.formalFacts.intervalsByLine }
+      : cfgExtRes?.intervalsByLine
+        ? { intervalsByLine: cfgExtRes.intervalsByLine }
+        : {}),
+  };
+
+  // 1. Run static lint rules with AI-guided formal facts
+  const rawLints: CDiagnostic[] = lintCSource(source, {
+    ...options,
+    formalFacts: mergedFormalFacts,
+  });
   for (const lint of rawLints) {
     const lineNum = Math.min(Math.max(0, (lint.line ?? 1) - 1), Math.max(0, lines.length - 1));
     const lineText = lines[lineNum] ?? "";
@@ -358,12 +513,8 @@ export function validateC(
     });
   }
 
-  // 1b. Run formal memory/pointer/overflow abstract interpreter diagnostics (and optional ACSL via verifyCRoutine)
-  try {
-    const verifyRes = verifyCRoutine(source, {
-      arraySizes: options.declaredBounds,
-      ...(options.acsl === true ? { acsl: true } : {}),
-    });
+  // 1b. Surface formal memory/pointer/overflow/float/CEGAR diagnostics from verifyCRoutine
+  if (verifyRes) {
     const surfacedCodes = new Set([
       "C_VERIFY_DIV_BY_ZERO",
       "C_VERIFY_MATH_DOMAIN",
@@ -376,6 +527,8 @@ export function validateC(
       "C_VERIFY_INT_OVERFLOW",
       "C_VERIFY_SHIFT_UB",
       "C_VERIFY_PTR_OOB",
+      "C_VERIFY_FLOAT_PRECISION",
+      "C_VERIFY_NAN_INF",
     ]);
     if (options.acsl === true) {
       surfacedCodes.add("ACSL_PARSE_ERROR");
@@ -409,19 +562,106 @@ export function validateC(
       const lineText = lines[lineNum] ?? "";
       const colNum = Math.max(0, Math.min((vDiag.col ?? 1) - 1, lineText.length));
       const endCol = Math.min(lineText.length, Math.max(colNum + 1, lineText.length));
+      const diagRange = {
+        start: { line: lineNum, character: colNum },
+        end: { line: lineNum, character: endCol },
+      };
+      const relatedInformation =
+        vDiag.counterexample && vDiag.counterexample.length > 0
+          ? vDiag.counterexample.map((step) => ({
+              location: { uri: "", range: diagRange },
+              message: `Counterexample step ${step.step} (${step.predicate}): ${JSON.stringify(step.state)}${step.note ? ` — ${step.note}` : ""}`,
+            }))
+          : undefined;
+      diags.push({
+        range: diagRange,
+        severity: vDiag.severity === "error" ? 1 : 2,
+        code: vDiag.code,
+        source: vDiag.code.startsWith("ACSL_") ? "c-acsl" : "c-verifier",
+        message: vDiag.message,
+        ...(relatedInformation ? { relatedInformation } : {}),
+      });
+    }
+  }
+
+  // 1b-ext. Surface TypestateDomain & KnownBitsDomain diagnostics from verifyCCfgExtended
+  if (cfgExtRes) {
+    if (options.typestate !== false) {
+      for (const tsDiag of cfgExtRes.typestateViolations) {
+        const lineNum = Math.min(Math.max(0, (tsDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        const lineText = lines[lineNum] ?? "";
+        const colNum = Math.max(0, Math.min((tsDiag.col ?? 1) - 1, lineText.length));
+        const endCol = Math.min(lineText.length, Math.max(colNum + 1, lineText.length));
+        diags.push({
+          range: {
+            start: { line: lineNum, character: colNum },
+            end: { line: lineNum, character: endCol },
+          },
+          severity: tsDiag.severity === "error" ? 1 : 2,
+          code: tsDiag.code,
+          source: "c-typestate",
+          message: tsDiag.message,
+        });
+      }
+    }
+    if (options.knownBits !== false) {
+      for (const kbDiag of cfgExtRes.knownBitsDiagnostics) {
+        const lineNum = Math.min(Math.max(0, (kbDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        const lineText = lines[lineNum] ?? "";
+        const colNum = Math.max(0, Math.min((kbDiag.col ?? 1) - 1, lineText.length));
+        const endCol = Math.min(lineText.length, Math.max(colNum + 1, lineText.length));
+        diags.push({
+          range: {
+            start: { line: lineNum, character: colNum },
+            end: { line: lineNum, character: endCol },
+          },
+          severity: kbDiag.severity === "error" ? 1 : 2,
+          code: kbDiag.code,
+          source: "c-known-bits",
+          message: kbDiag.message,
+        });
+      }
+    }
+  }
+
+  // 1b-shape. Surface separation-logic ShapeDomain diagnostics from unified pass
+  if (options.shape !== false && unifiedRes) {
+    for (const sDiag of unifiedRes.shapeDiagnostics) {
+      const lineNum = Math.min(Math.max(0, (sDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+      const lineText = lines[lineNum] ?? "";
+      const colNum = Math.max(0, Math.min((sDiag.col ?? 1) - 1, lineText.length));
+      const endCol = Math.min(lineText.length, Math.max(colNum + 1, lineText.length));
       diags.push({
         range: {
           start: { line: lineNum, character: colNum },
           end: { line: lineNum, character: endCol },
         },
-        severity: vDiag.severity === "error" ? 1 : 2,
-        code: vDiag.code,
-        source: vDiag.code.startsWith("ACSL_") ? "c-acsl" : "c-verifier",
-        message: vDiag.message,
+        severity: sDiag.severity === "error" ? 1 : 2,
+        code: sDiag.code,
+        source: "c-shape",
+        message: sDiag.message,
       });
     }
-  } catch {
-    // Formal verifier is best-effort on incomplete/malformed LSP buffers
+  }
+
+  // 1b-taint. Surface TaintDomain & symbolic buffer/NUL-termination diagnostics from unified pass
+  if (options.taint !== false && unifiedRes) {
+    for (const tDiag of unifiedRes.taintDiagnostics) {
+      const lineNum = Math.min(Math.max(0, (tDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+      const lineText = lines[lineNum] ?? "";
+      const colNum = Math.max(0, Math.min((tDiag.col ?? 1) - 1, lineText.length));
+      const endCol = Math.min(lineText.length, Math.max(colNum + 1, lineText.length));
+      diags.push({
+        range: {
+          start: { line: lineNum, character: colNum },
+          end: { line: lineNum, character: endCol },
+        },
+        severity: tDiag.severity === "error" ? 1 : 2,
+        code: tDiag.code,
+        source: "c-taint",
+        message: tDiag.message,
+      });
+    }
   }
 
   // 1c. Optional MISRA C:2012/2023 semantic, preprocessor, and concurrency diagnostics (with deviation permits)
@@ -576,9 +816,27 @@ export function validateC(
     }
   }
 
+  const storeLspCache = (finalDiags: LspDiagnostic[]): LspDiagnostic[] => {
+    if (canUseLspCache && proofCache && lspFingerprint) {
+      const snapshot = cloneLspDiagnostics(finalDiags);
+      proofCache.getOrCompute(lspFingerprint, "c-lsp", () => ({
+        status: snapshot.some((d) => d.severity === 1) ? "FALSIFIED" : "CERTIFIED_SAFE",
+        invariantOrCertificate: `c-lsp:${snapshot.length}-diags`,
+        domain: "formal_proof",
+        identifier: `c-lsp::${lspFingerprint.slice(0, 12)}`,
+      }));
+      if (lspValidationLru.size >= LSP_PROOF_LRU_MAX) {
+        const oldestKey = lspValidationLru.keys().next().value;
+        if (oldestKey !== undefined) lspValidationLru.delete(oldestKey);
+      }
+      lspValidationLru.set(lspFingerprint, snapshot);
+    }
+    return finalDiags;
+  };
+
   // 2. Structural syntax check via WASM GLR CST (deduplicated against M8400 from lintCSource)
   if (diags.some((d) => d.code === "M8400")) {
-    return diags;
+    return storeLspCache(diags);
   }
   const root = tryParseCWasm(source, cstTree);
   if (root) {
@@ -608,7 +866,7 @@ export function validateC(
         message: "Syntax error: incomplete or invalid C construct.",
       });
     }
-    return diags;
+    return storeLspCache(diags);
   }
 
   // Fallback balanced-delimiter check when WASM parser is unavailable
@@ -655,7 +913,7 @@ export function validateC(
     });
   }
 
-  return diags;
+  return storeLspCache(diags);
 }
 
 /**
@@ -1112,15 +1370,7 @@ export function getCDefinition(
  * Unified C Language Server Protocol Service.
  */
 export class CLspService {
-  validate(
-    source: string,
-    options?: CLintOptions & {
-      misra?: boolean | undefined;
-      acsl?: boolean | undefined;
-      ownership?: boolean | undefined;
-      controlLoop?: boolean | undefined;
-    },
-  ): LspDiagnostic[] {
+  validate(source: string, options?: CValidateOptions): LspDiagnostic[] {
     return validateC(source, options);
   }
 

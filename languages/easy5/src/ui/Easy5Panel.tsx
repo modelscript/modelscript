@@ -28,7 +28,9 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
   isFullScreen = false,
   host,
 }) => {
-  const [activeTab, setActiveTab] = useState<Easy5TabId>("schematic");
+  const isInspectorMode = mode === "inspector";
+  const [activeTab, setActiveTab] = useState<Easy5TabId>(() => (isInspectorMode ? "components" : "schematic"));
+  const effectiveTab: Easy5TabId = isInspectorMode && activeTab === "schematic" ? "components" : activeTab;
 
   const computed = useMemo(() => {
     if (!code.trim()) {
@@ -117,7 +119,7 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "EASY5", tone: "info" }}
         actions={
           <>
-            {activeTab === "schematic" && host.exportFile && (
+            {effectiveTab === "schematic" && host.exportFile && (
               <PanelButton
                 onClick={() => host.exportFile?.("easy5-schematic.svg", svg, "image/svg+xml")}
                 disabled={!svg}
@@ -140,17 +142,25 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
       <PanelKpiStrip items={kpis} />
 
       <PanelTabBar<Easy5TabId>
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelect={setActiveTab}
-        tabs={[
-          { id: "schematic", label: "Schematic" },
-          { id: "components", label: "Components", count: computed.model?.components?.size ?? 0 },
-          { id: "connections", label: "Connections", count: computed.model?.connections?.length ?? 0 },
-          { id: "lints", label: "Lints", count: computed.lints.length },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "components", label: "Components", count: computed.model?.components?.size ?? 0 },
+                { id: "connections", label: "Connections", count: computed.model?.connections?.length ?? 0 },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+            : [
+                { id: "schematic", label: "Schematic" },
+                { id: "components", label: "Components", count: computed.model?.components?.size ?? 0 },
+                { id: "connections", label: "Connections", count: computed.model?.connections?.length ?? 0 },
+                { id: "lints", label: "Lints", count: computed.lints.length },
+              ]
+        }
       />
 
-      {activeTab === "schematic" && (
+      {effectiveTab === "schematic" && (
         <PanelSvgStage
           svg={svg}
           onRevealLine={host.onRevealLine}
@@ -158,7 +168,7 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "components" && (
+      {effectiveTab === "components" && (
         <PanelDataGrid
           rows={componentRows}
           columns={componentColumns}
@@ -169,7 +179,7 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "connections" && (
+      {effectiveTab === "connections" && (
         <PanelDataGrid
           rows={connectionRows}
           columns={connectionColumns}
@@ -180,7 +190,7 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
-      {activeTab === "lints" && (
+      {effectiveTab === "lints" && (
         <div
           style={{
             flex: 1,

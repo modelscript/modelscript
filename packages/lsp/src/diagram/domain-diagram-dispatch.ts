@@ -62,6 +62,11 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
     const { buildStepDiagram } = await import("@modelscript/step");
     return buildStepDiagram(text);
   },
+  ifc: async (text, params) => {
+    const { buildIfcDiagram } = await import("@modelscript/ifc");
+    const mode = params.diagramType === "floorplan" || params.diagramType === "mep" ? params.diagramType : "spatial";
+    return buildIfcDiagram(text, mode);
+  },
   usd: async (text) => {
     const { buildUsdDiagram } = await import("@modelscript/usd");
     return buildUsdDiagram(text);

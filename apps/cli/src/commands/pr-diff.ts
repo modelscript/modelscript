@@ -7,6 +7,14 @@
 import { renderVisualDiffToHtml } from "@modelscript/diagram/html-diff-bundle";
 import { buildVisualDiffGraph } from "@modelscript/diagram/visual-diff";
 import { renderVisualDiffToSvg } from "@modelscript/diagram/visual-diff-renderer";
+import { createModelicaWorkspaceIndex } from "@modelscript/modelica/factory";
+import { createWasmParser } from "@modelscript/modelica/parser";
+import {
+  computeSemanticBlastRadius,
+  extractLightweightSymbolIndexFromSource,
+  type OntologySymbolIndex,
+  type PolyglotOntologyAuditSource,
+} from "@modelscript/ontology";
 import { buildSysML2DiagramData, createSysML2WorkspaceIndex } from "@modelscript/sysml2/factory";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -25,6 +33,7 @@ interface PrDiffArgs {
   view?: string | undefined;
   breakingOnly?: boolean | undefined;
   "breaking-only"?: boolean | undefined;
+  semantic?: boolean | undefined;
   open?: boolean | undefined;
 }
 
@@ -87,6 +96,11 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
         type: "boolean",
         default: false,
       })
+      .option("semantic", {
+        description: "Compute BFO/IOF semantic blast radius and selective CI verification targets across changed files",
+        type: "boolean",
+        default: false,
+      })
       .option("open", {
         description: "Automatically open generated visual HTML in default web browser",
         type: "boolean",
@@ -101,6 +115,112 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
     const headRef = args.head;
     const format = args.format || "visual-html";
     const viewName = args.view || "All";
+
+    if (args.semantic) {
+      const SEMANTIC_EXT_LANG: Record<string, string> = {
+        ".mo": "modelica",
+        ".sysml": "sysml2",
+        ".sysml2": "sysml2",
+        ".kerml": "sysml2",
+        ".cir": "spice",
+        ".sp": "spice",
+        ".spice": "spice",
+        ".urdf": "urdf",
+        ".step": "step",
+        ".stp": "step",
+        ".sbml": "sbml",
+        ".pscx": "pscad",
+        ".ifc": "ifc",
+      };
+      const gitDiffArgs = headRef ? ["diff", "--name-only", baseRef, headRef] : ["diff", "--name-only", baseRef];
+      const changedFiles = args.file
+        ? [path.resolve(cwd, args.file)]
+        : runGit(gitDiffArgs, repoRoot)
+            .split("\n")
+            .map((f) => f.trim())
+            .filter((f) => Boolean(SEMANTIC_EXT_LANG[path.extname(f).toLowerCase()]))
+            .map((f) => path.resolve(repoRoot, f));
+
+      const baseSources: PolyglotOntologyAuditSource[] = [];
+      const headSources: PolyglotOntologyAuditSource[] = [];
+      let moParser: Awaited<ReturnType<typeof createWasmParser>>["parser"] | undefined;
+      let sysmlParser: Awaited<ReturnType<typeof createWasmParser>>["parser"] | undefined;
+
+      const indexSource = async (langId: string, filePath: string, content: string): Promise<OntologySymbolIndex> => {
+        if (!content.trim()) {
+          return { symbols: new Map(), byName: new Map(), childrenOf: new Map() };
+        }
+        if (langId === "modelica") {
+          if (!moParser) {
+            moParser = (await createWasmParser(require.resolve("@modelscript/modelica/parser.tables.bin"))).parser;
+          }
+          const ws = createModelicaWorkspaceIndex();
+          const tree = moParser.parse(content);
+          if (tree) {
+            ws.register(
+              filePath,
+              () => tree.rootNode as unknown as ReturnType<NonNullable<Parameters<typeof ws.register>[1]>>,
+            );
+            await ws.getIndexAsync();
+            return ws.getFileIndex(filePath) as unknown as OntologySymbolIndex;
+          }
+        } else if (langId === "sysml2") {
+          if (!sysmlParser) {
+            sysmlParser = (await createWasmParser(require.resolve("@modelscript/sysml2/parser.tables.bin"))).parser;
+          }
+          const ws = createSysML2WorkspaceIndex();
+          const tree = sysmlParser.parse(content);
+          if (tree) {
+            ws.register(
+              filePath,
+              () => tree.rootNode as unknown as ReturnType<NonNullable<Parameters<typeof ws.register>[1]>>,
+            );
+            await ws.getIndexAsync();
+            return ws.getFileIndex(filePath) as unknown as OntologySymbolIndex;
+          }
+        }
+        return extractLightweightSymbolIndexFromSource(content, langId, filePath);
+      };
+
+      for (const fPath of changedFiles) {
+        const langId = SEMANTIC_EXT_LANG[path.extname(fPath).toLowerCase()];
+        if (!langId) continue;
+        const rel = getGitRelativePath(fPath, repoRoot);
+        const baseText = runGit(["show", `${baseRef}:${rel}`], repoRoot);
+        const headText = headRef
+          ? runGit(["show", `${headRef}:${rel}`], repoRoot)
+          : fs.existsSync(fPath)
+            ? fs.readFileSync(fPath, "utf-8")
+            : "";
+
+        baseSources.push({
+          langId,
+          uri: fPath,
+          sourceText: baseText,
+          symbolIndex: await indexSource(langId, fPath, baseText),
+        });
+        headSources.push({
+          langId,
+          uri: fPath,
+          sourceText: headText,
+          symbolIndex: await indexSource(langId, fPath, headText),
+        });
+      }
+
+      const blast = computeSemanticBlastRadius({
+        baseSources,
+        headSources,
+        changedUris: changedFiles,
+      });
+
+      const outText = format === "json" ? JSON.stringify(blast, null, 2) : blast.markdownSummary;
+      if (args.output) {
+        fs.writeFileSync(path.resolve(cwd, args.output), outText, "utf-8");
+      } else {
+        console.log(outText);
+      }
+      return;
+    }
 
     // 1. Identify target file(s)
     let targetFiles: string[] = [];

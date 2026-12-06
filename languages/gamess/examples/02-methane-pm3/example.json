@@ -1,0 +1,12 @@
+{
+  "id": "gamess-02-methane-pm3",
+  "lang": "gamess",
+  "subFormats": ["gamess"],
+  "difficulty": 2,
+  "title": "MOPAC Methane PM3 Z-Matrix Optimization",
+  "description": "Semi-empirical PM3 Eigenvector Following geometry optimization specified with internal Z-matrix coordinates in MOPAC.",
+  "category": "Retro Engineering",
+  "tags": ["gamess"],
+  "activeFile": "methane.mop",
+  "isDefaultStarter": false
+}

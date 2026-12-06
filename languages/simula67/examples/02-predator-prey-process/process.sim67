@@ -1,0 +1,13 @@
+SIMULATION BEGIN
+  CLASS Reactor;
+  BEGIN
+    REAL temp, coolant_flow, gain;
+    temp := 300.0;
+    coolant_flow := 2.5;
+    gain := 0.15;
+    HOLD(10.0);
+  END;
+  REF(Reactor) r1;
+  r1 :- NEW Reactor;
+  INSPECT r1 DO temp := 325.0;
+END;

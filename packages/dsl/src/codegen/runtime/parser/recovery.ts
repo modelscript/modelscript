@@ -49,6 +49,8 @@ import {
   debugLog,
 } from "./engine";
 import { stateCanAccept, cloneNodeShallow, peekNextTokenInState, lastPeekedTokenLen, lastPeekedTokenEnd, fixNodeLength, lookupActions, lookupActionTagged, getRightmostLeafSpan } from "./parser-loop";
+import { isDeferredNode } from "./loop/loop-deferred";
+import { materializeDeferred } from "./loop/loop-glr-actions";
 import {
   getNodePadding,
   setNodePadding,
@@ -204,6 +206,7 @@ export function wrapPoppedNodesInError(startHead: ParseHead, endHead: ParseHead,
       }
     }
     if (node != 0) {
+      if (isDeferredNode(node)) node = materializeDeferred(node);
       if (count < (MAX_CHILD_NODES as u32)) {
         t_globalChildNodes[count] = node;
         count++;

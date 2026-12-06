@@ -1,0 +1,12 @@
+{
+  "id": "fasta-01-ecoli-gene",
+  "lang": "fasta",
+  "subFormats": ["fasta"],
+  "difficulty": 1,
+  "title": "E. coli lacZ Gene Fragment (FASTA)",
+  "description": "Classic Lipman & Pearson FASTA nucleotide sequence record for an Escherichia coli NC_000913 beta-galactosidase (lacZ) coding fragment.",
+  "category": "Retro Engineering",
+  "tags": ["fasta"],
+  "activeFile": "lacz.fasta",
+  "isDefaultStarter": true
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ascend-02-cstr-reactor",
+  "lang": "ascend",
+  "subFormats": ["ascend"],
+  "difficulty": 2,
+  "title": "Steady-State CSTR Reactor",
+  "description": "Continuous stirred-tank reactor (CSTR) first-order reaction balance with initial parameter assignments in METHODS.",
+  "category": "Retro Engineering",
+  "tags": ["ascend"],
+  "activeFile": "cstr.a4c",
+  "isDefaultStarter": false
+}

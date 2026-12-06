@@ -10,6 +10,8 @@ import {
   type WorkspaceDocumentInput,
   type WorkspaceLintDiagnostic,
 } from "@modelscript/runtime";
+import { collectFormalFactsForFortranSource } from "../formal/fortran-cfg-lowerer.js";
+import { verifyFortranWorkspace } from "../formal/workspace-verifier.js";
 import { extractFortranModuleSymbols, lintFortranSource, type FortranModuleInfo } from "./index.js";
 import { normalizeFortranSource } from "./normalize.js";
 
@@ -204,19 +206,41 @@ function collectUseModulesFromCst(
 
 const BUILTIN_FORTRAN_MODULES = new Set(["iso_c_binding", "iso_fortran_env", "ieee_arithmetic", "omp_lib", "mpi"]);
 
+export interface LintFortranWorkspaceOptions {
+  rootUri?: string | undefined;
+  formalVerification?: boolean | undefined;
+  tier?: "fast" | "deep" | "formal" | undefined;
+}
+
 /**
  * Performs multi-file Fortran workspace linting across `.f`/`.f90`/`.f95`/`.h`
  * files, resolving `USE <module>` (including cross-file variables, derived types,
  * and procedure signatures) and `#include`/`INCLUDE` dependencies, detecting
- * cycles, and running `lintFortranSource`.
+ * cycles, running `lintFortranSource`, and optionally running cross-file formal verification.
  */
-export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?: string): WorkspaceLintDiagnostic[] {
+export function lintFortranWorkspace(
+  workspace: WorkspaceDocumentInput,
+  options?: LintFortranWorkspaceOptions,
+): WorkspaceLintDiagnostic[];
+export function lintFortranWorkspace(
+  workspace: WorkspaceDocumentInput,
+  rootUri?: string,
+  options?: LintFortranWorkspaceOptions,
+): WorkspaceLintDiagnostic[];
+export function lintFortranWorkspace(
+  workspace: WorkspaceDocumentInput,
+  rootUriOrOptions?: string | LintFortranWorkspaceOptions,
+  maybeOptions?: LintFortranWorkspaceOptions,
+): WorkspaceLintDiagnostic[] {
+  const opts = typeof rootUriOrOptions === "object" ? rootUriOrOptions : maybeOptions;
+  const rootUri = typeof rootUriOrOptions === "string" ? rootUriOrOptions : opts?.rootUri;
   const docs = collectWorkspaceDocuments(workspace);
   const diagnostics: WorkspaceLintDiagnostic[] = [];
   const entries = Array.from(docs.entries());
   if (entries.length === 0) return diagnostics;
 
   const entryUri = rootUri ?? entries[0]![0];
+  const isFormalTier = Boolean(opts?.formalVerification || opts?.tier === "formal");
   const moduleToUri = new Map<string, string>();
   const externalModules = new Map<string, FortranModuleInfo>();
   const edges = new Map<string, string[]>();
@@ -253,7 +277,8 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
     const outEdges: string[] = [];
     edges.set(uri, outEdges);
 
-    for (const d of lintFortranSource(text, { externalModules })) {
+    const formalFacts = isFormalTier ? collectFormalFactsForFortranSource(text).formalFacts : undefined;
+    for (const d of lintFortranSource(text, { externalModules, ...(formalFacts ? { formalFacts } : {}) })) {
       diagnostics.push({
         uri,
         code: d.id ?? String(d.code),
@@ -375,6 +400,36 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
       severity: "error",
       message: `Circular Fortran module/include dependency: ${cycle.join(" -> ")}.`,
     });
+  }
+
+  if (isFormalTier) {
+    try {
+      const wsFiles = entries.map(([uri, source]) => ({ uri, source }));
+      const formalResult = verifyFortranWorkspace(wsFiles);
+      const seenFormal = new Set<string>(diagnostics.map((d) => `${d.uri}:${d.line ?? 0}:${d.message}`));
+      for (const fd of formalResult.diagnostics) {
+        const chk = fd.check;
+        if (chk.verdict !== "definite_bug" && chk.verdict !== "potential_bug") continue;
+        const lineNum = chk.astNodeId ?? 1;
+        const msg = `[${fd.routineName}] Formal Verifier (${chk.category}): ${chk.description}`;
+        const key = `${fd.uri}:${lineNum}:${chk.category}:${chk.description}`;
+        if (seenFormal.has(key)) continue;
+        seenFormal.add(key);
+        diagnostics.push({
+          uri: fd.uri,
+          code: "M4085",
+          rule: `formal-${chk.category.replace(/_/g, "-")}`,
+          severity: chk.verdict === "definite_bug" ? "error" : "warning",
+          message: msg,
+          line: lineNum,
+          column: 1,
+          endLine: lineNum,
+          endColumn: 1,
+        });
+      }
+    } catch {
+      // Cross-file formal verification is best-effort
+    }
   }
 
   return diagnostics;

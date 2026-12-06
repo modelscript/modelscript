@@ -1,0 +1,12 @@
+{
+  "id": "sdf-01-alu-timing",
+  "lang": "sdf",
+  "subFormats": ["sdf"],
+  "difficulty": 1,
+  "title": "ALU NAND2X1 Combinational Timing",
+  "description": "IEEE 1497 SDF 3.0 back-annotated absolute IOPATH rise/fall delay triples for a NAND2X1 gate inside alu_core.",
+  "category": "Retro Engineering",
+  "tags": ["sdf"],
+  "activeFile": "alu.sdf",
+  "isDefaultStarter": true
+}

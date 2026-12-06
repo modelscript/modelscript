@@ -2354,7 +2354,7 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     }
   }
   if (didSwapLanguage && seq === languageSwitchSeq) {
-    void runVerifyAll();
+    scheduleAutoVerify(180, "fast", "auto");
   }
 }
 

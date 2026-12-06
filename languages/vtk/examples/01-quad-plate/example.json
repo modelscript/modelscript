@@ -1,0 +1,12 @@
+{
+  "id": "vtk-01-quad-plate",
+  "lang": "vtk",
+  "subFormats": ["vtk"],
+  "difficulty": 1,
+  "title": "2D Quad Plate Mesh",
+  "description": "Legacy ASCII VTK POLYDATA quad mesh with per-point temperature scalar field.",
+  "category": "Retro Engineering",
+  "tags": ["vtk"],
+  "activeFile": "plate.vtk",
+  "isDefaultStarter": true
+}

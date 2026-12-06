@@ -415,6 +415,7 @@ export declare function cstKind(node: SyntaxNode | null | undefined): string;
 }
 
 export * from "./bindings.js";
+export * from "./parallel-pool.js";
 
 /**
  * Creates a Monaco-compatible `FoldingRangeProvider` backed by a ModelScript WASM parser and LspFacade.

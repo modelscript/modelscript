@@ -28,6 +28,7 @@
     "@modelscript/editor": "workspace:*",
     "@modelscript/exchange": "workspace:*",
     "@modelscript/fea": "workspace:*",
+    "@modelscript/ifc": "workspace:*",
     "@modelscript/las": "workspace:*",
     "@modelscript/lsp": "workspace:*",
     "@modelscript/nmodl": "workspace:*",

@@ -1,0 +1,7 @@
+KPL/PCK
+Earth Planetary Constants Kernel
+\begindata
+BODY399_GM = ( 398600.435436 )
+BODY399_RADII = ( 6378.1366 6378.1366 6356.7519 )
+BODY399_J2 = ( 1.0826269e-3 )
+\begintext

@@ -1,0 +1,14 @@
+* MIMIC VAN DER POL OSCILLATOR
+  CON(MU, 1.5)
+  PAR(X0, 2.0, Y0, 0.0)
+  DX    X     Y
+  DY1   MPY   X, X
+  DY2   SUB   1.0, DY1
+  DY3   MPY   MU, DY2
+  DY4   MPY   DY3, Y
+  DY    SUB   DY4, X
+  X     INT   DX, X0
+  Y     INT   DY, Y0
+  FIN(T, 20.0)
+  OUT(T, X, Y)
+  END

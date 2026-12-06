@@ -656,14 +656,18 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
     const targetChildren = ctx.db.childrenOf(targetClassId);
     const targetExtends = targetChildren.filter((c) => c.kind === "Extends");
     const targetLocalComps = targetChildren.filter((c) => c.kind === "Component");
-    const targetImports = ctx.collectClassImports(targetClassId);
+    if (targetExtends.length === 0 && targetLocalComps.length === 0) return false;
+    const localCompByName = new Map<string, SymbolEntry>();
+    for (const c of targetLocalComps) {
+      if (c.name && !localCompByName.has(c.name)) localCompByName.set(c.name, c);
+    }
+    let cachedTargetImports: Map<string, string> | undefined;
+    const getTargetImports = () => (cachedTargetImports ??= ctx.collectClassImports(targetClassId));
     const isOldFE = Boolean(ctx.options.isOldFrontend || dae.extensionMetadata?.["isOldFrontend"]);
     const seenInheritedComps = new Map<
       string,
       {
         elem: SymbolEntry;
-        clause: CstNodeLike | null | undefined;
-        range: { startOffset: number; endOffset: number };
         modText: string | null;
       }
     >();
@@ -745,9 +749,15 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
         : (extendsModParsedRaw?.args ?? []);
       const baseElements = ctx.db.query<SymbolId[]>("instantiate", baseClass.id) || [];
       const brokenNames = new Set<string>();
-      const extCst = ctx.db.cstNode(ext.id) as CstNodeLike | null;
+      let cachedExtCst: CstNodeLike | null | undefined;
+      const getExtCst = () =>
+        cachedExtCst !== undefined ? cachedExtCst : (cachedExtCst = ctx.db.cstNode(ext.id) as CstNodeLike | null);
 
+      const extModValByName = new Map<string, string>();
       for (const arg of extendsModParsed) {
+        if (!arg.isBreak && arg.name && (arg.value?.text || arg.bindingExpression) && !extModValByName.has(arg.name)) {
+          extModValByName.set(arg.name, String(arg.value?.text ?? arg.bindingExpression).trim());
+        }
         if ((arg.isBreak || arg.value?.kind === "break") && !arg.name.startsWith("break_connect:")) {
           brokenNames.add(arg.name);
           for (const baseElemId of baseElements) {
@@ -761,7 +771,7 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
                 const baseRange = toRange(baseClause, baseCst);
                 const notifRange = arg.nameRange
                   ? { startOffset: arg.nameRange[0], endOffset: arg.nameRange[1] }
-                  : toRange(null, extCst);
+                  : toRange(null, getExtCst());
                 dae.diagnostics.push({
                   severity: "notification",
                   code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
@@ -786,21 +796,24 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
         if (!baseElem || baseElem.kind !== "Component") continue;
         if (brokenNames.has(baseElem.name)) continue;
 
-        const baseCst = ctx.db.cstNode(baseElem.id) as CstNodeLike | null;
-        const baseClause = getClause(baseCst);
-        const baseRange = toRange(baseClause, baseCst);
+        const currModVal: string | null = extModValByName.get(baseElem.name) ?? null;
 
-        const extModArg = extendsModParsed.find(
-          (a) => !a.isBreak && a.name === baseElem.name && (a.value?.text || a.bindingExpression),
-        );
-        const currModVal: string | null = extModArg
-          ? String(extModArg.value?.text ?? extModArg.bindingExpression).trim()
-          : null;
+        let baseCstCache: CstNodeLike | null | undefined;
+        const getBaseCst = () =>
+          baseCstCache !== undefined
+            ? baseCstCache
+            : (baseCstCache = ctx.db.cstNode(baseElem.id) as CstNodeLike | null);
 
         const prevInh = seenInheritedComps.get(baseElem.name);
         if (prevInh && prevInh.elem.id !== baseElem.id) {
           if ((prevInh.modText !== null) !== (currModVal !== null)) {
-            const prevRaw = formatArrayDimBeforeName(stripTrailingSemicolon(prevInh.clause?.text ?? ""));
+            const prevCst = ctx.db.cstNode(prevInh.elem.id) as CstNodeLike | null;
+            const prevClause = getClause(prevCst);
+            const prevRange = toRange(prevClause, prevCst);
+            const baseCst = getBaseCst();
+            const baseClause = getClause(baseCst);
+            const baseRange = toRange(baseClause, baseCst);
+            const prevRaw = formatArrayDimBeforeName(stripTrailingSemicolon((prevClause ?? prevCst)?.text ?? ""));
             const currRaw = formatArrayDimBeforeName(stripTrailingSemicolon(baseClause?.text ?? baseCst?.text ?? ""));
             const applyModBinding = (raw: string, modVal: string | null) => {
               if (!modVal) return raw;
@@ -817,7 +830,7 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
                 severity: "notification",
                 code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
                 message: "From here:",
-                range: prevInh.range,
+                range: prevRange,
               });
               dae.diagnostics.push({
                 severity: "error",
@@ -831,18 +844,21 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
         }
         seenInheritedComps.set(baseElem.name, {
           elem: baseElem,
-          clause: baseClause ?? baseCst,
-          range: baseRange,
           modText: currModVal,
         });
 
-        const matchingLocal = targetLocalComps.find((c) => c.name === baseElem.name);
+        const matchingLocal = localCompByName.get(baseElem.name);
         if (matchingLocal) {
           const isRedecl = ctx.db.query<boolean>("isRedeclare", matchingLocal.id);
           if (!isRedecl) {
+            const targetImports = getTargetImports();
+            const baseCst = getBaseCst();
+            const baseClause = getClause(baseCst);
+            const baseRange = toRange(baseClause, baseCst);
             const localCst = ctx.db.cstNode(matchingLocal.id) as CstNodeLike | null;
             const localClause = getClause(localCst);
             const localRange = toRange(localClause, localCst);
+            const extCst = getExtCst();
             const extStart = extCst?.startIndex ?? extCst?.startOffset ?? 0;
 
             const localText = stripTrailingSemicolon(localClause?.text ?? localCst?.text ?? "");
@@ -978,8 +994,9 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
             const baseDeclSymId = baseElem.parentId ?? baseClass.id;
             const baseImports = ctx.collectClassImports(baseDeclSymId);
             if (
-              canonicalizeDeclCst(localClause ?? localCst, resolvedLocalText, targetImports) ===
-              canonicalizeDeclCst(baseClause ?? baseCst, baseText, baseImports)
+              getTargetImports() &&
+              canonicalizeDeclCst(localClause ?? localCst, resolvedLocalText, getTargetImports()) ===
+                canonicalizeDeclCst(baseClause ?? baseCst, baseText, baseImports)
             ) {
               continue;
             }
@@ -1075,10 +1092,14 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
   if (checkInheritedAndBreakErrors(rootClassId)) {
     return true;
   }
+  const checkedInheritBreakIds = new Set<SymbolId>([rootClassId]);
   for (const comp of localComps) {
     const compClassId = ctx.db.query<SymbolId | null>("classInstance", comp.id);
-    if (compClassId && checkInheritedAndBreakErrors(compClassId)) {
-      return true;
+    if (compClassId && !checkedInheritBreakIds.has(compClassId)) {
+      checkedInheritBreakIds.add(compClassId);
+      if (checkInheritedAndBreakErrors(compClassId)) {
+        return true;
+      }
     }
   }
 

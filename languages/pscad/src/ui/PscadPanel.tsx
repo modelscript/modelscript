@@ -13,14 +13,53 @@ import {
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import { renderPscadSvg, type PscadProjectLike } from "@modelscript/diagram/pscad-diagram-builder";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PSCAD_MASTER_LIB_DIAGRAMS } from "../catalog/pscad-master-lib-data.js";
 import { extractEmtNetlist } from "../netlist/emt-netlist.js";
 import { parsePscx } from "../parser/pscx-parser.js";
 
 let panelCleanroomIcons: Map<string, string> | null = null;
+let panelCleanroomIconsCount = -1;
+let inflightPanelDiagramsHydration: Promise<boolean> | null = null;
+
+async function hydratePscadPanelDiagrams(): Promise<boolean> {
+  if (PSCAD_MASTER_LIB_DIAGRAMS.length > 0 || typeof fetch !== "function") {
+    return PSCAD_MASTER_LIB_DIAGRAMS.length > 0;
+  }
+  if (inflightPanelDiagramsHydration) {
+    return inflightPanelDiagramsHydration;
+  }
+  inflightPanelDiagramsHydration = (async () => {
+    try {
+      const resp = await fetch("/lsp/server/dist/pscad-master-lib-diagrams.json.gz");
+      if (!resp.ok) return false;
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+      let parsed: unknown = null;
+      if (isGzip && typeof DecompressionStream === "function") {
+        const ds = new DecompressionStream("gzip");
+        const text = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).text();
+        parsed = JSON.parse(text);
+      } else {
+        parsed = JSON.parse(new TextDecoder().decode(bytes));
+      }
+      if (Array.isArray(parsed) && PSCAD_MASTER_LIB_DIAGRAMS.length === 0) {
+        PSCAD_MASTER_LIB_DIAGRAMS.push(...parsed);
+      }
+      return PSCAD_MASTER_LIB_DIAGRAMS.length > 0;
+    } catch {
+      return false;
+    } finally {
+      inflightPanelDiagramsHydration = null;
+    }
+  })();
+  return inflightPanelDiagramsHydration;
+}
+
 function getPanelCleanroomIcons(): Map<string, string> {
-  if (panelCleanroomIcons) return panelCleanroomIcons;
+  if (panelCleanroomIcons && panelCleanroomIconsCount === PSCAD_MASTER_LIB_DIAGRAMS.length) {
+    return panelCleanroomIcons;
+  }
   const icons = new Map<string, string>();
   for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
     if (!d.svg) continue;
@@ -31,6 +70,7 @@ function getPanelCleanroomIcons(): Map<string, string> {
     icons.set(short.toLowerCase(), d.svg);
   }
   panelCleanroomIcons = icons;
+  panelCleanroomIconsCount = PSCAD_MASTER_LIB_DIAGRAMS.length;
   return icons;
 }
 
@@ -56,6 +96,8 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
 }) => {
   const isInspectorMode = mode === "inspector";
   const [activeTab, setActiveTab] = useState<PscadTabId>(() => (isInspectorMode ? "netlist" : "schematic"));
+  const effectiveTab: PscadTabId = isInspectorMode && activeTab === "schematic" ? "netlist" : activeTab;
+  const [diagramsVersion, setDiagramsVersion] = useState(0);
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const [selectedModule, setSelectedModule] = useState<string>("");
   const [isRunningEmt, setIsRunningEmt] = useState(false);
@@ -63,6 +105,21 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
   const [emtResult, setEmtResult] = useState<Record<string, unknown> | null>(null);
   const [emtError, setEmtError] = useState<string | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
+
+  useEffect(() => {
+    if (effectiveTab !== "schematic" || PSCAD_MASTER_LIB_DIAGRAMS.length > 0 || typeof fetch !== "function") {
+      return;
+    }
+    let cancelled = false;
+    void hydratePscadPanelDiagrams().then((loaded) => {
+      if (!cancelled && loaded) {
+        setDiagramsVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveTab]);
 
   const handleRunEmtAndIeee2800 = useCallback(async () => {
     if (!host.requestLsp) return;
@@ -283,7 +340,7 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
     } catch {
       return "";
     }
-  }, [computed.project, canvasTheme, selectedModule]);
+  }, [computed.project, canvasTheme, selectedModule, diagramsVersion]);
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const defCount = computed.project?.definitions?.size ?? 0;

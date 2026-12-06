@@ -81,7 +81,7 @@ describe("@modelscript/web ModelScript #m= Handoff & Polyglot Digital Thread Bro
       {
         fileName: "FilterStage.sp",
         langSlug: "spice",
-        code: `* @twin: v_out <-> PowerSupply::FilterStage.v_out
+        code: `* @thread: v_out <-> PowerSupply::FilterStage.v_out
 * @unit: v_out = mV
 .param v_out=3300
 R1 in out 1k`,
@@ -464,14 +464,14 @@ describe("@modelscript/web ModelScript Digital Thread Composition & Verification
   }
 }`;
 
-    const scadCode = `// @twin: fin_height_mm <-> ThermalSystemThread::HeatsinkAssembly.fin_height_mm
+    const scadCode = `// @thread: fin_height_mm <-> ThermalSystemThread::HeatsinkAssembly.fin_height_mm
 // @unit: fin_height_mm = mm
 fin_height_mm = 12.0;
 cube([60, 40, 4]);`;
 
     const modelicaCode = `model ThermalPlant
-  parameter Real fin_height_mm(unit="mm") = 25.0 annotation(twin = "ThermalSystemThread::HeatsinkAssembly.fin_height_mm");
-  parameter Real T_max(unit="degC") = 85.0 annotation(twin = "ThermalSystemThread::HeatsinkAssembly.max_temp_C");
+  parameter Real fin_height_mm(unit="mm") = 25.0 annotation(__modelscript(thread = "ThermalSystemThread::HeatsinkAssembly.fin_height_mm"));
+  parameter Real T_max(unit="degC") = 85.0 annotation(__modelscript(thread = "ThermalSystemThread::HeatsinkAssembly.max_temp_C"));
   parameter Real Q_in = 40.0;
   parameter Real C_th = 120.0;
   parameter Real G_conv = 0.85;

@@ -10,7 +10,9 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
 import { parseFortranModule } from "./ast.js";
-import { analyzeFortranOwnershipAndBorrows, verifyFortranCFGAndOwnership } from "./formal/fortran-cfg-lowerer.js";
+import { verifyFortranLoopParallelSafety } from "./formal/array-aliasing-verifier.js";
+import { analyzeFortranOwnershipAndBorrows, collectFormalFactsForFortranSource } from "./formal/fortran-cfg-lowerer.js";
+import { verifyFortranShape } from "./formal/shape-verifier.js";
 import { analyzeFortranMemoryAndContracts, verifyFortranSource } from "./formal/verifier.js";
 import { lintFortranSource, type FortranDiagnostic, type FortranRelatedLocation } from "./lints/index.js";
 import { preprocessFortranSegment } from "./preprocessor.js";
@@ -250,6 +252,8 @@ export interface LspCompletionItem {
 export interface FortranValidationOptions {
   ownership?: boolean | undefined;
   typestate?: boolean | undefined;
+  shape?: boolean | undefined;
+  useProofCache?: boolean | undefined;
 }
 
 function lineRange(lines: readonly string[], rawLine: number): LspRange {
@@ -287,9 +291,12 @@ export function validateFortran(
   options?: FortranValidationOptions,
 ): LspDiagnostic[] {
   const diags: LspDiagnostic[] = [];
-  const rawLints: FortranDiagnostic[] = lintFortranSource(source);
-
   const lines = source.split(/\r?\n/);
+
+  const unitNames = collectFortranUnitNames(source);
+  const { formalFacts, cfgResults } = collectFormalFactsForFortranSource(source);
+
+  const rawLints: FortranDiagnostic[] = lintFortranSource(source, formalFacts ? { formalFacts } : undefined);
 
   for (const lint of rawLints) {
     const lineNum = Math.min(Math.max(0, (lint.line ?? 1) - 1), Math.max(0, lines.length - 1));
@@ -332,7 +339,8 @@ export function validateFortran(
 
   // Run formal CFG abstract interpretation & DAE reachability verification
   try {
-    const verification = verifyFortranSource(source);
+    const verification = verifyFortranSource(source, { useProofCache: options?.useProofCache });
+    const outcomes = verification.cegarRefinement?.outcomes ?? [];
     for (const check of verification.checks) {
       if (check.verdict !== "definite_bug" && check.verdict !== "potential_bug") continue;
       // Memory/contract checks are surfaced below with dedicated F_VERIFY_* codes
@@ -359,21 +367,127 @@ export function validateFortran(
           startChar++;
         }
         if (startChar >= lineText.length) startChar = 0;
+
+        let code = "M4085";
+        let rule = `formal-${check.category.replace(/_/g, "-")}`;
+        let message = `[M4085] Formal Verifier (${check.category}): ${check.description}`;
+        const tagMatch = /^\[(F_VERIFY_[A-Z0-9_]+)\]\s*(.*)$/.exec(check.description);
+        if (
+          tagMatch?.[1] === "F_VERIFY_FLOAT_PRECISION" ||
+          tagMatch?.[1] === "F_VERIFY_NAN_INF" ||
+          tagMatch?.[1] === "F_VERIFY_UNIT_MISMATCH"
+        ) {
+          code = tagMatch[1];
+          rule = code.toLowerCase().replace(/_/g, "-");
+          message = check.description;
+        }
+
+        const relatedInformation: FortranRelatedLocation[] = [];
+        const matchedOutcome = outcomes.find(
+          (oc) =>
+            oc.instId === check.instId || (check.astNodeId !== undefined && oc.alarmId === `line_${check.astNodeId}`),
+        );
+        if (matchedOutcome?.invariant) {
+          relatedInformation.push({
+            message: `Invariant / refinement predicate: ${matchedOutcome.invariant}`,
+            line: line0 + 1,
+            col: 1,
+          });
+        }
+        const witnessObj = matchedOutcome?.counterexample ?? check.witnessValues;
+        if (witnessObj && Object.keys(witnessObj).length > 0) {
+          const fmt = Object.entries(witnessObj)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(", ");
+          relatedInformation.push({
+            message: `Counterexample witness: ${fmt}`,
+            line: line0 + 1,
+            col: 1,
+          });
+        }
+        if (matchedOutcome?.counterexampleTrace && matchedOutcome.counterexampleTrace.length > 0) {
+          for (const step of matchedOutcome.counterexampleTrace.slice(0, 3)) {
+            const vals = Array.from(step.state.entries())
+              .map(([k, v]) => `${k}=${v}`)
+              .join(", ");
+            relatedInformation.push({
+              message: `CEGAR trace step ${step.step}: ${step.predicate}${vals ? ` (${vals})` : ""}`,
+              line: line0 + 1,
+              col: 1,
+            });
+          }
+        }
+
         diags.push({
           severity: check.verdict === "definite_bug" ? 1 : 2,
           range: {
             start: { line: line0, character: startChar },
             end: { line: line0, character: Math.max(startChar + 1, lineText.length) },
           },
-          code: "M4085",
-          rule: `formal-${check.category.replace(/_/g, "-")}`,
-          message: `[M4085] Formal Verifier (${check.category}): ${check.description}`,
+          code,
+          rule,
+          message,
           source: "fortran-verifier",
+          ...(relatedInformation.length > 0 ? { relatedInformation } : {}),
         });
       }
     }
   } catch {
     // Formal verifier is best-effort on incomplete/invalid source
+  }
+
+  // Run DO CONCURRENT / !$OMP PARALLEL DO affine loop-carried data-race detection
+  try {
+    const loopSafety = verifyFortranLoopParallelSafety(source);
+    const seenLoopRaces = new Set<string>();
+    for (const d of loopSafety.diagnostics) {
+      const witnessKey = d.witness ? `${d.witness.i}:${d.witness.j}` : "0:0";
+      const key = `${d.arrayName}:${d.writeLine}:${d.otherLine}:${witnessKey}`;
+      if (seenLoopRaces.has(key)) continue;
+      seenLoopRaces.add(key);
+      const witnessSuffix = d.witness ? ` (witness: i=${d.witness.i}, j=${d.witness.j})` : "";
+      diags.push({
+        range: lineRange(lines, d.writeLine),
+        severity: 1,
+        code: d.code,
+        rule: "f-verify-loop-race",
+        source: "fortran-verifier",
+        message: `[${d.code}] ${d.message}`,
+        relatedInformation: [
+          {
+            message: `Conflicting ${d.accessKind} access to '${d.arrayName}' on line ${d.otherLine}${witnessSuffix}`,
+            line: d.otherLine,
+            col: 1,
+          },
+        ],
+      });
+    }
+  } catch {
+    // Parallel loop analyzer is best-effort
+  }
+
+  // Run Separation-Logic ShapeDomain verification for derived-type POINTER linked structures
+  if (options?.shape !== false) {
+    try {
+      const shapeRes = verifyFortranShape(source);
+      const seenShape = new Set<string>();
+      for (const sd of shapeRes.diagnostics) {
+        const range = lineRange(lines, sd.line);
+        const key = `${sd.code}:${range.start.line}:${sd.message}`;
+        if (seenShape.has(key)) continue;
+        seenShape.add(key);
+        diags.push({
+          range,
+          severity: sd.severity === "error" ? 1 : 2,
+          code: sd.code,
+          rule: sd.code.toLowerCase().replace(/_/g, "-"),
+          source: "fortran-shape",
+          message: `[${sd.code}] ${sd.message}`,
+        });
+      }
+    } catch {
+      // Shape verifier is best-effort on incomplete/malformed buffers
+    }
   }
 
   // Run Fortran MemoryStoreState & contract verification (ALLOCATABLE lifecycle, aliasing, implicit SAVE, INTENT(OUT))
@@ -424,8 +538,6 @@ export function validateFortran(
     // Memory/contract verifier is best-effort on incomplete/malformed buffers
   }
 
-  const unitNames = options?.ownership !== false || options?.typestate !== false ? collectFortranUnitNames(source) : [];
-
   // Run Ownership & Borrow Analyzer (MOVE_ALLOC use-after-move, INTENT(INOUT) aliasing, dangling pointers, leaks)
   if (options?.ownership !== false) {
     try {
@@ -452,12 +564,12 @@ export function validateFortran(
     }
   }
 
-  // Run CFG Typestate Verification (unclosed/invalid OPEN, READ, WRITE, CLOSE file-unit protocol)
+  // Run CFG Typestate Verification (FILE_PROTOCOL, OPTIONAL_ARG_PROTOCOL, ALLOCATABLE_PROTOCOL) + KnownBits checks
   if (options?.typestate !== false) {
     try {
       const seenTypestate = new Set<string>();
-      for (const unitName of unitNames) {
-        const cfgVerification = verifyFortranCFGAndOwnership(source, unitName);
+      const seenBitmask = new Set<string>();
+      for (const { result: cfgVerification } of cfgResults) {
         const instLineById = new Map<number, number>();
         const openLineByUnit = new Map<string, number>();
         for (const block of cfgVerification.cfgResult.cfg.blocks.values()) {
@@ -472,33 +584,67 @@ export function validateFortran(
           }
         }
 
-        const checkLineByDesc = new Map<string, number>();
+        const checkLinesByDesc = new Map<string, number[]>();
         for (const chk of cfgVerification.summary.checks) {
           const ln = instLineById.get(chk.instId);
-          if (ln !== undefined && !checkLineByDesc.has(chk.description)) {
-            checkLineByDesc.set(chk.description, ln);
+          if (ln !== undefined) {
+            const arr = checkLinesByDesc.get(chk.description) ?? [];
+            arr.push(ln);
+            checkLinesByDesc.set(chk.description, arr);
           }
         }
 
         for (const v of cfgVerification.typestateViolations) {
-          if (v.protocol !== "FILE_PROTOCOL") continue;
+          let diagCode: string;
+          if (v.protocol === "FILE_PROTOCOL") {
+            diagCode = "FILE_PROTOCOL";
+          } else if (v.protocol === "OPTIONAL_ARG_PROTOCOL") {
+            diagCode = v.rule === "OPTIONAL_ABSENT_USE" ? "F_VERIFY_OPTIONAL_ABSENT" : "F_VERIFY_OPTIONAL_UNCHECKED";
+          } else if (v.protocol === "ALLOCATABLE_PROTOCOL") {
+            if (v.rule === "ALLOCATABLE_DOUBLE_DEALLOCATE") {
+              diagCode = "F_VERIFY_ALLOCATABLE_DOUBLE_DEALLOCATE";
+            } else if (v.rule === "ALLOCATABLE_ALREADY_ALLOCATED") {
+              diagCode = "F_VERIFY_ALLOCATABLE_ALREADY_ALLOCATED";
+            } else {
+              diagCode = "F_VERIFY_ALLOCATABLE_UNALLOCATED";
+            }
+          } else {
+            continue;
+          }
+
           const formattedDesc = `[${v.rule}] ${v.message}`;
+          const matchedLines = checkLinesByDesc.get(formattedDesc);
+          const matchedLine = matchedLines && matchedLines.length > 0 ? matchedLines.shift() : undefined;
           const rawLine =
             (v.op === "scope_exit" ? openLineByUnit.get(v.resourceId) : undefined) ??
-            checkLineByDesc.get(formattedDesc) ??
+            matchedLine ??
             openLineByUnit.get(v.resourceId) ??
             1;
           const range = lineRange(lines, rawLine);
-          const dedupKey = `${v.protocol}:${v.resourceId}:${v.op}:${range.start.line}:${v.message}`;
+          const dedupKey = `${diagCode}:${v.resourceId}:${v.op}:${range.start.line}:${v.message}`;
           if (seenTypestate.has(dedupKey)) continue;
           seenTypestate.add(dedupKey);
           diags.push({
             range,
             severity: v.kind === "definite" ? 1 : 2,
-            code: v.protocol,
+            code: diagCode,
             rule: v.rule.toLowerCase().replace(/_/g, "-"),
             source: "fortran-typestate",
             message: `[${v.rule}] ${v.message}`,
+          });
+        }
+
+        for (const bm of cfgVerification.bitmaskChecks) {
+          const key = `${bm.line}:${bm.message}`;
+          if (seenBitmask.has(key)) continue;
+          seenBitmask.add(key);
+          diags.push({
+            range: lineRange(lines, bm.line),
+            severity: 2,
+            code: bm.code,
+            rule: "f-verify-tautological-bitmask",
+            source: "fortran-verifier",
+            message: `[${bm.code}] ${bm.message}`,
           });
         }
       }

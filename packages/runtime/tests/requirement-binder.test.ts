@@ -8,10 +8,13 @@ import { ConservativeLinearizationSolver } from "../src/analysis/wasm_zonotope_r
 import {
   assertRequirementsToTheoryCoordinator,
   bindRequirementsToModelica,
-  extractModelicaTwinAnnotations,
+  extractCrossLanguageLinks,
+  extractModelicaThreadAnnotations,
   parseSysmlRequirements,
+  parseThreadTargetModifiers,
 } from "../src/formal/requirement_binder.js";
 import { SemanticTheoryCoordinator } from "../src/formal/theory_coordinator.js";
+import type { SymbolEntry, SymbolIndex } from "../src/runtime.js";
 
 describe("Phase 2.6: SysML v2 Requirement Binding & Digital-Thread Synchronization", () => {
   const sysmlSample = `package DroneSafetySpecs {
@@ -35,11 +38,11 @@ describe("Phase 2.6: SysML v2 Requirement Binding & Digital-Thread Synchronizati
 
   const modelicaSample = `model DroneSimulation
   parameter Real m = 1.2 "Total mass [kg]"
-    annotation(twin = "SysML2::DroneSafetySpecs::DroneAssembly.totalMass");
+    annotation(__modelscript(thread = "SysML2::DroneSafetySpecs::DroneAssembly.totalMass"));
   Real z(start = 1.0) "Altitude [m]"
-    annotation(twin = "SysML2::DroneSafetySpecs::AltitudeFloorRequirement.z");
+    annotation(__modelscript(thread = "SysML2::DroneSafetySpecs::AltitudeFloorRequirement.z"));
   Real v(start = 2.0) "Velocity [m/s]"
-    annotation(twin = "SysML2::DroneSafetySpecs::FlightCeilingRequirement.v_climb");
+    annotation(__modelscript(thread = "SysML2::DroneSafetySpecs::FlightCeilingRequirement.v_climb"));
 equation
   der(z) = v;
   der(v) = -9.81;
@@ -63,19 +66,28 @@ end DroneSimulation;
     assert.strictEqual(floorReq.limitValue, 0.0);
   });
 
-  it("2. extractModelicaTwinAnnotations parses digital-thread twin annotations", () => {
-    const twinMap = extractModelicaTwinAnnotations(modelicaSample);
-    assert.strictEqual(twinMap.get("m"), "SysML2::DroneSafetySpecs::DroneAssembly.totalMass");
-    assert.strictEqual(twinMap.get("z"), "SysML2::DroneSafetySpecs::AltitudeFloorRequirement.z");
-    assert.strictEqual(twinMap.get("v"), "SysML2::DroneSafetySpecs::FlightCeilingRequirement.v_climb");
+  it("2. extractModelicaThreadAnnotations parses digital-thread annotations", () => {
+    const threadMap = extractModelicaThreadAnnotations(modelicaSample);
+    assert.deepStrictEqual(
+      threadMap.get("m")?.map((b) => ({ direction: b.direction, target: b.target })),
+      [{ direction: "<->", target: "SysML2::DroneSafetySpecs::DroneAssembly.totalMass" }],
+    );
+    assert.deepStrictEqual(
+      threadMap.get("z")?.map((b) => ({ direction: b.direction, target: b.target })),
+      [{ direction: "<->", target: "SysML2::DroneSafetySpecs::AltitudeFloorRequirement.z" }],
+    );
+    assert.deepStrictEqual(
+      threadMap.get("v")?.map((b) => ({ direction: b.direction, target: b.target })),
+      [{ direction: "<->", target: "SysML2::DroneSafetySpecs::FlightCeilingRequirement.v_climb" }],
+    );
   });
 
   it("3. bindRequirementsToModelica maps SysML requirements to Modelica state indices", () => {
     const reqs = parseSysmlRequirements(sysmlSample);
-    const twinMap = extractModelicaTwinAnnotations(modelicaSample);
+    const threadMap = extractModelicaThreadAnnotations(modelicaSample);
     const stateNames = ["z", "v"]; // 0 -> z, 1 -> v
 
-    const bound = bindRequirementsToModelica(reqs, stateNames, twinMap);
+    const bound = bindRequirementsToModelica(reqs, stateNames, threadMap);
     assert.strictEqual(bound.length, 2);
 
     const boundV = bound.find((b) => b.stateIndex === 1);
@@ -207,5 +219,268 @@ end DroneSimulation;
     assert.strictEqual(reqs[1]!.limitValue, 280.0);
     assert.strictEqual(reqs[2]!.targetAttribute, "tip_deflection");
     assert.strictEqual(reqs[2]!.limitValue, 0.45);
+  });
+
+  it("8. extractModelicaThreadAnnotations parses arrow directions, array thread annotations, and ignores non-annotation thread", () => {
+    const moCode = `model MultiThread
+  parameter Real thread = 42.0;
+  parameter Real m = 2.5
+    annotation(__modelscript(thread = {"<- SysML2::DroneSafetySpecs::DroneAssembly.totalMass", "-> CFD::Body.mass"}));
+  Real v(start = 3.0)
+    annotation(__modelscript(thread = "-> SysML2::DroneSafetySpecs::FlightCeilingRequirement.v_climb"));
+  Real z(start = 1.0)
+    annotation(__modelscript(thread = "<-> SysML2::DroneSafetySpecs::AltitudeFloorRequirement.z"));
+end MultiThread;`;
+
+    const threadMap = extractModelicaThreadAnnotations(moCode);
+    assert.strictEqual(
+      threadMap.has("thread"),
+      false,
+      "Must not match unrelated 'thread' component outside annotation_clause",
+    );
+    assert.deepStrictEqual(
+      threadMap.get("m")?.map((b) => ({ direction: b.direction, target: b.target })),
+      [
+        { direction: "<-", target: "SysML2::DroneSafetySpecs::DroneAssembly.totalMass" },
+        { direction: "->", target: "CFD::Body.mass" },
+      ],
+    );
+    assert.deepStrictEqual(
+      threadMap.get("v")?.map((b) => ({ direction: b.direction, target: b.target })),
+      [{ direction: "->", target: "SysML2::DroneSafetySpecs::FlightCeilingRequirement.v_climb" }],
+    );
+    assert.deepStrictEqual(
+      threadMap.get("z")?.map((b) => ({ direction: b.direction, target: b.target })),
+      [{ direction: "<->", target: "SysML2::DroneSafetySpecs::AltitudeFloorRequirement.z" }],
+    );
+
+    const reqs = parseSysmlRequirements(sysmlSample);
+    const bound = bindRequirementsToModelica(reqs, ["z", "v"], threadMap);
+    assert.strictEqual(bound.length, 2);
+
+    const entries: SymbolEntry[] = [
+      {
+        id: 1,
+        name: "MultiThread",
+        kind: "Class",
+        parentId: null,
+        startOffset: 0,
+        endOffset: 20,
+        language: "modelica",
+        resourceId: "file:///multi.mo",
+      },
+      {
+        id: 2,
+        name: "m",
+        kind: "Component",
+        parentId: 1,
+        startOffset: 50,
+        endOffset: 80,
+        language: "modelica",
+        resourceId: "file:///multi.mo",
+        metadata: { value: 2.5 },
+      },
+    ];
+    const index: SymbolIndex = {
+      symbols: new Map(entries.map((e) => [e.id, e])),
+      byName: new Map(entries.map((e) => [e.name, [e.id]])),
+      childrenOf: new Map([
+        [null, [1]],
+        [1, [2]],
+      ]),
+      symbolsByResource: new Map([["file:///multi.mo", [1, 2]]]),
+    };
+    const links = extractCrossLanguageLinks({
+      uri: "file:///multi.mo",
+      language: "modelica",
+      index,
+      text: moCode,
+    });
+    const mLinks = links.filter((l) => l.sourceName === "m");
+    assert.strictEqual(mLinks.length, 2);
+    assert.strictEqual(mLinks[0]!.relationKind, "thread");
+    assert.strictEqual(mLinks[0]!.direction, "<-");
+    assert.strictEqual(mLinks[1]!.relationKind, "thread");
+    assert.strictEqual(mLinks[1]!.direction, "->");
+  });
+
+  it("9. parseThreadTargetModifiers handles affine transforms, tolerances, and guards qualified names", () => {
+    const p1 = parseThreadTargetModifiers("2 * CAD::Shaft.radius [tol=1%]");
+    assert.strictEqual(p1.target, "CAD::Shaft.radius");
+    assert.strictEqual(p1.toleranceRel, 0.01);
+    assert.strictEqual(p1.toleranceAbs, undefined);
+    assert.deepStrictEqual(p1.transform, { scale: 2, offset: 0, rawExpr: "2 * CAD::Shaft.radius" });
+
+    const p2 = parseThreadTargetModifiers("CAD::Shaft.radius * 2 + 5 [tol=0.02, abs_tol=0.5]");
+    assert.strictEqual(p2.target, "CAD::Shaft.radius");
+    assert.strictEqual(p2.toleranceRel, 0.02);
+    assert.strictEqual(p2.toleranceAbs, 0.5);
+    assert.deepStrictEqual(p2.transform, { scale: 2, offset: 5, rawExpr: "CAD::Shaft.radius * 2 + 5" });
+
+    const p3 = parseThreadTargetModifiers("CAD::Shaft.diameter / 2 - 1.5");
+    assert.strictEqual(p3.target, "CAD::Shaft.diameter");
+    assert.deepStrictEqual(p3.transform, { scale: 0.5, offset: -1.5, rawExpr: "CAD::Shaft.diameter / 2 - 1.5" });
+
+    const p4 = parseThreadTargetModifiers("Sensor.temp_c + 273.15");
+    assert.strictEqual(p4.target, "Sensor.temp_c");
+    assert.deepStrictEqual(p4.transform, { scale: 1, offset: 273.15, rawExpr: "Sensor.temp_c + 273.15" });
+
+    // Critical pitfall guards: hyphens, `#10`, digits, and underscores inside qualified names must NOT be split
+    for (const raw of ["ASME_BPVC_VIII_1::UG27", "frame.step::#10", "my-part::x", "my-part::x-1"]) {
+      const guarded = parseThreadTargetModifiers(raw);
+      assert.strictEqual(guarded.target, raw);
+      assert.strictEqual(guarded.transform, undefined);
+    }
+
+    const guardedWithTol = parseThreadTargetModifiers("my-part::x-1 [tol=2%]");
+    assert.strictEqual(guardedWithTol.target, "my-part::x-1");
+    assert.strictEqual(guardedWithTol.toleranceRel, 0.02);
+    assert.strictEqual(guardedWithTol.transform, undefined);
+
+    const guardedMul = parseThreadTargetModifiers("2 * my-part::x [abs_tol=0.1]");
+    assert.strictEqual(guardedMul.target, "my-part::x");
+    assert.strictEqual(guardedMul.toleranceAbs, 0.1);
+    assert.deepStrictEqual(guardedMul.transform, { scale: 2, offset: 0, rawExpr: "2 * my-part::x" });
+
+    // Modelica annotation with leading arrow + transform + tolerance
+    const moCode = `model ShaftCheck
+  parameter Real d = 20.0 annotation(__modelscript(thread = "<- 2 * CAD::Shaft.radius [tol=1%]"));
+end ShaftCheck;`;
+    const threadMap = extractModelicaThreadAnnotations(moCode);
+    const binding = threadMap.get("d")?.[0];
+    assert.ok(binding);
+    assert.strictEqual(binding.direction, "<-");
+    assert.strictEqual(binding.target, "CAD::Shaft.radius");
+    assert.strictEqual(binding.toleranceRel, 0.01);
+    assert.deepStrictEqual(binding.transform, { scale: 2, offset: 0, rawExpr: "2 * CAD::Shaft.radius" });
+  });
+
+  it("10. parseThreadTargetModifiers & extractModelicaThreadAnnotations parse rollups, computed refs, policies, variants, and relation tags", () => {
+    // 1. Option tags: policy, locked, approve, variant, rel
+    const o1 = parseThreadTargetModifiers(
+      "SysML2::Spec.mass [tol=1%, policy=approve, variant=high_payload, rel=verifies]",
+    );
+    assert.strictEqual(o1.target, "SysML2::Spec.mass");
+    assert.strictEqual(o1.toleranceRel, 0.01);
+    assert.strictEqual(o1.policy, "approve");
+    assert.strictEqual(o1.variant, "high_payload");
+    assert.strictEqual(o1.relation, "verifies");
+
+    const o2 = parseThreadTargetModifiers("CAD::Frame.wall [locked variant=baseline rel=satisfies]");
+    assert.strictEqual(o2.target, "CAD::Frame.wall");
+    assert.strictEqual(o2.policy, "locked");
+    assert.strictEqual(o2.variant, "baseline");
+    assert.strictEqual(o2.relation, "satisfies");
+
+    const o3 = parseThreadTargetModifiers("CAD::Frame.bore [approve]");
+    assert.strictEqual(o3.policy, "approve");
+
+    // 2. Rollups: sum, min, max, avg, add, sub
+    const rSum = parseThreadTargetModifiers("sum(CAD::A.mass, CAD::B.mass, CAD::C.mass) [policy=approve rel=derives]");
+    assert.strictEqual(rSum.target, "CAD::A.mass");
+    assert.deepStrictEqual(rSum.rollup, {
+      op: "sum",
+      operands: ["CAD::A.mass", "CAD::B.mass", "CAD::C.mass"],
+      rawExpr: "sum(CAD::A.mass, CAD::B.mass, CAD::C.mass)",
+    });
+    assert.strictEqual(rSum.policy, "approve");
+    assert.strictEqual(rSum.relation, "derives");
+
+    const rMin = parseThreadTargetModifiers("min(A.x, B.x)");
+    assert.strictEqual(rMin.rollup?.op, "min");
+    const rMax = parseThreadTargetModifiers("max(A.x, B.x)");
+    assert.strictEqual(rMax.rollup?.op, "max");
+    const rAvg = parseThreadTargetModifiers("avg(A.x, B.x)");
+    assert.strictEqual(rAvg.rollup?.op, "avg");
+
+    const rSub = parseThreadTargetModifiers("CAD::Housing.bore - CAD::Shaft.od [abs_tol=0.05]");
+    assert.strictEqual(rSub.target, "CAD::Housing.bore");
+    assert.strictEqual(rSub.toleranceAbs, 0.05);
+    assert.deepStrictEqual(rSub.rollup, {
+      op: "sub",
+      operands: ["CAD::Housing.bore", "CAD::Shaft.od"],
+      rawExpr: "CAD::Housing.bore - CAD::Shaft.od",
+    });
+
+    const rAdd = parseThreadTargetModifiers("my-part::x + my-part::y");
+    assert.deepStrictEqual(rAdd.rollup, {
+      op: "add",
+      operands: ["my-part::x", "my-part::y"],
+      rawExpr: "my-part::x + my-part::y",
+    });
+
+    // Numeric offset must stay affine transform, not rollup
+    const notRollup = parseThreadTargetModifiers("Sensor.temp_c + 273.15");
+    assert.strictEqual(notRollup.rollup, undefined);
+    assert.deepStrictEqual(notRollup.transform, { scale: 1, offset: 273.15, rawExpr: "Sensor.temp_c + 273.15" });
+
+    // 3. Computed refs
+    const cVol = parseThreadTargetModifiers("CAD::Housing.volume() [rel=measures]");
+    assert.strictEqual(cVol.target, "CAD::Housing");
+    assert.strictEqual(cVol.relation, "measures");
+    assert.deepStrictEqual(cVol.computed, {
+      target: "CAD::Housing",
+      fn: "volume",
+      rawExpr: "CAD::Housing.volume()",
+    });
+
+    const cProj = parseThreadTargetModifiers("CAD::Wing.projected_area(0, 0, 1)");
+    assert.strictEqual(cProj.target, "CAD::Wing");
+    assert.deepStrictEqual(cProj.computed, {
+      target: "CAD::Wing",
+      fn: "projected_area",
+      args: ["0", "0", "1"],
+      rawExpr: "CAD::Wing.projected_area(0, 0, 1)",
+    });
+
+    const cSteady = parseThreadTargetModifiers("Sim::Motor.steady_state(omega)");
+    assert.deepStrictEqual(cSteady.computed, {
+      target: "Sim::Motor",
+      fn: "steady_state",
+      args: ["omega"],
+      rawExpr: "Sim::Motor.steady_state(omega)",
+    });
+
+    const cMisesNoParens = parseThreadTargetModifiers("FEA::Bracket.max_von_mises");
+    assert.deepStrictEqual(cMisesNoParens.computed, {
+      target: "FEA::Bracket",
+      fn: "max_von_mises",
+      rawExpr: "FEA::Bracket.max_von_mises",
+    });
+
+    const cMisesParens = parseThreadTargetModifiers("FEA::Bracket.max_von_mises()");
+    assert.deepStrictEqual(cMisesParens.computed, {
+      target: "FEA::Bracket",
+      fn: "max_von_mises",
+      rawExpr: "FEA::Bracket.max_von_mises()",
+    });
+
+    // Plain attribute named `area` without () must NOT be parsed as computed ref
+    const plainArea = parseThreadTargetModifiers("SysML2::Plate.area");
+    assert.strictEqual(plainArea.target, "SysML2::Plate.area");
+    assert.strictEqual(plainArea.computed, undefined);
+
+    // 4. Modelica annotation preserves multiple variants + rollup + policy + rel
+    const moCode = `model VariantRollup
+  parameter Real total_mass = 15.0 annotation(__modelscript(thread = {
+    "<- sum(CAD::A.mass, CAD::B.mass) [variant=std, policy=approve, rel=derives]",
+    "<- CAD::Heavy.mass [variant=heavy, locked, rel=satisfies]"
+  }));
+  parameter Real stress = 120.0 annotation(__modelscript(thread = "<- FEA::Bracket.max_von_mises [rel=verifies]"));
+end VariantRollup;`;
+    const tmap = extractModelicaThreadAnnotations(moCode);
+    const totalBindings = tmap.get("total_mass") ?? [];
+    assert.strictEqual(totalBindings.length, 2);
+    assert.strictEqual(totalBindings[0]!.variant, "std");
+    assert.strictEqual(totalBindings[0]!.policy, "approve");
+    assert.strictEqual(totalBindings[0]!.relation, "derives");
+    assert.strictEqual(totalBindings[0]!.rollup?.op, "sum");
+    assert.strictEqual(totalBindings[1]!.variant, "heavy");
+    assert.strictEqual(totalBindings[1]!.policy, "locked");
+    assert.strictEqual(totalBindings[1]!.relation, "satisfies");
+
+    const stressBinding = tmap.get("stress")?.[0];
+    assert.strictEqual(stressBinding?.computed?.fn, "max_von_mises");
+    assert.strictEqual(stressBinding?.relation, "verifies");
   });
 });

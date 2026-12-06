@@ -15,7 +15,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker as NodeWorkerThread } from "node:worker_threads";
-import type * as vscode from "vscode";
+import * as vscode from "vscode";
+import { BioChemStudioPanel } from "./biochem-studio-panel.js";
 
 interface SharedClientModule {
   activate(context: vscode.ExtensionContext): Promise<void> | void;
@@ -284,7 +285,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   installDesktopWorkerPolyfill();
   const req = createRequire(__filename);
   loadedSharedClient = req("./browserClientMain.js") as SharedClientModule;
-  return loadedSharedClient.activate(context);
+  await loadedSharedClient.activate(context);
+  try {
+    context.subscriptions.push(
+      vscode.commands.registerCommand("modelscript.openBioChemStudio", (uri?: string) => {
+        BioChemStudioPanel.createOrShow(context.extensionUri, undefined, uri);
+      }),
+    );
+  } catch {
+    // Already registered by shared browserClientMain activation
+  }
 }
 
 export async function deactivate(): Promise<void> {

@@ -9,6 +9,7 @@ export * from "./EditorFloatingDock";
 export * from "./EditorLeftSidebar";
 export * from "./EditorMobileTabBar";
 export * from "./EditorModals";
+export * from "./EditorOntologyExplorerPanel";
 export * from "./EditorProjectionParityPanel";
 export * from "./EditorResizeHandle";
 export * from "./EditorSelectionRibbon";

@@ -10,7 +10,7 @@
  * surgical CST unparsing.
  */
 
-import { extractModelicaTwinAnnotations } from "../formal/requirement_binder.js";
+import { extractModelicaThreadAnnotations, type ModelicaThreadBinding } from "../formal/requirement_binder.js";
 import type { PolyglotNode } from "./polyglot-transformer.js";
 
 export interface SourceByteSpan {
@@ -37,7 +37,7 @@ export interface ModelicaComponentNode {
   bindingExpr?: string | undefined;
   bindingSpan?: SourceByteSpan | undefined;
   description?: string | undefined;
-  twinAnnotation?: string | undefined;
+  threadAnnotations?: ModelicaThreadBinding[] | undefined;
   span: SourceByteSpan;
 }
 
@@ -242,7 +242,7 @@ export function splitTopLevelCommaList(text: string, baseOffset = 0): { text: st
  */
 export function parseModelicaCst(source: string): ParsedModelicaCst {
   const masked = maskCommentsPreservingOffsets(source, false);
-  const twinMap = extractModelicaTwinAnnotations(source);
+  const threadMap = extractModelicaThreadAnnotations(source);
 
   let kind: ParsedModelicaCst["kind"] = "fragment";
   let modelName = "ModelicaModel";
@@ -508,7 +508,7 @@ export function parseModelicaCst(source: string): ParsedModelicaCst {
       bindingExpr,
       bindingSpan,
       description,
-      twinAnnotation: twinMap.get(compName),
+      threadAnnotations: threadMap.get(compName),
       span: { start: stmt.start + localOffset, end: stmt.end },
     });
   };

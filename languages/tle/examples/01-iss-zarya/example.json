@@ -1,0 +1,12 @@
+{
+  "id": "tle-01-iss-zarya",
+  "lang": "tle",
+  "subFormats": ["tle"],
+  "difficulty": 1,
+  "title": "ISS (ZARYA) LEO Orbit",
+  "description": "NORAD Three-Line Element Set for the International Space Station (NORAD #25544) in Low Earth Orbit.",
+  "category": "Retro Engineering",
+  "tags": ["tle"],
+  "activeFile": "iss.tle",
+  "isDefaultStarter": true
+}

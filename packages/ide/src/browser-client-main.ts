@@ -2,6 +2,7 @@
 
 import * as vscode from "vscode";
 import { commands } from "vscode";
+import { BioChemStudioPanel } from "./biochem-studio-panel.js";
 import { ChatViewProvider } from "./chat-panel.js";
 import { registerChatParticipant } from "./chat-participant.js";
 import { CloudStatusBar } from "./cloud-status-bar.js";
@@ -168,6 +169,9 @@ export async function activate(context: vscode.ExtensionContext) {
     new HardwareDongleStatusBar(),
     safeRegisterCommand("modelscript.shareToFeed", () => hostBridgeService.sendShareToFeed()),
     safeRegisterCommand("modelscript.collectWorkspaceSnapshot", () => hostBridgeService.collectWorkspaceSnapshot()),
+    safeRegisterCommand("modelscript.openBioChemStudio", (uri?: string) => {
+      BioChemStudioPanel.createOrShow(context.extensionUri, lspManager?.client, uri);
+    }),
   );
 
   // 11. LSP Notification Handlers & Language Server Startup

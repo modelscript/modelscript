@@ -2,17 +2,38 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RtmIndexEngine } from "@modelscript/lsp";
-import { executeBgpQuery, executeQueryString, formatBgpQueryResult, formatQueryResult } from "@modelscript/ontology";
+import {
+  executeBgpQuery,
+  executeQueryString,
+  formatBgpQueryResult,
+  formatQueryResult,
+  getBfoIofCoreAxioms,
+  type HypergraphThreadBridgeInput,
+  mergeWorkspaceShaclShapes,
+  type OntologySymbolEntry,
+  type OntologySymbolIndex,
+  parseWorkspaceShaclPolicies,
+  projectVerificationVerdictsToAxioms,
+  queryVerificationKnowledgeGraph,
+  runBfoIofConformanceSuite,
+  runPolyglotOntologyAudit,
+  SemanticComponentCatalog,
+  serializeWorkspaceShaclPolicies,
+  TableauReasoner,
+  type VerificationVerdictInput,
+  type WorkspaceShaclPolicyDocument,
+} from "@modelscript/ontology";
 import { UnifiedWorkspace } from "@modelscript/runtime";
 import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 import type { PolyglotThreadNodeDescriptor, ServerContext } from "../types.js";
 import {
   escapeRegExp,
   getErrorMessage,
   getPolyglotHost,
-  resolveWorkspacePath,
   type IndexedSymbolWithLocation,
+  resolveWorkspacePath,
   type WorkspaceHolder,
 } from "./shared.js";
 export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContext): void {
@@ -826,6 +847,327 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
               null,
               2,
             ),
+          },
+        ],
+      };
+    },
+  );
+
+  // ── audit_semantic_ontology ──────────────────────────────────────────────
+
+  server.tool(
+    "audit_semantic_ontology",
+    "Runs a BFO 2020 / IOF Core OWL 2 + SWRL + SHACL cross-language semantic consistency and completeness audit over symbol tables and Digital Thread links.",
+    {
+      sources: z
+        .array(
+          z.object({
+            langId: z.string(),
+            uri: z.string().optional(),
+            symbols: z.array(
+              z.object({
+                name: z.string(),
+                kind: z.string(),
+                ruleName: z.string().optional(),
+                parentName: z.string().optional(),
+                inherits: z.array(z.string()).optional(),
+                metadata: z.record(z.string(), z.unknown()).optional(),
+              }),
+            ),
+          }),
+        )
+        .optional()
+        .describe("Language symbol tables to project; defaults to active workspace index if omitted."),
+      threads: z
+        .array(
+          z.object({
+            threadId: z.number(),
+            relation: z.enum([
+              "aligned",
+              "satisfies",
+              "derivesFrom",
+              "verifies",
+              "calibrates",
+              "manufactures",
+              "measures",
+              "allocatesTo",
+            ]),
+            elements: z.array(
+              z.object({
+                langId: z.string(),
+                qualifiedName: z.string(),
+                isClassOrDef: z.boolean().optional(),
+                uri: z.string().optional(),
+              }),
+            ),
+          }),
+        )
+        .optional()
+        .describe("Optional Digital Thread Hypergraph correspondence edges."),
+      shaclProfile: z
+        .enum(["off", "advisory", "strict"])
+        .default("advisory")
+        .describe("Closed-world SHACL engineering completeness profile."),
+    },
+    async ({ sources, threads, shaclProfile }) => {
+      const auditSources: { langId: string; uri?: string | undefined; symbolIndex: OntologySymbolIndex }[] = [];
+
+      if (sources && sources.length > 0) {
+        let nextId = 1;
+        for (const src of sources) {
+          const symbols = new Map<number, OntologySymbolEntry>();
+          const byName = new Map<string, number[]>();
+          const childrenOf = new Map<number | null, number[]>();
+          const nameToId = new Map<string, number>();
+
+          for (const s of src.symbols) {
+            const id = nextId++;
+            nameToId.set(s.name, id);
+          }
+          let idxCursor = 0;
+          for (const [name, id] of nameToId.entries()) {
+            const raw = src.symbols[idxCursor++];
+            if (!raw) continue;
+            const parentId = raw.parentName ? (nameToId.get(raw.parentName) ?? null) : null;
+            symbols.set(id, {
+              id,
+              kind: raw.kind,
+              name,
+              ruleName: raw.ruleName ?? `${raw.kind.toLowerCase()}_declaration`,
+              namePath: "name",
+              startOffset: 0,
+              endOffset: 0,
+              parentId,
+              exports: [],
+              inherits: raw.inherits ?? [],
+              metadata: raw.metadata ?? {},
+              fieldName: null,
+              resourceId: src.uri,
+            });
+            byName.set(name, [...(byName.get(name) ?? []), id]);
+            childrenOf.set(parentId, [...(childrenOf.get(parentId) ?? []), id]);
+          }
+          auditSources.push({
+            langId: src.langId,
+            uri: src.uri,
+            symbolIndex: { symbols, byName, childrenOf },
+          });
+        }
+      } else {
+        const wsHolder = ctx.workspace as WorkspaceHolder | null | undefined;
+        const workspace = wsHolder?.unifiedWorkspace ?? wsHolder;
+        const db = workspace && typeof workspace.getIndex === "function" ? workspace.getIndex() : undefined;
+        if (db) {
+          auditSources.push({
+            langId: "polyglot",
+            symbolIndex: db as unknown as OntologySymbolIndex,
+          });
+        }
+      }
+
+      const report = runPolyglotOntologyAudit({
+        sources: auditSources,
+        threads: threads as HypergraphThreadBridgeInput[] | undefined,
+        shaclProfile,
+      });
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(report, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  // ── query_verification_graph ─────────────────────────────────────────────
+
+  server.tool(
+    "query_verification_graph",
+    "Projects formal/simulation verification verdicts into the BFO/IOF knowledge graph and answers BGP queries by verification status, safety margin, and requirement coverage.",
+    {
+      verdicts: z.array(
+        z.object({
+          entityIri: z.string(),
+          status: z.enum(["verified", "violated", "unknown"]),
+          oracleName: z.string(),
+          safetyMargin: z.number().optional(),
+          commitSha: z.string().optional(),
+          requirementIri: z.string().optional(),
+          timestampIso: z.string().optional(),
+        }),
+      ),
+      status: z.enum(["verified", "violated", "unknown"]).optional(),
+      maxSafetyMargin: z.number().optional(),
+      requirementIri: z.string().optional(),
+    },
+    async ({ verdicts, status, maxSafetyMargin, requirementIri }) => {
+      const reasoner = new TableauReasoner();
+      reasoner.loadOntology([
+        ...getBfoIofCoreAxioms(),
+        ...projectVerificationVerdictsToAxioms(verdicts as VerificationVerdictInput[]),
+      ]);
+      reasoner.classify();
+      const consistency = reasoner.checkConsistency();
+      const matches = queryVerificationKnowledgeGraph(reasoner, {
+        status,
+        maxSafetyMargin,
+        requirementIri,
+      });
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              {
+                isConsistent: consistency.isConsistent,
+                matchCount: matches.length,
+                matches,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  // ── register_workspace_shacl_policy ──────────────────────────────────────
+
+  server.tool(
+    "register_workspace_shacl_policy",
+    "Authors and optionally persists a project-specific SHACL compliance policy into .modelscript/policies.shacl.json.",
+    {
+      policyId: z.string(),
+      description: z.string(),
+      standardRef: z.string().optional(),
+      targetClass: z.string(),
+      propertyShapes: z.array(
+        z.object({
+          path: z.string(),
+          minCount: z.number().optional(),
+          maxCount: z.number().optional(),
+          minInclusive: z.number().optional(),
+          maxInclusive: z.number().optional(),
+          pattern: z.string().optional(),
+          hasValue: z.string().optional(),
+        }),
+      ),
+      persist: z.boolean().default(false),
+      persistPath: z.string().optional(),
+    },
+    async ({ policyId, description, standardRef, targetClass, propertyShapes, persist, persistPath }) => {
+      const targetRel = persistPath ?? ".modelscript/policies.shacl.json";
+      let doc: WorkspaceShaclPolicyDocument = { schemaVersion: "1.0", policies: [] };
+
+      let resolvedTarget: string | undefined;
+      if (persist) {
+        try {
+          resolvedTarget = resolveWorkspacePath(targetRel);
+          if (fs.existsSync(resolvedTarget)) {
+            doc = parseWorkspaceShaclPolicies(fs.readFileSync(resolvedTarget, "utf-8"));
+          }
+        } catch (err: unknown) {
+          return {
+            content: [{ type: "text" as const, text: getErrorMessage(err) }],
+            isError: true,
+          };
+        }
+      }
+
+      const filtered = doc.policies.filter((p) => p.policyId !== policyId);
+      const updatedDoc: WorkspaceShaclPolicyDocument = {
+        schemaVersion: "1.0",
+        policies: [
+          ...filtered,
+          {
+            policyId,
+            description,
+            ...(standardRef ? { standardRef } : {}),
+            targetClass,
+            propertyShapes,
+            enabled: true,
+          },
+        ],
+      };
+
+      const serialized = serializeWorkspaceShaclPolicies(updatedDoc);
+      if (persist && resolvedTarget) {
+        fs.mkdirSync(path.dirname(resolvedTarget), { recursive: true });
+        fs.writeFileSync(resolvedTarget, serialized, "utf-8");
+      }
+
+      const activeShapes = mergeWorkspaceShaclShapes([], updatedDoc);
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              {
+                persisted: Boolean(persist && resolvedTarget),
+                path: resolvedTarget,
+                activeShapeCount: activeShapes.length,
+                policyDocument: updatedDoc,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  // ── discover_semantic_adapters ───────────────────────────────────────────
+
+  server.tool(
+    "discover_semantic_adapters",
+    "Discovers single- or multi-hop engineering transducer chains bridging incompatible physical port domains (e.g. iof:ElectricalPort -> iof:HydraulicPort).",
+    {
+      sourceDomain: z.string().describe("Source physical port domain IRI (e.g. iof:ElectricalPort)"),
+      targetDomain: z.string().describe("Target physical port domain IRI (e.g. iof:HydraulicPort)"),
+      maxHops: z.number().int().min(1).max(4).default(2),
+    },
+    async ({ sourceDomain, targetDomain, maxHops }) => {
+      const catalog = new SemanticComponentCatalog();
+      const suggestions = catalog.findAdapterChain(sourceDomain, targetDomain, maxHops);
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              {
+                sourceDomain,
+                targetDomain,
+                suggestionCount: suggestions.length,
+                suggestions,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  // ── run_bfo_iof_conformance ──────────────────────────────────────────────
+
+  server.tool(
+    "run_bfo_iof_conformance",
+    "Runs the 12-case BFO 2020 (ISO/IEC 21838-2) & IOF Core formal conformance benchmark against TableauReasoner.",
+    {},
+    async () => {
+      const suite = runBfoIofConformanceSuite();
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(suite, null, 2),
           },
         ],
       };

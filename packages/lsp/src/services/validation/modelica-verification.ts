@@ -491,11 +491,11 @@ export async function postValidateModelicaDaeReachabilityImpl(
     const classes = ctx.listModelicaClassesForUri(effectiveUri);
     if (classes.length === 0) return;
 
-    const [{ extractModelicaTwinAnnotations, parseSysmlRequirements }, { validateModelicaDaeReachability }] =
+    const [{ extractModelicaThreadAnnotations, parseSysmlRequirements }, { validateModelicaDaeReachability }] =
       await Promise.all([import("@modelscript/runtime"), import("@modelscript/modelica")]);
 
     const text = textDocument.getText();
-    const twinMap = extractModelicaTwinAnnotations(text);
+    const threadMap = extractModelicaThreadAnnotations(text);
     const taggedSysmlReqs: TaggedSysmlRequirement[] = [];
     const allSysmlDocs: SysmlDocSource[] = [];
     const seenSysmlUris = new Set<string>();
@@ -571,7 +571,7 @@ export async function postValidateModelicaDaeReachabilityImpl(
       modelText: text,
       allSysmlDocs,
       packageJsonTexts,
-      twinAnnotations: twinMap,
+      threadAnnotations: threadMap,
       activeStandardOverrides: ctx.activeStandardOverrides,
     });
     const sysmlReqs = filterRequirementsForModel(taggedSysmlReqs, activeCompliance);
@@ -593,7 +593,7 @@ export async function postValidateModelicaDaeReachabilityImpl(
       rootCst: rootCst as Parameters<typeof validateModelicaDaeReachability>[0]["rootCst"],
       sysmlReqs,
       reqFingerprint,
-      twinMap,
+      threadMap,
       daeVerificationCache: ctx.daeVerificationCache as Parameters<
         typeof validateModelicaDaeReachability
       >[0]["daeVerificationCache"],

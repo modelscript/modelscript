@@ -32,7 +32,7 @@ describe("Polyglot CLI Command Suite (`msx polyglot`)", () => {
   Real voltage;
   Real current;
   part motor: FlightControl::FlightController;
-  Real speed annotation(twin="FlightControl::FlightController::sampleRate");
+  Real speed annotation(__modelscript(thread="FlightControl::FlightController::sampleRate"));
   part rotor annotation(CAD(uri="cad://MotorChassis.step", part="rotor_assembly"));
 equation
   torque = 0.05 * current;
@@ -198,7 +198,7 @@ PropellerGuard();`,
     assert.ok(stdout.includes("SYNCHRONIZED"));
   });
 
-  it("should query cross-domain symbol resolution and digital thread twins via `msx polyglot query`", () => {
+  it("should query cross-domain symbol resolution and digital thread links via `msx polyglot query`", () => {
     const stdout = execFileSync(
       tsxBin,
       [cliPath, "polyglot", "query", "FlightControl::FlightController", `--workspace=${scratchDir}`],
@@ -207,7 +207,7 @@ PropellerGuard();`,
     assert.ok(stdout.includes("Polyglot Cross-Language Symbol Query"));
     assert.ok(stdout.includes("Resolved Symbol: FlightController (Definition)"));
     assert.ok(stdout.includes("Language Domain: SysML v2"));
-    assert.ok(stdout.includes("Digital Thread Twins & Counterparts"));
+    assert.ok(stdout.includes("Digital Thread Links & Counterparts"));
   });
 
   it("should query cross-domain symbol and return JSON via `msx polyglot query --json`", () => {
@@ -223,12 +223,12 @@ PropellerGuard();`,
     assert.ok(Array.isArray(parsed.twins));
   });
 
-  it("should verify digital thread twin consistency and parity via `msx polyglot check-twins`", () => {
-    const stdout = execFileSync(tsxBin, [cliPath, "polyglot", "check-twins", `--workspace=${scratchDir}`], {
+  it("should verify digital thread consistency and parity via `msx polyglot check-threads`", () => {
+    const stdout = execFileSync(tsxBin, [cliPath, "polyglot", "check-threads", `--workspace=${scratchDir}`], {
       encoding: "utf-8",
       timeout: 60000,
     });
-    assert.ok(stdout.includes("Polyglot Digital Thread Twin & Parity Verification"));
+    assert.ok(stdout.includes("Polyglot Digital Thread & Parity Verification"));
     assert.ok(stdout.includes("DroneMotor"));
     assert.ok(stdout.includes("FlightController"));
     assert.ok(stdout.includes("Summary:"));
@@ -246,6 +246,102 @@ PropellerGuard();`,
     assert.ok(stdout.includes("Exported sqlite index"));
     assert.ok(fs.existsSync(dbPath));
     assert.ok(fs.statSync(dbPath).size > 0);
+  });
+
+  it("should snapshot and verify digital thread lockfiles via `thread --snapshot` and `check-threads --baseline`", () => {
+    const lockWsDir = path.join(scratchDir, "lockfile_ws");
+    fs.mkdirSync(lockWsDir, { recursive: true });
+
+    const sysmlPath = path.join(lockWsDir, "Actuator.sysml");
+    const moPath = path.join(lockWsDir, "ActuatorModel.mo");
+    const threadsPath = path.join(lockWsDir, "workspace.threads");
+    const lockPath = path.join(lockWsDir, "modelscript.threads.lock");
+
+    fs.writeFileSync(
+      sysmlPath,
+      `package ActuatorSpec {
+  part def Actuator {
+    attribute torque: Real = 2.5;
+  }
+  requirement def MaxTorqueReq {
+    subject a : Actuator;
+    require constraint { a.torque <= 5.0 }
+  }
+}
+`,
+      "utf-8",
+    );
+
+    fs.writeFileSync(
+      moPath,
+      `model ActuatorModel
+  parameter Real torque = 2.5;
+end ActuatorModel;
+`,
+      "utf-8",
+    );
+
+    fs.writeFileSync(
+      threadsPath,
+      `ActuatorModel.mo::torque <-> Actuator.sysml::torque [rel=verifies, policy=auto]\n`,
+      "utf-8",
+    );
+
+    const snapOut = execFileSync(tsxBin, [cliPath, "polyglot", "thread", "--snapshot", lockPath], {
+      cwd: lockWsDir,
+      encoding: "utf-8",
+      timeout: 60000,
+    });
+    assert.ok(snapOut.includes("Saved digital thread lockfile"));
+    assert.ok(fs.existsSync(lockPath));
+
+    const lockfile = JSON.parse(fs.readFileSync(lockPath, "utf-8")) as {
+      schemaVersion: number;
+      workspaceHash: string;
+      links: Array<unknown>;
+    };
+    assert.strictEqual(lockfile.schemaVersion, 1);
+    assert.ok(Array.isArray(lockfile.links) && lockfile.links.length >= 1);
+    assert.ok(typeof lockfile.workspaceHash === "string" && lockfile.workspaceHash.length > 0);
+
+    const cleanOut = execFileSync(tsxBin, [cliPath, "polyglot", "check-threads", "--baseline", lockPath], {
+      cwd: lockWsDir,
+      encoding: "utf-8",
+      timeout: 60000,
+    });
+    assert.ok(cleanOut.includes("Clean:            YES"));
+
+    // Mutate Modelica parameter to cause value divergence / regression to UNSAT
+    fs.writeFileSync(
+      moPath,
+      `model ActuatorModel
+  parameter Real torque = 9.0;
+end ActuatorModel;
+`,
+      "utf-8",
+    );
+
+    let failed = false;
+    let combinedOutput = "";
+    try {
+      execFileSync(tsxBin, [cliPath, "polyglot", "check-threads", "--baseline", lockPath, "--strict"], {
+        cwd: lockWsDir,
+        encoding: "utf-8",
+        timeout: 60000,
+      });
+    } catch (err: unknown) {
+      failed = true;
+      const e = err as { status?: number; stdout?: string | Buffer; stderr?: string | Buffer };
+      assert.ok((e.status ?? 0) !== 0, "Expected non-zero exit code on drift under --strict");
+      combinedOutput = `${String(e.stdout ?? "")}\n${String(e.stderr ?? "")}`;
+    }
+    assert.ok(failed, "Expected `check-threads --baseline --strict` to fail after drift");
+    assert.ok(
+      combinedOutput.includes("Regressed UNSAT") ||
+        combinedOutput.includes("regression") ||
+        combinedOutput.includes("UNSAT"),
+      `Expected regression output, got: ${combinedOutput}`,
+    );
   });
 
   // Clean up scratch dir

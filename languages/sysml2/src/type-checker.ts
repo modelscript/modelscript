@@ -164,11 +164,12 @@ function addStdlibPkgMember(pkg: string, member: string): void {
 }
 
 const stdlibEntryById = new Map<number, SymbolEntry>();
-let stdlibMapsInitialized = false;
+let lastStdlibCount = -1;
 
 function ensureStdlibMapsInitialized(): void {
-  if (stdlibMapsInitialized) return;
-  stdlibMapsInitialized = true;
+  if (lastStdlibCount === kermlStdlibEntries.length) return;
+  lastStdlibCount = kermlStdlibEntries.length;
+  stdlibEntryById.clear();
 
   for (const entry of kermlStdlibEntries) {
     stdlibEntryById.set(entry.id, entry);

@@ -56,15 +56,53 @@ export function rdfRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      // Choose format based on Accept header
-      const accept = req.accepts(["text/turtle", "application/n-triples"]);
-      const format = accept === "application/n-triples" ? "N-Triples" : "Turtle";
-      const contentType = format === "N-Triples" ? "application/n-triples" : "text/turtle";
+      // Choose format based on Accept header (supports Turtle, N-Triples, TriG, JSON-LD)
+      const accept = req.accepts(["text/turtle", "application/n-triples", "application/trig", "application/ld+json"]);
+
+      if (accept === "application/ld+json") {
+        const graphNodes = new Map<string, Record<string, unknown>>();
+        for (const triple of triples) {
+          let node = graphNodes.get(triple.s);
+          if (!node) {
+            node = { "@id": triple.s };
+            graphNodes.set(triple.s, node);
+          }
+          const val = isUri(triple.o) ? { "@id": triple.o } : triple.o;
+          const existing = node[triple.p];
+          if (Array.isArray(existing)) {
+            existing.push(val);
+          } else if (existing !== undefined) {
+            node[triple.p] = [existing, val];
+          } else {
+            node[triple.p] = [val];
+          }
+        }
+        res.setHeader("Content-Type", "application/ld+json");
+        res.json({
+          "@context": {
+            modelica: "https://modelica.org/ontology#",
+            bfo: "http://purl.obolibrary.org/obo/BFO_",
+            iof: "https://spec.industrialontologies.org/ontology/core/Core/",
+            lib: `urn:modelica:${name}:${version}:`,
+          },
+          "@id": `urn:modelscript:pkg:${name}:${version}`,
+          "@graph": Array.from(graphNodes.values()),
+        });
+        return;
+      }
+
+      const format =
+        accept === "application/n-triples" ? "N-Triples" : accept === "application/trig" ? "TriG" : "Turtle";
+      const contentType =
+        format === "N-Triples" ? "application/n-triples" : format === "TriG" ? "application/trig" : "text/turtle";
+      const graphNode = format === "TriG" ? namedNode(`urn:modelscript:pkg:${name}:${version}`) : undefined;
 
       const writer = new Writer({
         format,
         prefixes: {
           modelica: "https://modelica.org/ontology#",
+          bfo: "http://purl.obolibrary.org/obo/BFO_",
+          iof: "https://spec.industrialontologies.org/ontology/core/Core/",
           lib: `urn:modelica:${name}:${version}:`,
         },
       });
@@ -73,7 +111,7 @@ export function rdfRouter(database: LibraryDatabase): Router {
         const subject = namedNode(triple.s);
         const predicate = namedNode(triple.p);
         const object = isUri(triple.o) ? namedNode(triple.o) : literal(triple.o);
-        writer.addQuad(subject, predicate, object);
+        writer.addQuad(subject, predicate, object, graphNode);
       }
 
       writer.end((error, result) => {

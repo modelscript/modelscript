@@ -652,6 +652,19 @@ export const SysML2ErrorCode = {
     severity: "error" as DiagnosticSeverity,
     message: (typeName: string, detail: string) => `Invalid constructor argument for '${typeName}': ${detail}.`,
   },
+  REDEFINITION_MULTIPLICITY_WIDENING: {
+    code: 3020,
+    rule: "validate-redefinition-multiplicity-narrowing",
+    severity: "error" as DiagnosticSeverity,
+    message: (featureName: string, redefMult: string, targetName: string, targetMult: string) =>
+      `Redefinition multiplicity '[${redefMult}]' on '${featureName}' cannot widen inherited multiplicity '[${targetMult}]' of '${targetName}'.`,
+  },
+  FLOW_ITEM_TYPE_MISMATCH: {
+    code: 3021,
+    rule: "validate-flow-item-type-conformance",
+    severity: "error" as DiagnosticSeverity,
+    message: (detail: string) => `Flow item type mismatch: ${detail}.`,
+  },
 
   // ── 4xxx (Extended): SOTA Metamodel & INCOSE Requirement Rules ─────────
   VARIATION_VARIANT_MISUSE: {

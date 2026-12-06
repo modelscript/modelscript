@@ -5,6 +5,7 @@
  * Standalone formal verification engines for ModelScript.
  */
 
+export * from "./abstract_interpretation/affine_dependence.js";
 export * from "./abstract_interpretation/array_segment_domain.js";
 export * from "./abstract_interpretation/cfg.js";
 export * from "./abstract_interpretation/congruence_domain.js";
@@ -17,6 +18,7 @@ export * from "./abstract_interpretation/ownership_domain.js";
 export * from "./abstract_interpretation/reduced_product.js";
 export * from "./abstract_interpretation/relational_summary.js";
 export * from "./abstract_interpretation/shape_domain.js";
+export * from "./abstract_interpretation/taint_domain.js";
 export * from "./abstract_interpretation/tvpi_domain.js";
 export * from "./abstract_interpretation/typestate_domain.js";
 export * from "./abstract_interpretation/witness_refiner.js";
@@ -39,6 +41,7 @@ export * from "./analysis/wasm_sos_barrier.js";
 export * from "./analysis/wasm_star_set.js";
 export * from "./analysis/wasm_stochastic_barrier.js";
 export * from "./analysis/wasm_taylor_model.js";
+export * from "./bind_c_verifier.js";
 export * from "./candidate_filter.js";
 export * from "./causal/factor_graph.js";
 export * from "./causal/scm_engine.js";

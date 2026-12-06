@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ManufacturingManifestSection } from "@modelscript/runtime";
 import type {
   ClassMetadata,
   ClassRow,
@@ -13,6 +14,7 @@ import type {
   RegistryCatalogQueryOptions,
   RegistryCatalogQueryResult,
 } from "../init/index.js";
+import type { ManufacturingCapabilityFilter, ManufacturingCapabilityRow } from "../repositories/manufacturing.js";
 import type { LibraryReleaseRow, PackageTransferRow, UserRow } from "../types.js";
 import { LibraryDatabaseDiscoveryFacade } from "./discovery.js";
 
@@ -485,5 +487,23 @@ export abstract class LibraryDatabaseRegistryFacade extends LibraryDatabaseDisco
     metadata?: Record<string, unknown>,
   ): void {
     return this.libraryRegistry.completeJobWithBilling(jobId, usage, userId, description, metadata);
+  }
+
+  // ── Delegated to ManufacturingCapabilityRepository ──
+
+  upsertManufacturingCapability(packageName: string, version: string, section: ManufacturingManifestSection): void {
+    return this.manufacturing.upsertManufacturingCapability(packageName, version, section);
+  }
+
+  getManufacturingCapability(packageName: string, version: string): ManufacturingCapabilityRow | null {
+    return this.manufacturing.getManufacturingCapability(packageName, version);
+  }
+
+  listManufacturingCapabilitiesByLatest(): Map<string, ManufacturingCapabilityRow> {
+    return this.manufacturing.listManufacturingCapabilitiesByLatest();
+  }
+
+  queryManufacturingCapabilities(filter: ManufacturingCapabilityFilter): ManufacturingCapabilityRow[] {
+    return this.manufacturing.queryManufacturingCapabilities(filter);
   }
 }

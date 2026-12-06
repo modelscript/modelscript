@@ -75,6 +75,26 @@
     "./ui/PscadSweepPanel": {
       "types": "./dist/src/ui/PscadSweepPanel.d.ts",
       "default": "./dist/src/ui/PscadSweepPanel.js"
+    },
+    "./lsp-actions": {
+      "types": "./dist/src/lsp-actions.d.ts",
+      "default": "./dist/src/lsp-actions.js"
+    },
+    "./lsp-validator": {
+      "types": "./dist/src/lsp-validator.d.ts",
+      "default": "./dist/src/lsp-validator.js"
+    },
+    "./catalog/master-library-schemas": {
+      "types": "./dist/src/catalog/master-library-schemas.d.ts",
+      "default": "./dist/src/catalog/master-library-schemas.js"
+    },
+    "./catalog/library-package-adapter": {
+      "types": "./dist/src/catalog/library-package-adapter.d.ts",
+      "default": "./dist/src/catalog/library-package-adapter.js"
+    },
+    "./catalog/pscad-master-lib-data": {
+      "types": "./dist/src/catalog/pscad-master-lib-data.d.ts",
+      "default": "./dist/src/catalog/pscad-master-lib-data.js"
     }
   },
   "files": [

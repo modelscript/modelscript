@@ -314,7 +314,10 @@ export async function validatePscadDocumentImpl(
     ctx.connection.console.info(`[pscad] Validating ${textDocument.uri} (${text.length} chars)`);
     await ctx.parserService?.ensureLanguageParserLoaded?.("pscad");
     const pscadPlugin = plugin?.id?.toLowerCase() === "pscad" ? plugin : globalLanguageRegistry.getPluginById("pscad");
-    const { pscadLanguage, validatePscadDocumentCore } = await import("@modelscript/pscad");
+    const [{ pscadLanguage }, { validatePscadDocumentCore }] = await Promise.all([
+      import("@modelscript/pscad/language"),
+      import("@modelscript/pscad/lsp-validator"),
+    ]);
     const workspaceDocs =
       typeof ctx.documentManager?.documents?.all === "function"
         ? ctx.documentManager.documents

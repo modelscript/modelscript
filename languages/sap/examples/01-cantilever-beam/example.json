@@ -1,0 +1,12 @@
+{
+  "id": "sap-01-cantilever-beam",
+  "lang": "sap",
+  "subFormats": ["sap"],
+  "difficulty": 1,
+  "title": "Cantilever Beam (.s2k)",
+  "description": "5 m steel cantilever beam in SAP2000 text input format with joint coordinates, frame connectivity, and elastic material properties.",
+  "category": "Retro Engineering",
+  "tags": ["sap"],
+  "activeFile": "cantilever.s2k",
+  "isDefaultStarter": true
+}

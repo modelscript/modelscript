@@ -1,0 +1,10 @@
+TIT  U-235 PWR Burnup and 10-Year Decay
+BAS  1.0 Metric Ton Initial Heavy Metal
+LIB  0 1 2 3 204 205 206 0 1 0
+INP  1 1 0 0 1 1
+922350 35000.0
+922380 965000.0
+IRP  300.0 37.5 1 2 4 2
+DEC  3650.0 2 3 4 2
+OUT  3 1 0 0
+END

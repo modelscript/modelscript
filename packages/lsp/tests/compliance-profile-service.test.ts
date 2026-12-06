@@ -28,7 +28,7 @@ describe("Compliance Profile Service — Standard Pack Activation Scoping", () =
     }
   `;
 
-  it("isolates unimported standard packs while activating on import, @twin, package.json standards, or UI toggle", () => {
+  it("isolates unimported standard packs while activating on import, @thread, package.json standards, or UI toggle", () => {
     globalLibraryRegistry.registerLibraryBundle({
       name: PACK_NAME,
       version: "1.0.0",
@@ -61,7 +61,7 @@ describe("Compliance Profile Service — Standard Pack Activation Scoping", () =
       sourceUri: `modelscript-stdpack://${PACK_NAME}/rules.sysml`,
     }));
 
-    // 1. Unrelated Modelica model without import/@twin/manifest: standard rule stays inactive
+    // 1. Unrelated Modelica model without import/@thread/manifest: standard rule stays inactive
     const unrelatedRes = resolveActiveComplianceProfiles({
       modelText: "model Pendulum Real theta; equation der(theta) = 0; end Pendulum;",
       allSysmlDocs: [],

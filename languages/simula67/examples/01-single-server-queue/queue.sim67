@@ -1,0 +1,14 @@
+SIMULATION BEGIN
+  COMMENT M/M/1 Discrete-Event Queue in SIMULA 67;
+  REAL arrival_rate, service_rate, util;
+  INTEGER queue_len;
+  arrival_rate := 0.8;
+  service_rate := 1.0;
+  util := arrival_rate / service_rate;
+  PROCESS CLASS Customer;
+  BEGIN
+    HOLD(1.25);
+  END;
+  ACTIVATE NEW Customer AT 0.0;
+  HOLD(100.0);
+END;

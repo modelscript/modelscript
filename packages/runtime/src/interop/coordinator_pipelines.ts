@@ -414,7 +414,8 @@ export function createCoordinatorPipelines<
       varB: "SysML2::ActuatorArchitecture::ClevisBracket.mass",
       domain: "real",
       bounds: [effectiveMassKg, effectiveMassKg],
-      explanation: "SpatialPhysicsOracle evaluateScad() + computeMeshVolumeAndArea() + annotation(twin)",
+      explanation:
+        "SpatialPhysicsOracle evaluateScad() + computeMeshVolumeAndArea() + annotation(__modelscript.thread)",
       sourceOracle: "SpatialPhysicsOracle",
     });
     coordinator.enqueueEvent({
@@ -435,7 +436,7 @@ export function createCoordinatorPipelines<
       {
         symbol: "ClevisBracket.mass",
         canonicalFqn: "SysML2::ActuatorArchitecture::ClevisBracket.mass",
-        bindingMechanism: 'annotation(twin = "...") + subject bracket : ClevisBracket',
+        bindingMechanism: 'annotation(__modelscript(thread = "...")) + subject bracket : ClevisBracket',
         label: "Bracket Solid Mass",
         valueFormatted: `${effectiveMassKg.toFixed(2)} kg`,
         boundsFormatted: `<= ${maxMass.toFixed(2)} kg`,
@@ -452,7 +453,7 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "Modelica",
             fqn: "FlightControl.ElectroMechanicalActuator.bracket_mass",
-            bindingSyntax: 'annotation(twin = "SysML2::...::ClevisBracket.mass")',
+            bindingSyntax: 'annotation(__modelscript(thread = "SysML2::...::ClevisBracket.mass"))',
             valueText: `${effectiveMassKg.toFixed(2)} kg`,
           },
           {
@@ -482,7 +483,7 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "Modelica",
             fqn: "FlightControl.ElectroMechanicalActuator.peak_thrust_kN",
-            bindingSyntax: 'annotation(twin = "SysML2::...::ClevisBracket.peak_thrust")',
+            bindingSyntax: 'annotation(__modelscript(thread = "SysML2::...::ClevisBracket.peak_thrust"))',
             valueText: `${peakThrustKn.toFixed(1)} kN`,
           },
           {
@@ -802,7 +803,7 @@ export function createCoordinatorPipelines<
             name: "bracket_mass",
             value: effectiveMassKg.toFixed(2),
             unit: "kg",
-            twinFqn: "SysML2::ActuatorArchitecture::ClevisBracket.mass",
+            threadFqn: "SysML2::ActuatorArchitecture::ClevisBracket.mass",
           },
         ],
         equations: [
@@ -810,7 +811,7 @@ export function createCoordinatorPipelines<
             lhs: "peak_thrust_kN",
             rhs: moEq.rhsExpression,
             resultText: `${peakThrustKn.toFixed(1)} kN`,
-            twinFqn: "SysML2::ActuatorArchitecture::ClevisBracket.peak_thrust",
+            threadFqn: "SysML2::ActuatorArchitecture::ClevisBracket.peak_thrust",
           },
         ],
       },
@@ -1141,7 +1142,7 @@ export function createCoordinatorPipelines<
       varB: "CFD::CoolantManifold::thermoFluidProperties.wallHeatLoad",
       domain: "real",
       bounds: [heatRejectionW, heatRejectionW],
-      explanation: "Joule heating I²R coupled via annotation(twin) & boundaryField.fluid_core.qWall",
+      explanation: "Joule heating I²R coupled via annotation(__modelscript.thread) & boundaryField.fluid_core.qWall",
       sourceOracle: "DynamicSimulationOracle",
     });
     coordinator.enqueueEvent({
@@ -1162,7 +1163,7 @@ export function createCoordinatorPipelines<
       {
         symbol: "ColdPlateManifold.heat_load",
         canonicalFqn: "SysML2::BatteryThermal::ColdPlateManifold.heat_load",
-        bindingMechanism: 'annotation(twin = "...") + boundaryField.fluid_core.qWall',
+        bindingMechanism: 'annotation(__modelscript(thread = "...")) + boundaryField.fluid_core.qWall',
         label: "Joule Heat Load (I²R)",
         valueFormatted: `${heatRejectionW.toFixed(1)} W`,
         boundsFormatted: `I = ${packCurrent.toFixed(0)} A`,
@@ -1173,13 +1174,13 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "Modelica",
             fqn: "Powertrain.BatteryPackLoop.heat_rejection_W",
-            bindingSyntax: 'annotation(twin = "SysML2::...::ColdPlateManifold.heat_load")',
+            bindingSyntax: 'annotation(__modelscript(thread = "SysML2::...::ColdPlateManifold.heat_load"))',
             valueText: `${heatRejectionW.toFixed(1)} W`,
           },
           {
             domainLabel: "OpenFOAM",
             fqn: "CFD::CoolantManifold::boundaryField.fluid_core.qWall",
-            bindingSyntax: "@twin <- Powertrain.BatteryPackLoop.heat_rejection_W",
+            bindingSyntax: "@thread <- Powertrain.BatteryPackLoop.heat_rejection_W",
             valueText: `${heatRejectionW.toFixed(1)} W`,
           },
         ],
@@ -1229,7 +1230,7 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "OpenFOAM",
             fqn: "CFD::CoolantManifold::solverSummary.maxSurfaceTemp_K",
-            bindingSyntax: "@twin -> ColdPlateManifold.max_surface_temp",
+            bindingSyntax: "@thread -> ColdPlateManifold.max_surface_temp",
             valueText: `${effectiveMaxTempK.toFixed(1)} K`,
           },
           {
@@ -1259,7 +1260,7 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "Modelica",
             fqn: "Powertrain.BatteryPackLoop.coolant_flow_lpm",
-            bindingSyntax: 'annotation(twin = "SysML2::...::ColdPlateManifold.coolant_flow")',
+            bindingSyntax: 'annotation(__modelscript(thread = "SysML2::...::ColdPlateManifold.coolant_flow"))',
             valueText: `${coolantFlowLpm.toFixed(1)} L/min`,
           },
           {
@@ -1432,7 +1433,7 @@ export function createCoordinatorPipelines<
             name: "coolant_flow_lpm",
             value: coolantFlowLpm.toFixed(1),
             unit: "L/min",
-            twinFqn: "SysML2::BatteryThermal::ColdPlateManifold.coolant_flow",
+            threadFqn: "SysML2::BatteryThermal::ColdPlateManifold.coolant_flow",
           },
         ],
         equations: [
@@ -1440,7 +1441,7 @@ export function createCoordinatorPipelines<
             lhs: "heat_rejection_W",
             rhs: moEq.rhsExpression,
             resultText: `${heatRejectionW.toFixed(1)} W`,
-            twinFqn: "SysML2::BatteryThermal::ColdPlateManifold.heat_load",
+            threadFqn: "SysML2::BatteryThermal::ColdPlateManifold.heat_load",
           },
         ],
       },
@@ -1686,7 +1687,7 @@ export function createCoordinatorPipelines<
       {
         symbol: "upper_arm.inertial.mass",
         canonicalFqn: "URDF::SurgicalArm::upper_arm.inertial.mass",
-        bindingMechanism: 'annotation(twin = "URDF::SurgicalArm::upper_arm.inertial.mass")',
+        bindingMechanism: 'annotation(__modelscript(thread = "URDF::SurgicalArm::upper_arm.inertial.mass"))',
         label: "Upper Arm Link Mass",
         valueFormatted: `${moArmMass.toFixed(1)} kg`,
         boundsFormatted: `URDF <-> Modelica`,
@@ -1703,7 +1704,7 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "Modelica",
             fqn: "SurgicalControl.HarmonicDriveDynamics.arm_mass",
-            bindingSyntax: 'annotation(twin = "URDF::...::upper_arm.inertial.mass")',
+            bindingSyntax: 'annotation(__modelscript(thread = "URDF::...::upper_arm.inertial.mass"))',
             valueText: `${moArmMass.toFixed(1)} kg`,
           },
         ],
@@ -1714,7 +1715,7 @@ export function createCoordinatorPipelines<
       {
         symbol: "HarmonicJoint.peak_torque",
         canonicalFqn: "SysML2::SurgicalRobotics::HarmonicJoint.peak_torque",
-        bindingMechanism: 'annotation(twin = "...") + URDF shoulder_pitch.limit.effort',
+        bindingMechanism: 'annotation(__modelscript(thread = "...")) + URDF shoulder_pitch.limit.effort',
         label: "RNEA Peak Joint Torque",
         valueFormatted: `${peakTorqueNm.toFixed(1)} N·m`,
         boundsFormatted: `<= ${effectiveTorqueLimit.toFixed(1)} N·m`,
@@ -1725,7 +1726,7 @@ export function createCoordinatorPipelines<
           {
             domainLabel: "Modelica",
             fqn: "SurgicalControl.HarmonicDriveDynamics.peak_torque_Nm",
-            bindingSyntax: 'annotation(twin = "SysML2::...::HarmonicJoint.peak_torque")',
+            bindingSyntax: 'annotation(__modelscript(thread = "SysML2::...::HarmonicJoint.peak_torque"))',
             valueText: `${peakTorqueNm.toFixed(1)} N·m`,
           },
           {
@@ -1923,7 +1924,7 @@ export function createCoordinatorPipelines<
             name: "arm_mass",
             value: moArmMass.toFixed(1),
             unit: "kg",
-            twinFqn: "URDF::SurgicalArm::upper_arm.inertial.mass",
+            threadFqn: "URDF::SurgicalArm::upper_arm.inertial.mass",
           },
           { name: "payload_mass", value: payloadMass.toFixed(1), unit: "kg" },
           { name: "link_reach", value: linkReach.toFixed(2), unit: "m" },
@@ -1934,7 +1935,7 @@ export function createCoordinatorPipelines<
             lhs: "peak_torque_Nm",
             rhs: moEq.rhsExpression,
             resultText: `${peakTorqueNm.toFixed(1)} N·m`,
-            twinFqn: "SysML2::SurgicalRobotics::HarmonicJoint.peak_torque",
+            threadFqn: "SysML2::SurgicalRobotics::HarmonicJoint.peak_torque",
           },
         ],
       },

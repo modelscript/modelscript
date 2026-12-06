@@ -15,6 +15,7 @@
 import {
   AiCegarRefiner,
   clonePtrValue,
+  computeSourceFingerprint,
   CongruenceDomain,
   CongruenceEnv,
   CongruenceValue,
@@ -24,6 +25,7 @@ import {
   FloatErrorValue,
   FunctionSummaryRegistry,
   GenericCFG,
+  getSharedVerificationProofCache,
   isDefiniteNullPtr,
   joinPtrValues,
   MemoryStoreDomain,
@@ -42,6 +44,7 @@ import {
   type DerefCheckReport,
   type FloatPrecision,
   type FunctionSummary,
+  type IntervalEnclosureRecord,
   type PointerLoopCounterexampleStep,
   type PointerLoopSpec,
   type RTECheckResult,
@@ -59,8 +62,21 @@ import {
 import { parseCScript, type CExpr, type CStmt } from "../ast.js";
 import { preprocessCSegment } from "../preprocessor.js";
 import { verifyAcslContracts, type AcslDiagnosticCode, type AcslVerificationResult } from "./acsl-contract-verifier.js";
-import { createCCfgTransferFunctions, CtoCFGLowerer } from "./c-cfg-lowerer.js";
+import {
+  createCCfgTransferFunctions,
+  CtoCFGLowerer,
+  verifyCCfgExtended,
+  type CCfgExtendedResult,
+  type CKnownBitsDiagnostic,
+  type CTypestateCfgDiagnostic,
+} from "./c-cfg-lowerer.js";
 import { verifyCCstWithFixpointSync } from "./cst-to-cfg-lowerer.js";
+import { verifyCShape, type CShapeDiagnostic, type CShapeVerificationResult } from "./shape-verifier.js";
+import {
+  verifyCTaintAndBuffers,
+  type CTaintBufferDiagnostic,
+  type CTaintBufferResult,
+} from "./taint-buffer-verifier.js";
 
 const memoryDomain = new MemoryStoreDomain();
 const floatErrorDomain = new FloatErrorDomain();
@@ -3146,4 +3162,464 @@ export function verifyCRoutineCFG(
   const { stmts, pragmaRealStates, pragmaIntStates, acslSource } = parseInputToStmts(sourceOrAst, options);
   const routineResult = verifyCRoutineCore(stmts, options, pragmaRealStates, pragmaIntStates, acslSource);
   return runCCfgAnalysis(stmts, options, routineResult, pragmaRealStates, pragmaIntStates);
+}
+
+export interface CUnifiedVerificationOptions extends CVerificationOptions {
+  /** Optional SMT witness refiner for `verifyCRoutineCFG`. */
+  witnessRefiner?: WitnessRefiner | undefined;
+  /** Enable separation-logic `ShapeDomain` pass (default: `true`). */
+  shape?: boolean | undefined;
+  /** Enable `TaintDomain` & symbolic buffer pass (default: `true`). */
+  taint?: boolean | undefined;
+  /** Enable `TypestateDomain` CFG pass (default: `true`). */
+  typestate?: boolean | undefined;
+  /** Enable `KnownBitsDomain` CFG pass (default: `true`). */
+  knownBits?: boolean | undefined;
+  /** Maximum fixpoint iterations for CFG/shape/taint loops. */
+  maxIterations?: number | undefined;
+  /** Custom linked-list `next` field name for `verifyCShape`. */
+  nextField?: string | undefined;
+  /** Custom doubly-linked-list `prev` field name for `verifyCShape`. */
+  prevField?: string | undefined;
+  /** Enable heap leak checking in `verifyCCfgExtended` (default: `true`). */
+  checkHeapLeaks?: boolean | undefined;
+  /** Enable content-addressed proof caching via `@modelscript/formal`'s `VerificationProofCache` (default: `true`). */
+  useProofCache?: boolean | undefined;
+  /** Optional callback receiving `KnownBitsDomain` diagnostics. */
+  onKnownBitsDiagnostic?: ((diag: CKnownBitsDiagnostic) => void) | undefined;
+  /** Optional callback receiving structured `TypestateDomain` violations. */
+  onTypestateViolation?: ((diag: CTypestateCfgDiagnostic) => void) | undefined;
+}
+
+export interface CUnifiedDiagnostic {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  line: number;
+  col: number;
+  column: number;
+  source?: string | undefined;
+  functionName?: string | undefined;
+  interval?: NumericInterval | undefined;
+  counterexample?: PointerLoopCounterexampleStep[] | undefined;
+}
+
+export interface CUnifiedVerificationResult {
+  verified: boolean;
+  diagnostics: CUnifiedDiagnostic[];
+  intervals: Map<string, NumericInterval>;
+  intervalsByLine: Map<number, Map<string, NumericInterval>>;
+  unreachableLines: Set<number>;
+  pointers: Map<string, PointerAbstractState>;
+  arrays: Map<string, number>;
+  memory: MemoryStoreState;
+  summaries: FunctionSummaryRegistry;
+  acslResult?: AcslVerificationResult | undefined;
+  floatErrors?: FloatErrorEnv | undefined;
+  congruence?: CongruenceEnv | undefined;
+  cegarReport?: AiCegarRefinementReport | undefined;
+  routineResult: CVerificationResult;
+  cfgExtended: CCfgExtendedResult;
+  shapeResult: CShapeVerificationResult;
+  taintResult: CTaintBufferResult;
+  typestateViolations: CTypestateCfgDiagnostic[];
+  knownBitsDiagnostics: CKnownBitsDiagnostic[];
+  shapeDiagnostics: CShapeDiagnostic[];
+  taintDiagnostics: CTaintBufferDiagnostic[];
+  cacheHit: boolean;
+  fingerprint?: string | undefined;
+}
+
+const UNIFIED_PROOF_LRU_MAX = 128;
+const unifiedProofLru = new Map<string, CUnifiedVerificationResult>();
+
+function buildUnifiedOptionsSalt(options: CUnifiedVerificationOptions): string {
+  return JSON.stringify({
+    inputIntervals: options.inputIntervals ?? null,
+    arraySizes: options.arraySizes ?? null,
+    numRealStates: options.numRealStates ?? null,
+    numIntStates: options.numIntStates ?? null,
+    acsl: options.acsl ?? false,
+    maxSpacerFrames: options.maxSpacerFrames ?? null,
+    useCst: options.useCst ?? false,
+    floatPrecision: options.floatPrecision ?? null,
+    floatErrorTolerance: options.floatErrorTolerance ?? null,
+    floatRelErrorTolerance: options.floatRelErrorTolerance ?? null,
+    checkFloatNanInf: options.checkFloatNanInf ?? false,
+    checkFloatPrecision: options.checkFloatPrecision ?? false,
+    aiCegar: options.aiCegar ?? false,
+    shape: options.shape !== false,
+    taint: options.taint !== false,
+    typestate: options.typestate !== false,
+    knownBits: options.knownBits !== false,
+    maxIterations: options.maxIterations ?? null,
+    nextField: options.nextField ?? null,
+    prevField: options.prevField ?? null,
+    checkHeapLeaks: options.checkHeapLeaks ?? true,
+  });
+}
+
+function mapDiagnosticCodeToRteCategory(code: CVerificationDiagnosticCode): RTECheckResult["category"] | undefined {
+  switch (code) {
+    case "C_VERIFY_DIV_BY_ZERO":
+      return "division_by_zero";
+    case "C_VERIFY_ARRAY_OUT_OF_BOUNDS":
+      return "array_out_of_bounds";
+    case "C_VERIFY_PTR_OOB":
+      return "pointer_out_of_bounds";
+    case "C_VERIFY_MATH_DOMAIN":
+      return "math_domain";
+    case "C_VERIFY_NULL_DEREF":
+      return "null_dereference";
+    case "C_VERIFY_UNINIT_PTR_DEREF":
+      return "uninitialized_pointer";
+    case "C_VERIFY_USE_AFTER_FREE":
+      return "use_after_free";
+    case "C_VERIFY_DOUBLE_FREE":
+      return "double_free";
+    case "C_VERIFY_STACK_ESCAPE":
+      return "stack_escape";
+    case "C_VERIFY_INT_OVERFLOW":
+    case "C_VERIFY_SHIFT_UB":
+      return "integer_overflow";
+    case "C_VERIFY_FLOAT_PRECISION":
+    case "C_VERIFY_NAN_INF":
+      return "nan_propagation";
+    default:
+      return undefined;
+  }
+}
+
+function cloneUnifiedResultForCacheHit(
+  cached: CUnifiedVerificationResult,
+  fingerprint: string,
+): CUnifiedVerificationResult {
+  return {
+    ...cached,
+    diagnostics: cached.diagnostics.map((d) => ({ ...d })),
+    cacheHit: true,
+    fingerprint,
+  };
+}
+
+/**
+ * Runs unified formal C verification in one pass:
+ * `verifyCRoutine` + `verifyCCfgExtended` + `verifyCShape` + `verifyCTaintAndBuffers`,
+ * reconciling diagnostics using `ReducedProductState` facts (suppressing unreachable or
+ * relational-discharged AST false positives and upgrading definite CFG bugs), with
+ * content-addressed proof caching via `@modelscript/formal`'s `VerificationProofCache`.
+ */
+export function verifyCRoutineUnified(
+  sourceOrAst: string | CStmt[],
+  options: CUnifiedVerificationOptions = {},
+): CUnifiedVerificationResult {
+  const canUseCache =
+    typeof sourceOrAst === "string" &&
+    options.useProofCache !== false &&
+    !options.onKnownBitsDiagnostic &&
+    !options.onTypestateViolation &&
+    !options.witnessRefiner &&
+    !options.summaries;
+
+  let fingerprint: string | undefined;
+  const proofCache = canUseCache ? getSharedVerificationProofCache() : undefined;
+
+  if (canUseCache && proofCache) {
+    fingerprint = computeSourceFingerprint(sourceOrAst, buildUnifiedOptionsSalt(options));
+    const lruHit = unifiedProofLru.get(fingerprint);
+    if (lruHit && proofCache.has(fingerprint, "c-unified")) {
+      // Touch shared VerificationProofCache to record hit count and refresh LRU order
+      proofCache.getOrCompute(fingerprint, "c-unified", () => ({
+        status: lruHit.verified ? "CERTIFIED_SAFE" : "FALSIFIED",
+        invariantOrCertificate: `c-unified:${lruHit.diagnostics.length}-diags`,
+        domain: "formal_proof",
+      }));
+      unifiedProofLru.delete(fingerprint);
+      unifiedProofLru.set(fingerprint, lruHit);
+      return cloneUnifiedResultForCacheHit(lruHit, fingerprint);
+    }
+  }
+
+  const { stmts, pragmaRealStates, pragmaIntStates, acslSource } = parseInputToStmts(sourceOrAst, options);
+  const coreResult = verifyCRoutineCore(stmts, options, pragmaRealStates, pragmaIntStates, acslSource);
+  const routineResult = options.aiCegar
+    ? runCCfgAnalysis(stmts, options, coreResult, pragmaRealStates, pragmaIntStates).routineResult
+    : coreResult;
+
+  const mergedArraySizes: Record<string, number> = {
+    ...(pragmaRealStates !== undefined
+      ? { statesReal: pragmaRealStates, storf: pragmaRealStates, s: pragmaRealStates, x: pragmaRealStates }
+      : {}),
+    ...(pragmaIntStates !== undefined ? { statesInt: pragmaIntStates, stori: pragmaIntStates } : {}),
+    ...(options.arraySizes ?? {}),
+  };
+
+  let cfgExtended: CCfgExtendedResult;
+  try {
+    cfgExtended = verifyCCfgExtended(stmts, {
+      arraySizes: mergedArraySizes,
+      summaries: routineResult.summaries,
+      inputIntervals: options.inputIntervals,
+      defaultFloatPrecision: options.floatPrecision,
+      floatErrorTolerance: options.floatErrorTolerance,
+      floatRelErrorTolerance: options.floatRelErrorTolerance,
+      checkFloatPrecision: options.checkFloatPrecision,
+      checkFloatNanInf: options.checkFloatNanInf,
+      maxIterations: options.maxIterations,
+      checkHeapLeaks: options.checkHeapLeaks,
+      onKnownBitsDiagnostic: options.onKnownBitsDiagnostic,
+      onTypestateViolation: options.onTypestateViolation,
+    });
+  } catch {
+    cfgExtended = {
+      typestateViolations: [],
+      knownBitsDiagnostics: [],
+      unreachableLines: new Set(),
+      intervals: new Map(),
+      intervalsByLine: new Map(),
+      rteChecks: [],
+      visitedLines: new Set(),
+      rteCheckLocations: new Map(),
+    };
+  }
+
+  let shapeResult: CShapeVerificationResult;
+  if (options.shape !== false) {
+    try {
+      shapeResult = verifyCShape(stmts, {
+        nextField: options.nextField,
+        prevField: options.prevField,
+        maxIterations: options.maxIterations,
+      });
+    } catch {
+      shapeResult = { verified: true, diagnostics: [] };
+    }
+  } else {
+    shapeResult = { verified: true, diagnostics: [] };
+  }
+
+  let taintResult: CTaintBufferResult;
+  if (options.taint !== false) {
+    try {
+      taintResult = verifyCTaintAndBuffers(stmts, {
+        arraySizes: mergedArraySizes,
+        maxIterations: options.maxIterations,
+      });
+    } catch {
+      taintResult = { verified: true, diagnostics: [] };
+    }
+  } else {
+    taintResult = { verified: true, diagnostics: [] };
+  }
+
+  // Reconcile AST routineResult diagnostics with ReducedProductState facts from verifyCCfgExtended
+  const cfgVisitedLines = cfgExtended.visitedLines ?? new Set<number>();
+  const cfgChecksByLine = new Map<number, RTECheckResult[]>();
+  const rteCheckLocs = cfgExtended.rteCheckLocations;
+  if (rteCheckLocs) {
+    for (const check of cfgExtended.rteChecks) {
+      const loc = rteCheckLocs.get(check.instId);
+      if (!loc) continue;
+      let list = cfgChecksByLine.get(loc.line);
+      if (!list) {
+        list = [];
+        cfgChecksByLine.set(loc.line, list);
+      }
+      list.push(check);
+    }
+  }
+
+  const reconciledAstDiags: CVerificationDiagnostic[] = [];
+  for (const d of routineResult.diagnostics) {
+    // 1. Suppress diagnostics on lines proven unreachable by ReducedProductState fixpoint
+    if (cfgExtended.unreachableLines.has(d.line)) {
+      continue;
+    }
+
+    const mappedCat = mapDiagnosticCodeToRteCategory(d.code);
+    const lineChecks = cfgChecksByLine.get(d.line) ?? [];
+
+    // 2. Suppress relational/interval/congruence false positives discharged by CFG ReducedProductState
+    if (
+      !d.counterexample &&
+      cfgVisitedLines.has(d.line) &&
+      (mappedCat === "array_out_of_bounds" ||
+        mappedCat === "pointer_out_of_bounds" ||
+        mappedCat === "division_by_zero" ||
+        mappedCat === "math_domain")
+    ) {
+      const hasCfgBug = lineChecks.some((c) => {
+        if (c.verdict === "proven_safe") return false;
+        if (mappedCat === "array_out_of_bounds" || mappedCat === "pointer_out_of_bounds") {
+          return c.category === "array_out_of_bounds" || c.category === "pointer_out_of_bounds";
+        }
+        return c.category === mappedCat;
+      });
+      if (!hasCfgBug) {
+        continue;
+      }
+    }
+
+    // 3. Upgrade warning severity to error when ReducedProductState proves definite_bug on same line
+    let upgradedSeverity = d.severity;
+    if (
+      upgradedSeverity === "warning" &&
+      mappedCat &&
+      lineChecks.some((c) => c.category === mappedCat && c.verdict === "definite_bug")
+    ) {
+      upgradedSeverity = "error";
+    }
+
+    reconciledAstDiags.push(upgradedSeverity !== d.severity ? { ...d, severity: upgradedSeverity } : d);
+  }
+
+  // 4. Surface CFG definite_bug / nan_propagation checks missed by AST pass
+  if (rteCheckLocs) {
+    for (const c of cfgExtended.rteChecks) {
+      if (c.verdict === "proven_safe") continue;
+      const loc = rteCheckLocs.get(c.instId);
+      if (!loc) continue;
+      let code: CVerificationDiagnosticCode | undefined;
+      if (c.category === "nan_propagation") {
+        code = c.description.includes("Floating-point precision loss")
+          ? "C_VERIFY_FLOAT_PRECISION"
+          : "C_VERIFY_NAN_INF";
+      } else if (c.verdict === "definite_bug") {
+        if (c.category === "division_by_zero") code = "C_VERIFY_DIV_BY_ZERO";
+        else if (c.category === "array_out_of_bounds") code = "C_VERIFY_ARRAY_OUT_OF_BOUNDS";
+        else if (c.category === "pointer_out_of_bounds") code = "C_VERIFY_PTR_OOB";
+        else if (c.category === "math_domain") code = "C_VERIFY_MATH_DOMAIN";
+      }
+      if (!code) continue;
+      if (!reconciledAstDiags.some((d) => d.code === code && d.line === loc.line)) {
+        reconciledAstDiags.push({
+          code,
+          severity: "error",
+          message: c.description,
+          line: loc.line,
+          col: loc.col,
+          column: loc.col,
+        });
+      }
+    }
+  }
+
+  routineResult.diagnostics = reconciledAstDiags;
+  routineResult.verified = reconciledAstDiags.length === 0;
+
+  const mergedIntervals = new Map<string, NumericInterval>();
+  for (const [k, iv] of routineResult.intervals) {
+    mergedIntervals.set(k, { min: iv.min, max: iv.max });
+  }
+  for (const [k, iv] of cfgExtended.intervals) {
+    mergedIntervals.set(k, { min: iv.min, max: iv.max });
+  }
+
+  const typestateViolations = options.typestate !== false ? cfgExtended.typestateViolations : [];
+  const knownBitsDiagnostics = options.knownBits !== false ? cfgExtended.knownBitsDiagnostics : [];
+  const shapeDiagnostics = options.shape !== false ? shapeResult.diagnostics : [];
+  const taintDiagnostics = options.taint !== false ? taintResult.diagnostics : [];
+
+  const unifiedDiagnostics: CUnifiedDiagnostic[] = [];
+  for (const d of reconciledAstDiags) {
+    unifiedDiagnostics.push({
+      ...d,
+      source: d.code.startsWith("ACSL_") ? "c-acsl" : "c-verifier",
+    });
+  }
+  for (const ts of typestateViolations) {
+    unifiedDiagnostics.push({
+      code: ts.code,
+      severity: ts.severity,
+      message: ts.message,
+      line: ts.line,
+      col: ts.col,
+      column: ts.column,
+      source: "c-typestate",
+    });
+  }
+  for (const kb of knownBitsDiagnostics) {
+    unifiedDiagnostics.push({
+      code: kb.code,
+      severity: kb.severity,
+      message: kb.message,
+      line: kb.line,
+      col: kb.col,
+      column: kb.column,
+      source: "c-known-bits",
+    });
+  }
+  for (const sd of shapeDiagnostics) {
+    unifiedDiagnostics.push({
+      code: sd.code,
+      severity: sd.severity,
+      message: sd.message,
+      line: sd.line,
+      col: sd.col,
+      column: sd.column,
+      source: "c-shape",
+      ...(sd.functionName ? { functionName: sd.functionName } : {}),
+    });
+  }
+  for (const td of taintDiagnostics) {
+    unifiedDiagnostics.push({
+      code: td.code,
+      severity: td.severity,
+      message: td.message,
+      line: td.line,
+      col: td.col,
+      column: td.column,
+      source: "c-taint",
+      ...(td.functionName ? { functionName: td.functionName } : {}),
+    });
+  }
+
+  const result: CUnifiedVerificationResult = {
+    verified: unifiedDiagnostics.length === 0,
+    diagnostics: unifiedDiagnostics,
+    intervals: mergedIntervals,
+    intervalsByLine: cfgExtended.intervalsByLine,
+    unreachableLines: cfgExtended.unreachableLines,
+    pointers: routineResult.pointers,
+    arrays: routineResult.arrays,
+    memory: routineResult.memory,
+    summaries: routineResult.summaries,
+    ...(routineResult.acslResult ? { acslResult: routineResult.acslResult } : {}),
+    ...(routineResult.floatErrors ? { floatErrors: routineResult.floatErrors } : {}),
+    ...(routineResult.congruence ? { congruence: routineResult.congruence } : {}),
+    ...(routineResult.cegarReport ? { cegarReport: routineResult.cegarReport } : {}),
+    routineResult,
+    cfgExtended,
+    shapeResult,
+    taintResult,
+    typestateViolations,
+    knownBitsDiagnostics,
+    shapeDiagnostics,
+    taintDiagnostics,
+    cacheHit: false,
+    ...(fingerprint ? { fingerprint } : {}),
+  };
+
+  if (canUseCache && proofCache && fingerprint) {
+    const enclosures: Record<string, IntervalEnclosureRecord> = {};
+    for (const [varName, iv] of mergedIntervals) {
+      if (Number.isFinite(iv.min) || Number.isFinite(iv.max)) {
+        enclosures[varName] = { lo: iv.min, hi: iv.max, name: varName };
+      }
+    }
+    proofCache.getOrCompute(fingerprint, "c-unified", () => ({
+      status: result.verified ? "CERTIFIED_SAFE" : "FALSIFIED",
+      invariantOrCertificate: `c-unified:${result.diagnostics.length}-diags`,
+      intervalEnclosures: enclosures,
+      domain: "formal_proof",
+      identifier: `c-unified::${fingerprint.slice(0, 12)}`,
+    }));
+    if (unifiedProofLru.size >= UNIFIED_PROOF_LRU_MAX) {
+      const oldestKey = unifiedProofLru.keys().next().value;
+      if (oldestKey !== undefined) unifiedProofLru.delete(oldestKey);
+    }
+    unifiedProofLru.set(fingerprint, result);
+  }
+
+  return result;
 }

@@ -8,7 +8,17 @@
 import crypto from "node:crypto";
 import type { QualityCode, SupervisoryCommand, SupervisoryCommandToken, VqtValue } from "../types.js";
 
-export type DriverProtocol = "OPC_UA" | "SPARKPLUG_B" | "DNP3" | "IEC_104" | "IEC_61850" | "IEEE_C37_118";
+export type DriverProtocol =
+  | "OPC_UA"
+  | "SPARKPLUG_B"
+  | "MTCONNECT"
+  | "DNP3"
+  | "IEC_104"
+  | "IEC_61850"
+  | "IEEE_C37_118"
+  | "MODBUS_TCP"
+  | "SIEMENS_S7"
+  | "ETHERNET_IP";
 
 export interface DriverHealthStatus {
   protocol: DriverProtocol;
@@ -260,5 +270,89 @@ export class Iec61850Driver extends BaseElectricScadaDriver {
 export class C37118PmuDriver extends BaseElectricScadaDriver {
   constructor(endpoint = "c37118://127.0.0.1:4712") {
     super("IEEE_C37_118", endpoint);
+  }
+}
+
+export type MtConnectFetchLike = (url: string) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+
+export class MtConnectDriver extends BaseElectricScadaDriver {
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(endpoint = "http://127.0.0.1:5000/current") {
+    super("MTCONNECT", endpoint);
+  }
+
+  /**
+   * Fetches a single MTConnect XML Streams/Current payload from `this.endpoint`
+   * and ingests all non-UNAVAILABLE samples onto the SCADA driver bus.
+   */
+  public async pollOnce(
+    fetchFn: MtConnectFetchLike = globalThis.fetch as MtConnectFetchLike,
+    devicePrefix = "",
+  ): Promise<number> {
+    const res = await fetchFn(this.endpoint);
+    if (!res.ok) {
+      throw new Error(`MTConnect HTTP poll failed (${res.status}) from ${this.endpoint}`);
+    }
+    const xml = await res.text();
+    return this.ingestMtConnectXml(xml, devicePrefix);
+  }
+
+  /**
+   * Starts periodic HTTP polling of `this.endpoint` at the requested interval.
+   */
+  public startPolling(
+    intervalMs: number,
+    options?: { fetchFn?: MtConnectFetchLike | undefined; devicePrefix?: string | undefined },
+  ): void {
+    this.stopPolling();
+    this.pollTimer = setInterval(() => {
+      void this.pollOnce(options?.fetchFn, options?.devicePrefix).catch(() => {});
+    }, intervalMs);
+  }
+
+  /**
+   * Stops periodic HTTP polling if active.
+   */
+  public stopPolling(): void {
+    if (this.pollTimer !== null) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  public override async disconnect(): Promise<void> {
+    this.stopPolling();
+    await super.disconnect();
+  }
+
+  /**
+   * Parses an MTConnect XML Streams/Current document (`dataItemId="..."`) and ingests
+   * non-UNAVAILABLE samples onto the SCADA driver bus. Returns ingested sample count.
+   */
+  public ingestMtConnectXml(xml: string, devicePrefix = "", timestampMs = Date.now()): number {
+    const pattern = /<([A-Za-z0-9_:.-]+)\b[^>]*\bdataItemId=["']([^"']+)["'][^>]*>([^<]*)<\/\1>/g;
+    let ingested = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(xml)) !== null) {
+      const dataItemId = match[2]!.trim();
+      const rawValue = match[3]!.trim();
+      if (!dataItemId || !rawValue || rawValue.toUpperCase() === "UNAVAILABLE") {
+        continue;
+      }
+      const tagId = devicePrefix ? `${devicePrefix}.${dataItemId}` : dataItemId;
+      const numeric = Number(rawValue);
+      const parsedValue: number | boolean | string =
+        rawValue.toLowerCase() === "true"
+          ? true
+          : rawValue.toLowerCase() === "false"
+            ? false
+            : Number.isFinite(numeric)
+              ? numeric
+              : rawValue;
+      this.ingestFieldSample(tagId, parsedValue, "GOOD", timestampMs);
+      ingested += 1;
+    }
+    return ingested;
   }
 }

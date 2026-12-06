@@ -1235,6 +1235,7 @@ export default defineConfig({
       "yaml",
       "zustand",
     ],
+    exclude: ["@sparkjsdev/spark"],
   },
   server: {
     host: "0.0.0.0",

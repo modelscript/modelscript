@@ -356,7 +356,9 @@ function renderOpticalNetworkAndGridSvg(
 }
 
 export const OpticalPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMode, mode, isFullScreen, host }) => {
-  const [tab, setTab] = useState<OpticalTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<OpticalTab>(() => (isInspectorMode ? "nodes" : "diagram"));
+  const effectiveTab: OpticalTab = isInspectorMode && tab === "diagram" ? "nodes" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -449,9 +451,10 @@ export const OpticalPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
         title={title}
         subtitle={`${nodes.length} nodes · ${spans.length} fiber spans · ${channels.length} channels`}
         actions={
-          (tab === "diagram" && host.exportFile) || (mode === "artifact" && host.openInModelScriptEditor && code) ? (
+          (effectiveTab === "diagram" && host.exportFile) ||
+          (mode === "artifact" && host.openInModelScriptEditor && code) ? (
             <>
-              {tab === "diagram" && host.exportFile && (
+              {effectiveTab === "diagram" && host.exportFile && (
                 <PanelButton
                   onClick={() => host.exportFile?.("optical-network-grid.svg", svg, "image/svg+xml")}
                   disabled={!svg}
@@ -484,16 +487,24 @@ export const OpticalPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as OpticalTab)}
-        tabs={[
-          { id: "diagram", label: "Optical Network & Grid" },
-          { id: "nodes", label: `Nodes (${nodes.length})` },
-          { id: "spans", label: `Spans (${spans.length})` },
-          { id: "channels", label: `Channels (${channels.length})` },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "nodes", label: `Nodes (${nodes.length})` },
+                { id: "spans", label: `Spans (${spans.length})` },
+                { id: "channels", label: `Channels (${channels.length})` },
+              ]
+            : [
+                { id: "diagram", label: "Optical Network & Grid" },
+                { id: "nodes", label: `Nodes (${nodes.length})` },
+                { id: "spans", label: `Spans (${spans.length})` },
+                { id: "channels", label: `Channels (${channels.length})` },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={svg}
           canvasTheme={canvasTheme}
@@ -504,7 +515,7 @@ export const OpticalPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage={error ?? "No optical network nodes, fiber spans, or DWDM channels parsed."}
         />
       )}
-      {tab === "nodes" && (
+      {effectiveTab === "nodes" && (
         <PanelDataGrid
           rows={nodes}
           columns={nodeColumns}
@@ -513,7 +524,7 @@ export const OpticalPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage="No ROADM/optical nodes parsed in this topology."
         />
       )}
-      {tab === "spans" && (
+      {effectiveTab === "spans" && (
         <PanelDataGrid
           rows={spans}
           columns={spanColumns}
@@ -522,7 +533,7 @@ export const OpticalPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage="No optical fiber spans parsed in this topology."
         />
       )}
-      {tab === "channels" && (
+      {effectiveTab === "channels" && (
         <PanelDataGrid
           rows={channels}
           columns={channelColumns}

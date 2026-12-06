@@ -1,0 +1,9 @@
+C GASP IV TANKER LEVEL MODEL
+      SUBROUTINE STATE
+      PARAM QIN = 120.0, QOUT = 95.0
+      SS(1) = 5000.0
+      DD(1) = QIN - QOUT
+      TIMST SS(1)
+      RETURN
+      END
+      FIN

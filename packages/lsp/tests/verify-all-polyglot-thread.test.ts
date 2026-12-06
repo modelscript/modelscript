@@ -77,8 +77,8 @@ test("LSP Analysis Endpoints: verifyAll supports generic 2-file SysML2 + SPICE w
     "file:///workspace/BuckConverter.sp",
     "spice",
     1,
-    `* @twin: v_bus <-> PowerRegulator::BuckStage.v_bus
-* @twin: R1 <-> PowerRegulator::BuckStage.r_load
+    `* @thread: v_bus <-> PowerRegulator::BuckStage.v_bus
+* @thread: R1 <-> PowerRegulator::BuckStage.r_load
 * @unit: v_bus = V
 .param v_bus=12
 V1 in 0 12V
@@ -111,7 +111,7 @@ test("LSP Analysis Endpoints: verifyAll detects UNSAT drift and ontology disjoin
     "modelica",
     1,
     `model MotorPlant
-  parameter Real peak_torque(unit="N*m") = 32.0 annotation(twin = "SysML2::DriveUnit::Motor.peak_torque");
+  parameter Real peak_torque(unit="N*m") = 32.0 annotation(__modelscript(thread = "SysML2::DriveUnit::Motor.peak_torque"));
 end MotorPlant;`,
   );
   const owlDoc = TextDocument.create(
@@ -132,7 +132,7 @@ end MotorPlant;`,
   assert.strictEqual(report.polyglotDigitalThread.mode, "generic");
   assert.strictEqual(report.polyglotDigitalThread.fileCount, 3);
   assert.strictEqual(report.polyglotDigitalThread.isSat, false);
-  assert.ok(report.polyglotDigitalThread.conflicts.length > 0, "Expected twin drift conflict");
+  assert.ok(report.polyglotDigitalThread.conflicts.length > 0, "Expected thread drift conflict");
   assert.ok(report.stages?.polyglot_digital_thread, "Expected first-class stages.polyglot_digital_thread");
   assert.strictEqual(report.stages.polyglot_digital_thread.passed, false);
   assert.strictEqual(report.summary.overallPassed, false);
@@ -158,7 +158,7 @@ test("LSP Analysis Endpoints: verifyAll discovers unopened disk siblings, emits 
       "utf-8",
     );
     const moContent = `model Plant
-  parameter Real max_pressure(unit="bar") = 350.0 annotation(twin = "SysML2::Specs::Valve.max_pressure");
+  parameter Real max_pressure(unit="bar") = 350.0 annotation(__modelscript(thread = "SysML2::Specs::Valve.max_pressure"));
 end Plant;`;
     fs.writeFileSync(moPath, moContent, "utf-8");
 
@@ -197,7 +197,7 @@ end Plant;`;
     assert.strictEqual(res.polyglotDigitalThread.isSat, false);
     const sarifText = res.artifacts?.formattedOutput ?? "";
     assert.ok(
-      sarifText.includes("POLYGLOT_TWIN_DRIFT") || sarifText.includes("Digital thread value divergence"),
+      sarifText.includes("POLYGLOT_THREAD_DRIFT") || sarifText.includes("Digital thread value divergence"),
       "Expected SARIF output to include digital thread conflict",
     );
     assert.ok(
@@ -220,7 +220,7 @@ test("LSP Analysis Endpoints: verifyAll discovers cross-folder UnifiedWorkspace 
   }
 }`;
   const moContent = `model Pump
-  parameter Real max_flow(unit="L/s") = 85.0 annotation(twin = "SysML2::Specs::Pump.max_flow");
+  parameter Real max_flow(unit="L/s") = 85.0 annotation(__modelscript(thread = "SysML2::Specs::Pump.max_flow"));
 end Pump;`;
 
   // Only Pump.mo is open in editor; Specs.sysml lives in a completely different folder in UnifiedWorkspace!
@@ -296,7 +296,7 @@ end Pump;`;
   assert.ok(
     Array.isArray(report.polyglotDigitalThread.suggestedEdits) &&
       report.polyglotDigitalThread.suggestedEdits.length > 0,
-    "Expected surgical suggestedEdits on twin drift",
+    "Expected surgical suggestedEdits on thread drift",
   );
 
   // Verify mergeDigitalThreadDiagnostics kept the pre-existing warning AND added the digital thread conflict
@@ -306,12 +306,12 @@ end Pump;`;
     "Expected normal per-document diagnostic M9999 to be preserved",
   );
   assert.ok(
-    mergedForMo.some((d) => d.code === "POLYGLOT_TWIN_DRIFT" && d.data?.suggestedEdits?.length > 0),
-    "Expected merged POLYGLOT_TWIN_DRIFT diagnostic with data.suggestedEdits",
+    mergedForMo.some((d) => d.code === "POLYGLOT_THREAD_DRIFT" && d.data?.suggestedEdits?.length > 0),
+    "Expected merged POLYGLOT_THREAD_DRIFT diagnostic with data.suggestedEdits",
   );
 });
 
-test("LSP CodeAction Provider: POLYGLOT_TWIN_DRIFT offers multi-file WorkspaceEdit QuickFix", async () => {
+test("LSP CodeAction Provider: POLYGLOT_THREAD_DRIFT offers multi-file WorkspaceEdit QuickFix", async () => {
   const { registerWorkspaceFeaturesProvider } = await import("../src/providers/workspaceFeaturesProvider.js");
   const { CodeActionKind } = await import("vscode-languageserver/node.js");
 
@@ -355,7 +355,7 @@ test("LSP CodeAction Provider: POLYGLOT_TWIN_DRIFT offers multi-file WorkspaceEd
         {
           range: { start: { line: 1, character: 28 }, end: { line: 1, character: 32 } },
           severity: 1,
-          code: "POLYGLOT_TWIN_DRIFT",
+          code: "POLYGLOT_THREAD_DRIFT",
           source: "modelscript-digital-thread",
           message: "Digital thread value divergence for 'max_flow'",
           data: {
@@ -390,6 +390,167 @@ test("LSP CodeAction Provider: POLYGLOT_TWIN_DRIFT offers multi-file WorkspaceEd
   });
 });
 
+test("LSP CodeAction Provider: POLYGLOT_THREAD_DERIVED_EDIT offers preferred Revert and Promote (<->) QuickFixes", async () => {
+  const { registerWorkspaceFeaturesProvider } = await import("../src/providers/workspaceFeaturesProvider.js");
+  const { CodeActionKind } = await import("vscode-languageserver/node.js");
+
+  let onCodeActionHandler: ((params: any) => any) | undefined;
+  const mockConnection: any = {
+    onReferences: () => {},
+    onRenameRequest: () => {},
+    onCodeAction: (handler: (params: any) => any) => {
+      onCodeActionHandler = handler;
+    },
+    onWorkspaceSymbol: () => {},
+  };
+
+  const masterUri = "file:///repo/plant/Master.scad";
+  const masterContent = `// @thread: load_n -> SysML2::Actuator::Spec.max_load\nload_n = 100.0;`;
+  const derivedUri = "file:///repo/plant/Derived.sysml";
+  const derivedContent = `package Actuator {\n  part def Spec {\n    attribute max_load = 250.0 [N];\n  }\n}`;
+
+  const masterDoc = TextDocument.create(masterUri, "scad", 1, masterContent);
+  const derivedDoc = TextDocument.create(derivedUri, "sysml", 1, derivedContent);
+
+  const mockDocuments: any = {
+    get: (uri: string) => (uri === masterUri ? masterDoc : uri === derivedUri ? derivedDoc : undefined),
+    all: () => [masterDoc, derivedDoc],
+  };
+
+  registerWorkspaceFeaturesProvider(
+    mockConnection,
+    mockDocuments,
+    new Map(),
+    async () => {},
+    async () => null,
+  );
+  assert.ok(onCodeActionHandler, "onCodeAction should be registered");
+
+  const valStart = derivedContent.indexOf("250.0");
+  const valEnd = valStart + "250.0".length;
+
+  const actions = onCodeActionHandler!({
+    textDocument: { uri: derivedUri },
+    range: { start: { line: 2, character: 14 }, end: { line: 2, character: 22 } },
+    context: {
+      diagnostics: [
+        {
+          range: { start: { line: 2, character: 14 }, end: { line: 2, character: 22 } },
+          severity: 1,
+          code: "POLYGLOT_THREAD_DERIVED_EDIT",
+          source: "modelscript-digital-thread",
+          message:
+            "Cannot modify derived parameter 'SysML2::Actuator::Spec.max_load': it is unidirectionally driven by authoritative parameter 'CAD::Master::load_n' (Master.scad).",
+          data: {
+            revertEdit: {
+              uri: derivedUri,
+              fileName: "Derived.sysml",
+              line: 3,
+              startOffset: valStart,
+              endOffset: valEnd,
+              newText: "100",
+              description: "Revert 'SysML2::Actuator::Spec.max_load' to 100 N (from Master.scad)",
+            },
+            promoteEdit: {
+              uri: masterUri,
+              fileName: "Master.scad",
+              line: 1,
+              direction: "->",
+              rawText: "// @thread: load_n -> SysML2::Actuator::Spec.max_load",
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  assert.ok(Array.isArray(actions), "Expected CodeAction array");
+  const revertFix = actions.find(
+    (a: any) =>
+      a.kind === CodeActionKind.QuickFix &&
+      a.isPreferred === true &&
+      a.title === "Revert 'SysML2::Actuator::Spec.max_load' to 100 N (from Master.scad)",
+  );
+  assert.ok(revertFix, "Expected preferred Revert QuickFix CodeAction");
+  assert.strictEqual(revertFix.edit?.changes?.[derivedUri]?.length, 1);
+  assert.strictEqual(revertFix.edit.changes[derivedUri][0].newText, "100");
+  assert.deepStrictEqual(revertFix.edit.changes[derivedUri][0].range, {
+    start: { line: 2, character: 25 },
+    end: { line: 2, character: 30 },
+  });
+
+  const promoteFix = actions.find(
+    (a: any) => a.kind === CodeActionKind.QuickFix && a.title === "Promote digital thread link to bidirectional (<->)",
+  );
+  assert.ok(promoteFix, "Expected Promote digital thread link to bidirectional (<->) QuickFix");
+  assert.strictEqual(promoteFix.edit?.changes?.[masterUri]?.length, 1);
+  assert.strictEqual(promoteFix.edit.changes[masterUri][0].newText, "<->");
+  const arrowChar = "// @thread: load_n ".length;
+  assert.deepStrictEqual(promoteFix.edit.changes[masterUri][0].range, {
+    start: { line: 0, character: arrowChar },
+    end: { line: 0, character: arrowChar + 2 },
+  });
+
+  // Also test Modelica `<-` annotation where `<->` appears earlier on the same line
+  const moUri = "file:///repo/plant/MultiLink.mo";
+  const moContent = `model MultiLink\n  parameter Real m = 2.5 annotation(__modelscript(thread = {"<-> CAD::A.m", "<- SysML2::Actuator::Spec.max_load"}));\nend MultiLink;`;
+  const moDoc = TextDocument.create(moUri, "modelica", 1, moContent);
+  const mockDocsWithMo: any = {
+    get: (uri: string) => (uri === moUri ? moDoc : undefined),
+    all: () => [moDoc],
+  };
+  let onMoCodeActionHandler: ((params: any) => any) | undefined;
+  registerWorkspaceFeaturesProvider(
+    {
+      onReferences: () => {},
+      onRenameRequest: () => {},
+      onCodeAction: (h: any) => {
+        onMoCodeActionHandler = h;
+      },
+      onWorkspaceSymbol: () => {},
+    } as any,
+    mockDocsWithMo,
+    new Map(),
+    async () => {},
+    async () => null,
+  );
+  const moActions = onMoCodeActionHandler!({
+    textDocument: { uri: moUri },
+    range: { start: { line: 1, character: 17 }, end: { line: 1, character: 18 } },
+    context: {
+      diagnostics: [
+        {
+          range: { start: { line: 1, character: 17 }, end: { line: 1, character: 18 } },
+          severity: 1,
+          code: "POLYGLOT_THREAD_DERIVED_EDIT",
+          source: "modelscript-digital-thread",
+          message: "Cannot modify derived parameter 'm'",
+          data: {
+            promoteEdit: {
+              uri: moUri,
+              fileName: "MultiLink.mo",
+              line: 2,
+              direction: "<-",
+              rawText: 'annotation(__modelscript.thread)("<- SysML2::Actuator::Spec.max_load")',
+            },
+          },
+        },
+      ],
+    },
+  });
+  const moPromoteFix = moActions.find(
+    (a: any) => a.kind === CodeActionKind.QuickFix && a.title === "Promote digital thread link to bidirectional (<->)",
+  );
+  assert.ok(moPromoteFix, "Expected Promote QuickFix for Modelica `<-` annotation");
+  const moLine2 = moContent.split("\n")[1]!;
+  const expectedLeftArrowChar = moLine2.indexOf("<- SysML2");
+  assert.deepStrictEqual(moPromoteFix.edit.changes[moUri][0].range, {
+    start: { line: 1, character: expectedLeftArrowChar },
+    end: { line: 1, character: expectedLeftArrowChar + 2 },
+  });
+  assert.strictEqual(moPromoteFix.edit.changes[moUri][0].newText, "<->");
+});
+
 test("LSP CodeAction & Live Validation: resolves unopened file:// sibling QuickFix and runs on-edit digital thread validation", async () => {
   const fs = await import("node:fs");
   const os = await import("node:os");
@@ -404,7 +565,7 @@ test("LSP CodeAction & Live Validation: resolves unopened file:// sibling QuickF
     const sysmlPath = path.join(tmpDir, "Specs.sysml");
     const moPath = path.join(tmpDir, "Pump.mo");
     const sysmlContent = `package Specs {\n  part def Pump {\n    attribute max_flow = 120 [L/s];\n  }\n}`;
-    const moContent = `model Pump\n  parameter Real max_flow(unit="L/s") = 85.0 annotation(twin = "SysML2::Specs::Pump.max_flow");\nend Pump;`;
+    const moContent = `model Pump\n  parameter Real max_flow(unit="L/s") = 85.0 annotation(__modelscript(thread = "SysML2::Specs::Pump.max_flow"));\nend Pump;`;
     fs.writeFileSync(sysmlPath, sysmlContent, "utf-8");
     fs.writeFileSync(moPath, moContent, "utf-8");
 
@@ -438,7 +599,7 @@ test("LSP CodeAction & Live Validation: resolves unopened file:// sibling QuickF
           {
             range: { start: { line: 2, character: 0 }, end: { line: 2, character: 5 } },
             severity: 1,
-            code: "POLYGLOT_TWIN_DRIFT",
+            code: "POLYGLOT_THREAD_DRIFT",
             source: "modelscript-digital-thread",
             message: "Drift on max_flow",
             data: {
@@ -482,8 +643,8 @@ test("LSP CodeAction & Live Validation: resolves unopened file:// sibling QuickF
     );
     await vs.runLiveDigitalThreadValidation(moUri);
     assert.ok(
-      (sent.get(moUri) ?? []).some((d) => d.code === "POLYGLOT_TWIN_DRIFT"),
-      "Expected runLiveDigitalThreadValidation to publish POLYGLOT_TWIN_DRIFT squiggle",
+      (sent.get(moUri) ?? []).some((d) => d.code === "POLYGLOT_THREAD_DRIFT"),
+      "Expected runLiveDigitalThreadValidation to publish POLYGLOT_THREAD_DRIFT squiggle",
     );
 
     // 3. Test unopened disk-sibling fallback when only SysML doc is open
@@ -503,9 +664,47 @@ test("LSP CodeAction & Live Validation: resolves unopened file:// sibling QuickF
     );
     await vsSib.runLiveDigitalThreadValidation(sysmlUri);
     assert.ok(
-      (sentSib.get(moUri) ?? []).some((d) => d.code === "POLYGLOT_TWIN_DRIFT"),
+      (sentSib.get(moUri) ?? []).some((d) => d.code === "POLYGLOT_THREAD_DRIFT"),
       "Expected runLiveDigitalThreadValidation to discover unopened Pump.mo sibling on disk",
     );
+
+    // 4. Test modelscript.threads sidecar discovery linking two zero-annotation sibling files
+    const sidecarDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-lsp-sidecar-"));
+    try {
+      const scadPath = path.join(sidecarDir, "frame.scad");
+      const simPath = path.join(sidecarDir, "Sim.mo");
+      const threadsPath = path.join(sidecarDir, "modelscript.threads");
+      const scadText = `r = 15.0;`;
+      const simText = `model Sim\n  parameter Real diameter = 20.0;\nend Sim;`;
+      const threadsText = `Sim.mo::diameter <-> 2 * frame.scad::r [tol=1%]`;
+      fs.writeFileSync(scadPath, scadText, "utf-8");
+      fs.writeFileSync(simPath, simText, "utf-8");
+      fs.writeFileSync(threadsPath, threadsText, "utf-8");
+
+      const simUri = pathToFileURL(simPath).href;
+      const simDoc = TextDocument.create(simUri, "modelica", 1, simText);
+      const sentSidecar = new Map<string, any[]>();
+      const vsSidecar = new ValidationService(
+        {
+          sendDiagnostics: (p: { uri: string; diagnostics: any[] }) => sentSidecar.set(p.uri, p.diagnostics),
+          sendNotification: () => {},
+          console: { info: () => {}, warn: () => {}, error: () => {} },
+        } as any,
+        {
+          documents: { all: () => [simDoc], get: (u: string) => (u === simUri ? simDoc : undefined) },
+          cachedSyntaxDiagnostics: new Map(),
+        } as any,
+        { getQueryEngine: () => undefined, unifiedWorkspace: undefined, hypergraph: undefined } as any,
+        { sharedContext: undefined } as any,
+      );
+      await vsSidecar.runLiveDigitalThreadValidation(simUri);
+      assert.ok(
+        (sentSidecar.get(simUri) ?? []).some((d) => d.code === "POLYGLOT_THREAD_DRIFT"),
+        "Expected runLiveDigitalThreadValidation to discover modelscript.threads sidecar and flag drift",
+      );
+    } finally {
+      fs.rmSync(sidecarDir, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

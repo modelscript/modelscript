@@ -17,6 +17,7 @@
  */
 
 import {
+  ALLOCATABLE_PROTOCOL,
   ArraySegmentState,
   BasicBlock,
   CFGEdgeKind,
@@ -26,6 +27,7 @@ import {
   HEAP_LEAK_PROTOCOL,
   KnownBitsDomain,
   KnownBitsValue,
+  OPTIONAL_ARG_PROTOCOL,
   OwnershipBorrowAnalyzer,
   ptrNull,
   ptrTo,
@@ -53,6 +55,7 @@ import {
   type FortranStmt,
   type FortranUnitAst,
 } from "../ast.js";
+import type { FormalFortranAnalysisFacts } from "../lints/index.js";
 import { preprocessFortranSegment } from "../preprocessor.js";
 
 export type FortranIntent = "in" | "out" | "inout";
@@ -64,9 +67,12 @@ export interface FortranUnitAttributes {
   readonly returnVar?: string | undefined;
   readonly intentByVar: Map<string, FortranIntent>;
   readonly allocatables: Set<string>;
+  readonly optionals: Set<string>;
   readonly pointers: Set<string>;
   readonly targets: Set<string>;
   readonly locals: Set<string>;
+  readonly initializedLocals: Set<string>;
+  readonly arrayShapes: Map<string, string[]>;
   readonly signature: FortranRoutineSignature;
 }
 
@@ -127,11 +133,21 @@ export interface FortranOwnershipAnalysisResult {
   readonly violations: OwnershipViolation[];
 }
 
+export interface FortranBitmaskFinding {
+  readonly code: "F_VERIFY_TAUTOLOGICAL_BITMASK";
+  readonly line: number;
+  readonly message: string;
+}
+
 export interface FortranCfgVerificationResult {
   readonly cfgResult: FortranCfgLoweringResult;
   readonly summary: VerificationSummary;
   readonly ownership: FortranOwnershipAnalysisResult;
   readonly typestateViolations: TypestateViolation[];
+  readonly bitmaskChecks: FortranBitmaskFinding[];
+  readonly definitelyInitialized: Set<string>;
+  readonly definitelyAssignedOut: Set<string>;
+  readonly unreachableLines: Set<number>;
 }
 
 // =============================================================================
@@ -201,13 +217,36 @@ function parseFortranExprText(exprText: string): FortranExpr {
   return { kind: "var", name: trimmed };
 }
 
+function normalizeDimExtentExpr(rawDim: string): string {
+  const colonIdx = rawDim.indexOf(":");
+  if (colonIdx === -1) {
+    return rawDim.replace(/\s+/g, "").toUpperCase();
+  }
+  const lo = rawDim.slice(0, colonIdx).trim();
+  const hi = rawDim.slice(colonIdx + 1).trim();
+  if (!lo && !hi) return ":";
+  if (!lo || lo === "1") return hi.replace(/\s+/g, "").toUpperCase();
+  const loNum = Number(lo);
+  const hiNum = Number(hi);
+  if (Number.isFinite(loNum) && Number.isFinite(hiNum)) {
+    return String(hiNum - loNum + 1);
+  }
+  if (loNum === 0) {
+    return `${hi.replace(/\s+/g, "").toUpperCase()}+1`;
+  }
+  return `(${hi.replace(/\s+/g, "").toUpperCase()})-(${lo.replace(/\s+/g, "").toUpperCase()})+1`;
+}
+
 function extractUnitAttributes(lines: readonly string[], unit: FortranUnitAst): FortranUnitAttributes {
   const sig = unit.signature;
   const intentByVar = new Map<string, FortranIntent>();
   const allocatables = new Set<string>();
+  const optionals = new Set<string>((sig.optionals ?? []).map((o) => o.toUpperCase()));
   const pointers = new Set<string>();
   const targets = new Set<string>();
   const locals = new Set<string>(sig.locals.map((l) => l.toUpperCase()));
+  const initializedLocals = new Set<string>(Object.keys(sig.constants).map((c) => c.toUpperCase()));
+  const arrayShapes = new Map<string, string[]>();
   const params = sig.args.map((a) => a.toUpperCase());
   const paramSet = new Set(params);
 
@@ -218,7 +257,7 @@ function extractUnitAttributes(lines: readonly string[], unit: FortranUnitAst): 
     const clean = stripFortranComment(lines[i] ?? "");
     if (!clean) continue;
 
-    // Extract INTENT/ALLOCATABLE/POINTER/TARGET from `TYPE, attrs :: v1, v2`
+    // Extract INTENT/ALLOCATABLE/OPTIONAL/POINTER/TARGET from `TYPE, attrs :: v1, v2`
     if (/::/.test(clean)) {
       const dcol = clean.indexOf("::");
       const attrs = clean.slice(0, dcol);
@@ -226,8 +265,11 @@ function extractUnitAttributes(lines: readonly string[], unit: FortranUnitAst): 
       const intentM = /\bINTENT\s*\(\s*(IN\s*OUT|INOUT|IN|OUT)\s*\)/i.exec(attrs);
       const intentVal = intentM ? ((intentM[1] ?? "").replace(/\s+/g, "").toLowerCase() as FortranIntent) : undefined;
       const isAlloc = /\bALLOCATABLE\b/i.test(attrs);
+      const isOptional = /\bOPTIONAL\b/i.test(attrs);
       const isPtr = /\bPOINTER\b/i.test(attrs);
       const isTarget = /\bTARGET\b/i.test(attrs);
+      const attrDimM = /\bDIMENSION\s*\(([^)]*)\)/i.exec(attrs);
+      const attrShape = attrDimM?.[1] ? splitCommaTopLevel(attrDimM[1]).map(normalizeDimExtentExpr) : undefined;
 
       for (const item of splitCommaTopLevel(decls)) {
         const nameM = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(item);
@@ -235,17 +277,46 @@ function extractUnitAttributes(lines: readonly string[], unit: FortranUnitAst): 
         const vUpper = nameM[1].toUpperCase();
         if (intentVal) intentByVar.set(vUpper, intentVal);
         if (isAlloc) allocatables.add(vUpper);
+        if (isOptional) optionals.add(vUpper);
         if (isPtr) pointers.add(vUpper);
         if (isTarget) targets.add(vUpper);
         if (!paramSet.has(vUpper) && vUpper !== sig.returnVar?.toUpperCase()) {
           locals.add(vUpper);
         }
+        // Check initialization `v = expr` outside parentheses
+        let depth = 0;
+        let firstParen = -1;
+        let closeParen = -1;
+        let hasInit = false;
+        for (let ci = 0; ci < item.length; ci++) {
+          const ch = item[ci];
+          if (ch === "(") {
+            if (depth === 0 && firstParen === -1) firstParen = ci;
+            depth++;
+          } else if (ch === ")") {
+            depth = Math.max(0, depth - 1);
+            if (depth === 0 && firstParen !== -1 && closeParen === -1) closeParen = ci;
+          } else if (ch === "=" && depth === 0 && item[ci + 1] !== "=" && item[ci + 1] !== ">") {
+            hasInit = true;
+            break;
+          }
+        }
+        if (hasInit) initializedLocals.add(vUpper);
+        if (firstParen !== -1 && closeParen > firstParen) {
+          const dimText = item.slice(firstParen + 1, closeParen);
+          const shape = splitCommaTopLevel(dimText).map(normalizeDimExtentExpr);
+          if (shape.length > 0 && !shape.every((s) => s === ":")) {
+            arrayShapes.set(vUpper, shape);
+          }
+        } else if (attrShape && attrShape.length > 0 && !attrShape.every((s) => s === ":")) {
+          arrayShapes.set(vUpper, attrShape);
+        }
       }
       continue;
     }
 
-    // Standalone attribute statements: `POINTER :: p`, `ALLOCATABLE :: a`, `TARGET :: t`
-    const standaloneAttr = /^(ALLOCATABLE|POINTER|TARGET)\s*(?:::)?\s*(.+)$/i.exec(clean);
+    // Standalone attribute statements: `POINTER :: p`, `ALLOCATABLE :: a`, `TARGET :: t`, `OPTIONAL :: x`
+    const standaloneAttr = /^(ALLOCATABLE|POINTER|TARGET|OPTIONAL)\s*(?:::)?\s*(.+)$/i.exec(clean);
     if (standaloneAttr && standaloneAttr[1] && standaloneAttr[2]) {
       const kw = standaloneAttr[1].toUpperCase();
       for (const item of splitCommaTopLevel(standaloneAttr[2])) {
@@ -253,6 +324,7 @@ function extractUnitAttributes(lines: readonly string[], unit: FortranUnitAst): 
         if (!nameM || !nameM[1]) continue;
         const vUpper = nameM[1].toUpperCase();
         if (kw === "ALLOCATABLE") allocatables.add(vUpper);
+        else if (kw === "OPTIONAL") optionals.add(vUpper);
         else if (kw === "POINTER") pointers.add(vUpper);
         else if (kw === "TARGET") targets.add(vUpper);
       }
@@ -270,9 +342,12 @@ function extractUnitAttributes(lines: readonly string[], unit: FortranUnitAst): 
     returnVar: sig.returnVar?.toUpperCase(),
     intentByVar,
     allocatables,
+    optionals,
     pointers,
     targets,
     locals,
+    initializedLocals,
+    arrayShapes,
     signature: sig,
   };
 }
@@ -354,7 +429,7 @@ function parseStructuredUnitStmts(lines: readonly string[], unit: FortranUnitAst
       return null;
     }
     if (
-      /^(?:IMPLICIT|USE|CONTAINS|INTERFACE|END|INTEGER|REAL|DOUBLE\s+PRECISION|LOGICAL|COMPLEX|CHARACTER|PARAMETER|DIMENSION|SAVE|ALLOCATABLE|POINTER|TARGET)\b/i.test(
+      /^(?:IMPLICIT|USE|CONTAINS|INTERFACE|END|INTEGER|REAL|DOUBLE\s+PRECISION|LOGICAL|COMPLEX|CHARACTER|PARAMETER|DIMENSION|SAVE|ALLOCATABLE|OPTIONAL|VALUE|INTENT|POINTER|TARGET)\b/i.test(
         text,
       )
     ) {
@@ -675,6 +750,7 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
         intent: unitAttrs.intentByVar.get(paramName),
         isPointer: unitAttrs.pointers.has(paramName),
         isAllocatable: unitAttrs.allocatables.has(paramName),
+        isOptional: unitAttrs.optionals.has(paramName),
         isTarget: unitAttrs.targets.has(paramName),
         line: selectedUnit.startLine,
       }),
@@ -729,6 +805,26 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
       }
 
       case "allocate":
+        for (const item of stmt.items) {
+          const arrUpper = item.name.toUpperCase();
+          if (!unitAttrs.arrayShapes.has(arrUpper) && item.dims.length > 0) {
+            const shapeStrs = item.dims.map((d) => {
+              const formatE = (e: FortranExpr): string => {
+                if (e.kind === "number") return String(e.value);
+                if (e.kind === "var") return e.name.toUpperCase();
+                if (e.kind === "unary") return `${e.op}(${formatE(e.expr)})`;
+                if (e.kind === "binary") return `${formatE(e.left)}${e.op}${formatE(e.right)}`;
+                return "*";
+              };
+              const hi = formatE(d.upper);
+              if (!d.lower) return hi;
+              const lo = formatE(d.lower);
+              if (lo === "1") return hi;
+              return normalizeDimExtentExpr(`${lo}:${hi}`);
+            });
+            unitAttrs.arrayShapes.set(arrUpper, shapeStrs);
+          }
+        }
         cur.addInstruction(
           cfg.createInstruction("f_allocate", undefined, stmt.items, {
             stmt,
@@ -820,6 +916,12 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
         return cur;
 
       case "if": {
+        cur.addInstruction(
+          cfg.createInstruction("f_cond", undefined, [stmt.condition], {
+            astNodeId: stmt.line,
+            line: stmt.line,
+          }),
+        );
         const thenBlock = cfg.createBlock("if_then");
         const elseBlock = stmt.elseBody.length > 0 ? cfg.createBlock("if_else") : null;
         cfg.addEdge(cur.id, thenBlock.id, CFGEdgeKind.TrueBranch, stmt.condition);
@@ -847,6 +949,7 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
           cfg.createInstruction("f_assign", stmt.loopVar, [stmt.startExpr, { type: "var", name: stmt.loopVar }], {
             astNodeId: stmt.line,
             line: stmt.line,
+            synthetic: true,
           }),
         );
         const headerBlock = cfg.createBlock("do_header");
@@ -855,9 +958,16 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
         const exitBlock = cfg.createBlock("do_exit");
 
         cfg.addEdge(cur.id, headerBlock.id, CFGEdgeKind.Normal);
+        const stepIsNeg =
+          stmt.stepExpr &&
+          ((stmt.stepExpr.kind === "number" && stmt.stepExpr.value < 0) ||
+            (stmt.stepExpr.kind === "unary" &&
+              stmt.stepExpr.op === "-" &&
+              stmt.stepExpr.expr.kind === "number" &&
+              stmt.stepExpr.expr.value > 0));
         const condExpr: FortranExpr = {
           kind: "binary",
-          op: "<=",
+          op: stepIsNeg ? ">=" : "<=",
           left: { kind: "var", name: stmt.loopVar },
           right: stmt.endExpr,
         };
@@ -883,7 +993,7 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
               },
               { type: "var", name: stmt.loopVar },
             ],
-            { astNodeId: stmt.line, line: stmt.line },
+            { astNodeId: stmt.line, line: stmt.line, synthetic: true },
           ),
         );
         cfg.addEdge(stepBlock.id, headerBlock.id, CFGEdgeKind.Normal);
@@ -895,6 +1005,12 @@ export function lowerFortranRoutineToCfg(source: string, routineName?: string): 
         const bodyBlock = cfg.createBlock("do_while_body");
         const exitBlock = cfg.createBlock("do_while_exit");
 
+        headerBlock.addInstruction(
+          cfg.createInstruction("f_cond", undefined, [stmt.condition], {
+            astNodeId: stmt.line,
+            line: stmt.line,
+          }),
+        );
         cfg.addEdge(cur.id, headerBlock.id, CFGEdgeKind.Normal);
         cfg.addEdge(headerBlock.id, bodyBlock.id, CFGEdgeKind.TrueBranch, stmt.condition);
         cfg.addEdge(headerBlock.id, exitBlock.id, CFGEdgeKind.FalseBranch, stmt.condition);
@@ -957,13 +1073,246 @@ export interface FortranCfgTransferFunctions {
   instructionTransfer: InstructionTransferFunction;
   edgeTransfer: EdgeTransferFunction;
   getTypestateViolations(): readonly TypestateViolation[];
+  getBitmaskChecks(): readonly FortranBitmaskFinding[];
 }
 
-export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): FortranCfgTransferFunctions {
+export function createFortranCfgTransferFunctions(
+  unit: FortranUnitAttributes,
+  moduleAst?: FortranModuleAst,
+): FortranCfgTransferFunctions {
   const knownBitsDomain = new KnownBitsDomain(32);
   const typestateDomain = new TypestateDomain();
   const recordedTsViolations: TypestateViolation[] = [];
   const seenTsKeys = new Set<string>();
+  const recordedBitmaskChecks: FortranBitmaskFinding[] = [];
+  const seenBitmaskKeys = new Set<string>();
+
+  function optResId(varUpper: string): string {
+    return varUpper;
+  }
+
+  function allocResId(varUpper: string): string {
+    return unit.optionals.has(varUpper) ? `allocatable:${varUpper}` : varUpper;
+  }
+
+  function recordBitmaskFinding(
+    line: number,
+    message: string,
+    instId: number,
+    collector: (c: RTECheckResult) => void,
+  ): void {
+    const key = `${line}:${message}`;
+    if (!seenBitmaskKeys.has(key)) {
+      seenBitmaskKeys.add(key);
+      recordedBitmaskChecks.push({
+        code: "F_VERIFY_TAUTOLOGICAL_BITMASK",
+        line,
+        message,
+      });
+    }
+    collector({
+      instId,
+      category: "math_domain",
+      verdict: "potential_bug",
+      description: `[F_VERIFY_TAUTOLOGICAL_BITMASK] ${message}`,
+      astNodeId: line,
+    });
+  }
+
+  function extractGuardIntrinsic(
+    expr: FortranExpr,
+    intrinsicUpper: "PRESENT" | "ALLOCATED",
+  ): { varName: string; negated: boolean } | null {
+    if (expr.kind === "unary" && expr.op === "!") {
+      const inner = extractGuardIntrinsic(expr.expr, intrinsicUpper);
+      return inner ? { varName: inner.varName, negated: !inner.negated } : null;
+    }
+    if (expr.kind === "math" && expr.func.toUpperCase() === intrinsicUpper && expr.args[0]?.kind === "var") {
+      return { varName: expr.args[0].name.toUpperCase(), negated: false };
+    }
+    if (
+      expr.kind === "arrayAccess" &&
+      expr.name.toUpperCase() === intrinsicUpper &&
+      expr.subscripts[0]?.kind === "index" &&
+      expr.subscripts[0].expr.kind === "var"
+    ) {
+      return { varName: expr.subscripts[0].expr.name.toUpperCase(), negated: false };
+    }
+    return null;
+  }
+
+  function extractConstantInt(expr: FortranExpr): number | undefined {
+    if (expr.kind === "number" && Number.isInteger(expr.value)) {
+      return Math.trunc(expr.value);
+    }
+    if (expr.kind === "unary" && expr.op === "-") {
+      const inner = extractConstantInt(expr.expr);
+      return inner !== undefined ? -inner : undefined;
+    }
+    if (expr.kind === "binary") {
+      const l = extractConstantInt(expr.left);
+      const r = extractConstantInt(expr.right);
+      if (l !== undefined && r !== undefined) {
+        if (expr.op === "+") return l + r;
+        if (expr.op === "-") return l - r;
+        if (expr.op === "*") return l * r;
+      }
+    }
+    return undefined;
+  }
+
+  function extractIandCall(expr: FortranExpr): { targetExpr: FortranExpr; maskExpr: FortranExpr } | null {
+    if (expr.kind === "math" && expr.func.toLowerCase() === "iand" && expr.args.length >= 2) {
+      return { targetExpr: expr.args[0]!, maskExpr: expr.args[1]! };
+    }
+    if (
+      expr.kind === "arrayAccess" &&
+      expr.name.toLowerCase() === "iand" &&
+      expr.subscripts.length >= 2 &&
+      expr.subscripts[0]?.kind === "index" &&
+      expr.subscripts[1]?.kind === "index"
+    ) {
+      return { targetExpr: expr.subscripts[0].expr, maskExpr: expr.subscripts[1].expr };
+    }
+    return null;
+  }
+
+  function checkTautologicalBitmaskExpr(
+    expr: FortranExpr,
+    state: ReducedProductState,
+    instId: number,
+    line: number,
+    collector: (c: RTECheckResult) => void,
+  ): { isImpossibleEq: boolean; isTautologicalNe: boolean } | null {
+    if (expr.kind === "unary") {
+      return checkTautologicalBitmaskExpr(expr.expr, state, instId, line, collector);
+    }
+    if (expr.kind !== "binary") return null;
+    if (expr.op === "&&" || expr.op === "||") {
+      const l = checkTautologicalBitmaskExpr(expr.left, state, instId, line, collector);
+      const r = checkTautologicalBitmaskExpr(expr.right, state, instId, line, collector);
+      if (expr.op === "&&" && (l?.isImpossibleEq || r?.isImpossibleEq)) {
+        return { isImpossibleEq: true, isTautologicalNe: false };
+      }
+      if (expr.op === "||" && (l?.isTautologicalNe || r?.isTautologicalNe)) {
+        return { isImpossibleEq: false, isTautologicalNe: true };
+      }
+      return null;
+    }
+    if (expr.op !== "==" && expr.op !== "!=") return null;
+
+    const leftIand = extractIandCall(expr.left);
+    const rightIand = extractIandCall(expr.right);
+    const iandExpr = leftIand ? expr.left : rightIand ? expr.right : null;
+    const iandParts = leftIand ?? rightIand;
+    const valExpr = leftIand ? expr.right : rightIand ? expr.left : null;
+    if (!iandExpr || !iandParts || !valExpr) return null;
+
+    const cmpVal = extractConstantInt(valExpr);
+    if (cmpVal === undefined) return null;
+    const maskVal = extractConstantInt(iandParts.maskExpr);
+    const kb = evalKnownBitsExpr(iandExpr, state);
+
+    const val32 = BigInt.asUintN(32, BigInt(cmpVal));
+    const mask32 = maskVal !== undefined ? BigInt.asUintN(32, BigInt(maskVal)) : undefined;
+    const impossibleByMask = mask32 !== undefined && (val32 & ~mask32) !== 0n;
+    const impossibleByKb =
+      !kb.isBottom() && ((val32 & kb.knownZero) !== 0n || (~val32 & 0xffffffffn & kb.knownOne) !== 0n);
+
+    if (impossibleByMask || impossibleByKb) {
+      const opText = expr.op === "==" ? "==" : "/=";
+      const outcomeText = expr.op === "==" ? "always false" : "always true";
+      const maskLabel = maskVal !== undefined ? String(maskVal) : "mask";
+      const msg = `Tautological bitwise comparison on line ${line}: IAND(..., ${maskLabel}) ${opText} ${cmpVal} is ${outcomeText} (KnownBits: (val & ~mask) != 0).`;
+      if (line > 0) {
+        recordBitmaskFinding(line, msg, instId, collector);
+      }
+      return {
+        isImpossibleEq: expr.op === "==",
+        isTautologicalNe: expr.op === "!=",
+      };
+    }
+    return null;
+  }
+
+  function checkExprTypestateAndBitmask(
+    expr: FortranExpr,
+    state: ReducedProductState,
+    tsIn: TypestateState,
+    instId: number,
+    line: number,
+    collector: (c: RTECheckResult) => void,
+    options?: { skipBareAllocVar?: boolean | undefined; skipBareOptionalVar?: boolean | undefined },
+  ): TypestateState {
+    let ts = tsIn;
+    const visit = (node: FortranExpr, inBareCallArg: boolean): void => {
+      switch (node.kind) {
+        case "var": {
+          const vUpper = node.name.toUpperCase();
+          if (unit.optionals.has(vUpper) && !(inBareCallArg && options?.skipBareOptionalVar)) {
+            const tr = typestateDomain.transition(ts, optResId(vUpper), OPTIONAL_ARG_PROTOCOL, "use");
+            ts = tr.state;
+            recordTsViolations(tr.violations, instId, collector);
+          }
+          if (unit.allocatables.has(vUpper) && !(inBareCallArg && options?.skipBareAllocVar)) {
+            const tr = typestateDomain.transition(ts, allocResId(vUpper), ALLOCATABLE_PROTOCOL, "access");
+            ts = tr.state;
+            recordTsViolations(tr.violations, instId, collector);
+          }
+          return;
+        }
+        case "arrayAccess": {
+          const aUpper = node.name.toUpperCase();
+          if (aUpper === "PRESENT" || aUpper === "ALLOCATED" || aUpper === "ASSOCIATED") {
+            return;
+          }
+          if (unit.optionals.has(aUpper)) {
+            const tr = typestateDomain.transition(ts, optResId(aUpper), OPTIONAL_ARG_PROTOCOL, "use");
+            ts = tr.state;
+            recordTsViolations(tr.violations, instId, collector);
+          }
+          if (unit.allocatables.has(aUpper)) {
+            const tr = typestateDomain.transition(ts, allocResId(aUpper), ALLOCATABLE_PROTOCOL, "access");
+            ts = tr.state;
+            recordTsViolations(tr.violations, instId, collector);
+          }
+          for (const sub of node.subscripts) {
+            if (sub.kind === "index") {
+              visit(sub.expr, false);
+            } else {
+              if (sub.start) visit(sub.start, false);
+              if (sub.end) visit(sub.end, false);
+              if (sub.stride) visit(sub.stride, false);
+            }
+          }
+          return;
+        }
+        case "unary":
+          visit(node.expr, false);
+          return;
+        case "binary":
+          checkTautologicalBitmaskExpr(node, state, instId, line, collector);
+          visit(node.left, false);
+          visit(node.right, false);
+          return;
+        case "math": {
+          const fnUpper = node.func.toUpperCase();
+          if (fnUpper === "PRESENT" || fnUpper === "ALLOCATED" || fnUpper === "ASSOCIATED") {
+            return;
+          }
+          for (const a of node.args) visit(a, false);
+          return;
+        }
+        case "arrayConstructor":
+          for (const el of node.elements) visit(el, false);
+          return;
+        default:
+          return;
+      }
+    };
+    visit(expr, Boolean(options?.skipBareAllocVar || options?.skipBareOptionalVar));
+    return ts;
+  }
 
   function withAll(
     base: ReducedProductState,
@@ -978,11 +1327,11 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
   ): ReducedProductState {
     return new ReducedProductState(
       patch.intervals ?? base.intervals,
-      base.octagon,
-      base.varIndices,
+      base.octagon.clone(),
+      new Map(base.varIndices),
       patch.arraySegments ?? base.arraySegments,
       patch.isBottomState ?? base.isBottomState,
-      base.tvpi,
+      base.tvpi.clone(),
       patch.memory ?? base.memory,
       patch.knownBits ?? base.knownBits,
       patch.typestate ?? base.typestate,
@@ -1184,10 +1533,18 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
         if (!nameUpper) return state;
         const isAlloc = Boolean(inst.metadata?.["isAllocatable"]);
         const isPtr = Boolean(inst.metadata?.["isPointer"]);
+        const isOptional = Boolean(inst.metadata?.["isOptional"]);
+        const intent = inst.metadata?.["intent"] as FortranIntent | undefined;
         const isParam = inst.op === "f_param";
 
         let mem = state.memory;
         let arrays = state.arraySegments;
+        let ts = state.typestate;
+
+        if (isParam && isOptional) {
+          ts = typestateDomain.initResource(ts, optResId(nameUpper), OPTIONAL_ARG_PROTOCOL);
+        }
+
         if (isAlloc || isPtr) {
           const locId = isParam ? `param:${nameUpper}` : `alloc:${nameUpper}`;
           mem = mem
@@ -1196,6 +1553,8 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
             })
             .writeSlot(`stack:${nameUpper}`, ptrTo(locId, undefined, NumericalInterval.ZERO, false));
           if (isAlloc && !isParam) {
+            ts = typestateDomain.initResource(ts, allocResId(nameUpper), ALLOCATABLE_PROTOCOL);
+            ts = typestateDomain.initResource(ts, `alloc:${nameUpper}`, HEAP_LEAK_PROTOCOL);
             const nextArr = new Map(arrays);
             const z = NumericalInterval.const(0);
             nextArr.set(
@@ -1210,12 +1569,14 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
               ),
             );
             arrays = nextArr;
+          } else if (isAlloc && isParam && intent === "out") {
+            ts = typestateDomain.initResource(ts, allocResId(nameUpper), ALLOCATABLE_PROTOCOL);
           }
         } else {
           const locId = isParam ? `param:${nameUpper}` : `stack:${nameUpper}`;
           mem = mem.allocLocation(locId, isParam ? "param" : "stack", { liveness: "alive" });
         }
-        return withAll(state, { memory: mem, arraySegments: arrays });
+        return withAll(state, { memory: mem, arraySegments: arrays, typestate: ts });
       }
 
       case "f_allocate": {
@@ -1223,6 +1584,7 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
           name: string;
           dims: { lower?: FortranExpr | undefined; upper: FortranExpr }[];
         }[];
+        const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
         let mem = state.memory;
         let ts = state.typestate;
         const nextArrays = new Map(state.arraySegments);
@@ -1232,6 +1594,10 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
           const dimIvs: NumericalInterval[] = [];
           let totalLen = 1;
           for (const d of item.dims) {
+            if (d.lower) {
+              ts = checkExprTypestateAndBitmask(d.lower, state, ts, inst.id, line, collector);
+            }
+            ts = checkExprTypestateAndBitmask(d.upper, state, ts, inst.id, line, collector);
             const lo = d.lower ? evalIntervalExpr(d.lower, state, inst.id, collector) : NumericalInterval.const(1);
             const hi = evalIntervalExpr(d.upper, state, inst.id, collector);
             const dimIv = hi.sub(lo).add(NumericalInterval.const(1));
@@ -1255,6 +1621,11 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
           mem = mem
             .allocLocation(allocId, "heap", { liveness: "alive" })
             .writeSlot(`stack:${arrUpper}`, ptrTo(allocId, undefined, NumericalInterval.ZERO, false));
+          if (unit.allocatables.has(arrUpper)) {
+            const trAlloc = typestateDomain.transition(ts, allocResId(arrUpper), ALLOCATABLE_PROTOCOL, "allocate");
+            ts = trAlloc.state;
+            recordTsViolations(trAlloc.violations, inst.id, collector);
+          }
           ts = typestateDomain.initResource(ts, allocId, HEAP_LEAK_PROTOCOL);
           const tr = typestateDomain.transition(ts, allocId, HEAP_LEAK_PROTOCOL, "malloc");
           ts = tr.state;
@@ -1280,6 +1651,11 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
               verdict: freeRes.doubleFree ? "definite_bug" : "potential_bug",
               description: `Double DEALLOCATE of '${arrUpper}'.`,
             });
+          }
+          if (unit.allocatables.has(arrUpper)) {
+            const trAlloc = typestateDomain.transition(ts, allocResId(arrUpper), ALLOCATABLE_PROTOCOL, "deallocate");
+            ts = trAlloc.state;
+            recordTsViolations(trAlloc.violations, inst.id, collector);
           }
           const allocId = `alloc:${arrUpper}`;
           if (ts.getResource(allocId)?.protocolName === HEAP_LEAK_PROTOCOL.name) {
@@ -1335,6 +1711,17 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
         mem = mem
           .allocLocation(toAllocId, "heap", { liveness: "alive" })
           .writeSlot(`stack:${toUpper}`, ptrTo(toAllocId, undefined, NumericalInterval.ZERO, false));
+
+        if (unit.allocatables.has(fromUpper)) {
+          const trFrom = typestateDomain.transition(ts, allocResId(fromUpper), ALLOCATABLE_PROTOCOL, "move_alloc_out");
+          ts = trFrom.state;
+          recordTsViolations(trFrom.violations, inst.id, collector);
+        }
+        if (unit.allocatables.has(toUpper)) {
+          const trTo = typestateDomain.transition(ts, allocResId(toUpper), ALLOCATABLE_PROTOCOL, "move_alloc_in");
+          ts = trTo.state;
+          recordTsViolations(trTo.violations, inst.id, collector);
+        }
 
         const fromAllocId = `alloc:${fromUpper}`;
         if (ts.getResource(fromAllocId)?.protocolName === HEAP_LEAK_PROTOCOL.name) {
@@ -1404,13 +1791,62 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
         return withAll(state, { typestate: tr.state });
       }
 
+      case "f_cond": {
+        const condExpr = inst.operands?.[0] as FortranExpr | undefined;
+        if (!condExpr) return state;
+        const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+        const ts = checkExprTypestateAndBitmask(condExpr, state, state.typestate, inst.id, line, collector);
+        return withAll(state, { typestate: ts });
+      }
+
+      case "f_call": {
+        const subUpper = (inst.targetVar ?? "").toUpperCase();
+        const args = (inst.operands ?? []) as FortranExpr[];
+        const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+        const calleeUnit = moduleAst?.units.get(subUpper);
+        const calleeOptionals = new Set((calleeUnit?.signature.optionals ?? []).map((o) => o.toUpperCase()));
+        let ts = state.typestate;
+        args.forEach((arg, idx) => {
+          const calleeParam = calleeUnit?.signature.args[idx]?.toUpperCase();
+          const allowForwardOptional = Boolean(calleeParam && calleeOptionals.has(calleeParam));
+          ts = checkExprTypestateAndBitmask(arg, state, ts, inst.id, line, collector, {
+            skipBareAllocVar: true,
+            skipBareOptionalVar: allowForwardOptional,
+          });
+        });
+        return withAll(state, { typestate: ts });
+      }
+
       case "f_assign": {
         const expr = inst.operands?.[0] as FortranExpr | undefined;
         const target = inst.operands?.[1] as Extract<FortranStmt, { kind: "assign" }>["target"] | undefined;
         if (!expr || !target) return state;
+        const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+        let ts = state.typestate;
+
+        ts = checkExprTypestateAndBitmask(expr, state, ts, inst.id, line, collector);
 
         if (target.type === "array") {
           const arrUpper = target.name.toUpperCase();
+          if (unit.allocatables.has(arrUpper)) {
+            const trAlloc = typestateDomain.transition(ts, allocResId(arrUpper), ALLOCATABLE_PROTOCOL, "access");
+            ts = trAlloc.state;
+            recordTsViolations(trAlloc.violations, inst.id, collector);
+          }
+          if (unit.optionals.has(arrUpper)) {
+            const trOpt = typestateDomain.transition(ts, optResId(arrUpper), OPTIONAL_ARG_PROTOCOL, "use");
+            ts = trOpt.state;
+            recordTsViolations(trOpt.violations, inst.id, collector);
+          }
+          for (const sub of target.subscripts) {
+            if (sub.kind === "index") {
+              ts = checkExprTypestateAndBitmask(sub.expr, state, ts, inst.id, line, collector);
+            } else {
+              if (sub.start) ts = checkExprTypestateAndBitmask(sub.start, state, ts, inst.id, line, collector);
+              if (sub.end) ts = checkExprTypestateAndBitmask(sub.end, state, ts, inst.id, line, collector);
+              if (sub.stride) ts = checkExprTypestateAndBitmask(sub.stride, state, ts, inst.id, line, collector);
+            }
+          }
           const seg = state.arraySegments.get(arrUpper);
           if (seg && seg.length.high === 0) {
             collector({
@@ -1420,11 +1856,23 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
               description: `Write to unallocated/deallocated/moved array '${arrUpper}'.`,
             });
           }
+        } else if (target.type === "var") {
+          const tUpper = target.name.toUpperCase();
+          if (unit.optionals.has(tUpper)) {
+            const trOpt = typestateDomain.transition(ts, optResId(tUpper), OPTIONAL_ARG_PROTOCOL, "use");
+            ts = trOpt.state;
+            recordTsViolations(trOpt.violations, inst.id, collector);
+          }
+          if (unit.allocatables.has(tUpper)) {
+            const trAlloc = typestateDomain.transition(ts, allocResId(tUpper), ALLOCATABLE_PROTOCOL, "access");
+            ts = trAlloc.state;
+            recordTsViolations(trAlloc.violations, inst.id, collector);
+          }
         }
 
         const valIv = evalIntervalExpr(expr, state, inst.id, collector);
         const targetUpper = (inst.targetVar ?? "").toUpperCase();
-        if (!targetUpper) return state;
+        if (!targetUpper) return withAll(state, { typestate: ts });
 
         const kbVal = evalKnownBitsExpr(expr, state);
         let nextKb = state.knownBits;
@@ -1456,6 +1904,7 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
         return withAll(state, {
           intervals: state.intervals.set(targetUpper, valIv),
           knownBits: nextKb,
+          typestate: ts,
         }).reduce();
       }
 
@@ -1501,69 +1950,192 @@ export function createFortranCfgTransferFunctions(unit: FortranUnitAttributes): 
     }
   };
 
-  const edgeTransfer: EdgeTransferFunction = (edge: CFGEdge, outState: ReducedProductState): ReducedProductState => {
-    if (outState.isBottom()) return outState;
-    if (edge.kind !== CFGEdgeKind.TrueBranch && edge.kind !== CFGEdgeKind.FalseBranch) {
-      return outState;
-    }
-    const cond = edge.conditionExpr as FortranExpr | undefined;
-    if (!cond || cond.kind !== "binary") return outState;
+  function applyBranchRefinement(expr: FortranExpr, isTrue: boolean, state: ReducedProductState): ReducedProductState {
+    if (state.isBottom()) return state;
 
-    const isTrue = edge.kind === CFGEdgeKind.TrueBranch;
-    if (cond.left.kind === "var" && cond.right.kind === "number") {
-      const vUpper = cond.left.name.toUpperCase();
-      const c = cond.right.value;
-      const cur = outState.intervals.get(vUpper);
+    if (expr.kind === "boolean") {
+      return expr.value === isTrue ? state : ReducedProductState.bottom(state.octagon.numVars);
+    }
+
+    if (expr.kind === "unary" && expr.op === "!") {
+      return applyBranchRefinement(expr.expr, !isTrue, state);
+    }
+
+    const presentGuard = extractGuardIntrinsic(expr, "PRESENT");
+    if (presentGuard) {
+      const targetPresent = presentGuard.negated ? !isTrue : isTrue;
+      const resId = optResId(presentGuard.varName);
+      const existing = state.typestate.getResource(resId);
+      if (existing) {
+        if (targetPresent && existing.states.size === 1 && existing.states.has("Absent")) {
+          return ReducedProductState.bottom(state.octagon.numVars);
+        }
+        if (!targetPresent && existing.states.size === 1 && existing.states.has("Present")) {
+          return ReducedProductState.bottom(state.octagon.numVars);
+        }
+      }
+      const tr = typestateDomain.transition(
+        state.typestate,
+        resId,
+        OPTIONAL_ARG_PROTOCOL,
+        targetPresent ? "present_true" : "present_false",
+      );
+      return withAll(state, { typestate: tr.state });
+    }
+
+    const allocGuard = extractGuardIntrinsic(expr, "ALLOCATED");
+    if (allocGuard) {
+      const targetAlloc = allocGuard.negated ? !isTrue : isTrue;
+      const resId = allocResId(allocGuard.varName);
+      let ts = state.typestate;
+      const existing = ts.getResource(resId);
+      if (!targetAlloc && existing && existing.states.size === 1 && existing.states.has("Allocated")) {
+        return ReducedProductState.bottom(state.octagon.numVars);
+      }
+      const tr = typestateDomain.transition(
+        ts,
+        resId,
+        ALLOCATABLE_PROTOCOL,
+        targetAlloc ? "allocated_true" : "allocated_false",
+      );
+      ts = tr.state;
+      const heapId = `alloc:${allocGuard.varName}`;
+      if (!targetAlloc && ts.getResource(heapId)?.protocolName === HEAP_LEAK_PROTOCOL.name) {
+        ts = typestateDomain.assumeResourceStates(ts, heapId, HEAP_LEAK_PROTOCOL, ["unallocated", "freed", "null"]);
+      } else if (targetAlloc && ts.getResource(heapId)?.protocolName === HEAP_LEAK_PROTOCOL.name) {
+        ts = typestateDomain.assumeResourceStates(ts, heapId, HEAP_LEAK_PROTOCOL, ["alive", "escaped"]);
+      }
+      return withAll(state, { typestate: ts });
+    }
+
+    if (expr.kind !== "binary") return state;
+
+    if (expr.op === "&&" && isTrue) {
+      let refined = applyBranchRefinement(expr.left, true, state);
+      if (!refined.isBottom()) refined = applyBranchRefinement(expr.right, true, refined);
+      return refined;
+    }
+    if (expr.op === "||" && !isTrue) {
+      let refined = applyBranchRefinement(expr.left, false, state);
+      if (!refined.isBottom()) refined = applyBranchRefinement(expr.right, false, refined);
+      return refined;
+    }
+
+    const noopCollector = () => {};
+    const bitmaskCheck = checkTautologicalBitmaskExpr(expr, state, -1, 0, (_c) => {});
+    if (bitmaskCheck) {
+      if (bitmaskCheck.isImpossibleEq && isTrue) {
+        return ReducedProductState.bottom(state.octagon.numVars);
+      }
+      if (bitmaskCheck.isTautologicalNe && !isTrue) {
+        return ReducedProductState.bottom(state.octagon.numVars);
+      }
+    }
+
+    const lConst = extractConstantInt(expr.left);
+    const rConst = extractConstantInt(expr.right);
+    if (lConst !== undefined && rConst !== undefined) {
+      let holds: boolean | undefined;
+      if (expr.op === "<=") holds = lConst <= rConst;
+      else if (expr.op === "<") holds = lConst < rConst;
+      else if (expr.op === ">=") holds = lConst >= rConst;
+      else if (expr.op === ">") holds = lConst > rConst;
+      else if (expr.op === "==") holds = lConst === rConst;
+      else if (expr.op === "!=") holds = lConst !== rConst;
+      if (holds !== undefined && holds !== isTrue) {
+        return ReducedProductState.bottom(state.octagon.numVars);
+      }
+      return state;
+    }
+
+    if (expr.left.kind === "var" && rConst !== undefined) {
+      const vUpper = expr.left.name.toUpperCase();
+      const c = rConst;
+      const cur = state.intervals.get(vUpper);
       let mask = NumericalInterval.TOP;
-      if ((cond.op === "<=" && isTrue) || (cond.op === ">" && !isTrue)) {
+      if ((expr.op === "<=" && isTrue) || (expr.op === ">" && !isTrue)) {
         mask = new NumericalInterval(-Infinity, c);
-      } else if ((cond.op === "<" && isTrue) || (cond.op === ">=" && !isTrue)) {
-        mask = new NumericalInterval(-Infinity, Number.isInteger(c) ? c - 1 : c);
-      } else if ((cond.op === ">=" && isTrue) || (cond.op === "<" && !isTrue)) {
+      } else if ((expr.op === "<" && isTrue) || (expr.op === ">=" && !isTrue)) {
+        mask = new NumericalInterval(-Infinity, c - 1);
+      } else if ((expr.op === ">=" && isTrue) || (expr.op === "<" && !isTrue)) {
         mask = new NumericalInterval(c, Infinity);
-      } else if ((cond.op === ">" && isTrue) || (cond.op === "<=" && !isTrue)) {
+      } else if ((expr.op === ">" && isTrue) || (expr.op === "<=" && !isTrue)) {
+        mask = new NumericalInterval(c + 1, Infinity);
+      } else if ((expr.op === "==" && isTrue) || (expr.op === "!=" && !isTrue)) {
+        mask = NumericalInterval.const(c);
+      }
+      const met = cur.meet(mask);
+      if (met.isBottom()) return ReducedProductState.bottom(state.octagon.numVars);
+      return withAll(state, { intervals: state.intervals.set(vUpper, met) }).reduce();
+    }
+
+    if (expr.left.kind === "var" && expr.right.kind === "number") {
+      const vUpper = expr.left.name.toUpperCase();
+      const c = expr.right.value;
+      const cur = state.intervals.get(vUpper);
+      let mask = NumericalInterval.TOP;
+      if ((expr.op === "<=" && isTrue) || (expr.op === ">" && !isTrue)) {
+        mask = new NumericalInterval(-Infinity, c);
+      } else if ((expr.op === "<" && isTrue) || (expr.op === ">=" && !isTrue)) {
+        mask = new NumericalInterval(-Infinity, Number.isInteger(c) ? c - 1 : c);
+      } else if ((expr.op === ">=" && isTrue) || (expr.op === "<" && !isTrue)) {
+        mask = new NumericalInterval(c, Infinity);
+      } else if ((expr.op === ">" && isTrue) || (expr.op === "<=" && !isTrue)) {
         mask = new NumericalInterval(Number.isInteger(c) ? c + 1 : c, Infinity);
       }
       const met = cur.meet(mask);
-      if (met.isBottom()) return ReducedProductState.bottom(outState.octagon.numVars);
-      return withAll(outState, { intervals: outState.intervals.set(vUpper, met) }).reduce();
+      if (met.isBottom()) return ReducedProductState.bottom(state.octagon.numVars);
+      return withAll(state, { intervals: state.intervals.set(vUpper, met) }).reduce();
     }
-    if (cond.left.kind === "var" && cond.right.kind === "var") {
-      const lUpper = cond.left.name.toUpperCase();
-      const rUpper = cond.right.name.toUpperCase();
-      const lCur = outState.intervals.get(lUpper);
-      const rCur = outState.intervals.get(rUpper);
+
+    if (expr.left.kind === "var" && expr.right.kind === "var") {
+      const lUpper = expr.left.name.toUpperCase();
+      const rUpper = expr.right.name.toUpperCase();
+      const lCur = state.intervals.get(lUpper);
+      const rCur = state.intervals.get(rUpper);
       let lMask = NumericalInterval.TOP;
       let rMask = NumericalInterval.TOP;
-      if ((cond.op === "<=" && isTrue) || (cond.op === ">" && !isTrue)) {
+      if ((expr.op === "<=" && isTrue) || (expr.op === ">" && !isTrue)) {
         lMask = new NumericalInterval(-Infinity, rCur.high);
         rMask = new NumericalInterval(lCur.low, Infinity);
-      } else if ((cond.op === "<" && isTrue) || (cond.op === ">=" && !isTrue)) {
+      } else if ((expr.op === "<" && isTrue) || (expr.op === ">=" && !isTrue)) {
         lMask = new NumericalInterval(-Infinity, Number.isInteger(rCur.high) ? rCur.high - 1 : rCur.high);
         rMask = new NumericalInterval(Number.isInteger(lCur.low) ? lCur.low + 1 : lCur.low, Infinity);
-      } else if ((cond.op === ">=" && isTrue) || (cond.op === "<" && !isTrue)) {
+      } else if ((expr.op === ">=" && isTrue) || (expr.op === "<" && !isTrue)) {
         lMask = new NumericalInterval(rCur.low, Infinity);
         rMask = new NumericalInterval(-Infinity, lCur.high);
-      } else if ((cond.op === ">" && isTrue) || (cond.op === "<=" && !isTrue)) {
+      } else if ((expr.op === ">" && isTrue) || (expr.op === "<=" && !isTrue)) {
         lMask = new NumericalInterval(Number.isInteger(rCur.low) ? rCur.low + 1 : rCur.low, Infinity);
         rMask = new NumericalInterval(-Infinity, Number.isInteger(lCur.high) ? lCur.high - 1 : lCur.high);
       }
       const lMet = lCur.meet(lMask);
       const rMet = rCur.meet(rMask);
       if (lMet.isBottom() || rMet.isBottom()) {
-        return ReducedProductState.bottom(outState.octagon.numVars);
+        return ReducedProductState.bottom(state.octagon.numVars);
       }
-      let nextIv = outState.intervals.set(lUpper, lMet);
+      let nextIv = state.intervals.set(lUpper, lMet);
       nextIv = nextIv.set(rUpper, rMet);
-      return withAll(outState, { intervals: nextIv }).reduce();
+      return withAll(state, { intervals: nextIv }).reduce();
     }
-    return outState;
+    void noopCollector;
+    return state;
+  }
+
+  const edgeTransfer: EdgeTransferFunction = (edge: CFGEdge, outState: ReducedProductState): ReducedProductState => {
+    if (outState.isBottom()) return outState;
+    if (edge.kind !== CFGEdgeKind.TrueBranch && edge.kind !== CFGEdgeKind.FalseBranch) {
+      return outState;
+    }
+    const cond = edge.conditionExpr as FortranExpr | undefined;
+    if (!cond) return outState;
+    return applyBranchRefinement(cond, edge.kind === CFGEdgeKind.TrueBranch, outState.clone());
   };
 
   return {
     instructionTransfer,
     edgeTransfer,
     getTypestateViolations: () => recordedTsViolations,
+    getBitmaskChecks: () => recordedBitmaskChecks,
   };
 }
 
@@ -1901,6 +2473,299 @@ export function analyzeFortranOwnershipAndBorrows(
   };
 }
 
+function collectExprVarReads(expr: FortranExpr, out: Set<string>): void {
+  switch (expr.kind) {
+    case "var":
+      out.add(expr.name.toUpperCase());
+      return;
+    case "arrayAccess": {
+      const fn = expr.name.toUpperCase();
+      if (fn !== "PRESENT" && fn !== "ALLOCATED" && fn !== "ASSOCIATED") {
+        out.add(fn);
+      }
+      for (const sub of expr.subscripts) {
+        if (sub.kind === "index") collectExprVarReads(sub.expr, out);
+        else {
+          if (sub.start) collectExprVarReads(sub.start, out);
+          if (sub.end) collectExprVarReads(sub.end, out);
+          if (sub.stride) collectExprVarReads(sub.stride, out);
+        }
+      }
+      return;
+    }
+    case "unary":
+      collectExprVarReads(expr.expr, out);
+      return;
+    case "binary":
+      collectExprVarReads(expr.left, out);
+      collectExprVarReads(expr.right, out);
+      return;
+    case "math": {
+      const fn = expr.func.toUpperCase();
+      if (fn !== "PRESENT" && fn !== "ALLOCATED" && fn !== "ASSOCIATED") {
+        for (const a of expr.args) collectExprVarReads(a, out);
+      }
+      return;
+    }
+    case "arrayConstructor":
+      for (const el of expr.elements) collectExprVarReads(el, out);
+      return;
+    default:
+      return;
+  }
+}
+
+function computeConvergedFacts(
+  cfgResult: FortranCfgLoweringResult,
+  summary: VerificationSummary,
+  edgeTransfer: EdgeTransferFunction,
+  source: string,
+  options: FortranCfgOwnershipOptions,
+): {
+  definitelyInitialized: Set<string>;
+  definitelyAssignedOut: Set<string>;
+  unreachableLines: Set<number>;
+} {
+  const { cfg, unit, moduleAst } = cfgResult;
+  const rpo = cfg.computeRPO();
+  const linesArr = source.split(/\r?\n/);
+
+  const reachableBlocks = new Set<number>();
+  const reachableLines = new Set<number>();
+  const rawUnreachableLines = new Set<number>();
+
+  for (const block of cfg.blocks.values()) {
+    const entrySt = summary.blockEntryStates.get(block.id);
+    const isReachable = entrySt !== undefined && !entrySt.isBottom();
+    if (isReachable) {
+      reachableBlocks.add(block.id);
+    }
+    for (const inst of block.instructions) {
+      if (
+        inst.metadata?.["synthetic"] ||
+        inst.op === "f_func_enter" ||
+        inst.op === "f_param" ||
+        inst.op === "f_decl" ||
+        inst.op === "f_func_exit"
+      ) {
+        continue;
+      }
+      const ln = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : undefined;
+      if (ln === undefined) continue;
+      if (isReachable) {
+        reachableLines.add(ln);
+      } else {
+        rawUnreachableLines.add(ln);
+      }
+    }
+  }
+
+  const unreachableLines = new Set<number>();
+  for (const ln of rawUnreachableLines) {
+    if (!reachableLines.has(ln)) {
+      unreachableLines.add(ln);
+    }
+  }
+
+  const entryMust = new Set<string>();
+  for (const c of Object.keys(moduleAst.moduleConstants)) entryMust.add(c.toUpperCase());
+  for (const c of Object.keys(unit.signature.constants)) entryMust.add(c.toUpperCase());
+  for (const loc of unit.initializedLocals) entryMust.add(loc.toUpperCase());
+  for (const p of unit.params) {
+    const intent = unit.intentByVar.get(p);
+    if (intent !== "out") {
+      entryMust.add(p.toUpperCase());
+    }
+  }
+
+  const resolveCalleeIntents = (calleeUpper: string, argCount: number): readonly FortranIntent[] => {
+    const custom = options.calleeIntents?.[calleeUpper];
+    if (custom) return custom;
+    const ext = moduleAst.units.get(calleeUpper) ?? options.externalUnits?.get(calleeUpper);
+    if (ext) {
+      const attrs = extractUnitAttributes(linesArr, ext);
+      return ext.signature.args.map((a) => attrs.intentByVar.get(a.toUpperCase()) ?? "inout");
+    }
+    return Array.from({ length: argCount }, () => "inout" as const);
+  };
+
+  const outMust = new Map<number, Set<string>>();
+  for (const bId of rpo) {
+    outMust.set(bId, new Set());
+  }
+
+  const computeBlockIn = (bId: number): Set<string> => {
+    const block = cfg.getBlock(bId);
+    if (!block || (bId === cfg.entryBlockId && block.predecessors.length === 0)) {
+      return new Set(entryMust);
+    }
+    const activePredSets: Set<string>[] = [];
+    if (bId === cfg.entryBlockId) activePredSets.push(entryMust);
+    for (const pId of block.predecessors) {
+      if (!reachableBlocks.has(pId)) continue;
+      const pOutState = summary.blockExitStates.get(pId);
+      if (!pOutState || pOutState.isBottom()) continue;
+      const edge = cfg.getEdge(pId, bId);
+      if (edge && edgeTransfer(edge, pOutState).isBottom()) continue;
+      const pSet = outMust.get(pId);
+      if (pSet) activePredSets.push(pSet);
+    }
+    if (activePredSets.length === 0) return new Set(entryMust);
+    const cur = new Set(activePredSets[0]!);
+    for (let i = 1; i < activePredSets.length; i++) {
+      const other = activePredSets[i]!;
+      for (const item of Array.from(cur)) {
+        if (!other.has(item)) cur.delete(item);
+      }
+    }
+    return cur;
+  };
+
+  for (let pass = 0; pass < 16; pass++) {
+    let changed = false;
+    for (const bId of rpo) {
+      if (!reachableBlocks.has(bId)) continue;
+      const block = cfg.getBlock(bId);
+      if (!block) continue;
+
+      const cur = computeBlockIn(bId);
+      for (const inst of block.instructions) {
+        if (inst.op === "f_assign") {
+          const target = inst.operands?.[1] as Extract<FortranStmt, { kind: "assign" }>["target"] | undefined;
+          if (target?.type === "var" || target?.type === "array") {
+            cur.add(target.name.toUpperCase());
+          }
+        } else if (inst.op === "f_allocate") {
+          const items = (inst.operands ?? []) as { name: string }[];
+          for (const item of items) cur.add(item.name.toUpperCase());
+        } else if (inst.op === "f_move_alloc") {
+          const toUpper = String(inst.operands?.[1] ?? "").toUpperCase();
+          if (toUpper) cur.add(toUpper);
+        } else if (inst.op === "f_call") {
+          const subUpper = (inst.targetVar ?? "").toUpperCase();
+          const args = (inst.operands ?? []) as FortranExpr[];
+          const intents = resolveCalleeIntents(subUpper, args.length);
+          args.forEach((arg, idx) => {
+            if (arg.kind === "var" && (intents[idx] === "out" || intents[idx] === "inout")) {
+              cur.add(arg.name.toUpperCase());
+            }
+          });
+        }
+      }
+
+      const prev = outMust.get(bId)!;
+      if (prev.size !== cur.size || Array.from(cur).some((v) => !prev.has(v))) {
+        outMust.set(bId, cur);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  const uninitReadVars = new Set<string>();
+  const everAssignedVars = new Set<string>(unit.initializedLocals);
+  for (const bId of rpo) {
+    if (!reachableBlocks.has(bId)) continue;
+    const block = cfg.getBlock(bId);
+    if (!block) continue;
+
+    const cur = computeBlockIn(bId);
+    for (const inst of block.instructions) {
+      if (inst.op === "f_assign") {
+        const expr = inst.operands?.[0] as FortranExpr | undefined;
+        const target = inst.operands?.[1] as Extract<FortranStmt, { kind: "assign" }>["target"] | undefined;
+        const reads = new Set<string>();
+        if (expr) collectExprVarReads(expr, reads);
+        if (target?.type === "array") {
+          for (const sub of target.subscripts) {
+            if (sub.kind === "index") collectExprVarReads(sub.expr, reads);
+            else {
+              if (sub.start) collectExprVarReads(sub.start, reads);
+              if (sub.end) collectExprVarReads(sub.end, reads);
+              if (sub.stride) collectExprVarReads(sub.stride, reads);
+            }
+          }
+        }
+        for (const r of reads) {
+          if (!cur.has(r)) uninitReadVars.add(r);
+        }
+        if (target?.type === "var" || target?.type === "array") {
+          const tu = target.name.toUpperCase();
+          cur.add(tu);
+          everAssignedVars.add(tu);
+        }
+      } else if (inst.op === "f_cond") {
+        const condExpr = inst.operands?.[0] as FortranExpr | undefined;
+        if (condExpr) {
+          const reads = new Set<string>();
+          collectExprVarReads(condExpr, reads);
+          for (const r of reads) {
+            if (!cur.has(r)) uninitReadVars.add(r);
+          }
+        }
+      } else if (inst.op === "f_allocate") {
+        const items = (inst.operands ?? []) as { name: string }[];
+        for (const item of items) {
+          const au = item.name.toUpperCase();
+          cur.add(au);
+          everAssignedVars.add(au);
+        }
+      } else if (inst.op === "f_move_alloc") {
+        const toUpper = String(inst.operands?.[1] ?? "").toUpperCase();
+        if (toUpper) {
+          cur.add(toUpper);
+          everAssignedVars.add(toUpper);
+        }
+      } else if (inst.op === "f_call") {
+        const subUpper = (inst.targetVar ?? "").toUpperCase();
+        const args = (inst.operands ?? []) as FortranExpr[];
+        const intents = resolveCalleeIntents(subUpper, args.length);
+        args.forEach((arg, idx) => {
+          if (arg.kind === "var") {
+            const au = arg.name.toUpperCase();
+            if (intents[idx] === "in" && !cur.has(au)) uninitReadVars.add(au);
+            if (intents[idx] === "out" || intents[idx] === "inout") {
+              cur.add(au);
+              everAssignedVars.add(au);
+            }
+          } else {
+            const reads = new Set<string>();
+            collectExprVarReads(arg, reads);
+            for (const r of reads) {
+              if (!cur.has(r)) uninitReadVars.add(r);
+            }
+          }
+        });
+      }
+    }
+  }
+
+  const definitelyInitialized = new Set<string>();
+  for (const v of everAssignedVars) {
+    if (!uninitReadVars.has(v)) {
+      definitelyInitialized.add(v);
+    }
+  }
+
+  const definitelyAssignedOut = new Set<string>();
+  const exitSets: Set<string>[] = [];
+  for (const exitId of cfg.exitBlockIds) {
+    if (reachableBlocks.has(exitId)) {
+      const s = outMust.get(exitId);
+      if (s) exitSets.push(s);
+    }
+  }
+  if (exitSets.length > 0) {
+    for (const p of unit.params) {
+      if (unit.intentByVar.get(p) === "out" && exitSets.every((s) => s.has(p))) {
+        definitelyAssignedOut.add(p);
+      }
+    }
+  }
+
+  return { definitelyInitialized, definitelyAssignedOut, unreachableLines };
+}
+
 /**
  * Runs both CFG Fixpoint Verification (`GenericCFG` + `ReducedProductState` with
  * `KnownBitsDomain` & `TypestateDomain`) and `OwnershipBorrowAnalyzer` on Fortran source.
@@ -1911,9 +2776,8 @@ export function verifyFortranCFGAndOwnership(
   options: FortranCfgOwnershipOptions = {},
 ): FortranCfgVerificationResult {
   const cfgResult = lowerFortranRoutineToCfg(source, routineName);
-  const { instructionTransfer, edgeTransfer, getTypestateViolations } = createFortranCfgTransferFunctions(
-    cfgResult.unit,
-  );
+  const { instructionTransfer, edgeTransfer, getTypestateViolations, getBitmaskChecks } =
+    createFortranCfgTransferFunctions(cfgResult.unit, cfgResult.moduleAst);
 
   let initialState = ReducedProductState.top(32);
   for (const [k, v] of Object.entries(cfgResult.moduleAst.moduleConstants)) {
@@ -1948,11 +2812,99 @@ export function verifyFortranCFGAndOwnership(
   const solver = new FixpointSolver(cfgResult.cfg, instructionTransfer, [-1, 0, 1, 10, 100], 20, edgeTransfer);
   const summary = solver.solve(initialState);
   const ownership = analyzeFortranOwnershipAndBorrows(source, routineName, options);
+  const facts = computeConvergedFacts(cfgResult, summary, edgeTransfer, source, options);
 
   return {
     cfgResult,
     summary,
     ownership,
     typestateViolations: [...getTypestateViolations()],
+    bitmaskChecks: [...getBitmaskChecks()],
+    definitelyInitialized: facts.definitelyInitialized,
+    definitelyAssignedOut: facts.definitelyAssignedOut,
+    unreachableLines: facts.unreachableLines,
   };
+}
+
+/**
+ * Computes converged CFG `FormalFortranAnalysisFacts` (and per-unit CFG verification
+ * results) across all program units in a Fortran source buffer for AI-guided linter
+ * suppression (`M4071`/`M4091`, `M4074`, `M4094`).
+ */
+export function collectFormalFactsForFortranSource(
+  source: string,
+  options: FortranCfgOwnershipOptions = {},
+): {
+  formalFacts: FormalFortranAnalysisFacts | undefined;
+  cfgResults: { unitName: string | undefined; result: FortranCfgVerificationResult }[];
+} {
+  let unitNames: (string | undefined)[];
+  try {
+    const hasDirectives = /^\s*#/m.test(source) || /\$#DIM/i.test(source);
+    const cleanSource = hasDirectives ? preprocessFortranSegment(source).lines.join("\n") : source;
+    const mod = parseFortranModule(cleanSource);
+    const names = Array.from(mod.units.keys());
+    unitNames = names.length > 0 ? names : [undefined];
+  } catch {
+    unitNames = [undefined];
+  }
+
+  const cfgResults: { unitName: string | undefined; result: FortranCfgVerificationResult }[] = [];
+  let formalFacts: FormalFortranAnalysisFacts | undefined;
+
+  try {
+    const definitelyInitialized = new Set<string>();
+    const uninitializedSomewhere = new Set<string>();
+    const definitelyAssignedOut = new Set<string>();
+    const unassignedOutSomewhere = new Set<string>();
+    const unreachableLines = new Set<number>();
+    const symbolicArrayShapes = new Map<string, string[]>();
+    const ambiguousShapes = new Set<string>();
+
+    for (const unitName of unitNames) {
+      const res = verifyFortranCFGAndOwnership(source, unitName, options);
+      cfgResults.push({ unitName, result: res });
+      const unit = res.cfgResult.unit;
+      for (const ln of res.unreachableLines) unreachableLines.add(ln);
+
+      for (const localVar of unit.locals) {
+        if (res.definitelyInitialized.has(localVar)) {
+          if (!uninitializedSomewhere.has(localVar)) definitelyInitialized.add(localVar);
+        } else {
+          uninitializedSomewhere.add(localVar);
+          definitelyInitialized.delete(localVar);
+        }
+      }
+      for (const [p, intent] of unit.intentByVar.entries()) {
+        if (intent !== "out") continue;
+        if (res.definitelyAssignedOut.has(p)) {
+          if (!unassignedOutSomewhere.has(p)) definitelyAssignedOut.add(p);
+        } else {
+          unassignedOutSomewhere.add(p);
+          definitelyAssignedOut.delete(p);
+        }
+      }
+      for (const [arrName, dims] of unit.arrayShapes.entries()) {
+        if (ambiguousShapes.has(arrName)) continue;
+        const existing = symbolicArrayShapes.get(arrName);
+        if (!existing) {
+          symbolicArrayShapes.set(arrName, [...dims]);
+        } else if (existing.length !== dims.length || existing.some((d, i) => d !== dims[i])) {
+          symbolicArrayShapes.delete(arrName);
+          ambiguousShapes.add(arrName);
+        }
+      }
+    }
+
+    formalFacts = {
+      definitelyInitialized,
+      definitelyAssignedOut,
+      unreachableLines,
+      symbolicArrayShapes,
+    };
+  } catch {
+    // CFG pre-analysis is best-effort on incomplete/malformed buffers
+  }
+
+  return { formalFacts, cfgResults };
 }

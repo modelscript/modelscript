@@ -330,7 +330,7 @@ export interface QueryDB {
   resolvePolyglotSymbol(fqn: string, targetDomain?: LanguageDomainId): SymbolId | null;
 
   /**
-   * Resolves twin/counterpart symbols across domains linked via TGG, correspondence index, metadata, or name parity.
+   * Resolves digital-thread / counterpart symbols across domains linked via TGG, correspondence index, metadata, or name parity.
    */
   crossDomainBinding(symbolId: SymbolId): SymbolId[];
 

@@ -34,6 +34,7 @@ const EmbeddedViewerSlot = styled.div<{ $isFullScreen: boolean }>`
 // Lazy-loaded heavy viewers
 const AasPackageViewer = React.lazy(() => import("../AasPackageViewer"));
 const AudioViewer = React.lazy(() => import("../AudioViewer"));
+const CadIfcViewer = React.lazy(() => import("../CadIfcViewer"));
 const CadStepViewer = React.lazy(() => import("../CadStepViewer"));
 const CfdAnimationViewer = React.lazy(() => import("../CfdAnimationViewer"));
 const CsvViewer = React.lazy(() => import("@modelscript/editor/internal/CsvViewer"));
@@ -74,6 +75,34 @@ const MpeExclusionViewer = React.lazy(() => import("../MpeExclusionViewer"));
 const SpatialCanvasArtifactViewer = React.lazy(() => import("../SpatialCanvasArtifactViewer"));
 const TrainingRecipeArtifactCard = React.lazy(() => import("../TrainingRecipeArtifactCard"));
 
+const IFC_VIEW_TYPES = new Set(["ifc", "ifc-bim", "ifc_bim", "ifcspf", ".ifc", ".ifcspf"]);
+
+function hasIfcExtension(candidate: unknown): boolean {
+  if (typeof candidate !== "string") return false;
+  const clean = candidate.trim().split("?")[0]?.split("#")[0]?.toLowerCase() ?? "";
+  return clean.endsWith(".ifc") || clean.endsWith(".ifcspf");
+}
+
+function isIfcArtifact(
+  normalizedViewType: string,
+  viewConfig?: Record<string, unknown> | null,
+  artifact?: { title?: string | null | undefined; name?: string | null | undefined } | null,
+): boolean {
+  if (IFC_VIEW_TYPES.has(normalizedViewType)) return true;
+  if (typeof viewConfig?.dialect === "string" && IFC_VIEW_TYPES.has(viewConfig.dialect.trim().toLowerCase())) {
+    return true;
+  }
+  return (
+    hasIfcExtension(viewConfig?.filename) ||
+    hasIfcExtension(viewConfig?.path) ||
+    hasIfcExtension(viewConfig?.url) ||
+    hasIfcExtension(viewConfig?.ifcUrl) ||
+    hasIfcExtension(viewConfig?.fileUrl) ||
+    hasIfcExtension(artifact?.title) ||
+    hasIfcExtension(artifact?.name)
+  );
+}
+
 export function getViewerExpectedHeight(
   viewType: string | undefined,
   viewConfig?: import("./types").ArtifactViewConfig | Record<string, unknown> | null,
@@ -81,6 +110,9 @@ export function getViewerExpectedHeight(
 ): string {
   if (isFullScreen) return "100%";
   const vt = String(viewType || "").toLowerCase();
+  if (isIfcArtifact(vt, viewConfig as Record<string, unknown> | null)) {
+    return "460px";
+  }
   switch (vt) {
     case "cad":
     case "cad-step":
@@ -202,6 +234,26 @@ export const ViewerDispatcher: React.FC<ViewerDispatcherProps> = ({
   const expectedHeight = getViewerExpectedHeight(artifact?.view_type, viewConfig, isFullScreen);
   const renderViewer = () => {
     const normalizedViewType = String(artifact?.view_type || "").toLowerCase();
+    if (isIfcArtifact(normalizedViewType, viewConfig, artifact)) {
+      return (
+        <LazyHeavyViewer
+          artifactId={artifactId}
+          thumbnailUrl={resolvedThumbnailUrl}
+          thumbnailUrlLight={resolvedThumbnailUrlLight}
+          thumbnailUrlDark={resolvedThumbnailUrlDark}
+          title="IFC BIM Viewer"
+          placeholderType="cad"
+          height={expectedHeight}
+          isFullScreen={isFullScreen}
+        >
+          <CadIfcViewer
+            artifactId={artifactId}
+            viewConfig={asConfig<React.ComponentProps<typeof CadIfcViewer>["viewConfig"]>(viewConfig)}
+            isFullScreen={isFullScreen}
+          />
+        </LazyHeavyViewer>
+      );
+    }
     if (hasArtifactLanguagePanel(normalizedViewType)) {
       return (
         <DslArtifactPanelWrapper viewType={normalizedViewType} viewConfig={viewConfig} isFullScreen={isFullScreen} />

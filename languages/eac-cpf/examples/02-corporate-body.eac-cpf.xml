@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<eac-cpf xmlns="urn:isbn:1-931666-33-4">
+  <control>
+    <recordId>EAC-CORP-1660-ROYAL-SOCIETY</recordId>
+    <maintenanceStatus>new</maintenanceStatus>
+    <maintenanceAgency>
+      <agencyName>Royal Society Library and Archives</agencyName>
+    </maintenanceAgency>
+  </control>
+  <cpfDescription>
+    <identity>
+      <entityType>corporateBody</entityType>
+      <nameEntry>
+        <part>Royal Society of London</part>
+      </nameEntry>
+    </identity>
+    <description>
+      <existDates>
+        <dateRange>
+          <fromDate standardDate="1660-11-28">28 November 1660</fromDate>
+        </dateRange>
+      </existDates>
+      <biogHist>
+        <p>Learned society and national academy of sciences of the United Kingdom.</p>
+      </biogHist>
+    </description>
+  </cpfDescription>
+</eac-cpf>

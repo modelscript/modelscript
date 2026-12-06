@@ -561,7 +561,9 @@ function renderSpiceTopologySvg(opts: {
 }
 
 export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMode, mode, isFullScreen, host }) => {
-  const [tab, setTab] = useState<SpiceTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<SpiceTab>(() => (isInspectorMode ? "components" : "diagram"));
+  const effectiveTab: SpiceTab = isInspectorMode && tab === "diagram" ? "components" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"dark" | "light" | null>(null);
   const [opResult, setOpResult] = useState<OperatingPoint | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
@@ -585,7 +587,7 @@ export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
     try {
       setOpError(null);
       setOpResult(solveOp(circuit));
-      if (tab !== "diagram") {
+      if (effectiveTab !== "diagram") {
         setTab("op");
       }
     } catch (e) {
@@ -684,7 +686,7 @@ export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
             <PanelButton variant="primary" onClick={handleSolveOp}>
               Solve DC (.OP)
             </PanelButton>
-            {tab === "diagram" && host.exportFile && (
+            {effectiveTab === "diagram" && host.exportFile && (
               <PanelButton
                 onClick={() => host.exportFile?.("spice-circuit-topology.svg", diagramSvg, "image/svg+xml")}
                 disabled={!diagramSvg}
@@ -721,16 +723,24 @@ export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as SpiceTab)}
-        tabs={[
-          { id: "diagram", label: "Circuit Topology" },
-          { id: "components", label: `Components (${components.length})` },
-          { id: "directives", label: `Directives (${directives.length})` },
-          { id: "op", label: "DC Operating Point" },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "components", label: `Components (${components.length})` },
+                { id: "directives", label: `Directives (${directives.length})` },
+                { id: "op", label: "DC Operating Point" },
+              ]
+            : [
+                { id: "diagram", label: "Circuit Topology" },
+                { id: "components", label: `Components (${components.length})` },
+                { id: "directives", label: `Directives (${directives.length})` },
+                { id: "op", label: "DC Operating Point" },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={diagramSvg}
           canvasTheme={canvasTheme}
@@ -741,7 +751,7 @@ export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
           emptyMessage="No SPICE components parsed in this netlist."
         />
       )}
-      {tab === "components" && (
+      {effectiveTab === "components" && (
         <PanelDataGrid
           rows={components}
           columns={componentColumns}
@@ -751,7 +761,7 @@ export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
           emptyMessage="No SPICE components parsed in this netlist."
         />
       )}
-      {tab === "directives" && (
+      {effectiveTab === "directives" && (
         <PanelDataGrid
           rows={directives}
           columns={directiveColumns}
@@ -761,7 +771,7 @@ export const SpicePanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
           emptyMessage="No SPICE dot-directives (.tran, .op, .param, .model) parsed."
         />
       )}
-      {tab === "op" &&
+      {effectiveTab === "op" &&
         (!opResult ? (
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 12, fontSize: 12, opacity: 0.7 }}>
             Click "Solve DC (.OP)" to compute node voltages and branch currents.

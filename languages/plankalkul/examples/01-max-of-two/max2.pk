@@ -1,0 +1,6 @@
+# Konrad Zuse Plankalkul (linearized)
+P1 max2(V0[:S1.16], V1[:S1.16]) => R0[:S1.16]
+  W
+  (V0 > V1) -> V0 => R0
+  (V0 <= V1) -> V1 => R0
+Fin

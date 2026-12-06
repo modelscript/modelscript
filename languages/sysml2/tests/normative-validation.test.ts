@@ -91,4 +91,54 @@ describe("Normative OMG Static Validation Rules", () => {
       `Expected body-context violations for transition and variant, got ${rules.join(",")}`,
     );
   });
+
+  it("flags redefinition multiplicity widening (3020) and flow item type mismatches (3021)", async () => {
+    const src = `
+      package NormativeRedefMultAndFlow {
+        private import ScalarValues::*;
+
+        part def Wheel;
+        part def Vehicle {
+          part wheels : Wheel[1..4];
+          part spare : Wheel[*];
+        }
+        part badCar : Vehicle {
+          part :>> wheels : Wheel[0..6];
+          part :>> spare : Wheel[0..2];
+        }
+        part goodCar : Vehicle {
+          part :>> wheels : Wheel[2..3];
+        }
+
+        part def Source {
+          out attribute numOut : Real;
+        }
+        part def Dest {
+          in attribute numIn : Real;
+        }
+        part src : Source;
+        part dst : Dest;
+        flow of String from src.numOut to dst.numIn;
+        flow of Real from src.numOut to dst.numIn;
+      }
+    `;
+    const db = await loadModelDb(src);
+    const diags = runNormativeValidationChecks(db);
+
+    const redefDiags = diags.filter((d) => d.rule === "validate-redefinition-multiplicity-narrowing");
+    assert.strictEqual(
+      redefDiags.length,
+      1,
+      `Expected 1 redefinition multiplicity widening diag, got ${JSON.stringify(redefDiags)}`,
+    );
+    assert.strictEqual(redefDiags[0]!.code, 3020);
+
+    const flowDiags = diags.filter((d) => d.rule === "validate-flow-item-type-conformance");
+    assert.strictEqual(
+      flowDiags.length,
+      1,
+      `Expected 1 flow item type mismatch diag, got ${JSON.stringify(flowDiags)}`,
+    );
+    assert.strictEqual(flowDiags[0]!.code, 3021);
+  });
 });

@@ -1,0 +1,12 @@
+{
+  "id": "plankalkul-02-factorial",
+  "lang": "plankalkul",
+  "subFormats": ["plankalkul"],
+  "difficulty": 2,
+  "title": "Plankalkul Iterative Factorial",
+  "description": "Computes V0! in Plankalkul using intermediate variables Z0 and Z1 inside a counted W(V0) repetition block.",
+  "category": "Retro Engineering",
+  "tags": ["plankalkul"],
+  "activeFile": "fact.plk",
+  "isDefaultStarter": false
+}

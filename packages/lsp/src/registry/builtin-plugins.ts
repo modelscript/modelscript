@@ -6,6 +6,7 @@ import { registerAerospaceControlsPlugins } from "./clusters/aerospace-controls-
 import { registerBioChemMedicalPlugins } from "./clusters/bio-chem-medical-plugins.js";
 import { registerCadContinuumPlugins } from "./clusters/cad-continuum-plugins.js";
 import { registerFluidProcessNuclearPlugins } from "./clusters/fluid-process-nuclear-plugins.js";
+import { registerHumanitiesPlugins } from "./clusters/humanities-plugins.js";
 import { registerMultibodyRoboticsPlugins } from "./clusters/multibody-robotics-plugins.js";
 import { registerPowerElectronicsPlugins } from "./clusters/power-electronics-plugins.js";
 import { registerPscadPlugin } from "./clusters/pscad-plugin.js";
@@ -73,6 +74,7 @@ export function registerDomainLanguagePlugins(options: BuiltinPluginsOptions): v
   registerCadContinuumPlugins(workspaceManager);
   registerBioChemMedicalPlugins(workspaceManager);
   registerSystemsScientificPlugins(workspaceManager);
+  registerHumanitiesPlugins(workspaceManager);
 
   if (
     workspaceManager?.unifiedWorkspace &&

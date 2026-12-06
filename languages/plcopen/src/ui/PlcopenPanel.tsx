@@ -406,7 +406,9 @@ function renderPlcopenGraphSvg(opts: {
 }
 
 export const PlcopenPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMode, mode, isFullScreen, host }) => {
-  const [tab, setTab] = useState<PlcTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<PlcTab>(() => (isInspectorMode ? "pous" : "diagram"));
+  const effectiveTab: PlcTab = isInspectorMode && tab === "diagram" ? "pous" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"dark" | "light" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -491,7 +493,7 @@ export const PlcopenPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
         subtitle={`${pous.length} POUs · ${totalVars} variables · ${tasks.length} tasks`}
         actions={
           <>
-            {tab === "diagram" && host.exportFile && (
+            {effectiveTab === "diagram" && host.exportFile && (
               <PanelButton
                 onClick={() => host.exportFile?.("plcopen-pou-task-graph.svg", diagramSvg, "image/svg+xml")}
                 disabled={!diagramSvg}
@@ -524,15 +526,22 @@ export const PlcopenPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as PlcTab)}
-        tabs={[
-          { id: "diagram", label: "POU & Task Graph" },
-          { id: "pous", label: `POUs (${pous.length})` },
-          { id: "tasks", label: `Tasks (${tasks.length})` },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "pous", label: `POUs (${pous.length})` },
+                { id: "tasks", label: `Tasks (${tasks.length})` },
+              ]
+            : [
+                { id: "diagram", label: "POU & Task Graph" },
+                { id: "pous", label: `POUs (${pous.length})` },
+                { id: "tasks", label: `Tasks (${tasks.length})` },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={diagramSvg}
           canvasTheme={canvasTheme}
@@ -543,7 +552,7 @@ export const PlcopenPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage="No IEC 61131-3 POUs or tasks declared in this PLCopen project."
         />
       )}
-      {tab === "pous" && (
+      {effectiveTab === "pous" && (
         <PanelDataGrid
           rows={pous}
           columns={pouColumns}
@@ -553,7 +562,7 @@ export const PlcopenPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colo
           emptyMessage="No IEC 61131-3 POUs declared in this PLCopen project."
         />
       )}
-      {tab === "tasks" && (
+      {effectiveTab === "tasks" && (
         <PanelDataGrid
           rows={tasks}
           columns={taskColumns}

@@ -13,17 +13,34 @@
  *     chunked `decodeStream`, and O(1) `readSlice` seeking.
  */
 
+import * as pako from "pako";
 import {
   staticByteSize,
+  type BinaryBTreeIndexCodec,
+  type BinaryChecksumAlgo,
   type BinaryCodecDefinition,
   type BinaryCodecNode,
   type BinaryExpr,
   type BinaryFieldDef,
   type BinaryPredicate,
+  type BinaryRTreeIndexCodec,
   type BinaryScalarKind,
   type BinarySoaTableCodec,
   type Endianness,
 } from "../../dsl/codec-types.js";
+import {
+  computeAdler32,
+  computeCrc16Modbus,
+  computeCrc32,
+  computeSum32,
+  computeUstarChecksum,
+  LinearBTreeIndex,
+  LinearRTreeIndex,
+  readTypedArrayBulk,
+  writeTypedArrayBulk,
+  type SpatialBox,
+  type TypedArrayResult,
+} from "./binary-indexes.js";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8");
@@ -341,8 +358,123 @@ class ByteBuilder {
     this.length += bytes.byteLength;
   }
 
+  patchScalar(offset: number, kind: BinaryScalarKind, val: number | bigint, endian: Endianness): void {
+    const saved = this.length;
+    this.length = offset;
+    this.writeScalar(kind, val, endian);
+    this.length = saved;
+  }
+
+  patchBytes(offset: number, bytes: Uint8Array): void {
+    this.buf.set(bytes, offset);
+  }
+
+  viewBytes(): Uint8Array {
+    return this.buf.subarray(0, this.length);
+  }
+
   finish(): Uint8Array {
     return this.buf.slice(0, this.length);
+  }
+}
+
+interface EncodeState {
+  fieldOffsets: Map<string, { offset: number; kind: BinaryScalarKind; endian: Endianness }>;
+  deferredOffsets: Array<{
+    backpatchField?: string | undefined;
+    explicitOffset?: number | undefined;
+    node: BinaryCodecNode;
+    val: unknown;
+    endian: Endianness;
+    scope: Record<string, unknown>;
+  }>;
+  deferredChecksums: Array<{
+    patchOffset: number;
+    algo: BinaryChecksumAlgo;
+    startExpr: BinaryExpr;
+    endExpr?: BinaryExpr | undefined;
+    target: BinaryScalarKind | "ascii-octal-8";
+    endian: Endianness;
+    scope: Record<string, unknown>;
+  }>;
+  modal: Record<string, unknown>;
+}
+
+function createEncodeState(): EncodeState {
+  return { fieldOffsets: new Map(), deferredOffsets: [], deferredChecksums: [], modal: {} };
+}
+
+function computeChecksumByAlgo(algo: BinaryChecksumAlgo, bytes: Uint8Array, start: number, end: number): number {
+  switch (algo) {
+    case "crc16-modbus":
+      return computeCrc16Modbus(bytes, start, end);
+    case "crc32":
+      return computeCrc32(bytes, start, end);
+    case "adler32":
+      return computeAdler32(bytes, start, end);
+    case "ustar-sum":
+      return computeUstarChecksum(bytes, start, end);
+    case "sum32":
+      return computeSum32(bytes, start, end);
+  }
+}
+
+function readVarintValue(cur: ByteCursor, encoding: "uleb128" | "sleb128" | "zigzag"): number {
+  let result = 0;
+  let shift = 0;
+  let byte = 0;
+  while (true) {
+    if (cur.offset >= cur.bytes.byteLength) {
+      throw new RangeError(`Unexpected EOF reading varint (${encoding}) at offset ${cur.offset}`);
+    }
+    byte = cur.bytes[cur.offset++]!;
+    result |= (byte & 0x7f) << shift;
+    shift += 7;
+    if ((byte & 0x80) === 0) break;
+    if (shift > 35) throw new RangeError(`Varint (${encoding}) exceeds 32-bit range`);
+  }
+  if (encoding === "uleb128") return result >>> 0;
+  if (encoding === "sleb128") {
+    if (shift < 32 && (byte & 0x40) !== 0) result |= ~0 << shift;
+    return result | 0;
+  }
+  const u = result >>> 0;
+  return (u >>> 1) ^ -(u & 1);
+}
+
+function writeVarintValue(
+  out: ByteBuilder,
+  encoding: "uleb128" | "sleb128" | "zigzag",
+  rawVal: number,
+  endian: Endianness,
+): void {
+  const n = Math.trunc(rawVal);
+  if (encoding === "uleb128") {
+    let u = n >>> 0;
+    do {
+      let b = u & 0x7f;
+      u >>>= 7;
+      if (u !== 0) b |= 0x80;
+      out.writeScalar("u8", b, endian);
+    } while (u !== 0);
+  } else if (encoding === "sleb128") {
+    let v = n | 0;
+    let more = true;
+    while (more) {
+      let b = v & 0x7f;
+      v >>= 7;
+      if ((v === 0 && (b & 0x40) === 0) || (v === -1 && (b & 0x40) !== 0)) more = false;
+      else b |= 0x80;
+      out.writeScalar("u8", b, endian);
+    }
+  } else {
+    let u = ((n << 1) ^ (n >> 31)) >>> 0;
+    do {
+      let b = u & 0x7f;
+      u >>>= 7;
+      if (u !== 0) b |= 0x80;
+      out.writeScalar("u8", b, endian);
+    } while (u !== 0);
   }
 }
 
@@ -374,9 +506,20 @@ function decodeNode(
     }
 
     case "lenPrefixedStr": {
-      const len = Number(cur.readScalar(node.lengthCodec, node.endian ?? endian));
+      const len =
+        node.lengthCodec === "uleb128"
+          ? readVarintValue(cur, "uleb128")
+          : Number(cur.readScalar(node.lengthCodec, node.endian ?? endian));
       const raw = cur.readBytes(len);
       return textDecoder.decode(raw);
+    }
+
+    case "asciiInt": {
+      const raw = cur.readBytes(node.byteLength);
+      const txt = textDecoder.decode(raw).replace(/\0/g, "").trim();
+      if (!txt) return 0;
+      const n = Number.parseInt(txt, node.radix);
+      return Number.isFinite(n) ? n : 0;
     }
 
     case "bytes": {
@@ -580,6 +723,209 @@ function decodeNode(
       const branch = node.cases[key] ?? node.defaultCase;
       return branch ? decodeNode(branch, cur, endian, scope) : undefined;
     }
+
+    case "atOffset": {
+      const targetOff = evalIntExpr(node.offset, scope);
+      const savedOff = cur.offset;
+      cur.offset = targetOff;
+      try {
+        return decodeNode(node.inner, cur, endian, scope);
+      } finally {
+        cur.offset = savedOff;
+      }
+    }
+
+    case "checksum": {
+      const csEndian = node.endian ?? endian;
+      const startOff = evalIntExpr(node.range.start, scope);
+      const endOff = node.range.end !== undefined ? evalIntExpr(node.range.end, scope) : cur.offset;
+      let expectedVal: number;
+      if (node.target === "ascii-octal-8") {
+        const raw = cur.readBytes(8);
+        const txt = textDecoder.decode(raw).replace(/\0/g, "").trim();
+        expectedVal = txt ? Number.parseInt(txt, 8) : 0;
+      } else {
+        expectedVal = Number(cur.readScalar(node.target, csEndian));
+      }
+      if (node.verify !== false) {
+        const actual = computeChecksumByAlgo(node.algo, cur.bytes, startOff, endOff);
+        if (actual !== expectedVal) {
+          throw new Error(
+            `Checksum (${node.algo}) mismatch over [${startOff}..${endOff}]: expected 0x${expectedVal.toString(16)}, computed 0x${actual.toString(16)}.`,
+          );
+        }
+      }
+      return expectedVal;
+    }
+
+    case "typedArray": {
+      const count = evalIntExpr(node.count, scope);
+      const taEndian = node.endian ?? endian;
+      const arr = readTypedArrayBulk(cur.bytes, cur.offset, node.scalar, count, taEndian);
+      cur.offset += arr.byteLength;
+      return arr;
+    }
+
+    case "compressed": {
+      const len = evalIntExpr(node.length, scope);
+      const compBytes = cur.readBytes(len);
+      const raw =
+        node.algo === "deflate"
+          ? pako.inflateRaw(compBytes)
+          : node.algo === "gzip"
+            ? pako.ungzip(compBytes)
+            : pako.inflate(compBytes);
+      return decodeNode(node.inner, new ByteCursor(raw), endian, scope);
+    }
+
+    case "base64": {
+      const len = evalIntExpr(node.length, scope);
+      const b64Str = textDecoder.decode(cur.readBytes(len)).trim();
+      const raw = Uint8Array.from(Buffer.from(b64Str, "base64"));
+      return decodeNode(node.inner, new ByteCursor(raw), endian, scope);
+    }
+
+    case "modal": {
+      let modalMap = scope["__modal"] as Record<string, unknown> | undefined;
+      if (!modalMap) {
+        modalMap = {};
+        scope["__modal"] = modalMap;
+      }
+      const val = decodeNode(node.inner, cur, endian, scope);
+      if (val !== undefined) {
+        modalMap[node.register] = val;
+        return val;
+      }
+      return modalMap[node.register];
+    }
+
+    case "deltaArray": {
+      const count = evalIntExpr(node.count, scope);
+      const totalElems = count * node.dimensions;
+      const deEndian = node.endian ?? endian;
+      const isFloat = node.element === "f32" || node.element === "f64";
+      const out = isFloat ? new Float64Array(totalElems) : new Int32Array(totalElems);
+      const acc = new Float64Array(node.dimensions);
+      for (let i = 0; i < count; i++) {
+        for (let d = 0; d < node.dimensions; d++) {
+          const delta =
+            node.element === "sleb128" || node.element === "zigzag"
+              ? readVarintValue(cur, node.element)
+              : Number(cur.readScalar(node.element, deEndian));
+          acc[d] = acc[d]! + delta;
+          out[i * node.dimensions + d] = acc[d]!;
+        }
+      }
+      return out;
+    }
+
+    case "repeatUntil": {
+      const arr: unknown[] = [];
+      const stop = node.stop;
+      const modalRef = (scope["__modal"] as Record<string, unknown> | undefined) ?? {};
+      scope["__modal"] = modalRef;
+      while (cur.remaining > 0) {
+        if (stop.kind === "tag") {
+          const sk = stop.tagScalar ?? "u8";
+          const sz = scalarByteSize(sk);
+          if (cur.remaining < sz) break;
+          const saved = cur.offset;
+          const peekVal = Number(cur.readScalar(sk, endian));
+          if (peekVal === stop.tag) break;
+          cur.offset = saved;
+        } else if (stop.kind === "zeroBlock") {
+          if (cur.remaining < stop.size) break;
+          let allZero = true;
+          for (let i = 0; i < stop.size; i++) {
+            if (cur.bytes[cur.offset + i] !== 0) {
+              allZero = false;
+              break;
+            }
+          }
+          if (allZero) {
+            cur.offset += stop.size;
+            break;
+          }
+        }
+        const item = decodeNode(node.item, cur, endian, scope);
+        if (stop.kind === "predicate") {
+          const itemScope =
+            typeof item === "object" && item !== null ? { ...scope, ...(item as Record<string, unknown>) } : scope;
+          if (evalPredicate(stop.predicate, itemScope)) {
+            arr.push(item);
+            break;
+          }
+        }
+        arr.push(item);
+      }
+      return arr;
+    }
+
+    case "btreeIndex": {
+      const src = scope[node.sourceTable];
+      const idx = new LinearBTreeIndex<number | string>(node.order ?? 64);
+      const keys: Array<number | string> = [];
+      const vals: number[] = [];
+      if (Array.isArray(src)) {
+        src.forEach((row, i) => {
+          const r = row as Record<string, unknown>;
+          keys.push(node.keyType === "str" ? String(r[node.keyField] ?? "") : Number(r[node.keyField] ?? 0));
+          vals.push(node.valueField ? Number(r[node.valueField] ?? i) : i);
+        });
+      } else if (src && typeof src === "object" && "count" in src) {
+        const tbl = src as Record<string, unknown>;
+        const cnt = Number(tbl["count"] ?? 0);
+        const kCol = tbl[node.keyField] as ArrayLike<number | string> | undefined;
+        const vCol = node.valueField ? (tbl[node.valueField] as ArrayLike<number> | undefined) : undefined;
+        for (let i = 0; i < cnt; i++) {
+          keys.push(kCol ? (node.keyType === "str" ? String(kCol[i] ?? "") : Number(kCol[i] ?? 0)) : i);
+          vals.push(vCol ? Number(vCol[i] ?? i) : i);
+        }
+      }
+      return idx.build(keys, vals);
+    }
+
+    case "rtreeIndex": {
+      const src = scope[node.sourceTable];
+      const rtree = new LinearRTreeIndex(node.dimensions, node.nodeCapacity ?? 16);
+      const boxes: SpatialBox[] = [];
+      const bf = node.boundsFields;
+      if (Array.isArray(src)) {
+        src.forEach((row, i) => {
+          const r = row as Record<string, unknown>;
+          boxes.push({
+            index: i,
+            minX: Number(r[bf.minX] ?? 0),
+            minY: Number(r[bf.minY] ?? 0),
+            maxX: Number(r[bf.maxX] ?? 0),
+            maxY: Number(r[bf.maxY] ?? 0),
+            ...(bf.minZ ? { minZ: Number(r[bf.minZ] ?? 0) } : {}),
+            ...(bf.maxZ ? { maxZ: Number(r[bf.maxZ] ?? 0) } : {}),
+          });
+        });
+      } else if (src && typeof src === "object" && "count" in src) {
+        const tbl = src as Record<string, unknown>;
+        const cnt = Number(tbl["count"] ?? 0);
+        const x0 = tbl[bf.minX] as ArrayLike<number>;
+        const y0 = tbl[bf.minY] as ArrayLike<number>;
+        const x1 = tbl[bf.maxX] as ArrayLike<number>;
+        const y1 = tbl[bf.maxY] as ArrayLike<number>;
+        const z0 = bf.minZ ? (tbl[bf.minZ] as ArrayLike<number>) : undefined;
+        const z1 = bf.maxZ ? (tbl[bf.maxZ] as ArrayLike<number>) : undefined;
+        for (let i = 0; i < cnt; i++) {
+          boxes.push({
+            index: i,
+            minX: Number(x0?.[i] ?? 0),
+            minY: Number(y0?.[i] ?? 0),
+            maxX: Number(x1?.[i] ?? 0),
+            maxY: Number(y1?.[i] ?? 0),
+            ...(z0 ? { minZ: Number(z0[i] ?? 0) } : {}),
+            ...(z1 ? { maxZ: Number(z1[i] ?? 0) } : {}),
+          });
+        }
+      }
+      return rtree.build(boxes);
+    }
   }
 }
 
@@ -589,6 +935,7 @@ function encodeNode(
   out: ByteBuilder,
   endian: Endianness,
   scope: Record<string, unknown>,
+  enc: EncodeState = createEncodeState(),
 ): void {
   switch (node.kind) {
     case "scalar":
@@ -607,8 +954,28 @@ function encodeNode(
 
     case "lenPrefixedStr": {
       const encoded = textEncoder.encode(String(val ?? ""));
-      out.writeScalar(node.lengthCodec, encoded.byteLength, node.endian ?? endian);
+      if (node.lengthCodec === "uleb128") {
+        writeVarintValue(out, "uleb128", encoded.byteLength, node.endian ?? endian);
+      } else {
+        out.writeScalar(node.lengthCodec, encoded.byteLength, node.endian ?? endian);
+      }
       out.writeBytes(encoded);
+      return;
+    }
+
+    case "asciiInt": {
+      const n = Math.trunc(Number(val ?? 0));
+      const rawStr = Math.max(0, n).toString(node.radix);
+      const buf = new Uint8Array(node.byteLength);
+      if (node.radix === 8 && node.byteLength >= 2) {
+        const digits = rawStr.padStart(node.byteLength - 1, "0").slice(-(node.byteLength - 1));
+        for (let i = 0; i < digits.length; i++) buf[i] = digits.charCodeAt(i);
+        buf[node.byteLength - 1] = 0;
+      } else {
+        const digits = rawStr.padStart(node.byteLength, "0").slice(-node.byteLength);
+        for (let i = 0; i < digits.length; i++) buf[i] = digits.charCodeAt(i);
+      }
+      out.writeBytes(buf);
       return;
     }
 
@@ -634,13 +1001,13 @@ function encodeNode(
     }
 
     case "endian":
-      encodeNode(node.inner, val, out, node.endian, scope);
+      encodeNode(node.inner, val, out, node.endian, scope, enc);
       return;
 
     case "fortranRecord": {
       const markerKind: BinaryScalarKind = node.markerBytes === 8 ? "u64" : "u32";
       const subOut = new ByteBuilder(256);
-      encodeNode(node.inner, val, subOut, endian, scope);
+      encodeNode(node.inner, val, subOut, endian, scope, enc);
       const payload = subOut.finish();
       out.writeScalar(markerKind, payload.byteLength, endian);
       out.writeBytes(payload);
@@ -776,7 +1143,20 @@ function encodeNode(
       const obj = (val ?? {}) as Record<string, unknown>;
       const childScope: Record<string, unknown> = { ...scope, ...obj };
       for (const f of node.fields) {
-        encodeNode(f.codec, obj[f.name], out, endian, childScope);
+        if (f.codec.kind === "scalar") {
+          enc.fieldOffsets.set(f.name, {
+            offset: out.length,
+            kind: f.codec.scalar,
+            endian: f.codec.endian ?? endian,
+          });
+        } else if (f.codec.kind === "endian" && f.codec.inner.kind === "scalar") {
+          enc.fieldOffsets.set(f.name, {
+            offset: out.length,
+            kind: f.codec.inner.scalar,
+            endian: f.codec.endian,
+          });
+        }
+        encodeNode(f.codec, obj[f.name], out, endian, childScope, enc);
       }
       return;
     }
@@ -798,7 +1178,7 @@ function encodeNode(
           const col = cols[f.name] as Record<number, unknown> | undefined;
           const cell = col ? col[row] : undefined;
           rowScope[f.name] = cell;
-          encodeNode(f.codec, cell, out, endian, rowScope);
+          encodeNode(f.codec, cell, out, endian, rowScope, enc);
         }
       }
       return;
@@ -808,14 +1188,27 @@ function encodeNode(
     case "repeatUntilEof": {
       const arr = Array.isArray(val) ? val : [];
       for (const item of arr) {
-        encodeNode(node.item, item, out, endian, scope);
+        encodeNode(node.item, item, out, endian, scope, enc);
+      }
+      return;
+    }
+
+    case "repeatUntil": {
+      const arr = Array.isArray(val) ? val : [];
+      for (const item of arr) {
+        encodeNode(node.item, item, out, endian, scope, enc);
+      }
+      if (node.stop.kind === "tag") {
+        out.writeScalar(node.stop.tagScalar ?? "u8", node.stop.tag, endian);
+      } else if (node.stop.kind === "zeroBlock") {
+        out.writeBytes(new Uint8Array(node.stop.size));
       }
       return;
     }
 
     case "when": {
       if (evalPredicate(node.predicate, scope)) {
-        encodeNode(node.inner, val, out, endian, scope);
+        encodeNode(node.inner, val, out, endian, scope, enc);
       }
       return;
     }
@@ -823,9 +1216,114 @@ function encodeNode(
     case "switchOn": {
       const key = String(resolveScopePath(scope, node.field) ?? "");
       const branch = node.cases[key] ?? node.defaultCase;
-      if (branch) encodeNode(branch, val, out, endian, scope);
+      if (branch) encodeNode(branch, val, out, endian, scope, enc);
       return;
     }
+
+    case "atOffset": {
+      const explicitOffset = typeof node.offset === "number" ? node.offset : undefined;
+      enc.deferredOffsets.push({
+        ...(node.backpatchField ? { backpatchField: node.backpatchField } : {}),
+        ...(explicitOffset !== undefined ? { explicitOffset } : {}),
+        node: node.inner,
+        val,
+        endian,
+        scope,
+      });
+      return;
+    }
+
+    case "checksum": {
+      const csEndian = node.endian ?? endian;
+      const patchOffset = out.length;
+      if (node.target === "ascii-octal-8") {
+        out.writeBytes(new Uint8Array(8).fill(32));
+      } else {
+        out.writeScalar(node.target, 0, csEndian);
+      }
+      enc.deferredChecksums.push({
+        patchOffset,
+        algo: node.algo,
+        startExpr: node.range.start,
+        ...(node.range.end !== undefined ? { endExpr: node.range.end } : {}),
+        target: node.target,
+        endian: csEndian,
+        scope,
+      });
+      return;
+    }
+
+    case "typedArray": {
+      const taEndian = node.endian ?? endian;
+      const arr = (val ?? []) as ArrayLike<number | bigint> | TypedArrayResult;
+      out.writeBytes(writeTypedArrayBulk(arr, node.scalar, taEndian));
+      return;
+    }
+
+    case "compressed": {
+      const subOut = new ByteBuilder(256);
+      encodeNode(node.inner, val, subOut, endian, scope, createEncodeState());
+      const raw = subOut.finish();
+      const comp =
+        node.algo === "deflate" ? pako.deflateRaw(raw) : node.algo === "gzip" ? pako.gzip(raw) : pako.deflate(raw);
+      out.writeBytes(comp);
+      if (typeof node.length === "string") {
+        const slot = enc.fieldOffsets.get(node.length);
+        if (slot) {
+          out.patchScalar(slot.offset, slot.kind, comp.byteLength, slot.endian);
+        }
+      }
+      return;
+    }
+
+    case "base64": {
+      const subOut = new ByteBuilder(256);
+      encodeNode(node.inner, val, subOut, endian, scope, createEncodeState());
+      const raw = subOut.finish();
+      const b64 = Buffer.from(raw).toString("base64");
+      const b64Bytes = textEncoder.encode(b64);
+      out.writeBytes(b64Bytes);
+      if (typeof node.length === "string") {
+        const slot = enc.fieldOffsets.get(node.length);
+        if (slot) {
+          out.patchScalar(slot.offset, slot.kind, b64Bytes.byteLength, slot.endian);
+        }
+      }
+      return;
+    }
+
+    case "modal": {
+      if (val !== undefined) {
+        enc.modal[node.register] = val;
+        encodeNode(node.inner, val, out, endian, scope, enc);
+      }
+      return;
+    }
+
+    case "deltaArray": {
+      const arr = (val ?? []) as ArrayLike<number>;
+      const deEndian = node.endian ?? endian;
+      const count = Math.floor(arr.length / node.dimensions);
+      const prev = new Float64Array(node.dimensions);
+      for (let i = 0; i < count; i++) {
+        for (let d = 0; d < node.dimensions; d++) {
+          const curVal = Number(arr[i * node.dimensions + d] ?? 0);
+          const delta = curVal - prev[d]!;
+          prev[d] = curVal;
+          if (node.element === "sleb128" || node.element === "zigzag") {
+            writeVarintValue(out, node.element, Math.round(delta), deEndian);
+          } else {
+            out.writeScalar(node.element, delta, deEndian);
+          }
+        }
+      }
+      return;
+    }
+
+    case "btreeIndex":
+    case "rtreeIndex":
+      // In-memory indexes emit 0 wire bytes
+      return;
   }
 }
 
@@ -901,7 +1399,35 @@ export function createRuntimeBinaryCodec<T extends Record<string, unknown> = Rec
 
     encode(value: T): Uint8Array {
       const out = new ByteBuilder();
-      encodeNode(definition.root, value, out, definition.endian, value);
+      const enc = createEncodeState();
+      encodeNode(definition.root, value, out, definition.endian, value, enc);
+
+      // Flush deferred atOffset blocks & backpatch header offset slots
+      for (const def of enc.deferredOffsets) {
+        if (def.explicitOffset !== undefined && def.explicitOffset > out.length) {
+          out.writeBytes(new Uint8Array(def.explicitOffset - out.length));
+        }
+        const writtenAt = out.length;
+        if (def.backpatchField) {
+          const slot = enc.fieldOffsets.get(def.backpatchField);
+          if (slot) out.patchScalar(slot.offset, slot.kind, writtenAt, slot.endian);
+        }
+        encodeNode(def.node, def.val, out, def.endian, def.scope, enc);
+      }
+
+      // Flush deferred checksums once full payload is written
+      for (const cs of enc.deferredChecksums) {
+        const startOff = evalIntExpr(cs.startExpr, cs.scope);
+        const endOff = cs.endExpr !== undefined ? evalIntExpr(cs.endExpr, cs.scope) : cs.patchOffset;
+        const val = computeChecksumByAlgo(cs.algo, out.viewBytes(), startOff, endOff);
+        if (cs.target === "ascii-octal-8") {
+          const oct = val.toString(8).padStart(6, "0").slice(-6) + "\0 ";
+          out.patchBytes(cs.patchOffset, textEncoder.encode(oct));
+        } else {
+          out.patchScalar(cs.patchOffset, cs.target, val, cs.endian);
+        }
+      }
+
       return out.finish();
     },
 
@@ -1077,15 +1603,88 @@ function collectSoaTables(node: BinaryCodecNode, acc: BinarySoaTableCodec[] = []
     acc.push(node);
   } else if (node.kind === "struct") {
     for (const f of node.fields) collectSoaTables(f.codec, acc);
-  } else if (node.kind === "endian" || node.kind === "fortranRecord" || node.kind === "when" || node.kind === "sized") {
+  } else if (
+    node.kind === "endian" ||
+    node.kind === "fortranRecord" ||
+    node.kind === "when" ||
+    node.kind === "sized" ||
+    node.kind === "atOffset" ||
+    node.kind === "modal" ||
+    node.kind === "compressed" ||
+    node.kind === "base64"
+  ) {
     collectSoaTables(node.inner, acc);
-  } else if (node.kind === "repeat" || node.kind === "repeatUntilEof") {
+  } else if (node.kind === "repeat" || node.kind === "repeatUntilEof" || node.kind === "repeatUntil") {
     collectSoaTables(node.item, acc);
   } else if (node.kind === "switchOn") {
     for (const c of Object.values(node.cases)) collectSoaTables(c, acc);
     if (node.defaultCase) collectSoaTables(node.defaultCase, acc);
   }
   return acc;
+}
+
+function collectTypedArrays(
+  node: BinaryCodecNode,
+  acc: Array<{ name: string; scalar: BinaryScalarKind; count: BinaryExpr; endian?: Endianness | undefined }> = [],
+  fieldName = "",
+): Array<{ name: string; scalar: BinaryScalarKind; count: BinaryExpr; endian?: Endianness | undefined }> {
+  if (node.kind === "typedArray") {
+    acc.push({ name: fieldName || `arr_${acc.length}`, scalar: node.scalar, count: node.count, endian: node.endian });
+  } else if (node.kind === "struct") {
+    for (const f of node.fields) collectTypedArrays(f.codec, acc, f.name);
+  } else if (
+    node.kind === "endian" ||
+    node.kind === "fortranRecord" ||
+    node.kind === "when" ||
+    node.kind === "sized" ||
+    node.kind === "atOffset" ||
+    node.kind === "modal"
+  ) {
+    collectTypedArrays(node.inner, acc, fieldName);
+  }
+  return acc;
+}
+
+function collectIndexes(node: BinaryCodecNode): {
+  btrees: BinaryBTreeIndexCodec[];
+  rtrees: BinaryRTreeIndexCodec[];
+} {
+  const btrees: BinaryBTreeIndexCodec[] = [];
+  const rtrees: BinaryRTreeIndexCodec[] = [];
+  const visit = (n: BinaryCodecNode) => {
+    if (n.kind === "btreeIndex") btrees.push(n);
+    else if (n.kind === "rtreeIndex") rtrees.push(n);
+    else if (n.kind === "struct") {
+      for (const f of n.fields) visit(f.codec);
+    } else if (
+      n.kind === "endian" ||
+      n.kind === "fortranRecord" ||
+      n.kind === "when" ||
+      n.kind === "sized" ||
+      n.kind === "atOffset" ||
+      n.kind === "modal"
+    ) {
+      visit(n.inner);
+    }
+  };
+  visit(node);
+  return { btrees, rtrees };
+}
+
+function hasChecksumNode(node: BinaryCodecNode): boolean {
+  if (node.kind === "checksum") return true;
+  if (node.kind === "struct") return node.fields.some((f) => hasChecksumNode(f.codec));
+  if (
+    node.kind === "endian" ||
+    node.kind === "fortranRecord" ||
+    node.kind === "when" ||
+    node.kind === "sized" ||
+    node.kind === "atOffset" ||
+    node.kind === "modal"
+  ) {
+    return hasChecksumNode(node.inner);
+  }
+  return false;
 }
 
 function collectHeaderScalars(
@@ -1099,11 +1698,17 @@ function collectHeaderScalars(
         seen.add(name);
         acc.push({ name, scalar: node.scalar });
       }
+    } else if (node.kind === "asciiInt") {
+      if (!seen.has(name)) {
+        seen.add(name);
+        acc.push({ name, scalar: "i32" });
+      }
     } else if (
       node.kind === "when" ||
       node.kind === "endian" ||
       node.kind === "fortranRecord" ||
-      node.kind === "sized"
+      node.kind === "sized" ||
+      node.kind === "modal"
     ) {
       visit(name, node.inner);
     }
@@ -1143,6 +1748,9 @@ function asWriteStmt(kind: BinaryScalarKind, valExpr: string, endian: Endianness
  */
 export function emitAssemblyScriptCodec(def: BinaryCodecDefinition): string {
   const tables = collectSoaTables(def.root);
+  const typedArrays = collectTypedArrays(def.root);
+  const { btrees, rtrees } = collectIndexes(def.root);
+  const useChecksums = hasChecksumNode(def.root);
   const headerScalars = collectHeaderScalars(def.root.fields);
   const split = findStreamableSplit(def);
   const lines: string[] = [];
@@ -1265,6 +1873,124 @@ export function emitAssemblyScriptCodec(def: BinaryCodecDefinition): string {
   lines.push(`@inline function write_F64_BE(v: f64): void { write_U64_LE(bswap<u64>(reinterpret<u64>(v))); }`);
   lines.push(``);
 
+  // WASM SIMD (v128 i8x16.swizzle) bulk endian-swap kernels
+  lines.push(`@inline function simdSwap16BE(dst: usize, src: usize, count: i32): void {`);
+  lines.push(`  let i: i32 = 0;`);
+  lines.push(`  const mask = i8x16(1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14);`);
+  lines.push(`  for (; i + 8 <= count; i += 8) {`);
+  lines.push(`    const off: usize = usize(i) << 1;`);
+  lines.push(`    v128.store(dst + off, v128.swizzle(v128.load(src + off), mask));`);
+  lines.push(`  }`);
+  lines.push(`  for (; i < count; i++) {`);
+  lines.push(`    const off: usize = usize(i) << 1;`);
+  lines.push(`    store<u16>(dst + off, bswap<u16>(load<u16>(src + off)));`);
+  lines.push(`  }`);
+  lines.push(`}`);
+  lines.push(`@inline function simdSwap32BE(dst: usize, src: usize, count: i32): void {`);
+  lines.push(`  let i: i32 = 0;`);
+  lines.push(`  const mask = i8x16(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);`);
+  lines.push(`  for (; i + 4 <= count; i += 4) {`);
+  lines.push(`    const off: usize = usize(i) << 2;`);
+  lines.push(`    v128.store(dst + off, v128.swizzle(v128.load(src + off), mask));`);
+  lines.push(`  }`);
+  lines.push(`  for (; i < count; i++) {`);
+  lines.push(`    const off: usize = usize(i) << 2;`);
+  lines.push(`    store<u32>(dst + off, bswap<u32>(load<u32>(src + off)));`);
+  lines.push(`  }`);
+  lines.push(`}`);
+  lines.push(`@inline function simdSwap64BE(dst: usize, src: usize, count: i32): void {`);
+  lines.push(`  let i: i32 = 0;`);
+  lines.push(`  const mask = i8x16(7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8);`);
+  lines.push(`  for (; i + 2 <= count; i += 2) {`);
+  lines.push(`    const off: usize = usize(i) << 3;`);
+  lines.push(`    v128.store(dst + off, v128.swizzle(v128.load(src + off), mask));`);
+  lines.push(`  }`);
+  lines.push(`  for (; i < count; i++) {`);
+  lines.push(`    const off: usize = usize(i) << 3;`);
+  lines.push(`    store<u64>(dst + off, bswap<u64>(load<u64>(src + off)));`);
+  lines.push(`  }`);
+  lines.push(`}`);
+  lines.push(``);
+
+  // ASCII integer (octal/decimal/hex) helpers
+  lines.push(`function read_asciiInt(byteLen: i32, radix: i32): i32 {`);
+  lines.push(`  if (inPos + byteLen > inLen) { inErr = -3; return 0; }`);
+  lines.push(`  let acc: i32 = 0;`);
+  lines.push(`  for (let i: i32 = 0; i < byteLen; i++) {`);
+  lines.push(`    const c: u8 = load<u8>(inBuf.dataStart + inPos + i);`);
+  lines.push(`    if (c == 0 || c == 32) continue;`);
+  lines.push(`    let d: i32 = -1;`);
+  lines.push(`    if (c >= 48 && c <= 57) d = i32(c - 48);`);
+  lines.push(`    else if (c >= 65 && c <= 70) d = i32(c - 55);`);
+  lines.push(`    else if (c >= 97 && c <= 102) d = i32(c - 87);`);
+  lines.push(`    if (d >= 0 && d < radix) acc = acc * radix + d;`);
+  lines.push(`  }`);
+  lines.push(`  inPos += byteLen;`);
+  lines.push(`  return acc;`);
+  lines.push(`}`);
+  lines.push(`function write_asciiInt(val: i32, byteLen: i32, radix: i32): void {`);
+  lines.push(`  ensureOut(byteLen);`);
+  lines.push(`  let v: i32 = val < 0 ? 0 : val;`);
+  lines.push(`  let endIdx: i32 = radix == 8 && byteLen >= 2 ? byteLen - 1 : byteLen;`);
+  lines.push(`  if (radix == 8 && byteLen >= 2) store<u8>(outBuf.dataStart + outPos + byteLen - 1, 0);`);
+  lines.push(`  for (let i: i32 = endIdx - 1; i >= 0; i--) {`);
+  lines.push(`    const d: i32 = v % radix;`);
+  lines.push(`    v = v / radix;`);
+  lines.push(`    const ch: u8 = d < 10 ? u8(48 + d) : u8(87 + d);`);
+  lines.push(`    store<u8>(outBuf.dataStart + outPos + i, ch);`);
+  lines.push(`  }`);
+  lines.push(`  outPos += byteLen;`);
+  lines.push(`}`);
+  lines.push(``);
+
+  if (useChecksums) {
+    lines.push(`function calcCrc16Modbus(ptr: usize, start: i32, end: i32): u16 {`);
+    lines.push(`  let crc: u16 = 0xffff;`);
+    lines.push(`  for (let i: i32 = start; i < end; i++) {`);
+    lines.push(`    crc ^= u16(load<u8>(ptr + i));`);
+    lines.push(`    for (let b: i32 = 0; b < 8; b++) {`);
+    lines.push(`      crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xa001 : crc >> 1;`);
+    lines.push(`    }`);
+    lines.push(`  }`);
+    lines.push(`  return crc;`);
+    lines.push(`}`);
+    lines.push(`function calcCrc32(ptr: usize, start: i32, end: i32): u32 {`);
+    lines.push(`  let crc: u32 = 0xffffffff;`);
+    lines.push(`  for (let i: i32 = start; i < end; i++) {`);
+    lines.push(`    crc ^= u32(load<u8>(ptr + i));`);
+    lines.push(`    for (let b: i32 = 0; b < 8; b++) {`);
+    lines.push(`      crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;`);
+    lines.push(`    }`);
+    lines.push(`  }`);
+    lines.push(`  return crc ^ 0xffffffff;`);
+    lines.push(`}`);
+    lines.push(`function calcAdler32(ptr: usize, start: i32, end: i32): u32 {`);
+    lines.push(`  let a: u32 = 1;`);
+    lines.push(`  let b: u32 = 0;`);
+    lines.push(`  for (let i: i32 = start; i < end; i++) {`);
+    lines.push(`    a = (a + u32(load<u8>(ptr + i))) % 65521;`);
+    lines.push(`    b = (b + a) % 65521;`);
+    lines.push(`  }`);
+    lines.push(`  return (b << 16) | a;`);
+    lines.push(`}`);
+    lines.push(`function calcUstarSum(ptr: usize, start: i32, end: i32): u32 {`);
+    lines.push(`  let sum: u32 = 0;`);
+    lines.push(`  for (let i: i32 = start; i < end; i++) {`);
+    lines.push(`    const rel: i32 = i - start;`);
+    lines.push(`    sum += rel >= 148 && rel < 156 ? 32 : u32(load<u8>(ptr + i));`);
+    lines.push(`  }`);
+    lines.push(`  return sum;`);
+    lines.push(`}`);
+    lines.push(`function calcSum32(ptr: usize, start: i32, end: i32): u32 {`);
+    lines.push(`  let sum: u32 = 0;`);
+    lines.push(`  for (let i: i32 = start; i < end; i++) {`);
+    lines.push(`    sum += u32(load<u8>(ptr + i));`);
+    lines.push(`  }`);
+    lines.push(`  return sum;`);
+    lines.push(`}`);
+    lines.push(``);
+  }
+
   // Header scalar globals (including scalars nested inside when/endian/fortranRecord)
   for (const hs of headerScalars) {
     const t = asTypeForScalar(hs.scalar);
@@ -1303,7 +2029,144 @@ export function emitAssemblyScriptCodec(def: BinaryCodecDefinition): string {
     lines.push(``);
   }
 
-  // Decode function (supports magic, scalar, align, endian, when, fortranRecord, soaTable)
+  // TypedArray bulk storage & exports
+  for (const ta of typedArrays) {
+    const ctor = typedArrayCtorForScalar(ta.scalar);
+    lines.push(`let arr_${ta.name}: ${ctor} = new ${ctor}(0);`);
+    lines.push(`let arr_${ta.name}_len: i32 = 0;`);
+    lines.push(`export function get_${ta.name}_len(): i32 { return arr_${ta.name}_len; }`);
+    lines.push(`export function get_${ta.name}_ptr(): usize { return arr_${ta.name}.dataStart; }`);
+    lines.push(`export function alloc_${ta.name}(count: i32): void {`);
+    lines.push(`  if (count < 0) return;`);
+    lines.push(`  arr_${ta.name}_len = count;`);
+    lines.push(`  if (arr_${ta.name}.length < count) arr_${ta.name} = new ${ctor}(count);`);
+    lines.push(`}`);
+    lines.push(``);
+  }
+
+  // Linear-memory SoA B+Tree index storage & exports
+  for (const bt of btrees) {
+    lines.push(`let btree_${bt.name}_keys: Float64Array = new Float64Array(0);`);
+    lines.push(`let btree_${bt.name}_vals: Int32Array = new Int32Array(0);`);
+    lines.push(`let btree_${bt.name}_len: i32 = 0;`);
+    lines.push(`function build_btree_${bt.name}(): void {`);
+    lines.push(`  const n: i32 = tbl_${bt.sourceTable}_count;`);
+    lines.push(`  btree_${bt.name}_len = n;`);
+    lines.push(`  if (n <= 0) return;`);
+    lines.push(`  if (btree_${bt.name}_keys.length < n) {`);
+    lines.push(`    btree_${bt.name}_keys = new Float64Array(n);`);
+    lines.push(`    btree_${bt.name}_vals = new Int32Array(n);`);
+    lines.push(`  }`);
+    lines.push(`  for (let i: i32 = 0; i < n; i++) {`);
+    lines.push(`    unchecked(btree_${bt.name}_keys[i] = f64(unchecked(col_${bt.sourceTable}_${bt.keyField}[i])));`);
+    if (bt.valueField) {
+      lines.push(
+        `    unchecked(btree_${bt.name}_vals[i] = i32(unchecked(col_${bt.sourceTable}_${bt.valueField}[i])));`,
+      );
+    } else {
+      lines.push(`    unchecked(btree_${bt.name}_vals[i] = i);`);
+    }
+    lines.push(`  }`);
+    lines.push(`  for (let i: i32 = 1; i < n; i++) {`);
+    lines.push(`    const k = unchecked(btree_${bt.name}_keys[i]);`);
+    lines.push(`    const v = unchecked(btree_${bt.name}_vals[i]);`);
+    lines.push(`    let j: i32 = i - 1;`);
+    lines.push(`    while (j >= 0 && unchecked(btree_${bt.name}_keys[j]) > k) {`);
+    lines.push(`      unchecked(btree_${bt.name}_keys[j + 1] = unchecked(btree_${bt.name}_keys[j]));`);
+    lines.push(`      unchecked(btree_${bt.name}_vals[j + 1] = unchecked(btree_${bt.name}_vals[j]));`);
+    lines.push(`      j--;`);
+    lines.push(`    }`);
+    lines.push(`    unchecked(btree_${bt.name}_keys[j + 1] = k);`);
+    lines.push(`    unchecked(btree_${bt.name}_vals[j + 1] = v);`);
+    lines.push(`  }`);
+    lines.push(`}`);
+    lines.push(`export function btree_${bt.name}_get(key: f64): i32 {`);
+    lines.push(`  let lo: i32 = 0;`);
+    lines.push(`  let hi: i32 = btree_${bt.name}_len;`);
+    lines.push(`  while (lo < hi) {`);
+    lines.push(`    const mid: i32 = (lo + hi) >>> 1;`);
+    lines.push(`    if (unchecked(btree_${bt.name}_keys[mid]) < key) lo = mid + 1;`);
+    lines.push(`    else hi = mid;`);
+    lines.push(`  }`);
+    lines.push(`  if (lo < btree_${bt.name}_len && unchecked(btree_${bt.name}_keys[lo]) == key) {`);
+    lines.push(`    return unchecked(btree_${bt.name}_vals[lo]);`);
+    lines.push(`  }`);
+    lines.push(`  return -1;`);
+    lines.push(`}`);
+    lines.push(``);
+  }
+
+  // Linear-memory SoA R-Tree index storage & exports
+  for (const rt of rtrees) {
+    lines.push(`let rtree_${rt.name}_minX: Float64Array = new Float64Array(0);`);
+    lines.push(`let rtree_${rt.name}_minY: Float64Array = new Float64Array(0);`);
+    lines.push(`let rtree_${rt.name}_maxX: Float64Array = new Float64Array(0);`);
+    lines.push(`let rtree_${rt.name}_maxY: Float64Array = new Float64Array(0);`);
+    if (rt.dimensions === 3) {
+      lines.push(`let rtree_${rt.name}_minZ: Float64Array = new Float64Array(0);`);
+      lines.push(`let rtree_${rt.name}_maxZ: Float64Array = new Float64Array(0);`);
+    }
+    lines.push(`let rtree_${rt.name}_hits: Int32Array = new Int32Array(0);`);
+    lines.push(`let rtree_${rt.name}_len: i32 = 0;`);
+    lines.push(`export function get_rtree_${rt.name}_hits_ptr(): usize { return rtree_${rt.name}_hits.dataStart; }`);
+    lines.push(`function build_rtree_${rt.name}(): void {`);
+    lines.push(`  const n: i32 = tbl_${rt.sourceTable}_count;`);
+    lines.push(`  rtree_${rt.name}_len = n;`);
+    lines.push(`  if (n <= 0) return;`);
+    lines.push(`  if (rtree_${rt.name}_minX.length < n) {`);
+    lines.push(`    rtree_${rt.name}_minX = new Float64Array(n);`);
+    lines.push(`    rtree_${rt.name}_minY = new Float64Array(n);`);
+    lines.push(`    rtree_${rt.name}_maxX = new Float64Array(n);`);
+    lines.push(`    rtree_${rt.name}_maxY = new Float64Array(n);`);
+    if (rt.dimensions === 3) {
+      lines.push(`    rtree_${rt.name}_minZ = new Float64Array(n);`);
+      lines.push(`    rtree_${rt.name}_maxZ = new Float64Array(n);`);
+    }
+    lines.push(`    rtree_${rt.name}_hits = new Int32Array(n);`);
+    lines.push(`  }`);
+    lines.push(`  for (let i: i32 = 0; i < n; i++) {`);
+    lines.push(
+      `    unchecked(rtree_${rt.name}_minX[i] = f64(unchecked(col_${rt.sourceTable}_${rt.boundsFields.minX}[i])));`,
+    );
+    lines.push(
+      `    unchecked(rtree_${rt.name}_minY[i] = f64(unchecked(col_${rt.sourceTable}_${rt.boundsFields.minY}[i])));`,
+    );
+    lines.push(
+      `    unchecked(rtree_${rt.name}_maxX[i] = f64(unchecked(col_${rt.sourceTable}_${rt.boundsFields.maxX}[i])));`,
+    );
+    lines.push(
+      `    unchecked(rtree_${rt.name}_maxY[i] = f64(unchecked(col_${rt.sourceTable}_${rt.boundsFields.maxY}[i])));`,
+    );
+    if (rt.dimensions === 3) {
+      const z0Field = rt.boundsFields.minZ ?? rt.boundsFields.minY;
+      const z1Field = rt.boundsFields.maxZ ?? rt.boundsFields.maxY;
+      lines.push(`    unchecked(rtree_${rt.name}_minZ[i] = f64(unchecked(col_${rt.sourceTable}_${z0Field}[i])));`);
+      lines.push(`    unchecked(rtree_${rt.name}_maxZ[i] = f64(unchecked(col_${rt.sourceTable}_${z1Field}[i])));`);
+    }
+    lines.push(`  }`);
+    lines.push(`}`);
+    const sigZ = rt.dimensions === 3 ? ", minZ: f64, maxZ: f64" : "";
+    lines.push(`export function rtree_${rt.name}_queryBox(minX: f64, minY: f64, maxX: f64, maxY: f64${sigZ}): i32 {`);
+    lines.push(`  let count: i32 = 0;`);
+    lines.push(`  for (let i: i32 = 0; i < rtree_${rt.name}_len; i++) {`);
+    lines.push(`    if (`);
+    lines.push(`      unchecked(rtree_${rt.name}_maxX[i]) >= minX && unchecked(rtree_${rt.name}_minX[i]) <= maxX &&`);
+    if (rt.dimensions === 3) {
+      lines.push(`      unchecked(rtree_${rt.name}_maxY[i]) >= minY && unchecked(rtree_${rt.name}_minY[i]) <= maxY &&`);
+      lines.push(`      unchecked(rtree_${rt.name}_maxZ[i]) >= minZ && unchecked(rtree_${rt.name}_minZ[i]) <= maxZ`);
+    } else {
+      lines.push(`      unchecked(rtree_${rt.name}_maxY[i]) >= minY && unchecked(rtree_${rt.name}_minY[i]) <= maxY`);
+    }
+    lines.push(`    ) {`);
+    lines.push(`      unchecked(rtree_${rt.name}_hits[count++] = i);`);
+    lines.push(`    }`);
+    lines.push(`  }`);
+    lines.push(`  return count;`);
+    lines.push(`}`);
+    lines.push(``);
+  }
+
+  // Decode function (supports magic, scalar, asciiInt, align, endian, when, atOffset, checksum, typedArray, modal, fortranRecord, soaTable, btreeIndex, rtreeIndex)
   const emitDecodeField = (f: BinaryFieldDef, indent: string, endian: Endianness) => {
     const node = f.codec;
     if (node.kind === "magic") {
@@ -1313,6 +2176,73 @@ export function emitAssemblyScriptCodec(def: BinaryCodecDefinition): string {
     } else if (node.kind === "scalar") {
       lines.push(`${indent}hdr_${f.name} = ${asReadExpr(node.scalar, node.endian ?? endian)};`);
       lines.push(`${indent}if (inErr != 0) return inErr;`);
+    } else if (node.kind === "asciiInt") {
+      lines.push(`${indent}hdr_${f.name} = read_asciiInt(${node.byteLength}, ${node.radix});`);
+      lines.push(`${indent}if (inErr != 0) return inErr;`);
+    } else if (node.kind === "modal") {
+      emitDecodeField({ name: f.name, codec: node.inner }, indent, endian);
+    } else if (node.kind === "atOffset") {
+      lines.push(`${indent}{`);
+      lines.push(`${indent}  const savedPos: i32 = inPos;`);
+      lines.push(`${indent}  const targetOff: i32 = i32(${asExpr(node.offset)});`);
+      lines.push(`${indent}  if (targetOff < 0 || targetOff > inLen) return -3;`);
+      lines.push(`${indent}  inPos = targetOff;`);
+      emitDecodeField({ name: f.name, codec: node.inner }, indent + "  ", endian);
+      lines.push(`${indent}  inPos = savedPos;`);
+      lines.push(`${indent}}`);
+    } else if (node.kind === "checksum") {
+      const csEndian = node.endian ?? endian;
+      const calcFn =
+        node.algo === "crc16-modbus"
+          ? "calcCrc16Modbus"
+          : node.algo === "crc32"
+            ? "calcCrc32"
+            : node.algo === "adler32"
+              ? "calcAdler32"
+              : node.algo === "ustar-sum"
+                ? "calcUstarSum"
+                : "calcSum32";
+      lines.push(`${indent}{`);
+      lines.push(`${indent}  const csStart: i32 = i32(${asExpr(node.range.start)});`);
+      lines.push(
+        `${indent}  const csEnd: i32 = ${node.range.end !== undefined ? `i32(${asExpr(node.range.end)})` : "inPos"};`,
+      );
+      if (node.target === "ascii-octal-8") {
+        lines.push(`${indent}  const csExpected: u32 = u32(read_asciiInt(8, 8));`);
+      } else {
+        lines.push(`${indent}  const csExpected: u32 = u32(${asReadExpr(node.target, csEndian)});`);
+      }
+      lines.push(`${indent}  if (inErr != 0) return inErr;`);
+      if (node.verify !== false) {
+        lines.push(`${indent}  const csActual: u32 = u32(${calcFn}(inBuf.dataStart, csStart, csEnd));`);
+        lines.push(`${indent}  if (csActual != csExpected) return -2;`);
+      }
+      lines.push(`${indent}}`);
+    } else if (node.kind === "typedArray") {
+      const taEndian = node.endian ?? endian;
+      const es = scalarByteSize(node.scalar);
+      lines.push(`${indent}{`);
+      lines.push(`${indent}  const n: i32 = i32(${asExpr(node.count)});`);
+      lines.push(`${indent}  if (inErr != 0) return inErr;`);
+      lines.push(`${indent}  if (n < 0 || i64(n) * ${es} > i64(inLen - inPos)) return -3;`);
+      lines.push(`${indent}  alloc_${f.name}(n);`);
+      lines.push(`${indent}  if (n > 0) {`);
+      if (taEndian === "be" && es === 2) {
+        lines.push(`${indent}    simdSwap16BE(arr_${f.name}.dataStart, inBuf.dataStart + inPos, n);`);
+      } else if (taEndian === "be" && es === 4) {
+        lines.push(`${indent}    simdSwap32BE(arr_${f.name}.dataStart, inBuf.dataStart + inPos, n);`);
+      } else if (taEndian === "be" && es === 8) {
+        lines.push(`${indent}    simdSwap64BE(arr_${f.name}.dataStart, inBuf.dataStart + inPos, n);`);
+      } else {
+        lines.push(`${indent}    memory.copy(arr_${f.name}.dataStart, inBuf.dataStart + inPos, n * ${es});`);
+      }
+      lines.push(`${indent}    inPos += n * ${es};`);
+      lines.push(`${indent}  }`);
+      lines.push(`${indent}}`);
+    } else if (node.kind === "btreeIndex") {
+      lines.push(`${indent}build_btree_${node.name}();`);
+    } else if (node.kind === "rtreeIndex") {
+      lines.push(`${indent}build_rtree_${node.name}();`);
     } else if (node.kind === "align") {
       if (!Number.isInteger(node.alignment) || node.alignment <= 0) {
         throw new RangeError(`emitAssemblyScriptCodec: invalid alignment ${node.alignment} in field '${f.name}'.`);
@@ -1406,6 +2336,56 @@ export function emitAssemblyScriptCodec(def: BinaryCodecDefinition): string {
       }
     } else if (node.kind === "scalar") {
       lines.push(`${indent}${asWriteStmt(node.scalar, `hdr_${f.name}`, node.endian ?? endian)}`);
+    } else if (node.kind === "asciiInt") {
+      lines.push(`${indent}write_asciiInt(i32(hdr_${f.name}), ${node.byteLength}, ${node.radix});`);
+    } else if (node.kind === "modal") {
+      emitEncodeField({ name: f.name, codec: node.inner }, indent, endian);
+    } else if (node.kind === "atOffset") {
+      emitEncodeField({ name: f.name, codec: node.inner }, indent, endian);
+    } else if (node.kind === "checksum") {
+      const csEndian = node.endian ?? endian;
+      const calcFn =
+        node.algo === "crc16-modbus"
+          ? "calcCrc16Modbus"
+          : node.algo === "crc32"
+            ? "calcCrc32"
+            : node.algo === "adler32"
+              ? "calcAdler32"
+              : node.algo === "ustar-sum"
+                ? "calcUstarSum"
+                : "calcSum32";
+      lines.push(`${indent}{`);
+      lines.push(`${indent}  const csStart: i32 = i32(${asExpr(node.range.start)});`);
+      lines.push(
+        `${indent}  const csEnd: i32 = ${node.range.end !== undefined ? `i32(${asExpr(node.range.end)})` : "outPos"};`,
+      );
+      lines.push(`${indent}  const csClampedEnd: i32 = csEnd > outPos ? outPos : csEnd;`);
+      lines.push(`${indent}  const csVal: u32 = u32(${calcFn}(outBuf.dataStart, csStart, csClampedEnd));`);
+      if (node.target === "ascii-octal-8") {
+        lines.push(`${indent}  write_asciiInt(i32(csVal), 8, 8);`);
+      } else {
+        lines.push(`${indent}  ${asWriteStmt(node.target, `${asTypeForScalar(node.target)}(csVal)`, csEndian)}`);
+      }
+      lines.push(`${indent}}`);
+    } else if (node.kind === "typedArray") {
+      const taEndian = node.endian ?? endian;
+      const es = scalarByteSize(node.scalar);
+      lines.push(`${indent}if (arr_${f.name}_len > 0) {`);
+      lines.push(`${indent}  const byteLen: i32 = arr_${f.name}_len * ${es};`);
+      lines.push(`${indent}  ensureOut(byteLen);`);
+      if (taEndian === "be" && es === 2) {
+        lines.push(`${indent}  simdSwap16BE(outBuf.dataStart + outPos, arr_${f.name}.dataStart, arr_${f.name}_len);`);
+      } else if (taEndian === "be" && es === 4) {
+        lines.push(`${indent}  simdSwap32BE(outBuf.dataStart + outPos, arr_${f.name}.dataStart, arr_${f.name}_len);`);
+      } else if (taEndian === "be" && es === 8) {
+        lines.push(`${indent}  simdSwap64BE(outBuf.dataStart + outPos, arr_${f.name}.dataStart, arr_${f.name}_len);`);
+      } else {
+        lines.push(`${indent}  memory.copy(outBuf.dataStart + outPos, arr_${f.name}.dataStart, byteLen);`);
+      }
+      lines.push(`${indent}  outPos += byteLen;`);
+      lines.push(`${indent}}`);
+    } else if (node.kind === "btreeIndex" || node.kind === "rtreeIndex") {
+      // Derived linear-memory index; built on decode, nothing serialized on encode
     } else if (node.kind === "align") {
       lines.push(`${indent}{`);
       lines.push(`${indent}  const rem: i32 = outPos % ${node.alignment};`);
@@ -1566,6 +2546,8 @@ function tsTypeForNode(node: BinaryCodecNode): string {
     case "scalar":
       return node.scalar === "u64" || node.scalar === "i64" ? "bigint" : "number";
     case "varint":
+    case "asciiInt":
+    case "checksum":
       return "number";
     case "fixedStr":
     case "lenPrefixedStr":
@@ -1574,16 +2556,25 @@ function tsTypeForNode(node: BinaryCodecNode): string {
       return "string";
     case "bytes":
       return "Uint8Array";
+    case "typedArray":
+      return typedArrayCtorForScalar(node.scalar);
+    case "deltaArray":
+      return node.element === "f32" || node.element === "f64" ? "Float64Array" : "Int32Array";
     case "bitfield":
       return `{ ${node.fields.map((f) => `${f.name}: number`).join("; ")} }`;
     case "endian":
     case "fortranRecord":
     case "sized":
+    case "atOffset":
+    case "compressed":
+    case "base64":
+    case "modal":
       return tsTypeForNode(node.inner);
     case "when":
       return `${tsTypeForNode(node.inner)} | undefined`;
     case "repeat":
     case "repeatUntilEof":
+    case "repeatUntil":
       return `Array<${tsTypeForNode(node.item)}>`;
     case "struct":
       return `{ ${node.fields.map((f) => `${f.name}: ${tsTypeForNode(f.codec)}`).join("; ")} }`;
@@ -1615,6 +2606,10 @@ function tsTypeForNode(node: BinaryCodecNode): string {
       else valBranches.push("Uint8Array");
       return `{ tag: ${tagT}; value: ${Array.from(new Set(valBranches)).join(" | ")} }`;
     }
+    case "btreeIndex":
+      return `LinearBTreeIndex<${node.keyType === "str" ? "string" : "number"}>`;
+    case "rtreeIndex":
+      return "LinearRTreeIndex";
     case "align":
       return "void";
   }
@@ -1627,6 +2622,8 @@ function tsTypeForNode(node: BinaryCodecNode): string {
 export function emitTypeScriptCodecBindings(def: BinaryCodecDefinition): string {
   const pascal = def.name.replace(/(^|[_-])([a-z])/g, (_, __, c: string) => c.toUpperCase());
   const tables = collectSoaTables(def.root);
+  const typedArrays = collectTypedArrays(def.root);
+  const { btrees, rtrees } = collectIndexes(def.root);
   const scalarHeaders = collectHeaderScalars(def.root.fields);
   const lines: string[] = [];
 
@@ -1683,6 +2680,19 @@ export function emitTypeScriptCodecBindings(def: BinaryCodecDefinition): string 
       }
     }
   }
+  for (const ta of typedArrays) {
+    lines.push(`  get_${ta.name}_len(): number;`);
+    lines.push(`  get_${ta.name}_ptr(): number;`);
+    lines.push(`  alloc_${ta.name}(count: number): void;`);
+  }
+  for (const bt of btrees) {
+    lines.push(`  btree_${bt.name}_get(key: number): number;`);
+  }
+  for (const rt of rtrees) {
+    const sigZ = rt.dimensions === 3 ? ", minZ: number, maxZ: number" : "";
+    lines.push(`  rtree_${rt.name}_queryBox(minX: number, minY: number, maxX: number, maxY: number${sigZ}): number;`);
+    lines.push(`  get_rtree_${rt.name}_hits_ptr(): number;`);
+  }
   lines.push(`}`);
   lines.push(``);
 
@@ -1729,6 +2739,27 @@ export function emitTypeScriptCodecBindings(def: BinaryCodecDefinition): string 
       }
     }
     lines.push(`      };`);
+    lines.push(`    },`);
+  }
+  for (const ta of typedArrays) {
+    const ctor = typedArrayCtorForScalar(ta.scalar);
+    lines.push(`    alloc_${ta.name}(count: number): void { exports.alloc_${ta.name}(count); },`);
+    lines.push(`    get ${ta.name}(): ${ctor} {`);
+    lines.push(`      const len = exports.get_${ta.name}_len();`);
+    lines.push(`      return new ${ctor}(exports.memory.buffer, exports.get_${ta.name}_ptr(), len);`);
+    lines.push(`    },`);
+  }
+  for (const bt of btrees) {
+    lines.push(`    getBtree_${bt.name}(key: number): number { return exports.btree_${bt.name}_get(key); },`);
+  }
+  for (const rt of rtrees) {
+    const sigZ = rt.dimensions === 3 ? ", minZ: number, maxZ: number" : "";
+    const callZ = rt.dimensions === 3 ? ", minZ, maxZ" : "";
+    lines.push(
+      `    queryRtree_${rt.name}(minX: number, minY: number, maxX: number, maxY: number${sigZ}): Int32Array {`,
+    );
+    lines.push(`      const n = exports.rtree_${rt.name}_queryBox(minX, minY, maxX, maxY${callZ});`);
+    lines.push(`      return new Int32Array(exports.memory.buffer, exports.get_rtree_${rt.name}_hits_ptr(), n);`);
     lines.push(`    },`);
   }
   lines.push(`  };`);

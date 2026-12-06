@@ -472,11 +472,112 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
   }
 }
 
+const inflightCatalogHydrations = new Map<string, Promise<void>>();
+const hydratedSysmlWorkspaceIndices = new WeakSet<object>();
+
+async function hydrateBrowserGzipJsonArray<T>(
+  serverDistBase: string | null | undefined,
+  assetName: string,
+  target: T[],
+  logger?: { warn?(msg: string): void; info?(msg: string): void },
+): Promise<boolean> {
+  if (target.length > 0 || !serverDistBase || typeof fetch !== "function") {
+    return target.length > 0;
+  }
+  const existing = inflightCatalogHydrations.get(assetName);
+  if (existing) {
+    await existing;
+    return target.length > 0;
+  }
+  const base = serverDistBase.endsWith("/") ? serverDistBase : `${serverDistBase}/`;
+  const url = `${base}${assetName}`;
+  const promise = (async () => {
+    try {
+      const resp = await fetchWithTimeout(url, 30000);
+      if (!resp.ok) {
+        logger?.warn?.(`[lsp] Failed to fetch externalized catalog ${assetName}: HTTP ${resp.status}`);
+        return;
+      }
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+      let items: unknown = null;
+      if (isGzip && typeof DecompressionStream === "function") {
+        const ds = new DecompressionStream("gzip");
+        const decompressed = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).text();
+        items = JSON.parse(decompressed);
+      } else {
+        items = JSON.parse(new TextDecoder().decode(bytes));
+      }
+      if (Array.isArray(items) && target.length === 0) {
+        target.push(...(items as T[]));
+        logger?.info?.(`[lsp] Hydrated ${assetName} (${target.length} entries)`);
+      }
+    } catch (err) {
+      logger?.warn?.(`[lsp] Failed to hydrate catalog ${assetName}: ${err}`);
+    } finally {
+      inflightCatalogHydrations.delete(assetName);
+    }
+  })();
+  inflightCatalogHydrations.set(assetName, promise);
+  await promise;
+  return target.length > 0;
+}
+
+async function ensureSysml2SnapshotHydrated(host: StdlibLoaderHost): Promise<void> {
+  const { KERML_STDLIB_URI, kermlStdlibEntries } = await import("@modelscript/sysml2/factory");
+  const serverDistBase = host.getServerDistBase();
+  if (Array.isArray(kermlStdlibEntries) && kermlStdlibEntries.length === 0 && serverDistBase) {
+    await hydrateBrowserGzipJsonArray(
+      serverDistBase,
+      "sysml2-kerml-snapshot.json.gz",
+      kermlStdlibEntries,
+      host.connection.console,
+    );
+  }
+  const wsIdx = host.workspaceManager?.getWorkspaceIndex?.("sysml2") as
+    { registerPrecompiledEntries?: (uri: string, entries: unknown[]) => void } | undefined;
+  if (
+    wsIdx &&
+    !hydratedSysmlWorkspaceIndices.has(wsIdx) &&
+    typeof wsIdx.registerPrecompiledEntries === "function" &&
+    Array.isArray(kermlStdlibEntries) &&
+    kermlStdlibEntries.length > 0
+  ) {
+    wsIdx.registerPrecompiledEntries(KERML_STDLIB_URI, kermlStdlibEntries);
+    hydratedSysmlWorkspaceIndices.add(wsIdx);
+  }
+}
+
 export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId: string): Promise<void> {
   const norm = langId.toLowerCase();
   if (norm === "pscad" || norm === "pscx" || norm === "pslx") {
     if (mountedLibraryMetadata.has("MASTER")) return;
-    const { ensureBuiltInPscadLibraryRegistered } = await import("@modelscript/pscad");
+    const [{ PSCAD_MASTER_LIB_DIAGRAMS, PSCAD_MASTER_LIB_SYMBOLS }, { ensureBuiltInPscadLibraryRegistered }] =
+      await Promise.all([
+        import("@modelscript/pscad/catalog/pscad-master-lib-data"),
+        import("@modelscript/pscad/catalog/library-package-adapter"),
+      ]);
+    const serverDistBase = host.getServerDistBase();
+    if (serverDistBase) {
+      await Promise.all([
+        PSCAD_MASTER_LIB_SYMBOLS.length === 0
+          ? hydrateBrowserGzipJsonArray(
+              serverDistBase,
+              "pscad-master-lib-symbols.json.gz",
+              PSCAD_MASTER_LIB_SYMBOLS,
+              host.connection.console,
+            )
+          : Promise.resolve(true),
+        PSCAD_MASTER_LIB_DIAGRAMS.length === 0
+          ? hydrateBrowserGzipJsonArray(
+              serverDistBase,
+              "pscad-master-lib-diagrams.json.gz",
+              PSCAD_MASTER_LIB_DIAGRAMS,
+              host.connection.console,
+            )
+          : Promise.resolve(true),
+      ]);
+    }
     const pkg = ensureBuiltInPscadLibraryRegistered();
     if (pkg) {
       mountedLibraryMetadata.set("MASTER", {
@@ -489,6 +590,9 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
       host.sendProjectTreeChanged();
     }
     return;
+  }
+  if (norm === "sysml2" || norm === "sysml") {
+    await ensureSysml2SnapshotHydrated(host);
   }
   if (norm === "c") {
     const { C_STD_LIB_NAME, ensureBuiltInCLibraryRegistered } = await import("@modelscript/c/stdlib");
@@ -880,6 +984,8 @@ export async function ensureLanguageParserLoadedImpl(host: StdlibLoaderHost, lan
   });
   if (langId === "pscad" || langId === "pscx" || langId === "pslx") {
     await ensureStdlibForLanguageImpl(host, langId);
+  } else if (langId === "sysml2" || langId === "sysml") {
+    await ensureSysml2SnapshotHydrated(host);
   }
   const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
   if (!serverDistBase && !isNode) return;

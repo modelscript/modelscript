@@ -99,4 +99,25 @@ export const SbmlErrorCode = {
     message: (reactionId: string, speciesId: string) =>
       `Reaction '${reactionId}' lists '${speciesId}' as both reactant and product with identical stoichiometry; consider defining as modifier.`,
   },
+  FBC_ATOM_IMBALANCE: {
+    code: 8811,
+    rule: "fbc-atom-imbalance",
+    severity: "error" as DiagnosticSeverity,
+    message: (reactionId: string, imbalanceSummary: string) =>
+      `Reaction '${reactionId}' is not atom-balanced (${imbalanceSummary}).`,
+  },
+  FBC_CHARGE_IMBALANCE: {
+    code: 8812,
+    rule: "fbc-charge-imbalance",
+    severity: "error" as DiagnosticSeverity,
+    message: (reactionId: string, netCharge: number) =>
+      `Reaction '${reactionId}' is not charge-balanced (net charge delta: ${netCharge > 0 ? `+${netCharge}` : netCharge}).`,
+  },
+  FBC_INVALID_CHEMICAL_FORMULA: {
+    code: 8813,
+    rule: "fbc-invalid-chemical-formula",
+    severity: "error" as DiagnosticSeverity,
+    message: (speciesId: string, formula: string) =>
+      `Species '${speciesId}' has invalid fbc:chemicalFormula '${formula}'.`,
+  },
 } as const;

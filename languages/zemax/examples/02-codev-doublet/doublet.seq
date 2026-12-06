@@ -1,0 +1,16 @@
+LEN NEW
+TITLE 'Achromatic Doublet'
+EPD 20.0
+WL 587.6
+S 1
+  RDY 50.0
+  THI 5.0
+  GLA BK7_SCHOTT
+S 2
+  RDY -40.0
+  THI 2.5
+  GLA SF2_SCHOTT
+S 3
+  RDY -120.0
+  THI 95.0
+GO

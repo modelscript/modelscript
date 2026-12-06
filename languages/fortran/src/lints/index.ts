@@ -431,11 +431,19 @@ export interface FortranModuleInfo {
 }
 type ModuleInfo = FortranModuleInfo;
 
+export interface FormalFortranAnalysisFacts {
+  definitelyInitialized?: ReadonlySet<string> | undefined;
+  definitelyAssignedOut?: ReadonlySet<string> | undefined;
+  unreachableLines?: ReadonlySet<number> | undefined;
+  symbolicArrayShapes?: ReadonlyMap<string, readonly string[]> | undefined;
+}
+
 export interface LintFortranOptions {
   numRealStates?: number | undefined;
   numIntStates?: number | undefined;
   fixedForm?: boolean | undefined;
   externalModules?: ReadonlyMap<string, FortranModuleInfo> | readonly FortranModuleInfo[] | undefined;
+  formalFacts?: FormalFortranAnalysisFacts | undefined;
 }
 
 interface UnitScope {
@@ -1889,6 +1897,63 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
   const root = tree?.rootNode as SyntaxNode | undefined;
   if (!root) return diagnostics;
 
+  const formalFacts = options?.formalFacts;
+  const hasFormalFact = (set: ReadonlySet<string> | undefined, name: string): boolean => {
+    if (!set || set.size === 0) return false;
+    return set.has(name) || set.has(name.toUpperCase()) || set.has(name.toLowerCase());
+  };
+  const lookupSymbolicShape = (node: SyntaxNode | null | undefined): readonly string[] | null => {
+    if (!node || !formalFacts?.symbolicArrayShapes) return null;
+    let cur: SyntaxNode | null | undefined = node;
+    while (
+      cur &&
+      (cur.type === "Target" || cur.type === "Expression" || cur.type === "PrimaryExpression") &&
+      cur.namedChildren.length === 1
+    ) {
+      cur = cur.namedChildren[0];
+    }
+    const keySource = cur?.type === "IDENTIFIER" ? cur.text.trim() : node.text.trim();
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(keySource)) {
+      return (
+        formalFacts.symbolicArrayShapes.get(keySource.toUpperCase()) ??
+        formalFacts.symbolicArrayShapes.get(keySource) ??
+        formalFacts.symbolicArrayShapes.get(keySource.toLowerCase()) ??
+        null
+      );
+    }
+    return null;
+  };
+  const parseSymbolicExtent = (raw: string): { base: string; offset: number } | { constVal: number } => {
+    const clean = raw.replace(/\s+/g, "").toUpperCase();
+    const colonIdx = clean.indexOf(":");
+    const lo = colonIdx >= 0 ? clean.slice(0, colonIdx) : "1";
+    const hi = colonIdx >= 0 ? clean.slice(colonIdx + 1) : clean;
+    if (/^[+-]?\d+$/.test(lo) && /^[+-]?\d+$/.test(hi)) {
+      return { constVal: Math.max(0, Number(hi) - Number(lo) + 1) };
+    }
+    const mLo = /^([+-]?\d+)$/.exec(lo);
+    const mHi = /^([A-Z_][A-Z0-9_]*)(?:([+-])(\d+))?$/.exec(hi);
+    if (mLo && mHi?.[1]) {
+      const loNum = Number(mLo[1]);
+      const hiOff = mHi[2] && mHi[3] ? (mHi[2] === "-" ? -Number(mHi[3]) : Number(mHi[3])) : 0;
+      return { base: mHi[1], offset: hiOff - loNum + 1 };
+    }
+    return { base: clean, offset: 0 };
+  };
+  const symbolicShapesIncompatible = (a: readonly string[], b: readonly string[]): boolean => {
+    if (a.length !== b.length) return true;
+    for (let i = 0; i < a.length; i++) {
+      const sa = parseSymbolicExtent(a[i]!);
+      const sb = parseSymbolicExtent(b[i]!);
+      if ("constVal" in sa && "constVal" in sb) {
+        if (sa.constVal !== sb.constVal) return true;
+      } else if ("base" in sa && "base" in sb) {
+        if (sa.base === sb.base && sa.offset !== sb.offset) return true;
+      }
+    }
+    return false;
+  };
+
   const maxRealStorage = Math.max(options?.numRealStates ?? 0, norm.numRealStates);
   const maxIntStorage = Math.max(options?.numIntStates ?? 0, norm.numIntStates);
 
@@ -3160,7 +3225,15 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
     const { info: v, isHost } = found;
     v.readCount++;
 
-    if (!isInquiry && !isHost && !v.isInitialized && !v.isFromUse && !v.isFunctionResult && !v.isInCommon) {
+    if (
+      !isInquiry &&
+      !isHost &&
+      !v.isInitialized &&
+      !v.isFromUse &&
+      !v.isFunctionResult &&
+      !v.isInCommon &&
+      !hasFormalFact(formalFacts?.definitelyInitialized, name)
+    ) {
       // Uninitialized read warning (M4071)
       if (!v.isDummy || v.intent === "out") {
         emitNode(
@@ -3343,6 +3416,16 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
               FortranErrorCode.ARRAY_SHAPE_MISMATCH.message(formatShape(ls), formatShape(rs)),
               node,
             );
+          } else {
+            const symLs = lookupSymbolicShape(leftNode);
+            const symRs = lookupSymbolicShape(rightNode);
+            if (symLs && symRs && symLs.length > 0 && symRs.length > 0 && symbolicShapesIncompatible(symLs, symRs)) {
+              emitNode(
+                FortranErrorCode.ARRAY_SHAPE_MISMATCH,
+                FortranErrorCode.ARRAY_SHAPE_MISMATCH.message(`(${symLs.join(",")})`, `(${symRs.join(",")})`),
+                node,
+              );
+            }
           }
         }
 
@@ -4248,6 +4331,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
           // M4094: whole-array shape conformance on assignment
           const lhsShape = inferExprShape(targetNode, scope);
           const rhsShape = inferExprShape(valueNode, scope);
+          let emittedShapeMismatch = false;
           if (lhsShape !== null && rhsShape !== null) {
             if (
               (lhsShape.length === 0 && rhsShape.length > 0) ||
@@ -4256,6 +4340,24 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
               emitNode(
                 FortranErrorCode.ARRAY_SHAPE_MISMATCH,
                 FortranErrorCode.ARRAY_SHAPE_MISMATCH.message(formatShape(lhsShape), formatShape(rhsShape)),
+                stmt,
+              );
+              emittedShapeMismatch = true;
+            }
+          }
+          if (!emittedShapeMismatch) {
+            const symLhs = lookupSymbolicShape(targetNode);
+            const symRhs = lookupSymbolicShape(valueNode);
+            if (
+              symLhs &&
+              symRhs &&
+              symLhs.length > 0 &&
+              symRhs.length > 0 &&
+              symbolicShapesIncompatible(symLhs, symRhs)
+            ) {
+              emitNode(
+                FortranErrorCode.ARRAY_SHAPE_MISMATCH,
+                FortranErrorCode.ARRAY_SHAPE_MISMATCH.message(`(${symLhs.join(",")})`, `(${symRhs.join(",")})`),
                 stmt,
               );
             }
@@ -4791,6 +4893,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
                 !v.isFromUse &&
                 !v.isHostAssociated &&
                 !v.isInCommon &&
+                !hasFormalFact(formalFacts?.definitelyInitialized, argName) &&
                 (!v.isDummy || v.intent === "out")
               ) {
                 emitNode(
@@ -5123,11 +5226,13 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
         if (!v.declNode) continue;
 
         if (v.isDummy && v.intent === "out" && v.writeCount === 0) {
-          emitNode(
-            FortranErrorCode.INTENT_OUT_UNASSIGNED,
-            FortranErrorCode.INTENT_OUT_UNASSIGNED.message(v.name),
-            v.declNode,
-          );
+          if (!hasFormalFact(formalFacts?.definitelyAssignedOut, v.name)) {
+            emitNode(
+              FortranErrorCode.INTENT_OUT_UNASSIGNED,
+              FortranErrorCode.INTENT_OUT_UNASSIGNED.message(v.name),
+              v.declNode,
+            );
+          }
         } else if (!v.isDummy && v.hasTypeDecl && v.readCount === 0 && v.writeCount === 0) {
           emitNode(FortranErrorCode.UNUSED_VARIABLE, FortranErrorCode.UNUSED_VARIABLE.message(v.name), v.declNode);
         }
@@ -5623,6 +5728,43 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
     }
   };
   visitSyntaxErrors(root);
+
+  if (formalFacts?.unreachableLines && formalFacts.unreachableLines.size > 0) {
+    const coveredDeadLines = new Set<number>();
+    for (const d of diagnostics) {
+      if (d.id === "M4074") {
+        const endLn = d.endLine ?? d.line;
+        for (let ln = d.line; ln <= endLn; ln++) coveredDeadLines.add(ln);
+      }
+    }
+    const lineStarts: number[] = [0];
+    for (let idx = 0; idx < source.length; idx++) {
+      if (source.charCodeAt(idx) === 10) lineStarts.push(idx + 1);
+    }
+    const srcLines = source.split(/\r?\n/);
+    for (const ln of [...formalFacts.unreachableLines].sort((a, b) => a - b)) {
+      if (ln < 1 || ln > srcLines.length || coveredDeadLines.has(ln)) continue;
+      const lineText = srcLines[ln - 1] ?? "";
+      const trimmed = lineText.trim();
+      if (!trimmed || trimmed.startsWith("!")) continue;
+      const baseOff = lineStarts[ln - 1] ?? 0;
+      const leadWs = lineText.length - lineText.trimStart().length;
+      const trimmedEnd = lineText.trimEnd().length;
+      emit(
+        FortranErrorCode.DEAD_CODE_AFTER_RETURN,
+        `Unreachable branch or zero-trip DO loop statement detected on line ${ln}.`,
+        {
+          startOffset: baseOff + leadWs,
+          endOffset: baseOff + Math.max(leadWs + 1, trimmedEnd),
+          line: ln,
+          column: leadWs + 1,
+          endLine: ln,
+          endColumn: Math.max(leadWs + 2, trimmedEnd + 1),
+        },
+      );
+      coveredDeadLines.add(ln);
+    }
+  }
 
   return diagnostics;
 }

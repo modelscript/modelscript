@@ -8,6 +8,7 @@ export type HubDomainId =
   | "control"
   | "power-grids"
   | "robotics-cad"
+  | "manufacturing"
   | "systems";
 
 export interface HubDomainFilterMeta {
@@ -83,6 +84,13 @@ export const HUB_DOMAIN_FILTERS: HubDomainFilterMeta[] = [
     accent: "#10b981",
     svgInner:
       '<path d="M8 2L13.5 5.2v5.6L8 14 2.5 10.8V5.2L8 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M2.5 5.2L8 8.4l5.5-3.2M8 8.4V14" stroke="currentColor" stroke-width="1.3"/>',
+  },
+  {
+    id: "manufacturing",
+    label: "Manufacturing",
+    accent: "#ea580c",
+    svgInner:
+      '<path d="M2 13h12M4 13V7l3-2v2l3-2v2l2-1v7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   {
     id: "systems",

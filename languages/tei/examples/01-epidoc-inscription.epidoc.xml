@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Dedication to Apollo from Delphi (IG IX,1 12)</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>EpiDoc sample inscription for ModelScript TEI parser</p>
+      </publicationStmt>
+      <sourceDesc>
+        <msDesc>
+          <msIdentifier xml:id="stone-delphi">
+            <placeName ref="#delphi">Delphi</placeName>
+          </msIdentifier>
+        </msDesc>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="edition" xml:lang="grc">
+        <ab>
+          <lb n="1"/><persName xml:id="nikias" ref="#nikias">Νικίας</persName> <supplied reason="lost">ἀνέ</supplied>θηκεν
+          <lb n="2"/><placeName xml:id="delphi" ref="#delphi">Δελφοῖς</placeName>
+          <lb n="3"/><date when="-0450">fifth century BCE</date> <gap reason="lost" quantity="4" unit="character"/>
+        </ab>
+      </div>
+    </body>
+  </text>
+</TEI>

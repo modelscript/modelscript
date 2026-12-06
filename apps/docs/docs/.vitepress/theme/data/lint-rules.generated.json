@@ -2359,6 +2359,18 @@
         "message": "Invalid constructor argument for '<typeName>': <detail>."
       },
       {
+        "code": "S3020",
+        "rule": "validate-redefinition-multiplicity-narrowing",
+        "severity": "error",
+        "message": "Redefinition multiplicity '[<redefMult>]' on '<featureName>' cannot widen inherited multiplicity '[<targetMult>]' of '<targetName>'."
+      },
+      {
+        "code": "S3021",
+        "rule": "validate-flow-item-type-conformance",
+        "severity": "error",
+        "message": "Flow item type mismatch: <detail>."
+      },
+      {
         "code": "S4001",
         "rule": "circular-specialization",
         "severity": "error",
@@ -3544,6 +3556,149 @@
         "rule": "unreferenced-presentation-item",
         "severity": "warning",
         "message": "Geometric presentation style assignment '#<styleId>' references unlinked item."
+      }
+    ]
+  },
+  {
+    "slug": "ifc",
+    "name": "IFC (ISO 16739)",
+    "packageName": "@modelscript/ifc",
+    "sources": [
+      "languages/ifc/src/errors.ts"
+    ],
+    "cli": "msx lint",
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "ifc-syntax-error",
+        "severity": "error",
+        "message": "IFC SPF syntax error: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "missing-iso-header",
+        "severity": "error",
+        "message": "IFC exchange file is missing mandatory opening tag 'ISO-10303-21;'."
+      },
+      {
+        "code": "M1003",
+        "rule": "missing-iso-trailer",
+        "severity": "error",
+        "message": "IFC exchange file is missing mandatory closing tag 'END-ISO-10303-21;'."
+      },
+      {
+        "code": "M1004",
+        "rule": "missing-file-schema",
+        "severity": "error",
+        "message": "IFC HEADER section is missing mandatory 'FILE_SCHEMA' declaration."
+      },
+      {
+        "code": "M1005",
+        "rule": "unsupported-ifc-schema",
+        "severity": "error",
+        "message": "Unsupported IFC schema '<schema>'; expected 'IFC2X3', 'IFC4', or 'IFC4X3*'."
+      },
+      {
+        "code": "M2001",
+        "rule": "dangling-entity-ref",
+        "severity": "error",
+        "message": "Referenced IFC entity '#<refId>' is not declared in the DATA section."
+      },
+      {
+        "code": "M2002",
+        "rule": "duplicate-entity-id",
+        "severity": "error",
+        "message": "IFC entity ID '#<entityId>' is declared more than once in the DATA section."
+      },
+      {
+        "code": "M2003",
+        "rule": "duplicate-global-id",
+        "severity": "error",
+        "message": "Duplicate IFC GlobalId '<globalId>' already assigned to entity '#<otherId>'."
+      },
+      {
+        "code": "M2004",
+        "rule": "invalid-global-id",
+        "severity": "warning",
+        "message": "IFC GlobalId '<globalId>' does not match the 22-character compressed Base64 IFC-GUID format."
+      },
+      {
+        "code": "M2005",
+        "rule": "cyclic-hierarchy",
+        "severity": "error",
+        "message": "Cyclic '<kind>' hierarchy detected involving entity '#<entityId>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "unknown-ifc-entity",
+        "severity": "warning",
+        "message": "Unknown or unrecognized IFC entity keyword '<keyword>'."
+      },
+      {
+        "code": "M3002",
+        "rule": "attribute-arity-mismatch",
+        "severity": "error",
+        "message": "Entity '<keyword>' has <actual> attribute(s), expected <expected>."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-enum-literal",
+        "severity": "error",
+        "message": "Invalid enumeration literal '<literal>' for '<keyword>.<attrName>'."
+      },
+      {
+        "code": "M3004",
+        "rule": "missing-unit-assignment",
+        "severity": "warning",
+        "message": "IfcProject '#<projectId>' is missing a valid 'IfcUnitAssignment' in UnitsInContext."
+      },
+      {
+        "code": "M4001",
+        "rule": "orphaned-building-element",
+        "severity": "error",
+        "message": "Building element '<ifcType>' '#<entityId>' is not contained in any 'IfcBuildingStorey' or 'IfcBuilding'."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-ifc-project",
+        "severity": "error",
+        "message": "IFC model is missing a mandatory 'IfcProject' root entity."
+      },
+      {
+        "code": "M4003",
+        "rule": "missing-space-boundary",
+        "severity": "warning",
+        "message": "IfcSpace '<spaceName>' '#<spaceId>' has no 'IfcRelSpaceBoundary' thermal/spatial boundary links."
+      },
+      {
+        "code": "M4004",
+        "rule": "express-where-violation",
+        "severity": "error",
+        "message": "EXPRESS WHERE rule '<ruleName>' violated: <detail>."
+      },
+      {
+        "code": "M5001",
+        "rule": "ids-requirement-failed",
+        "severity": "error",
+        "message": "IDS specification '<specName>' failed: <detail>."
+      },
+      {
+        "code": "M5002",
+        "rule": "hard-geometric-clash",
+        "severity": "error",
+        "message": "Hard 3D clash between <elemA> and <elemB> (penetration <depthMm> mm)."
+      },
+      {
+        "code": "M5003",
+        "rule": "soft-clearance-violation",
+        "severity": "warning",
+        "message": "Soft clearance violation between <elemA> and <elemB> (<distMm> mm < required <reqMm> mm)."
+      },
+      {
+        "code": "M5004",
+        "rule": "missing-fire-thermal-property",
+        "severity": "warning",
+        "message": "Element '<ifcType>' '#<entityId>' is missing fire rating or thermal transmittance properties."
       }
     ]
   },
@@ -10036,6 +10191,413 @@
     ]
   },
   {
+    "slug": "dexpi",
+    "name": "DEXPI / Proteus XML",
+    "packageName": "@modelscript/dexpi",
+    "sources": [
+      "languages/dexpi/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M8901",
+        "rule": "missing-plant-model",
+        "severity": "error",
+        "message": "DEXPI document is missing required <PlantModel> root element."
+      },
+      {
+        "code": "M8902",
+        "rule": "duplicate-tag-name",
+        "severity": "error",
+        "message": "Duplicate TagName '<tagName>' declared on <kind> element."
+      },
+      {
+        "code": "M8903",
+        "rule": "duplicate-id",
+        "severity": "error",
+        "message": "Duplicate ID '<id>' declared on <kind> element."
+      },
+      {
+        "code": "M8904",
+        "rule": "dangling-piping-connection",
+        "severity": "error",
+        "message": "Piping segment '<segmentId>' connection <direction> references undefined element '<refId>'."
+      },
+      {
+        "code": "M8905",
+        "rule": "missing-connection-endpoint",
+        "severity": "warning",
+        "message": "Piping segment '<segmentId>' connection is missing <missingEnd> endpoint."
+      },
+      {
+        "code": "M8906",
+        "rule": "missing-equipment-class",
+        "severity": "error",
+        "message": "Equipment '<equipLabel>' is missing required 'ComponentClass' attribute."
+      },
+      {
+        "code": "M8907",
+        "rule": "missing-equipment-tag",
+        "severity": "warning",
+        "message": "Equipment '<equipId>' is missing 'TagName' attribute."
+      },
+      {
+        "code": "M8908",
+        "rule": "invalid-nominal-parameter",
+        "severity": "error",
+        "message": "Element '<elemId>' specifies non-positive <paramName> (<value>)."
+      }
+    ]
+  },
+  {
+    "slug": "batchml",
+    "name": "ISA-88 BatchML",
+    "packageName": "@modelscript/batchml",
+    "sources": [
+      "languages/batchml/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M8951",
+        "rule": "missing-master-recipe",
+        "severity": "error",
+        "message": "BatchML document contains no <MasterRecipe> element."
+      },
+      {
+        "code": "M8952",
+        "rule": "duplicate-id",
+        "severity": "error",
+        "message": "Duplicate ID '<id>' declared on <kind> in master recipe '<recipeId>'."
+      },
+      {
+        "code": "M8953",
+        "rule": "unreachable-step",
+        "severity": "error",
+        "message": "Step '<stepId>' in master recipe '<recipeId>' is unreachable from the initial step."
+      },
+      {
+        "code": "M8954",
+        "rule": "dangling-transition-reference",
+        "severity": "error",
+        "message": "Transition '<transId>' <direction> references undefined step '<stepId>'."
+      },
+      {
+        "code": "M8955",
+        "rule": "missing-equipment-requirement",
+        "severity": "error",
+        "message": "Recipe element or step '<targetId>' references undefined equipment requirement '<eqReqId>'."
+      },
+      {
+        "code": "M8956",
+        "rule": "missing-initial-step",
+        "severity": "warning",
+        "message": "Master recipe '<recipeId>' has steps but no explicit initial (Begin) step."
+      },
+      {
+        "code": "M8957",
+        "rule": "empty-procedure-logic",
+        "severity": "warning",
+        "message": "Master recipe '<recipeId>' defines no steps in <ProcedureLogic>."
+      },
+      {
+        "code": "M8958",
+        "rule": "invalid-transition-condition",
+        "severity": "warning",
+        "message": "Transition '<transId>' is missing a <Condition> expression."
+      }
+    ]
+  },
+  {
+    "slug": "dwsim",
+    "name": "DWSIM",
+    "packageName": "@modelscript/dwsim",
+    "sources": [
+      "languages/dwsim/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9601",
+        "rule": "missing-simulation-data",
+        "severity": "error",
+        "message": "DWSIM document is missing required <DWSIM_Simulation_Data> root element."
+      },
+      {
+        "code": "M9602",
+        "rule": "missing-property-package",
+        "severity": "error",
+        "message": "DWSIM flowsheet defines no <PropertyPackages> thermodynamic property package."
+      },
+      {
+        "code": "M9603",
+        "rule": "unresolved-property-package",
+        "severity": "error",
+        "message": "Simulation object '<objName>' references undefined property package '<pkgRef>'."
+      },
+      {
+        "code": "M9604",
+        "rule": "dangling-stream-connection",
+        "severity": "error",
+        "message": "Connection on '<sourceName>' (<direction>) references undefined simulation object or stream '<refId>'."
+      },
+      {
+        "code": "M9605",
+        "rule": "invalid-stream-temperature",
+        "severity": "error",
+        "message": "Material stream '<streamName>' specifies non-positive temperature (<value> K)."
+      },
+      {
+        "code": "M9606",
+        "rule": "invalid-stream-pressure",
+        "severity": "error",
+        "message": "Material stream '<streamName>' specifies non-positive pressure (<value> Pa)."
+      },
+      {
+        "code": "M9607",
+        "rule": "duplicate-object-id",
+        "severity": "error",
+        "message": "Duplicate ID or Name '<id>' declared on <kind>."
+      },
+      {
+        "code": "M9608",
+        "rule": "negative-mass-flow",
+        "severity": "warning",
+        "message": "Material stream '<streamName>' specifies negative mass flow (<value> kg/s)."
+      }
+    ]
+  },
+  {
+    "slug": "thermoml",
+    "name": "ThermoML",
+    "packageName": "@modelscript/thermoml",
+    "sources": [
+      "languages/thermoml/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9651",
+        "rule": "missing-data-report",
+        "severity": "error",
+        "message": "ThermoML document is missing required <DataReport> root element."
+      },
+      {
+        "code": "M9652",
+        "rule": "duplicate-compound-num",
+        "severity": "error",
+        "message": "Duplicate Compound RegNum nOrgNum '<orgNum>' declared in ThermoML document."
+      },
+      {
+        "code": "M9653",
+        "rule": "missing-compound-ref",
+        "severity": "error",
+        "message": "PureOrMixtureData dataset #<datasetNum> references undefined Compound nOrgNum '<orgNum>'."
+      },
+      {
+        "code": "M9654",
+        "rule": "negative-temperature",
+        "severity": "error",
+        "message": "PureOrMixtureData dataset #<datasetNum> point #<pointIdx> specifies non-positive temperature (<value> K)."
+      },
+      {
+        "code": "M9655",
+        "rule": "negative-pressure",
+        "severity": "error",
+        "message": "PureOrMixtureData dataset #<datasetNum> point #<pointIdx> specifies negative pressure (<value>)."
+      },
+      {
+        "code": "M9656",
+        "rule": "invalid-mole-fraction-sum",
+        "severity": "error",
+        "message": "PureOrMixtureData dataset #<datasetNum> point #<pointIdx> has invalid mole fraction sum (<value>)."
+      },
+      {
+        "code": "M9657",
+        "rule": "undefined-variable-number",
+        "severity": "warning",
+        "message": "PureOrMixtureData dataset #<datasetNum> NumValues references undefined Variable nVarNumber '<varNum>'."
+      },
+      {
+        "code": "M9658",
+        "rule": "undefined-property-number",
+        "severity": "warning",
+        "message": "PureOrMixtureData dataset #<datasetNum> NumValues references undefined Property nPropNumber '<propNum>'."
+      }
+    ]
+  },
+  {
+    "slug": "lammps",
+    "name": "LAMMPS",
+    "packageName": "@modelscript/lammps",
+    "sources": [
+      "languages/lammps/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9501",
+        "rule": "missing-pair-coeff",
+        "severity": "error",
+        "message": "Pair style '<pairStyle>' is configured without any 'pair_coeff' interaction coefficients."
+      },
+      {
+        "code": "M9502",
+        "rule": "missing-time-integrator",
+        "severity": "error",
+        "message": "Simulation executes 'run <steps>' without an active time-integration fix (e.g., fix nve, nvt, or npt)."
+      },
+      {
+        "code": "M9503",
+        "rule": "excessive-timestep",
+        "severity": "warning",
+        "message": "Timestep '<dt>' exceeds recommended stability bound (<maxRecommended>) for '<units>' units."
+      },
+      {
+        "code": "M9504",
+        "rule": "non-positive-timestep",
+        "severity": "error",
+        "message": "Timestep must be strictly positive (found <dt>)."
+      },
+      {
+        "code": "M9505",
+        "rule": "invalid-units-style",
+        "severity": "error",
+        "message": "Unrecognized LAMMPS units style '<style>'; expected lj, real, metal, si, cgs, electron, micro, or nano."
+      },
+      {
+        "code": "M9506",
+        "rule": "negative-pair-coeff",
+        "severity": "error",
+        "message": "Invalid pair_coeff (<typeI> <typeJ>): <detail>."
+      },
+      {
+        "code": "M9507",
+        "rule": "missing-atom-style",
+        "severity": "warning",
+        "message": "Script does not explicitly declare 'atom_style' (defaults to 'atomic')."
+      }
+    ]
+  },
+  {
+    "slug": "gromacs",
+    "name": "GROMACS",
+    "packageName": "@modelscript/gromacs",
+    "sources": [
+      "languages/gromacs/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9601",
+        "rule": "excessive-timestep",
+        "severity": "warning",
+        "message": "Timestep 'dt = <dt>' ps exceeds recommended GROMACS MD stability bound (<maxRecommended> ps)."
+      },
+      {
+        "code": "M9602",
+        "rule": "non-positive-timestep",
+        "severity": "error",
+        "message": "Timestep 'dt' must be strictly positive (found <dt>)."
+      },
+      {
+        "code": "M9603",
+        "rule": "missing-thermostat-params",
+        "severity": "error",
+        "message": "Thermostat 'tcoupl = <tcoupl>' requires missing parameter(s): <value>."
+      },
+      {
+        "code": "M9604",
+        "rule": "missing-barostat-params",
+        "severity": "error",
+        "message": "Barostat 'pcoupl = <pcoupl>' requires missing parameter(s): <value>."
+      },
+      {
+        "code": "M9605",
+        "rule": "non-positive-nsteps",
+        "severity": "error",
+        "message": "Parameter 'nsteps' must be strictly positive (found <nsteps>)."
+      },
+      {
+        "code": "M9606",
+        "rule": "thermostat-group-mismatch",
+        "severity": "error",
+        "message": "Coupling group count mismatch: 'tc-grps' defines <tcCount> group(s) while '<paramName>' defines <paramCount> value(s)."
+      },
+      {
+        "code": "M9607",
+        "rule": "invalid-coulombtype",
+        "severity": "warning",
+        "message": "Unrecognized electrostatic method 'coulombtype = <coulombtype>'; expected PME, Cut-off, Reaction-Field, or Ewald."
+      },
+      {
+        "code": "M9608",
+        "rule": "missing-system-section",
+        "severity": "warning",
+        "message": "Topology declares '[ moleculetype ]' or '[ atoms ]' without a '[ system ]' section."
+      }
+    ]
+  },
+  {
+    "slug": "inchi",
+    "name": "InChI / SMARTS / SMIRKS",
+    "packageName": "@modelscript/inchi",
+    "sources": [
+      "languages/inchi/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9601",
+        "rule": "invalid-inchi-prefix",
+        "severity": "error",
+        "message": "Invalid InChI prefix or version '<prefix>'; expected standard 'InChI=1S/' or non-standard 'InChI=1/'."
+      },
+      {
+        "code": "M9602",
+        "rule": "missing-formula-layer",
+        "severity": "error",
+        "message": "InChI identifier '<raw>' is missing the mandatory chemical formula layer."
+      },
+      {
+        "code": "M9603",
+        "rule": "invalid-formula-layer",
+        "severity": "error",
+        "message": "InChI chemical formula layer '<formula>' contains invalid element symbols or stoichiometry."
+      },
+      {
+        "code": "M9604",
+        "rule": "unbalanced-brackets",
+        "severity": "error",
+        "message": "Unbalanced delimiters (<detail>) in SMARTS/SMIRKS pattern '<pattern>'."
+      },
+      {
+        "code": "M9605",
+        "rule": "unclosed-ring",
+        "severity": "error",
+        "message": "Unclosed ring closure label(s) [<value>] in SMARTS/SMIRKS pattern '<pattern>'."
+      },
+      {
+        "code": "M9606",
+        "rule": "invalid-smirks-syntax",
+        "severity": "error",
+        "message": "Malformed Reaction SMIRKS '<raw>'; expected non-empty reactants and products separated by '>>' or '>agents>'."
+      },
+      {
+        "code": "M9607",
+        "rule": "unbalanced-reaction-atoms",
+        "severity": "warning",
+        "message": "Reaction SMIRKS stoichiometry or formal charge mismatch between reactants and products: <detail>."
+      },
+      {
+        "code": "M9608",
+        "rule": "unknown-inchi-layer",
+        "severity": "warning",
+        "message": "Unrecognized InChI layer prefix '/<layerPrefix>'."
+      }
+    ]
+  },
+  {
     "slug": "sbml",
     "name": "SBML",
     "packageName": "@modelscript/sbml",
@@ -10103,6 +10665,24 @@
         "rule": "circular-species-assignment",
         "severity": "info",
         "message": "Reaction '<reactionId>' lists '<speciesId>' as both reactant and product with identical stoichiometry; consider defining as modifier."
+      },
+      {
+        "code": "M8811",
+        "rule": "fbc-atom-imbalance",
+        "severity": "error",
+        "message": "Reaction '<reactionId>' is not atom-balanced (<imbalanceSummary>)."
+      },
+      {
+        "code": "M8812",
+        "rule": "fbc-charge-imbalance",
+        "severity": "error",
+        "message": "Reaction '<reactionId>' is not charge-balanced (net charge delta: <netCharge>)."
+      },
+      {
+        "code": "M8813",
+        "rule": "fbc-invalid-chemical-formula",
+        "severity": "error",
+        "message": "Species '<speciesId>' has invalid fbc:chemicalFormula '<formula>'."
       }
     ]
   },
@@ -10533,6 +11113,59 @@
     ]
   },
   {
+    "slug": "pharmml",
+    "name": "PharmML",
+    "packageName": "@modelscript/pharmml",
+    "sources": [
+      "languages/pharmml/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9401",
+        "rule": "missing-structural-parameter",
+        "severity": "error",
+        "message": "Structural model variable '<variableId>' references undeclared parameter or symbol '<symbolId>'."
+      },
+      {
+        "code": "M9402",
+        "rule": "invalid-variability-level",
+        "severity": "error",
+        "message": "Invalid variability level or model type '<levelDetail>' in '<contextId>'."
+      },
+      {
+        "code": "M9403",
+        "rule": "negative-clearance-or-volume",
+        "severity": "error",
+        "message": "Pharmacokinetic <kind> parameter '<paramId>' specifies non-positive value (<value>)."
+      },
+      {
+        "code": "M9404",
+        "rule": "undefined-observation-output",
+        "severity": "error",
+        "message": "Observation model '<obsId>' references undefined structural output '<outputId>'."
+      },
+      {
+        "code": "M9405",
+        "rule": "negative-dose-amount",
+        "severity": "error",
+        "message": "Trial design intervention '<interventionId>' specifies non-positive dose amount (<amount>)."
+      },
+      {
+        "code": "M9406",
+        "rule": "invalid-arm-size",
+        "severity": "error",
+        "message": "Trial design arm '<armId>' specifies non-positive subject size (<size>)."
+      },
+      {
+        "code": "M9407",
+        "rule": "empty-structural-model",
+        "severity": "warning",
+        "message": "PharmML model '<modelName>' does not define any structural variables or differential equations."
+      }
+    ]
+  },
+  {
     "slug": "pdb",
     "name": "PDB / mmCIF",
     "packageName": "@modelscript/pdb",
@@ -10600,6 +11233,348 @@
         "rule": "empty-pdb-structure",
         "severity": "error",
         "message": "Macromolecular structure '<structureId>' contains zero atomic coordinate records."
+      }
+    ]
+  },
+  {
+    "slug": "mmcif",
+    "name": "PDBx / mmCIF",
+    "packageName": "@modelscript/mmcif",
+    "sources": [
+      "languages/mmcif/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9701",
+        "rule": "missing-data-header",
+        "severity": "error",
+        "message": "mmCIF file is missing a required 'data_<id>' block header."
+      },
+      {
+        "code": "M9702",
+        "rule": "malformed-coordinate",
+        "severity": "error",
+        "message": "Malformed Cartesian coordinate in '_atom_site' (atom <atomId>, field '<field>'): found '<rawValue>'."
+      },
+      {
+        "code": "M9703",
+        "rule": "unknown-entity-ref",
+        "severity": "error",
+        "message": "Atom <atomId> references unknown '_atom_site.label_entity_id' value '<entityId>' not declared in '_entity'."
+      },
+      {
+        "code": "M9704",
+        "rule": "unknown-chain-ref",
+        "severity": "warning",
+        "message": "Atom <atomId> references unknown or missing chain identifier '<chainId>'."
+      },
+      {
+        "code": "M9705",
+        "rule": "unknown-chem-comp-ref",
+        "severity": "warning",
+        "message": "Atom <atomId> references residue '<compId>' not declared in '_chem_comp'."
+      },
+      {
+        "code": "M9706",
+        "rule": "empty-atom-site",
+        "severity": "warning",
+        "message": "mmCIF document does not contain any valid '_atom_site' atomic coordinates."
+      },
+      {
+        "code": "M9707",
+        "rule": "loop-column-mismatch",
+        "severity": "error",
+        "message": "mmCIF 'loop_' table has <valueCount> values which is not a multiple of its <tagCount> declared column tags."
+      }
+    ]
+  },
+  {
+    "slug": "cobra",
+    "name": "COBRA / Escher",
+    "packageName": "@modelscript/cobra",
+    "sources": [
+      "languages/cobra/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9701",
+        "rule": "invalid-json-syntax",
+        "severity": "error",
+        "message": "Invalid COBRA/Escher JSON syntax: <detail>."
+      },
+      {
+        "code": "M9702",
+        "rule": "undefined-metabolite-ref",
+        "severity": "error",
+        "message": "Reaction '<reactionId>' references undefined metabolite '<metaboliteId>'."
+      },
+      {
+        "code": "M9703",
+        "rule": "inverted-flux-bounds",
+        "severity": "error",
+        "message": "Reaction '<reactionId>' has inverted flux bounds: lower_bound (<lb>) > upper_bound (<ub>)."
+      },
+      {
+        "code": "M9704",
+        "rule": "missing-objective-reaction",
+        "severity": "warning",
+        "message": "Metabolic model '<modelId>' does not specify any reaction with a non-zero 'objective_coefficient'."
+      },
+      {
+        "code": "M9705",
+        "rule": "undefined-compartment",
+        "severity": "warning",
+        "message": "Metabolite '<metaboliteId>' references undeclared compartment '<compartmentId>'."
+      },
+      {
+        "code": "M9706",
+        "rule": "undefined-gene-ref",
+        "severity": "warning",
+        "message": "Reaction '<reactionId>' gene_reaction_rule references undefined gene '<geneId>'."
+      },
+      {
+        "code": "M9707",
+        "rule": "duplicate-metabolite-id",
+        "severity": "error",
+        "message": "Duplicate metabolite identifier '<metaboliteId>'."
+      },
+      {
+        "code": "M9708",
+        "rule": "duplicate-reaction-id",
+        "severity": "error",
+        "message": "Duplicate reaction identifier '<reactionId>'."
+      }
+    ]
+  },
+  {
+    "slug": "kappa",
+    "name": "Kappa",
+    "packageName": "@modelscript/kappa",
+    "sources": [
+      "languages/kappa/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9521",
+        "rule": "undeclared-agent",
+        "severity": "error",
+        "message": "Agent '<agentName>' used in <context> is not declared via '%agent:'."
+      },
+      {
+        "code": "M9522",
+        "rule": "undeclared-site",
+        "severity": "error",
+        "message": "Site '<siteName>' on agent '<agentName>' in <context> is not declared in '%agent:'."
+      },
+      {
+        "code": "M9523",
+        "rule": "invalid-internal-state",
+        "severity": "error",
+        "message": "Internal state '<state>' on '<agentName>(<siteName>)' is not declared in '%agent:'."
+      },
+      {
+        "code": "M9524",
+        "rule": "negative-rate-constant",
+        "severity": "error",
+        "message": "Reaction rule '<ruleName>' specifies a negative rate constant (<rate>)."
+      },
+      {
+        "code": "M9525",
+        "rule": "dangling-bond-index",
+        "severity": "error",
+        "message": "Dangling bond index '[<bondId>]' in <context> appears <count> time(s); each bond index must connect exactly 2 sites."
+      },
+      {
+        "code": "M9526",
+        "rule": "negative-init-count",
+        "severity": "error",
+        "message": "Initial condition '%init:' specifies a negative copy count (<count>)."
+      },
+      {
+        "code": "M9527",
+        "rule": "duplicate-agent-decl",
+        "severity": "warning",
+        "message": "Agent '<agentName>' is declared multiple times via '%agent:'."
+      },
+      {
+        "code": "M9528",
+        "rule": "empty-kappa-model",
+        "severity": "warning",
+        "message": "Kappa model contains no '%agent:' declarations or reaction rules."
+      }
+    ]
+  },
+  {
+    "slug": "autoprotocol",
+    "name": "Autoprotocol",
+    "packageName": "@modelscript/autoprotocol",
+    "sources": [
+      "languages/autoprotocol/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9541",
+        "rule": "undefined-container-ref",
+        "severity": "error",
+        "message": "Instruction #<index>1 ('<op>') references undefined container '<containerName>' not declared in 'refs'."
+      },
+      {
+        "code": "M9542",
+        "rule": "negative-volume",
+        "severity": "error",
+        "message": "Instruction #<index>1 ('<op>') specifies a negative volume (<volumeUl> uL)."
+      },
+      {
+        "code": "M9543",
+        "rule": "negative-duration",
+        "severity": "error",
+        "message": "Instruction #<index>1 ('<op>') specifies a negative duration (<durationS> s)."
+      },
+      {
+        "code": "M9544",
+        "rule": "temperature-out-of-range",
+        "severity": "error",
+        "message": "Instruction #<index>1 ('<op>') temperature (<tempC> C) is outside valid range [<minC>, <maxC>] C."
+      },
+      {
+        "code": "M9545",
+        "rule": "invalid-thermocycle-cycles",
+        "severity": "error",
+        "message": "Thermocycle instruction #<index>1 specifies an invalid cycle count (<cycles>)."
+      },
+      {
+        "code": "M9546",
+        "rule": "empty-protocol",
+        "severity": "warning",
+        "message": "Autoprotocol document defines no container 'refs' or 'instructions'."
+      },
+      {
+        "code": "M9547",
+        "rule": "json-parse-error",
+        "severity": "error",
+        "message": "Failed to parse Autoprotocol JSON: <detail>."
+      }
+    ]
+  },
+  {
+    "slug": "allotrope",
+    "name": "Allotrope ASM",
+    "packageName": "@modelscript/allotrope",
+    "sources": [
+      "languages/allotrope/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9601",
+        "rule": "missing-asm-manifest",
+        "severity": "error",
+        "message": "Allotrope ASM document is missing required '$asm.manifest' property."
+      },
+      {
+        "code": "M9602",
+        "rule": "missing-measurement-aggregate",
+        "severity": "warning",
+        "message": "Allotrope ASM document does not contain a 'measurement aggregate document' with measurements."
+      },
+      {
+        "code": "M9603",
+        "rule": "invalid-measurement-unit",
+        "severity": "error",
+        "message": "Measurement quantity '<quantityName>' in '<measurementId>' specifies invalid or unrecognized unit '<unit>'."
+      },
+      {
+        "code": "M9604",
+        "rule": "negative-peak-area",
+        "severity": "error",
+        "message": "Chromatography peak '<peakLabel>' specifies negative peak area (<value>)."
+      },
+      {
+        "code": "M9605",
+        "rule": "negative-retention-time",
+        "severity": "error",
+        "message": "Chromatography peak '<peakLabel>' specifies negative retention time (<value>)."
+      },
+      {
+        "code": "M9606",
+        "rule": "invalid-quantity-value",
+        "severity": "error",
+        "message": "Measurement quantity '<quantityName>' in '<measurementId>' specifies non-finite numeric value."
+      },
+      {
+        "code": "M9607",
+        "rule": "empty-peak-list",
+        "severity": "warning",
+        "message": "Chromatography measurement '<measurementId>' declares an empty 'peak list'."
+      },
+      {
+        "code": "M9608",
+        "rule": "duplicate-measurement-id",
+        "severity": "error",
+        "message": "Duplicate measurement identifier '<measurementId>' declared in ASM aggregate document."
+      }
+    ]
+  },
+  {
+    "slug": "physicell",
+    "name": "PhysiCell / MultiCellDS",
+    "packageName": "@modelscript/physicell",
+    "sources": [
+      "languages/physicell/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9701",
+        "rule": "missing-physicell-root",
+        "severity": "error",
+        "message": "PhysiCell document is missing required <PhysiCell_settings> or <MultiCellDS> root element."
+      },
+      {
+        "code": "M9702",
+        "rule": "negative-diffusion-coefficient",
+        "severity": "error",
+        "message": "Substrate '<substrateName>' specifies negative diffusion coefficient (<value>)."
+      },
+      {
+        "code": "M9703",
+        "rule": "negative-decay-rate",
+        "severity": "error",
+        "message": "Substrate '<substrateName>' specifies negative decay rate (<value>)."
+      },
+      {
+        "code": "M9704",
+        "rule": "invalid-domain-bounds",
+        "severity": "error",
+        "message": "Domain axis '<axis>' has invalid bounds (<axis>_min=<minVal> >= <axis>_max=<maxVal>)."
+      },
+      {
+        "code": "M9705",
+        "rule": "non-positive-dt",
+        "severity": "error",
+        "message": "Overall time step '<dtName>' specifies non-positive value (<value>)."
+      },
+      {
+        "code": "M9706",
+        "rule": "negative-cell-rate",
+        "severity": "error",
+        "message": "Cell definition '<cellName>' specifies negative <rateKind> rate (<value>)."
+      },
+      {
+        "code": "M9707",
+        "rule": "duplicate-substrate-id",
+        "severity": "error",
+        "message": "Duplicate substrate '<substrateName>' declared in <microenvironment_setup>."
+      },
+      {
+        "code": "M9708",
+        "rule": "undefined-secretion-substrate",
+        "severity": "warning",
+        "message": "Cell definition '<cellName>' references undeclared substrate '<substrateName>'."
       }
     ]
   },
@@ -17715,6 +18690,3478 @@
         "rule": "trailing-tlv-bytes",
         "severity": "warning",
         "message": "BER/DER buffer contains <count> trailing unparsed byte(s) after top-level TLV."
+      }
+    ]
+  },
+  {
+    "slug": "ada",
+    "name": "Ada 83/2012",
+    "packageName": "@modelscript/ada",
+    "sources": [
+      "languages/ada/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Ada syntax error: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "missing-semicolon",
+        "severity": "error",
+        "message": "Expected ';' after <context>."
+      },
+      {
+        "code": "M1003",
+        "rule": "mismatched-end-label",
+        "severity": "error",
+        "message": "Mismatched end identifier: expected '<expected>', found '<actual>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-declaration",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Identifier '<name>' is undefined in the current Ada scope."
+      },
+      {
+        "code": "M3001",
+        "rule": "constant-assignment",
+        "severity": "error",
+        "message": "Cannot assign to '<name>' because it is <reason>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-range-bounds",
+        "severity": "error",
+        "message": "Invalid numeric constraint on type '<typeName>': <detail>."
+      },
+      {
+        "code": "M3003",
+        "rule": "missing-return-type",
+        "severity": "error",
+        "message": "Subprogram '<name>' return mismatch: <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-declaration",
+        "severity": "warning",
+        "message": "Declared Ada object '<name>' is never referenced."
+      },
+      {
+        "code": "M4002",
+        "rule": "empty-unit",
+        "severity": "warning",
+        "message": "Ada unit '<name>' contains no declarations or statements."
+      }
+    ]
+  },
+  {
+    "slug": "algol60",
+    "name": "ALGOL 60",
+    "packageName": "@modelscript/algol60",
+    "sources": [
+      "languages/algol60/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in ALGOL 60 program: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unbalanced-block",
+        "severity": "error",
+        "message": "Unbalanced ALGOL 60 begin/end block: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for '<name>' in block scope."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Identifier '<name>' is referenced without declaration in scope."
+      },
+      {
+        "code": "M3001",
+        "rule": "value-spec-without-param",
+        "severity": "error",
+        "message": "Value specification '<paramName>' is not in the formal parameter list of procedure '<procName>'."
+      },
+      {
+        "code": "M3002",
+        "rule": "type-spec-without-param",
+        "severity": "error",
+        "message": "Parameter type specification '<paramName>' is not in the formal parameter list of procedure '<procName>'."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Declared ALGOL 60 variable '<name>' is never referenced."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-program-block",
+        "severity": "warning",
+        "message": "ALGOL 60 source does not contain an enclosing 'begin ... end' program block."
+      }
+    ]
+  },
+  {
+    "slug": "apl",
+    "name": "APL",
+    "packageName": "@modelscript/apl",
+    "sources": [
+      "languages/apl/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in APL source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-tradfn",
+        "severity": "error",
+        "message": "Traditional function '∇ <name>' is missing a closing '∇' delimiter."
+      },
+      {
+        "code": "M2001",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "VALUE ERROR: symbol '<name>' is referenced before being defined."
+      },
+      {
+        "code": "M2002",
+        "rule": "duplicate-tradfn",
+        "severity": "error",
+        "message": "Duplicate traditional function definition for '<name>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "domain-error",
+        "severity": "error",
+        "message": "DOMAIN ERROR: <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "shape-mismatch",
+        "severity": "error",
+        "message": "LENGTH ERROR: incompatible vector lengths (<leftLen> vs <rightLen>)."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Assigned symbol '<name>' is never referenced or output via '⎕'."
+      }
+    ]
+  },
+  {
+    "slug": "ascend",
+    "name": "ASCEND",
+    "packageName": "@modelscript/ascend",
+    "sources": [
+      "languages/ascend/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in ASCEND source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-end",
+        "severity": "error",
+        "message": "Mismatched END identifier '<actual>'; expected '<expected>'."
+      },
+      {
+        "code": "M1003",
+        "rule": "unclosed-comment",
+        "severity": "error",
+        "message": "Unclosed ASCEND block comment '(* ... *)'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Symbol '<name>' is not declared in MODEL '<modelName>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-dof-operation",
+        "severity": "error",
+        "message": "Cannot apply '<op>' to undeclared variable '<target>' in MODEL '<modelName>'."
+      },
+      {
+        "code": "M3002",
+        "rule": "empty-model",
+        "severity": "error",
+        "message": "MODEL '<modelName>' has no variable declarations or equations."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Declared variable '<name>' in MODEL '<modelName>' is never referenced in any equation or method."
+      }
+    ]
+  },
+  {
+    "slug": "avl",
+    "name": "MIT AVL",
+    "packageName": "@modelscript/avl",
+    "sources": [
+      "languages/avl/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in AVL/XFOIL input: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "invalid-numeric-data",
+        "severity": "error",
+        "message": "Invalid numeric data in <context>: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-surface",
+        "severity": "error",
+        "message": "Duplicate SURFACE declaration '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "duplicate-control",
+        "severity": "error",
+        "message": "Duplicate CONTROL surface '<controlName>' in section of '<surfaceName>'."
+      },
+      {
+        "code": "M2003",
+        "rule": "undefined-airfoil-ref",
+        "severity": "error",
+        "message": "Airfoil directive '<kind>' is missing a file path or designation."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-reference-geometry",
+        "severity": "error",
+        "message": "Reference geometry parameter '<name>' must be strictly positive (got <value>)."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-section-geometry",
+        "severity": "error",
+        "message": "Invalid section or airfoil geometry: <detail>."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-mach-number",
+        "severity": "error",
+        "message": "Freestream Mach number <mach> is outside valid subsonic vortex-lattice range [0, 1)."
+      },
+      {
+        "code": "M3004",
+        "rule": "insufficient-sections",
+        "severity": "error",
+        "message": "SURFACE '<surfaceName>' requires at least 2 SECTION definitions (found <count>)."
+      },
+      {
+        "code": "M4001",
+        "rule": "non-monotonic-coordinates",
+        "severity": "warning",
+        "message": "Suspicious airfoil coordinate distribution: <detail>."
+      },
+      {
+        "code": "M4002",
+        "rule": "high-subsonic-mach",
+        "severity": "warning",
+        "message": "High subsonic Mach number (<mach>) approaches transonic regime where Prandtl-Glauert correction loses accuracy."
+      },
+      {
+        "code": "M4003",
+        "rule": "missing-airfoil-spec",
+        "severity": "warning",
+        "message": "Section #<sectionIndex> of SURFACE '<surfaceName>' has no explicit NACA/AFILE/AIRFOIL specification; flat-plate camber assumed."
+      }
+    ]
+  },
+  {
+    "slug": "blif",
+    "name": "Berkeley BLIF",
+    "packageName": "@modelscript/blif",
+    "sources": [
+      "languages/blif/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "BLIF syntax error: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "missing-end",
+        "severity": "error",
+        "message": "Model '<modelName>' is missing a terminating '.end' directive."
+      },
+      {
+        "code": "M1003",
+        "rule": "missing-model",
+        "severity": "error",
+        "message": "Directive '<directive>' appears outside of a '.model' block."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-signal",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for signal '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-signal",
+        "severity": "error",
+        "message": "Signal '<name>' referenced in <context> has no driver or '.inputs' declaration."
+      },
+      {
+        "code": "M2003",
+        "rule": "unknown-subckt",
+        "severity": "warning",
+        "message": "Subcircuit model '<modelName>' is not defined in the current BLIF file."
+      },
+      {
+        "code": "M3001",
+        "rule": "cube-width-mismatch",
+        "severity": "error",
+        "message": "PLA cube for '.names ... <output>' has width <actual>, expected <expected> input literal(s)."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-cube-char",
+        "severity": "error",
+        "message": "Invalid PLA cube pattern '<pattern>' in '.names ... <output>'; expected characters from {0, 1, -}."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-latch-spec",
+        "severity": "error",
+        "message": "Invalid '.latch' specification for '<output>': <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-signal",
+        "severity": "warning",
+        "message": "Signal '<name>' is declared or driven but never consumed."
+      },
+      {
+        "code": "M4002",
+        "rule": "empty-names-cover",
+        "severity": "warning",
+        "message": "Gate '.names ... <output>' has an empty PLA cover (evaluates to constant 0)."
+      }
+    ]
+  },
+  {
+    "slug": "bondgraph",
+    "name": "Bond Graph",
+    "packageName": "@modelscript/bondgraph",
+    "sources": [
+      "languages/bondgraph/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in bond graph model: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-node",
+        "severity": "error",
+        "message": "Duplicate bond graph element or junction declaration '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-node",
+        "severity": "error",
+        "message": "Power bond references undeclared node '<name>'."
+      },
+      {
+        "code": "M2003",
+        "rule": "duplicate-param",
+        "severity": "error",
+        "message": "Duplicate parameter or initial condition declaration '<name>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-bond-topology",
+        "severity": "error",
+        "message": "Invalid bond graph topology: <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-parameter-value",
+        "severity": "error",
+        "message": "Invalid parameter value for '<name>': <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-end",
+        "severity": "warning",
+        "message": "Bond graph model is missing a terminating END statement."
+      },
+      {
+        "code": "M4002",
+        "rule": "disconnected-node",
+        "severity": "warning",
+        "message": "Bond graph <kind> element '<name>' has no connected power bonds."
+      }
+    ]
+  },
+  {
+    "slug": "csound",
+    "name": "Csound",
+    "packageName": "@modelscript/csound",
+    "sources": [
+      "languages/csound/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in Csound/MUSIC-N source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-instr",
+        "severity": "error",
+        "message": "Unmatched instr/endin instrument block: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-instrument",
+        "severity": "error",
+        "message": "Duplicate instrument definition 'instr <id>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Symbol '<name>' is referenced without being defined in scope."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-header-consistency",
+        "severity": "error",
+        "message": "Invalid Csound header configuration: <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-opcode-arity",
+        "severity": "error",
+        "message": "Unit generator '<opcode>' expects <expected> argument(s), received <actual>."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-output",
+        "severity": "warning",
+        "message": "Csound output or termination warning: <detail>."
+      },
+      {
+        "code": "M4002",
+        "rule": "unknown-opcode",
+        "severity": "warning",
+        "message": "Unknown Csound/MUSIC-N unit generator '<opcode>'."
+      }
+    ]
+  },
+  {
+    "slug": "excellon",
+    "name": "Excellon NC Drill",
+    "packageName": "@modelscript/excellon",
+    "sources": [
+      "languages/excellon/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in Excellon NC drill file: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-tool",
+        "severity": "error",
+        "message": "Duplicate tool definition for '<toolName>' in Excellon header."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-tool",
+        "severity": "error",
+        "message": "Tool '<toolName>' is selected without a prior tool definition."
+      },
+      {
+        "code": "M3001",
+        "rule": "drill-before-tool-select",
+        "severity": "error",
+        "message": "Drill operation (<detail>) executed before any tool was selected."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-tool-diameter",
+        "severity": "error",
+        "message": "Tool '<toolName>' specifies non-positive drill diameter (<diameter>)."
+      },
+      {
+        "code": "M3003",
+        "rule": "missing-header-end",
+        "severity": "error",
+        "message": "Excellon header started with 'M48' is missing a terminating '%' or 'M95' record."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-program-end",
+        "severity": "warning",
+        "message": "Excellon NC drill program is missing a terminating 'M30' (or 'M02') end-of-program command."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-unit-spec",
+        "severity": "warning",
+        "message": "Excellon header does not specify 'INCH' or 'METRIC' units; defaulting to INCH."
+      },
+      {
+        "code": "M4003",
+        "rule": "unused-tool",
+        "severity": "warning",
+        "message": "Defined tool '<toolName>' is never selected or used in the drill body."
+      }
+    ]
+  },
+  {
+    "slug": "fasta",
+    "name": "FASTA",
+    "packageName": "@modelscript/fasta",
+    "sources": [
+      "languages/fasta/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in FASTA/FASTQ document: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "empty-document",
+        "severity": "error",
+        "message": "FASTA/FASTQ document contains no sequence records."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-sequence-id",
+        "severity": "error",
+        "message": "Duplicate sequence identifier '<seqId>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "empty-sequence-id",
+        "severity": "error",
+        "message": "Sequence header is missing an identifier."
+      },
+      {
+        "code": "M3001",
+        "rule": "fastq-length-mismatch",
+        "severity": "error",
+        "message": "FASTQ sequence '<seqId>' length (<seqLen>) does not match quality score length (<qualLen>)."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-residue",
+        "severity": "error",
+        "message": "Invalid <moleculeKind> residue '<residue>' in sequence '<seqId>'."
+      },
+      {
+        "code": "M3003",
+        "rule": "empty-sequence",
+        "severity": "error",
+        "message": "Sequence record '<seqId>' contains zero residues."
+      },
+      {
+        "code": "M3004",
+        "rule": "invalid-quality-char",
+        "severity": "error",
+        "message": "Invalid FASTQ Phred quality ASCII code <charCode> in read '<seqId>' (expected 33..126)."
+      },
+      {
+        "code": "M4001",
+        "rule": "low-quality-read",
+        "severity": "warning",
+        "message": "Read '<seqId>' has low mean Phred quality (<value> < 20.0)."
+      },
+      {
+        "code": "M4002",
+        "rule": "mixed-formats",
+        "severity": "warning",
+        "message": "Document mixes <fastaCount> FASTA and <fastqCount> FASTQ records."
+      },
+      {
+        "code": "M4003",
+        "rule": "degenerate-residues",
+        "severity": "info",
+        "message": "Sequence '<seqId>' contains <value>% ambiguous residues (N/X)."
+      }
+    ]
+  },
+  {
+    "slug": "forth",
+    "name": "ANS Forth",
+    "packageName": "@modelscript/forth",
+    "sources": [
+      "languages/forth/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in Forth source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unbalanced-control-flow",
+        "severity": "error",
+        "message": "Unbalanced control-flow structure: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> definition for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-word",
+        "severity": "error",
+        "message": "Undefined Forth word '<name>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-constant-value",
+        "severity": "error",
+        "message": "CONSTANT '<name>' requires a preceding numeric literal on the stack."
+      },
+      {
+        "code": "M3002",
+        "rule": "stack-underflow",
+        "severity": "error",
+        "message": "Potential data stack underflow in word '<wordName>' at operation '<op>'."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-symbol",
+        "severity": "warning",
+        "message": "Declared <kind> '<name>' is never referenced."
+      }
+    ]
+  },
+  {
+    "slug": "gamess",
+    "name": "GAMESS-US",
+    "packageName": "@modelscript/gamess",
+    "sources": [
+      "languages/gamess/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in GAMESS/MOPAC input deck: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-group",
+        "severity": "error",
+        "message": "GAMESS namelist group '<groupName>' is missing a terminating '$END'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-parameter",
+        "severity": "error",
+        "message": "Duplicate parameter or keyword '<paramName>' in '<scopeName>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "unknown-element",
+        "severity": "error",
+        "message": "Unknown chemical element symbol '<symbol>' in molecular geometry."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-electron-state",
+        "severity": "error",
+        "message": "Invalid electronic charge/multiplicity or geometry state: <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-zmatrix-ref",
+        "severity": "error",
+        "message": "Z-matrix atom #<atomIndex> references invalid prior atom index <refIndex>."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-method-keyword",
+        "severity": "warning",
+        "message": "Missing quantum chemistry method or control specification: <detail>."
+      },
+      {
+        "code": "M4002",
+        "rule": "high-resource-limit",
+        "severity": "warning",
+        "message": "Resource or parameter advisory: <detail>."
+      }
+    ]
+  },
+  {
+    "slug": "gasp4",
+    "name": "GASP IV",
+    "packageName": "@modelscript/gasp4",
+    "sources": [
+      "languages/gasp4/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "GASP IV syntax error: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-parameter",
+        "severity": "error",
+        "message": "Duplicate PARAM declaration for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Undefined symbol '<name>' referenced in GASP IV expression."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-state-index",
+        "severity": "error",
+        "message": "Invalid GASP IV state/derivative usage: <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "unclosed-subroutine",
+        "severity": "error",
+        "message": "SUBROUTINE '<name>' is missing a terminating END statement."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-fin",
+        "severity": "warning",
+        "message": "GASP IV deck is missing a terminating FIN card."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-state-subroutine",
+        "severity": "warning",
+        "message": "Continuous state equations (SS/DD) appear without a SUBROUTINE STATE block."
+      }
+    ]
+  },
+  {
+    "slug": "hpgl",
+    "name": "HP-GL / HP-GL/2",
+    "packageName": "@modelscript/hpgl",
+    "sources": [
+      "languages/hpgl/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in HP-GL stream: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "malformed-argument",
+        "severity": "error",
+        "message": "Malformed argument '<token>' in HP-GL command '<mnemonic>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "unknown-command",
+        "severity": "error",
+        "message": "Unknown HP-GL / HP-GL/2 command mnemonic '<mnemonic>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "empty-program",
+        "severity": "error",
+        "message": "HP-GL document contains no plotter commands."
+      },
+      {
+        "code": "M3001",
+        "rule": "odd-coordinate-count",
+        "severity": "error",
+        "message": "HP-GL command '<mnemonic>' requires even (X, Y) coordinate pairs, received <count> parameter(s)."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-arity",
+        "severity": "error",
+        "message": "HP-GL command '<mnemonic>' expects <expected> argument(s), received <actual>."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-pen-number",
+        "severity": "error",
+        "message": "Invalid pen carousel number '<pen>' in SP command; expected non-negative integer."
+      },
+      {
+        "code": "M3004",
+        "rule": "invalid-parameter-range",
+        "severity": "error",
+        "message": "Parameter out of valid range in '<mnemonic>': <detail>."
+      },
+      {
+        "code": "M3005",
+        "rule": "invalid-scaling-window",
+        "severity": "error",
+        "message": "Degenerate <mnemonic> window: <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "pen-not-parked",
+        "severity": "warning",
+        "message": "Plotter stream terminates with pen <pen> still selected; add 'SP0;' to park the pen."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-initialize",
+        "severity": "warning",
+        "message": "HP-GL stream does not begin with an 'IN;' initialize command."
+      },
+      {
+        "code": "M4003",
+        "rule": "draw-without-pen",
+        "severity": "warning",
+        "message": "Drawing command '<mnemonic>' issued while pen 0 (no pen) is active; select a pen with 'SPn;' first."
+      }
+    ]
+  },
+  {
+    "slug": "idl",
+    "name": "OMG IDL / Interactive Data",
+    "packageName": "@modelscript/idl",
+    "sources": [
+      "languages/idl/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in IDL source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-block",
+        "severity": "error",
+        "message": "Unclosed <kind> block '<name>' is missing a matching END terminator."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-routine",
+        "severity": "error",
+        "message": "Duplicate <KIND> definition for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Variable '<name>' is referenced before being defined or passed as a parameter."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-array-alloc",
+        "severity": "error",
+        "message": "Invalid array allocation in <fnName>(): <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "domain-error",
+        "severity": "error",
+        "message": "Domain or structural error in IDL routine: <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Assigned variable '<name>' is never referenced, returned, or output."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-end",
+        "severity": "warning",
+        "message": "IDL main program is missing a terminating END statement."
+      }
+    ]
+  },
+  {
+    "slug": "lef-def",
+    "name": "Cadence LEF / DEF",
+    "packageName": "@modelscript/lef-def",
+    "sources": [
+      "languages/lef-def/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "LEF/DEF syntax error: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-block",
+        "severity": "error",
+        "message": "Unclosed <blockKind> block '<name>'; expected 'END'."
+      },
+      {
+        "code": "M1003",
+        "rule": "mismatched-end",
+        "severity": "error",
+        "message": "Mismatched block terminator: expected 'END <expected>', found 'END <actual>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Undefined <kind> '<name>' referenced in <context>."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-geometry",
+        "severity": "error",
+        "message": "Invalid physical geometry for '<target>': <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "count-mismatch",
+        "severity": "error",
+        "message": "DEF section '<section>' declares <declared> item(s), but <actual> item(s) were parsed."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-terminator",
+        "severity": "warning",
+        "message": "LEF/DEF file is missing a terminating '<expected>' statement."
+      }
+    ]
+  },
+  {
+    "slug": "lisp",
+    "name": "Common Lisp",
+    "packageName": "@modelscript/lisp",
+    "sources": [
+      "languages/lisp/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in LISP/Macsyma source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unbalanced-parens",
+        "severity": "error",
+        "message": "Unbalanced parentheses: <detail>."
+      },
+      {
+        "code": "M1003",
+        "rule": "unterminated-comment",
+        "severity": "error",
+        "message": "Unterminated Macsyma block comment '/* ... */'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> definition for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Symbol '<name>' is referenced without a binding in scope."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-special-form",
+        "severity": "error",
+        "message": "Malformed LISP special form '<form>': <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "arity-mismatch",
+        "severity": "error",
+        "message": "Function '<callee>' expects <expected> argument(s), received <actual>."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-symbol",
+        "severity": "warning",
+        "message": "Local binding '<name>' is never referenced."
+      },
+      {
+        "code": "M4002",
+        "rule": "implicit-solve-target",
+        "severity": "info",
+        "message": "Symbolic indeterminate '<name>' is treated as a free unknown."
+      }
+    ]
+  },
+  {
+    "slug": "matlab",
+    "name": "MATLAB / Octave",
+    "packageName": "@modelscript/matlab",
+    "sources": [
+      "languages/matlab/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "MATLAB syntax error: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-block",
+        "severity": "error",
+        "message": "Unclosed '<keyword>' block: missing matching 'end'."
+      },
+      {
+        "code": "M1003",
+        "rule": "unmatched-end",
+        "severity": "error",
+        "message": "Unexpected 'end' keyword with no matching 'for', 'while', 'if', or 'function' block."
+      },
+      {
+        "code": "M1004",
+        "rule": "unclosed-bracket",
+        "severity": "error",
+        "message": "Unclosed '<delimiter>' delimiter in MATLAB expression."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-function",
+        "severity": "error",
+        "message": "Duplicate function declaration '<name>' in M-file."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Undefined variable or function '<name>' referenced in M-file."
+      },
+      {
+        "code": "M3001",
+        "rule": "inconsistent-matrix-row",
+        "severity": "error",
+        "message": "Matrix literal row dimension mismatch: expected <expectedCols> column(s), found <actualCols>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-ode-call",
+        "severity": "error",
+        "message": "Invalid '<solver>' solver invocation: <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "unassigned-function-output",
+        "severity": "warning",
+        "message": "Output variable '<outputName>' of function '<functionName>' may not be assigned."
+      },
+      {
+        "code": "M4002",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Variable '<name>' is assigned but never read."
+      }
+    ]
+  },
+  {
+    "slug": "mimic",
+    "name": "MIMIC",
+    "packageName": "@modelscript/mimic",
+    "sources": [
+      "languages/mimic/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in MIMIC/MIDAS deck: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Symbol '<name>' is referenced without being declared or defined."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-block-arity",
+        "severity": "error",
+        "message": "MIMIC block '<opcode>' expects <expected> argument(s), received <actual>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-fin-limit",
+        "severity": "error",
+        "message": "Invalid FIN(<variable>, <limit>) termination specification: limit must be finite and positive for time."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-end",
+        "severity": "warning",
+        "message": "MIMIC/MIDAS deck is missing a terminating END card."
+      },
+      {
+        "code": "M4002",
+        "rule": "unused-symbol",
+        "severity": "warning",
+        "message": "Declared constant or parameter '<name>' is never referenced in equations."
+      }
+    ]
+  },
+  {
+    "slug": "omola",
+    "name": "Omola",
+    "packageName": "@modelscript/omola",
+    "sources": [
+      "languages/omola/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in OMOLA model: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-end-name",
+        "severity": "error",
+        "message": "END identifier '<actual>' does not match class name '<expected>'."
+      },
+      {
+        "code": "M1003",
+        "rule": "unclosed-class",
+        "severity": "error",
+        "message": "Class '<className>' is missing a terminating END statement."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Symbol '<name>' is referenced in an equation or event without being declared."
+      },
+      {
+        "code": "M3001",
+        "rule": "unbalanced-system",
+        "severity": "error",
+        "message": "Structural error in class '<className>': <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "differential-parameter",
+        "severity": "error",
+        "message": "Cannot differentiate parameter '<name>' using prime notation; declare it as a VARIABLE."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-symbol",
+        "severity": "warning",
+        "message": "Declared <kind> '<name>' is never referenced in equations or events."
+      },
+      {
+        "code": "M4002",
+        "rule": "empty-model",
+        "severity": "warning",
+        "message": "Model '<className>' declares no equations or submodels."
+      }
+    ]
+  },
+  {
+    "slug": "origen",
+    "name": "ORNL ORIGEN",
+    "packageName": "@modelscript/origen",
+    "sources": [
+      "languages/origen/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in ORIGEN deck: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-nuclide",
+        "severity": "error",
+        "message": "Duplicate nuclide ZAI entry '<zai>' in input inventory."
+      },
+      {
+        "code": "M2002",
+        "rule": "missing-input-nuclides",
+        "severity": "error",
+        "message": "ORIGEN deck contains irradiation/decay steps without any input nuclide ZAI inventory."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-zai",
+        "severity": "error",
+        "message": "Invalid ORIGEN ZAI nuclide identifier '<zai>': <reason>."
+      },
+      {
+        "code": "M3002",
+        "rule": "negative-concentration",
+        "severity": "error",
+        "message": "Nuclide '<zai>' has negative mass or concentration (<value>)."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-step-time",
+        "severity": "error",
+        "message": "Invalid <card> step duration (<time>); duration must be positive and finite."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-end",
+        "severity": "warning",
+        "message": "ORIGEN deck is missing a terminating END card."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-out",
+        "severity": "warning",
+        "message": "ORIGEN deck does not specify an OUT output control card."
+      }
+    ]
+  },
+  {
+    "slug": "palasm",
+    "name": "PALASM",
+    "packageName": "@modelscript/palasm",
+    "sources": [
+      "languages/palasm/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "PALASM/ABEL syntax error: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for signal '<name>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-signal",
+        "severity": "error",
+        "message": "Signal '<name>' is referenced without a PIN or NODE declaration."
+      },
+      {
+        "code": "M3001",
+        "rule": "duplicate-pin-number",
+        "severity": "error",
+        "message": "Physical pin <pinNumber> is assigned to both '<firstSignal>' and '<secondSignal>'."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-pin-number",
+        "severity": "error",
+        "message": "Invalid physical pin number <pinNumber> for signal '<signal>' (expected a positive integer)."
+      },
+      {
+        "code": "M3003",
+        "rule": "registered-combinatorial-mismatch",
+        "severity": "warning",
+        "message": "Registered assignment ':=' used on '<signal>' which is explicitly declared combinatorial."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-end",
+        "severity": "warning",
+        "message": "ABEL module '<moduleName>' is missing a terminating END statement."
+      },
+      {
+        "code": "M4002",
+        "rule": "no-equations",
+        "severity": "warning",
+        "message": "PLD design contains no Boolean equations or state transitions."
+      }
+    ]
+  },
+  {
+    "slug": "pds3",
+    "name": "NASA PDS3",
+    "packageName": "@modelscript/pds3",
+    "sources": [
+      "languages/pds3/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in PDS3 ODL label: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-block",
+        "severity": "error",
+        "message": "Unclosed PDS3 <KIND> block '<name>'; expected END_<KIND>."
+      },
+      {
+        "code": "M1003",
+        "rule": "mismatched-block-end",
+        "severity": "error",
+        "message": "Mismatched block terminator '<actualText>'; expected END_<EXPECTEDKIND> = <expectedName>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-keyword",
+        "severity": "error",
+        "message": "Duplicate PDS3 keyword '<key>' in <scope>."
+      },
+      {
+        "code": "M2002",
+        "rule": "unexpected-end-block",
+        "severity": "error",
+        "message": "Unexpected '<terminator>' without a matching open OBJECT or GROUP block."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-pds-version",
+        "severity": "error",
+        "message": "Invalid PDS_VERSION_ID '<version>'; expected 'PDS3'."
+      },
+      {
+        "code": "M3002",
+        "rule": "missing-pds-version",
+        "severity": "error",
+        "message": "Missing required 'PDS_VERSION_ID = PDS3' header attribute in PDS3 ODL label."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-unit-expression",
+        "severity": "error",
+        "message": "Empty or malformed PDS3 unit expression '<<unit>>' on attribute '<key>'."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-end-statement",
+        "severity": "warning",
+        "message": "PDS3 ODL label is missing a terminating 'END' statement."
+      },
+      {
+        "code": "M4002",
+        "rule": "empty-block",
+        "severity": "warning",
+        "message": "PDS3 <KIND> block '<name>' contains no attributes or nested blocks."
+      }
+    ]
+  },
+  {
+    "slug": "plankalkul",
+    "name": "Plankalkül",
+    "packageName": "@modelscript/plankalkul",
+    "sources": [
+      "languages/plankalkul/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in Plankalkul plan: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-plan",
+        "severity": "error",
+        "message": "Plankalkul plan '<planName>' is missing its terminating 'Fin' keyword."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-parameter",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration for '<name>' in plan signature."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-variable",
+        "severity": "error",
+        "message": "Plankalkul variable '<name>' is referenced without declaration or prior assignment."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-type-annotation",
+        "severity": "error",
+        "message": "Invalid Plankalkul type annotation '<rawType>': <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "read-only-input-target",
+        "severity": "error",
+        "message": "Cannot assign to input Vorwert variable '<name>'; assign to intermediate 'Z' or result 'R' variables instead."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Plankalkul variable '<name>' is declared or computed but never read."
+      },
+      {
+        "code": "M4002",
+        "rule": "unassigned-result",
+        "severity": "warning",
+        "message": "Result variable '<name>' declared in plan signature is never assigned via '=> <name>'."
+      }
+    ]
+  },
+  {
+    "slug": "sap",
+    "name": "SAP IV / SAP2000",
+    "packageName": "@modelscript/sap",
+    "sources": [
+      "languages/sap/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in SAP structural model: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unterminated-string",
+        "severity": "error",
+        "message": "Unterminated quoted literal in SAP table record: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-joint",
+        "severity": "error",
+        "message": "Duplicate joint definition '<jointId>' in JOINT COORDINATES."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-joint",
+        "severity": "error",
+        "message": "Joint '<jointId>' referenced in <context> is not defined in JOINT COORDINATES."
+      },
+      {
+        "code": "M2003",
+        "rule": "duplicate-frame",
+        "severity": "error",
+        "message": "Duplicate frame element definition '<frameId>' in CONNECTIVITY - FRAME."
+      },
+      {
+        "code": "M2004",
+        "rule": "duplicate-material",
+        "severity": "error",
+        "message": "Duplicate material definition '<materialName>'."
+      },
+      {
+        "code": "M2005",
+        "rule": "duplicate-load-pattern",
+        "severity": "error",
+        "message": "Duplicate load pattern '<patternName>' in LOAD PATTERNS."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-elastic-modulus",
+        "severity": "error",
+        "message": "Material '<materialName>' must have positive elastic modulus E1 > 0 (got <value>)."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-poisson-ratio",
+        "severity": "error",
+        "message": "Material '<materialName>' has invalid Poisson's ratio U12 = <value>; expected -1.0 < U12 < 0.5."
+      },
+      {
+        "code": "M3003",
+        "rule": "degenerate-frame-element",
+        "severity": "error",
+        "message": "Frame element '<frameId>' connects joint '<jointId>' to itself."
+      },
+      {
+        "code": "M3004",
+        "rule": "zero-length-frame",
+        "severity": "error",
+        "message": "Frame element '<frameId>' between '<jointI>' and '<jointJ>' has zero geometric length."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-end-table-data",
+        "severity": "warning",
+        "message": "SAP2000 table deck is missing a terminating 'END TABLE DATA' marker."
+      },
+      {
+        "code": "M4002",
+        "rule": "empty-model",
+        "severity": "warning",
+        "message": "SAP structural model contains no joints, frame elements, or classic SAP IV cards."
+      }
+    ]
+  },
+  {
+    "slug": "scpi",
+    "name": "SCPI (IEEE 488.2)",
+    "packageName": "@modelscript/scpi",
+    "sources": [
+      "languages/scpi/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in SCPI/IEEE-488.2 sequence: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-string",
+        "severity": "error",
+        "message": "Unterminated string literal on line <line>."
+      },
+      {
+        "code": "M2001",
+        "rule": "unknown-common-command",
+        "severity": "error",
+        "message": "Unknown IEEE-488.2 common command '<cmd>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "invalid-subsystem-header",
+        "severity": "error",
+        "message": "Malformed SCPI subsystem header '<header>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "out-of-range-setpoint",
+        "severity": "error",
+        "message": "Invalid setpoint for '<header>': <detail>."
+      },
+      {
+        "code": "M3002",
+        "rule": "missing-argument",
+        "severity": "error",
+        "message": "SCPI command '<header>' requires at least one parameter argument."
+      },
+      {
+        "code": "M3003",
+        "rule": "query-with-value",
+        "severity": "error",
+        "message": "Invalid query usage for '<header>': <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-initialization",
+        "severity": "warning",
+        "message": "Instrument sequence modifies setpoints or performs measurements without an initial '*RST', '*CLS', or '*IDN?' command."
+      },
+      {
+        "code": "M4002",
+        "rule": "redundant-setpoint",
+        "severity": "warning",
+        "message": "Redundant consecutive setpoint for '<header>' without an intervening measurement, trigger, or '*OPC'/'*WAI'."
+      }
+    ]
+  },
+  {
+    "slug": "sdf",
+    "name": "SDFormat (Gazebo)",
+    "packageName": "@modelscript/sdf",
+    "sources": [
+      "languages/sdf/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in SDF file: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unclosed-expression",
+        "severity": "error",
+        "message": "Unclosed S-expression in SDF file: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-instance",
+        "severity": "error",
+        "message": "Duplicate CELL instance '<instanceName>' in DELAYFILE."
+      },
+      {
+        "code": "M2002",
+        "rule": "missing-celltype",
+        "severity": "error",
+        "message": "CELL '<instanceName>' is missing a required CELLTYPE declaration."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-delay-triple",
+        "severity": "error",
+        "message": "Invalid delay triple '<raw>': <reason>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-timescale",
+        "severity": "error",
+        "message": "Invalid TIMESCALE specification '<raw>'. Expected a positive number with unit (s, ms, us, ns, ps, fs)."
+      },
+      {
+        "code": "M3003",
+        "rule": "negative-delay",
+        "severity": "warning",
+        "message": "Negative path delay (<value>) in '<context>' may cause non-causal timing behavior."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-timescale",
+        "severity": "warning",
+        "message": "DELAYFILE header is missing a TIMESCALE clause; defaulting to 1ns."
+      },
+      {
+        "code": "M4002",
+        "rule": "empty-cell",
+        "severity": "info",
+        "message": "CELL '<instanceName>' contains neither DELAY nor TIMINGCHECK blocks."
+      }
+    ]
+  },
+  {
+    "slug": "simula67",
+    "name": "Simula 67",
+    "packageName": "@modelscript/simula67",
+    "sources": [
+      "languages/simula67/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in SIMULA 67 source: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unbalanced-block",
+        "severity": "error",
+        "message": "Unbalanced BEGIN/END block structure: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-symbol",
+        "severity": "error",
+        "message": "Duplicate <kind> declaration '<name>' in scope '<scope>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Identifier '<name>' is not declared in the current SIMULA 67 scope."
+      },
+      {
+        "code": "M2003",
+        "rule": "undefined-ref-class",
+        "severity": "error",
+        "message": "REF(<className>) on variable '<varName>' references undeclared class '<className>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "discrete-op-outside-simulation",
+        "severity": "error",
+        "message": "Discrete-event primitive '<op>' requires a SIMULATION block or PROCESS class context."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-hold-duration",
+        "severity": "error",
+        "message": "HOLD duration '<raw>' must be a positive time interval (> 0)."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-inspect-target",
+        "severity": "error",
+        "message": "INSPECT target '<target>' must be declared as a REF(...) reference variable."
+      },
+      {
+        "code": "M3004",
+        "rule": "invalid-ref-assignment",
+        "severity": "error",
+        "message": "Invalid assignment '<target> <op> ...': <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "unused-declaration",
+        "severity": "warning",
+        "message": "Declared <kind> '<name>' is never referenced."
+      },
+      {
+        "code": "M4002",
+        "rule": "passivate-outside-process",
+        "severity": "warning",
+        "message": "PASSIVATE called outside a PROCESS class; ensure active coroutine context exists."
+      }
+    ]
+  },
+  {
+    "slug": "spice-kernels",
+    "name": "NAIF SPICE Kernels",
+    "packageName": "@modelscript/spice-kernels",
+    "sources": [
+      "languages/spice-kernels/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in SPICE text kernel: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "unterminated-string",
+        "severity": "error",
+        "message": "Unterminated string literal in SPICE text kernel: <detail>."
+      },
+      {
+        "code": "M1003",
+        "rule": "unclosed-vector",
+        "severity": "error",
+        "message": "Unclosed vector value list '(' for kernel variable '<key>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-assignment",
+        "severity": "error",
+        "message": "Duplicate '=' assignment for kernel variable '<key>'; use '+=' to append elements."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-symbol",
+        "severity": "error",
+        "message": "Undefined SPICE path symbol '<name>' referenced in KERNELS_TO_LOAD."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-kernel-value",
+        "severity": "error",
+        "message": "Invalid value for kernel variable '<key>': <detail>."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-kpl-header",
+        "severity": "warning",
+        "message": "Missing NAIF KPL/<TYPE> architecture header (e.g. KPL/PCK, KPL/FK, KPL/LSK)."
+      },
+      {
+        "code": "M4002",
+        "rule": "long-variable-name",
+        "severity": "warning",
+        "message": "Kernel variable name '<key>' (<len> chars) exceeds the NAIF 32-character limit."
+      },
+      {
+        "code": "M4003",
+        "rule": "unclosed-begindata",
+        "severity": "warning",
+        "message": "SPICE \\begindata section is not terminated by \\begintext."
+      }
+    ]
+  },
+  {
+    "slug": "strudl",
+    "name": "ICES STRUDL",
+    "packageName": "@modelscript/strudl",
+    "sources": [
+      "languages/strudl/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in STRUDL deck: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-joint",
+        "severity": "error",
+        "message": "Duplicate joint declaration for '<jointId>' in JOINT COORDINATES."
+      },
+      {
+        "code": "M2002",
+        "rule": "duplicate-member",
+        "severity": "error",
+        "message": "Duplicate member declaration for '<memberId>' in MEMBER INCIDENCES."
+      },
+      {
+        "code": "M2003",
+        "rule": "undefined-joint",
+        "severity": "error",
+        "message": "Undefined joint '<jointId>' referenced in <context>."
+      },
+      {
+        "code": "M2004",
+        "rule": "undefined-member",
+        "severity": "error",
+        "message": "Undefined member '<memberId>' referenced in <context>."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-material-constant",
+        "severity": "error",
+        "message": "Invalid material constant '<name>' value <value>; expected a strictly positive value."
+      },
+      {
+        "code": "M3002",
+        "rule": "degenerate-member",
+        "severity": "error",
+        "message": "Degenerate structural member '<memberId>': <detail>."
+      },
+      {
+        "code": "M3003",
+        "rule": "no-supports",
+        "severity": "error",
+        "message": "Structural model has no SUPPORT joints; stiffness matrix would be singular."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-finish",
+        "severity": "warning",
+        "message": "STRUDL deck is missing a terminating FINISH command."
+      },
+      {
+        "code": "M4002",
+        "rule": "missing-analysis",
+        "severity": "warning",
+        "message": "STRUDL deck defines structural geometry without a STIFFNESS ANALYSIS command."
+      }
+    ]
+  },
+  {
+    "slug": "tle",
+    "name": "NORAD TLE / 3LE",
+    "packageName": "@modelscript/tle",
+    "sources": [
+      "languages/tle/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in NORAD TLE deck: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "invalid-line-length",
+        "severity": "error",
+        "message": "TLE Line <lineNumber> must be exactly 69 columns wide, found <actualLength>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-catalog-entry",
+        "severity": "error",
+        "message": "Duplicate NORAD catalog number '<catalogNumber>' in TLE catalog."
+      },
+      {
+        "code": "M2002",
+        "rule": "catalog-number-mismatch",
+        "severity": "error",
+        "message": "Catalog number mismatch between Line 1 (<line1Cat>) and Line 2 (<line2Cat>)."
+      },
+      {
+        "code": "M3001",
+        "rule": "checksum-mismatch",
+        "severity": "error",
+        "message": "Modulo-10 checksum mismatch on TLE Line <lineNumber>: expected <expected>, found <actual>."
+      },
+      {
+        "code": "M3002",
+        "rule": "element-out-of-range",
+        "severity": "error",
+        "message": "Orbital element '<field>' value <value> is outside valid domain <range>."
+      },
+      {
+        "code": "M4001",
+        "rule": "high-eccentricity-or-decay",
+        "severity": "warning",
+        "message": "Orbital regime warning: <detail>."
+      },
+      {
+        "code": "M4002",
+        "rule": "legacy-ephemeris-type",
+        "severity": "warning",
+        "message": "Non-standard ephemeris type '<ephemerisType>' (0 is standard SGP4/SDP4)."
+      }
+    ]
+  },
+  {
+    "slug": "vtk",
+    "name": "VTK Legacy",
+    "packageName": "@modelscript/vtk",
+    "sources": [
+      "languages/vtk/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in Legacy VTK file: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "missing-header",
+        "severity": "error",
+        "message": "Missing or invalid Legacy VTK header '# vtk DataFile Version x.y' on line 1."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-field",
+        "severity": "error",
+        "message": "Duplicate field '<name>' declared in <section> section."
+      },
+      {
+        "code": "M2002",
+        "rule": "missing-dataset",
+        "severity": "error",
+        "message": "Missing or invalid VTK structural directive: <detail>."
+      },
+      {
+        "code": "M3001",
+        "rule": "count-mismatch",
+        "severity": "error",
+        "message": "Count mismatch in <section>: expected <expected>, found <actual>."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-cell-index",
+        "severity": "error",
+        "message": "Cell vertex index <index> is out of bounds for mesh with <pointCount> points."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-lookup-table",
+        "severity": "warning",
+        "message": "SCALARS field '<name>' has no explicit LOOKUP_TABLE declaration; assuming 'default'."
+      },
+      {
+        "code": "M4002",
+        "rule": "non-ascii-format",
+        "severity": "warning",
+        "message": "VTK format '<format>' is not ASCII; binary payloads are only partially inspected."
+      }
+    ]
+  },
+  {
+    "slug": "zemax",
+    "name": "Zemax ZMX",
+    "packageName": "@modelscript/zemax",
+    "sources": [
+      "languages/zemax/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error in Zemax/CODE V lens prescription: <detail>."
+      },
+      {
+        "code": "M1002",
+        "rule": "invalid-numeric-data",
+        "severity": "error",
+        "message": "Invalid numeric argument for '<directive>': <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-surface",
+        "severity": "error",
+        "message": "Duplicate optical surface index 'SURF <index>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "surface-out-of-context",
+        "severity": "error",
+        "message": "Surface attribute '<directive>' appears before any SURF/S surface declaration."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-aperture",
+        "severity": "error",
+        "message": "Entrance pupil diameter (ENPD/EPD) must be strictly positive (got <value>)."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-wavelength",
+        "severity": "error",
+        "message": "Optical wavelength must be strictly positive (got <value>)."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-surface-geometry",
+        "severity": "error",
+        "message": "Invalid geometry on surface <surfaceIndex>: <detail>."
+      },
+      {
+        "code": "M3004",
+        "rule": "missing-surfaces",
+        "severity": "error",
+        "message": "Lens prescription defines no optical surfaces (SURF/S)."
+      },
+      {
+        "code": "M4001",
+        "rule": "missing-aperture",
+        "severity": "warning",
+        "message": "Lens prescription omits entrance pupil diameter (ENPD/EPD); paraxial F-number will use fallback aperture."
+      },
+      {
+        "code": "M4002",
+        "rule": "unknown-glass",
+        "severity": "warning",
+        "message": "Unrecognized glass catalog material '<glassName>' on surface <surfaceIndex>; defaulting refractive index to 1.50."
+      }
+    ]
+  },
+  {
+    "slug": "citygml",
+    "name": "OGC CityGML",
+    "packageName": "@modelscript/citygml",
+    "sources": [
+      "languages/citygml/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "CityGML XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched closing tag '</<closeName>>' for opening tag '<<openName>>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-lod-tag",
+        "severity": "error",
+        "message": "Invalid or non-standard CityGML LoD representation tag '<<tagName>>'; expected <lod1Solid>..<lod4Solid>."
+      },
+      {
+        "code": "M3002",
+        "rule": "negative-measured-height",
+        "severity": "error",
+        "message": "Invalid <measuredHeight> value '<rawValue>'; expected a non-negative finite height."
+      },
+      {
+        "code": "M4001",
+        "rule": "unclosed-linear-ring",
+        "severity": "error",
+        "message": "Unclosed <LinearRing>: first vertex (<firstVertex>) does not match last vertex (<lastVertex>)."
+      },
+      {
+        "code": "M4002",
+        "rule": "invalid-poslist-3d",
+        "severity": "error",
+        "message": "Invalid 3D <posList> coordinate count (<count>); expected a multiple of 3 with at least 12 values."
+      }
+    ]
+  },
+  {
+    "slug": "cidoc-crm",
+    "name": "CIDOC-CRM",
+    "packageName": "@modelscript/cidoc-crm",
+    "sources": [
+      "languages/cidoc-crm/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "CRM1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "CIDOC-CRM syntax error near '<snippet>'."
+      },
+      {
+        "code": "CRM2001",
+        "rule": "unknown-crm-class",
+        "severity": "error",
+        "message": "Unknown CIDOC-CRM / LRMoo class '<className>'."
+      },
+      {
+        "code": "CRM2002",
+        "rule": "unknown-crm-property",
+        "severity": "error",
+        "message": "Unknown CIDOC-CRM / LRMoo property '<propName>'."
+      },
+      {
+        "code": "CRM2003",
+        "rule": "undefined-entity",
+        "severity": "error",
+        "message": "Referenced entity '<entityId>' is not declared in this document."
+      },
+      {
+        "code": "CRM2004",
+        "rule": "duplicate-entity",
+        "severity": "warning",
+        "message": "Entity or timespan '<entityId>' is declared more than once."
+      },
+      {
+        "code": "CRM3001",
+        "rule": "domain-mismatch",
+        "severity": "error",
+        "message": "Subject '<subjectId>' of class '<actualClass>' is not compatible with domain '<expectedDomain>' of property '<propName>'."
+      },
+      {
+        "code": "CRM3002",
+        "rule": "range-mismatch",
+        "severity": "error",
+        "message": "Object '<objectLabel>' (<actualClass>) is not compatible with range '<expectedRange>' of property '<propName>'."
+      },
+      {
+        "code": "CRM4001",
+        "rule": "temporal-anachronism",
+        "severity": "error",
+        "message": "Temporal anachronism: activity '<activityId>' (<activitySpan>) involves '<personId>' outside lifespan (<lifespan>)."
+      },
+      {
+        "code": "CRM4002",
+        "rule": "invalid-edtf",
+        "severity": "error",
+        "message": "Invalid EDTF date or interval expression '<edtf>'."
+      }
+    ]
+  },
+  {
+    "slug": "conllu",
+    "name": "CoNLL-U",
+    "packageName": "@modelscript/conllu",
+    "sources": [
+      "languages/conllu/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "C1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "CoNLL-U syntax error near '<snippet>'."
+      },
+      {
+        "code": "C2001",
+        "rule": "wrong-column-count",
+        "severity": "error",
+        "message": "Expected 10 tab-separated columns on line <lineNumber>, found <found>."
+      },
+      {
+        "code": "C2002",
+        "rule": "invalid-upos",
+        "severity": "error",
+        "message": "Invalid UD v2 UPOS tag '<upos>' on token '<tokenId>'."
+      },
+      {
+        "code": "C3001",
+        "rule": "head-out-of-range",
+        "severity": "error",
+        "message": "HEAD index '<head>' on token '<tokenId>' is out of range (expected 0..<maxId>)."
+      },
+      {
+        "code": "C3002",
+        "rule": "dependency-cycle",
+        "severity": "error",
+        "message": "Dependency cycle detected in sentence: <cyclePath>."
+      },
+      {
+        "code": "C3003",
+        "rule": "missing-root",
+        "severity": "error",
+        "message": "Sentence <sentenceIndex>1 has no root token (HEAD = 0)."
+      },
+      {
+        "code": "C3004",
+        "rule": "multiple-roots",
+        "severity": "error",
+        "message": "Sentence <value> has multiple root tokens (HEAD = 0): <value>."
+      }
+    ]
+  },
+  {
+    "slug": "tei",
+    "name": "TEI P5 / EpiDoc",
+    "packageName": "@modelscript/tei",
+    "sources": [
+      "languages/tei/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "TEI XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched closing tag '</<closeName>>' for opening tag '<<openName>>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "undeclared-witness",
+        "severity": "error",
+        "message": "Undeclared witness siglum '<siglum>' referenced in @wit attribute."
+      },
+      {
+        "code": "M2002",
+        "rule": "broken-reference",
+        "severity": "error",
+        "message": "Broken internal reference '#<targetId>' in @<attrName> attribute."
+      },
+      {
+        "code": "M3001",
+        "rule": "missing-tei-header",
+        "severity": "error",
+        "message": "Missing required <teiHeader> element inside <TEI>."
+      },
+      {
+        "code": "M3002",
+        "rule": "empty-app",
+        "severity": "error",
+        "message": "Empty <app> apparatus entry must contain at least one <lem> or <rdg>."
+      },
+      {
+        "code": "M4001",
+        "rule": "invalid-gap-attribute",
+        "severity": "error",
+        "message": "Invalid <gap> attribute @<attrName>='<value>'; expected a positive numeric value."
+      }
+    ]
+  },
+  {
+    "slug": "mei",
+    "name": "MEI XML",
+    "packageName": "@modelscript/mei",
+    "sources": [
+      "languages/mei/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "MEI1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "MEI XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "MEI1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched MEI XML closing tag '</<closeTag>>' for '<<openTag>>'."
+      },
+      {
+        "code": "MEI2001",
+        "rule": "invalid-pname",
+        "severity": "error",
+        "message": "Invalid MEI '@pname' value '<pname>'; expected a pitch name in 'a'..'g'."
+      },
+      {
+        "code": "MEI2002",
+        "rule": "invalid-oct",
+        "severity": "error",
+        "message": "Invalid MEI '@oct' value '<oct>'; expected an integer octave in '0'..'9'."
+      },
+      {
+        "code": "MEI3001",
+        "rule": "empty-measure",
+        "severity": "error",
+        "message": "Empty MEI '<measure>' (<measureLabel>) contains no notational events."
+      },
+      {
+        "code": "MEI3002",
+        "rule": "measure-duration-mismatch",
+        "severity": "error",
+        "message": "Duration mismatch in measure <measureLabel> (staff <staffLabel>, layer <layerLabel>): got <actual>, expected <expected>."
+      },
+      {
+        "code": "MEI4001",
+        "rule": "parallel-fifths",
+        "severity": "warning",
+        "message": "Parallel fifths between <voiceA> and <voiceB> in measure <measureLabel> (<detail>)."
+      },
+      {
+        "code": "MEI4002",
+        "rule": "parallel-octaves",
+        "severity": "warning",
+        "message": "Parallel octaves between <voiceA> and <voiceB> in measure <measureLabel> (<detail>)."
+      }
+    ]
+  },
+  {
+    "slug": "abc",
+    "name": "ABC Notation",
+    "packageName": "@modelscript/abc",
+    "sources": [
+      "languages/abc/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "ABC1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "ABC syntax error near '<snippet>'."
+      },
+      {
+        "code": "ABC2001",
+        "rule": "missing-required-header",
+        "severity": "error",
+        "message": "Missing required ABC tune header '<field>:'."
+      },
+      {
+        "code": "ABC2002",
+        "rule": "invalid-meter",
+        "severity": "error",
+        "message": "Invalid ABC 'M:' meter '<value>'; expected 'C', 'C|', 'none', or '<num>/<den>'."
+      },
+      {
+        "code": "ABC2003",
+        "rule": "invalid-unit-length",
+        "severity": "error",
+        "message": "Invalid ABC 'L:' unit note length '<value>'; expected '1/<power-of-2>' (e.g. '1/8', '1/16')."
+      },
+      {
+        "code": "ABC3001",
+        "rule": "bar-duration-mismatch",
+        "severity": "error",
+        "message": "Bar <barNumber> duration mismatch: got <actual> whole note(s), expected <expected>."
+      }
+    ]
+  },
+  {
+    "slug": "humdrum",
+    "name": "Humdrum **kern",
+    "packageName": "@modelscript/humdrum",
+    "sources": [
+      "languages/humdrum/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "H1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "Humdrum syntax error near '<snippet>'."
+      },
+      {
+        "code": "H2001",
+        "rule": "inconsistent-spine-count",
+        "severity": "error",
+        "message": "Expected <expected> spine column(s) on line <line>, found <found>."
+      },
+      {
+        "code": "H2002",
+        "rule": "missing-spine-terminator",
+        "severity": "error",
+        "message": "Missing '*-' spine terminator (<openSpines> active spine(s) still open at end of stream)."
+      },
+      {
+        "code": "H3001",
+        "rule": "invalid-kern-token",
+        "severity": "error",
+        "message": "Invalid **kern token '<token>' in spine <spineIndex>1: <reason>."
+      },
+      {
+        "code": "H4001",
+        "rule": "parallel-fifths-octaves",
+        "severity": "warning",
+        "message": "Parallel <kind> detected between spines <spineA>1 and <spineB>1 (<prevPair> -> <currPair>)."
+      }
+    ]
+  },
+  {
+    "slug": "lilypond",
+    "name": "GNU LilyPond",
+    "packageName": "@modelscript/lilypond",
+    "sources": [
+      "languages/lilypond/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "LY1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "LilyPond syntax error near '<snippet>'."
+      },
+      {
+        "code": "LY1002",
+        "rule": "unclosed-block",
+        "severity": "error",
+        "message": "Unclosed or unmatched LilyPond '<delimiter>' block."
+      },
+      {
+        "code": "LY2001",
+        "rule": "missing-version",
+        "severity": "warning",
+        "message": "Missing '\\version \"...\"' statement; add a LilyPond version header (e.g. '\\version \"2.24.0\"')."
+      },
+      {
+        "code": "LY3001",
+        "rule": "invalid-pitch-duration",
+        "severity": "error",
+        "message": "Invalid LilyPond pitch/duration token '<token>': <reason>."
+      },
+      {
+        "code": "LY3002",
+        "rule": "bar-duration-mismatch",
+        "severity": "error",
+        "message": "Bar check failed at bar <barNumber>: got <actual> whole note(s), expected <expected>."
+      }
+    ]
+  },
+  {
+    "slug": "musicxml",
+    "name": "MusicXML",
+    "packageName": "@modelscript/musicxml",
+    "sources": [
+      "languages/musicxml/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "MXML1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "MusicXML syntax error near '<snippet>'."
+      },
+      {
+        "code": "MXML1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched MusicXML closing tag '</<closeTag>>' for '<<openTag>>'."
+      },
+      {
+        "code": "MXML2001",
+        "rule": "undeclared-part",
+        "severity": "error",
+        "message": "Undeclared MusicXML '<part id=\"<partId>\">' is not listed in '<part-list>'."
+      },
+      {
+        "code": "MXML2002",
+        "rule": "invalid-step",
+        "severity": "error",
+        "message": "Invalid MusicXML '<step>' value '<step>'; expected a pitch step in 'A'..'G'."
+      },
+      {
+        "code": "MXML2003",
+        "rule": "invalid-octave",
+        "severity": "error",
+        "message": "Invalid MusicXML '<octave>' value '<octave>'; expected an integer octave in '0'..'9'."
+      },
+      {
+        "code": "MXML3001",
+        "rule": "measure-duration-mismatch",
+        "severity": "error",
+        "message": "Duration mismatch in part '<partId>' measure <measureNumber>: got <actual> division(s), expected <expected> (<divisions>*<beats>*4/<beat-type>)."
+      }
+    ]
+  },
+  {
+    "slug": "annisql",
+    "name": "ANNIS Query Language",
+    "packageName": "@modelscript/annisql",
+    "sources": [
+      "languages/annisql/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "AQL1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "ANNISQL syntax error near '<snippet>'."
+      },
+      {
+        "code": "AQL2001",
+        "rule": "undefined-node-ref",
+        "severity": "error",
+        "message": "Undefined node reference '<ref>': query defines only <nodeCount> node(s)."
+      },
+      {
+        "code": "AQL2002",
+        "rule": "empty-query",
+        "severity": "error",
+        "message": "Empty ANNISQL query; expected at least one node expression or constraint."
+      },
+      {
+        "code": "AQL3001",
+        "rule": "invalid-regex",
+        "severity": "error",
+        "message": "Invalid regular expression '/<pattern>/': <detail>"
+      }
+    ]
+  },
+  {
+    "slug": "cqp",
+    "name": "CQP Corpus Query",
+    "packageName": "@modelscript/cqp",
+    "sources": [
+      "languages/cqp/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "CQP1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "CQP syntax error near '<snippet>'."
+      },
+      {
+        "code": "CQP2001",
+        "rule": "unknown-within-tag",
+        "severity": "error",
+        "message": "Unknown structural 'within' tag '<tagName>'."
+      },
+      {
+        "code": "CQP2002",
+        "rule": "empty-query",
+        "severity": "error",
+        "message": "Empty CQP query; expected at least one token pattern or query expression."
+      },
+      {
+        "code": "CQP3001",
+        "rule": "invalid-regex",
+        "severity": "error",
+        "message": "Invalid regular expression '<pattern>': <detail>"
+      },
+      {
+        "code": "CQP3002",
+        "rule": "invalid-quantifier",
+        "severity": "error",
+        "message": "Invalid quantifier bounds '{<min>,<max>}': minimum exceeds maximum."
+      }
+    ]
+  },
+  {
+    "slug": "cldf",
+    "name": "CLDF",
+    "packageName": "@modelscript/cldf",
+    "sources": [
+      "languages/cldf/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "CLDF1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "CLDF JSON syntax error near '<snippet>'."
+      },
+      {
+        "code": "CLDF2001",
+        "rule": "missing-context",
+        "severity": "error",
+        "message": "CLDF '@context' error: <detail>"
+      },
+      {
+        "code": "CLDF2002",
+        "rule": "missing-conforms-to",
+        "severity": "error",
+        "message": "CLDF 'dc:conformsTo' error: <detail>"
+      },
+      {
+        "code": "CLDF2003",
+        "rule": "missing-tables",
+        "severity": "error",
+        "message": "CLDF metadata is missing required 'tables' array property."
+      },
+      {
+        "code": "CLDF3001",
+        "rule": "invalid-foreign-key",
+        "severity": "error",
+        "message": "Invalid CLDF foreignKeys reference: <detail>"
+      }
+    ]
+  },
+  {
+    "slug": "elan",
+    "name": "ELAN EAF",
+    "packageName": "@modelscript/elan",
+    "sources": [
+      "languages/elan/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "ELAN1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "ELAN EAF XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "ELAN1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched closing tag '</<closeName>>' for opening tag '<<openName>>'."
+      },
+      {
+        "code": "ELAN2001",
+        "rule": "undefined-time-slot",
+        "severity": "error",
+        "message": "Undefined time slot '<slotId>' referenced in '<attrName>'."
+      },
+      {
+        "code": "ELAN2002",
+        "rule": "missing-parent-tier",
+        "severity": "error",
+        "message": "Tier '<tierId>' references missing PARENT_REF target tier '<parentRef>'."
+      },
+      {
+        "code": "ELAN2003",
+        "rule": "undefined-annotation-ref",
+        "severity": "error",
+        "message": "Annotation '<annId>' references undefined ANNOTATION_REF target '<refId>'."
+      },
+      {
+        "code": "ELAN3001",
+        "rule": "inverted-time-interval",
+        "severity": "error",
+        "message": "Inverted time interval in annotation '<annId>': <slot1> (<t1>) > <slot2> (<t2>)."
+      },
+      {
+        "code": "ELAN4001",
+        "rule": "duplicate-time-slot-id",
+        "severity": "error",
+        "message": "Duplicate TIME_SLOT_ID '<slotId>'."
+      },
+      {
+        "code": "ELAN4002",
+        "rule": "duplicate-annotation-id",
+        "severity": "error",
+        "message": "Duplicate ANNOTATION_ID '<annId>'."
+      }
+    ]
+  },
+  {
+    "slug": "textgrid",
+    "name": "Praat TextGrid",
+    "packageName": "@modelscript/textgrid",
+    "sources": [
+      "languages/textgrid/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "TG1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "TextGrid syntax error near '<snippet>'."
+      },
+      {
+        "code": "TG2001",
+        "rule": "invalid-bounds",
+        "severity": "error",
+        "message": "Invalid time bounds in <scope>: xmin (<xmin>) exceeds xmax (<xmax>)."
+      },
+      {
+        "code": "TG2002",
+        "rule": "tier-out-of-bounds",
+        "severity": "error",
+        "message": "Tier '<tierName>' bounds [<tierMin>, <tierMax>] exceed global TextGrid range [<docMin>, <docMax>]."
+      },
+      {
+        "code": "TG2003",
+        "rule": "interval-overlap-or-order",
+        "severity": "error",
+        "message": "Interval or point ordering/overlap error in tier '<tierName>': <detail>"
+      },
+      {
+        "code": "TG2004",
+        "rule": "size-mismatch",
+        "severity": "error",
+        "message": "Size mismatch in <scope>: declared size <declared>, found <actual>."
+      }
+    ]
+  },
+  {
+    "slug": "ontolex",
+    "name": "OntoLex-Lemon",
+    "packageName": "@modelscript/ontolex",
+    "sources": [
+      "languages/ontolex/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "ONT1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "OntoLex syntax error near '<snippet>'."
+      },
+      {
+        "code": "ONT2001",
+        "rule": "missing-canonical-form",
+        "severity": "error",
+        "message": "Lexical entry '<entryId>' is missing a required 'canonical' form."
+      },
+      {
+        "code": "ONT2002",
+        "rule": "duplicate-id",
+        "severity": "error",
+        "message": "Duplicate <kind> identifier '<id>'."
+      },
+      {
+        "code": "ONT2003",
+        "rule": "undefined-lexicon-ref",
+        "severity": "error",
+        "message": "Undefined lexicon reference '<lexiconId>'."
+      },
+      {
+        "code": "ONT2004",
+        "rule": "undefined-sense-ref",
+        "severity": "error",
+        "message": "Undefined sense reference '<senseId>'."
+      },
+      {
+        "code": "ONT3001",
+        "rule": "invalid-bcp47-tag",
+        "severity": "error",
+        "message": "Invalid BCP-47 language tag '<tag>'."
+      }
+    ]
+  },
+  {
+    "slug": "lmnl",
+    "name": "LMNL",
+    "packageName": "@modelscript/lmnl",
+    "sources": [
+      "languages/lmnl/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "LMNL syntax error near '<snippet>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "unclosed-tag",
+        "severity": "error",
+        "message": "Unclosed LMNL range tag '[<tagName>}'."
+      },
+      {
+        "code": "M2002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched LMNL closing tag '{<closeName>]' does not match open tag '[<expectedName>}'."
+      },
+      {
+        "code": "M2003",
+        "rule": "malformed-annotation",
+        "severity": "error",
+        "message": "Malformed LMNL annotation: <detail>."
+      }
+    ]
+  },
+  {
+    "slug": "tagml",
+    "name": "TAGML",
+    "packageName": "@modelscript/tagml",
+    "sources": [
+      "languages/tagml/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "TAGML syntax error near '<snippet>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "unclosed-tag",
+        "severity": "error",
+        "message": "Unclosed TAGML opening tag '[<tagName>>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched TAGML closing tag '<<closeName>]' does not match open tag '[<expectedName>>'."
+      },
+      {
+        "code": "M2003",
+        "rule": "mismatched-layer",
+        "severity": "error",
+        "message": "Layer mismatch on closing tag '<<tagName>+<value>]'; expected '+<value>'."
+      },
+      {
+        "code": "M2004",
+        "rule": "invalid-milestone",
+        "severity": "error",
+        "message": "Invalid TAGML milestone syntax: <detail>."
+      },
+      {
+        "code": "M3001",
+        "rule": "duplicate-id",
+        "severity": "error",
+        "message": "Duplicate @id='<idValue>' attribute in TAGML document."
+      }
+    ]
+  },
+  {
+    "slug": "cts",
+    "name": "CITE / CTS Exchange",
+    "packageName": "@modelscript/cts",
+    "sources": [
+      "languages/cts/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "CEX syntax error: <detail>."
+      },
+      {
+        "code": "M2001",
+        "rule": "unknown-block-header",
+        "severity": "error",
+        "message": "Unknown CEX block header '#!<header>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "malformed-cts-urn",
+        "severity": "error",
+        "message": "Malformed CTS URN '<urn>': <reason>."
+      },
+      {
+        "code": "M3002",
+        "rule": "duplicate-passage-urn",
+        "severity": "error",
+        "message": "Duplicate passage URN '<urn>' in #!ctsdata block."
+      },
+      {
+        "code": "M3003",
+        "rule": "empty-text-passage",
+        "severity": "warning",
+        "message": "Empty text passage for CTS URN '<urn>' in #!ctsdata."
+      }
+    ]
+  },
+  {
+    "slug": "bibtex",
+    "name": "BibTeX / BibLaTeX",
+    "packageName": "@modelscript/bibtex",
+    "sources": [
+      "languages/bibtex/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "BibTeX syntax error near '<snippet>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "duplicate-citation-key",
+        "severity": "error",
+        "message": "Duplicate citation key '<key>'."
+      },
+      {
+        "code": "M2002",
+        "rule": "undefined-macro",
+        "severity": "error",
+        "message": "Undefined @string macro '<macroName>' referenced in field '<fieldName>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "missing-required-field",
+        "severity": "error",
+        "message": "Entry '<key>' of type @<entryType> is missing required field '<fieldDesc>'."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-year-or-edtf",
+        "severity": "error",
+        "message": "Invalid <fieldName> value '<value>'; expected a valid year or ISO 8601-2 EDTF expression."
+      }
+    ]
+  },
+  {
+    "slug": "ris",
+    "name": "RIS Citations",
+    "packageName": "@modelscript/ris",
+    "sources": [
+      "languages/ris/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "RIS syntax error near '<snippet>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "malformed-tag-line",
+        "severity": "error",
+        "message": "Malformed RIS tag line '<line>'; expected 'XX - value' (matching ^[A-Z0-9]{2} - )."
+      },
+      {
+        "code": "M3001",
+        "rule": "missing-ty",
+        "severity": "error",
+        "message": "RIS record is missing opening 'TY - ' (type of reference) tag."
+      },
+      {
+        "code": "M3002",
+        "rule": "missing-er",
+        "severity": "error",
+        "message": "RIS record of type '<refType>' is missing closing 'ER - ' terminator."
+      },
+      {
+        "code": "M3003",
+        "rule": "invalid-year",
+        "severity": "error",
+        "message": "Invalid publication year '<value>' in '<tag>' tag; expected YYYY or YYYY/MM/DD/."
+      }
+    ]
+  },
+  {
+    "slug": "mods",
+    "name": "LOC MODS XML",
+    "packageName": "@modelscript/mods",
+    "sources": [
+      "languages/mods/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "MODS XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched closing tag '</<closeName>>' for opening tag '<<openName>>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "missing-title-info",
+        "severity": "error",
+        "message": "Missing required <titleInfo> element inside <mods>."
+      },
+      {
+        "code": "M3002",
+        "rule": "missing-title",
+        "severity": "error",
+        "message": "Missing required <title> element inside <titleInfo>."
+      },
+      {
+        "code": "M4001",
+        "rule": "invalid-role-term",
+        "severity": "error",
+        "message": "Invalid <roleTerm>: <detail>."
+      }
+    ]
+  },
+  {
+    "slug": "eac-cpf",
+    "name": "EAC-CPF",
+    "packageName": "@modelscript/eac-cpf",
+    "sources": [
+      "languages/eac-cpf/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "EAC-CPF XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched closing tag '</<closeName>>' for opening tag '<<openName>>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "missing-control",
+        "severity": "error",
+        "message": "Missing required <control> element inside <eac-cpf>."
+      },
+      {
+        "code": "M3002",
+        "rule": "missing-cpf-description",
+        "severity": "error",
+        "message": "Missing required <cpfDescription> element inside <eac-cpf>."
+      },
+      {
+        "code": "M3003",
+        "rule": "missing-identity",
+        "severity": "error",
+        "message": "Missing required <identity> element inside <cpfDescription>."
+      },
+      {
+        "code": "M4001",
+        "rule": "invalid-entity-type",
+        "severity": "error",
+        "message": "Invalid <entityType> value '<value>'; expected one of <value>."
+      },
+      {
+        "code": "M4002",
+        "rule": "inverted-exist-dates",
+        "severity": "error",
+        "message": "Inverted <existDates> range: <fromDate> '<fromDate>' is later than <toDate> '<toDate>'."
+      }
+    ]
+  },
+  {
+    "slug": "ead3",
+    "name": "EAD3",
+    "packageName": "@modelscript/ead3",
+    "sources": [
+      "languages/ead3/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "EAD3 XML syntax error near '<snippet>'."
+      },
+      {
+        "code": "M1002",
+        "rule": "mismatched-tag",
+        "severity": "error",
+        "message": "Mismatched closing tag '</<closeName>>' for opening tag '<<openName>>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "missing-control",
+        "severity": "error",
+        "message": "Missing required <control> element inside <ead>."
+      },
+      {
+        "code": "M3002",
+        "rule": "missing-archdesc",
+        "severity": "error",
+        "message": "Missing required <archdesc> element inside <ead>."
+      },
+      {
+        "code": "M3003",
+        "rule": "missing-did",
+        "severity": "error",
+        "message": "Missing required <did> element inside <<containerTag>>."
+      },
+      {
+        "code": "M3004",
+        "rule": "missing-unittitle",
+        "severity": "error",
+        "message": "Missing required <unittitle> element inside <did> of <<containerTag>>."
+      },
+      {
+        "code": "M4001",
+        "rule": "invalid-level",
+        "severity": "error",
+        "message": "Invalid @level='<value>' on <<tagName>>; expected one of <value>."
+      }
+    ]
+  },
+  {
+    "slug": "edtf",
+    "name": "ISO 8601-2 EDTF",
+    "packageName": "@modelscript/edtf",
+    "sources": [
+      "languages/edtf/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "EDTF syntax error near '<snippet>'."
+      },
+      {
+        "code": "M2001",
+        "rule": "inverted-interval",
+        "severity": "error",
+        "message": "Inverted EDTF interval: start '<start>' is later than end '<end>'."
+      },
+      {
+        "code": "M3001",
+        "rule": "invalid-month",
+        "severity": "error",
+        "message": "Invalid EDTF month '<month>'; expected 01-12 or season 21-24."
+      },
+      {
+        "code": "M3002",
+        "rule": "invalid-day",
+        "severity": "error",
+        "message": "Invalid EDTF day '<day>' in '<context>'."
+      },
+      {
+        "code": "M3003",
+        "rule": "malformed-qualifier",
+        "severity": "error",
+        "message": "Malformed EDTF qualifier '<qualifier>'."
+      }
+    ]
+  },
+  {
+    "slug": "fountain",
+    "name": "Fountain",
+    "packageName": "@modelscript/fountain",
+    "sources": [
+      "languages/fountain/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "F1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "Fountain syntax error near '<snippet>'."
+      },
+      {
+        "code": "F2001",
+        "rule": "malformed-scene-heading",
+        "severity": "error",
+        "message": "Empty or malformed scene heading '<heading>' (expected location after scene prefix)."
+      },
+      {
+        "code": "F2002",
+        "rule": "empty-title-key",
+        "severity": "warning",
+        "message": "Malformed or empty title-page entry '<line>' (expected 'Key: Value')."
+      },
+      {
+        "code": "F3001",
+        "rule": "orphan-dialogue",
+        "severity": "error",
+        "message": "Dialogue or parenthetical '<snippet>' has no preceding character cue."
+      }
+    ]
+  },
+  {
+    "slug": "gedcom",
+    "name": "GEDCOM 5.5/7.0",
+    "packageName": "@modelscript/gedcom",
+    "sources": [
+      "languages/gedcom/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "G1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "GEDCOM syntax error near '<snippet>'."
+      },
+      {
+        "code": "G2001",
+        "rule": "missing-header-or-trailer",
+        "severity": "error",
+        "message": "Missing required top-level '0 <missing>' record."
+      },
+      {
+        "code": "G3001",
+        "rule": "broken-xref",
+        "severity": "error",
+        "message": "Broken pointer reference '<xref>' on tag '<tag>' (no matching level-0 record)."
+      },
+      {
+        "code": "G4001",
+        "rule": "ancestor-cycle",
+        "severity": "error",
+        "message": "Parent-child ancestor cycle detected: <cyclePath>."
+      },
+      {
+        "code": "G4002",
+        "rule": "chronological-anachronism",
+        "severity": "error",
+        "message": "Chronological anachronism: child '<childId>' (born <childDate>) is recorded before parent '<parentId>' (born <parentDate>)."
+      }
+    ]
+  },
+  {
+    "slug": "harris-matrix",
+    "name": "Harris Matrix",
+    "packageName": "@modelscript/harris-matrix",
+    "sources": [
+      "languages/harris-matrix/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "HM1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "Harris Matrix syntax error near '<snippet>'."
+      },
+      {
+        "code": "HM2001",
+        "rule": "duplicate-unit",
+        "severity": "error",
+        "message": "Duplicate stratigraphic unit '<unitId>'."
+      },
+      {
+        "code": "HM2002",
+        "rule": "undefined-context",
+        "severity": "error",
+        "message": "Undefined context ID '<targetId>' referenced in '<relation>' of unit '<unitId>'."
+      },
+      {
+        "code": "HM2003",
+        "rule": "self-reference",
+        "severity": "error",
+        "message": "Stratigraphic unit '<unitId>' cannot reference itself in '<relation>'."
+      },
+      {
+        "code": "HM3001",
+        "rule": "stratigraphic-cycle",
+        "severity": "error",
+        "message": "Stratigraphic cycle detected (including cuts/equal relations): <cyclePath>."
+      },
+      {
+        "code": "HM4001",
+        "rule": "chronological-inversion",
+        "severity": "error",
+        "message": "Chronological inversion: unit '<laterId>' (<laterEdtf>) is stratigraphically later than '<earlierId>' (<earlierEdtf>) via '<relation>', but dates strictly earlier."
+      }
+    ]
+  },
+  {
+    "slug": "iiif",
+    "name": "IIIF Presentation",
+    "packageName": "@modelscript/iiif",
+    "sources": [
+      "languages/iiif/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "IIIF1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "IIIF JSON syntax error near '<snippet>'."
+      },
+      {
+        "code": "IIIF2001",
+        "rule": "missing-context",
+        "severity": "error",
+        "message": "IIIF Presentation 3.0 '@context' error: <detail>"
+      },
+      {
+        "code": "IIIF2002",
+        "rule": "missing-id",
+        "severity": "error",
+        "message": "IIIF <resourceKind> is missing required 'id' string property."
+      },
+      {
+        "code": "IIIF2003",
+        "rule": "missing-type",
+        "severity": "error",
+        "message": "IIIF <resourceKind> is missing required 'type' string property."
+      },
+      {
+        "code": "IIIF2004",
+        "rule": "missing-items",
+        "severity": "error",
+        "message": "IIIF <resourceKind> is missing required 'items' array property."
+      },
+      {
+        "code": "IIIF3001",
+        "rule": "invalid-media-fragment",
+        "severity": "error",
+        "message": "Invalid IIIF media fragment: <detail>"
+      },
+      {
+        "code": "IIIF3002",
+        "rule": "broken-canvas-target",
+        "severity": "error",
+        "message": "Annotation target '<targetId>' does not reference any Canvas declared in manifest 'items'."
+      }
+    ]
+  },
+  {
+    "slug": "lpf",
+    "name": "Linked Places (LPF)",
+    "packageName": "@modelscript/lpf",
+    "sources": [
+      "languages/lpf/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "L1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "LPF JSON syntax error near '<snippet>'."
+      },
+      {
+        "code": "L2001",
+        "rule": "missing-feature-collection",
+        "severity": "error",
+        "message": "LPF document root must be a GeoJSON-T FeatureCollection with a 'features' array (<detail>)."
+      },
+      {
+        "code": "L2002",
+        "rule": "missing-feature-identity",
+        "severity": "error",
+        "message": "Feature[<index>] is missing required '<missingField>'."
+      },
+      {
+        "code": "L3001",
+        "rule": "inverted-timespan",
+        "severity": "error",
+        "message": "Inverted when.timespans interval: start ('<startStr>') is later than end ('<endStr>')."
+      },
+      {
+        "code": "L3002",
+        "rule": "coordinate-out-of-range",
+        "severity": "error",
+        "message": "Out-of-range WGS-84 coordinate [<lon>, <lat>] (expected lon in [-180, 180] and lat in [-90, 90])."
       }
     ]
   },

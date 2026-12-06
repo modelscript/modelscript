@@ -283,7 +283,9 @@ function renderAdamsTopologySvg(dataset: AdamsDataset, theme: "dark" | "light"):
 }
 
 export const AdamsPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorMode, mode, isFullScreen, host }) => {
-  const [tab, setTab] = useState<AdamsTab>("diagram");
+  const isInspectorMode = mode === "inspector";
+  const [tab, setTab] = useState<AdamsTab>(() => (isInspectorMode ? "parts" : "diagram"));
+  const effectiveTab: AdamsTab = isInspectorMode && tab === "diagram" ? "parts" : tab;
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -383,9 +385,10 @@ export const AdamsPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
         title={title}
         subtitle={`${parts.length} parts · ${joints.length} joints · ${forces.length} forces`}
         actions={
-          (tab === "diagram" && host.exportFile) || (mode === "artifact" && host.openInModelScriptEditor && code) ? (
+          (effectiveTab === "diagram" && host.exportFile) ||
+          (mode === "artifact" && host.openInModelScriptEditor && code) ? (
             <>
-              {tab === "diagram" && host.exportFile && (
+              {effectiveTab === "diagram" && host.exportFile && (
                 <PanelButton
                   onClick={() => host.exportFile?.("adams-kinematic-topology.svg", svg, "image/svg+xml")}
                   disabled={!svg}
@@ -415,16 +418,24 @@ export const AdamsPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
         ]}
       />
       <PanelTabBar
-        activeTab={tab}
+        activeTab={effectiveTab}
         onSelect={(id) => setTab(id as AdamsTab)}
-        tabs={[
-          { id: "diagram", label: "Kinematic Topology" },
-          { id: "parts", label: `Parts (${parts.length})` },
-          { id: "joints", label: `Joints (${joints.length})` },
-          { id: "forces", label: `Forces (${forces.length})` },
-        ]}
+        tabs={
+          isInspectorMode
+            ? [
+                { id: "parts", label: `Parts (${parts.length})` },
+                { id: "joints", label: `Joints (${joints.length})` },
+                { id: "forces", label: `Forces (${forces.length})` },
+              ]
+            : [
+                { id: "diagram", label: "Kinematic Topology" },
+                { id: "parts", label: `Parts (${parts.length})` },
+                { id: "joints", label: `Joints (${joints.length})` },
+                { id: "forces", label: `Forces (${forces.length})` },
+              ]
+        }
       />
-      {tab === "diagram" && (
+      {effectiveTab === "diagram" && (
         <PanelSvgStage
           svg={svg}
           canvasTheme={canvasTheme}
@@ -435,7 +446,7 @@ export const AdamsPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
           emptyMessage={error ?? "No MSC Adams rigid bodies or constraints parsed."}
         />
       )}
-      {tab === "parts" && (
+      {effectiveTab === "parts" && (
         <PanelDataGrid
           rows={parts}
           columns={partColumns}
@@ -445,7 +456,7 @@ export const AdamsPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
           emptyMessage="No MSC Adams parts parsed."
         />
       )}
-      {tab === "joints" && (
+      {effectiveTab === "joints" && (
         <PanelDataGrid
           rows={joints}
           columns={jointColumns}
@@ -455,7 +466,7 @@ export const AdamsPanel: React.FC<LanguagePanelProps> = ({ code, dialect, colorM
           emptyMessage="No MSC Adams joints parsed."
         />
       )}
-      {tab === "forces" && (
+      {effectiveTab === "forces" && (
         <PanelDataGrid
           rows={forces}
           columns={forceColumns}

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PlantModel>
+  <PlantInformation SchemaVersion="4.0.1" OriginatingSystem="ModelScript"/>
+  <Equipment ID="EQ-V101" TagName="V-101" ComponentClass="Vessel" ComponentClassURI="http://data.posccaesar.org/rdl/RDS222668">
+    <GenericAttributes Number="3">
+      <GenericAttribute Name="Service" Value="Seed Fermenter"/>
+      <GenericAttribute Name="WorkingVolume" Value="50 L"/>
+      <GenericAttribute Name="Material" Value="SS316L"/>
+    </GenericAttributes>
+    <Nozzle ID="N101-OUT" TagName="N1" ComponentClass="Nozzle" NominalDiameter="DN40"/>
+  </Equipment>
+  <Equipment ID="EQ-R201" TagName="R-201" ComponentClass="Bioreactor" ComponentClassURI="http://data.posccaesar.org/rdl/RDS415214">
+    <GenericAttributes Number="4">
+      <GenericAttribute Name="Service" Value="Production Fed-Batch Bioreactor"/>
+      <GenericAttribute Name="WorkingVolume" Value="250 L"/>
+      <GenericAttribute Name="DesignTemperature" Value="135 C"/>
+      <GenericAttribute Name="Material" Value="SS316L"/>
+    </GenericAttributes>
+    <Nozzle ID="N201-IN" TagName="N1" ComponentClass="Nozzle" NominalDiameter="DN40"/>
+    <Nozzle ID="N201-HX-OUT" TagName="N2" ComponentClass="Nozzle" NominalDiameter="DN50"/>
+    <Nozzle ID="N201-HARV" TagName="N3" ComponentClass="Nozzle" NominalDiameter="DN50"/>
+  </Equipment>
+  <Equipment ID="EQ-E201" TagName="E-201" ComponentClass="HeatExchanger" ComponentClassURI="http://data.posccaesar.org/rdl/RDS304199">
+    <GenericAttributes Number="2">
+      <GenericAttribute Name="Service" Value="Bioreactor Jacket Cooler"/>
+      <GenericAttribute Name="HeatDuty" Value="25 kW"/>
+    </GenericAttributes>
+    <Nozzle ID="N201-E-IN" TagName="N1" ComponentClass="Nozzle" NominalDiameter="DN50"/>
+    <Nozzle ID="N201-E-OUT" TagName="N2" ComponentClass="Nozzle" NominalDiameter="DN50"/>
+  </Equipment>
+  <Equipment ID="EQ-P201" TagName="P-201" ComponentClass="CentrifugalPump" ComponentClassURI="http://data.posccaesar.org/rdl/RDS416834">
+    <GenericAttributes Number="2">
+      <GenericAttribute Name="Service" Value="Sanitary Harvest Pump"/>
+      <GenericAttribute Name="RatedFlow" Value="120 L/h"/>
+    </GenericAttributes>
+    <Nozzle ID="N201-P-IN" TagName="Suction" ComponentClass="Nozzle" NominalDiameter="DN50"/>
+    <Nozzle ID="N201-P-OUT" TagName="Discharge" ComponentClass="Nozzle" NominalDiameter="DN40"/>
+  </Equipment>
+  <PipingNetworkSystem ID="SYS-BIO-200" ComponentClass="PipingNetworkSystem">
+    <PipingNetworkSegment ID="SEG-101" TagName="100-BIO-01" ComponentClass="PipingNetworkSegment">
+      <Connection FromID="EQ-V101" ToID="EQ-R201" FromNode="N101-OUT" ToNode="N201-IN"/>
+    </PipingNetworkSegment>
+    <PipingNetworkSegment ID="SEG-201" TagName="200-CW-01" ComponentClass="PipingNetworkSegment">
+      <Connection FromID="EQ-R201" ToID="EQ-E201" FromNode="N201-HX-OUT" ToNode="N201-E-IN"/>
+    </PipingNetworkSegment>
+    <PipingNetworkSegment ID="SEG-202" TagName="200-BIO-02" ComponentClass="PipingNetworkSegment">
+      <Connection FromID="EQ-R201" ToID="EQ-P201" FromNode="N201-HARV" ToNode="N201-P-IN"/>
+    </PipingNetworkSegment>
+  </PipingNetworkSystem>
+  <ProcessInstrumentationFunction ID="PIF-TIC201" TagName="TIC-201" ComponentClass="ProcessInstrumentationFunction" ProcessVariable="Temperature">
+    <Association Type="measures" ItemID="EQ-R201"/>
+  </ProcessInstrumentationFunction>
+  <ProcessInstrumentationFunction ID="PIF-AIC201" TagName="AIC-201" ComponentClass="ProcessInstrumentationFunction" ProcessVariable="DissolvedOxygen">
+    <Association Type="measures" ItemID="EQ-R201"/>
+  </ProcessInstrumentationFunction>
+</PlantModel>

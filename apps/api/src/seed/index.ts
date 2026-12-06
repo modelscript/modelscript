@@ -33,6 +33,7 @@ export {
   type SeedKeyRecord,
   type SeedProofResult,
 } from "./keys.js";
+export { seedManufacturingCatalog, type SeedManufacturingSummary } from "./manufacturing-catalog.js";
 export { SEED_FOLLOW_PAIRS, SEED_PERSONAS, type SeedPersona } from "./personas.js";
 export { seedPolyglotSpaces, type SeedSpacesSummary } from "./spaces.js";
 export type { SeedComment, SeedCommentReply, SeedPostSpec } from "./types.js";

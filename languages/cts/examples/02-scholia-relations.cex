@@ -1,0 +1,14 @@
+#!cexversion
+3.0
+
+#!citecollections
+URN#Description#Labelling property#Ordering property#License
+urn:cite2:hmt:msA.v1:#Venetus A manuscript folios#urn:cite2:hmt:msA.v1.label:#urn:cite2:hmt:msA.v1.sequence:#CC-BY-4.0
+
+#!ctsdata
+urn:cts:greekLit:tlg0012.tlg001.msA:1.1#Μῆνιν ἄειδε θεὰ Πηληϊάδεω Ἀχιλῆος
+urn:cts:greekLit:tlg5026.msA.hmt:1.1.lemma#Μῆνιν ἄειδε θεά
+
+#!citerelationset
+urn:cts:greekLit:tlg5026.msA.hmt:1.1.lemma#urn:cite2:cite:verbs.v1:commentsOn#urn:cts:greekLit:tlg0012.tlg001.msA:1.1
+urn:cts:greekLit:tlg0012.tlg001.msA:1.1#urn:cite2:cite:verbs.v1:appearsOn#urn:cite2:hmt:msA.v1:12r

@@ -67,6 +67,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { KERML_STDLIB_URI, kermlStdlibEntries } from "../src-gen/kerml-snapshot.js";
+export { KERML_STDLIB_URI, kermlStdlibEntries };
 
 /**
  * Creates a configured LanguageWorkspaceIndex for SysML2.
@@ -125,6 +126,22 @@ export function loadEmbeddedKerMLStdlib(
     }
   }
   return null;
+}
+
+/**
+ * Creates a shared SysML2 LanguageWorkspaceIndex pre-hydrated once with the embedded
+ * KerML/OMG standard library so batch runners and MCP callers can `register(uri, ...)`
+ * -> query -> `clear(uri)` without re-hydrating stdlib symbols on every file.
+ */
+export function createSharedSysML2StdlibWorkspace(
+  parser?: Parameters<typeof loadEmbeddedKerMLStdlib>[1],
+): LanguageWorkspaceIndex {
+  const ws = createSysML2WorkspaceIndex();
+  const stdlibUri = loadEmbeddedKerMLStdlib(ws, parser);
+  if (stdlibUri) {
+    ws.ensureIndexed(stdlibUri);
+  }
+  return ws;
 }
 
 /**

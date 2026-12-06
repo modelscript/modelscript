@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./bio/metabolic-qsp-advanced.js";
+export * from "./bio/petab-nlme.js";
 export * from "./bvp-solver.js";
 export * from "./cables/index.js";
+export * from "./chem/index.js";
 export * from "./compliance/index.js";
 export * from "./cp_sat.js";
 export * from "./dde-solver.js";

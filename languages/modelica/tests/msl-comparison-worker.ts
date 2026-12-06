@@ -1294,6 +1294,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
   const simOmcCompat = !task.library || task.library === "Modelica";
   const arena = context.flattenArena(task.modelFqn, undefined, undefined, {
     omcCompatibility: simOmcCompat,
+    skipConstantTableInlining: true,
     ...(task.flattenerBackend ? { backend: task.flattenerBackend } : {}),
   });
 

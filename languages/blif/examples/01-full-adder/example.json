@@ -1,0 +1,12 @@
+{
+  "id": "blif-01-full-adder",
+  "lang": "blif",
+  "subFormats": ["blif"],
+  "difficulty": 1,
+  "title": "1-Bit Full Adder",
+  "description": "Combinational 1-bit full adder in Berkeley BLIF using PLA truth-table cubes for sum and carry-out.",
+  "category": "Retro Engineering",
+  "tags": ["blif"],
+  "activeFile": "full_adder.blif",
+  "isDefaultStarter": true
+}

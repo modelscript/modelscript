@@ -91,6 +91,20 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
           "pdb",
           "sbol",
           "sedml",
+          "dexpi",
+          "batchml",
+          "pharmml",
+          "lammps",
+          "dwsim",
+          "thermoml",
+          "gromacs",
+          "mmcif",
+          "inchi",
+          "cobra",
+          "kappa",
+          "autoprotocol",
+          "allotrope",
+          "physicell",
         ].includes(lang.slug)
       )
         cliCmd = "lint";
@@ -278,11 +292,27 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
     const uiDir = path.join(dir, "src/ui");
     const supportsInspector =
       (fs.existsSync(uiDir) && fs.readdirSync(uiDir).some((f) => /Panel\.tsx$/i.test(f))) ||
-      lang.slug === "verilog" ||
-      lang.slug === "vhdl" ||
-      lang.slug === "kicad" ||
-      lang.slug === "atopile" ||
-      lang.slug === "gerber";
+      [
+        "verilog",
+        "vhdl",
+        "kicad",
+        "atopile",
+        "gerber",
+        "csv",
+        "gtfs",
+        "ocpp",
+        "jsbsim",
+        "opendrive",
+        "openscenario",
+        "cgmes",
+        "reqif",
+        "pdb",
+        "las",
+        "hec-ras",
+        "openadr",
+        "plcopen",
+        "automationml",
+      ].includes(lang.slug);
     const rawDefault = editorInfo ? getDefaultLanguageView(editorInfo).view : "code";
     const defaultView: "diagram" | "code" | "simulation" | "3d" | "inspector" =
       rawDefault === "diagram" && supportsDiagram

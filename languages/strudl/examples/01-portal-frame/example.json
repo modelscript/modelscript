@@ -1,0 +1,12 @@
+{
+  "id": "strudl-01-portal-frame",
+  "lang": "strudl",
+  "subFormats": ["strudl"],
+  "difficulty": 1,
+  "title": "2D Steel Portal Frame",
+  "description": "MIT ICES STRUDL deck analyzing a 2D steel portal frame under lateral wind loading using the direct stiffness method.",
+  "category": "Retro Engineering",
+  "tags": ["strudl"],
+  "activeFile": "portal.strudl",
+  "isDefaultStarter": true
+}

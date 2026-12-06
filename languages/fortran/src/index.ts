@@ -45,6 +45,8 @@ import {
 import {
   buildFortranCFG,
   verifyFortranSource,
+  type FortranFloatErrorFinding,
+  type FortranUnitMismatchFinding,
   type FortranVerificationOptions,
   type FortranVerificationReport,
 } from "./formal/verifier.js";
@@ -59,6 +61,7 @@ import {
   FortranErrorCode,
   lintFortran,
   lintFortranSource,
+  type FormalFortranAnalysisFacts,
   type FortranBaseType,
   type FortranDerivedField,
   type FortranDiagnostic,
@@ -66,6 +69,7 @@ import {
   type FortranInterfaceGroup,
   type FortranModuleInfo,
   type FortranProcSignature,
+  type FortranRelatedLocation,
   type FortranType,
   type FortranVarInfo,
   type LintFortranOptions,
@@ -116,6 +120,7 @@ export type {
   CompiledFortranBytecode,
   CompiledFortranComponent,
   CompiledUserComponentStep,
+  FormalFortranAnalysisFacts,
   FortranArraySpec,
   FortranBaseType,
   FortranCaseBranch,
@@ -126,6 +131,7 @@ export type {
   FortranDimensionInfo,
   FortranExecutionContext,
   FortranExpr,
+  FortranFloatErrorFinding,
   FortranFmuOptions,
   FortranFmuResult,
   FortranFmuVariable,
@@ -133,6 +139,7 @@ export type {
   FortranModuleAst,
   FortranModuleInfo,
   FortranProcSignature,
+  FortranRelatedLocation,
   FortranRoutineSignature,
   FortranSimulationOptions,
   FortranSimulationResult,
@@ -141,6 +148,7 @@ export type {
   FortranSubscript,
   FortranType,
   FortranUnitAst,
+  FortranUnitMismatchFinding,
   FortranVarInfo,
   FortranVerificationOptions,
   FortranVerificationReport,
@@ -191,7 +199,9 @@ export async function parseFortran(source: string): Promise<SyntaxNode | null> {
 }
 
 export * from "./formal/array-aliasing-verifier.js";
+export * from "./formal/bind-c-extractor.js";
 export * from "./formal/fortran-cfg-lowerer.js";
+export * from "./formal/shape-verifier.js";
 export * from "./formal/udm-safety-verifier.js";
 export * from "./formal/workspace-verifier.js";
 export * from "./lints/workspace.js";

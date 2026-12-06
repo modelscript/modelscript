@@ -1483,7 +1483,8 @@ export class Context {
     const backendKey = options?.backend ? `:${options.backend}` : "";
     const arrayModeKey = options?.arrayMode ? `:${options.arrayMode}` : "";
     const omcKey = options?.omcCompatibility ? ":omc" : "";
-    const cacheKey = `${resourceUri ?? ""}:${name}${backendKey}${arrayModeKey}${omcKey}`;
+    const skipTblKey = options?.skipConstantTableInlining ? ":noTblInline" : "";
+    const cacheKey = `${resourceUri ?? ""}:${name}${backendKey}${arrayModeKey}${omcKey}${skipTblKey}`;
     const cached = this._daeBodyCache?.get(cacheKey);
     const extWsIndex = this.#workspaceIndex as unknown as ExtendedWorkspaceIndex;
 

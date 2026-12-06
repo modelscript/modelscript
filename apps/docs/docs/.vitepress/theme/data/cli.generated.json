@@ -1026,6 +1026,142 @@
     "subcommands": []
   },
   {
+    "name": "biochem",
+    "specs": [
+      "biochem <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Run biochemical & chemical engineering balances, PT flash, Joback properties, dFBA, and OMEX/PEtab/DEXPI/BatchML validation",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Biochem workflow action",
+        "choices": [
+          "balance",
+          "flash",
+          "props",
+          "dfba",
+          "omex",
+          "petab",
+          "dexpi",
+          "batch"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Input file path, directory (for PEtab), SMILES string (for props), or inline JSON/XML"
+      }
+    ],
+    "options": [
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit structured JSON output",
+        "default": false
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path"
+      },
+      {
+        "name": "svg",
+        "aliases": [],
+        "description": "Render DEXPI P&ID diagram SVG (optionally pass output file path)"
+      },
+      {
+        "name": "theme",
+        "aliases": [],
+        "description": "Diagram SVG theme for 'dexpi'",
+        "choices": [
+          "dark",
+          "light"
+        ],
+        "default": "dark"
+      },
+      {
+        "name": "model",
+        "aliases": [],
+        "description": "Thermodynamic flash model override for 'flash'",
+        "choices": [
+          "PR",
+          "SRK",
+          "NRTL",
+          "Wilson",
+          "ideal"
+        ]
+      },
+      {
+        "name": "temperature",
+        "aliases": [
+          "T"
+        ],
+        "type": "number",
+        "description": "Temperature in K override for 'flash'"
+      },
+      {
+        "name": "pressure",
+        "aliases": [
+          "P"
+        ],
+        "type": "number",
+        "description": "Pressure in Pa override for 'flash'"
+      },
+      {
+        "name": "t-end",
+        "aliases": [],
+        "type": "number",
+        "description": "Simulation end time (h) override for 'dfba'"
+      },
+      {
+        "name": "dt",
+        "aliases": [],
+        "type": "number",
+        "description": "Integration step size (h) override for 'dfba'"
+      },
+      {
+        "name": "yaml",
+        "aliases": [],
+        "type": "string",
+        "description": "PEtab YAML file path for 'petab'"
+      },
+      {
+        "name": "parameters",
+        "aliases": [],
+        "type": "string",
+        "description": "PEtab parameters TSV path for 'petab'"
+      },
+      {
+        "name": "conditions",
+        "aliases": [],
+        "type": "string",
+        "description": "PEtab conditions TSV path for 'petab'"
+      },
+      {
+        "name": "observables",
+        "aliases": [],
+        "type": "string",
+        "description": "PEtab observables TSV path for 'petab'"
+      },
+      {
+        "name": "measurements",
+        "aliases": [],
+        "type": "string",
+        "description": "PEtab measurements TSV path for 'petab'"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "btx",
     "specs": [
       "btx <action> [target]"
@@ -3519,6 +3655,51 @@
     "subcommands": []
   },
   {
+    "name": "exchange",
+    "specs": [
+      "exchange <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Detect, validate, solve, convert, or render engineering exchange files (OpenSees, LandXML, DWSIM, Gmsh, SDF/MJCF, SV/UPF, OPC UA)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "description": "Action to execute",
+        "choices": [
+          "detect",
+          "validate",
+          "solve",
+          "convert",
+          "render"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to engineering input file"
+      }
+    ],
+    "options": [
+      {
+        "name": "to",
+        "aliases": [],
+        "type": "string",
+        "description": "Target conversion format (cgns, gltf, mjcf, sdf)"
+      },
+      {
+        "name": "output",
+        "aliases": [
+          "o"
+        ],
+        "type": "string",
+        "description": "Optional output file path"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "export-formal",
     "specs": [
       "export-formal <paths..>"
@@ -3613,6 +3794,103 @@
         "type": "string",
         "description": "Parametric optimization objectives to maximize in SMT-LIB2",
         "array": true
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "factory",
+    "specs": [
+      "factory <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Synthesize, lay out, simulate, optimize, animate, and virtually commission complete factories",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "description": "Factory engineering workflow action",
+        "choices": [
+          "plan",
+          "layout",
+          "simulate",
+          "optimize",
+          "animate",
+          "emulate"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to ProductAssemblySpec JSON, STEP (.step/.stp) CAD file, or 'reference' for the 3-part drone assembly",
+        "default": "reference"
+      }
+    ],
+    "options": [
+      {
+        "name": "units-per-year",
+        "aliases": [],
+        "type": "number",
+        "description": "Override annual target production volume (units/year)"
+      },
+      {
+        "name": "fidelity",
+        "aliases": [],
+        "description": "UMP physics simulation fidelity level",
+        "choices": [
+          "L0-dae",
+          "L1-cosim",
+          "L2-continuum",
+          "L3-surrogate"
+        ],
+        "default": "L0-dae"
+      },
+      {
+        "name": "horizon-hours",
+        "aliases": [],
+        "type": "number",
+        "description": "Discrete-event simulation horizon in hours",
+        "default": 8
+      },
+      {
+        "name": "optimize",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Run simulated-annealing factory layout optimization (for 'layout')",
+        "default": false
+      },
+      {
+        "name": "obstacles",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to JSON file containing BrownfieldObstacle[] (for 'layout')"
+      },
+      {
+        "name": "transport",
+        "aliases": [],
+        "description": "Intralogistics transport mode for 'simulate'",
+        "choices": [
+          "direct",
+          "conveyor",
+          "agv",
+          "asrs"
+        ]
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o"
+        ],
+        "type": "string",
+        "description": "Output directory or file path for 'layout' (.usda + .aml) or 'animate' (.animated.usda)"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Print structured JSON output",
+        "default": false
       }
     ],
     "subcommands": []
@@ -5457,6 +5735,95 @@
     ]
   },
   {
+    "name": "humanities",
+    "specs": [
+      "humanities <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Verify historical chronologies, Harris matrices, stemmata, standoff spans, and quantitative humanities DAE models",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Humanities verification or modeling action",
+        "choices": [
+          "chronology",
+          "harris",
+          "stemma",
+          "standoff",
+          "quant"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Input JSON file path, inline JSON, or model name ('cliodynamics' | 'epidemic' | 'linguistic')"
+      }
+    ],
+    "options": [
+      {
+        "name": "json",
+        "aliases": [],
+        "description": "Emit structured JSON output, or pass an inline JSON payload string"
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path"
+      },
+      {
+        "name": "svg",
+        "aliases": [],
+        "description": "Render Harris Matrix or Stemma SVG (optionally pass output file path)"
+      },
+      {
+        "name": "theme",
+        "aliases": [],
+        "description": "SVG theme for 'harris' and 'stemma'",
+        "choices": [
+          "light",
+          "dark"
+        ],
+        "default": "light"
+      },
+      {
+        "name": "start",
+        "aliases": [],
+        "type": "number",
+        "description": "Query start offset for 'standoff'"
+      },
+      {
+        "name": "end",
+        "aliases": [],
+        "type": "number",
+        "description": "Query end offset for 'standoff'"
+      },
+      {
+        "name": "layer",
+        "aliases": [],
+        "type": "string",
+        "description": "Optional layer filter for 'standoff'"
+      },
+      {
+        "name": "mode",
+        "aliases": [],
+        "description": "Query mode for 'standoff'",
+        "choices": [
+          "overlap",
+          "contain",
+          "both"
+        ]
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "i18n",
     "specs": [
       "i18n <paths..>"
@@ -5523,6 +5890,111 @@
         ],
         "type": "string",
         "description": "Output file path (e.g. for Modelica export)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "ifc",
+    "specs": [
+      "ifc <action> [file]"
+    ],
+    "aliases": [],
+    "describe": "Inspect, lint, validate IDS, detect 3D clashes, verify building codes, slice floorplans, lower to thermal DAE, and run TGG rules for IFC models (.ifc, .ifcspf)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action: inspect | lint | ids | clash | verify | floorplan | dae | tgg | repair | optimize | diff | bcf | fea | cfd | campus | lifecycle | to-usd | to-json | from-json | to-xml | from-xml | to-zip | from-zip | where-check",
+        "choices": [
+          "inspect",
+          "lint",
+          "ids",
+          "clash",
+          "verify",
+          "floorplan",
+          "dae",
+          "tgg",
+          "repair",
+          "optimize",
+          "diff",
+          "bcf",
+          "fea",
+          "cfd",
+          "campus",
+          "lifecycle",
+          "to-usd",
+          "to-json",
+          "from-json",
+          "to-xml",
+          "from-xml",
+          "to-zip",
+          "from-zip",
+          "where-check"
+        ]
+      },
+      {
+        "name": "file",
+        "aliases": [],
+        "type": "string",
+        "description": "Input IFC file (.ifc, .ifcspf, .ifczip, .json, .xml)"
+      }
+    ],
+    "options": [
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON output",
+        "default": false
+      },
+      {
+        "name": "ids",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to buildingSMART IDS XML file (.ids) for 'ids' validation"
+      },
+      {
+        "name": "compare",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to comparison IFC file for semantic 'diff'"
+      },
+      {
+        "name": "pack",
+        "aliases": [],
+        "type": "string",
+        "description": "Executable code pack preset for 'bcf'",
+        "choices": [
+          "IBC-2024",
+          "ADA-2010",
+          "ASHRAE-90.1-2022",
+          "NFPA-101"
+        ]
+      },
+      {
+        "name": "min-clearance",
+        "aliases": [],
+        "type": "number",
+        "description": "Minimum required clearance in meters for 'clash' detection",
+        "default": 0
+      },
+      {
+        "name": "cut-height",
+        "aliases": [],
+        "type": "number",
+        "description": "Cut height above storey elevation in meters for 'floorplan' slicing",
+        "default": 1.2
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path"
       }
     ],
     "subcommands": []
@@ -7777,6 +8249,55 @@
           }
         ],
         "subcommands": []
+      },
+      {
+        "name": "bridge",
+        "specs": [
+          "bridge"
+        ],
+        "aliases": [],
+        "describe": "Start the local HTTP bridge server for the KiCad pcbnew ActionPlugin or print the plugin Python script",
+        "positionals": [],
+        "options": [
+          {
+            "name": "port",
+            "aliases": [
+              "p"
+            ],
+            "type": "number",
+            "description": "HTTP port to listen on (use 0 for an ephemeral port)",
+            "default": 8787
+          },
+          {
+            "name": "host",
+            "aliases": [
+              "H"
+            ],
+            "type": "string",
+            "description": "Host interface to bind",
+            "default": "127.0.0.1"
+          },
+          {
+            "name": "project-dir",
+            "aliases": [],
+            "type": "string",
+            "description": "Default KiCad project directory for /api/check and /api/apply"
+          },
+          {
+            "name": "token",
+            "aliases": [],
+            "type": "string",
+            "description": "Optional Bearer token required for /api/* endpoints"
+          },
+          {
+            "name": "print-plugin",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Print the KiCad pcbnew.ActionPlugin Python script and exit",
+            "default": false
+          }
+        ],
+        "subcommands": []
       }
     ]
   },
@@ -8726,6 +9247,138 @@
         ],
         "type": "string",
         "description": "Write merged output to specified file path"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "mfg",
+    "specs": [
+      "mfg <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Validate, simulate, optimize, distill, verify, and export Unit Manufacturing Process plans",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "description": "Manufacturing workflow action",
+        "choices": [
+          "validate",
+          "simulate",
+          "optimize",
+          "uq",
+          "distill",
+          "verify",
+          "export-ssp",
+          "compile",
+          "calibrate"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to process plan JSON or 'reference' for the built-in Ti-6Al-4V bracket plan",
+        "default": "reference"
+      }
+    ],
+    "options": [
+      {
+        "name": "fidelity",
+        "aliases": [],
+        "description": "Simulation fidelity level",
+        "choices": [
+          "L0-dae",
+          "L1-cosim",
+          "L2-continuum",
+          "L3-surrogate"
+        ],
+        "default": "L0-dae"
+      },
+      {
+        "name": "samples",
+        "aliases": [],
+        "type": "number",
+        "description": "Monte Carlo sample count for 'uq'",
+        "default": 40
+      },
+      {
+        "name": "seed",
+        "aliases": [],
+        "type": "number",
+        "description": "Deterministic PRNG seed for 'uq'",
+        "default": 42
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o"
+        ],
+        "type": "string",
+        "description": "Output file or directory path for 'distill', 'export-ssp', or 'compile'"
+      },
+      {
+        "name": "compile-target",
+        "aliases": [
+          "t"
+        ],
+        "description": "Execution target for 'compile' (gcode, plcopen, ros2, qif, aasx, all)",
+        "choices": [
+          "gcode",
+          "plcopen",
+          "ros2",
+          "qif",
+          "aasx",
+          "all"
+        ],
+        "default": "all"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Print structured JSON output",
+        "default": false
+      },
+      {
+        "name": "publish-overlay",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Bundle calibrated overlay and audit record into a .msx.zip archive for 'calibrate'",
+        "default": false
+      },
+      {
+        "name": "sign",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Sign calibrated overlay bundle content hash with --key for 'calibrate'",
+        "default": false
+      },
+      {
+        "name": "key",
+        "aliases": [],
+        "type": "string",
+        "description": "Path or PEM string of private signing key for 'calibrate --sign'"
+      },
+      {
+        "name": "audit-out",
+        "aliases": [],
+        "type": "string",
+        "description": "Output JSON path for FDA 21 CFR Part 11 / AS9100 calibration audit dossier"
+      },
+      {
+        "name": "upload",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Upload calibrated overlay bundle directly to the package registry for 'calibrate'",
+        "default": false
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "Override package registry API base URL for 'calibrate --upload'"
       }
     ],
     "subcommands": []
@@ -10614,7 +11267,7 @@
       {
         "name": "thread",
         "specs": [
-          "thread <sourceFile>"
+          "thread [sourceFile]"
         ],
         "aliases": [],
         "describe": "Inspect active digital thread alignment graph and multi-domain bindings",
@@ -10626,7 +11279,20 @@
             "description": "Path to engineering asset (.mo, .sysml, .scad, .step, .reqif)"
           }
         ],
-        "options": [],
+        "options": [
+          {
+            "name": "workspace",
+            "aliases": [],
+            "type": "string",
+            "description": "Workspace root directory (used with --snapshot)"
+          },
+          {
+            "name": "snapshot",
+            "aliases": [],
+            "type": "string",
+            "description": "Snapshot current workspace digital thread links and hashes to a JSON lockfile"
+          }
+        ],
         "subcommands": []
       },
       {
@@ -10637,7 +11303,7 @@
           "cross-query <target>"
         ],
         "aliases": [],
-        "describe": "Query cross-domain symbol resolution, digital thread twins, and unit parity in Salsa",
+        "describe": "Query cross-domain symbol resolution, digital thread links, and unit parity in Salsa",
         "positionals": [
           {
             "name": "target",
@@ -10677,14 +11343,14 @@
         "subcommands": []
       },
       {
-        "name": "check-twins",
+        "name": "check-threads",
         "specs": [
-          "check-twins [paths..]",
-          "verify-twins [paths..]",
+          "check-threads [paths..]",
+          "verify-threads [paths..]",
           "parity [paths..]"
         ],
         "aliases": [],
-        "describe": "Validate digital thread twin consistency and physical quantity parity across models",
+        "describe": "Validate digital thread consistency and physical quantity parity across models",
         "positionals": [
           {
             "name": "paths",
@@ -10700,6 +11366,12 @@
             "aliases": [],
             "type": "string",
             "description": "Workspace root directory"
+          },
+          {
+            "name": "baseline",
+            "aliases": [],
+            "type": "string",
+            "description": "Baseline digital thread lockfile JSON to compare against"
           },
           {
             "name": "strict",
@@ -10963,6 +11635,13 @@
         "aliases": [],
         "type": "boolean",
         "description": "Only report breaking changes",
+        "default": false
+      },
+      {
+        "name": "semantic",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Compute BFO/IOF semantic blast radius and selective CI verification targets across changed files",
         "default": false
       },
       {
@@ -13386,7 +14065,8 @@
         "name": "query",
         "aliases": [],
         "type": "string",
-        "description": "Search query (package name, domain, or keyword)"
+        "description": "Search query (package name, domain, or keyword)",
+        "default": ""
       }
     ],
     "options": [
@@ -13404,6 +14084,49 @@
         "aliases": [],
         "type": "boolean",
         "description": "Output results as JSON",
+        "default": false
+      },
+      {
+        "name": "kind",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter by manufacturing package kind (ump, material, tool, process-plan)"
+      },
+      {
+        "name": "taxonomy",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter by manufacturing taxonomy code (e.g. DIN8580:3.2)"
+      },
+      {
+        "name": "trait",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter by provided manufacturing physical trait"
+      },
+      {
+        "name": "material",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter by qualified material compatibility"
+      },
+      {
+        "name": "max-tolerance",
+        "aliases": [],
+        "type": "number",
+        "description": "Filter by minimum achievable tolerance <= value (mm)"
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter by supported execution target (gcode, qif, plcopen, aasx, etc.)"
+      },
+      {
+        "name": "qualified",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Filter to certified/qualified manufacturing packages",
         "default": false
       }
     ],
@@ -15492,6 +16215,41 @@
               "json"
             ],
             "default": "terminal"
+          },
+          {
+            "name": "certificate",
+            "aliases": [],
+            "type": "string",
+            "description": "Write tamper-evident SHA-256 DigitalThreadProofManifest certificate JSON to file"
+          },
+          {
+            "name": "stl-trace",
+            "aliases": [],
+            "type": "string",
+            "description": "Evaluate SysML v2 requirements as STL robustness over a JSON trace file { times, signals }"
+          },
+          {
+            "name": "unsat-core",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Extract minimal conflicting subset of constraints when jointly unsatisfiable",
+            "default": false
+          },
+          {
+            "name": "optimize",
+            "aliases": [],
+            "type": "string",
+            "description": "Optimize an objective expression modulo model constraints (OMT)"
+          },
+          {
+            "name": "direction",
+            "aliases": [],
+            "description": "Optimization direction for --optimize",
+            "choices": [
+              "min",
+              "max"
+            ],
+            "default": "min"
           }
         ],
         "subcommands": []
@@ -17272,6 +18030,38 @@
         "aliases": [],
         "type": "string",
         "description": "optional path to Z3 binary for SysML v2 residual solving (implies --solve)"
+      },
+      {
+        "name": "ontology",
+        "aliases": [],
+        "type": "boolean",
+        "description": "run BFO 2020 / IOF Core OWL 2 + SWRL + SHACL cross-language semantic audit",
+        "default": false
+      },
+      {
+        "name": "shacl",
+        "aliases": [],
+        "type": "string",
+        "description": "closed-world SHACL completeness profile for --ontology",
+        "choices": [
+          "off",
+          "advisory",
+          "strict"
+        ],
+        "default": "advisory"
+      },
+      {
+        "name": "cache-dir",
+        "aliases": [],
+        "type": "string",
+        "description": "directory to persist and restore warm-start ontology snapshots (.msos) for --ontology"
+      },
+      {
+        "name": "bfo-conformance",
+        "aliases": [],
+        "type": "boolean",
+        "description": "execute the 12-case BFO 2020 (ISO/IEC 21838-2) & IOF Core formal conformance suite",
+        "default": false
       }
     ],
     "subcommands": []

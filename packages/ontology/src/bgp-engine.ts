@@ -61,6 +61,160 @@ export function bgpIndexAddFact(idx: BgpCompiledIndex, s: string, p: string, o: 
   oList.push({ s, p });
 }
 
+/** Maximum tail elements scanned during O(1) bounded in-place removal before relying on `exactSet` tombstones. */
+const BGP_BOUNDED_REMOVE_SCAN = 64;
+
+function removeFromStringBucket(map: Map<string, string[]>, key: string, value: string): void {
+  const list = map.get(key);
+  if (!list) return;
+  const stop = Math.max(0, list.length - BGP_BOUNDED_REMOVE_SCAN);
+  for (let i = list.length - 1; i >= stop; i--) {
+    if (list[i] === value) {
+      const last = list.pop();
+      if (i < list.length && last !== undefined) {
+        list[i] = last;
+      }
+      break;
+    }
+  }
+  if (list.length === 0) {
+    map.delete(key);
+  }
+}
+
+function removeFromPairBucket<T>(map: Map<string, T[]>, key: string, pred: (item: T) => boolean): void {
+  const list = map.get(key);
+  if (!list) return;
+  const stop = Math.max(0, list.length - BGP_BOUNDED_REMOVE_SCAN);
+  for (let i = list.length - 1; i >= stop; i--) {
+    const item = list[i];
+    if (item !== undefined && pred(item)) {
+      const last = list.pop();
+      if (i < list.length && last !== undefined) {
+        list[i] = last;
+      }
+      break;
+    }
+  }
+  if (list.length === 0) {
+    map.delete(key);
+  }
+}
+
+/**
+ * Removes a single `(s, p, o)` triple from `idx` in strictly O(1) bounded time.
+ * Deletes immediately from `exactSet` and performs bounded tail swap-and-pop across the
+ * 6 covering maps (query readers filter stale entries via `exactSet` tombstones).
+ */
+export function bgpIndexRemoveFact(idx: BgpCompiledIndex, s: string, p: string, o: string): boolean {
+  const spoKey = `${s}\0${p}\0${o}`;
+  if (!idx.exactSet.has(spoKey)) return false;
+  idx.exactSet.delete(spoKey);
+
+  const stop = Math.max(0, idx.allFacts.length - BGP_BOUNDED_REMOVE_SCAN);
+  for (let i = idx.allFacts.length - 1; i >= stop; i--) {
+    const f = idx.allFacts[i];
+    if (f && f.s === s && f.p === p && f.o === o) {
+      const last = idx.allFacts.pop();
+      if (i < idx.allFacts.length && last !== undefined) {
+        idx.allFacts[i] = last;
+      }
+      break;
+    }
+  }
+
+  removeFromStringBucket(idx.bySubjPred, `${s}\0${p}`, o);
+  removeFromStringBucket(idx.byPredObj, `${p}\0${o}`, s);
+  removeFromStringBucket(idx.bySubjObj, `${s}\0${o}`, p);
+  removeFromPairBucket(idx.byPred, p, (item) => item.s === s && item.o === o);
+  removeFromPairBucket(idx.bySubj, s, (item) => item.p === p && item.o === o);
+  removeFromPairBucket(idx.byObj, o, (item) => item.s === s && item.p === p);
+
+  if (idx.allFacts.length > 2048 && (idx.allFacts.length - idx.exactSet.size) * 4 > idx.allFacts.length) {
+    compactBgpIndex(idx);
+  }
+
+  return true;
+}
+
+/**
+ * Compacts `idx` by removing tombstoned triples from `allFacts` and rebuilding
+ * all 6 covering maps cleanly from the live triples in `exactSet`.
+ * Returns the number of reclaimed dead entries.
+ */
+export function compactBgpIndex(idx: BgpCompiledIndex): number {
+  const deadCount = idx.allFacts.length - idx.exactSet.size;
+  if (deadCount <= 0) return 0;
+
+  const liveFacts: { s: string; p: string; o: string }[] = [];
+  const seen = new Set<string>();
+
+  idx.bySubjPred.clear();
+  idx.byPredObj.clear();
+  idx.bySubjObj.clear();
+  idx.byPred.clear();
+  idx.bySubj.clear();
+  idx.byObj.clear();
+
+  for (let i = 0; i < idx.allFacts.length; i++) {
+    const f = idx.allFacts[i];
+    if (!f) continue;
+    const { s, p, o } = f;
+    const spoKey = `${s}\0${p}\0${o}`;
+    if (!idx.exactSet.has(spoKey) || seen.has(spoKey)) continue;
+    seen.add(spoKey);
+    liveFacts.push(f);
+
+    const spKey = `${s}\0${p}`;
+    let spList = idx.bySubjPred.get(spKey);
+    if (!spList) {
+      spList = [];
+      idx.bySubjPred.set(spKey, spList);
+    }
+    spList.push(o);
+
+    const poKey = `${p}\0${o}`;
+    let poList = idx.byPredObj.get(poKey);
+    if (!poList) {
+      poList = [];
+      idx.byPredObj.set(poKey, poList);
+    }
+    poList.push(s);
+
+    const soKey = `${s}\0${o}`;
+    let soList = idx.bySubjObj.get(soKey);
+    if (!soList) {
+      soList = [];
+      idx.bySubjObj.set(soKey, soList);
+    }
+    soList.push(p);
+
+    let pList = idx.byPred.get(p);
+    if (!pList) {
+      pList = [];
+      idx.byPred.set(p, pList);
+    }
+    pList.push({ s, o });
+
+    let sList = idx.bySubj.get(s);
+    if (!sList) {
+      sList = [];
+      idx.bySubj.set(s, sList);
+    }
+    sList.push({ p, o });
+
+    let oList = idx.byObj.get(o);
+    if (!oList) {
+      oList = [];
+      idx.byObj.set(o, oList);
+    }
+    oList.push({ s, p });
+  }
+
+  idx.allFacts = liveFacts;
+  return deadCount;
+}
+
 /** Compiles a 6-way covering BGP index from the materialized triples in `state`. */
 export function buildBgpIndex(state: ReasonerState): BgpCompiledIndex {
   const idx: BgpCompiledIndex = {
@@ -308,21 +462,27 @@ export function queryBgpOnIndex(idx: BgpCompiledIndex, query: BgpQuery): BgpQuer
         const objs = idx.bySubjPred.get(`${sVal}\0${pVal}`);
         if (objs !== undefined) {
           for (let i = 0; i < objs.length; i++) {
-            nextBindings.push({ ...env, [oVar!]: objs[i]! });
+            const obj = objs[i]!;
+            if (!idx.exactSet.has(`${sVal}\0${pVal}\0${obj}`)) continue;
+            nextBindings.push({ ...env, [oVar!]: obj });
           }
         }
       } else if (pVal !== undefined && oVal !== undefined) {
         const subjs = idx.byPredObj.get(`${pVal}\0${oVal}`);
         if (subjs !== undefined) {
           for (let i = 0; i < subjs.length; i++) {
-            nextBindings.push({ ...env, [sVar!]: subjs[i]! });
+            const subj = subjs[i]!;
+            if (!idx.exactSet.has(`${subj}\0${pVal}\0${oVal}`)) continue;
+            nextBindings.push({ ...env, [sVar!]: subj });
           }
         }
       } else if (sVal !== undefined && oVal !== undefined) {
         const preds = idx.bySubjObj.get(`${sVal}\0${oVal}`);
         if (preds !== undefined) {
           for (let i = 0; i < preds.length; i++) {
-            nextBindings.push({ ...env, [pVar!]: preds[i]! });
+            const pred = preds[i]!;
+            if (!idx.exactSet.has(`${sVal}\0${pred}\0${oVal}`)) continue;
+            nextBindings.push({ ...env, [pVar!]: pred });
           }
         }
       } else if (pVal !== undefined) {
@@ -332,6 +492,7 @@ export function queryBgpOnIndex(idx: BgpCompiledIndex, query: BgpQuery): BgpQuer
           for (let i = 0; i < edges.length; i++) {
             const e = edges[i]!;
             if (sameSO && e.s !== e.o) continue;
+            if (!idx.exactSet.has(`${e.s}\0${pVal}\0${e.o}`)) continue;
             nextBindings.push({ ...env, [sVar!]: e.s, [oVar!]: e.o });
           }
         }
@@ -342,6 +503,7 @@ export function queryBgpOnIndex(idx: BgpCompiledIndex, query: BgpQuery): BgpQuer
           for (let i = 0; i < edges.length; i++) {
             const e = edges[i]!;
             if (samePO && e.p !== e.o) continue;
+            if (!idx.exactSet.has(`${sVal}\0${e.p}\0${e.o}`)) continue;
             nextBindings.push({ ...env, [pVar!]: e.p, [oVar!]: e.o });
           }
         }
@@ -352,6 +514,7 @@ export function queryBgpOnIndex(idx: BgpCompiledIndex, query: BgpQuery): BgpQuer
           for (let i = 0; i < edges.length; i++) {
             const e = edges[i]!;
             if (sameSP && e.s !== e.p) continue;
+            if (!idx.exactSet.has(`${e.s}\0${e.p}\0${oVal}`)) continue;
             nextBindings.push({ ...env, [sVar!]: e.s, [pVar!]: e.p });
           }
         }
@@ -361,6 +524,7 @@ export function queryBgpOnIndex(idx: BgpCompiledIndex, query: BgpQuery): BgpQuer
           if (sVar === pVar && f.s !== f.p) continue;
           if (sVar === oVar && f.s !== f.o) continue;
           if (pVar === oVar && f.p !== f.o) continue;
+          if (!idx.exactSet.has(`${f.s}\0${f.p}\0${f.o}`)) continue;
           nextBindings.push({
             ...env,
             [sVar!]: f.s,
@@ -403,7 +567,7 @@ export function estimateTripleCardinalityOnIndex(
   if (pKey) return idx.byPred.get(pKey)?.length ?? 0;
   if (subject) return idx.bySubj.get(subject)?.length ?? 0;
   if (object) return idx.byObj.get(object)?.length ?? 0;
-  return idx.allFacts.length;
+  return idx.exactSet.size;
 }
 
 /** Live, zero-snapshot triple matcher over a compiled covering index and taxonomy class map. */
@@ -443,7 +607,9 @@ export function* matchTriplesLiveOnIndex(
     if (objs) {
       const outP = normPredOut(pKey);
       for (let i = 0; i < objs.length; i++) {
-        const t = emitIfNew(subject, outP, objs[i]!);
+        const obj = objs[i]!;
+        if (!idx.exactSet.has(`${subject}\0${pKey}\0${obj}`)) continue;
+        const t = emitIfNew(subject, outP, obj);
         if (t) yield t;
       }
     }
@@ -452,7 +618,9 @@ export function* matchTriplesLiveOnIndex(
     if (subjs) {
       const outP = normPredOut(pKey);
       for (let i = 0; i < subjs.length; i++) {
-        const t = emitIfNew(subjs[i]!, outP, object);
+        const subj = subjs[i]!;
+        if (!idx.exactSet.has(`${subj}\0${pKey}\0${object}`)) continue;
+        const t = emitIfNew(subj, outP, object);
         if (t) yield t;
       }
     }
@@ -460,7 +628,9 @@ export function* matchTriplesLiveOnIndex(
     const preds = idx.bySubjObj.get(`${subject}\0${object}`);
     if (preds) {
       for (let i = 0; i < preds.length; i++) {
-        const t = emitIfNew(subject, normPredOut(preds[i]!), object);
+        const pred = preds[i]!;
+        if (!idx.exactSet.has(`${subject}\0${pred}\0${object}`)) continue;
+        const t = emitIfNew(subject, normPredOut(pred), object);
         if (t) yield t;
       }
     }
@@ -470,6 +640,7 @@ export function* matchTriplesLiveOnIndex(
       const outP = normPredOut(pKey);
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i]!;
+        if (!idx.exactSet.has(`${e.s}\0${pKey}\0${e.o}`)) continue;
         const t = emitIfNew(e.s, outP, e.o);
         if (t) yield t;
       }
@@ -479,6 +650,7 @@ export function* matchTriplesLiveOnIndex(
     if (edges) {
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i]!;
+        if (!idx.exactSet.has(`${subject}\0${e.p}\0${e.o}`)) continue;
         const t = emitIfNew(subject, normPredOut(e.p), e.o);
         if (t) yield t;
       }
@@ -488,6 +660,7 @@ export function* matchTriplesLiveOnIndex(
     if (edges) {
       for (let i = 0; i < edges.length; i++) {
         const e = edges[i]!;
+        if (!idx.exactSet.has(`${e.s}\0${e.p}\0${object}`)) continue;
         const t = emitIfNew(e.s, normPredOut(e.p), object);
         if (t) yield t;
       }
@@ -495,6 +668,7 @@ export function* matchTriplesLiveOnIndex(
   } else {
     for (let i = 0; i < idx.allFacts.length; i++) {
       const f = idx.allFacts[i]!;
+      if (!idx.exactSet.has(`${f.s}\0${f.p}\0${f.o}`)) continue;
       const t = emitIfNew(f.s, normPredOut(f.p), f.o);
       if (t) yield t;
     }
