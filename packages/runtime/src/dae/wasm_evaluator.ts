@@ -10,7 +10,14 @@ export { evaluateArrayBuiltin, evaluateBuiltinMathFunction } from "./evaluator/b
 export { Dual, computeArenaExprPurityBitset, evaluateArenaDualJacobianColumnWasm } from "./evaluator/dual.js";
 export { evaluateArenaDualExpression } from "./evaluator/dual_expr_eval.js";
 export { evaluateArenaDualFlat } from "./evaluator/dual_flat_eval.js";
-export { evaluateArenaRuntime } from "./evaluator/runtime_eval.js";
+export {
+  arenaValueToScalar,
+  canUseScalarFastPath,
+  evaluateArenaArgValue,
+  evaluateArenaRuntime,
+  evaluateWhenConditionRuntime,
+  setInitPreVarIds,
+} from "./evaluator/runtime_eval.js";
 export { evaluateArenaExpression } from "./evaluator/symbolic_eval.js";
 export { evalRawSubscriptIndex } from "./evaluator/symbolic_helpers.js";
 export {

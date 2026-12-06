@@ -1882,11 +1882,39 @@ function executeStmtRangeWithPre(
           getArenaRuntimeState(arena).stmtWhenActive = whenActive;
         }
         const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
+        const exprHasInitial = (eid: number): boolean => {
+          if (eid < 0) return false;
+          const ek = arena.getExprKind(eid);
+          if (ek === ExprKind.Call) {
+            const fn = arena.interner.resolve(arena.getExprData1(eid));
+            if (fn === "initial") return true;
+            const argc = arena.getExprRight(eid);
+            const first = arena.getExprLeft(eid);
+            for (let a = 0; a < argc; a++) {
+              if (exprHasInitial(a === 0 ? first : arena.getExprLeft(eid + a))) return true;
+            }
+            return false;
+          }
+          if (ek === ExprKind.Binary) {
+            return exprHasInitial(arena.getExprLeft(eid)) || exprHasInitial(arena.getExprRight(eid));
+          }
+          if (ek === ExprKind.Unary || ek === ExprKind.Negate) {
+            return exprHasInitial(arena.getExprLeft(eid));
+          }
+          if (ek === ExprKind.IfElse) {
+            return (
+              exprHasInitial(arena.getExprData1(eid)) ||
+              exprHasInitial(arena.getExprLeft(eid)) ||
+              exprHasInitial(arena.getExprRight(eid))
+            );
+          }
+          return false;
+        };
         const condNow = evalDigitalExpr(arena, data1, env, preEnv, loopEnv) !== 0;
         const wasActive = whenActive.get(i) ?? false;
         whenActive.set(i, condNow);
         let executed = false;
-        if (condNow && (!wasActive || isInit)) {
+        if (condNow && (!isInit ? !wasActive : exprHasInitial(data1))) {
           executeStmtRangeWithPre(arena, i + 1, thenSlots, env, preEnv, loopEnv);
           executed = true;
         }
@@ -1899,7 +1927,7 @@ function executeStmtRangeWithPre(
           whenActive.set(cursor, bNow);
           const bodyStart = cursor + 1;
           cursor += 1 + bSlots;
-          if (!executed && bNow && (!bWas || isInit)) {
+          if (!executed && bNow && (!isInit ? !bWas : exprHasInitial(bCond))) {
             executeStmtRangeWithPre(arena, bodyStart, bSlots, env, preEnv, loopEnv);
             executed = true;
           }
@@ -1923,6 +1951,35 @@ export function executeDigitalAlgorithmSections(arena: DAEBuilder, env: Float64A
     if (sec.count > 0) {
       executeStmtRangeWithPre(arena, sec.start, sec.count, env, preEnv);
     }
+  }
+}
+
+/** Executes `arena.initialAlgorithmSections` using the full digital statement executor (handling array subscripts). */
+export function executeDigitalInitialAlgorithmSections(
+  arena: DAEBuilder,
+  env: Float64Array,
+  preEnv: Float64Array,
+): void {
+  for (const sec of arena.initialAlgorithmSections) {
+    if (sec.count > 0) {
+      executeStmtRangeWithPre(arena, sec.start, sec.count, env, preEnv);
+    }
+  }
+}
+
+/** Captures a snapshot of per-statement `when` latch states (`stmtWhenActive`) for an arena. */
+export function snapshotArenaStmtWhenActive(arena: DAEBuilder): Map<number, boolean> | null {
+  const m = getArenaRuntimeState(arena).stmtWhenActive;
+  return m ? new Map(m) : null;
+}
+
+/** Restores a previously captured `stmtWhenActive` snapshot onto an arena. */
+export function restoreArenaStmtWhenActive(arena: DAEBuilder, snap: Map<number, boolean> | null | undefined): void {
+  const st = getArenaRuntimeState(arena);
+  if (snap) {
+    st.stmtWhenActive = new Map(snap);
+  } else {
+    st.stmtWhenActive = undefined;
   }
 }
 

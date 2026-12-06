@@ -85,13 +85,17 @@ import {
 } from "./arena-simulation-runner.js";
 import {
   buildArenaExecutionBlocks,
+  expandPreservedArraysAndCallsArena,
   getStateDummyPriorityScore,
   identifyArenaDerivatives,
   materializeNonParamBindingsArena,
   prepareArenaFrictionMappings,
   projectArenaFrictionRestStates,
+  promoteInitialIfArrayEqsArena,
+  pruneSpuriousZeroFlowConnectEqsArena,
   reduceArenaAffineStateConstraints,
   reduceArenaBilinearVolumeStates,
+  reduceArenaSparsePantelides,
   resolveArenaKinematicVelocities,
   resolveArenaOutputs,
   resolveArenaParameters,
@@ -391,10 +395,13 @@ export class ArenaSimulator {
         this.isVectorMode = true;
         return;
       }
+      promoteInitialIfArrayEqsArena(this.arena);
+      pruneSpuriousZeroFlowConnectEqsArena(this.arena);
       this.arena = (scalarizeArena as (arena: DAEBuilder, forceFullScalarize?: boolean) => DAEBuilder)(
         this.arena,
-        true,
+        false,
       );
+      expandPreservedArraysAndCallsArena(this.arena);
       materializeNonParamBindingsArena(this.arena);
       // Skip WASM dae_foldConstantsEx here: fold.ts resolveNameExprToVarId falls back to
       // data1u < varCount when lookupVariableByName fails (e.g. built-in "time"), which
@@ -408,6 +415,8 @@ export class ArenaSimulator {
         4,
       );
       eliminateArenaAliases(this.arena);
+    } else {
+      pruneSpuriousZeroFlowConnectEqsArena(this.arena);
     }
 
     const simArena = this.arena as SimDAEBuilder;
@@ -521,12 +530,25 @@ export class ArenaSimulator {
     if (this.skipPantelides) {
       this.dummyDerivatives = new Set<number>();
       this.pantelidesStateSelectionMap = new Map<number, number>();
+    } else if (this.arena.eqCount > 200 || this.arena.varCount > 200) {
+      const pantelidesRes = reduceArenaSparsePantelides(
+        this.arena,
+        this.stateVars,
+        this.derivativeVars,
+        bltKnownVars,
+        this.parameters,
+      );
+      this.dummyDerivatives = pantelidesRes.dummyDerivatives;
+      this.pantelidesStateSelectionMap = pantelidesRes.stateSelectionMap;
     } else {
       const pantelidesRes = pantelidesIndexReductionArena(
         this.arena,
         this.stateVars,
         this.derivativeVars,
         bltKnownVars,
+        {
+          statePriority: (v: number) => getStateDummyPriorityScore(this.arena, v, this.parameters),
+        },
       );
       this.dummyDerivatives = pantelidesRes.dummyDerivatives;
       this.pantelidesStateSelectionMap = pantelidesRes.stateSelectionMap ?? new Map<number, number>();

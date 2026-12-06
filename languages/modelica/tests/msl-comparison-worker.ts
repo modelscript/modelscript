@@ -1334,16 +1334,49 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
     };
   }
 
-  // 2. Parse OMC CSV
-  const lines = omcSim.csvContent.trim().split("\n");
-  const header = lines[0].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+  // 2. Parse OMC CSV (RFC-4180 quote-aware so matrix headers like "gear.lossTable[1,1]" don't shift columns)
+  const parseCsvRow = (line: string): string[] => {
+    const fields: string[] = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i]!;
+      if (inQuotes) {
+        if (ch === '"') {
+          if (i + 1 < line.length && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          cur += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        fields.push(cur);
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    fields.push(cur);
+    return fields;
+  };
+
+  const lines = omcSim.csvContent.trim().split(/\r?\n/);
+  const header = parseCsvRow(lines[0] ?? "").map((c) => c.trim());
   const omcDataByVar = new Map<string, number[]>();
   for (const h of header) omcDataByVar.set(h, []);
 
   for (let i = 1; i < lines.length; i++) {
-    const row = lines[i].split(",").map(Number);
+    const rawLine = lines[i];
+    if (!rawLine) continue;
+    const rawCells = rawLine.includes('"') ? parseCsvRow(rawLine) : rawLine.split(",");
+    const row = rawCells.map(Number);
     for (let c = 0; c < header.length; c++) {
-      omcDataByVar.get(header[c])?.push(row[c]);
+      omcDataByVar.get(header[c]!)?.push(row[c]!);
     }
   }
 
@@ -1417,37 +1450,62 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
 
     let valAtT = t <= omcTimes[0] ? vals[0]! : vals[last]!;
 
-    // Check if there is an exact duplicate timestamp around t (discontinuity event in OMC CSV)
-    let exactIdx = -1;
-    let lo = 0,
-      hi = last;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (Math.abs(omcTimes[mid] - t) < 1e-6) {
-        exactIdx = mid;
-        break;
+    // Check if there is an exact or near-exact duplicate timestamp around t (discontinuity event in OMC CSV)
+    const findIdxWithin = (tol: number): number => {
+      let lo = 0;
+      let hi = last;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (Math.abs(omcTimes[mid]! - t) < tol) return mid;
+        if (omcTimes[mid]! < t) lo = mid + 1;
+        else hi = mid - 1;
       }
-      if (omcTimes[mid] < t) lo = mid + 1;
-      else hi = mid - 1;
-    }
+      return -1;
+    };
 
-    if (exactIdx !== -1 && msVal !== undefined) {
-      let startIdx = exactIdx;
-      while (startIdx > 0 && Math.abs(omcTimes[startIdx - 1] - t) < 1e-6) startIdx--;
-      let endIdx = exactIdx;
-      while (endIdx < last && Math.abs(omcTimes[endIdx + 1] - t) < 1e-6) endIdx++;
+    const pickClosestInRange = (sIdx: number, eIdx: number, target: number): number => {
+      let closestVal = vals[sIdx]!;
+      let minDiff = Math.abs(target - closestVal);
+      for (let k = sIdx + 1; k <= eIdx; k++) {
+        const diff = Math.abs(target - vals[k]!);
+        if (diff < minDiff) {
+          minDiff = diff;
+          closestVal = vals[k]!;
+        }
+      }
+      return closestVal;
+    };
 
-      if (startIdx < endIdx) {
-        let closestVal = vals[startIdx]!;
-        let minDiff = Math.abs(msVal - closestVal);
-        for (let k = startIdx + 1; k <= endIdx; k++) {
-          const diff = Math.abs(msVal - vals[k]!);
-          if (diff < minDiff) {
-            minDiff = diff;
-            closestVal = vals[k]!;
+    if (msVal !== undefined) {
+      const exactIdx = findIdxWithin(1e-6);
+      if (exactIdx !== -1) {
+        let startIdx = exactIdx;
+        while (startIdx > 0 && Math.abs(omcTimes[startIdx - 1]! - t) < 1e-6) startIdx--;
+        let endIdx = exactIdx;
+        while (endIdx < last && Math.abs(omcTimes[endIdx + 1]! - t) < 1e-6) endIdx++;
+        if (startIdx < endIdx) {
+          return pickClosestInRange(startIdx, endIdx, msVal);
+        }
+      }
+
+      // Also handle step discontinuities whose duplicate pre/post event rows sit within 1e-5s of sample time t
+      // (e.g. OneWayClutch locked@t=1.50 where OMC emits duplicate rows at t=1.50000159).
+      const nearIdx = findIdxWithin(1e-5);
+      if (nearIdx !== -1) {
+        let startIdx = nearIdx;
+        while (startIdx > 0 && Math.abs(omcTimes[startIdx - 1]! - t) < 1e-5) startIdx--;
+        let endIdx = nearIdx;
+        while (endIdx < last && Math.abs(omcTimes[endIdx + 1]! - t) < 1e-5) endIdx++;
+        let hasDuplicateTimestamp = false;
+        for (let k = startIdx; k < endIdx; k++) {
+          if (Math.abs(omcTimes[k + 1]! - omcTimes[k]!) <= 1e-12) {
+            hasDuplicateTimestamp = true;
+            break;
           }
         }
-        return closestVal;
+        if (hasDuplicateTimestamp) {
+          return pickClosestInRange(startIdx, endIdx, msVal);
+        }
       }
     }
 

@@ -7,9 +7,11 @@ import {
   EqKind,
   ExprKind,
   VarAttrKind,
+  VarType,
   Variability,
   differentiateArenaExpressionWrt,
 } from "../wasm_dae.js";
+import { setInitPreVarIds } from "../wasm_evaluator.js";
 import { executeArenaStatements } from "../wasm_statement_executor.js";
 import { buildInitBLT } from "./blt.js";
 import {
@@ -18,6 +20,7 @@ import {
   containsHomotopyCall,
   expandArrayExprForCount,
   expandForEquationArena,
+  extractSimpleName,
   extractVariableBoundsAndNominal,
   flatElements,
   isEqInitialFlag,
@@ -115,6 +118,399 @@ function seedNonFiniteInitResiduals(
   }
 }
 
+function trySolveMixedDiscreteBlock(
+  arena: DAEBuilder,
+  block: ImplicitInitBlock,
+  valuesByStringId: Float64Array,
+  tol: number,
+): { converged: boolean; iterations: number; residualNorm: number } | null {
+  if (!block.hasDiscreteVars || block.unknowns.length !== block.equations.length || block.unknowns.length < 2) {
+    return null;
+  }
+
+  const discreteSlots: { idx: number; nameId: number; isBool: boolean; defExpr: number }[] = [];
+  const contUnknowns: string[] = [];
+  const contEquations: { lhs: number; rhs: number }[] = [];
+
+  for (let i = 0; i < block.unknowns.length; i++) {
+    const vName = block.unknowns[i]!;
+    const vIdx = arena.getVarIdxByName(vName);
+    const vType = vIdx >= 0 ? arena.getVarType(vIdx) : VarType.Real;
+    const eq = block.equations[i]!;
+    if (vType === VarType.Boolean || vType === VarType.Integer) {
+      const lhsName = extractSimpleName(eq.lhs, arena);
+      const rhsName = extractSimpleName(eq.rhs, arena);
+      const defExpr = lhsName === vName ? eq.rhs : rhsName === vName ? eq.lhs : -1;
+      if (defExpr < 0) return null;
+      discreteSlots.push({
+        idx: i,
+        nameId: arena.interner.intern(vName),
+        isBool: vType === VarType.Boolean,
+        defExpr,
+      });
+    } else {
+      contUnknowns.push(vName);
+      contEquations.push(eq);
+    }
+  }
+
+  if (discreteSlots.length === 0 || contUnknowns.length === 0) return null;
+
+  const evalFullResidual = (): number => {
+    let norm = 0;
+    for (const eq of block.equations) {
+      const diff =
+        safeEvalInitRuntime(arena, eq.lhs, valuesByStringId) - safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
+      if (!Number.isFinite(diff)) return NaN;
+      norm += Math.abs(diff);
+    }
+    return norm;
+  };
+
+  const contBlock: ImplicitInitBlock = {
+    type: "implicit",
+    unknowns: contUnknowns,
+    equations: contEquations,
+    hasDiscreteVars: false,
+  };
+
+  const seenModes = new Set<string>();
+  let totalIters = 0;
+  let lastNorm = Infinity;
+  const modeKey = (): string => discreteSlots.map((d) => valuesByStringId[d.nameId] ?? 0).join(",");
+
+  for (let modeIter = 0; modeIter < 12; modeIter++) {
+    const curMode = modeKey();
+    if (seenModes.has(curMode)) break;
+    seenModes.add(curMode);
+
+    const contRes = solveImplicitBlock(arena, contBlock, valuesByStringId, tol);
+    totalIters += contRes.iterations;
+
+    let discreteChanged = false;
+    for (const slot of discreteSlots) {
+      const raw = safeEvalInitRuntime(arena, slot.defExpr, valuesByStringId);
+      if (!Number.isFinite(raw)) continue;
+      const nextVal = slot.isBool ? (raw !== 0 ? 1 : 0) : Math.round(raw);
+      if ((valuesByStringId[slot.nameId] ?? 0) !== nextVal) {
+        valuesByStringId[slot.nameId] = nextVal;
+        discreteChanged = true;
+      }
+    }
+
+    lastNorm = evalFullResidual();
+    if (contRes.converged && !discreteChanged && Number.isFinite(lastNorm) && lastNorm < Math.max(tol, 1e-8)) {
+      return { converged: true, iterations: totalIters, residualNorm: lastNorm };
+    }
+    if (!discreteChanged) break;
+  }
+
+  return null;
+}
+
+function collectSemiLinearCalls(
+  arena: DAEBuilder,
+  exprId: number,
+  out: { mExpr: number; hPosExpr: number; hNegExpr: number }[],
+  visited = new Set<number>(),
+): void {
+  if (exprId < 0 || visited.has(exprId)) return;
+  visited.add(exprId);
+  const kind = arena.getExprKind(exprId);
+  if (kind === ExprKind.Call) {
+    const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+    const shortName = fnName.includes(".") ? fnName.slice(fnName.lastIndexOf(".") + 1) : fnName;
+    const firstArg = arena.getExprLeft(exprId);
+    const argCount = arena.getExprRight(exprId);
+    if (shortName === "semiLinear" && argCount >= 3 && firstArg >= 0) {
+      const hPosExpr = arena.getExprLeft(exprId + 1);
+      const hNegExpr = arena.getExprLeft(exprId + 2);
+      out.push({ mExpr: firstArg, hPosExpr, hNegExpr });
+    }
+    for (let i = 0; i < argCount; i++) {
+      collectSemiLinearCalls(arena, i === 0 ? firstArg : arena.getExprLeft(exprId + i), out, visited);
+    }
+  } else if (kind === ExprKind.Binary) {
+    collectSemiLinearCalls(arena, arena.getExprLeft(exprId), out, visited);
+    collectSemiLinearCalls(arena, arena.getExprRight(exprId), out, visited);
+  } else if (kind === ExprKind.Unary || kind === ExprKind.Negate) {
+    collectSemiLinearCalls(arena, arena.getExprLeft(exprId), out, visited);
+  } else if (kind === ExprKind.IfElse) {
+    collectSemiLinearCalls(arena, arena.getExprData1(exprId), out, visited);
+    collectSemiLinearCalls(arena, arena.getExprLeft(exprId), out, visited);
+    collectSemiLinearCalls(arena, arena.getExprRight(exprId), out, visited);
+  }
+}
+
+function extractLinearCombTerms(
+  arena: DAEBuilder,
+  exprId: number,
+  sign: number,
+  coeffs: Map<string, number>,
+): boolean {
+  if (exprId < 0) return false;
+  const kind = arena.getExprKind(exprId);
+  if (kind === ExprKind.IntLiteral) return arena.getExprData1(exprId) === 0;
+  if (kind === ExprKind.RealLiteral) return arena.getExprRealValue(exprId) === 0;
+  if (kind === ExprKind.Name) {
+    const name = arena.interner.resolve(arena.getExprData1(exprId));
+    if (!name) return false;
+    coeffs.set(name, (coeffs.get(name) ?? 0) + sign);
+    return true;
+  }
+  if (kind === ExprKind.Negate) {
+    return extractLinearCombTerms(arena, arena.getExprLeft(exprId), -sign, coeffs);
+  }
+  if (kind === ExprKind.Binary) {
+    const op = arena.getExprData1(exprId);
+    if (op === BinOp.Add || op === BinOp.ElemAdd) {
+      return (
+        extractLinearCombTerms(arena, arena.getExprLeft(exprId), sign, coeffs) &&
+        extractLinearCombTerms(arena, arena.getExprRight(exprId), sign, coeffs)
+      );
+    }
+    if (op === BinOp.Sub || op === BinOp.ElemSub) {
+      return (
+        extractLinearCombTerms(arena, arena.getExprLeft(exprId), sign, coeffs) &&
+        extractLinearCombTerms(arena, arena.getExprRight(exprId), -sign, coeffs)
+      );
+    }
+  }
+  return false;
+}
+
+function trySolveZeroFlowSemiLinearBlock(
+  arena: DAEBuilder,
+  block: ImplicitInitBlock,
+  valuesByStringId: Float64Array,
+  tol: number,
+): { converged: boolean; iterations: number; residualNorm: number } | null {
+  const semiCalls: { mExpr: number; hPosExpr: number; hNegExpr: number }[] = [];
+  for (const eq of block.equations) {
+    collectSemiLinearCalls(arena, eq.lhs, semiCalls);
+    collectSemiLinearCalls(arena, eq.rhs, semiCalls);
+  }
+  if (semiCalls.length === 0) return null;
+
+  let anyNonZeroStream = false;
+  for (const sc of semiCalls) {
+    const mVal = safeEvalInitRuntime(arena, sc.mExpr, valuesByStringId);
+    if (!Number.isFinite(mVal) || Math.abs(mVal) > 1e-12) return null;
+    const hp = safeEvalInitRuntime(arena, sc.hPosExpr, valuesByStringId);
+    const hn = safeEvalInitRuntime(arena, sc.hNegExpr, valuesByStringId);
+    if ((Number.isFinite(hp) && hp !== 0) || (Number.isFinite(hn) && hn !== 0)) {
+      anyNonZeroStream = true;
+    }
+  }
+  if (!anyNonZeroStream) return null;
+
+  let anyZeroUnknown = false;
+  for (const u of block.unknowns) {
+    if ((valuesByStringId[arena.interner.intern(u)] ?? 0) === 0) {
+      anyZeroUnknown = true;
+      break;
+    }
+  }
+  if (!anyZeroUnknown) return null;
+
+  const evalBlockResidual = (): number => {
+    let norm = 0;
+    for (const eq of block.equations) {
+      const diff =
+        safeEvalInitRuntime(arena, eq.lhs, valuesByStringId) - safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
+      if (!Number.isFinite(diff)) return NaN;
+      norm += Math.abs(diff);
+    }
+    return norm;
+  };
+  const initNorm = evalBlockResidual();
+  if (!Number.isFinite(initNorm) || initNorm >= 1e-8) return null;
+
+  const mVars = new Set<string>();
+  const mVarPreferNeg = new Set<string>();
+  for (const sc of semiCalls) {
+    const directName = extractSimpleName(sc.mExpr, arena);
+    if (directName) {
+      mVars.add(directName);
+    } else if (arena.getExprKind(sc.mExpr) === ExprKind.Negate) {
+      const innerName = extractSimpleName(arena.getExprLeft(sc.mExpr), arena);
+      if (innerName) {
+        mVars.add(innerName);
+        if (innerName.includes("ambient") || innerName.includes("source")) {
+          mVarPreferNeg.add(innerName);
+        }
+      }
+    }
+  }
+  if (mVars.size === 0) return null;
+
+  // Collect all pure linear homogeneous flow conservation equations touching mVars
+  const candidateRows: Map<string, number>[] = [];
+  for (let i = 0; i < arena.eqCount; i++) {
+    if (arena.isEqRemoved(i)) continue;
+    const k = arena.getEqKind(i);
+    if (k !== EqKind.Simple && k !== EqKind.InitialSimple) continue;
+    const coeffs = new Map<string, number>();
+    if (!extractLinearCombTerms(arena, arena.getEqLhs(i), 1, coeffs)) continue;
+    if (!extractLinearCombTerms(arena, arena.getEqRhs(i), -1, coeffs)) continue;
+    let nonZeroTerms = 0;
+    let allFlowVars = true;
+    let touchesM = false;
+    for (const [vName, c] of coeffs.entries()) {
+      if (Math.abs(c) < 1e-12) {
+        coeffs.delete(vName);
+        continue;
+      }
+      nonZeroTerms++;
+      if (!vName.endsWith(".m_flow")) allFlowVars = false;
+      if (mVars.has(vName)) touchesM = true;
+    }
+    if (nonZeroTerms >= 2 && (touchesM || allFlowVars) && allFlowVars) {
+      candidateRows.push(coeffs);
+    }
+  }
+
+  // Filter rows connected to mVars and include their variables
+  const flowVarSet = new Set<string>(mVars);
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const row of candidateRows) {
+      let connected = false;
+      for (const v of row.keys()) {
+        if (flowVarSet.has(v)) {
+          connected = true;
+          break;
+        }
+      }
+      if (connected) {
+        for (const v of row.keys()) {
+          if (!flowVarSet.has(v)) {
+            flowVarSet.add(v);
+            grown = true;
+          }
+        }
+      }
+    }
+  }
+
+  const colVars = Array.from(flowVarSet).filter((v) => {
+    const vIdx = arena.getVarIdxByName(v);
+    return (vIdx < 0 || !arena.isVarFixed(vIdx)) && Math.abs(valuesByStringId[arena.interner.intern(v)] ?? 0) <= 1e-12;
+  });
+  if (colVars.length === 0) return null;
+  const colIdxMap = new Map(colVars.map((v, idx) => [v, idx]));
+  const activeRows = candidateRows.filter((row) => {
+    for (const v of row.keys()) {
+      if (!colIdxMap.has(v)) return false;
+    }
+    return true;
+  });
+
+  // RREF on activeRows * m = 0 to assign exact nullspace flows preserving KCL at junctions
+  const nCols = colVars.length;
+  const mat: number[][] = activeRows.map((row) => {
+    const arr = new Array<number>(nCols).fill(0);
+    for (const [v, c] of row.entries()) arr[colIdxMap.get(v)!] = c;
+    return arr;
+  });
+  const pivotCols: number[] = [];
+  let r = 0;
+  for (let c = 0; c < nCols && r < mat.length; c++) {
+    let piv = -1;
+    for (let i = r; i < mat.length; i++) {
+      if (Math.abs(mat[i]![c]!) > 1e-9) {
+        piv = i;
+        break;
+      }
+    }
+    if (piv === -1) continue;
+    [mat[r], mat[piv]] = [mat[piv]!, mat[r]!];
+    const diag = mat[r]![c]!;
+    for (let j = c; j < nCols; j++) mat[r]![j] = mat[r]![j]! / diag;
+    for (let i = 0; i < mat.length; i++) {
+      if (i !== r && Math.abs(mat[i]![c]!) > 1e-9) {
+        const factor = mat[i]![c]!;
+        for (let j = c; j < nCols; j++) {
+          mat[i]![j] = mat[i]![j]! - factor * mat[r]![j]!;
+        }
+      }
+    }
+    pivotCols.push(c);
+    r++;
+  }
+
+  const pivotSet = new Set(pivotCols);
+  const virtualM = new Float64Array(nCols);
+  for (let c = 0; c < nCols; c++) {
+    if (!pivotSet.has(c)) {
+      const name = colVars[c]!;
+      virtualM[c] =
+        name.endsWith("_b.m_flow") || name.endsWith(".port_b.m_flow") || mVarPreferNeg.has(name) ? -1.0 : 1.0;
+    }
+  }
+  for (let i = pivotCols.length - 1; i >= 0; i--) {
+    const pc = pivotCols[i]!;
+    let sum = 0;
+    for (let j = pc + 1; j < nCols; j++) {
+      sum += (mat[i]![j] ?? 0) * virtualM[j]!;
+    }
+    virtualM[pc] = -sum;
+  }
+
+  // Ensure every mVar actually obtained a nonzero virtual flow (handle isolated zero sums if needed)
+  const savedFlows = new Map<number, number>();
+  for (let c = 0; c < nCols; c++) {
+    if (Math.abs(virtualM[c]!) > 1e-12) {
+      const id = arena.interner.intern(colVars[c]!);
+      savedFlows.set(id, valuesByStringId[id] ?? 0);
+      valuesByStringId[id] = virtualM[c]!;
+    }
+  }
+  if (savedFlows.size === 0) return null;
+
+  const savedUnknowns = new Float64Array(block.unknowns.length);
+  for (let i = 0; i < block.unknowns.length; i++) {
+    savedUnknowns[i] = valuesByStringId[arena.interner.intern(block.unknowns[i]!)] ?? 0;
+  }
+
+  const solveRes = solveImplicitBlock(arena, block, valuesByStringId, tol, false);
+
+  for (const [id, origVal] of savedFlows.entries()) {
+    valuesByStringId[id] = origVal;
+  }
+
+  if (solveRes.converged) {
+    // Re-evaluate H_flow variables defined directly via semiLinear back to 0 under m_flow = 0
+    for (const eq of block.equations) {
+      const lhsName = extractSimpleName(eq.lhs, arena);
+      const rhsName = extractSimpleName(eq.rhs, arena);
+      if (lhsName && !rhsName) {
+        const calls: { mExpr: number; hPosExpr: number; hNegExpr: number }[] = [];
+        collectSemiLinearCalls(arena, eq.rhs, calls);
+        if (calls.length > 0) {
+          valuesByStringId[arena.interner.intern(lhsName)] = safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
+        }
+      } else if (rhsName && !lhsName) {
+        const calls: { mExpr: number; hPosExpr: number; hNegExpr: number }[] = [];
+        collectSemiLinearCalls(arena, eq.lhs, calls);
+        if (calls.length > 0) {
+          valuesByStringId[arena.interner.intern(rhsName)] = safeEvalInitRuntime(arena, eq.lhs, valuesByStringId);
+        }
+      }
+    }
+    const restoredNorm = evalBlockResidual();
+    if (Number.isFinite(restoredNorm) && restoredNorm < Math.max(tol, 1e-8)) {
+      return { converged: true, iterations: solveRes.iterations, residualNorm: restoredNorm };
+    }
+  }
+
+  for (let i = 0; i < block.unknowns.length; i++) {
+    valuesByStringId[arena.interner.intern(block.unknowns[i]!)] = savedUnknowns[i]!;
+  }
+  return null;
+}
+
 /**
  * Solve an implicit algebraic loop block using sparse Newton with Armijo line search,
  * operator homotopy, auto homotopy, and sBB fallback.
@@ -124,7 +520,14 @@ export function solveImplicitBlock(
   block: ImplicitInitBlock,
   valuesByStringId: Float64Array,
   tol = 1e-10,
+  allowZeroFlowSemiLinear = true,
 ): { converged: boolean; iterations: number; residualNorm: number } {
+  const mixedRes = trySolveMixedDiscreteBlock(arena, block, valuesByStringId, tol);
+  if (mixedRes) return mixedRes;
+  if (allowZeroFlowSemiLinear) {
+    const semiRes = trySolveZeroFlowSemiLinearBlock(arena, block, valuesByStringId, tol);
+    if (semiRes) return semiRes;
+  }
   const result: ArenaInitSolverResult = {
     valuesByStringId,
     iterations: 0,
@@ -460,40 +863,67 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
 
   try {
     const initBlt = buildInitBLT(arena);
-    if (initBlt.blocks.length > 0) {
-      let allConverged = true;
-      let matchedCount = 0;
-      for (const block of initBlt.blocks) {
-        if (block.type === "explicit") {
-          matchedCount++;
-          const targetId = arena.interner.intern(block.target);
-          const evalVal = safeEvalInitRuntime(arena, block.expr, result.valuesByStringId);
-          if (Number.isFinite(evalVal)) {
-            result.valuesByStringId[targetId] = evalVal;
-          } else {
-            allConverged = false;
-          }
-        } else if (block.type === "algorithm") {
-          matchedCount += block.targets.length;
-          executeArenaStatements(arena, block.sectionStart, block.sectionCount, result.valuesByStringId);
-        } else if (block.type === "implicit") {
-          matchedCount += block.unknowns.length;
-          const blockRes = solveImplicitBlock(arena, block, result.valuesByStringId, 1e-10);
-          result.iterations += blockRes.iterations;
-          result.residualNorm = Math.max(result.residualNorm, blockRes.residualNorm);
-          if (!blockRes.converged) {
-            allConverged = false;
-          }
+    const workValues =
+      arena.interner.size + 64 > result.valuesByStringId.length
+        ? new Float64Array(arena.interner.size + 64)
+        : result.valuesByStringId;
+    if (workValues !== result.valuesByStringId) {
+      workValues.set(result.valuesByStringId);
+    }
+
+    const preVarIds = new Set<number>();
+    for (const uName of initBlt.unknowns) {
+      if (uName.startsWith("pre(") && uName.endsWith(")")) {
+        const preId = arena.interner.intern(uName);
+        const innerId = arena.interner.intern(uName.slice(4, -1));
+        preVarIds.add(preId);
+        if (workValues[preId] === 0 && innerId < workValues.length) {
+          workValues[preId] = workValues[innerId] ?? 0;
         }
       }
-      const allEqsMatched = (initBlt.matchedEquationCount ?? matchedCount) >= (initBlt.equationCount ?? 0);
-      if (allConverged && (matchedCount >= initBlt.unknowns.size || allEqsMatched)) {
+    }
+    setInitPreVarIds(arena, preVarIds);
+    try {
+      if (initBlt.blocks.length > 0) {
+        let allConverged = true;
+        let matchedCount = 0;
+        for (const block of initBlt.blocks) {
+          if (block.type === "explicit") {
+            matchedCount++;
+            const targetId = arena.interner.intern(block.target);
+            const evalVal = safeEvalInitRuntime(arena, block.expr, workValues);
+            if (Number.isFinite(evalVal)) {
+              workValues[targetId] = evalVal;
+            } else {
+              allConverged = false;
+            }
+          } else if (block.type === "algorithm") {
+            matchedCount += block.targets.length;
+            executeArenaStatements(arena, block.sectionStart, block.sectionCount, workValues);
+          } else if (block.type === "implicit") {
+            matchedCount += block.unknowns.length;
+            const blockRes = solveImplicitBlock(arena, block, workValues, 1e-10);
+            result.iterations += blockRes.iterations;
+            result.residualNorm = Math.max(result.residualNorm, blockRes.residualNorm);
+            if (!blockRes.converged) {
+              allConverged = false;
+            }
+          }
+        }
+        if (workValues !== result.valuesByStringId) {
+          result.valuesByStringId.set(workValues.subarray(0, result.valuesByStringId.length));
+        }
+        const allEqsMatched = (initBlt.matchedEquationCount ?? matchedCount) >= (initBlt.equationCount ?? 0);
+        if (allConverged && (matchedCount >= initBlt.unknowns.size || allEqsMatched)) {
+          result.converged = true;
+          return result;
+        }
+      } else if (initBlt.unknowns.size === 0) {
         result.converged = true;
         return result;
       }
-    } else if (initBlt.unknowns.size === 0) {
-      result.converged = true;
-      return result;
+    } finally {
+      setInitPreVarIds(arena, null);
     }
   } catch {
     // If BLT encounters an unsupported structure, fall back to monolithic solver below

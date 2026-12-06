@@ -7,7 +7,7 @@
 import { evaluateMslCFunction, isMslCFunction } from "../../util/msl_ffi.js";
 import { getArenaRuntimeState } from "../arena_runtime_state.js";
 import { defaultUnboxedExternalFunctions } from "../polyglot_inliner.js";
-import { BinOp, type DAEBuilder, ExprKind, UnaryOp } from "../wasm_dae.js";
+import { BinOp, type DAEBuilder, ExprKind, UnaryOp, VarType } from "../wasm_dae.js";
 import { evaluateArenaFunctionCall, executeArenaFunction } from "../wasm_statement_executor.js";
 import {
   evalTable1DValue,
@@ -17,7 +17,524 @@ import {
   getOrCreateCachedTable,
 } from "../wasm_table.js";
 import { collectArgIds, inspectTimeTableArg, readNumericLookup } from "./dual.js";
-import { getSequenceElements } from "./value_types.js";
+import { type ArenaObjectValue, type ArenaValue, getSequenceElements, isArenaObject } from "./value_types.js";
+
+interface ArenaStructureMap {
+  varCount: number;
+  arrayShapes: Map<string, number[]>;
+  recordFields: Map<string, string[]>;
+}
+
+const arenaStructureCache = new WeakMap<DAEBuilder, ArenaStructureMap>();
+const fnArenaScalarOnlyCache = new WeakMap<DAEBuilder, boolean>();
+const initPreVarIdsMap = new WeakMap<DAEBuilder, Set<number>>();
+const lastComplexCallOutputMap = new WeakMap<DAEBuilder, unknown>();
+
+interface DynamicSubNameInfo {
+  base: string;
+  parts: { isConst: boolean; num: number; id: number }[];
+}
+const dynamicSubNameCache = new WeakMap<DAEBuilder, Map<number, DynamicSubNameInfo | false>>();
+
+function readDynamicSubscriptNameFallback(
+  arena: DAEBuilder,
+  nameId: number,
+  valuesByStringId: Float64Array,
+): number {
+  let cache = dynamicSubNameCache.get(arena);
+  if (!cache) {
+    cache = new Map();
+    dynamicSubNameCache.set(arena, cache);
+  }
+  let info = cache.get(nameId);
+  if (info === undefined) {
+    info = false;
+    const raw = arena.interner.resolve(nameId);
+    if (raw && raw.endsWith("]") && arena.getVarIdxByName(raw) < 0) {
+      const lb = raw.lastIndexOf("[");
+      if (lb > 0) {
+        const base = raw.slice(0, lb);
+        const inside = raw.slice(lb + 1, -1).split(",");
+        if (inside.length > 0 && inside.every((s) => s.trim().length > 0)) {
+          info = {
+            base,
+            parts: inside.map((seg) => {
+              const t = seg.trim();
+              if (/^-?\d+$/.test(t)) {
+                return { isConst: true, num: Number.parseInt(t, 10), id: -1 };
+              }
+              return { isConst: false, num: 0, id: arena.interner.intern(t) };
+            }),
+          };
+        }
+      }
+    }
+    cache.set(nameId, info);
+  }
+  if (!info) {
+    return nameId < valuesByStringId.length ? (valuesByStringId[nameId] ?? 0) : 0;
+  }
+  const idxVals: string[] = [];
+  for (const p of info.parts) {
+    idxVals.push(String(p.isConst ? p.num : Math.round(valuesByStringId[p.id] ?? 0)));
+  }
+  const resolvedId = arena.interner.intern(`${info.base}[${idxVals.join(",")}]`);
+  return resolvedId < valuesByStringId.length ? (valuesByStringId[resolvedId] ?? 0) : 0;
+}
+
+/** Register the set of `pre(...)` interned IDs active during the current initialization solve. */
+export function setInitPreVarIds(arena: DAEBuilder, preVarIds: Set<number> | null): void {
+  if (preVarIds && preVarIds.size > 0) {
+    initPreVarIdsMap.set(arena, preVarIds);
+  } else {
+    initPreVarIdsMap.delete(arena);
+  }
+}
+
+function evalPreExprRuntime(
+  arena: DAEBuilder,
+  argId: number,
+  valuesByStringId: Float64Array,
+  preValuesByStringId?: Float64Array,
+): number {
+  if (!preValuesByStringId && getArenaRuntimeState(arena).isInitialPhase) {
+    const preSet = initPreVarIdsMap.get(arena);
+    if (preSet) {
+      let innerName: string | null = null;
+      if (arena.getExprKind(argId) === ExprKind.Name) {
+        innerName = arena.interner.resolve(arena.getExprData1(argId)) ?? null;
+      } else if (arena.getExprKind(argId) === ExprKind.Subscript) {
+        innerName = resolveSubscriptNameRuntime(arena, argId, valuesByStringId, preValuesByStringId);
+      }
+      if (innerName) {
+        const preId = arena.interner.intern(`pre(${innerName})`);
+        if (preSet.has(preId) && preId < valuesByStringId.length) {
+          return valuesByStringId[preId] ?? 0;
+        }
+      }
+    }
+  }
+  const snapshotEnv = preValuesByStringId ?? valuesByStringId;
+  return evaluateArenaRuntime(arena, argId, snapshotEnv, snapshotEnv);
+}
+
+function getArenaStructureMap(arena: DAEBuilder): ArenaStructureMap {
+  const cached = arenaStructureCache.get(arena);
+  if (cached && cached.varCount === arena.varCount) return cached;
+
+  const arrayShapes = new Map<string, number[]>();
+  const fieldSets = new Map<string, Set<string>>();
+
+  const addRecordParent = (fullName: string): void => {
+    let cur = fullName;
+    while (true) {
+      const dot = cur.lastIndexOf(".");
+      if (dot <= 0) break;
+      const parent = cur.slice(0, dot);
+      const field = cur.slice(dot + 1);
+      if (!parent || !field) break;
+      let set = fieldSets.get(parent);
+      if (!set) {
+        set = new Set<string>();
+        fieldSets.set(parent, set);
+      }
+      set.add(field);
+      cur = parent;
+    }
+  };
+
+  for (let i = 0; i < arena.varCount; i++) {
+    if (arena.isVarRemoved(i)) continue;
+    const name = arena.getVarName(i);
+    const shape = arena.getVarShape(i);
+    if (shape && shape.length > 0) {
+      arrayShapes.set(name, shape);
+      addRecordParent(name);
+      continue;
+    }
+    if (name.endsWith("]")) {
+      const lb = name.lastIndexOf("[");
+      if (lb > 0) {
+        const inside = name.slice(lb + 1, -1);
+        const parts = inside ? inside.split(",") : [];
+        if (parts.length > 0) {
+          const idxs: number[] = [];
+          let valid = true;
+          for (const p of parts) {
+            const t = p.trim();
+            if (!/^\d+$/.test(t)) {
+              valid = false;
+              break;
+            }
+            const n = Number.parseInt(t, 10);
+            if (n <= 0) {
+              valid = false;
+              break;
+            }
+            idxs.push(n);
+          }
+          if (valid) {
+            const base = name.slice(0, lb);
+            const cur = arrayShapes.get(base);
+            if (!cur) {
+              arrayShapes.set(base, idxs);
+            } else if (cur.length === idxs.length) {
+              for (let k = 0; k < idxs.length; k++) {
+                if (idxs[k]! > cur[k]!) cur[k] = idxs[k]!;
+              }
+            }
+            addRecordParent(base);
+            continue;
+          }
+        }
+      }
+    }
+    addRecordParent(name);
+  }
+
+  const recordFields = new Map<string, string[]>();
+  for (const [k, set] of fieldSets.entries()) {
+    recordFields.set(k, Array.from(set));
+  }
+
+  const struct = { varCount: arena.varCount, arrayShapes, recordFields };
+  arenaStructureCache.set(arena, struct);
+  return struct;
+}
+
+function readScalarizedArray(
+  arena: DAEBuilder,
+  baseName: string,
+  shape: number[],
+  valuesByStringId: Float64Array,
+  dimIdx = 0,
+  prefixIndices: number[] = [],
+): ArenaValue[] {
+  const dim = shape[dimIdx] ?? 0;
+  const out: ArenaValue[] = [];
+  if (dim <= 0) return out;
+  for (let k = 1; k <= dim; k++) {
+    const nextIdx = [...prefixIndices, k];
+    if (dimIdx + 1 >= shape.length) {
+      const elemName = `${baseName}[${nextIdx.join(",")}]`;
+      const elemId = arena.interner.intern(elemName);
+      const val = valuesByStringId[elemId] ?? 0;
+      const vIdx = arena.getVarIdxByName(elemName);
+      out.push(vIdx >= 0 && arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val);
+    } else {
+      out.push(readScalarizedArray(arena, baseName, shape, valuesByStringId, dimIdx + 1, nextIdx));
+    }
+  }
+  return out;
+}
+
+function readScalarizedRecord(
+  arena: DAEBuilder,
+  prefix: string,
+  fields: string[],
+  struct: ArenaStructureMap,
+  valuesByStringId: Float64Array,
+  depth = 0,
+): ArenaObjectValue {
+  const map = new Map<string, ArenaValue>();
+  if (depth > 8) return { __kind: "object", fields: map };
+  for (const f of fields) {
+    const childName = `${prefix}.${f}`;
+    const vIdx = arena.getVarIdxByName(childName);
+    const vShape = vIdx >= 0 ? arena.getVarShape(vIdx) : undefined;
+    if (vIdx >= 0 && (!vShape || vShape.length === 0)) {
+      const val = valuesByStringId[arena.getVarNameId(vIdx)] ?? 0;
+      map.set(f, arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val);
+    } else if ((vShape && vShape.length > 0) || struct.arrayShapes.has(childName)) {
+      const shape = vShape && vShape.length > 0 ? vShape : struct.arrayShapes.get(childName)!;
+      map.set(f, readScalarizedArray(arena, childName, shape, valuesByStringId));
+    } else if (struct.recordFields.has(childName)) {
+      map.set(
+        f,
+        readScalarizedRecord(arena, childName, struct.recordFields.get(childName)!, struct, valuesByStringId, depth + 1),
+      );
+    }
+  }
+  return { __kind: "object", fields: map };
+}
+
+/** Convert an `ArenaValue` (scalar, boolean, nested array, or record object) to a numeric scalar. */
+export function arenaValueToScalar(val: unknown): number {
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "boolean") return val ? 1 : 0;
+  if (Array.isArray(val)) return val.length > 0 ? arenaValueToScalar(val[0]) : 0;
+  if (val && typeof val === "object" && isArenaObject(val as ArenaValue)) {
+    for (const fv of (val as ArenaObjectValue).fields.values()) {
+      return arenaValueToScalar(fv);
+    }
+  }
+  return 0;
+}
+
+/** Check whether a user function arena and call arguments are strictly scalar-only. */
+export function canUseScalarFastPath(arena: DAEBuilder, fnArena: DAEBuilder, argIds: number[]): boolean {
+  if (fnArena.externalDecl) return false;
+  let fnScalarOnly = fnArenaScalarOnlyCache.get(fnArena);
+  if (fnScalarOnly === undefined) {
+    fnScalarOnly = true;
+    for (let i = 0; i < fnArena.varCount; i++) {
+      if (fnArena.isVarRemoved(i)) continue;
+      const shape = fnArena.getVarShape(i);
+      const shapeExprs = fnArena.getVarShapeExprs(i);
+      if (
+        (shape && shape.length > 0) ||
+        (shapeExprs && shapeExprs.length > 0) ||
+        fnArena.getVarName(i).includes("[") ||
+        Boolean(fnArena.getVarCustomType(i))
+      ) {
+        fnScalarOnly = false;
+        break;
+      }
+    }
+    fnArenaScalarOnlyCache.set(fnArena, fnScalarOnly);
+  }
+  if (!fnScalarOnly) return false;
+
+  const struct = getArenaStructureMap(arena);
+  for (const id of argIds) {
+    if (id < 0) continue;
+    const k = arena.getExprKind(id);
+    if (
+      k === ExprKind.ArrayCtor ||
+      k === ExprKind.Object ||
+      k === ExprKind.Colon ||
+      k === ExprKind.Range ||
+      k === ExprKind.Tuple ||
+      k === ExprKind.StringLiteral ||
+      k === ExprKind.PartialFunc
+    ) {
+      return false;
+    }
+    if (k === ExprKind.Name) {
+      const nm = arena.interner.resolve(arena.getExprData1(id));
+      if (nm && arena.getVarIdxByName(nm) === -1 && (struct.arrayShapes.has(nm) || struct.recordFields.has(nm))) {
+        return false;
+      }
+    } else if (k === ExprKind.Subscript) {
+      const subCount = arena.getExprRight(id);
+      const firstSub = arena.getExprLeft(id);
+      for (let s = 0; s < subCount; s++) {
+        const slotIdx = id + s;
+        const sExpr =
+          s === 0
+            ? firstSub
+            : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+              ? arena.getExprLeft(slotIdx)
+              : firstSub + s;
+        const sk = sExpr >= 0 ? arena.getExprKind(sExpr) : -1;
+        if (sk === ExprKind.Colon || sk === ExprKind.Range) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Evaluate a runtime argument expression preserving `ArrayCtor`, scalarized arrays, array slices,
+ * and scalarized record objects as rich `ArenaValue`s for `evaluateArenaFunctionCall`.
+ */
+export function evaluateArenaArgValue(
+  arena: DAEBuilder,
+  exprId: number,
+  valuesByStringId: Float64Array,
+  preValuesByStringId?: Float64Array,
+): ArenaValue {
+  if (exprId < 0) return 0;
+  const kind = arena.getExprKind(exprId);
+  switch (kind) {
+    case ExprKind.StringLiteral:
+      return arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+    case ExprKind.PartialFunc: {
+      const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+      const firstArg = arena.getExprLeft(exprId);
+      const argCount = arena.getExprRight(exprId);
+      const argIds = argCount > 0 && firstArg >= 0 ? collectArgIds(arena, exprId, firstArg, argCount) : [];
+      const boundArgs = argIds.map((id) =>
+        evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId),
+      );
+      return {
+        __kind: "object",
+        fields: new Map<string, ArenaValue>([
+          ["__partialFunc", fnName],
+          ["__boundArgs", boundArgs],
+        ]),
+      };
+    }
+    case ExprKind.BoolLiteral:
+      return arena.getExprData1(exprId) !== 0;
+    case ExprKind.IntLiteral:
+    case ExprKind.EnumLiteral:
+      return arena.getExprData1(exprId);
+    case ExprKind.RealLiteral:
+      return arena.getExprRealValue(exprId);
+    case ExprKind.ArrayCtor: {
+      const count = arena.getExprData1(exprId);
+      const firstElem = arena.getExprLeft(exprId);
+      const elemIds = getSequenceElements(arena, exprId, count, firstElem);
+      return elemIds.map((eid) => evaluateArenaArgValue(arena, eid, valuesByStringId, preValuesByStringId));
+    }
+    case ExprKind.Name: {
+      const nameId = arena.getExprData1(exprId);
+      const vName = arena.interner.resolve(nameId) ?? "";
+      if (!vName) return 0;
+      const vIdx = arena.getVarIdxByName(vName);
+      const vShape = vIdx >= 0 ? arena.getVarShape(vIdx) : undefined;
+      if (vIdx >= 0 && (!vShape || vShape.length === 0)) {
+        const val = valuesByStringId[nameId] ?? 0;
+        return arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val;
+      }
+      const struct = getArenaStructureMap(arena);
+      const shape = vShape && vShape.length > 0 ? vShape : struct.arrayShapes.get(vName);
+      if (shape && shape.length > 0) {
+        const arrayEnv = arena._runtimeArrayEnv as Map<string, ArenaValue> | undefined;
+        if (arrayEnv?.has(vName)) return arrayEnv.get(vName)!;
+        return readScalarizedArray(arena, vName, shape, valuesByStringId);
+      }
+      const fields = struct.recordFields.get(vName);
+      if (fields && fields.length > 0) {
+        return readScalarizedRecord(arena, vName, fields, struct, valuesByStringId);
+      }
+      return valuesByStringId[nameId] ?? 0;
+    }
+    case ExprKind.Subscript: {
+      let curBase = exprId;
+      const subIdList: number[] = [];
+      while (curBase >= 0 && arena.getExprKind(curBase) === ExprKind.Subscript) {
+        const firstSub = arena.getExprLeft(curBase);
+        const subCount = arena.getExprRight(curBase);
+        const chunk: number[] = [];
+        for (let s = 0; s < subCount; s++) {
+          const slotIdx = curBase + s;
+          chunk.push(
+            s === 0
+              ? firstSub
+              : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+                ? arena.getExprLeft(slotIdx)
+                : firstSub + s,
+          );
+        }
+        subIdList.unshift(...chunk);
+        curBase = arena.getExprData1(curBase);
+      }
+      if (curBase >= 0 && arena.getExprKind(curBase) === ExprKind.Name) {
+        const baseName = arena.interner.resolve(arena.getExprData1(curBase)) ?? "";
+        const struct = getArenaStructureMap(arena);
+        const baseIdx = arena.getVarIdxByName(baseName);
+        const shape = baseIdx >= 0 ? arena.getVarShape(baseIdx) : struct.arrayShapes.get(baseName);
+        const hasSlice = subIdList.some((sid) => {
+          const sk = sid >= 0 ? arena.getExprKind(sid) : -1;
+          return sk === ExprKind.Colon || sk === ExprKind.Range;
+        });
+        if (shape && shape.length > 0 && (hasSlice || subIdList.length < shape.length)) {
+          const dimIndices: { indices: number[]; collapsed: boolean }[] = [];
+          for (let d = 0; d < shape.length; d++) {
+            const dimSize = shape[d] ?? 0;
+            const sid = d < subIdList.length ? subIdList[d]! : -1;
+            const sk = sid >= 0 ? arena.getExprKind(sid) : ExprKind.Colon;
+            if (sk === ExprKind.Colon || sid < 0) {
+              dimIndices.push({ indices: Array.from({ length: dimSize }, (_, k) => k + 1), collapsed: false });
+            } else if (sk === ExprKind.Range) {
+              const startVal = Math.round(
+                evaluateArenaRuntime(arena, arena.getExprData1(sid), valuesByStringId, preValuesByStringId),
+              );
+              const stepId = arena.getExprLeft(sid);
+              const stepVal =
+                stepId >= 0 ? Math.round(evaluateArenaRuntime(arena, stepId, valuesByStringId, preValuesByStringId)) : 1;
+              const stopVal = Math.round(
+                evaluateArenaRuntime(arena, arena.getExprRight(sid), valuesByStringId, preValuesByStringId),
+              );
+              const idxs: number[] = [];
+              if (stepVal !== 0) {
+                for (let k = startVal; stepVal > 0 ? k <= stopVal : k >= stopVal; k += stepVal) {
+                  if (k >= 1 && k <= dimSize) idxs.push(k);
+                  if (idxs.length >= 10000) break;
+                }
+              }
+              dimIndices.push({ indices: idxs, collapsed: false });
+            } else {
+              const idxVal = Math.round(evaluateArenaRuntime(arena, sid, valuesByStringId, preValuesByStringId));
+              dimIndices.push({ indices: [idxVal], collapsed: true });
+            }
+          }
+          const buildSlice = (d: number, accIdx: number[]): ArenaValue => {
+            if (d >= dimIndices.length) {
+              const elemName = `${baseName}[${accIdx.join(",")}]`;
+              const elemId = arena.interner.intern(elemName);
+              const val = valuesByStringId[elemId] ?? 0;
+              const vIdx = arena.getVarIdxByName(elemName);
+              return vIdx >= 0 && arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val;
+            }
+            const spec = dimIndices[d]!;
+            if (spec.collapsed) {
+              return buildSlice(d + 1, [...accIdx, spec.indices[0]!]);
+            }
+            return spec.indices.map((k) => buildSlice(d + 1, [...accIdx, k]));
+          };
+          return buildSlice(0, []);
+        }
+      }
+      return evaluateArenaRuntime(arena, exprId, valuesByStringId, preValuesByStringId);
+    }
+    case ExprKind.Call: {
+      const funcNameId = arena.getExprData1(exprId);
+      const rawFuncName = arena.interner.resolve(funcNameId) ?? "";
+      const cleanName = rawFuncName.replace(/^\.+/, "");
+      const shortName = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".") + 1) : cleanName;
+      const rootArena = arena.parentDae;
+      const fnArena =
+        arena.functions?.get(funcNameId) ??
+        arena.getFunction?.(funcNameId) ??
+        arena.getFunction?.(rawFuncName) ??
+        arena.getFunction?.(cleanName) ??
+        arena.getFunction?.(shortName) ??
+        rootArena?.functions?.get(funcNameId) ??
+        rootArena?.getFunction?.(funcNameId) ??
+        rootArena?.getFunction?.(rawFuncName) ??
+        rootArena?.getFunction?.(cleanName) ??
+        rootArena?.getFunction?.(shortName);
+      if (fnArena) {
+        const argIds = collectArgIds(arena, exprId, arena.getExprLeft(exprId), arena.getExprRight(exprId));
+        if (!canUseScalarFastPath(arena, fnArena, argIds)) {
+          const richArgs = argIds.map((id) =>
+            evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId),
+          );
+          const res = evaluateArenaFunctionCall(rootArena ?? arena, funcNameId, richArgs);
+          if (res !== null && res !== undefined) return res;
+        }
+      }
+      return evaluateArenaRuntime(arena, exprId, valuesByStringId, preValuesByStringId);
+    }
+    default:
+      return evaluateArenaRuntime(arena, exprId, valuesByStringId, preValuesByStringId);
+  }
+}
+
+/** Evaluate a `when` statement condition (`ExprKind.ArrayCtor` triggers when any element is true). */
+export function evaluateWhenConditionRuntime(
+  arena: DAEBuilder,
+  condExprId: number,
+  valuesByStringId: Float64Array,
+  preValuesByStringId?: Float64Array,
+): boolean {
+  if (condExprId < 0) return false;
+  if (arena.getExprKind(condExprId) === ExprKind.ArrayCtor) {
+    const count = arena.getExprData1(condExprId);
+    const firstElem = arena.getExprLeft(condExprId);
+    const elemIds = getSequenceElements(arena, condExprId, count, firstElem);
+    for (const eid of elemIds) {
+      if (evaluateArenaRuntime(arena, eid, valuesByStringId, preValuesByStringId) !== 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return evaluateArenaRuntime(arena, condExprId, valuesByStringId, preValuesByStringId) !== 0;
+}
 
 export function resolveSubscriptNameRuntime(
   arena: DAEBuilder,
@@ -92,7 +609,9 @@ export function evaluateArenaRuntime(
     // 2. Variable & State Derivative Lookups (O(1) via interned string ID)
     case ExprKind.Name: {
       const nameId = arena.getExprData1(exprId);
-      return valuesByStringId[nameId] ?? 0;
+      const val = valuesByStringId[nameId];
+      if (val !== undefined && val !== 0) return val;
+      return readDynamicSubscriptNameFallback(arena, nameId, valuesByStringId);
     }
 
     case ExprKind.Der: {
@@ -112,9 +631,7 @@ export function evaluateArenaRuntime(
 
     // 3. Discrete Pre-Value Snapshot (`pre(x)`)
     case ExprKind.Pre: {
-      const argId = arena.getExprData1(exprId);
-      const snapshotEnv = preValuesByStringId ?? valuesByStringId;
-      return evaluateArenaRuntime(arena, argId, snapshotEnv, snapshotEnv);
+      return evalPreExprRuntime(arena, arena.getExprData1(exprId), valuesByStringId, preValuesByStringId);
     }
 
     // 4. Unary & Binary Arithmetic / Relational / Logical Operators
@@ -181,22 +698,65 @@ export function evaluateArenaRuntime(
       }
     }
 
-    // 6. Dynamic Subscript Resolution (`x[i]` / `x[i,j]` resolved via scalarized interned name, or `fn(...)[k]` output indexing)
+    // 6. Dynamic Subscript Resolution (`x[i]` / `x[i,j]` resolved via scalarized interned name, or `fn(...)[k]` / `fn(...)[k][j]` output indexing)
     case ExprKind.Subscript: {
-      const baseId = arena.getExprData1(exprId);
-      if (baseId >= 0 && arena.getExprKind(baseId) === ExprKind.Call) {
-        const firstVal = evaluateArenaRuntime(arena, baseId, valuesByStringId, preValuesByStringId);
-        const idxExprId = arena.getExprLeft(exprId);
-        const idx =
-          idxExprId >= 0
-            ? Math.round(evaluateArenaRuntime(arena, idxExprId, valuesByStringId, preValuesByStringId))
-            : 1;
-        if (idx <= 1) return firstVal;
+      let rootBaseId = arena.getExprData1(exprId);
+      const subExprChain: number[] = [exprId];
+      while (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.Subscript) {
+        subExprChain.unshift(rootBaseId);
+        rootBaseId = arena.getExprData1(rootBaseId);
+      }
+      if (rootBaseId >= 0 && arena.getExprKind(rootBaseId) === ExprKind.Call) {
+        const keys: (number | string)[] = [];
+        for (const subNodeId of subExprChain) {
+          const firstSub = arena.getExprLeft(subNodeId);
+          const subCount = arena.getExprRight(subNodeId);
+          if (subCount <= 0 || firstSub < 0) {
+            keys.push(1);
+          } else {
+            for (let s = 0; s < subCount; s++) {
+              const slotIdx = subNodeId + s;
+              const sExpr =
+                s === 0
+                  ? firstSub
+                  : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+                    ? arena.getExprLeft(slotIdx)
+                    : firstSub + s;
+              if (arena.getExprKind(sExpr) === ExprKind.StringLiteral) {
+                keys.push(arena.interner.resolve(arena.getExprData1(sExpr)) ?? "");
+              } else {
+                keys.push(Math.round(evaluateArenaRuntime(arena, sExpr, valuesByStringId, preValuesByStringId)));
+              }
+            }
+          }
+        }
+        lastComplexCallOutputMap.delete(arena);
+        const firstVal = evaluateArenaRuntime(arena, rootBaseId, valuesByStringId, preValuesByStringId);
         const rootArena = arena.parentDae ?? arena;
-        const lastOuts = (getArenaRuntimeState(arena).lastFunctionOutputs ??
-          getArenaRuntimeState(rootArena).lastFunctionOutputs) as number[] | undefined;
-        if (Array.isArray(lastOuts) && idx - 1 < lastOuts.length) {
-          return lastOuts[idx - 1] ?? firstVal;
+        const lastOuts =
+          lastComplexCallOutputMap.get(arena) ??
+          getArenaRuntimeState(arena).lastFunctionOutputs ??
+          getArenaRuntimeState(rootArena).lastFunctionOutputs;
+        if (lastOuts !== undefined && lastOuts !== null) {
+          let cur: unknown = lastOuts;
+          let ok = true;
+          for (const key of keys) {
+            if (typeof key === "number" && Array.isArray(cur) && key >= 1 && key <= cur.length) {
+              cur = cur[key - 1];
+            } else if (
+              typeof key === "string" &&
+              isArenaObject(cur as ArenaValue) &&
+              (cur as ArenaObjectValue).fields.has(key)
+            ) {
+              cur = (cur as ArenaObjectValue).fields.get(key);
+            } else {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) {
+            return arenaValueToScalar(cur);
+          }
         }
         return firstVal;
       }
@@ -290,8 +850,7 @@ export function evaluateArenaRuntime(
       switch (funcName) {
         case "pre": {
           if (argCount > 0) {
-            const snapshotEnv = preValuesByStringId ?? valuesByStringId;
-            return evaluateArenaRuntime(arena, firstArgId, snapshotEnv, snapshotEnv);
+            return evalPreExprRuntime(arena, firstArgId, valuesByStringId, preValuesByStringId);
           }
           return 0;
         }
@@ -759,49 +1318,61 @@ export function evaluateArenaRuntime(
           fnArena.parentDae = rootArena ?? arena;
         }
         const argIds = collectArgIds(arena, exprId, firstArgId, argCount);
-        const argVals = argIds.map((id) => evaluateArenaRuntime(arena, id, valuesByStringId, preValuesByStringId));
-        const parentLookup = (calledId: number, calledArgs: number[]): number | null => {
-          const calledName =
-            fnArena.interner.resolve(calledId) ??
-            arena.interner.resolve(calledId) ??
-            rootArena?.interner.resolve(calledId) ??
-            "";
-          const calledClean = calledName.replace(/^\.+/, "");
-          const calledShort = calledClean.includes(".")
-            ? calledClean.slice(calledClean.lastIndexOf(".") + 1)
-            : calledClean;
-          const subArena =
-            fnArena.functions?.get(calledId) ??
-            fnArena.getFunction?.(calledId) ??
-            fnArena.getFunction?.(calledName) ??
-            fnArena.getFunction?.(calledClean) ??
-            arena.functions?.get(calledId) ??
-            arena.getFunction?.(calledName) ??
-            arena.getFunction?.(calledClean) ??
-            arena.getFunction?.(calledShort) ??
-            rootArena?.functions?.get(calledId) ??
-            rootArena?.getFunction?.(calledName) ??
-            rootArena?.getFunction?.(calledClean) ??
-            rootArena?.getFunction?.(calledShort);
-          if (subArena) {
-            if (!subArena.parentDae) {
-              subArena.parentDae = rootArena ?? arena;
+        if (canUseScalarFastPath(arena, fnArena, argIds)) {
+          const argVals = argIds.map((id) => evaluateArenaRuntime(arena, id, valuesByStringId, preValuesByStringId));
+          const parentLookup = (calledId: number, calledArgs: number[]): number | null => {
+            const calledName =
+              fnArena.interner.resolve(calledId) ??
+              arena.interner.resolve(calledId) ??
+              rootArena?.interner.resolve(calledId) ??
+              "";
+            const calledClean = calledName.replace(/^\.+/, "");
+            const calledShort = calledClean.includes(".")
+              ? calledClean.slice(calledClean.lastIndexOf(".") + 1)
+              : calledClean;
+            const subArena =
+              fnArena.functions?.get(calledId) ??
+              fnArena.getFunction?.(calledId) ??
+              fnArena.getFunction?.(calledName) ??
+              fnArena.getFunction?.(calledClean) ??
+              arena.functions?.get(calledId) ??
+              arena.getFunction?.(calledName) ??
+              arena.getFunction?.(calledClean) ??
+              arena.getFunction?.(calledShort) ??
+              rootArena?.functions?.get(calledId) ??
+              rootArena?.getFunction?.(calledName) ??
+              rootArena?.getFunction?.(calledClean) ??
+              rootArena?.getFunction?.(calledShort);
+            if (subArena) {
+              if (!subArena.parentDae) {
+                subArena.parentDae = rootArena ?? arena;
+              }
+              return executeArenaFunction(subArena, calledArgs, parentLookup);
             }
-            return executeArenaFunction(subArena, calledArgs, parentLookup);
-          }
-          return null;
-        };
-        if (!fnArena.externalDecl) {
+            return null;
+          };
           const res = executeArenaFunction(fnArena, argVals, parentLookup);
           const fnOutputs = getArenaRuntimeState(fnArena).lastOutputs;
           if (Array.isArray(fnOutputs)) {
             getArenaRuntimeState(arena).lastFunctionOutputs = fnOutputs;
+            lastComplexCallOutputMap.set(arena, fnOutputs);
           }
           if (res !== null && Number.isFinite(res)) return res;
         }
-        const cevalRes = evaluateArenaFunctionCall(rootArena ?? arena, funcNameId, argVals);
-        if (typeof cevalRes === "number") return cevalRes;
-        if (typeof cevalRes === "boolean") return cevalRes ? 1 : 0;
+        const richArgVals = argIds.map((id) =>
+          evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId),
+        );
+        const cevalRes = evaluateArenaFunctionCall(rootArena ?? arena, funcNameId, richArgVals);
+        if (cevalRes !== null && cevalRes !== undefined) {
+          lastComplexCallOutputMap.set(arena, cevalRes);
+          if (Array.isArray(cevalRes)) {
+            getArenaRuntimeState(arena).lastFunctionOutputs = cevalRes;
+            if (rootArena && rootArena !== arena) {
+              getArenaRuntimeState(rootArena).lastFunctionOutputs = cevalRes;
+            }
+          }
+          return arenaValueToScalar(cevalRes);
+        }
       }
 
       return 0;

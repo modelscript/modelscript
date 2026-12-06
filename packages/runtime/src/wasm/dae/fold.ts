@@ -93,11 +93,15 @@ let g_daeUsesVarIds: bool = false;
 
 @inline
 function daeUsesVarIds(dae: DaeBuilder): bool {
+  let hasPool: bool = changetype<usize>(dae.stringPool) != 0;
   let count: u32 = dae.exprCount < 256 ? dae.exprCount : 256;
   for (let i: u32 = 0; i < count; i++) {
     let e = ExprAccessor.at(dae.getExprData(), i);
     if (e.kind == ExprKind.Name) {
       let id = e.data1u;
+      if (hasPool && dae.stringPool.isTime(id)) {
+        continue;
+      }
       if (id < dae.varCount && dae.lookupVariableByName(id) < 0) {
         return true;
       }
@@ -109,12 +113,12 @@ function daeUsesVarIds(dae: DaeBuilder): bool {
 
 @inline
 function resolveNameExprToVarId(dae: DaeBuilder, data1u: u32, useVarIds: bool): i32 {
+  if (data1u == 0xffffffff) return -1;
+  if (changetype<usize>(dae.stringPool) != 0 && dae.stringPool.isTime(data1u)) return -1;
   if (useVarIds) {
     return data1u < dae.varCount ? (data1u as i32) : dae.lookupVariableByName(data1u);
   }
-  let lookedUp = dae.lookupVariableByName(data1u);
-  if (lookedUp >= 0) return lookedUp;
-  return data1u < dae.varCount ? (data1u as i32) : -1;
+  return dae.lookupVariableByName(data1u);
 }
 
 @inline
@@ -154,7 +158,7 @@ export function evalConstantExpr(dae: DaeBuilder, exprId: u32, visitedDepth: i32
     return staticResult;
   }
   if (useVarIds < 0) {
-    useVarIds = g_daeUsesVarIds ? 1 : 0;
+    useVarIds = daeUsesVarIds(dae) ? 1 : 0;
   }
 
   let e = ExprAccessor.at(dae.getExprData(), exprId);

@@ -2,11 +2,20 @@
 
 import { getArenaRuntimeState } from "../arena_runtime_state.js";
 import { DAEBuilder, ExprKind, StmtKind } from "../wasm_dae.js";
-import { evaluateArenaRuntime } from "../wasm_evaluator.js";
+import {
+  canUseScalarFastPath,
+  evaluateArenaArgValue,
+  evaluateArenaRuntime,
+  evaluateWhenConditionRuntime,
+  type ArenaValue,
+} from "../wasm_evaluator.js";
+import { evaluateArenaFunctionCall } from "./ceval_function_call.js";
 import {
   ArenaBreakSignal,
   ArenaReturnSignal,
   assignArenaTargetRuntime,
+  assignArenaValueTargetRuntime,
+  collectCallArgIdsRuntime,
   consumeSyncStepBudget,
   countArenaStatementSlots,
   enterCallDepth,
@@ -187,8 +196,7 @@ export function executeArenaStatements(
           }
           const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
 
-          const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
-          const condNow = condVal !== 0;
+          const condNow = evaluateWhenConditionRuntime(arena, condExprId, valuesByStringId);
           const wasActive = whenActive.get(i) ?? false;
           whenActive.set(i, condNow);
           let executed = false;
@@ -206,8 +214,7 @@ export function executeArenaStatements(
 
             nextIdx = branchStmtIdx + 1 + branchSlots;
 
-            const elseWhenCondVal = evaluateArenaRuntime(arena, branchCondExprId, valuesByStringId);
-            const branchCondNow = elseWhenCondVal !== 0;
+            const branchCondNow = evaluateWhenConditionRuntime(arena, branchCondExprId, valuesByStringId);
             const branchWasActive = whenActive.get(branchStmtIdx) ?? false;
             whenActive.set(branchStmtIdx, branchCondNow);
 
@@ -284,35 +291,32 @@ export function executeArenaStatements(
             assignArenaTargetRuntime(arena, targetExprId, value, valuesByStringId);
           } else if (arena.getExprKind(sourceExprId) === ExprKind.Call) {
             const funcNameId = arena.getExprData1(sourceExprId);
-            const funcName = arena.interner.resolve(funcNameId);
-            const firstArg = arena.getExprLeft(sourceExprId);
-            const numArgs = arena.getExprRight(sourceExprId);
+            const funcName = arena.interner.resolve(funcNameId) ?? "";
+            const argIds = collectCallArgIdsRuntime(arena, sourceExprId);
 
-            const argValues: number[] = [];
-            if (numArgs > 0) {
-              argValues.push(evaluateArenaRuntime(arena, firstArg, valuesByStringId));
-              for (let a = 1; a < numArgs; a++) {
-                const tupleExprId = sourceExprId + a;
-                const argExprId = arena.getExprLeft(tupleExprId);
-                argValues.push(evaluateArenaRuntime(arena, argExprId, valuesByStringId));
-              }
-            }
-
-            let outputValues: number[] | null = null;
+            let outputValues: ArenaValue[] | null = null;
             const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
-            if (fnArena && !fnArena.externalDecl) {
+            if (fnArena && canUseScalarFastPath(arena, fnArena, argIds)) {
+              const argValues = argIds.map((id) => evaluateArenaRuntime(arena, id, valuesByStringId));
               const firstRes = executeArenaFunction(fnArena, argValues, functionLookup);
-              const lastOuts = fnArena._lastOutputs;
+              const lastOuts = getArenaRuntimeState(fnArena).lastOutputs;
               if (Array.isArray(lastOuts) && lastOuts.length > 0) {
-                outputValues = lastOuts;
+                outputValues = lastOuts as ArenaValue[];
               } else if (firstRes !== null) {
                 outputValues = [firstRes];
               }
+            } else if (fnArena) {
+              const richArgs = argIds.map((id) => evaluateArenaArgValue(arena, id, valuesByStringId));
+              const cevalRes = evaluateArenaFunctionCall(arena.parentDae ?? arena, funcNameId, richArgs);
+              if (Array.isArray(cevalRes)) {
+                outputValues = cevalRes;
+              } else if (cevalRes !== null) {
+                outputValues = [cevalRes];
+              }
             } else if (functionLookup) {
+              const argValues = argIds.map((id) => evaluateArenaRuntime(arena, id, valuesByStringId));
               const result = functionLookup(funcNameId, argValues);
-              const lastOuts =
-                (fnArena ? (getArenaRuntimeState(fnArena).lastOutputs as number[] | undefined) : undefined) ??
-                (getArenaRuntimeState(arena).lastFunctionOutputs as number[] | undefined);
+              const lastOuts = getArenaRuntimeState(arena).lastFunctionOutputs as number[] | undefined;
               if (Array.isArray(lastOuts) && lastOuts.length > 0) {
                 outputValues = lastOuts;
               } else if (result !== null) {
@@ -326,7 +330,7 @@ export function executeArenaStatements(
                 const targetExprId = arena.getStmtData1(targetBlockIdx);
                 const outVal = outputValues[k];
                 if (outVal !== undefined) {
-                  assignArenaTargetRuntime(arena, targetExprId, outVal, valuesByStringId);
+                  assignArenaValueTargetRuntime(arena, targetExprId, outVal, valuesByStringId);
                 }
               }
             }

@@ -7,6 +7,7 @@ import type { VariableBoundsAndNominal } from "./types.js";
 
 const multiDimIndicesCache = new Map<string, string[]>();
 const scalarizedShapeCache = new WeakMap<DAEBuilder, { varCount: number; shapes: Map<string, number[]> }>();
+const scalarizedRecordVarsCache = new WeakMap<DAEBuilder, { varCount: number; members: Map<string, string[]> }>();
 const resNeedsFdCache = new WeakMap<DAEBuilder, Map<number, boolean>>();
 
 /** Expand a multi-dimensional shape (e.g. [2, 3]) into 1-based index strings ("1,1", "1,2", ...). */
@@ -75,6 +76,35 @@ export function getScalarizedShapeMap(arena: DAEBuilder): Map<string, number[]> 
   }
   scalarizedShapeCache.set(arena, { varCount: arena.varCount, shapes });
   return shapes;
+}
+
+/**
+ * Map record/component dotted prefixes (e.g. `smoothState`) to their scalarized leaf variable
+ * names (e.g. `["smoothState.p", "smoothState.T"]`) in declaration order.
+ */
+export function getScalarizedRecordVarsMap(arena: DAEBuilder): Map<string, string[]> {
+  const existing = scalarizedRecordVarsCache.get(arena);
+  if (existing && existing.varCount === arena.varCount) {
+    return existing.members;
+  }
+  const members = new Map<string, string[]>();
+  for (let i = 0; i < arena.varCount; i++) {
+    if (arena.isVarRemoved(i)) continue;
+    const varName = arena.getVarName(i);
+    let pos = varName.indexOf(".");
+    while (pos > 0) {
+      const prefix = varName.slice(0, pos);
+      let list = members.get(prefix);
+      if (!list) {
+        list = [];
+        members.set(prefix, list);
+      }
+      list.push(varName);
+      pos = varName.indexOf(".", pos + 1);
+    }
+  }
+  scalarizedRecordVarsCache.set(arena, { varCount: arena.varCount, members });
+  return members;
 }
 
 /** Resolve a constant-index subscript expression (1D or multi-dimensional) to a scalarized name like "x[1]" or "A[1,2]". */
@@ -244,7 +274,18 @@ export function collectExprVarNames(
   switch (kind) {
     case ExprKind.Name: {
       const nameId = arena.getExprData1(exprId);
-      names.add(arena.interner.resolve(nameId));
+      const name = arena.interner.resolve(nameId);
+      names.add(name);
+      if (name && name.endsWith("]") && arena.getVarIdxByName(name) < 0) {
+        const lb = name.lastIndexOf("[");
+        if (lb > 0) {
+          names.add(name.slice(0, lb));
+          for (const seg of name.slice(lb + 1, -1).split(",")) {
+            const t = seg.trim();
+            if (t && !/^-?\d+$/.test(t)) names.add(t);
+          }
+        }
+      }
       break;
     }
     case ExprKind.RealLiteral:
@@ -255,10 +296,17 @@ export function collectExprVarNames(
     case ExprKind.Colon:
       break;
     case ExprKind.Unary:
-    case ExprKind.Negate:
+    case ExprKind.Negate: {
+      collectExprVarNames(arena.getExprLeft(exprId), arena, names, visited);
+      break;
+    }
     case ExprKind.Pre: {
-      const operand = kind === ExprKind.Pre ? arena.getExprData1(exprId) : arena.getExprLeft(exprId);
-      collectExprVarNames(operand, arena, names, visited);
+      const preVar = extractPreName(exprId, arena);
+      if (preVar) {
+        names.add(`pre(${preVar})`);
+      } else {
+        collectExprVarNames(arena.getExprData1(exprId), arena, names, visited);
+      }
       break;
     }
     case ExprKind.Der: {
@@ -286,15 +334,12 @@ export function collectExprVarNames(
       const firstArgId = arena.getExprLeft(exprId);
       const argCount = arena.getExprRight(exprId);
 
-      if (funcName === "der" && argCount === 1 && firstArgId >= 0) {
-        const argExprId = firstArgId;
-        const argKind = arena.getExprKind(argExprId);
-        if (argKind === ExprKind.Name) {
-          const varName = arena.interner.resolve(arena.getExprData1(argExprId));
-          names.add(`der(${varName})`);
-        } else if (argKind === ExprKind.Subscript) {
-          const subName = resolveConstSubscriptName(argExprId, arena);
-          if (subName) names.add(`der(${subName})`);
+      if ((funcName === "der" || funcName === "pre") && argCount === 1 && firstArgId >= 0) {
+        const inner = extractSimpleName(firstArgId, arena);
+        if (inner) {
+          names.add(`${funcName}(${inner})`);
+        } else {
+          collectExprVarNames(firstArgId, arena, names, visited);
         }
         break;
       }
@@ -582,35 +627,36 @@ export function extractSimpleName(exprId: number, arena: DAEBuilder): string | n
   return null;
 }
 
-export function extractDerName(exprId: number, arena: DAEBuilder): string | null {
+function extractOperatorVarName(
+  exprId: number,
+  arena: DAEBuilder,
+  opKind: ExprKind.Der | ExprKind.Pre,
+  opFuncName: "der" | "pre",
+): string | null {
   if (exprId < 0) return null;
   const kind = arena.getExprKind(exprId);
-  if (kind === ExprKind.Der) {
-    const operand = arena.getExprData1(exprId);
-    if (operand >= 0) {
-      if (arena.getExprKind(operand) === ExprKind.Name) {
-        return arena.interner.resolve(arena.getExprData1(operand));
-      }
-      if (arena.getExprKind(operand) === ExprKind.Subscript) {
-        return resolveConstSubscriptName(operand, arena);
-      }
-    }
-  } else if (kind === ExprKind.Call) {
-    const nameId = arena.getExprData1(exprId);
-    const funcName = arena.interner.resolve(nameId);
+  if (kind === opKind) {
+    return extractSimpleName(arena.getExprData1(exprId), arena);
+  }
+  if (kind === ExprKind.Call) {
+    const funcName = arena.interner.resolve(arena.getExprData1(exprId));
     const firstArgId = arena.getExprLeft(exprId);
     const argCount = arena.getExprRight(exprId);
-    if (funcName === "der" && argCount === 1 && firstArgId >= 0) {
-      const argExprId = firstArgId;
-      if (arena.getExprKind(argExprId) === ExprKind.Name) {
-        return arena.interner.resolve(arena.getExprData1(argExprId));
-      }
-      if (arena.getExprKind(argExprId) === ExprKind.Subscript) {
-        return resolveConstSubscriptName(argExprId, arena);
-      }
+    if (funcName === opFuncName && argCount === 1 && firstArgId >= 0) {
+      return extractSimpleName(firstArgId, arena);
     }
   }
   return null;
+}
+
+/** Extract the variable name inside `der(x)` (either `ExprKind.Der` or `Call("der", ...)`). */
+export function extractDerName(exprId: number, arena: DAEBuilder): string | null {
+  return extractOperatorVarName(exprId, arena, ExprKind.Der, "der");
+}
+
+/** Extract the variable name inside `pre(x)` (either `ExprKind.Pre` or `Call("pre", ...)`). */
+export function extractPreName(exprId: number, arena: DAEBuilder): string | null {
+  return extractOperatorVarName(exprId, arena, ExprKind.Pre, "pre");
 }
 
 export function _depsExcluding(deps: Set<string>, exclude: string): boolean {
@@ -655,21 +701,13 @@ export function collectExprNameIds(
   const left = arena.getExprLeft(exprId);
   const right = arena.getExprRight(exprId);
 
-  if (kind === ExprKind.Der) {
-    if (arena.getExprKind(data1) === ExprKind.Name) {
-      const nameId = arena.getExprData1(data1);
-      const name = arena.interner.resolve(nameId);
-      if (name) {
-        const derNameId = arena.interner.intern(`der(${name})`);
-        nameIds.add(derNameId);
-      }
-    } else if (arena.getExprKind(data1) === ExprKind.Subscript) {
-      const subName = resolveConstSubscriptName(data1, arena);
-      if (subName) {
-        nameIds.add(arena.interner.intern(`der(${subName})`));
-      }
-      collectExprNameIds(arena, data1, nameIds, visited);
-    } else {
+  if (kind === ExprKind.Der || kind === ExprKind.Pre) {
+    const prefix = kind === ExprKind.Der ? "der" : "pre";
+    const inner = extractSimpleName(data1, arena);
+    if (inner) {
+      nameIds.add(arena.interner.intern(`${prefix}(${inner})`));
+    }
+    if (!inner || arena.getExprKind(data1) === ExprKind.Subscript) {
       collectExprNameIds(arena, data1, nameIds, visited);
     }
     return;
@@ -679,9 +717,6 @@ export function collectExprNameIds(
     case ExprKind.Unary:
     case ExprKind.Negate:
       collectExprNameIds(arena, left, nameIds, visited);
-      break;
-    case ExprKind.Pre:
-      collectExprNameIds(arena, data1, nameIds, visited);
       break;
     case ExprKind.Binary:
       collectExprNameIds(arena, left, nameIds, visited);
@@ -1147,7 +1182,36 @@ export function analyzeAlgorithmSection(
       }
       case StmtKind.When: {
         hasControlFlowOrMultiAssign = true;
-        if (!isInitial) {
+        const condExpr = arena.getStmtData1(s);
+        if (condExpr >= 0) collectExprVarNames(condExpr, arena, inputSet);
+        const whenHasInitial = (() => {
+          const stack = [condExpr];
+          const seen = new Set<number>();
+          while (stack.length > 0) {
+            const eid = stack.pop()!;
+            if (eid < 0 || seen.has(eid)) continue;
+            seen.add(eid);
+            const ek = arena.getExprKind(eid);
+            if (ek === ExprKind.Call) {
+              const fn = arena.interner.resolve(arena.getExprData1(eid));
+              if (fn === "initial") return true;
+              const cnt = arena.getExprRight(eid);
+              const first = arena.getExprLeft(eid);
+              for (let a = 0; a < cnt; a++) stack.push(a === 0 ? first : arena.getExprLeft(eid + a));
+            } else if (ek === ExprKind.ArrayCtor || ek === ExprKind.Tuple) {
+              const cnt = arena.getExprData1(eid);
+              const first = arena.getExprLeft(eid);
+              for (let a = 0; a < cnt; a++) stack.push(a === 0 ? first : arena.getExprLeft(eid + a));
+            } else if (ek === ExprKind.Binary || ek === ExprKind.IfElse) {
+              stack.push(arena.getExprLeft(eid), arena.getExprRight(eid));
+              if (ek === ExprKind.IfElse) stack.push(arena.getExprData1(eid));
+            } else if (ek === ExprKind.Unary || ek === ExprKind.Negate) {
+              stack.push(arena.getExprLeft(eid));
+            }
+          }
+          return false;
+        })();
+        if (!isInitial && !whenHasInitial) {
           // Regular `when` inside `algorithm` only executes at events, not t=0
           const bodyCount = arena.getStmtLeft(s);
           const elseCount = arena.getStmtRight(s);

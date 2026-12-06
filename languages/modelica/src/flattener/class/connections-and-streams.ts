@@ -57,7 +57,12 @@ export function runConnectionsAndFinalize(
     dae.eqCount !== eqCountBeforeConnections ||
     dae.exprCount !== exprCountBeforeConnections
   ) {
-    foldArenaConstants(dae, ctx.db, rootClassId, ctx.options.omcCompatibility);
+    const foldOmcCompat = dae.extensionMetadata?.["evaluateAllParameters"] ? false : ctx.options.omcCompatibility;
+    const startEqIdx =
+      !shouldScalarize && ctx.expandableBuses.size === 0 && dae.varCount === varCountBeforeConnections
+        ? eqCountBeforeConnections
+        : 0;
+    foldArenaConstants(dae, ctx.db, rootClassId, foldOmcCompat, 100, startEqIdx);
   }
 
   if (ctx.options.eliminateAliases) {

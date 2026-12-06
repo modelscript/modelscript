@@ -99,6 +99,54 @@ import {
 } from "./types.js";
 import { validateFunctionComponentDeclaration } from "./validation.js";
 
+interface PrimitiveDbCache {
+  rev: number;
+  typeAliasWalkCache: Map<SymbolId, { walkedTypeSpec: string | null; collectedTypeMods: ModArgData[] }>;
+  inheritedTypeModsCache: Map<string, ModArgData[]>;
+  qualifiedClassScopeCache: Map<string, SymbolEntry | null>;
+  classCausalityCache: Map<SymbolId, Causality>;
+}
+
+const primitiveDbCaches = new WeakMap<object, PrimitiveDbCache>();
+
+function getPrimitiveDbCache(db: ComponentFlattener["db"]): PrimitiveDbCache {
+  const rev = db.getRevision?.() ?? 0;
+  const existing = primitiveDbCaches.get(db);
+  if (existing && existing.rev === rev) {
+    return existing;
+  }
+  const created: PrimitiveDbCache = {
+    rev,
+    typeAliasWalkCache: new Map(),
+    inheritedTypeModsCache: new Map(),
+    qualifiedClassScopeCache: new Map(),
+    classCausalityCache: new Map(),
+  };
+  primitiveDbCaches.set(db, created);
+  return created;
+}
+
+const BUILTIN_ATTR_NAMES = new Set([
+  "quantity",
+  "unit",
+  "displayUnit",
+  "min",
+  "max",
+  "start",
+  "fixed",
+  "nominal",
+  "stateSelect",
+]);
+
+function isSimpleQuotedStringLiteral(t: string): boolean {
+  if (t.length < 2 || t.charCodeAt(0) !== 34 || t.charCodeAt(t.length - 1) !== 34) return false;
+  for (let i = 1; i < t.length - 1; i++) {
+    const ch = t.charCodeAt(i);
+    if (ch === 34 || ch === 92) return false;
+  }
+  return true;
+}
+
 export function elaboratePrimitiveAndArray(
   flattener: ComponentFlattener,
   elements: SymbolId[],
@@ -177,57 +225,82 @@ export function elaboratePrimitiveAndArray(
   // ============================================================================
   // Phase 5: Primitive, `type` Alias & Enumeration Resolution
   // ============================================================================
+  const dbCache = getPrimitiveDbCache(flattener.db);
   const typeMods: ModArgData[] = [];
   // Walk short `type` alias chains (`type T1 = T2(min=0); type T2 = Real(unit="V")`)
   // from base to derived so derived type modifiers override base type attributes.
   if (isType && classTargetId) {
-    let currId: number | null = classTargetId;
-    const collectedTypeMods: ModArgData[] = [];
-    while (currId) {
-      const mod = flattener.db.query<ParentModData | null>("effectiveModification", currId);
-      if (mod?.args) {
-        collectedTypeMods.unshift(...mod.args);
-      }
-      let base: SymbolEntry | null = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", currId);
-      const extChild = flattener.db.childrenOf(currId).find((c) => c.kind === "Extends");
-      if (extChild) {
-        const extMod = flattener.db.query<ParentModData | ModArgData[] | null>(
-          "extendsModificationParsed",
-          extChild.id,
-        );
-        const args = Array.isArray(extMod) ? extMod : extMod?.args;
-        if (args) {
-          collectedTypeMods.unshift(...args);
+    let walkEntry = dbCache.typeAliasWalkCache.get(classTargetId);
+    if (!walkEntry) {
+      let currId: number | null = classTargetId;
+      const collectedTypeMods: ModArgData[] = [];
+      let walkedTypeSpec: string | null = null;
+      while (currId) {
+        const mod = flattener.db.query<ParentModData | null>("effectiveModification", currId);
+        if (mod?.args) {
+          collectedTypeMods.unshift(...mod.args);
         }
-        if (!base) {
-          base = resolveExtendsBase(flattener, extChild, currId);
+        let base: SymbolEntry | null = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", currId);
+        const extChild = flattener.db.childrenOf(currId).find((c) => c.kind === "Extends");
+        if (extChild) {
+          const extMod = flattener.db.query<ParentModData | ModArgData[] | null>(
+            "extendsModificationParsed",
+            extChild.id,
+          );
+          const args = Array.isArray(extMod) ? extMod : extMod?.args;
+          if (args) {
+            collectedTypeMods.unshift(...args);
+          }
+          if (!base) {
+            base = resolveExtendsBase(flattener, extChild, currId);
+          }
         }
+        if (!base || base.id === currId) break;
+        walkedTypeSpec = base.name;
+        currId = isClassType(flattener, base.id) ? base.id : null;
       }
-      if (!base || base.id === currId) break;
-      effectiveTypeSpec = base.name;
-      currId = isClassType(flattener, base.id) ? base.id : null;
+      walkEntry = { walkedTypeSpec, collectedTypeMods };
+      dbCache.typeAliasWalkCache.set(classTargetId, walkEntry);
     }
-    typeMods.push(...collectedTypeMods);
+    if (walkEntry.walkedTypeSpec !== null) {
+      effectiveTypeSpec = walkEntry.walkedTypeSpec;
+    }
+    if (walkEntry.collectedTypeMods.length > 0) {
+      typeMods.push(...walkEntry.collectedTypeMods);
+    }
   }
 
+  const getCachedInheritedTypeMods = (scopeId: SymbolId, spec: string): ModArgData[] => {
+    const cacheKey = `${scopeId}:${spec}`;
+    let mods = dbCache.inheritedTypeModsCache.get(cacheKey);
+    if (!mods) {
+      mods = collectInheritedTypeModifiers(flattener, scopeId, spec);
+      dbCache.inheritedTypeModsCache.set(cacheKey, mods);
+    }
+    return mods;
+  };
+
   if (parentMods?.packageScopeId && compInst.typeSpecifier) {
-    typeMods.push(...collectInheritedTypeModifiers(flattener, parentMods.packageScopeId, compInst.typeSpecifier));
+    typeMods.push(...getCachedInheritedTypeMods(parentMods.packageScopeId, compInst.typeSpecifier));
   }
 
   // Check if qualified type specifier came from an extended base class that has modifications
   if (compInst.typeSpecifier?.includes(".")) {
-    const parts = compInst.typeSpecifier.split(".");
-    const leaf = parts.pop()!;
-    const scopeEntry = flattener.db.byName(parts[0]!).find((e) => e.kind === "Class" || e.kind === "Package");
-    if (scopeEntry) {
-      let currentScope: SymbolEntry | null = scopeEntry;
-      for (let i = 1; i < parts.length; i++) {
+    const lastDot = compInst.typeSpecifier.lastIndexOf(".");
+    const scopePath = compInst.typeSpecifier.slice(0, lastDot);
+    const leaf = compInst.typeSpecifier.slice(lastDot + 1);
+    let currentScope = dbCache.qualifiedClassScopeCache.get(scopePath);
+    if (currentScope === undefined) {
+      const parts = scopePath.split(".");
+      const scopeEntry = flattener.db.byName(parts[0]!).find((e) => e.kind === "Class" || e.kind === "Package");
+      currentScope = scopeEntry ?? null;
+      for (let i = 1; i < parts.length && currentScope; i++) {
         currentScope = flattener.db.childrenOf(currentScope.id).find((c) => c.name === parts[i]) ?? null;
-        if (!currentScope) break;
       }
-      if (currentScope) {
-        typeMods.push(...collectInheritedTypeModifiers(flattener, currentScope.id, leaf));
-      }
+      dbCache.qualifiedClassScopeCache.set(scopePath, currentScope);
+    }
+    if (currentScope) {
+      typeMods.push(...getCachedInheritedTypeMods(currentScope.id, leaf));
     }
   }
 
@@ -238,6 +311,7 @@ export function elaboratePrimitiveAndArray(
   else if (effectiveTypeSpec === "String") varType = VarType.String;
   else if (effectiveTypeSpec === "Clock") varType = VarType.Clock;
   else if (typeof meta.varType === "number") varType = meta.varType;
+  else if (effectiveTypeSpec === "Real") varType = VarType.Real;
   else if (effectiveTypeSpec) {
     let enumSym: SymbolEntry | null = null;
     if (classTargetId) {
@@ -362,33 +436,39 @@ export function elaboratePrimitiveAndArray(
   else if (compInst?.causality === "output") causality = Causality.Output;
   else if (typeof meta.causality === "number") causality = meta.causality;
   if (causality === Causality.Local && classTargetId) {
-    let currTargetId: SymbolId | null = classTargetId;
-    while (currTargetId) {
-      const cst = getCstNode(flattener.db, currTargetId);
-      if (cst) {
-        const spec = Cst.ClassDefinition.classSpecifier(cst);
-        const short =
-          spec &&
-          (Cst.ShortClassSpecifier.is(spec) ||
-            spec.type === "short_class_specifier" ||
-            spec.type === "ShortClassSpecifier")
-            ? spec
-            : spec?.children?.find((c) => Cst.ShortClassSpecifier.is(c) || c.type === "short_class_specifier");
-        const basePrefixNode =
-          (short ? Cst.ShortClassSpecifier.basePrefix(short) : null) ??
-          short?.children?.find((c) => c.type === "base_prefix");
-        const text = basePrefixNode?.text?.trim();
-        if (text === "input") {
-          causality = Causality.Input;
-          break;
-        } else if (text === "output") {
-          causality = Causality.Output;
-          break;
+    let cachedCausality = dbCache.classCausalityCache.get(classTargetId);
+    if (cachedCausality === undefined) {
+      cachedCausality = Causality.Local;
+      let currTargetId: SymbolId | null = classTargetId;
+      while (currTargetId) {
+        const cst = getCstNode(flattener.db, currTargetId);
+        if (cst) {
+          const spec = Cst.ClassDefinition.classSpecifier(cst);
+          const short =
+            spec &&
+            (Cst.ShortClassSpecifier.is(spec) ||
+              spec.type === "short_class_specifier" ||
+              spec.type === "ShortClassSpecifier")
+              ? spec
+              : spec?.children?.find((c) => Cst.ShortClassSpecifier.is(c) || c.type === "short_class_specifier");
+          const basePrefixNode =
+            (short ? Cst.ShortClassSpecifier.basePrefix(short) : null) ??
+            short?.children?.find((c) => c.type === "base_prefix");
+          const text = basePrefixNode?.text?.trim();
+          if (text === "input") {
+            cachedCausality = Causality.Input;
+            break;
+          } else if (text === "output") {
+            cachedCausality = Causality.Output;
+            break;
+          }
         }
+        const baseSym: SymbolEntry | null = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", currTargetId);
+        currTargetId = baseSym && baseSym.id !== currTargetId ? baseSym.id : null;
       }
-      const baseSym: SymbolEntry | null = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", currTargetId);
-      currTargetId = baseSym && baseSym.id !== currTargetId ? baseSym.id : null;
+      dbCache.classCausalityCache.set(classTargetId, cachedCausality);
     }
+    causality = cachedCausality;
   }
   if (causality === Causality.Local && parentMods?.parentCausality !== undefined) {
     causality = parentMods.parentCausality;
@@ -488,7 +568,7 @@ export function elaboratePrimitiveAndArray(
 
   if (effectiveBinding?.text) {
     const bRef = effectiveBinding.text.trim();
-    if (bRef.includes(".")) {
+    if (isDottedIdentifierChain(bRef)) {
       const parts = bRef.split(".");
       const pkgOrClass = flattener.db.byName(parts[0]!).find((e) => e.kind === "Class" || e.kind === "Package");
       if (pkgOrClass) {
@@ -656,14 +736,14 @@ export function elaboratePrimitiveAndArray(
   };
 
   if (
-    !dae.extensionMetadata?.["isOldFrontend"] &&
-    !hasEqInClass() &&
     variability === Variability.Constant &&
     !effectiveBinding?.text &&
     !parentMods?.bindingExpression &&
     !_isEnclosingFunction &&
     !isExtObj &&
-    causality === Causality.Local
+    causality === Causality.Local &&
+    !dae.extensionMetadata?.["isOldFrontend"] &&
+    !hasEqInClass()
   ) {
     if (!dae.diagnostics.some((d) => d.code === ModelicaErrorCode.CONSTANT_HAS_NO_VALUE.code)) {
       let clauseNode: SyntaxNode | null = elemCst;
@@ -695,36 +775,87 @@ export function elaboratePrimitiveAndArray(
    * to `varIdx`, slicing array-valued bindings and attributes by `idxTuple` when scalarizing arrays.
    */
   const arrayDimsRef: { current: number[] | null | undefined } = { current: undefined };
-  const applyModifiers = (varIdx: number, idxTuple: number[] = [], currentDimLabels?: (string[] | null)[]) => {
-    const arrayDims = arrayDimsRef.current;
-    const prevBindingCompName = flattener.currentBindingCompName;
-    flattener.currentBindingCompName = compInst.name;
-    try {
-      const bindingPrefix =
-        parentMods?.bindingScope !== undefined && isParentBoundField
-          ? parentMods.bindingScope
-          : effectiveParentArg?.value && (!effectiveParentArg?.isExtendsMod || effectiveParentArg?.isFromParentExtends)
-            ? prefix.includes(".")
-              ? prefix.split(".").slice(0, -1).join(".")
-              : ""
-            : prefix;
-      const isArrayTarget = (targetName: string) => {
-        const resolved = resolveScopedName(targetName, bindingPrefix, dae);
-        if (dae.hasArrayElements(resolved) || dae.hasArrayElements(targetName)) {
-          return true;
-        }
-        const scalarIdx = dae.getVarIdxByName(resolved);
-        if (scalarIdx >= 0) {
-          return dae.getVarShape(scalarIdx).length > 0;
-        }
-        return flattener.db.byName(targetName).some((e) => {
+  const bindingPrefix =
+    parentMods?.bindingScope !== undefined && isParentBoundField
+      ? parentMods.bindingScope
+      : effectiveParentArg?.value && (!effectiveParentArg?.isExtendsMod || effectiveParentArg?.isFromParentExtends)
+        ? prefix.includes(".")
+          ? prefix.split(".").slice(0, -1).join(".")
+          : ""
+        : prefix;
+  const isArrayTargetCache = new Map<string, boolean>();
+  const isArrayTarget = (targetName: string): boolean => {
+    const cached = isArrayTargetCache.get(targetName);
+    if (cached !== undefined) return cached;
+    const resolved = resolveScopedName(targetName, bindingPrefix, dae);
+    let result = dae.hasArrayElements(resolved) || dae.hasArrayElements(targetName);
+    if (!result) {
+      const scalarIdx = dae.getVarIdxByName(resolved);
+      if (scalarIdx >= 0) {
+        result = dae.getVarShape(scalarIdx).length > 0;
+      } else if (isAsciiIdentifier(targetName)) {
+        result = flattener.db.byName(targetName).some((e) => {
           if (flattener.options.omcCompatibility && flattener.db.query("variability", e.id) === "constant") {
             return false;
           }
           const d = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", e.id);
           return Boolean(d && d.length > 0);
         });
-      };
+      }
+    }
+    isArrayTargetCache.set(targetName, result);
+    return result;
+  };
+  const combinedAttrArgs: ModArgData[] = [];
+  const pushAttrArgs = (args: readonly ModArgData[] | undefined) => {
+    if (!args) return;
+    for (const a of args) {
+      if (a.name && BUILTIN_ATTR_NAMES.has(a.name)) {
+        combinedAttrArgs.push(a);
+      }
+    }
+  };
+  pushAttrArgs(typeMods);
+  pushAttrArgs(matchingClassArg?.nestedArgs || matchingClassArg?.args);
+  pushAttrArgs(compInst?.modification?.args);
+  if (parentMods?.args) {
+    for (const a of parentMods.args) {
+      if (a.isBreak || a.name !== compInst.name) continue;
+      const subArgs = a.nestedArgs || a.args;
+      if (!subArgs) continue;
+      const fromParentMod = !a.isExtendsMod || Boolean(a.isFromParentExtends);
+      for (const na of subArgs) {
+        if (!na.name || !BUILTIN_ATTR_NAMES.has(na.name)) continue;
+        combinedAttrArgs.push({
+          ...na,
+          fromParentMod,
+          originPrefix: na.originPrefix ?? a.originPrefix,
+          ownerClassId: na.ownerClassId ?? a.ownerClassId ?? parentMods?.ownerClassId,
+        });
+      }
+    }
+  }
+  const elemParentIdCache =
+    flattener.db.symbol(elemId)?.parentId || flattener.currentClassId || flattener.currentRootClassId;
+  let cachedBindCstLoaded = false;
+  let cachedBindCst: ReturnType<typeof getCstNodeRange> = null;
+  let cachedRawBindCst: ReturnType<typeof findBindingExprFromCst> | null = null;
+  let cachedBindScopeClassId: SymbolId | null | undefined = undefined;
+  let cachedLoweredBindIdLoaded = false;
+  let cachedLoweredBindId = -1;
+  const preparedCallCache = new Map<number, number>();
+  const evalCallCache = new Map<number, unknown>();
+  const exprDimsCache = new Map<number, number[] | null>();
+  const attrInvariantCache = new Map<
+    ModArgData,
+    { isDaeVar: boolean; resolvedT: string; evalVal: unknown; hasEvalVal: boolean }
+  >();
+  const attrLoweredIdCache = new Map<ModArgData, number>();
+  const applyModifiers = (varIdx: number, idxTuple: number[] = [], currentDimLabels?: (string[] | null)[]) => {
+    const arrayDims = arrayDimsRef.current;
+    const prevBindingCompName = flattener.currentBindingCompName;
+    flattener.currentBindingCompName = compInst.name;
+    try {
       if (descText) {
         dae.setVarDescription(varIdx, descText);
       }
@@ -1167,27 +1298,33 @@ export function elaboratePrimitiveAndArray(
             parsedArrayCall.argsText.trim().length > 0 &&
             containsWholeWordOutsideStrings(parsedArrayCall.argsText, "for");
           if (effectiveBinding.cstBytes && !isArrayCompBinding) {
-            const targetScopeId =
-              effectiveBinding?.evaluationScopeId ??
-              effectiveParentArg?.evaluationScopeId ??
-              effectiveClassArg?.evaluationScopeId ??
-              elemId ??
-              flattener.currentClassId ??
-              flattener.currentRootClassId;
-            const scopeSym = targetScopeId ? flattener.db.symbol(targetScopeId) : undefined;
-            const scopeClassId =
-              scopeSym?.kind === "Class" ? targetScopeId : (scopeSym?.parentId ?? flattener.currentClassId);
-            const bindCst = getCstNodeRange(
-              flattener.db,
-              effectiveBinding.cstBytes[0],
-              effectiveBinding.cstBytes[1],
-              scopeSym ?? undefined,
-            );
+            if (!cachedBindCstLoaded) {
+              cachedBindCstLoaded = true;
+              const targetScopeId =
+                effectiveBinding?.evaluationScopeId ??
+                effectiveParentArg?.evaluationScopeId ??
+                effectiveClassArg?.evaluationScopeId ??
+                elemId ??
+                flattener.currentClassId ??
+                flattener.currentRootClassId;
+              const scopeSym = targetScopeId ? flattener.db.symbol(targetScopeId) : undefined;
+              cachedBindScopeClassId =
+                scopeSym?.kind === "Class" ? targetScopeId : (scopeSym?.parentId ?? flattener.currentClassId);
+              cachedBindCst = getCstNodeRange(
+                flattener.db,
+                effectiveBinding.cstBytes[0],
+                effectiveBinding.cstBytes[1],
+                scopeSym ?? undefined,
+              );
+              cachedRawBindCst = cachedBindCst ? findBindingExprFromCst(cachedBindCst) : null;
+            }
+            const bindCst = cachedBindCst;
+            const scopeClassId = cachedBindScopeClassId;
             if (bindCst) {
               const prevClassId = flattener.currentClassId;
               if (scopeClassId) flattener.currentClassId = scopeClassId;
               try {
-                let innerCst = findBindingExprFromCst(bindCst);
+                let innerCst = cachedRawBindCst;
                 let scalarFactorExprId: number | null = null;
                 if (idxTuple.length > 0) {
                   if (innerCst && innerCst.children?.some((k) => k.text === "*")) {
@@ -1263,8 +1400,12 @@ export function elaboratePrimitiveAndArray(
                   }
                 }
                 if (!innerCst && idxTuple.length > 0) {
-                  const rawBindCst = findBindingExprFromCst(bindCst);
-                  const loweredBindId = flattener.lowerExpr(rawBindCst, dae, bindingPrefix);
+                  if (!cachedLoweredBindIdLoaded) {
+                    cachedLoweredBindIdLoaded = true;
+                    const rawBindCst = cachedRawBindCst;
+                    cachedLoweredBindId = flattener.lowerExpr(rawBindCst, dae, bindingPrefix);
+                  }
+                  const loweredBindId = cachedLoweredBindId;
                   if (loweredBindId >= 0) {
                     const isConstOrFinalParamTree = (id: number): boolean => {
                       const k = dae.getExprKind(id);
@@ -1321,6 +1462,8 @@ export function elaboratePrimitiveAndArray(
                       return id;
                     };
                     const prepareCallForScalarization = (callExprId: number): number => {
+                      const cachedPrepared = preparedCallCache.get(callExprId);
+                      if (cachedPrepared !== undefined) return cachedPrepared;
                       const fnNameId = dae.getExprData1(callExprId);
                       let callFnName = dae.interner.resolve(fnNameId) ?? "";
                       const argCount = dae.getExprRight(callExprId);
@@ -1391,27 +1534,32 @@ export function elaboratePrimitiveAndArray(
                         }
                         newArgs.push(aId);
                       }
-                      return dae.addCallExpr(callFnName, newArgs);
+                      const builtCallId = dae.addCallExpr(callFnName, newArgs);
+                      preparedCallCache.set(callExprId, builtCallId);
+                      return builtCallId;
                     };
                     let curr = loweredBindId;
                     let ok = true;
                     for (let i = 0; i < idxTuple.length; i++) {
                       const idx = idxTuple[i]!;
-                      const elems = getArrayCtorElements(curr, dae);
-                      if (
-                        idx >= 1 &&
-                        idx <= elems.length &&
-                        (dae.getExprKind(curr) === ExprKind.ArrayCtor || dae.getExprKind(curr) === ExprKind.IfElse)
-                      ) {
-                        curr = elems[idx - 1]!;
-                      } else if (dae.getExprKind(curr) === ExprKind.Name) {
+                      const currKind = dae.getExprKind(curr);
+                      if (currKind === ExprKind.ArrayCtor || currKind === ExprKind.IfElse) {
+                        const elems = getArrayCtorElements(curr, dae);
+                        if (idx >= 1 && idx <= elems.length) {
+                          curr = elems[idx - 1]!;
+                          continue;
+                        }
+                        ok = false;
+                        break;
+                      }
+                      if (currKind === ExprKind.Name) {
                         const varName = dae.interner.resolve(dae.getExprData1(curr));
                         const remaining = idxTuple.slice(i);
                         const indexedTarget = `${varName}[${remaining.join(",")}]`;
                         curr = dae.addExpression(ExprKind.Name, dae.interner.intern(indexedTarget));
                         ok = true;
                         break;
-                      } else if (dae.getExprKind(curr) === ExprKind.Call) {
+                      } else if (currKind === ExprKind.Call) {
                         const rebuiltCall = prepareCallForScalarization(curr);
                         const remaining = idxTuple.slice(i);
                         curr = dae.addSubscriptExpr(
@@ -1420,18 +1568,26 @@ export function elaboratePrimitiveAndArray(
                         );
                         ok = true;
                         break;
-                      } else if (dae.getExprKind(curr) === ExprKind.Binary) {
+                      } else if (currKind === ExprKind.Binary) {
                         const remaining = idxTuple.slice(i);
+                        const getCachedExprDims = (eId: number): number[] | null => {
+                          let d = exprDimsCache.get(eId);
+                          if (d === undefined) {
+                            d = getExprDims(eId, dae, flattener.db, flattener);
+                            exprDimsCache.set(eId, d);
+                          }
+                          return d;
+                        };
                         const scalarizeVecExpr = (eId: number, rem: number[]): number | null => {
                           const ek = dae.getExprKind(eId);
-                          const eDims = getExprDims(eId, dae, flattener.db, flattener);
+                          const eDims = getCachedExprDims(eId);
                           if (!eDims || eDims.length === 0) {
                             if (ek === ExprKind.Binary) {
                               const op = dae.getExprData1(eId);
                               const lId = dae.getExprLeft(eId);
                               const rId = dae.getExprRight(eId);
-                              const lDims = getExprDims(lId, dae, flattener.db, flattener);
-                              const rDims = getExprDims(rId, dae, flattener.db, flattener);
+                              const lDims = getCachedExprDims(lId);
+                              const rDims = getCachedExprDims(rId);
                               if ((lDims && lDims.length > 0) || (rDims && rDims.length > 0)) {
                                 const sl = lDims && lDims.length > 0 ? scalarizeVecExpr(lId, rem) : lId;
                                 const sr = rDims && rDims.length > 0 ? scalarizeVecExpr(rId, rem) : rId;
@@ -1457,7 +1613,13 @@ export function elaboratePrimitiveAndArray(
                             return dae.addExpression(ExprKind.Name, dae.interner.intern(`${vName}[${rem.join(",")}]`));
                           }
                           if (ek === ExprKind.Call) {
-                            const callVal = evalDaeExpr(eId, dae);
+                            let callVal: unknown;
+                            if (evalCallCache.has(eId)) {
+                              callVal = evalCallCache.get(eId);
+                            } else {
+                              callVal = evalDaeExpr(eId, dae);
+                              evalCallCache.set(eId, callVal);
+                            }
                             if (Array.isArray(callVal)) {
                               let cur: unknown = callVal;
                               for (const r of rem) {
@@ -1477,8 +1639,8 @@ export function elaboratePrimitiveAndArray(
                             const op = dae.getExprData1(eId);
                             const lId = dae.getExprLeft(eId);
                             const rId = dae.getExprRight(eId);
-                            const lDims = getExprDims(lId, dae, flattener.db, flattener);
-                            const rDims = getExprDims(rId, dae, flattener.db, flattener);
+                            const lDims = getCachedExprDims(lId);
+                            const rDims = getCachedExprDims(rId);
                             const sl = lDims && lDims.length > 0 ? scalarizeVecExpr(lId, rem) : lId;
                             const sr = rDims && rDims.length > 0 ? scalarizeVecExpr(rId, rem) : rId;
                             if (sl !== null && sr !== null) {
@@ -1815,25 +1977,8 @@ export function elaboratePrimitiveAndArray(
           }
         }
       }
-      // Merge attribute modifiers in precedence order (type alias -> class mod -> component mod -> parent mod)
-      // so later modifiers override earlier defaults on `varIdx`.
-      const combinedArgs: ModArgData[] = [
-        ...typeMods,
-        ...(matchingClassArg?.nestedArgs || matchingClassArg?.args || []),
-        ...(compInst?.modification?.args || []),
-        ...(parentMods?.args
-          ?.filter((a) => !a.isBreak && a.name === compInst.name)
-          .flatMap((a) =>
-            (a.nestedArgs || a.args || []).map((na) => ({
-              ...na,
-              fromParentMod: !a.isExtendsMod || Boolean(a.isFromParentExtends),
-              originPrefix: na.originPrefix ?? a.originPrefix,
-              ownerClassId: na.ownerClassId ?? a.ownerClassId ?? parentMods?.ownerClassId,
-            })),
-          ) || []),
-      ];
       flattener.currentBindingCompName = undefined;
-      for (const arg of combinedArgs) {
+      for (const arg of combinedAttrArgs) {
         if (
           arg.name === "quantity" ||
           arg.name === "unit" ||
@@ -1860,12 +2005,15 @@ export function elaboratePrimitiveAndArray(
               attrExprId = dae.addExpression(ExprKind.StringLiteral, dae.interner.intern(arg.value.value));
             }
           } else if (arg.value?.kind === "expression" && arg.value.text) {
-            let t = arg.value.text.trim();
+            const origT = arg.value.text.trim();
+            let t = origT;
+            let didSliceAttrText = false;
             // Slice array-valued attribute expressions (`{...}`, `fill(...)`, `ones(...)`, `zeros(...)`)
             // by the current scalarized element's `idxTuple`.
             if (idxTuple.length > 0) {
               if (t.startsWith("{")) {
                 t = getIndexedElementText(t, idxTuple);
+                didSliceAttrText = t !== origT;
               } else if (t.startsWith("fill(")) {
                 const inside = t.slice(5, -1).trim();
                 const firstArg = inside.split(",")[0]!.trim();
@@ -1889,62 +2037,81 @@ export function elaboratePrimitiveAndArray(
             } else if (!isNaN(parseFloat(t))) {
               attrExprId =
                 varType === VarType.Integer ? dae.addIntLiteral(parseInt(t, 10)) : dae.addRealLiteral(parseFloat(t));
+            } else if (
+              (arg.name === "quantity" || arg.name === "unit" || arg.name === "displayUnit" || varType === VarType.String) &&
+              isSimpleQuotedStringLiteral(t)
+            ) {
+              attrExprId = dae.addExpression(ExprKind.StringLiteral, dae.interner.intern(t.slice(1, -1)));
+            } else if (arg.name === "stateSelect" && t.startsWith("StateSelect.") && isDottedIdentifierChain(t)) {
+              const ssLiterals = ["never", "avoid", "default", "prefer", "always"];
+              const litName = t.slice("StateSelect.".length);
+              const idx = ssLiterals.indexOf(litName);
+              attrExprId = dae.addEnumLiteral(idx >= 0 ? idx + 1 : 1, `StateSelect.${litName}`);
             } else {
               const effAttrPrefix = arg.fromParentMod
                 ? (arg.originPrefix ?? (prefix.includes(".") ? prefix.split(".").slice(0, -1).join(".") : ""))
                 : bindingPrefix;
-              let resolvedT = isDottedIdentifierChain(t) ? resolveScopedName(t, effAttrPrefix, dae) : t;
-              // Qualify enumeration literal names in attributes (`start = Enum.lit` or `lit`)
-              if (varType === VarType.Enumeration && customType && enumLiterals) {
-                const enumShort = customType.split(".").pop()!;
-                if (t.startsWith(`${enumShort}.`)) {
-                  resolvedT = `${customType}.${t.slice(enumShort.length + 1)}`;
-                } else if (enumLiterals.some((el) => getEnumLiteralName(el) === t)) {
-                  resolvedT = `${customType}.${t}`;
-                } else if (t.includes(".")) {
-                  const litSuffix = t.split(".").pop()!;
-                  if (enumLiterals.some((el) => getEnumLiteralName(el) === litSuffix)) {
-                    resolvedT = `${customType}.${litSuffix}`;
+              const invCacheEntry = !didSliceAttrText ? attrInvariantCache.get(arg) : undefined;
+              let resolvedT: string;
+              let isDaeVar: boolean;
+              if (invCacheEntry) {
+                resolvedT = invCacheEntry.resolvedT;
+                isDaeVar = invCacheEntry.isDaeVar;
+              } else {
+                const isDottedT = isDottedIdentifierChain(t);
+                resolvedT = isDottedT ? resolveScopedName(t, effAttrPrefix, dae) : t;
+                // Qualify enumeration literal names in attributes (`start = Enum.lit` or `lit`)
+                if (varType === VarType.Enumeration && customType && enumLiterals) {
+                  const enumShort = customType.split(".").pop()!;
+                  if (t.startsWith(`${enumShort}.`)) {
+                    resolvedT = `${customType}.${t.slice(enumShort.length + 1)}`;
+                  } else if (enumLiterals.some((el) => getEnumLiteralName(el) === t)) {
+                    resolvedT = `${customType}.${t}`;
+                  } else if (t.includes(".")) {
+                    const litSuffix = t.split(".").pop()!;
+                    if (enumLiterals.some((el) => getEnumLiteralName(el) === litSuffix)) {
+                      resolvedT = `${customType}.${litSuffix}`;
+                    }
                   }
                 }
-              }
-              let isDaeVar =
-                dae.getVarIdxByName(resolvedT) >= 0 || dae.getVarIdxByName(`${resolvedT}[1]`) >= 0 || isArrayTarget(t);
-              if (isDaeVar && flattener.options.omcCompatibility) {
-                const directIdx = dae.getVarIdxByName(resolvedT);
-                const arrIdx = dae.getVarIdxByName(`${resolvedT}[1]`);
-                if (
-                  (directIdx >= 0 && dae.getVarVariability(directIdx) === Variability.Constant) ||
-                  (arrIdx >= 0 && dae.getVarVariability(arrIdx) === Variability.Constant)
-                ) {
-                  isDaeVar = false;
+                isDaeVar =
+                  isDottedT &&
+                  (dae.getVarIdxByName(resolvedT) >= 0 || dae.getVarIdxByName(`${resolvedT}[1]`) >= 0 || isArrayTarget(t));
+                if (isDaeVar && flattener.options.omcCompatibility) {
+                  const directIdx = dae.getVarIdxByName(resolvedT);
+                  const arrIdx = dae.getVarIdxByName(`${resolvedT}[1]`);
+                  if (
+                    (directIdx >= 0 && dae.getVarVariability(directIdx) === Variability.Constant) ||
+                    (arrIdx >= 0 && dae.getVarVariability(arrIdx) === Variability.Constant)
+                  ) {
+                    isDaeVar = false;
+                  }
                 }
-              }
-              const elemParentId =
-                flattener.db.symbol(elemId)?.parentId || flattener.currentClassId || flattener.currentRootClassId;
-              if (!isDaeVar && effAttrPrefix && isAsciiIdentifier(t) && elemParentId) {
-                const isNonConstComp = (c: SymbolEntry) =>
-                  c.kind === "Component" &&
-                  c.name === t &&
-                  !(flattener.options.omcCompatibility && flattener.db.query("variability", c.id) === "constant");
-                const candClassIds = [
-                  elemParentId,
-                  flattener.currentClassId,
-                  parentMods?.currentClassId,
-                  parentMods?.ownerClassId,
-                  arg.ownerClassId,
-                ].filter((id): id is SymbolId => id != null);
-                const siblingComp = candClassIds.some(
-                  (clsId) =>
-                    flattener.db.childrenOf(clsId)?.some(isNonConstComp) ||
-                    flattener.db.query<SymbolId[]>("instantiate", clsId)?.some((sid) => {
-                      const s = flattener.db.symbol(sid);
-                      return s ? isNonConstComp(s) : false;
-                    }),
-                );
-                if (siblingComp) {
-                  resolvedT = `${effAttrPrefix}.${t}`;
-                  isDaeVar = true;
+                const elemParentId = elemParentIdCache;
+                if (!isDaeVar && effAttrPrefix && isAsciiIdentifier(t) && elemParentId) {
+                  const isNonConstComp = (c: SymbolEntry) =>
+                    c.kind === "Component" &&
+                    c.name === t &&
+                    !(flattener.options.omcCompatibility && flattener.db.query("variability", c.id) === "constant");
+                  const candClassIds = [
+                    elemParentId,
+                    flattener.currentClassId,
+                    parentMods?.currentClassId,
+                    parentMods?.ownerClassId,
+                    arg.ownerClassId,
+                  ].filter((id): id is SymbolId => id != null);
+                  const siblingComp = candClassIds.some(
+                    (clsId) =>
+                      flattener.db.childrenOf(clsId)?.some(isNonConstComp) ||
+                      flattener.db.query<SymbolId[]>("instantiate", clsId)?.some((sid) => {
+                        const s = flattener.db.symbol(sid);
+                        return s ? isNonConstComp(s) : false;
+                      }),
+                  );
+                  if (siblingComp) {
+                    resolvedT = `${effAttrPrefix}.${t}`;
+                    isDaeVar = true;
+                  }
                 }
               }
               if (
@@ -1955,6 +2122,9 @@ export function elaboratePrimitiveAndArray(
                 !t.includes("*") &&
                 !t.includes("/")
               ) {
+                if (invCacheEntry === undefined && !didSliceAttrText) {
+                  attrInvariantCache.set(arg, { isDaeVar, resolvedT, evalVal: null, hasEvalVal: false });
+                }
                 if (idxTuple.length > 0 && (dae.getVarIdxByName(`${resolvedT}[1]`) >= 0 || isArrayTarget(t))) {
                   attrExprId = dae.addExpression(
                     ExprKind.Name,
@@ -1978,6 +2148,12 @@ export function elaboratePrimitiveAndArray(
                   );
                 }
                 let evalVal: unknown = null;
+                if (invCacheEntry?.hasEvalVal) {
+                  evalVal = invCacheEntry.evalVal;
+                  if (idxTuple.length > 0 && Array.isArray(evalVal)) {
+                    evalVal = evalVal[idxTuple[0]! - 1];
+                  }
+                } else {
                 const isIfPrefix = t.startsWith("if") && (t.length === 2 || !isAsciiIdentContinue(t.charCodeAt(2)));
                 const isArrayCallPrefix = t.startsWith("array") && t.slice(5).trimStart().startsWith("(");
                 const shouldSkipPreEval =
@@ -2142,6 +2318,14 @@ export function elaboratePrimitiveAndArray(
                           flattener.db,
                           flattener.currentRootClassId ?? undefined,
                         );
+                        if (!didSliceAttrText) {
+                          attrInvariantCache.set(arg, {
+                            isDaeVar,
+                            resolvedT,
+                            evalVal,
+                            hasEvalVal: true,
+                          });
+                        }
                         if (idxTuple.length > 0 && Array.isArray(evalVal)) {
                           evalVal = evalVal[idxTuple[0]! - 1];
                         }
@@ -2181,6 +2365,14 @@ export function elaboratePrimitiveAndArray(
                       }
                     }
                   }
+                } else if (!didSliceAttrText && (attrExprId === null || evalVal !== null)) {
+                  attrInvariantCache.set(arg, {
+                    isDaeVar,
+                    resolvedT,
+                    evalVal,
+                    hasEvalVal: true,
+                  });
+                }
                 }
                 if (arg.name === "stateSelect") {
                   const ssLiterals = ["never", "avoid", "default", "prefer", "always"];
@@ -2260,75 +2452,80 @@ export function elaboratePrimitiveAndArray(
                 } else if (attrExprId === null) {
                   const isSimpleIdent = isDottedIdentifierChain(t);
                   if (!isSimpleIdent && arg.value?.cstBytes) {
-                    const targetSym = flattener.db.symbol(elemId);
-                    const evalScopeSymId = arg.value?.evaluationScopeId ?? arg.evaluationScopeId ?? arg.ownerClassId;
-                    // Resolve the CST range against the symbol that DEFINED the modifier (its
-                    // resource), not the element it modifies: they may live in different files.
-                    const docUri = evalScopeSymId ? flattener.db.symbol(evalScopeSymId) : undefined;
-                    const attrCst = getCstNodeRange(
-                      flattener.db,
-                      arg.value.cstBytes[0],
-                      arg.value.cstBytes[1],
-                      docUri ?? targetSym,
-                    );
-                    if (attrCst) {
-                      const prevNoArrayExpand = flattener["noArrayExpand"];
-                      const prevClassIdAttr = flattener.currentClassId;
-                      const prevParentModsAttr = flattener.currentParentMods;
-                      flattener["noArrayExpand"] = true;
-                      const candScopeId = arg.ownerClassId ?? evalScopeSymId;
-                      if (arg.fromParentMod && candScopeId != null) {
-                        const candCls = flattener.db.symbol(candScopeId);
-                        if (candCls) {
-                          flattener.currentClassId =
-                            candCls.kind === "Class" || candCls.kind === "Package"
-                              ? candCls.id
-                              : (candCls.parentId ?? flattener.currentClassId);
-                          if (flattener.currentClassId !== prevClassIdAttr && prevParentModsAttr) {
-                            flattener.currentParentMods = {
-                              ...prevParentModsAttr,
-                              currentClassId: flattener.currentClassId,
-                            };
+                    let loweredId = attrLoweredIdCache.get(arg);
+                    if (loweredId === undefined) {
+                      loweredId = -1;
+                      const targetSym = flattener.db.symbol(elemId);
+                      const evalScopeSymId = arg.value?.evaluationScopeId ?? arg.evaluationScopeId ?? arg.ownerClassId;
+                      // Resolve the CST range against the symbol that DEFINED the modifier (its
+                      // resource), not the element it modifies: they may live in different files.
+                      const docUri = evalScopeSymId ? flattener.db.symbol(evalScopeSymId) : undefined;
+                      const attrCst = getCstNodeRange(
+                        flattener.db,
+                        arg.value.cstBytes[0],
+                        arg.value.cstBytes[1],
+                        docUri ?? targetSym,
+                      );
+                      if (attrCst) {
+                        const prevNoArrayExpand = flattener["noArrayExpand"];
+                        const prevClassIdAttr = flattener.currentClassId;
+                        const prevParentModsAttr = flattener.currentParentMods;
+                        flattener["noArrayExpand"] = true;
+                        const candScopeId = arg.ownerClassId ?? evalScopeSymId;
+                        if (arg.fromParentMod && candScopeId != null) {
+                          const candCls = flattener.db.symbol(candScopeId);
+                          if (candCls) {
+                            flattener.currentClassId =
+                              candCls.kind === "Class" || candCls.kind === "Package"
+                                ? candCls.id
+                                : (candCls.parentId ?? flattener.currentClassId);
+                            if (flattener.currentClassId !== prevClassIdAttr && prevParentModsAttr) {
+                              flattener.currentParentMods = {
+                                ...prevParentModsAttr,
+                                currentClassId: flattener.currentClassId,
+                              };
+                            }
                           }
                         }
-                      }
-                      let loweredId: number;
-                      try {
-                        loweredId = flattener.lowerExpr(attrCst, dae, effAttrPrefix);
-                      } finally {
-                        flattener["noArrayExpand"] = prevNoArrayExpand;
-                        flattener.currentClassId = prevClassIdAttr;
-                        flattener.currentParentMods = prevParentModsAttr;
-                      }
-                      if (loweredId >= 0) {
+                        try {
+                          loweredId = flattener.lowerExpr(attrCst, dae, effAttrPrefix);
+                        } finally {
+                          flattener["noArrayExpand"] = prevNoArrayExpand;
+                          flattener.currentClassId = prevClassIdAttr;
+                          flattener.currentParentMods = prevParentModsAttr;
+                        }
                         if (
+                          loweredId >= 0 &&
                           varType === VarType.Real &&
                           (arg.name === "start" || arg.name === "min" || arg.name === "max" || arg.name === "nominal")
                         ) {
                           loweredId = castToRealExpr(loweredId, dae);
                         }
-                        if (idxTuple.length > 0) {
-                          let slicedElemId: number | null = loweredId;
-                          for (const idxVal of idxTuple) {
-                            if (slicedElemId !== null && dae.getExprKind(slicedElemId) === ExprKind.ArrayCtor) {
-                              const ctorElems = getArrayCtorElements(slicedElemId, dae);
-                              slicedElemId = idxVal >= 1 && idxVal <= ctorElems.length ? ctorElems[idxVal - 1]! : null;
-                            } else {
-                              slicedElemId = null;
-                              break;
-                            }
-                          }
-                          if (slicedElemId !== null && slicedElemId >= 0) {
-                            attrExprId = slicedElemId;
+                      }
+                      attrLoweredIdCache.set(arg, loweredId);
+                    }
+                    if (loweredId >= 0) {
+                      if (idxTuple.length > 0) {
+                        let slicedElemId: number | null = loweredId;
+                        for (const idxVal of idxTuple) {
+                          if (slicedElemId !== null && dae.getExprKind(slicedElemId) === ExprKind.ArrayCtor) {
+                            const ctorElems = getArrayCtorElements(slicedElemId, dae);
+                            slicedElemId = idxVal >= 1 && idxVal <= ctorElems.length ? ctorElems[idxVal - 1]! : null;
                           } else {
-                            attrExprId = dae.addSubscriptExpr(
-                              loweredId,
-                              idxTuple.map((idxVal) => dae.addIntLiteral(idxVal)),
-                            );
+                            slicedElemId = null;
+                            break;
                           }
-                        } else {
-                          attrExprId = loweredId;
                         }
+                        if (slicedElemId !== null && slicedElemId >= 0) {
+                          attrExprId = slicedElemId;
+                        } else {
+                          attrExprId = dae.addSubscriptExpr(
+                            loweredId,
+                            idxTuple.map((idxVal) => dae.addIntLiteral(idxVal)),
+                          );
+                        }
+                      } else {
+                        attrExprId = loweredId;
                       }
                     }
                   }

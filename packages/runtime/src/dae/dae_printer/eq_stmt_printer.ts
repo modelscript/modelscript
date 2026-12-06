@@ -32,8 +32,11 @@ function evalStaticIfBool(a: DAEBuilder, id: number): boolean | null {
   if (k === ExprKind.BoolLiteral) return a.getExprData1(id) !== 0;
   if (k === ExprKind.Call) {
     const fn = a.interner.resolve(a.getExprData1(id));
-    if (fn === "noEvent" && a.getExprRight(id) === 1) {
+    if ((fn === "noEvent" || fn === ".noEvent") && a.getExprRight(id) === 1) {
       return evalStaticIfBool(a, a.getExprLeft(id));
+    }
+    if ((fn === "smooth" || fn === ".smooth") && a.getExprRight(id) === 2) {
+      return evalStaticIfBool(a, a.getExprRight(id));
     }
   }
   if (k === ExprKind.Unary && (a.getExprData1(id) as UnaryOp) === UnaryOp.Not) {
@@ -70,88 +73,221 @@ function evalStaticIfBool(a: DAEBuilder, id: number): boolean | null {
   return null;
 }
 
+function printToBuffer(state: PrinterState, fn: () => void): string {
+  const prevOut = state.out;
+  let buf = "";
+  state.out = { write: (s: string) => (buf += s) };
+  try {
+    fn();
+  } finally {
+    state.out = prevOut;
+  }
+  return buf;
+}
+
+function advanceStmtIndex(a: DAEBuilder, idx: number): number {
+  const k = a.getStmtKind(idx);
+  switch (k) {
+    case StmtKind.For: {
+      const bodyCount = a.getStmtRight(idx);
+      let next = idx + 1;
+      for (let i = 0; i < bodyCount; i++) next = advanceStmtIndex(a, next);
+      return next;
+    }
+    case StmtKind.While: {
+      const bodyCount = a.getStmtLeft(idx);
+      let next = idx + 1;
+      for (let i = 0; i < bodyCount; i++) next = advanceStmtIndex(a, next);
+      return next;
+    }
+    case StmtKind.If:
+    case StmtKind.When: {
+      const bodyCount = a.getStmtLeft(idx);
+      const branchCount = a.getStmtRight(idx);
+      let next = idx + 1;
+      for (let i = 0; i < bodyCount; i++) next = advanceStmtIndex(a, next);
+      for (let b = 0; b < branchCount; b++) {
+        const blockCount = a.getStmtLeft(next);
+        next++;
+        for (let i = 0; i < blockCount; i++) next = advanceStmtIndex(a, next);
+      }
+      return next;
+    }
+    case StmtKind.ComplexAssignment:
+      return idx + 1 + a.getStmtData1(idx);
+    default:
+      return idx + 1;
+  }
+}
+
+function printForEquationBlock(
+  state: PrinterState,
+  indexName: string,
+  rangeExprId: number,
+  bodyEquations: InlineEqBody[],
+): void {
+  if (!state.isOldFrontend && state.omcCompatibility) {
+    const bodyOut = printToBuffer(state, () => {
+      state.depth++;
+      for (const sub of bodyEquations) printInlineEq(state, sub);
+      state.depth--;
+    });
+    if (bodyOut.length === 0) return;
+    state.out.write(indent(state) + "for " + indexName + " in ");
+    printExpr(state, rangeExprId);
+    state.out.write(" loop\n");
+    state.out.write(bodyOut);
+    state.out.write(indent(state) + "end for;\n");
+    return;
+  }
+  state.out.write(indent(state) + "for " + indexName + " in ");
+  printExpr(state, rangeExprId);
+  state.out.write(" loop\n");
+  state.depth++;
+  for (const sub of bodyEquations) {
+    printInlineEq(state, sub);
+  }
+  state.depth--;
+  state.out.write(indent(state) + "end for;\n");
+}
+
+function printIfEquationBlock(
+  state: PrinterState,
+  conditionExprId: number,
+  thenEquations: InlineEqBody[],
+  elseIfClauses: { conditionExprId: number; bodyEquations: InlineEqBody[] }[],
+  elseEquations: InlineEqBody[] | undefined,
+  allowStaticEval: boolean,
+): void {
+  const a = state.arena;
+  let branches: { condId: number; eqs: InlineEqBody[] }[] = [
+    { condId: conditionExprId, eqs: thenEquations },
+    ...elseIfClauses.map((c) => ({ condId: c.conditionExprId, eqs: c.bodyEquations })),
+  ];
+  let remElse = elseEquations ?? [];
+
+  if (allowStaticEval) {
+    while (branches.length > 0 && evalStaticIfBool(a, branches[0]!.condId) === false) {
+      branches.shift();
+    }
+    if (branches.length === 0) {
+      for (const sub of remElse) printInlineEq(state, sub);
+      return;
+    }
+    if (evalStaticIfBool(a, branches[0]!.condId) === true) {
+      for (const sub of branches[0]!.eqs) printInlineEq(state, sub);
+      return;
+    }
+    const filtered: { condId: number; eqs: InlineEqBody[] }[] = [branches[0]!];
+    for (let i = 1; i < branches.length; i++) {
+      const b = branches[i]!;
+      const cv = evalStaticIfBool(a, b.condId);
+      if (cv === false) continue;
+      if (cv === true) {
+        remElse = b.eqs;
+        break;
+      }
+      filtered.push(b);
+    }
+    branches = filtered;
+  }
+
+  const root = branches[0]!;
+  const tailElseIfs = branches.slice(1);
+  if (!state.isOldFrontend && state.omcCompatibility) {
+    const thenBuf = printToBuffer(state, () => {
+      state.depth++;
+      for (const sub of root.eqs) printInlineEq(state, sub);
+      state.depth--;
+    });
+    const elseIfBufs = tailElseIfs.map((c) => ({
+      condId: c.condId,
+      text: printToBuffer(state, () => {
+        state.depth++;
+        for (const sub of c.eqs) printInlineEq(state, sub);
+        state.depth--;
+      }),
+    }));
+    const elseBuf = printToBuffer(state, () => {
+      state.depth++;
+      for (const sub of remElse) printInlineEq(state, sub);
+      state.depth--;
+    });
+    if (thenBuf.length === 0 && elseIfBufs.every((b) => b.text.length === 0) && elseBuf.length === 0) {
+      return;
+    }
+    state.out.write(indent(state) + "if ");
+    printExpr(state, root.condId);
+    state.out.write(" then\n");
+    state.out.write(thenBuf);
+    for (const c of elseIfBufs) {
+      state.out.write(indent(state) + "elseif ");
+      printExpr(state, c.condId);
+      state.out.write(" then\n");
+      state.out.write(c.text);
+    }
+    if (elseBuf.length > 0) {
+      state.out.write(indent(state) + "else\n");
+      state.out.write(elseBuf);
+    }
+    state.out.write(indent(state) + "end if;\n");
+    return;
+  }
+
+  const hasAnyBodyEq =
+    root.eqs.length > 0 ||
+    tailElseIfs.some((c) => c.eqs.length > 0) ||
+    remElse.length > 0;
+  if (!hasAnyBodyEq) return;
+  state.out.write(indent(state) + "if ");
+  printExpr(state, root.condId);
+  state.out.write(" then\n");
+  state.depth++;
+  for (const sub of root.eqs) {
+    printInlineEq(state, sub);
+  }
+  state.depth--;
+  for (const clause of tailElseIfs) {
+    state.out.write(indent(state) + "elseif ");
+    printExpr(state, clause.condId);
+    state.out.write(" then\n");
+    state.depth++;
+    for (const sub of clause.eqs) {
+      printInlineEq(state, sub);
+    }
+    state.depth--;
+  }
+  if (remElse.length > 0) {
+    state.out.write(indent(state) + "else\n");
+    state.depth++;
+    for (const sub of remElse) {
+      printInlineEq(state, sub);
+    }
+    state.depth--;
+  }
+  state.out.write(indent(state) + "end if;\n");
+}
+
 /**
  * Print an inline body equation (from when/for/if side-tables).
  */
 export function printInlineEq(state: PrinterState, body: InlineEqBody): void {
   if (body.kind === EqKind.If && Array.isArray(body.thenEquations)) {
-    const a = state.arena;
-    if (!state.isOldFrontend && state.omcCompatibility) {
-      const firstCond = evalStaticIfBool(a, body.lhsExprId);
-      if (firstCond === true) {
-        for (const sub of body.thenEquations) printInlineEq(state, sub);
-        return;
-      }
-      if (firstCond === false) {
-        let handled = false;
-        let unknown = false;
-        for (const clause of body.elseIfClauses || []) {
-          const cCond = evalStaticIfBool(a, clause.conditionExprId);
-          if (cCond === null) {
-            unknown = true;
-            break;
-          }
-          if (cCond === true) {
-            for (const sub of clause.bodyEquations) printInlineEq(state, sub);
-            handled = true;
-            break;
-          }
-        }
-        if (!unknown) {
-          if (!handled && body.elseEquations) {
-            for (const sub of body.elseEquations) printInlineEq(state, sub);
-          }
-          return;
-        }
-      }
-    }
-    const hasAnyBodyEq =
-      body.thenEquations.length > 0 ||
-      (body.elseIfClauses || []).some((c) => c.bodyEquations.length > 0) ||
-      Boolean(body.elseEquations && body.elseEquations.length > 0);
-    if (!hasAnyBodyEq) return;
-    state.out.write(indent(state) + "if ");
-    printExpr(state, body.lhsExprId);
-    state.out.write(" then\n");
-    state.depth++;
-    for (const sub of body.thenEquations) {
-      printInlineEq(state, sub);
-    }
-    state.depth--;
-    for (const clause of body.elseIfClauses || []) {
-      state.out.write(indent(state) + "elseif ");
-      printExpr(state, clause.conditionExprId);
-      state.out.write(" then\n");
-      state.depth++;
-      for (const sub of clause.bodyEquations) {
-        printInlineEq(state, sub);
-      }
-      state.depth--;
-    }
-    if (Array.isArray(body.elseEquations) && body.elseEquations.length > 0) {
-      state.out.write(indent(state) + "else\n");
-      state.depth++;
-      for (const sub of body.elseEquations) {
-        printInlineEq(state, sub);
-      }
-      state.depth--;
-    }
-    state.out.write(indent(state) + "end if;\n");
+    printIfEquationBlock(
+      state,
+      body.lhsExprId,
+      body.thenEquations,
+      body.elseIfClauses || [],
+      body.elseEquations,
+      !state.isOldFrontend && state.omcCompatibility,
+    );
     return;
   }
   if ((body.kind === EqKind.For || body.kind === EqKind.InitialFor) && Array.isArray(body.bodyEquations)) {
     const a = state.arena;
     const indexNameRaw = a.interner.resolve(body.lhsExprId);
     const indexName = indexNameRaw?.startsWith("\0loop\0") ? indexNameRaw.substring(6) : indexNameRaw || "i";
-    state.out.write(indent(state) + "for " + indexName + " in ");
-    printExpr(state, body.rhsExprId);
-    state.out.write(" loop\n");
-    state.depth++;
-    for (const sub of body.bodyEquations) {
-      printInlineEq(state, sub);
-    }
-    state.depth--;
-    state.out.write(indent(state) + "end for;\n");
+    printForEquationBlock(state, indexName, body.rhsExprId, body.bodyEquations);
     return;
   }
   state.out.write(indent(state));
@@ -227,16 +363,8 @@ export function printEq(state: PrinterState, idx: number): void {
       const meta = a.getForEquationMeta(idx);
       if (meta) {
         const indexNameRaw = a.interner.resolve(meta.indexNameId);
-        const indexName = indexNameRaw?.startsWith("\0loop\0") ? indexNameRaw.substring(6) : indexNameRaw;
-        state.out.write(indent(state) + "for " + indexName + " in ");
-        printExpr(state, meta.rangeExprId);
-        state.out.write(" loop\n");
-        state.depth++;
-        for (const body of meta.bodyEquations) {
-          printInlineEq(state, body);
-        }
-        state.depth--;
-        state.out.write(indent(state) + "end for;\n");
+        const indexName = (indexNameRaw?.startsWith("\0loop\0") ? indexNameRaw.substring(6) : indexNameRaw) || "i";
+        printForEquationBlock(state, indexName, meta.rangeExprId, meta.bodyEquations);
       }
       break;
     }
@@ -244,72 +372,14 @@ export function printEq(state: PrinterState, idx: number): void {
     case EqKind.If: {
       const meta = a.getIfEquationMeta(idx);
       if (meta) {
-        if (meta.hasResolvedConnectionQuery || (!state.isOldFrontend && state.omcCompatibility)) {
-          const firstCond = evalStaticIfBool(a, meta.conditionExprId);
-          if (firstCond === true) {
-            for (const body of meta.thenEquations) {
-              printInlineEq(state, body);
-            }
-            break;
-          } else if (firstCond === false) {
-            let handled = false;
-            let unknown = false;
-            for (const clause of meta.elseIfClauses) {
-              const cCond = evalStaticIfBool(a, clause.conditionExprId);
-              if (cCond === null) {
-                unknown = true;
-                break;
-              }
-              if (cCond === true) {
-                for (const body of clause.bodyEquations) {
-                  printInlineEq(state, body);
-                }
-                handled = true;
-                break;
-              }
-            }
-            if (!unknown) {
-              if (!handled && meta.elseEquations) {
-                for (const body of meta.elseEquations) {
-                  printInlineEq(state, body);
-                }
-              }
-              break;
-            }
-          }
-        }
-        const hasAnyBodyEq =
-          meta.thenEquations.length > 0 ||
-          meta.elseIfClauses.some((c) => c.bodyEquations.length > 0) ||
-          Boolean(meta.elseEquations && meta.elseEquations.length > 0);
-        if (!hasAnyBodyEq) break;
-        state.out.write(indent(state) + "if ");
-        printExpr(state, meta.conditionExprId);
-        state.out.write(" then\n");
-        state.depth++;
-        for (const body of meta.thenEquations) {
-          printInlineEq(state, body);
-        }
-        state.depth--;
-        for (const clause of meta.elseIfClauses) {
-          state.out.write(indent(state) + "elseif ");
-          printExpr(state, clause.conditionExprId);
-          state.out.write(" then\n");
-          state.depth++;
-          for (const body of clause.bodyEquations) {
-            printInlineEq(state, body);
-          }
-          state.depth--;
-        }
-        if (meta.elseEquations && meta.elseEquations.length > 0) {
-          state.out.write(indent(state) + "else\n");
-          state.depth++;
-          for (const body of meta.elseEquations) {
-            printInlineEq(state, body);
-          }
-          state.depth--;
-        }
-        state.out.write(indent(state) + "end if;\n");
+        printIfEquationBlock(
+          state,
+          meta.conditionExprId,
+          meta.thenEquations,
+          meta.elseIfClauses,
+          meta.elseEquations,
+          meta.hasResolvedConnectionQuery || (!state.isOldFrontend && state.omcCompatibility),
+        );
       }
       break;
     }
@@ -434,6 +504,22 @@ export function doPrintStmt(state: PrinterState, idx: number): number {
       const indexNameRaw = a.interner.resolve(a.getStmtData1(idx));
       const indexName = indexNameRaw?.startsWith("\0loop\0") ? indexNameRaw.substring(6) : indexNameRaw;
       const bodyCount = a.getStmtRight(idx);
+      if (!state.isOldFrontend && state.omcCompatibility) {
+        if (bodyCount === 0) return idx + 1;
+        let next = idx + 1;
+        const bodyOut = printToBuffer(state, () => {
+          state.depth++;
+          for (let i = 0; i < bodyCount; i++) next = printStmt(state, next);
+          state.depth--;
+        });
+        if (bodyOut.length === 0) return next;
+        state.out.write(indent(state) + "for " + indexName + " in ");
+        printExpr(state, a.getStmtLeft(idx));
+        state.out.write(" loop\n");
+        state.out.write(bodyOut);
+        state.out.write(indent(state) + "end for;\n");
+        return next;
+      }
       state.out.write(indent(state) + "for " + indexName + " in ");
       printExpr(state, a.getStmtLeft(idx));
       state.out.write(" loop\n");
@@ -461,21 +547,83 @@ export function doPrintStmt(state: PrinterState, idx: number): number {
     case StmtKind.If: {
       const thenCount = a.getStmtLeft(idx);
       const branchCount = a.getStmtRight(idx);
-      if (!state.isOldFrontend && state.omcCompatibility && thenCount === 0) {
-        let probe = idx + 1;
-        let allEmpty = true;
+      if (!state.isOldFrontend && state.omcCompatibility) {
+        let cursor = idx + 1;
+        let rawBranches: { condId: number; start: number; count: number }[] = [
+          { condId: a.getStmtData1(idx), start: cursor, count: thenCount },
+        ];
+        for (let i = 0; i < thenCount; i++) cursor = advanceStmtIndex(a, cursor);
         for (let b = 0; b < branchCount; b++) {
-          const bCount = a.getStmtLeft(probe);
-          if (bCount > 0) {
-            allEmpty = false;
+          const blockCond = a.getStmtData1(cursor);
+          const blockCount = a.getStmtLeft(cursor);
+          cursor++;
+          rawBranches.push({ condId: blockCond, start: cursor, count: blockCount });
+          for (let i = 0; i < blockCount; i++) cursor = advanceStmtIndex(a, cursor);
+        }
+
+        while (
+          rawBranches.length > 0 &&
+          rawBranches[0]!.condId >= 0 &&
+          evalStaticIfBool(a, rawBranches[0]!.condId) === false
+        ) {
+          rawBranches.shift();
+        }
+        if (rawBranches.length === 0) return cursor;
+
+        if (rawBranches[0]!.condId < 0 || evalStaticIfBool(a, rawBranches[0]!.condId) === true) {
+          let p = rawBranches[0]!.start;
+          for (let i = 0; i < rawBranches[0]!.count; i++) p = printStmt(state, p);
+          return cursor;
+        }
+
+        const keptBranches: { condId: number; start: number; count: number }[] = [rawBranches[0]!];
+        for (let b = 1; b < rawBranches.length; b++) {
+          const br = rawBranches[b]!;
+          if (br.condId < 0) {
+            keptBranches.push(br);
             break;
           }
-          probe++;
+          const cv = evalStaticIfBool(a, br.condId);
+          if (cv === false) continue;
+          if (cv === true) {
+            keptBranches.push({ condId: -1, start: br.start, count: br.count });
+            break;
+          }
+          keptBranches.push(br);
         }
-        if (allEmpty) {
-          return idx + 1 + branchCount;
+
+        const rendered = keptBranches.map((br) => ({
+          condId: br.condId,
+          text: printToBuffer(state, () => {
+            state.depth++;
+            let p = br.start;
+            for (let i = 0; i < br.count; i++) p = printStmt(state, p);
+            state.depth--;
+          }),
+        }));
+        if (rendered.every((r) => r.text.length === 0)) return cursor;
+
+        const root = rendered[0]!;
+        state.out.write(indent(state) + "if ");
+        printExpr(state, root.condId);
+        state.out.write(" then\n");
+        state.out.write(root.text);
+        for (let b = 1; b < rendered.length; b++) {
+          const r = rendered[b]!;
+          if (r.condId >= 0) {
+            state.out.write(indent(state) + "elseif ");
+            printExpr(state, r.condId);
+            state.out.write(" then\n");
+            state.out.write(r.text);
+          } else if (r.text.length > 0) {
+            state.out.write(indent(state) + "else\n");
+            state.out.write(r.text);
+          }
         }
+        state.out.write(indent(state) + "end if;\n");
+        return cursor;
       }
+
       state.out.write(indent(state) + "if ");
       printExpr(state, a.getStmtData1(idx));
       state.out.write(" then\n");

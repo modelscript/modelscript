@@ -11,7 +11,7 @@ import {
 } from "../wasm_dae.js";
 import { printEq, printStateMachine, printStmt } from "./eq_stmt_printer.js";
 import { normalizeOmcFunctionName } from "./expr_helpers.js";
-import { indent, type PrinterState } from "./types.js";
+import { indent, type InlineEqBody, type PrinterState } from "./types.js";
 import { printVar } from "./var_printer.js";
 
 /**
@@ -154,15 +154,34 @@ export function printFunction(state: PrinterState, fn: DAEBuilder): void {
   let hasPrintedAlg = false;
   for (const sec of fn.algorithmSections) {
     if (sec.count > 0) {
-      state.out.write("algorithm\n");
-      hasPrintedAlg = true;
-      let idx = sec.start;
-      const end = sec.start + sec.count;
-      while (idx < end) idx = printStmt(state, idx);
+      if (!state.isOldFrontend && state.omcCompatibility) {
+        const prev = state.out;
+        let buf = "";
+        state.out = { write: (s: string) => (buf += s) };
+        let idx = sec.start;
+        const end = sec.start + sec.count;
+        try {
+          while (idx < end) idx = printStmt(state, idx);
+        } finally {
+          state.out = prev;
+        }
+        if (buf.length > 0) {
+          state.out.write("algorithm\n");
+          state.out.write(buf);
+          hasPrintedAlg = true;
+        }
+      } else {
+        state.out.write("algorithm\n");
+        hasPrintedAlg = true;
+        let idx = sec.start;
+        const end = sec.start + sec.count;
+        while (idx < end) idx = printStmt(state, idx);
+      }
     }
   }
-  if (!hasPrintedAlg && (fn.hasAlgorithmSection || fn.algorithmSections.length > 0)) {
+  if (!hasPrintedAlg && fn.algorithmSections.length === 0 && fn.hasAlgorithmSection) {
     state.out.write("algorithm\n");
+    hasPrintedAlg = true;
   }
 
   if (fn.equationAnnotations.length > 0) {
@@ -173,7 +192,7 @@ export function printFunction(state: PrinterState, fn: DAEBuilder): void {
   }
 
   if (fn.algorithmAnnotations.length > 0) {
-    if (fn.algorithmSections.length === 0) {
+    if (!hasPrintedAlg) {
       state.out.write("algorithm\n");
     }
     state.out.write(indent(state) + "annotation(" + fn.algorithmAnnotations.join(", ") + ");\n");
@@ -334,6 +353,26 @@ export function printDAE(
     }
   };
 
+  const walkInlineEqCalls = (builder: DAEBuilder, body: InlineEqBody): void => {
+    walkExprCalls(builder, body.lhsExprId);
+    walkExprCalls(builder, body.rhsExprId);
+    for (const sub of body.thenEquations ?? []) {
+      walkInlineEqCalls(builder, sub);
+    }
+    for (const clause of body.elseIfClauses ?? []) {
+      walkExprCalls(builder, clause.conditionExprId);
+      for (const sub of clause.bodyEquations) {
+        walkInlineEqCalls(builder, sub);
+      }
+    }
+    for (const sub of body.elseEquations ?? []) {
+      walkInlineEqCalls(builder, sub);
+    }
+    for (const sub of body.bodyEquations ?? []) {
+      walkInlineEqCalls(builder, sub);
+    }
+  };
+
   const walkEquations = (builder: DAEBuilder) => {
     for (let i = 0; i < builder.eqCount; i++) {
       if (builder.isEqRemoved(i)) continue;
@@ -343,34 +382,39 @@ export function printDAE(
       if (ifMeta) {
         walkExprCalls(builder, ifMeta.conditionExprId);
         for (const body of ifMeta.thenEquations) {
-          walkExprCalls(builder, body.lhsExprId);
-          walkExprCalls(builder, body.rhsExprId);
+          walkInlineEqCalls(builder, body);
         }
         for (const clause of ifMeta.elseIfClauses) {
           walkExprCalls(builder, clause.conditionExprId);
           for (const body of clause.bodyEquations) {
-            walkExprCalls(builder, body.lhsExprId);
-            walkExprCalls(builder, body.rhsExprId);
+            walkInlineEqCalls(builder, body);
           }
         }
         for (const body of ifMeta.elseEquations ?? []) {
-          walkExprCalls(builder, body.lhsExprId);
-          walkExprCalls(builder, body.rhsExprId);
+          walkInlineEqCalls(builder, body);
         }
       }
       const whenMeta = builder.getWhenEquationMeta(i);
       if (whenMeta) {
         walkExprCalls(builder, whenMeta.conditionExprId);
         for (const body of whenMeta.bodyEquations) {
-          walkExprCalls(builder, body.lhsExprId);
-          walkExprCalls(builder, body.rhsExprId);
+          walkInlineEqCalls(builder, body);
         }
         for (const clause of whenMeta.elseWhenClauses) {
           walkExprCalls(builder, clause.conditionExprId);
           for (const body of clause.bodyEquations) {
-            walkExprCalls(builder, body.lhsExprId);
-            walkExprCalls(builder, body.rhsExprId);
+            walkInlineEqCalls(builder, body);
           }
+        }
+        for (const body of whenMeta.elseEquations ?? []) {
+          walkInlineEqCalls(builder, body);
+        }
+      }
+      const forMeta = builder.getForEquationMeta(i);
+      if (forMeta) {
+        walkExprCalls(builder, forMeta.rangeExprId);
+        for (const body of forMeta.bodyEquations) {
+          walkInlineEqCalls(builder, body);
         }
       }
     }

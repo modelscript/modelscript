@@ -463,6 +463,15 @@ export function evaluateArenaFunctionCall(
       const rawCalledName = funcArena.interner.resolve(fid);
       if (!rawCalledName) return null;
       const calledName = rawCalledName.replace(/^\.+/, "");
+      const envBinding = env.get(calledName) ?? env.get(rawCalledName);
+      if (envBinding && isArenaObject(envBinding) && envBinding.fields.has("__partialFunc")) {
+        const pfFnName = envBinding.fields.get("__partialFunc");
+        const boundArgs = envBinding.fields.get("__boundArgs");
+        if (typeof pfFnName === "string") {
+          const fullArgs = Array.isArray(boundArgs) ? [...args, ...boundArgs] : args;
+          return evaluateArenaFunctionCall(dae, dae.interner.intern(pfFnName), fullArgs, db, scopeId);
+        }
+      }
       const candidates = [calledName, rawCalledName];
       if (instancePrefix && !rawCalledName.startsWith(".")) {
         candidates.push(`${instancePrefix}.${calledName}`);

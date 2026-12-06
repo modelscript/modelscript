@@ -819,6 +819,39 @@ export function evaluateArenaExpression(
       }
       return compArray;
     }
+
+    case ExprKind.PartialFunc: {
+      const pfName = dae.interner.resolve(dae.getExprData1(exprId)) ?? "";
+      const firstArg = dae.getExprLeft(exprId);
+      const argCount = dae.getExprRight(exprId);
+      const boundArgs: ArenaValue[] = [];
+      if (argCount > 0 && firstArg >= 0) {
+        const argIds = getSequenceElements(dae, exprId, argCount, firstArg);
+        for (const aid of argIds) {
+          const v = evaluateArenaExpression(
+            dae,
+            aid,
+            parameters,
+            db,
+            scopeId,
+            visitedVars,
+            onlyConstants,
+            functionLookup,
+            callerDae,
+            instancePrefix,
+          );
+          if (v === null) return null;
+          boundArgs.push(v);
+        }
+      }
+      return {
+        __kind: "object",
+        fields: new Map<string, ArenaValue>([
+          ["__partialFunc", pfName],
+          ["__boundArgs", boundArgs],
+        ]),
+      };
+    }
   }
 
   return null;

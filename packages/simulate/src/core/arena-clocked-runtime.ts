@@ -644,7 +644,6 @@ export class ArenaClockedRuntime {
         if (fn === "hold" && argc >= 1) {
           uf.union(enclosingNode, CONT_NODE);
           const uExpr = getArg(0);
-          markConsumedName(uExpr);
           let hRec = holdOpByExprId.get(exprId);
           if (!hRec) {
             const uNode = uf.alloc();
@@ -719,7 +718,6 @@ export class ArenaClockedRuntime {
         if (fn === "subSample" || fn === "superSample" || fn === "shiftSample" || fn === "backSample") {
           mustBeClockedNodes.add(enclosingNode);
           const uExpr = getArg(0);
-          if (fn === "backSample") markConsumedName(uExpr);
           let uNode = exprNodeMap.get(uExpr);
           if (uNode === undefined) {
             uNode = uf.alloc();
@@ -1424,10 +1422,15 @@ export class ArenaClockedRuntime {
       h.initialValue = resolveHoldInitialValue(arena, h, parameters);
     }
 
-    // Topological sort over partitions along interPartEdges
+    // Topological sort over partitions along data-signal interPartEdges
+    // (exclude pure Clock-type rate edges like subSample(clock, factor), which define
+    //  schedules rather than same-tick data dependencies and would create false cycles).
     const inDeg = new Int32Array(partitionList.length);
     const adj = Array.from({ length: partitionList.length }, () => [] as number[]);
     for (const e of interPartEdges) {
+      if (e.targetVarIdx >= 0 && arena.getVarType(e.targetVarIdx) === VarType.Clock) {
+        continue;
+      }
       adj[e.srcPid]!.push(e.dstPid);
       inDeg[e.dstPid]!++;
     }
@@ -1778,7 +1781,8 @@ export class ArenaClockedRuntime {
       this.preTickContinuousEnv = new Float64Array(valuesByStringId.length);
     }
 
-    for (let iter = 0; iter < 10; iter++) {
+    let didProbeNearZero = false;
+    for (let iter = 0; iter < 12; iter++) {
       let tableUpdatedOnBreak = false;
       if (iter === 0 && this.timeTables.length > 0) {
         const hadDueTable = this.timeTables.some((tbl) => t >= tbl.nextBreakpointTime - 1e-9);
@@ -1803,7 +1807,9 @@ export class ArenaClockedRuntime {
         }
       }
 
-      // 2. EventClocks (rising edge false -> true)
+      // 2. EventClocks (rising edge false -> true); defer near-zero boundary probes until direct cascades settle
+      const probeEnvs = new Map<number, Float64Array>();
+      const nearZeroCandidates: ClockPartition[] = [];
       if (allowEventClocks) {
         for (const p of this.eventClockPartitions) {
           if (p.condExprId === undefined) continue;
@@ -1811,9 +1817,10 @@ export class ArenaClockedRuntime {
           if (!condActive && iter === 0 && triggeredEventIdx >= 0) {
             if (this.condSharesVarsWithIndicator(p.condExprId, triggeredIndicatorExprId)) {
               condActive = this.evalBooleanCondAtEventRoot(p.condExprId, valuesByStringId, preValuesByStringId, dir);
-            } else if (this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId)) {
-              condActive = this.probeCondRightOfRoot(p.condExprId, t, valuesByStringId, preValuesByStringId, callbacks);
             }
+          }
+          if (!condActive && !p.prevCondActive && !didProbeNearZero && triggeredEventIdx >= 0) {
+            nearZeroCandidates.push(p);
           }
           if (condActive && !p.prevCondActive) {
             duePartitionIds.add(p.id);
@@ -1837,6 +1844,35 @@ export class ArenaClockedRuntime {
         }
       }
 
+      if (duePartitionIds.size === 0 && nearZeroCandidates.length > 0 && !didProbeNearZero) {
+        didProbeNearZero = true;
+        for (const p of nearZeroCandidates) {
+          if (
+            p.condExprId !== undefined &&
+            this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId)
+          ) {
+            const pEnv = this.probeCondRightOfRoot(p.condExprId, t, valuesByStringId, preValuesByStringId, callbacks);
+            if (pEnv) {
+              probeEnvs.set(p.id, pEnv);
+              duePartitionIds.add(p.id);
+              p.prevCondActive = true;
+            }
+          }
+        }
+        for (const pid of this.topoOrder) {
+          const p = this.partitions[pid]!;
+          if (p.scheduleKind === "eventDerived" && p.parentPartitionId !== undefined) {
+            if (duePartitionIds.has(p.parentPartitionId)) {
+              const parent = this.partitions[p.parentPartitionId]!;
+              const factor = Math.max(1, p.parentArg1);
+              if (p.parentOp === "subSample" && parent.tickCount % factor === 0) {
+                duePartitionIds.add(p.id);
+              }
+            }
+          }
+        }
+      }
+
       if (duePartitionIds.size === 0) {
         if (iter === 0) {
           // Even if no clock ticked, process continuous when-clauses (and propagate any table breakpoint)
@@ -1853,10 +1889,17 @@ export class ArenaClockedRuntime {
       anyPartitionTicked = true;
 
       // 4. Execute all due partitions in topological producer -> consumer order
+      const savedPreContEnv: Float64Array | null = this.preTickContinuousEnv;
       for (const pid of this.topoOrder) {
         if (!duePartitionIds.has(pid)) continue;
         const p = this.partitions[pid]!;
-        this.executePartitionTick(p, t, valuesByStringId, preValuesByStringId);
+        const pProbeEnv = probeEnvs.get(pid);
+        if (pProbeEnv) this.preTickContinuousEnv = pProbeEnv;
+        try {
+          this.executePartitionTick(p, t, valuesByStringId, preValuesByStringId);
+        } finally {
+          this.preTickContinuousEnv = savedPreContEnv;
+        }
       }
 
       // 5. Update continuous hold slots and target variables
@@ -2083,13 +2126,39 @@ export class ArenaClockedRuntime {
       this.evalClockedArgFlat(argId, p, valuesByStringId, preValuesByStringId, flatArgs);
     }
 
-    const { flatOutputs } = invokeArenaFnWithArrays(fnArena, flatArgs);
+    const { flatOutputs } = invokeArenaFnWithArrays(fnArena, flatArgs, this.arena, cleanName);
     for (let k = 0; k < targetNameIds.length && k < flatOutputs.length; k++) {
       const tId = targetNameIds[k]!;
       if (tId >= 0) {
         valuesByStringId[tId] = flatOutputs[k] ?? 0;
       }
     }
+  }
+
+  private tryPushPreviousArrayName(nameId: number, p: ClockPartition, out: number[]): boolean {
+    const elemIdxs = resolveScalarizedArrayVarIdxs(this.arena, nameId);
+    if (elemIdxs.length === 0) return false;
+    for (const ev of elemIdxs) {
+      const nid = this.arena.getVarNameId(ev);
+      const localIdx = p.varNameIds.indexOf(nid);
+      out.push(
+        localIdx >= 0
+          ? p.tickCount === 0
+            ? p.startValues[localIdx]!
+            : p.prevValues[localIdx]!
+          : evalVarStartValue(this.arena, ev, this.parameters),
+      );
+    }
+    return true;
+  }
+
+  private tryPushArrayName(nameId: number, valuesByStringId: Float64Array, out: number[]): boolean {
+    const elemIdxs = resolveScalarizedArrayVarIdxs(this.arena, nameId);
+    if (elemIdxs.length === 0) return false;
+    for (const ev of elemIdxs) {
+      out.push(valuesByStringId[this.arena.getVarNameId(ev)] ?? 0);
+    }
+    return true;
   }
 
   private evalClockedArgFlat(
@@ -2115,6 +2184,12 @@ export class ArenaClockedRuntime {
         }
         return;
       }
+      if (inner >= 0 && this.arena.getExprKind(inner) === ExprKind.Name) {
+        if (this.tryPushPreviousArrayName(this.arena.getExprData1(inner), p, out)) return;
+      }
+    }
+    if (k === ExprKind.Name) {
+      if (this.tryPushArrayName(this.arena.getExprData1(exprId), valuesByStringId, out)) return;
     }
     if (k === ExprKind.ArrayCtor || k === ExprKind.Tuple) {
       const count = this.arena.getExprData1(exprId);
@@ -2456,6 +2531,12 @@ export class ArenaClockedRuntime {
           }
           return;
         }
+        if (fn === "previous" && argc >= 1 && fst >= 0 && this.arena.getExprKind(fst) === ExprKind.Name) {
+          if (this.tryPushPreviousArrayName(this.arena.getExprData1(fst), p, vals)) return;
+        }
+      }
+      if (ek === ExprKind.Name) {
+        if (this.tryPushArrayName(this.arena.getExprData1(eId), valuesByStringId, vals)) return;
       }
       vals.push(this.evalClockedExpr(eId, p, valuesByStringId, preValuesByStringId));
     };
@@ -2635,23 +2716,48 @@ export class ArenaClockedRuntime {
     return false;
   }
 
-  /** Probes `condExprId` at `t + dtProbe` to distinguish true simultaneous crossings from tangential touches. */
+  /**
+   * Probes `condExprId` in `(t, t + 1e-5]` to distinguish true simultaneous crossings from tangential touches,
+   * narrowing the crossing time via bisection so `sample(...)` observes post-crossing values.
+   */
   private probeCondRightOfRoot(
     condExprId: number,
     t: number,
     valuesByStringId: Float64Array,
     preValuesByStringId: Float64Array,
     callbacks: ClockedEventHostCallbacks,
-  ): boolean {
-    const dtProbe = 1e-5;
-    const probeEnv = new Float64Array(valuesByStringId);
-    probeEnv[this.timeId] = t + dtProbe;
-    for (const pair of this.contStateDerPairs) {
-      probeEnv[pair.stateNameId] =
-        (valuesByStringId[pair.stateNameId] ?? 0) + dtProbe * (valuesByStringId[pair.derNameId] ?? 0);
+  ): Float64Array | null {
+    const evalAt = (tProbe: number): { active: boolean; env: Float64Array } => {
+      const dt = tProbe - t;
+      const probeEnv = new Float64Array(valuesByStringId);
+      probeEnv[this.timeId] = tProbe;
+      for (const pair of this.contStateDerPairs) {
+        probeEnv[pair.stateNameId] =
+          (valuesByStringId[pair.stateNameId] ?? 0) + dt * (valuesByStringId[pair.derNameId] ?? 0);
+      }
+      callbacks.evaluateBlocks(probeEnv);
+      return {
+        active: evaluateArenaRuntime(this.arena, condExprId, probeEnv, preValuesByStringId) !== 0,
+        env: probeEnv,
+      };
+    };
+    const hiDt = 1e-5;
+    let hiRes = evalAt(t + hiDt);
+    if (!hiRes.active) return null;
+    let lo = t;
+    let hi = t + hiDt;
+    for (let iter = 0; iter < 20; iter++) {
+      const mid = 0.5 * (lo + hi);
+      if (hi - lo <= 1e-11) break;
+      const midRes = evalAt(mid);
+      if (midRes.active) {
+        hi = mid;
+        hiRes = midRes;
+      } else {
+        lo = mid;
+      }
     }
-    callbacks.evaluateBlocks(probeEnv);
-    return evaluateArenaRuntime(this.arena, condExprId, probeEnv, preValuesByStringId) !== 0;
+    return hiRes.env;
   }
 
   /**
@@ -2871,7 +2977,7 @@ function exprHasVectorResult(arena: DAEBuilder, exprId: number): boolean {
 function countStartFnStmtSlots(arena: DAEBuilder, startIdx: number, count: number): number {
   let slots = 0;
   let idx = startIdx;
-  for (let k = 0; k < count; k++) {
+  for (let k = 0; k < count && idx < arena.stmtCount; k++) {
     const sk = arena.getStmtKind(idx);
     if (sk === StmtKind.For || sk === StmtKind.While) {
       const bCount = sk === StmtKind.For ? arena.getStmtRight(idx) : arena.getStmtLeft(idx);
@@ -2890,7 +2996,8 @@ function countStartFnStmtSlots(arena: DAEBuilder, startIdx: number, count: numbe
       slots += step;
       idx += step;
     } else if (sk === StmtKind.ComplexAssignment) {
-      const numTargets = arena.getStmtRight(idx);
+      const rVal = arena.getStmtRight(idx);
+      const numTargets = rVal >= 0 ? rVal : Math.max(0, arena.getStmtData1(idx));
       slots += 1 + numTargets;
       idx += 1 + numTargets;
     } else if (sk === StmtKind.Block) {
@@ -2906,12 +3013,72 @@ function countStartFnStmtSlots(arena: DAEBuilder, startIdx: number, count: numbe
   return slots;
 }
 
+function evalExternalRandomFunction(
+  fnArena: DAEBuilder,
+  flatArgs: number[],
+  fnNameHint?: string,
+): number[] | null {
+  if (fnArena.stmtCount > 0) return null;
+  const inv2_64 = 5.42101086242752217004e-20;
+  const mask64 = 0xffffffffffffffffn;
+  const mask32 = 0xffffffffn;
+  const isXor64 =
+    Boolean(fnNameHint?.endsWith("Xorshift64star.random")) ||
+    (fnArena.varCount === 3 &&
+      flatArgs.length === 2 &&
+      fnArena.getVarName(0) === "stateIn" &&
+      fnArena.getVarName(1) === "result" &&
+      fnArena.getVarName(2) === "stateOut");
+  if (isXor64) {
+    const lo = BigInt(Math.trunc(flatArgs[0] ?? 0)) & mask32;
+    const hi = BigInt(Math.trunc(flatArgs[1] ?? 0)) & mask32;
+    let x = (hi << 32n) | lo;
+    x ^= x >> 12n;
+    x ^= (x << 25n) & mask64;
+    x ^= x >> 27n;
+    x = (x * 2685821657736338717n) & mask64;
+    const y = Number(BigInt.asIntN(64, x)) * inv2_64 + 0.5;
+    return [y, Number(BigInt.asIntN(32, x)), Number(BigInt.asIntN(32, x >> 32n))];
+  }
+  const isXor128 =
+    Boolean(fnNameHint?.endsWith("Xorshift128plus.random")) ||
+    (fnArena.varCount === 3 &&
+      flatArgs.length === 4 &&
+      fnArena.getVarName(0) === "stateIn" &&
+      fnArena.getVarName(1) === "result" &&
+      fnArena.getVarName(2) === "stateOut");
+  if (isXor128) {
+    let s1 = ((BigInt(Math.trunc(flatArgs[1] ?? 0)) & mask32) << 32n) | (BigInt(Math.trunc(flatArgs[0] ?? 0)) & mask32);
+    const s0 =
+      ((BigInt(Math.trunc(flatArgs[3] ?? 0)) & mask32) << 32n) | (BigInt(Math.trunc(flatArgs[2] ?? 0)) & mask32);
+    const out0 = s0;
+    s1 ^= (s1 << 23n) & mask64;
+    const out1 = ((s1 ^ s0 ^ (s1 >> 17n) ^ (s0 >> 26n)) + s0) & mask64;
+    const y = Number(BigInt.asIntN(64, out1)) * inv2_64 + 0.5;
+    return [
+      y,
+      Number(BigInt.asIntN(32, out0)),
+      Number(BigInt.asIntN(32, out0 >> 32n)),
+      Number(BigInt.asIntN(32, out1)),
+      Number(BigInt.asIntN(32, out1 >> 32n)),
+    ];
+  }
+  return null;
+}
+
 function invokeArenaFnWithArrays(
   fnArena: DAEBuilder,
   flatArgs: number[],
+  rootArena?: DAEBuilder,
+  fnNameHint?: string,
 ): { flatOutputs: number[]; env: Float64Array } {
+  const extOut = evalExternalRandomFunction(fnArena, flatArgs, fnNameHint);
+  if (extOut) {
+    return { flatOutputs: extOut, env: new Float64Array(0) };
+  }
   const fnEnvSize = Math.max(fnArena.interner.size + 64, 512);
   const fnEnv = new Float64Array(fnEnvSize);
+  const emptyParams = new Map<string, number>();
   let flatIdx = 0;
   const outputSlotIds: number[] = [];
   for (let vi = 0; vi < fnArena.varCount; vi++) {
@@ -2935,6 +3102,11 @@ function invokeArenaFnWithArrays(
         for (let kk = 1; kk <= totalElems; kk++) {
           outputSlotIds.push(fnArena.interner.intern(`${vName}[${kk}]`));
         }
+      }
+    } else if (shape.length === 0) {
+      const sv = evalVarStartValue(fnArena, vi, emptyParams);
+      if (Number.isFinite(sv) && sv !== 0) {
+        fnEnv[fnArena.getVarNameId(vi)] = sv;
       }
     }
   }
@@ -2978,6 +3150,17 @@ function invokeArenaFnWithArrays(
           return;
         }
       }
+      if (ek === ExprKind.Subscript) {
+        const base = fnArena.getExprData1(eId);
+        if (base >= 0 && fnArena.getExprKind(base) === ExprKind.Name) {
+          const bn = fnArena.interner.resolve(fnArena.getExprData1(base));
+          const si = Math.round(evaluateArenaRuntime(fnArena, fnArena.getExprLeft(eId), env));
+          if (bn) {
+            out.push(env[fnArena.interner.intern(`${bn}[${si}]`)] ?? 0);
+            return;
+          }
+        }
+      }
       out.push(evaluateArenaRuntime(fnArena, eId, env));
     };
     const assignExprTarget = (targetExprId: number, vals: number[], cursor: { idx: number }, env: Float64Array) => {
@@ -3016,13 +3199,18 @@ function invokeArenaFnWithArrays(
           assignExprTarget(d1, vals, { idx: 0 }, env);
           i++;
         } else if (sk === StmtKind.ComplexAssignment) {
-          const numTargets = right;
+          const numTargets = right >= 0 ? right : Math.max(0, d1);
           const outs: number[] = [];
           if (left >= 0 && fnArena.getExprKind(left) === ExprKind.Call) {
             const cNameId = fnArena.getExprData1(left);
             const cName = fnArena.interner.resolve(cNameId) ?? "";
             const subFn =
-              fnArena.functions?.get(cNameId) ?? fnArena.getFunction?.(cNameId) ?? fnArena.getFunction?.(cName);
+              fnArena.functions?.get(cNameId) ??
+              fnArena.getFunction?.(cNameId) ??
+              fnArena.getFunction?.(cName) ??
+              rootArena?.functions?.get(cNameId) ??
+              rootArena?.getFunction?.(cNameId) ??
+              rootArena?.getFunction?.(cName);
             if (subFn) {
               const sArgs: number[] = [];
               const sArgc = fnArena.getExprRight(left);
@@ -3030,7 +3218,7 @@ function invokeArenaFnWithArrays(
               for (let a = 0; a < sArgc; a++) {
                 evalFlatVals(a === 0 ? sFirst : fnArena.getExprLeft(left + a), env, sArgs);
               }
-              const subRes = invokeArenaFnWithArrays(subFn, sArgs);
+              const subRes = invokeArenaFnWithArrays(subFn, sArgs, rootArena, cName);
               outs.push(...subRes.flatOutputs);
             }
           } else {
@@ -3121,7 +3309,7 @@ function evalStartFunctionExpr(arena: DAEBuilder, exprId: number, parameters: Ma
     const av = evaluateArenaExpression(arena, argId, parameters);
     flatArgs.push(typeof av === "number" && Number.isFinite(av) ? av : typeof av === "boolean" ? (av ? 1 : 0) : 0);
   }
-  const { flatOutputs } = invokeArenaFnWithArrays(fnArena, flatArgs);
+  const { flatOutputs } = invokeArenaFnWithArrays(fnArena, flatArgs, arena, cleanName);
   if (subIdx1 >= 1 && subIdx1 <= flatOutputs.length) {
     return flatOutputs[subIdx1 - 1];
   }
@@ -3246,14 +3434,41 @@ function findExprPartitionId(
   return undefined;
 }
 
+function resolveScalarizedArrayVarIdxs(arena: DAEBuilder, nameId: number): number[] {
+  if (resolveRootVarIdx(arena, nameId) >= 0) return [];
+  const name = arena.interner.resolve(nameId);
+  if (!name) return [];
+  const out: number[] = [];
+  for (let i = 1; ; i++) {
+    const elemId = arena.interner.intern(`${name}[${i}]`);
+    const ev = resolveRootVarIdx(arena, elemId);
+    if (ev < 0) break;
+    out.push(ev);
+  }
+  if (out.length > 0) return out;
+  const prefix = `${name}[`;
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.getVarName(v).startsWith(prefix)) {
+      const rootV = resolveRootVarIdx(arena, arena.getVarNameId(v));
+      out.push(rootV >= 0 ? rootV : v);
+    }
+  }
+  return out;
+}
+
 function collectLhsVarIndices(arena: DAEBuilder, exprId: number): number[] {
   const out: number[] = [];
   const walk = (id: number) => {
     if (id < 0) return;
     const k = arena.getExprKind(id);
     if (k === ExprKind.Name) {
-      const v = resolveRootVarIdx(arena, arena.getExprData1(id));
-      if (v >= 0) out.push(v);
+      const nameId = arena.getExprData1(id);
+      const v = resolveRootVarIdx(arena, nameId);
+      if (v >= 0) {
+        out.push(v);
+      } else {
+        for (const ev of resolveScalarizedArrayVarIdxs(arena, nameId)) out.push(ev);
+      }
     } else if (k === ExprKind.Tuple || k === ExprKind.ArrayCtor) {
       const count = arena.getExprData1(id);
       const first = arena.getExprLeft(id);

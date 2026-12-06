@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { DAEBuilder, ExprKind, StmtKind, type DaeDiagnosticRange } from "../wasm_dae.js";
-import { evaluateArenaRuntime, type ArenaValue } from "../wasm_evaluator.js";
+import { arenaValueToScalar, evaluateArenaRuntime, isArenaObject, type ArenaValue } from "../wasm_evaluator.js";
 
 /**
  * Array value extended with optional record field metadata map.
@@ -379,6 +379,80 @@ export function assignArenaTargetRuntime(
     }
   }
   return null;
+}
+
+/**
+ * Assign an `ArenaValue` (scalar, boolean, nested array, or record object) to an arena target expression.
+ */
+export function assignArenaValueTargetRuntime(
+  arena: DAEBuilder,
+  targetExprId: number,
+  value: ArenaValue,
+  valuesByStringId: Float64Array,
+): void {
+  if (targetExprId < 0) return;
+  if (typeof value === "number" || typeof value === "boolean") {
+    assignArenaTargetRuntime(arena, targetExprId, typeof value === "boolean" ? (value ? 1 : 0) : value, valuesByStringId);
+    return;
+  }
+  const targetKind = arena.getExprKind(targetExprId);
+  if (targetKind === ExprKind.Name) {
+    const baseName = arena.interner.resolve(arena.getExprData1(targetExprId));
+    if (!baseName) return;
+    const assignRec = (prefix: string, v: ArenaValue): void => {
+      if (typeof v === "number" || typeof v === "boolean") {
+        const nid = arena.interner.intern(prefix);
+        if (nid >= 0 && nid < valuesByStringId.length) {
+          valuesByStringId[nid] = typeof v === "boolean" ? (v ? 1 : 0) : v;
+        }
+        return;
+      }
+      if (isArenaObject(v)) {
+        for (const [fk, fv] of v.fields.entries()) {
+          assignRec(`${prefix}.${fk}`, fv);
+        }
+        return;
+      }
+      if (Array.isArray(v)) {
+        const fields = getArrayFields(v);
+        if (fields) {
+          for (const [fk, fv] of fields.entries()) {
+            assignRec(`${prefix}.${fk}`, fv);
+          }
+          return;
+        }
+        const writeArr = (arr: ArenaValue[], idxs: number[]): void => {
+          for (let k = 0; k < arr.length; k++) {
+            const el = arr[k]!;
+            const nextIdxs = [...idxs, k + 1];
+            if (Array.isArray(el) && !getArrayFields(el)) {
+              writeArr(el, nextIdxs);
+            } else {
+              assignRec(`${prefix}[${nextIdxs.join(",")}]`, el);
+            }
+          }
+        };
+        writeArr(v, []);
+      }
+    };
+    assignRec(baseName, value);
+    return;
+  }
+  assignArenaTargetRuntime(arena, targetExprId, arenaValueToScalar(value), valuesByStringId);
+}
+
+/** Collect call argument expression IDs from a `Call` expression node. */
+export function collectCallArgIdsRuntime(arena: DAEBuilder, callExprId: number): number[] {
+  const firstArg = arena.getExprLeft(callExprId);
+  const numArgs = arena.getExprRight(callExprId);
+  const argIds: number[] = [];
+  if (numArgs > 0) {
+    argIds.push(firstArg);
+    for (let a = 1; a < numArgs; a++) {
+      argIds.push(arena.getExprLeft(callExprId + a));
+    }
+  }
+  return argIds;
 }
 
 /**

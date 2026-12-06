@@ -23,6 +23,7 @@ import {
   type StructuredBodyEquation,
   arrayValueToArenaExpr,
   canPreFoldInWasm,
+  createMemoizedFoldDb,
   isExprAlreadyLiteral,
 } from "./wasm_fold_helpers.js";
 
@@ -107,7 +108,8 @@ export function foldSingleArenaEquation(
     const origRhs = arena.getOrigEqRhs(eq);
     let rhsExpr = origRhs >= 0 ? origRhs : arena.getEqRhs(eq);
     if (rhsExpr >= 0 && (arena.getExprKind(rhsExpr) !== ExprKind.ArrayCtor || !omcCompatibility)) {
-      const foldedRhs = evaluateConstantArenaExpression(arena, rhsExpr, paramMap, nameToIdx, 0, db, scopeId);
+      const foldDb = db ? createMemoizedFoldDb(db) : undefined;
+      const foldedRhs = evaluateConstantArenaExpression(arena, rhsExpr, paramMap, nameToIdx, 0, foldDb, scopeId);
       if (foldedRhs !== null) {
         let varType = VarType.Real;
         if (arena.getExprKind(lhsExpr) === ExprKind.Name) {
@@ -192,6 +194,7 @@ export function foldTargetedParamEquations(
     }
   }
 
+  const foldDb = db ? createMemoizedFoldDb(db) : undefined;
   // Update dependent parameters that reference paramName
   for (let i = 0; i < arena.varCount; i++) {
     if (arena.isVarRemoved(i)) continue;
@@ -202,7 +205,7 @@ export function foldTargetedParamEquations(
       const exprId = arena.getVarExpression(i);
       if (typeof exprId === "number" && exprId >= 0) {
         if (arena.exprReferencesName(exprId, paramName)) {
-          const evalVal = evaluateConstantArenaExpression(arena, exprId, paramMap, undefined, 0, db, scopeId);
+          const evalVal = evaluateConstantArenaExpression(arena, exprId, paramMap, undefined, 0, foldDb, scopeId);
           if (evalVal !== null && typeof evalVal === "number") {
             arena.setVarStartValue(i, evalVal);
             paramMap.set(name, evalVal);
@@ -214,8 +217,19 @@ export function foldTargetedParamEquations(
 
   const affectedEqs = arena.getEquationsReferencingParam(paramName);
   for (const eqIdx of affectedEqs) {
-    foldSingleArenaEquation(arena, eqIdx, db, scopeId, omcCompatibility, paramMap);
+    foldSingleArenaEquation(arena, eqIdx, foldDb, scopeId, omcCompatibility, paramMap);
   }
+}
+
+function readScalarLiteralValue(arena: DAEBuilder, exprId: number): ArenaConstantValue | null {
+  if (exprId < 0 || exprId >= arena.exprCount) return null;
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.RealLiteral) return arena.getExprRealValue(exprId);
+  if (k === ExprKind.IntLiteral) return arena.getExprData1(exprId);
+  if (k === ExprKind.BoolLiteral) return arena.getExprData1(exprId) !== 0;
+  if (k === ExprKind.StringLiteral) return arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+  if (k === ExprKind.EnumLiteral) return arena.getExprData1(exprId);
+  return null;
 }
 
 /**
@@ -228,9 +242,11 @@ export function foldArenaConstants(
   scopeId?: SymbolId,
   omcCompatibility = false,
   maxIterations = 100,
+  startEqIdx = 0,
 ): number {
+  const foldDb = db ? createMemoizedFoldDb(db) : undefined;
   let wasmFolded = 0;
-  const wasmEligible = !db && canPreFoldInWasm(arena);
+  const wasmEligible = !foldDb && startEqIdx === 0 && canPreFoldInWasm(arena);
   if (wasmEligible) {
     wasmFolded = arena.exports.dae_foldConstantsEx(arena.ptr, maxIterations, omcCompatibility) as number;
     if (wasmFolded > 0 && typeof arena.exports.dae_getVarAttrExpr === "function") {
@@ -256,12 +272,18 @@ export function foldArenaConstants(
   // Residual TypeScript pass handles fixed=false parameters, arrays, strings, records, statements, and Salsa db functions
 
   const nameToIdx = new Map<string, number>();
+  const baseNameToFirstIdx = new Map<string, number>();
   const bindingIndices: number[] = [];
   const attrVarIndices: number[] = [];
   for (let i = 0; i < arena.varCount; i++) {
     if (!arena.isVarRemoved(i)) {
       const name = arena.getVarName(i);
       nameToIdx.set(name, i);
+      const lb = name.indexOf("[");
+      if (lb > 0) {
+        const base = name.slice(0, lb);
+        if (!baseNameToFirstIdx.has(base)) baseNameToFirstIdx.set(base, i);
+      }
       const v = arena.getVarVariability(i);
       const exprId = arena.getVarExpression(i);
       if (v === Variability.Constant || v === Variability.Parameter || (exprId !== undefined && exprId >= 0)) {
@@ -288,9 +310,13 @@ export function foldArenaConstants(
   }
   const isPendingRecordField = (varName: string): boolean => {
     if (pendingRecordPrefixes.size === 0) return false;
-    for (const rec of pendingRecordPrefixes) {
-      if (varName.startsWith(`${rec}.`) || varName.startsWith(`${rec}[`)) return true;
+    let dot = varName.indexOf(".");
+    while (dot > 0) {
+      if (pendingRecordPrefixes.has(varName.slice(0, dot))) return true;
+      dot = varName.indexOf(".", dot + 1);
     }
+    const br = varName.indexOf("[");
+    if (br > 0 && pendingRecordPrefixes.has(varName.slice(0, br))) return true;
     return false;
   };
 
@@ -502,6 +528,45 @@ export function foldArenaConstants(
   let changed = true;
   let iterations = 0;
 
+  if (startEqIdx > 0) {
+    changed = false;
+    iterations = 1;
+    for (const i of bindingIndices) {
+      if (arena.isVarRemoved(i)) continue;
+      const v = arena.getVarVariability(i);
+      const name = arena.getVarName(i);
+      if (isPendingRecordField(name)) continue;
+      if (v === Variability.Discrete || (arena.getVarCausality(i) === Causality.Input && !name.includes("."))) {
+        continue;
+      }
+      if (v === Variability.Parameter && !arena.isVarFixed(i)) {
+        continue;
+      }
+      if (v === Variability.Constant || v === Variability.Parameter) {
+        if (arena.getVarType(i) === VarType.String) {
+          const exprId = arena.getVarExpression(i);
+          if (typeof exprId === "number" && exprId >= 0) {
+            const litVal = readScalarLiteralValue(arena, exprId);
+            if (typeof litVal === "string") {
+              paramMap.set(name, litVal);
+              if (v === Variability.Constant) constMap.set(name, litVal);
+              if (v === Variability.Constant || arena.isVarFinal(i)) finalParamOrConstMap.set(name, litVal);
+            }
+          }
+        } else if (arena.hasExplicitVarExpression(i) || v === Variability.Parameter) {
+          const sv = arena.getVarStartValue(i);
+          paramMap.set(name, sv);
+          if (v === Variability.Constant) constMap.set(name, sv);
+          if (v === Variability.Constant || arena.isVarFinal(i)) finalParamOrConstMap.set(name, sv);
+        }
+      }
+    }
+  }
+
+  const doneAttrs = new WeakMap<Map<string, number>, Set<string>>();
+  const loop1Results = new Map<number, ArenaConstantValue>();
+  const loop1CanFoldFinal = new Map<number, boolean>();
+
   while (changed && iterations < maxIterations) {
     changed = false;
     iterations++;
@@ -512,6 +577,8 @@ export function foldArenaConstants(
     bindMemo.clear();
     constMap.clear();
     finalParamOrConstMap.clear();
+    loop1Results.clear();
+    loop1CanFoldFinal.clear();
     for (const i of bindingIndices) {
       if (arena.isVarRemoved(i)) continue;
       const v = arena.getVarVariability(i);
@@ -525,11 +592,17 @@ export function foldArenaConstants(
       }
       const exprId = arena.getVarExpression(i);
       if (typeof exprId === "number" && exprId >= 0) {
-        paramMap._instanceName = computeInstanceName(name);
-        const evalVal = evaluateConstantArenaExpression(arena, exprId, paramMap, nameToIdx, 0, db, scopeId);
+        const litVal = readScalarLiteralValue(arena, exprId);
+        let evalVal: ArenaConstantValue | null;
+        if (litVal !== null) {
+          evalVal = litVal;
+        } else {
+          paramMap._instanceName = computeInstanceName(name);
+          evalVal = evaluateConstantArenaExpression(arena, exprId, paramMap, nameToIdx, 0, foldDb, scopeId);
+        }
         if (evalVal !== null) {
           let foldedValue: ArenaConstantValue | null = evalVal;
-          const match = name.match(/\[([\d,]+)\]$/);
+          const match = name.includes("[") ? name.match(/\[([\d,]+)\]$/) : null;
           if (match && Array.isArray(foldedValue)) {
             const indices = match[1]!.split(",").map(Number);
             let current: ArenaConstantValue | undefined = foldedValue;
@@ -545,12 +618,17 @@ export function foldArenaConstants(
               foldedValue = current ?? null;
             }
           }
+          if (foldedValue !== null) {
+            loop1Results.set(i, foldedValue);
+          }
           const canFoldFinalParam =
             v === Variability.Constant ||
             (v === Variability.Parameter &&
               arena.isVarFinal(i) &&
-              evaluateConstantArenaExpression(arena, exprId, finalParamOrConstMap, nameToIdx, 0, db, scopeId, true) !==
-                null);
+              (litVal !== null ||
+                evaluateConstantArenaExpression(arena, exprId, finalParamOrConstMap, nameToIdx, 0, foldDb, scopeId, true) !==
+                  null));
+          loop1CanFoldFinal.set(i, canFoldFinalParam);
           if (typeof foldedValue === "number") {
             paramMap.set(name, foldedValue);
             if (v === Variability.Constant) constMap.set(name, foldedValue);
@@ -601,40 +679,79 @@ export function foldArenaConstants(
     }
 
     // 2. Fold variable binding expressions
-    const loopConstPlusEvalMap =
-      !isOldFrontendFold && evaluatedParamNames.size > 0
-        ? new Map<string, ArenaConstantValue>([
-            ...constMap,
-            ...[...paramMap.entries()].filter(([k]) => evaluatedParamNames.has(k)),
-          ])
-        : constMap;
+    let loopConstPlusEvalMap: ArenaFoldParamMap = constMap;
+    if (!isOldFrontendFold && evaluatedParamNames.size > 0) {
+      loopConstPlusEvalMap = new Map<string, ArenaConstantValue>(constMap);
+      for (const pname of evaluatedParamNames) {
+        const pv = paramMap.get(pname);
+        if (pv !== undefined) loopConstPlusEvalMap.set(pname, pv);
+      }
+    }
     for (const i of bindingIndices) {
       if (arena.isVarRemoved(i)) continue;
-      if (isPendingRecordField(arena.getVarName(i))) continue;
+      const vName = arena.getVarName(i);
+      if (isPendingRecordField(vName)) continue;
       const v = arena.getVarVariability(i);
       if (v !== Variability.Constant && v !== Variability.Parameter && !omcCompatibility) continue;
       if (v === Variability.Parameter && !arena.isVarFixed(i)) continue;
 
       const exprId = arena.getExplicitVarExpression(i);
       if (exprId !== undefined && exprId >= 0) {
+        const litVal = readScalarLiteralValue(arena, exprId);
+        if (litVal !== null) {
+          if (typeof litVal === "number") {
+            if (arena.getVarStartValue(i) !== litVal) {
+              arena.setVarStartValue(i, litVal);
+              changed = true;
+            }
+            paramMap.set(vName, litVal);
+            if (v === Variability.Constant) constMap.set(vName, litVal);
+            if (v === Variability.Constant || (v === Variability.Parameter && arena.isVarFinal(i))) {
+              finalParamOrConstMap.set(vName, litVal);
+            }
+          } else if (typeof litVal === "boolean") {
+            const numVal = litVal ? 1.0 : 0.0;
+            if (arena.getVarStartValue(i) !== numVal) {
+              arena.setVarStartValue(i, numVal);
+              changed = true;
+            }
+            paramMap.set(vName, numVal);
+            if (v === Variability.Constant) constMap.set(vName, numVal);
+            if (v === Variability.Constant || (v === Variability.Parameter && arena.isVarFinal(i))) {
+              finalParamOrConstMap.set(vName, numVal);
+            }
+          } else if (typeof litVal === "string") {
+            paramMap.set(vName, litVal);
+            if (v === Variability.Constant) constMap.set(vName, litVal);
+            if (v === Variability.Constant || (v === Variability.Parameter && arena.isVarFinal(i))) {
+              finalParamOrConstMap.set(vName, litVal);
+            }
+          }
+          continue;
+        }
         const isFinalParamNewInst =
           omcCompatibility &&
           v === Variability.Parameter &&
           (arena.isVarFinal(i) || arena.isVarProtected(i)) &&
           !arena.extensionMetadata?.["isOldFrontend"];
-        const evalVal = evaluateConstantArenaExpression(
-          arena,
-          exprId,
-          isFinalParamNewInst ? finalParamOrConstMap : omcCompatibility ? loopConstPlusEvalMap : paramMap,
-          nameToIdx,
-          0,
-          db,
-          scopeId,
-          omcCompatibility,
-        );
+        let evalVal: ArenaConstantValue | null;
+        if (!omcCompatibility && exprId === arena.getVarExpression(i) && loop1Results.has(i)) {
+          evalVal = loop1Results.get(i)!;
+        } else {
+          evalVal = evaluateConstantArenaExpression(
+            arena,
+            exprId,
+            isFinalParamNewInst ? finalParamOrConstMap : omcCompatibility ? loopConstPlusEvalMap : paramMap,
+            nameToIdx,
+            0,
+            foldDb,
+            scopeId,
+            omcCompatibility,
+          );
+        }
         if (evalVal !== null) {
           let foldedValue: ArenaConstantValue | null = evalVal;
-          const match = arena.getVarName(i).match(/\[([\d,]+)\]$/);
+          const match = vName.includes("[") ? vName.match(/\[([\d,]+)\]$/) : null;
           if (match && Array.isArray(foldedValue)) {
             const indices = match[1]!.split(",").map(Number);
             let current: ArenaConstantValue | undefined = foldedValue;
@@ -653,42 +770,51 @@ export function foldArenaConstants(
           if (typeof foldedValue === "number") {
             const vType = arena.getVarType(i);
             if (vType === VarType.Boolean) {
-              const litId = arena.addExpression(ExprKind.BoolLiteral, foldedValue !== 0 ? 1 : 0);
-              arena.setVarExpression(i, litId);
+              const bVal = foldedValue !== 0;
+              if (!isExprAlreadyLiteral(arena, exprId, bVal)) {
+                const litId = arena.addExpression(ExprKind.BoolLiteral, bVal ? 1 : 0);
+                arena.setVarExpression(i, litId);
+              }
             } else if (vType !== VarType.Enumeration) {
-              const litId =
-                vType === VarType.Integer ? arena.addIntLiteral(foldedValue) : arena.addRealLiteral(foldedValue);
-              arena.setVarExpression(i, litId);
+              if (!isExprAlreadyLiteral(arena, exprId, foldedValue)) {
+                const litId =
+                  vType === VarType.Integer ? arena.addIntLiteral(foldedValue) : arena.addRealLiteral(foldedValue);
+                arena.setVarExpression(i, litId);
+              }
             }
             if (arena.getVarStartValue(i) !== foldedValue) {
               arena.setVarStartValue(i, foldedValue);
               changed = true;
             }
-            paramMap.set(arena.getVarName(i), foldedValue);
-            if (v === Variability.Constant) constMap.set(arena.getVarName(i), foldedValue);
+            paramMap.set(vName, foldedValue);
+            if (v === Variability.Constant) constMap.set(vName, foldedValue);
             if (v === Variability.Constant || (v === Variability.Parameter && arena.isVarFinal(i))) {
-              finalParamOrConstMap.set(arena.getVarName(i), foldedValue);
+              finalParamOrConstMap.set(vName, foldedValue);
             }
           } else if (typeof foldedValue === "boolean") {
-            const litId = arena.addExpression(ExprKind.BoolLiteral, foldedValue ? 1 : 0);
-            arena.setVarExpression(i, litId);
+            if (!isExprAlreadyLiteral(arena, exprId, foldedValue)) {
+              const litId = arena.addExpression(ExprKind.BoolLiteral, foldedValue ? 1 : 0);
+              arena.setVarExpression(i, litId);
+            }
             const numVal = foldedValue ? 1.0 : 0.0;
             if (arena.getVarStartValue(i) !== numVal) {
               arena.setVarStartValue(i, numVal);
               changed = true;
             }
-            paramMap.set(arena.getVarName(i), numVal);
-            if (v === Variability.Constant) constMap.set(arena.getVarName(i), numVal);
+            paramMap.set(vName, numVal);
+            if (v === Variability.Constant) constMap.set(vName, numVal);
             if (v === Variability.Constant || (v === Variability.Parameter && arena.isVarFinal(i))) {
-              finalParamOrConstMap.set(arena.getVarName(i), numVal);
+              finalParamOrConstMap.set(vName, numVal);
             }
           } else if (typeof foldedValue === "string") {
-            const litId = arena.addStringLiteral(foldedValue);
-            arena.setVarExpression(i, litId);
-            paramMap.set(arena.getVarName(i), foldedValue);
-            if (v === Variability.Constant) constMap.set(arena.getVarName(i), foldedValue);
+            if (!isExprAlreadyLiteral(arena, exprId, foldedValue)) {
+              const litId = arena.addStringLiteral(foldedValue);
+              arena.setVarExpression(i, litId);
+            }
+            paramMap.set(vName, foldedValue);
+            if (v === Variability.Constant) constMap.set(vName, foldedValue);
             if (v === Variability.Constant || (v === Variability.Parameter && arena.isVarFinal(i))) {
-              finalParamOrConstMap.set(arena.getVarName(i), foldedValue);
+              finalParamOrConstMap.set(vName, foldedValue);
             }
           } else if (
             !match &&
@@ -722,13 +848,33 @@ export function foldArenaConstants(
       if (arena.isVarRemoved(i)) continue;
       const attrs = arena.getVarAttrExprIds(i);
       if (!attrs) continue;
+      let doneSet = doneAttrs.get(attrs);
       const vAttr = arena.getVarVariability(i);
       const hasConstOrParamBinding =
         (vAttr === Variability.Constant || (vAttr === Variability.Parameter && arena.isVarFixed(i))) &&
         (arena.getVarExpression(i) ?? -1) >= 0;
       for (const [attrName, attrExprId] of attrs.entries()) {
         if (attrExprId >= 0) {
+          if (doneSet?.has(attrName)) continue;
           if (attrName === "start" && attrExprId === arena.getVarExpression(i)) {
+            continue;
+          }
+          const litAttrVal = readScalarLiteralValue(arena, attrExprId);
+          if (litAttrVal !== null) {
+            if (
+              attrName === "start" &&
+              !hasConstOrParamBinding &&
+              typeof litAttrVal === "number" &&
+              Number.isFinite(litAttrVal) &&
+              arena.getVarStartValue(i) !== litAttrVal
+            ) {
+              arena.setVarStartValue(i, litAttrVal);
+            }
+            if (!doneSet) {
+              doneSet = new Set();
+              doneAttrs.set(attrs, doneSet);
+            }
+            doneSet.add(attrName);
             continue;
           }
           if (attrName === "start" && !hasConstOrParamBinding) {
@@ -738,7 +884,7 @@ export function foldArenaConstants(
               paramMap,
               nameToIdx,
               0,
-              db,
+              foldDb,
               scopeId,
               false,
             );
@@ -752,6 +898,11 @@ export function foldArenaConstants(
           }
           if (omcCompatibility) {
             if (attrName === "start" && isOldFrontend && arena.getExprKind(attrExprId) === ExprKind.Binary) {
+              if (!doneSet) {
+                doneSet = new Set();
+                doneAttrs.set(attrs, doneSet);
+              }
+              doneSet.add(attrName);
               continue;
             }
             if (
@@ -776,7 +927,7 @@ export function foldArenaConstants(
             attrName !== "fixed" &&
             attrName !== "stateSelect";
           const attrFoldMap = isIfAttr ? (isOldFrontend ? constMap : finalParamOrConstMap) : paramMap;
-          const evalVal = evaluateConstantArenaExpression(arena, attrExprId, attrFoldMap, nameToIdx, 0, db, scopeId);
+          const evalVal = evaluateConstantArenaExpression(arena, attrExprId, attrFoldMap, nameToIdx, 0, foldDb, scopeId);
           if (evalVal !== null && !isExprAlreadyLiteral(arena, attrExprId, evalVal)) {
             const varType = arena.getVarType(i);
             const ssLiterals = ["never", "avoid", "default", "prefer", "always"];
@@ -795,6 +946,11 @@ export function foldArenaConstants(
             } else if (varType === VarType.Boolean && typeof evalVal === "boolean") {
               literalId = arena.addBoolLiteral(evalVal);
             } else if (varType === VarType.Enumeration) {
+              if (!doneSet) {
+                doneSet = new Set();
+                doneAttrs.set(attrs, doneSet);
+              }
+              doneSet.add(attrName);
               continue;
             } else if (typeof evalVal === "number") {
               literalId = arena.addRealLiteral(evalVal);
@@ -857,6 +1013,11 @@ export function foldArenaConstants(
                 collectCondRefs(arena.getExprData1(attrExprId), new Set<number>());
               }
               arena.setVarAttr(i, attrName, literalId);
+              if (!doneSet) {
+                doneSet = new Set();
+                doneAttrs.set(attrs, doneSet);
+              }
+              doneSet.add(attrName);
               if (attrName === "fixed") {
                 arena.setVarFixed(i, Boolean(evalVal));
               } else if (
@@ -882,13 +1043,14 @@ export function foldArenaConstants(
   }
 
   // 3. Fold equations once after variable parameters/constants have converged
-  const constPlusEvalMap: ArenaFoldParamMap =
-    !isOldFrontendFold && evaluatedParamNames.size > 0
-      ? new Map<string, ArenaConstantValue>([
-          ...constMap,
-          ...[...paramMap.entries()].filter(([k]) => evaluatedParamNames.has(k)),
-        ])
-      : constMap;
+  let constPlusEvalMap: ArenaFoldParamMap = constMap;
+  if (!isOldFrontendFold && evaluatedParamNames.size > 0) {
+    constPlusEvalMap = new Map<string, ArenaConstantValue>(constMap);
+    for (const pname of evaluatedParamNames) {
+      const pv = paramMap.get(pname);
+      if (pv !== undefined) constPlusEvalMap.set(pname, pv);
+    }
+  }
   const eqFoldMap: ArenaFoldParamMap = omcCompatibility ? constPlusEvalMap : paramMap;
   const ifElseFoldMap: ArenaFoldParamMap = omcCompatibility ? constPlusEvalMap : paramMap;
   const eqSubMap: ArenaFoldParamMap = (arena as { extensionMetadata?: { evaluateAllParameters?: boolean } })
@@ -900,19 +1062,29 @@ export function foldArenaConstants(
     eqSubMap._allParamMap = paramMap;
     ifElseFoldMap._allParamMap = paramMap;
   }
-  for (let eq = 0; eq < arena.eqCount; eq++) {
+  for (let eq = startEqIdx; eq < arena.eqCount; eq++) {
     const eqKind = arena.getEqKind(eq);
     if (eqKind === EqKind.Simple || eqKind === EqKind.InitialSimple || eqKind === EqKind.Array) {
       let lhsExpr = arena.getEqLhs(eq);
       let rhsExpr = arena.getEqRhs(eq);
+      const lhsKind = lhsExpr >= 0 ? arena.getExprKind(lhsExpr) : -1;
+      const rhsKind = rhsExpr >= 0 ? arena.getExprKind(rhsExpr) : -1;
+      const rhsIsScalarLit =
+        rhsKind === ExprKind.RealLiteral ||
+        rhsKind === ExprKind.IntLiteral ||
+        rhsKind === ExprKind.BoolLiteral ||
+        rhsKind === ExprKind.StringLiteral ||
+        rhsKind === ExprKind.EnumLiteral;
+      if (rhsIsScalarLit && (lhsKind === ExprKind.Name || lhsKind === ExprKind.Der)) {
+        continue;
+      }
       const eqLhsName =
-        lhsExpr >= 0 && arena.getExprKind(lhsExpr) === ExprKind.Name
+        lhsKind === ExprKind.Name
           ? arena.interner.resolve(arena.getExprData1(lhsExpr)) || ""
           : "";
       const eqInstName = computeInstanceName(eqLhsName);
       eqFoldMap._instanceName = eqInstName;
       eqSubMap._instanceName = eqInstName;
-      const rhsKind = rhsExpr >= 0 ? arena.getExprKind(rhsExpr) : -1;
       const isCall =
         rhsKind === ExprKind.Call ||
         (rhsKind === ExprKind.Subscript &&
@@ -922,12 +1094,31 @@ export function foldArenaConstants(
       const isGen = Boolean(arena.extensionMetadata?.["isGen"]);
       const currentEqFoldMap = isCall && (!omcCompatibility || isGen) ? paramMap : eqFoldMap;
       const currentOnlyConstants = isCall && (!omcCompatibility || isGen) ? false : omcCompatibility;
-      const lhsKind = lhsExpr >= 0 ? arena.getExprKind(lhsExpr) : -1;
+      let skipNonConstRhsName = false;
+      if (rhsKind === ExprKind.Name) {
+        const rhsName = arena.interner.resolve(arena.getExprData1(rhsExpr));
+        if (rhsName === "time") {
+          skipNonConstRhsName = true;
+        } else if (rhsName && !currentEqFoldMap.has(rhsName)) {
+          const rIdx = nameToIdx.get(rhsName);
+          if (rIdx !== undefined && !arena.isVarRemoved(rIdx)) {
+            const rv = arena.getVarVariability(rIdx);
+            if (
+              rv === Variability.Discrete ||
+              (rv === Variability.Continuous && !arena.hasExplicitVarExpression(rIdx)) ||
+              (rv === Variability.Parameter && !arena.isVarFixed(rIdx) && !arena.hasExplicitVarExpression(rIdx))
+            ) {
+              skipNonConstRhsName = true;
+            }
+          }
+        }
+      }
       if (
+        !skipNonConstRhsName &&
+        !rhsIsScalarLit &&
         rhsExpr >= 0 &&
-        rhsKind !== ExprKind.EnumLiteral &&
         lhsKind !== ExprKind.EnumLiteral &&
-        (arena.getExprKind(rhsExpr) !== ExprKind.ArrayCtor || !omcCompatibility || isCall)
+        (rhsKind !== ExprKind.ArrayCtor || !omcCompatibility || isCall)
       ) {
         let foldedRhs = evaluateConstantArenaExpression(
           arena,
@@ -935,7 +1126,7 @@ export function foldArenaConstants(
           currentEqFoldMap,
           nameToIdx,
           0,
-          db,
+          foldDb,
           scopeId,
           currentOnlyConstants,
         );
@@ -945,28 +1136,13 @@ export function foldArenaConstants(
           if (lhsKind === ExprKind.Name) {
             const varName = arena.interner.resolve(arena.getExprData1(lhsExpr));
             let varIdx = nameToIdx
-              ? (nameToIdx.get(varName) ?? nameToIdx.get(`${varName}[1]`) ?? nameToIdx.get(`${varName}[1,1]`))
+              ? (nameToIdx.get(varName) ??
+                nameToIdx.get(`${varName}[1]`) ??
+                nameToIdx.get(`${varName}[1,1]`) ??
+                baseNameToFirstIdx.get(varName))
               : arena.getVarIdxByName(varName) >= 0
                 ? arena.getVarIdxByName(varName)
                 : arena.getVarIdxByName(`${varName}[1]`);
-            if (varIdx === undefined || varIdx < 0) {
-              const prefixMatch = `${varName}[`;
-              if (nameToIdx) {
-                for (const [k, idx] of nameToIdx) {
-                  if (k.startsWith(prefixMatch)) {
-                    varIdx = idx;
-                    break;
-                  }
-                }
-              } else {
-                for (let vi = 0; vi < arena.varCount; vi++) {
-                  if (!arena.isVarRemoved(vi) && arena.getVarName(vi).startsWith(prefixMatch)) {
-                    varIdx = vi;
-                    break;
-                  }
-                }
-              }
-            }
             if (varIdx !== undefined && varIdx >= 0) {
               varType = arena.getVarType(varIdx);
             } else {
@@ -1109,7 +1285,7 @@ export function foldArenaConstants(
             eqFoldMap,
             nameToIdx,
             0,
-            db,
+            foldDb,
             scopeId,
             omcCompatibility,
           );
@@ -1132,7 +1308,7 @@ export function foldArenaConstants(
                 eqFoldMap,
                 nameToIdx,
                 0,
-                db,
+                foldDb,
                 scopeId,
                 omcCompatibility,
               );
@@ -1208,7 +1384,7 @@ export function foldArenaConstants(
           if (condExprId < 0) return condExprId;
           let cur = simplifyArenaIfElse(arena, condExprId, ifElseFoldMap, nameToIdx, omcCompatibility);
           cur = substituteArenaConstants(arena, cur, eqSubMap, nameToIdx);
-          const v = evaluateConstantArenaExpression(arena, cur, eqFoldMap, nameToIdx, 0, db, scopeId, omcCompatibility);
+          const v = evaluateConstantArenaExpression(arena, cur, eqFoldMap, nameToIdx, 0, foldDb, scopeId, omcCompatibility);
           if (typeof v === "boolean") return arena.addBoolLiteral(v);
           return cur;
         };
@@ -1242,7 +1418,7 @@ export function foldArenaConstants(
                       assertEvalMap,
                       nameToIdx,
                       0,
-                      db,
+                      foldDb,
                       scopeId,
                       omcCompatibility,
                     );
@@ -1262,7 +1438,7 @@ export function foldArenaConstants(
                 eqFoldMap,
                 nameToIdx,
                 0,
-                db,
+                foldDb,
                 scopeId,
                 omcCompatibility,
               );
@@ -1431,7 +1607,7 @@ export function foldArenaConstants(
               assertEvalMap,
               nameToIdx,
               0,
-              db,
+              foldDb,
               scopeId,
               omcCompatibility,
             );
@@ -1530,87 +1706,89 @@ export function foldArenaConstants(
     return s + 1;
   };
 
-  for (let s = 0; s < arena.stmtCount;) {
-    s = foldStmtAt(s, eqSubMap, new Set<string>());
-  }
+  if (startEqIdx === 0) {
+    for (let s = 0; s < arena.stmtCount;) {
+      s = foldStmtAt(s, eqSubMap, new Set<string>());
+    }
 
-  // Fold constant function calls and constant array constructors in algorithm assignment statements
-  for (const sec of arena.algorithmSections) {
-    const end = sec.start + sec.count;
-    for (let s = sec.start; s < end; s++) {
-      if (arena.getStmtKind(s) !== StmtKind.Assignment) continue;
-      const lhsExpr = arena.getStmtData1(s);
-      const rhsExpr = arena.getStmtLeft(s);
-      if (lhsExpr < 0 || rhsExpr < 0) continue;
-      const rhsKind = arena.getExprKind(rhsExpr);
-      if (rhsKind !== ExprKind.Call && rhsKind !== ExprKind.ArrayCtor) continue;
-      const lhsKind = arena.getExprKind(lhsExpr);
-      if (lhsKind !== ExprKind.Name && lhsKind !== ExprKind.Subscript) continue;
-      const shadowed = shadowedByStmt.get(s);
-      if (shadowed && shadowed.size > 0) {
-        const exprRefsShadowed = (eId: number, depth = 0): boolean => {
-          if (eId < 0 || depth > 32) return false;
-          const ek = arena.getExprKind(eId);
-          if (ek === ExprKind.Name) {
-            const nm = arena.interner.resolve(arena.getExprData1(eId));
-            return Boolean(nm && shadowed.has(nm));
-          }
-          if (ek === ExprKind.Call) {
-            const argCount = arena.getExprRight(eId);
-            for (let ai = 0; ai < argCount; ai++) {
-              if (exprRefsShadowed(arena.getExprLeft(eId + ai), depth + 1)) return true;
+    // Fold constant function calls and constant array constructors in algorithm assignment statements
+    for (const sec of arena.algorithmSections) {
+      const end = sec.start + sec.count;
+      for (let s = sec.start; s < end; s++) {
+        if (arena.getStmtKind(s) !== StmtKind.Assignment) continue;
+        const lhsExpr = arena.getStmtData1(s);
+        const rhsExpr = arena.getStmtLeft(s);
+        if (lhsExpr < 0 || rhsExpr < 0) continue;
+        const rhsKind = arena.getExprKind(rhsExpr);
+        if (rhsKind !== ExprKind.Call && rhsKind !== ExprKind.ArrayCtor) continue;
+        const lhsKind = arena.getExprKind(lhsExpr);
+        if (lhsKind !== ExprKind.Name && lhsKind !== ExprKind.Subscript) continue;
+        const shadowed = shadowedByStmt.get(s);
+        if (shadowed && shadowed.size > 0) {
+          const exprRefsShadowed = (eId: number, depth = 0): boolean => {
+            if (eId < 0 || depth > 32) return false;
+            const ek = arena.getExprKind(eId);
+            if (ek === ExprKind.Name) {
+              const nm = arena.interner.resolve(arena.getExprData1(eId));
+              return Boolean(nm && shadowed.has(nm));
             }
-            return false;
-          }
-          if (ek === ExprKind.ArrayCtor) {
-            const count = arena.getExprData1(eId);
-            for (let ei = 0; ei < count; ei++) {
-              if (exprRefsShadowed(arena.getExprLeft(eId + ei), depth + 1)) return true;
+            if (ek === ExprKind.Call) {
+              const argCount = arena.getExprRight(eId);
+              for (let ai = 0; ai < argCount; ai++) {
+                if (exprRefsShadowed(arena.getExprLeft(eId + ai), depth + 1)) return true;
+              }
+              return false;
             }
-            return false;
-          }
-          return (
-            exprRefsShadowed(arena.getExprLeft(eId), depth + 1) || exprRefsShadowed(arena.getExprRight(eId), depth + 1)
-          );
-        };
-        if (exprRefsShadowed(rhsExpr)) continue;
-      }
-      const foldedRhs = evaluateConstantArenaExpression(
-        arena,
-        rhsExpr,
-        eqFoldMap,
-        nameToIdx,
-        0,
-        db,
-        scopeId,
-        omcCompatibility,
-      );
-      if (foldedRhs === null || isExprAlreadyLiteral(arena, rhsExpr, foldedRhs)) continue;
-      let varType = VarType.Real;
-      if (lhsKind === ExprKind.Name) {
-        const varName = arena.interner.resolve(arena.getExprData1(lhsExpr));
-        const varIdx = nameToIdx.get(varName) ?? nameToIdx.get(`${varName}[1]`) ?? nameToIdx.get(`${varName}[1,1]`);
-        if (varIdx !== undefined && varIdx >= 0) {
-          varType = arena.getVarType(varIdx);
+            if (ek === ExprKind.ArrayCtor) {
+              const count = arena.getExprData1(eId);
+              for (let ei = 0; ei < count; ei++) {
+                if (exprRefsShadowed(arena.getExprLeft(eId + ei), depth + 1)) return true;
+              }
+              return false;
+            }
+            return (
+              exprRefsShadowed(arena.getExprLeft(eId), depth + 1) || exprRefsShadowed(arena.getExprRight(eId), depth + 1)
+            );
+          };
+          if (exprRefsShadowed(rhsExpr)) continue;
         }
-      }
-      if (varType === VarType.Enumeration) continue;
-      let newRhs = rhsExpr;
-      if (Array.isArray(foldedRhs)) {
-        newRhs = arrayValueToArenaExpr(arena, foldedRhs, varType);
-      } else if (varType === VarType.Boolean && typeof foldedRhs === "boolean") {
-        newRhs = arena.addBoolLiteral(foldedRhs);
-      } else if (varType === VarType.Integer && typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
-        newRhs = arena.addIntLiteral(Math.trunc(foldedRhs));
-      } else if (varType === VarType.String || typeof foldedRhs === "string") {
-        newRhs = arena.addStringLiteral(String(foldedRhs));
-      } else if (typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
-        newRhs = arena.addRealLiteral(foldedRhs);
-      } else if (typeof foldedRhs === "boolean") {
-        newRhs = arena.addBoolLiteral(foldedRhs);
-      }
-      if (newRhs !== rhsExpr) {
-        arena.setStmtLeft(s, newRhs);
+        const foldedRhs = evaluateConstantArenaExpression(
+          arena,
+          rhsExpr,
+          eqFoldMap,
+          nameToIdx,
+          0,
+          foldDb,
+          scopeId,
+          omcCompatibility,
+        );
+        if (foldedRhs === null || isExprAlreadyLiteral(arena, rhsExpr, foldedRhs)) continue;
+        let varType = VarType.Real;
+        if (lhsKind === ExprKind.Name) {
+          const varName = arena.interner.resolve(arena.getExprData1(lhsExpr));
+          const varIdx = nameToIdx.get(varName) ?? nameToIdx.get(`${varName}[1]`) ?? nameToIdx.get(`${varName}[1,1]`);
+          if (varIdx !== undefined && varIdx >= 0) {
+            varType = arena.getVarType(varIdx);
+          }
+        }
+        if (varType === VarType.Enumeration) continue;
+        let newRhs = rhsExpr;
+        if (Array.isArray(foldedRhs)) {
+          newRhs = arrayValueToArenaExpr(arena, foldedRhs, varType);
+        } else if (varType === VarType.Boolean && typeof foldedRhs === "boolean") {
+          newRhs = arena.addBoolLiteral(foldedRhs);
+        } else if (varType === VarType.Integer && typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
+          newRhs = arena.addIntLiteral(Math.trunc(foldedRhs));
+        } else if (varType === VarType.String || typeof foldedRhs === "string") {
+          newRhs = arena.addStringLiteral(String(foldedRhs));
+        } else if (typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
+          newRhs = arena.addRealLiteral(foldedRhs);
+        } else if (typeof foldedRhs === "boolean") {
+          newRhs = arena.addBoolLiteral(foldedRhs);
+        }
+        if (newRhs !== rhsExpr) {
+          arena.setStmtLeft(s, newRhs);
+        }
       }
     }
   }

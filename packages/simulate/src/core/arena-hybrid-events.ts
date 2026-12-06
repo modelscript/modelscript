@@ -336,6 +336,14 @@ interface EventIndicatorMeta {
 
 const indicatorMetaMap = new WeakMap<ArenaEventIndicator, EventIndicatorMeta>();
 const hostLatchedSignsMap = new WeakMap<ArenaHybridEventsHost, Int8Array>();
+
+function signForRelationAtBoundary(raw: number, strictOp?: BinOp): 1 | -1 {
+  if (strictOp === BinOp.Lt) return raw < 0 ? -1 : 1;
+  if (strictOp === BinOp.Lte) return raw <= 0 ? -1 : 1;
+  if (strictOp === BinOp.Gt) return raw > 0 ? 1 : -1;
+  if (strictOp === BinOp.Gte) return raw >= 0 ? 1 : -1;
+  return raw >= 0 ? 1 : -1;
+}
 const arenaDiscreteVarsCache = new WeakMap<DAEBuilder, number[]>();
 
 const HYSTERESIS_EPS = 2e-9;
@@ -1087,31 +1095,67 @@ function executeSingleStateMachine(
 // When-Clause Event Handling & Zero-Crossing Bridges
 // ─────────────────────────────────────────────────────────────────────────
 
-/** Checks whether an expression tree contains a `sample(...)` call. */
-export function exprHasSampleCall(arena: DAEBuilder, exprId: number): boolean {
+const sampleDefMapCache = new WeakMap<DAEBuilder, { eqCount: number; varCount: number; map: Map<number, number> }>();
+
+function getCachedDiscreteDefMap(arena: DAEBuilder): Map<number, number> {
+  const cached = sampleDefMapCache.get(arena);
+  if (cached && cached.eqCount === arena.eqCount && cached.varCount === arena.varCount) {
+    return cached.map;
+  }
+  const { discreteDefMap } = buildDiscreteDefMap(arena);
+  sampleDefMapCache.set(arena, { eqCount: arena.eqCount, varCount: arena.varCount, map: discreteDefMap });
+  return discreteDefMap;
+}
+
+/** Checks whether an expression tree (following discrete variable aliases) contains a non-clocked `sample(...)` call. */
+export function exprHasSampleCall(
+  arena: DAEBuilder,
+  exprId: number,
+  discreteDefMap?: Map<number, number>,
+  visitedNames?: Set<number>,
+): boolean {
   if (exprId < 0) return false;
   const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Name) {
+    const nameId = arena.getExprData1(exprId);
+    const defMap = discreteDefMap ?? getCachedDiscreteDefMap(arena);
+    const rhsId = defMap.get(nameId);
+    if (rhsId !== undefined) {
+      const seen = visitedNames ?? new Set<number>();
+      if (seen.has(nameId)) return false;
+      seen.add(nameId);
+      const res = exprHasSampleCall(arena, rhsId, defMap, seen);
+      seen.delete(nameId);
+      return res;
+    }
+    return false;
+  }
   if (k === ExprKind.Call) {
     const fn = arena.interner.resolve(arena.getExprData1(exprId));
     if (fn === "sample" && !isSynchronousSampleCall(arena, exprId)) return true;
     const argc = arena.getExprRight(exprId);
     const first = arena.getExprLeft(exprId);
     for (let a = 0; a < argc; a++) {
-      if (exprHasSampleCall(arena, a === 0 ? first : arena.getExprLeft(exprId + a))) return true;
+      if (exprHasSampleCall(arena, a === 0 ? first : arena.getExprLeft(exprId + a), discreteDefMap, visitedNames)) {
+        return true;
+      }
     }
     return false;
   }
   if (k === ExprKind.Binary) {
-    return exprHasSampleCall(arena, arena.getExprLeft(exprId)) || exprHasSampleCall(arena, arena.getExprRight(exprId));
+    return (
+      exprHasSampleCall(arena, arena.getExprLeft(exprId), discreteDefMap, visitedNames) ||
+      exprHasSampleCall(arena, arena.getExprRight(exprId), discreteDefMap, visitedNames)
+    );
   }
   if (k === ExprKind.Unary || k === ExprKind.Negate) {
-    return exprHasSampleCall(arena, arena.getExprLeft(exprId));
+    return exprHasSampleCall(arena, arena.getExprLeft(exprId), discreteDefMap, visitedNames);
   }
   if (k === ExprKind.IfElse) {
     return (
-      exprHasSampleCall(arena, arena.getExprData1(exprId)) ||
-      exprHasSampleCall(arena, arena.getExprLeft(exprId)) ||
-      exprHasSampleCall(arena, arena.getExprRight(exprId))
+      exprHasSampleCall(arena, arena.getExprData1(exprId), discreteDefMap, visitedNames) ||
+      exprHasSampleCall(arena, arena.getExprLeft(exprId), discreteDefMap, visitedNames) ||
+      exprHasSampleCall(arena, arena.getExprRight(exprId), discreteDefMap, visitedNames)
     );
   }
   return false;
@@ -1303,6 +1347,8 @@ export function processArenaWhenClauses(host: ArenaHybridEventsHost, valuesByStr
 
   let totalChanged = false;
   const firedGroups = new Set<number>();
+  const discreteDefMap = hasWhen ? getCachedDiscreteDefMap(host.arena) : undefined;
+  const firedSampleClauses = new Set<ArenaWhenClause>();
   for (let iter = 0; iter < 15; iter++) {
     let anyFired = false;
     if (hasWhen) {
@@ -1326,12 +1372,11 @@ export function processArenaWhenClauses(host: ArenaHybridEventsHost, valuesByStr
             const val = evaluateArenaRuntime(host.arena, action.exprId, valuesByStringId, pre);
             valuesByStringId[action.targetNameId] = val;
           }
-          if (exprHasSampleCall(host.arena, clause.conditionExprId)) {
-            clause.wasActive = false;
-          } else {
-            const postCondVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
-            clause.wasActive = postCondVal !== 0;
+          if (exprHasSampleCall(host.arena, clause.conditionExprId, discreteDefMap)) {
+            firedSampleClauses.add(clause);
           }
+          const postCondVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+          clause.wasActive = postCondVal !== 0;
         } else {
           clause.wasActive = isActive;
         }
@@ -1349,6 +1394,9 @@ export function processArenaWhenClauses(host: ArenaHybridEventsHost, valuesByStr
       host.bumpDiscreteEventEpoch();
       host.evaluateBlocks(valuesByStringId);
     }
+  }
+  for (const clause of firedSampleClauses) {
+    clause.wasActive = false;
   }
   if (totalChanged) {
     writePreBuffer(pre, valuesByStringId);
@@ -1442,14 +1490,7 @@ export function buildArenaEventFunctions(
         if (Math.abs(raw) > 1e-8) {
           sign = raw > 0 ? 1 : -1;
         } else {
-          const strictOp = meta?.strictOp;
-          if (strictOp === BinOp.Gt || strictOp === BinOp.Lte) {
-            sign = -1;
-          } else if (strictOp === BinOp.Lt || strictOp === BinOp.Gte) {
-            sign = 1;
-          } else {
-            sign = raw >= 0 ? 1 : -1;
-          }
+          sign = signForRelationAtBoundary(raw, meta?.strictOp);
         }
         latchedSigns[eiIdx] = sign;
       }
@@ -1668,12 +1709,8 @@ export function buildArenaEventCallback(
               valuesByStringId[action.targetNameId] = val;
               modifiedByWhen.add(action.targetNameId);
             }
-            if (exprHasSampleCall(host.arena, clause.conditionExprId)) {
-              clause.wasActive = false;
-            } else {
-              const postCondVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
-              clause.wasActive = postCondVal !== 0;
-            }
+            const postCondVal = evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre);
+            clause.wasActive = postCondVal !== 0;
           } else {
             clause.wasActive = isActive;
           }
@@ -1692,7 +1729,7 @@ export function buildArenaEventCallback(
       host.evaluateBlocks(valuesByStringId);
       host.evaluateDerivativeEquations(valuesByStringId);
       host.executeStateMachines(valuesByStringId);
-      if (evIter === 0) {
+      if (evIter === 0 && (host.stateMachineRuntimes?.length ?? 0) > 0) {
         host.bumpDiscreteEventEpoch();
       }
 
@@ -1790,8 +1827,19 @@ export function buildArenaEventCallback(
         if (interval > 0) {
           const curNext = host.sampleNextTimeByIdx.get(eiIdx);
           if (eiIdx === eventIdx || (curNext !== undefined && t >= curNext - 1e-6)) {
-            const nextSample = start + (Math.floor((t - start + 1e-6) / interval) + 1) * interval;
-            host.sampleNextTimeByIdx.set(eiIdx, nextSample);
+            let allowAdvance = eiIdx === eventIdx || curNext === undefined || t >= curNext - 1e-9;
+            if (!allowAdvance && ei.clauseIndices && ei.clauseIndices.length > 0) {
+              allowAdvance = ei.clauseIndices.some((ci) => {
+                const clause = host.whenClauses[ci];
+                if (!clause) return false;
+                if (clause.wasActive) return true;
+                return evaluateArenaRuntime(host.arena, clause.conditionExprId, valuesByStringId, pre) !== 0;
+              });
+            }
+            if (allowAdvance) {
+              const nextSample = start + (Math.floor((t - start + 1e-6) / interval) + 1) * interval;
+              host.sampleNextTimeByIdx.set(eiIdx, nextSample);
+            }
           }
         }
         continue;
@@ -1803,6 +1851,11 @@ export function buildArenaEventCallback(
             latchedSigns[eiIdx] = Math.abs(rawAfter) <= 1e-6 ? dir : rawAfter > 0 ? 1 : -1;
           } else if (Math.abs(rawAfter) > 1e-6) {
             latchedSigns[eiIdx] = rawAfter > 0 ? 1 : -1;
+          } else {
+            const strictOp = indicatorMetaMap.get(ei)?.strictOp;
+            if (strictOp === BinOp.Lt || strictOp === BinOp.Lte || strictOp === BinOp.Gt || strictOp === BinOp.Gte) {
+              latchedSigns[eiIdx] = signForRelationAtBoundary(rawAfter, strictOp);
+            }
           }
         }
       }

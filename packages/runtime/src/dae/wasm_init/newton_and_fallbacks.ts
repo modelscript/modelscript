@@ -143,24 +143,31 @@ export function runNewton(
       const aInit = absDu > MAX_SCALED_STEP ? MAX_SCALED_STEP / absDu : 1.0;
       const minAlpha = Math.min(1e-6, aInit * 1e-4);
       const stepDz = du * nom;
-      let a = aInit;
-      let accepted = false;
-      while (a >= minAlpha) {
-        const rawNext = z + a * stepDz;
+      const tryAlpha1x1 = (alpha: number): boolean => {
+        const rawNext = z + alpha * stepDz;
         const clamped = b ? Math.max(minB, Math.min(maxB, rawNext)) : rawNext;
-        if (Number.isFinite(clamped) && clamped !== z && zj !== -1) {
-          result.valuesByStringId[zj] = clamped;
-          const rTrial = resExprId !== -1 ? safeEvalInitRuntime(arena, resExprId, result.valuesByStringId) : 0;
-          if (Number.isFinite(rTrial)) {
-            const trialNorm = Math.abs(rTrial);
-            if (trialNorm < tol || trialNorm <= norm * (1 - 1e-4 * a)) {
-              z = clamped;
-              accepted = true;
-              break;
-            }
-          }
+        if (!Number.isFinite(clamped) || clamped === z || zj === -1) return false;
+        result.valuesByStringId[zj] = clamped;
+        const rTrial = resExprId !== -1 ? safeEvalInitRuntime(arena, resExprId, result.valuesByStringId) : 0;
+        if (!Number.isFinite(rTrial)) return false;
+        const trialNorm = Math.abs(rTrial);
+        if (trialNorm < tol || trialNorm <= norm * (1 - 1e-4 * alpha)) {
+          z = clamped;
+          return true;
         }
-        a *= 0.5;
+        return false;
+      };
+
+      let accepted = aInit < 1.0 && tryAlpha1x1(1.0);
+      if (!accepted) {
+        let a = aInit;
+        while (a >= minAlpha) {
+          if (tryAlpha1x1(a)) {
+            accepted = true;
+            break;
+          }
+          a *= 0.5;
+        }
       }
       if (!accepted) {
         if (zj !== -1) result.valuesByStringId[zj] = z;
@@ -293,10 +300,7 @@ export function runNewton(
     };
 
     const tryLineSearch = (stepDz: Float64Array, stepMaxAbsDu: number): boolean => {
-      const aInit = stepMaxAbsDu > MAX_SCALED_STEP ? MAX_SCALED_STEP / stepMaxAbsDu : 1.0;
-      const minAlpha = Math.min(1e-6, aInit * 1e-4);
-      let a = aInit;
-      while (a >= minAlpha) {
+      const attemptAlpha = (a: number): boolean => {
         let valid = true;
         let moved = false;
         for (let i = 0; i < nSolve; i++) {
@@ -344,6 +348,17 @@ export function runNewton(
             return true;
           }
         }
+        return false;
+      };
+
+      const aInit = stepMaxAbsDu > MAX_SCALED_STEP ? MAX_SCALED_STEP / stepMaxAbsDu : 1.0;
+      const minAlpha = Math.min(1e-6, aInit * 1e-4);
+      if (aInit < 1.0 && attemptAlpha(1.0)) {
+        return true;
+      }
+      let a = aInit;
+      while (a >= minAlpha) {
+        if (attemptAlpha(a)) return true;
         a *= 0.5;
       }
       restoreOrigZ();

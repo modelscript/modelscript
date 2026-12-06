@@ -1927,10 +1927,7 @@ export function elaborateCompositeClass(
           }
         }
       }
-      setNamedArrayShape(dae, compInst.name, arrayDims);
-      if (prefix) {
-        setNamedArrayShape(dae, fullCompName, arrayDims);
-      }
+      setNamedArrayShape(dae, fullCompName, arrayDims);
       if (arrayDims.some((d) => d === 0)) {
         return "continue";
       }
@@ -2188,12 +2185,21 @@ export function elaborateCompositeClass(
               }
             } else if (argText && !arg.each && !arg.isEach && isDottedIdentifierChain(argText)) {
               const argOrigin = arg.originPrefix ?? prefix;
-              const scopedArg = argOrigin && !argText.startsWith(`${argOrigin}.`) ? `${argOrigin}.${argText}` : argText;
               const isArrInDae = (cand: string) =>
                 dae.getVarIdxByName(`${cand}[1]`) >= 0 ||
                 dae.hasArrayElements(cand) ||
                 (!hasFieldVariablesInDae(dae, cand) && getNamedArrayShape(dae, cand) !== undefined);
-              const matchedCand = isArrInDae(argText) ? argText : isArrInDae(scopedArg) ? scopedArg : null;
+              let matchedCand: string | null = null;
+              let curOrigin: string | null = argOrigin;
+              while (curOrigin !== null) {
+                const cand = curOrigin ? `${curOrigin}.${argText}` : argText;
+                if (isArrInDae(cand)) {
+                  matchedCand = cand;
+                  break;
+                }
+                const dot = curOrigin.lastIndexOf(".");
+                curOrigin = dot >= 0 ? curOrigin.slice(0, dot) : curOrigin === "" ? null : "";
+              }
               if (matchedCand) {
                 const itemText = `${matchedCand}${indexStr}`;
                 return {

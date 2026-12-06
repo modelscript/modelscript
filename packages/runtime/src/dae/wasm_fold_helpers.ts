@@ -6,6 +6,7 @@
  * and batch scalarization over {@link DAEBuilder} linear-memory arenas.
  */
 
+import type { QueryDB, SymbolEntry, SymbolId } from "../runtime.js";
 import { BinOp, Causality, DAEBuilder, EqKind, ExprKind, UnaryOp, Variability, VarType } from "./wasm_dae.js";
 import type { ArenaObjectValue } from "./wasm_evaluator.js";
 
@@ -393,6 +394,165 @@ export function arrayValueToArenaExpr(arena: DAEBuilder, val: ArenaConstantValue
 }
 
 /**
+ * Checks if an arena expression is a scalar or enum literal node (`RealLiteral`, `IntLiteral`,
+ * `BoolLiteral`, `StringLiteral`, or `EnumLiteral`).
+ */
+export function isScalarLiteralExpr(arena: DAEBuilder, exprId: number): boolean {
+  if (exprId < 0 || exprId >= arena.exprCount) return false;
+  const k = arena.getExprKind(exprId);
+  return (
+    k === ExprKind.RealLiteral ||
+    k === ExprKind.IntLiteral ||
+    k === ExprKind.BoolLiteral ||
+    k === ExprKind.StringLiteral ||
+    k === ExprKind.EnumLiteral
+  );
+}
+
+interface MemoizedFoldDbCache {
+  rev: number;
+  wrapped: QueryDB;
+  queryCache: Map<string, Map<SymbolId, unknown>>;
+  resolverCaches: Map<string, Map<SymbolId, unknown>>;
+  childrenCache: Map<SymbolId, SymbolEntry[]>;
+  byNameCache: Map<string, SymbolEntry[]>;
+  cstNodeCache: Map<SymbolId, unknown>;
+  symbolCache: Map<SymbolId, SymbolEntry | undefined>;
+}
+
+const foldDbCacheMap = new WeakMap<QueryDB, MemoizedFoldDbCache>();
+
+function clearFoldDbCache(cache: MemoizedFoldDbCache, newRev: number): void {
+  cache.rev = newRev;
+  cache.queryCache.clear();
+  cache.resolverCaches.clear();
+  cache.childrenCache.clear();
+  cache.byNameCache.clear();
+  cache.cstNodeCache.clear();
+  cache.symbolCache.clear();
+}
+
+/**
+ * Wraps a {@link QueryDB} in a per-revision memoizing facade for constant folding so repeated
+ * `resolveName` (including `null` misses), `query`, `childrenOf`, `byName`, and `cstNode`
+ * lookups inside `evaluateDbConstantRef` avoid redundant Salsa verification and `ensureFQNIndexed` scans.
+ */
+export function createMemoizedFoldDb(db: QueryDB): QueryDB {
+  const getRev = () => db.getRevision?.() ?? 0;
+  const curRev = getRev();
+  const existing = foldDbCacheMap.get(db);
+  if (existing) {
+    if (existing.rev !== curRev) {
+      clearFoldDbCache(existing, curRev);
+    }
+    return existing.wrapped;
+  }
+
+  const cache: MemoizedFoldDbCache = {
+    rev: curRev,
+    wrapped: db,
+    queryCache: new Map(),
+    resolverCaches: new Map(),
+    childrenCache: new Map(),
+    byNameCache: new Map(),
+    cstNodeCache: new Map(),
+    symbolCache: new Map(),
+  };
+
+  const syncRev = () => {
+    const r = getRev();
+    if (r !== cache.rev) {
+      clearFoldDbCache(cache, r);
+    }
+  };
+
+  const wrapped: QueryDB = {
+    ...db,
+    ...(db.ensureFQNIndexed
+      ? {
+          ensureFQNIndexed: (fqn: string) => {
+            db.ensureFQNIndexed!(fqn);
+            syncRev();
+          },
+        }
+      : {}),
+    symbol: (id: SymbolId): SymbolEntry | undefined => {
+      if (cache.symbolCache.has(id)) return cache.symbolCache.get(id);
+      const res = db.symbol(id);
+      cache.symbolCache.set(id, res);
+      return res;
+    },
+    childrenOf: (id: SymbolId): SymbolEntry[] => {
+      const hit = cache.childrenCache.get(id);
+      if (hit !== undefined) return hit;
+      const res = db.childrenOf(id);
+      cache.childrenCache.set(id, res);
+      return res;
+    },
+    query: <T = unknown>(queryName: string, id: SymbolId): T => {
+      if (queryName === "resolveName" || queryName === "resolveSimpleName") {
+        let byScope = cache.resolverCaches.get(queryName);
+        if (!byScope) {
+          byScope = new Map();
+          cache.resolverCaches.set(queryName, byScope);
+        }
+        const hitFn = byScope.get(id);
+        if (hitFn !== undefined) return hitFn as T;
+        const origFn = db.query<((q: string, ...rest: unknown[]) => SymbolEntry | null) | null>(queryName, id);
+        if (!origFn) {
+          byScope.set(id, null);
+          return null as T;
+        }
+        const qCache = new Map<string, SymbolEntry | null>();
+        const memoFn = (q: string, ...rest: unknown[]): SymbolEntry | null => {
+          if (rest.length === 0) {
+            const cachedRes = qCache.get(q);
+            if (cachedRes !== undefined) return cachedRes;
+            const revBefore = getRev();
+            const res = origFn(q);
+            const revAfter = getRev();
+            if (revAfter !== revBefore) {
+              clearFoldDbCache(cache, revAfter);
+            }
+            qCache.set(q, res);
+            return res;
+          }
+          return origFn(q, ...rest);
+        };
+        byScope.set(id, memoFn);
+        return memoFn as T;
+      }
+      let qMap = cache.queryCache.get(queryName);
+      if (!qMap) {
+        qMap = new Map();
+        cache.queryCache.set(queryName, qMap);
+      }
+      if (qMap.has(id)) return qMap.get(id) as T;
+      const res = db.query<T>(queryName, id);
+      qMap.set(id, res);
+      return res;
+    },
+    byName: (name: string): SymbolEntry[] => {
+      const hit = cache.byNameCache.get(name);
+      if (hit !== undefined) return hit;
+      const res = db.byName(name);
+      cache.byNameCache.set(name, res);
+      return res;
+    },
+    cstNode: (id: SymbolId): unknown | null => {
+      if (cache.cstNodeCache.has(id)) return cache.cstNodeCache.get(id) ?? null;
+      const res = db.cstNode(id);
+      cache.cstNodeCache.set(id, res);
+      return res;
+    },
+  };
+
+  cache.wrapped = wrapped;
+  foldDbCacheMap.set(db, cache);
+  return wrapped;
+}
+
+/**
  * Checks if an arena expression is already a literal holding the exact same value.
  * Prevents allocating redundant monotonic literal IDs that falsely trigger fixed-point loops.
  */
@@ -621,11 +781,22 @@ export const BUILTIN_UNQUALIFIED_FUNCTIONS = new Set([
   "inStream",
 ]);
 
+const recordFnLookupCache = new WeakMap<DAEBuilder, { size: number; map: Map<string, DAEBuilder | null> }>();
+
 export function lookupRecordFunctionInDae(dae: DAEBuilder, rawFnName: string | undefined): DAEBuilder | null {
   if (!rawFnName) return null;
+  let cacheEntry = recordFnLookupCache.get(dae);
+  if (!cacheEntry || cacheEntry.size !== dae.functions.size) {
+    cacheEntry = { size: dae.functions.size, map: new Map() };
+    recordFnLookupCache.set(dae, cacheEntry);
+  }
+  const hit = cacheEntry.map.get(rawFnName);
+  if (hit !== undefined) return hit;
+
   const fnName = rawFnName.startsWith(".") ? rawFnName.slice(1) : rawFnName;
   const parts = fnName.split(".");
   if (parts.length === 1 && BUILTIN_UNQUALIFIED_FUNCTIONS.has(fnName)) {
+    cacheEntry.map.set(rawFnName, null);
     return null;
   }
   const shortName = parts[parts.length - 1]!;
@@ -637,14 +808,20 @@ export function lookupRecordFunctionInDae(dae: DAEBuilder, rawFnName: string | u
     (!isBuiltinShort ? dae.functions.get(shortName) : null) ||
     (dae.name ? dae.functions.get(`${dae.name}.${fnName}`) : null) ||
     (!isBuiltinShort && dae.name ? dae.functions.get(`${dae.name}.${shortName}`) : null);
-  if (direct) return direct;
+  if (direct) {
+    cacheEntry.map.set(rawFnName, direct);
+    return direct;
+  }
   let twoSegMatch: DAEBuilder | null = null;
   let suffixMatch: DAEBuilder | null = null;
   const shortSuffix = `.${shortName}`;
   const twoSegSuffix = lastTwo ? `.${lastTwo}` : null;
   for (const [k, v] of dae.functions.entries()) {
     if (typeof k === "string") {
-      if (k.endsWith(`.${fnName}`)) return v;
+      if (k.endsWith(`.${fnName}`)) {
+        cacheEntry.map.set(rawFnName, v);
+        return v;
+      }
       if (twoSegSuffix && k.endsWith(twoSegSuffix) && !twoSegMatch) {
         twoSegMatch = v;
       }
@@ -653,5 +830,7 @@ export function lookupRecordFunctionInDae(dae: DAEBuilder, rawFnName: string | u
       }
     }
   }
-  return twoSegMatch || suffixMatch;
+  const res = twoSegMatch || suffixMatch;
+  cacheEntry.map.set(rawFnName, res);
+  return res;
 }

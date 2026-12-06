@@ -316,21 +316,28 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
   // components of an `operator record` type so overloaded calls and functions are emitted.
   if (flattenedInWasm) {
     let hasOperatorRecordComp = false;
+    const resolveSimple = ctx.db.query<((n: string) => SymbolEntry | null) | null>("resolveSimpleName", rootClassId);
     for (const ch of ctx.db.childrenOf(rootClassId)) {
       if (ch.kind !== "Component") continue;
       const tName = (ch.metadata?.["typeSpecifier"] as string) ?? (ch.metadata?.["typeName"] as string) ?? "";
       if (!tName || tName === "Real" || tName === "Integer" || tName === "Boolean" || tName === "String") continue;
-      const resolveSimple = ctx.db.query<((n: string) => SymbolEntry | null) | null>("resolveSimpleName", rootClassId);
       const tSym =
         resolveSimple?.(tName.split(".")[0]!) ??
         ctx.db.byName(tName).find((e) => e.kind === "Class" || e.kind === "Package") ??
         null;
       if (tSym) {
-        const pfx = `${tSym.metadata?.["classPrefixes"] ?? ""} ${tSym.metadata?.["classKind"] ?? ""}`;
-        const tCst = ctx.db.cstNode(tSym.id) as { text?: string } | null;
+        const ck = String(tSym.metadata?.["classKind"] ?? "");
+        const cp = String(tSym.metadata?.["classPrefixes"] ?? "");
+        if (/\boperator\s+record\b/.test(`${cp} ${ck}`)) {
+          hasOperatorRecordComp = true;
+          break;
+        }
         if (
-          /\boperator\s+record\b/.test(pfx) ||
-          (tCst?.text && /^\s*(?:encapsulated\s+)?operator\s+record\b/.test(tCst.text.trim()))
+          (!ck || ck === "record") &&
+          (() => {
+            const tCst = ctx.db.cstNode(tSym.id) as { text?: string } | null;
+            return Boolean(tCst?.text && /^\s*(?:encapsulated\s+)?operator\s+record\b/.test(tCst.text.trim()));
+          })()
         ) {
           hasOperatorRecordComp = true;
           break;
@@ -659,7 +666,13 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
     }
 
     // Post-fold simplification passes for WASM-flattened DAE
-    const postFoldRootText: string = (ctx.db.cstNode(rootClassId) as { text?: string } | null)?.text ?? "";
+    let cachedPostFoldRootText: string | undefined;
+    const getPostFoldRootText = (): string => {
+      if (cachedPostFoldRootText === undefined) {
+        cachedPostFoldRootText = (ctx.db.cstNode(rootClassId) as { text?: string } | null)?.text ?? "";
+      }
+      return cachedPostFoldRootText;
+    };
 
     // 1. Trigonometric identity simplification & old-frontend delay(c + y, ...) hoisting
     const simplifyPostFoldExpr = (exprId: number, depth = 0): number => {
@@ -762,7 +775,7 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
           const baseName = lhsName.slice(0, lhsName.indexOf("["));
           if (
             new RegExp(`\\b${baseName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\[[^\\]]+\\]\\s*=`).test(
-              postFoldRootText,
+              getPostFoldRootText(),
             )
           ) {
             dae.setVarAttrExpr(vi, VarAttrKind.Binding, r);
@@ -773,7 +786,7 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
           if (
             cnt > 0 &&
             new RegExp(`\\b${lhsName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\[[^\\]]+\\]\\s*=`).test(
-              postFoldRootText,
+              getPostFoldRootText(),
             )
           ) {
             let allMatch = true;
@@ -826,7 +839,7 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
             break;
           }
           const escaped = lhsName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          if (!new RegExp(`\\b${escaped}\\s*\\[`).test(postFoldRootText)) {
+          if (!new RegExp(`\\b${escaped}\\s*\\[`).test(getPostFoldRootText())) {
             allDeadZeroArr = false;
             break;
           }
@@ -923,10 +936,14 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
       let vi = dae.getVarIdxByName(lhsBaseName);
       if (vi < 0) {
         const baseRoot = lhsBaseName.includes("[") ? lhsBaseName.slice(0, lhsBaseName.indexOf("[")) : lhsBaseName;
-        for (let k = 0; k < dae.varCount; k++) {
-          if (!dae.isVarRemoved(k) && dae.getVarName(k).startsWith(`${baseRoot}[`)) {
-            vi = k;
-            break;
+        vi = dae.getVarIdxByName(`${baseRoot}[1]`);
+        if (vi < 0) vi = dae.getVarIdxByName(`${baseRoot}[1,1]`);
+        if (vi < 0) {
+          for (let k = 0; k < dae.varCount; k++) {
+            if (!dae.isVarRemoved(k) && dae.getVarName(k).startsWith(`${baseRoot}[`)) {
+              vi = k;
+              break;
+            }
           }
         }
       }
@@ -1010,7 +1027,7 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
     }
 
     // 5. Old frontend: fold literal-bound parameter references inside diagonal(...) parameter bindings (DiagonalSimplify1)
-    if (isOldFrontend && /\bdiagonal\s*\(/.test(postFoldRootText)) {
+    if (isOldFrontend && /\bdiagonal\s*\(/.test(getPostFoldRootText())) {
       const paramLitVal = new Map<string, number>();
       for (let vi = 0; vi < dae.varCount; vi++) {
         if (dae.getVarVariability(vi) !== Variability.Parameter) continue;
@@ -1080,7 +1097,6 @@ export function runPostInstantiationPasses(params: PostInstantiationParams): Pos
       dae.setEqRhs(eqIdx, dae.addSubscriptExpr(curRhs, [dae.addIntLiteral(1)]));
     }
   }
-  return { evalAllParams, preFoldNonArrayRhs };
   return { evalAllParams, preFoldNonArrayRhs };
 }
 

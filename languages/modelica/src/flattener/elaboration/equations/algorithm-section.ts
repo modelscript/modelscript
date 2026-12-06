@@ -9,6 +9,7 @@ import {
   inferArenaExprVarType,
   simplifyArenaExpr,
   StmtKind,
+  UnaryOp,
   Variability,
   VarType,
   varTypeName,
@@ -20,11 +21,11 @@ import { ModelicaErrorCode } from "../../../errors.js";
 import {
   isSignedAsciiIntText,
   stripArraySubscripts,
-  stripAsciiWhitespace,
   tokenizeCommentStrippedWords,
 } from "../../expressions/cst-utils.js";
 import {
   castToRealExpr,
+  evalDaeExpr,
   evaluateEnumRange,
   getArrayCtorElements,
   getExprDims,
@@ -52,6 +53,149 @@ export function lowerAlgorithmSection(
     (node.children || []).some(
       (c: SyntaxNode) => c.text?.trim() === "initial" || c.type === '"initial"' || c.type === "initial",
     );
+  const isOldFrontend = Boolean(flattener.isOldFrontend || dae.extensionMetadata?.["isOldFrontend"]);
+  const isNewInstOmc = Boolean(flattener.options.omcCompatibility && !isOldFrontend);
+
+  let currentBlockCount = 0;
+  const emitAndCount = (fn: () => void): number => {
+    const saved = currentBlockCount;
+    currentBlockCount = 0;
+    try {
+      fn();
+      return currentBlockCount;
+    } finally {
+      currentBlockCount = saved;
+    }
+  };
+
+  const isStaticOrFinalRefExpr = (id: number, visited = new Set<number>()): boolean => {
+    if (id < 0 || visited.has(id)) return false;
+    visited.add(id);
+    const kind = dae.getExprKind(id);
+    if (
+      kind === ExprKind.IntLiteral ||
+      kind === ExprKind.RealLiteral ||
+      kind === ExprKind.BoolLiteral ||
+      kind === ExprKind.StringLiteral ||
+      kind === ExprKind.EnumLiteral
+    ) {
+      return true;
+    }
+    if (kind === ExprKind.Name) {
+      const name = dae.interner.resolve(dae.getExprData1(id));
+      if (!name) return false;
+      if (name === "true" || name === "false") return true;
+      const vIdx = dae.lookupVariable(name);
+      if (vIdx < 0) return false;
+      const v = dae.getVarVariability(vIdx);
+      if (v === Variability.Constant) return true;
+      const evalParams =
+        state.evaluatedParams ?? (dae.extensionMetadata?.["evaluatedParams"] as Set<string> | undefined);
+      return (
+        v === Variability.Parameter &&
+        (dae.isVarFinal(vIdx) || Boolean(evalParams?.has(name)) || dae.getVarType(vIdx) === VarType.Enumeration)
+      );
+    }
+    if (kind === ExprKind.Unary || kind === ExprKind.Negate) {
+      return isStaticOrFinalRefExpr(dae.getExprLeft(id), visited);
+    }
+    if (kind === ExprKind.Binary) {
+      return (
+        isStaticOrFinalRefExpr(dae.getExprLeft(id), visited) &&
+        isStaticOrFinalRefExpr(dae.getExprRight(id), visited)
+      );
+    }
+    if (kind === ExprKind.Call) {
+      const fn = dae.interner.resolve(dae.getExprData1(id));
+      const argCount = dae.getExprRight(id);
+      if ((fn === "noEvent" || fn === ".noEvent") && argCount === 1) {
+        return isStaticOrFinalRefExpr(dae.getExprLeft(id), visited);
+      }
+      if ((fn === "smooth" || fn === ".smooth") && argCount === 2) {
+        return isStaticOrFinalRefExpr(dae.getExprRight(id), visited);
+      }
+      return false;
+    }
+    return false;
+  };
+
+  const foldFinalScalarExpr = (id: number): number => {
+    if (!isNewInstOmc || id < 0 || !isStaticOrFinalRefExpr(id)) return id;
+    const val = evalDaeExpr(id, dae);
+    if (typeof val === "boolean") {
+      return dae.addExpression(ExprKind.BoolLiteral, val ? 1 : 0);
+    }
+    if (typeof val === "number" && Number.isFinite(val)) {
+      if (Number.isInteger(val) && !isRealExpr(id, dae)) {
+        return dae.addIntLiteral(val);
+      }
+      return dae.addRealLiteral(val);
+    }
+    return id;
+  };
+
+  const foldFinalRangeExpr = (rangeId: number): number => {
+    if (!isNewInstOmc || rangeId < 0) return rangeId;
+    const kind = dae.getExprKind(rangeId);
+    if (kind === ExprKind.Binary && (dae.getExprData1(rangeId) as BinOp) === BinOp.Colon) {
+      const l = dae.getExprLeft(rangeId);
+      const r = dae.getExprRight(rangeId);
+      const nl = foldFinalScalarExpr(l);
+      const nr = foldFinalScalarExpr(r);
+      if (nl !== l || nr !== r) {
+        return dae.addBinaryExpr(BinOp.Colon, nl, nr);
+      }
+    } else if (kind === ExprKind.Range) {
+      const s = dae.getExprData1(rangeId);
+      const step = dae.getExprLeft(rangeId);
+      const e = dae.getExprRight(rangeId);
+      const ns = foldFinalScalarExpr(s);
+      const nstep = step >= 0 ? foldFinalScalarExpr(step) : step;
+      const ne = foldFinalScalarExpr(e);
+      if (ns !== s || nstep !== step || ne !== e) {
+        return dae.addExpression(ExprKind.Range, ns, nstep, ne);
+      }
+    }
+    return rangeId;
+  };
+
+  const emitProcedureCall = (sNode: SyntaxNode, rawCallId: number, inInitialContext: boolean): void => {
+    let callId = rawCallId;
+    if (isNewInstOmc && callId >= 0 && dae.getExprKind(callId) === ExprKind.Call) {
+      const callee = dae.interner.resolve(dae.getExprData1(callId));
+      if (callee === "assert") {
+        const argCount = dae.getExprRight(callId);
+        const firstArg = argCount > 0 ? dae.getExprLeft(callId) : -1;
+        if (firstArg >= 0 && dae.getExprKind(firstArg) !== ExprKind.BoolLiteral && isStaticOrFinalRefExpr(firstArg)) {
+          const ev = evalDaeExpr(firstArg, dae);
+          if (typeof ev === "boolean") {
+            const restArgs: number[] = [];
+            for (let a = 1; a < argCount; a++) {
+              restArgs.push(dae.getExprLeft(callId + a));
+            }
+            callId = dae.addCallExpr("assert", [dae.addExpression(ExprKind.BoolLiteral, ev ? 1 : 0), ...restArgs]);
+          }
+        }
+      }
+    }
+    if (!(isInitial || isInitAlg || inInitialContext) && isStaticTrueAssert(callId, dae)) {
+      return;
+    }
+    const sId = dae.addStatement(StmtKind.ProcedureCall, callId);
+    currentBlockCount++;
+    state.stmtRanges.set(sId, {
+      startOffset: sNode.startIndex ?? sNode.startOffset,
+      endOffset: sNode.endIndex ?? sNode.endOffset,
+      startPosition: sNode.startPosition,
+      endPosition: sNode.endPosition,
+    });
+  };
+
+  const isInitialCondition = (condId: number): boolean => {
+    if (condId < 0 || dae.getExprKind(condId) !== ExprKind.Call) return false;
+    const fn = dae.interner.resolve(dae.getExprData1(condId));
+    return fn === "initial" || fn === ".initial";
+  };
 
   // Recursively unwraps generic `statement` / `statement_or_procedure` CST wrappers
   // into concrete executable statement CST nodes while preserving multi-output
@@ -98,7 +242,7 @@ export function lowerAlgorithmSection(
   };
 
   // Lowers a single imperative statement CST node into `DAEBuilder` statement arena entries.
-  const lowerStatement = (sNode: SyntaxNode): void => {
+  const lowerStatement = (sNode: SyntaxNode, inInitialContext = false): void => {
     if (!sNode) return;
 
     // Validate `reinit(v, expr)`: forbidden inside algorithm sections by MLS §12.2
@@ -285,12 +429,14 @@ export function lowerAlgorithmSection(
               const tid = flattener.lowerExpr(rt, dae, prefix, substitutions, undefined, true);
               if (tid >= 0) {
                 dae.addStatement(StmtKind.Assignment, tid, tupleElems[i]!);
+                currentBlockCount++;
               }
             }
             return;
           }
         }
         dae.addStatement(StmtKind.ComplexAssignment, rawTargets.length, fnCallId);
+        currentBlockCount++;
         for (const rt of rawTargets) {
           const tid = rt ? flattener.lowerExpr(rt, dae, prefix, substitutions, undefined, true) : -1;
           dae.addStatement(StmtKind.Assignment, tid);
@@ -304,21 +450,13 @@ export function lowerAlgorithmSection(
       );
       if (!hasAssign && hasCallArgs) {
         const callId = flattener.lowerExpr(sNode, dae, prefix, substitutions);
-        if (!isStaticTrueAssert(callId, dae)) {
-          const sId = dae.addStatement(StmtKind.ProcedureCall, callId);
-          state.stmtRanges.set(sId, {
-            startOffset: sNode.startIndex ?? sNode.startOffset,
-            endOffset: sNode.endIndex ?? sNode.endOffset,
-            startPosition: sNode.startPosition,
-            endPosition: sNode.endPosition,
-          });
-        }
+        emitProcedureCall(sNode, callId, inInitialContext);
         return;
       }
 
       for (const c of sNode.children || []) {
         if (c.type !== "description" && c.type !== ";" && c.text?.trim() !== ";") {
-          lowerStatement(c);
+          lowerStatement(c, inInitialContext);
         }
       }
       return;
@@ -327,26 +465,19 @@ export function lowerAlgorithmSection(
     const trimmedText = sNode.text?.trim() ?? "";
     if (sNode.type === "break" || sNode.type === '"break"' || trimmedText === "break") {
       dae.addStatement(StmtKind.Break);
+      currentBlockCount++;
       return;
     }
 
     if (sNode.type === "return" || sNode.type === '"return"' || trimmedText === "return") {
       dae.addStatement(StmtKind.Return);
+      currentBlockCount++;
       return;
     }
 
     if (sNode.type === "function_call") {
       const callId = flattener.lowerExpr(sNode, dae, prefix, substitutions);
-      if (isStaticTrueAssert(callId, dae)) {
-        return;
-      }
-      const sId = dae.addStatement(StmtKind.ProcedureCall, callId);
-      state.stmtRanges.set(sId, {
-        startOffset: sNode.startIndex ?? sNode.startOffset,
-        endOffset: sNode.endIndex ?? sNode.endOffset,
-        startPosition: sNode.startPosition,
-        endPosition: sNode.endPosition,
-      });
+      emitProcedureCall(sNode, callId, inInitialContext);
       return;
     }
 
@@ -475,12 +606,18 @@ export function lowerAlgorithmSection(
         return -1;
       };
 
+      if (bodyStmts.length === 0 && isNewInstOmc) {
+        return;
+      }
+
       // Recursively emits one `StmtKind.For` header per multi-index `for i in ..., j in ...` level.
       const lowerForIndexAt = (idx: number) => {
         if (idx >= forIndices.length) {
-          for (const s of bodyStmts) {
-            lowerStatement(s);
-          }
+          emitAndCount(() => {
+            for (const s of bodyStmts) {
+              lowerStatement(s, inInitialContext);
+            }
+          });
           return;
         }
         const fi = forIndices[idx]!;
@@ -509,9 +646,11 @@ export function lowerAlgorithmSection(
         if (rangeExprId < 0) {
           rangeExprId = deduceRange(varName);
         }
+        rangeExprId = foldFinalRangeExpr(rangeExprId);
         const isInnermost = idx === forIndices.length - 1;
         const childCount = isInnermost ? bodyStmts.length : 1;
         dae.addStatement(StmtKind.For, dae.interner.intern(varName), rangeExprId, childCount);
+        if (idx === 0) currentBlockCount++;
         flattener.pushLoopVar(varName);
         try {
           lowerForIndexAt(idx + 1);
@@ -554,15 +693,19 @@ export function lowerAlgorithmSection(
         }
       }
       const sId = dae.addStatement(StmtKind.While, condId, bodyStmts.length);
+      currentBlockCount++;
       state.stmtRanges.set(sId, {
         startOffset: sNode.startIndex ?? sNode.startOffset,
         endOffset: sNode.endIndex ?? sNode.endOffset,
         startPosition: sNode.startPosition,
         endPosition: sNode.endPosition,
       });
-      for (const s of bodyStmts) {
-        lowerStatement(s);
-      }
+      const bodyCount = emitAndCount(() => {
+        for (const s of bodyStmts) {
+          lowerStatement(s, inInitialContext);
+        }
+      });
+      dae.setStmtLeft(sId, bodyCount);
       return;
     }
 
@@ -636,10 +779,48 @@ export function lowerAlgorithmSection(
         }
       }
 
-      const evalCond = (id: number) => {
-        if (id < 0) return undefined;
-        if (dae.getExprKind(id) === ExprKind.BoolLiteral) {
+      const evalCond = (id: number, visited = new Set<number>()): boolean | undefined => {
+        if (id < 0 || visited.has(id)) return undefined;
+        visited.add(id);
+        const k = dae.getExprKind(id);
+        if (k === ExprKind.BoolLiteral) {
           return dae.getExprData1(id) !== 0;
+        }
+        if (k === ExprKind.Call) {
+          const fn = dae.interner.resolve(dae.getExprData1(id));
+          const argCount = dae.getExprRight(id);
+          if ((fn === "noEvent" || fn === ".noEvent") && argCount === 1) {
+            return evalCond(dae.getExprLeft(id), visited);
+          }
+          if ((fn === "smooth" || fn === ".smooth") && argCount === 2) {
+            return evalCond(dae.getExprRight(id), visited);
+          }
+          return undefined;
+        }
+        if (k === ExprKind.Unary && (dae.getExprData1(id) as UnaryOp) === UnaryOp.Not) {
+          const inner = evalCond(dae.getExprLeft(id), visited);
+          return inner === undefined ? undefined : !inner;
+        }
+        if (k === ExprKind.Binary) {
+          const op = dae.getExprData1(id) as BinOp;
+          if (op === BinOp.And) {
+            const l = evalCond(dae.getExprLeft(id), visited);
+            if (l === false) return false;
+            const r = evalCond(dae.getExprRight(id), visited);
+            if (r === false) return false;
+            return l === true && r === true ? true : undefined;
+          }
+          if (op === BinOp.Or) {
+            const l = evalCond(dae.getExprLeft(id), visited);
+            if (l === true) return true;
+            const r = evalCond(dae.getExprRight(id), visited);
+            if (r === true) return true;
+            return l === false && r === false ? false : undefined;
+          }
+        }
+        if (isNewInstOmc && isStaticOrFinalRefExpr(id)) {
+          const ev = evalDaeExpr(id, dae);
+          if (typeof ev === "boolean") return ev;
         }
         return undefined;
       };
@@ -670,8 +851,9 @@ export function lowerAlgorithmSection(
       const rootBranch = allBranches[startIdx]!;
       if (rootBranch.condVal === true || !rootBranch.condNode) {
         // Statically true or unconditional else
+        const initCtx = inInitialContext || isInitialCondition(rootBranch.condId);
         for (const s of rootBranch.stmts) {
-          lowerStatement(s);
+          lowerStatement(s, initCtx);
         }
         return;
       }
@@ -687,15 +869,24 @@ export function lowerAlgorithmSection(
         activeBranches.push({ condId: b.condId, stmts: b.stmts });
       }
 
-      dae.addStatement(StmtKind.If, rootBranch.condId, rootBranch.stmts.length, activeBranches.length);
-      for (const s of rootBranch.stmts) {
-        lowerStatement(s);
-      }
-      for (const b of activeBranches) {
-        dae.addStatement(StmtKind.Block, b.condId, b.stmts.length);
-        for (const s of b.stmts) {
-          lowerStatement(s);
+      const ifId = dae.addStatement(StmtKind.If, rootBranch.condId, rootBranch.stmts.length, activeBranches.length);
+      currentBlockCount++;
+      const rootInitCtx = inInitialContext || isInitialCondition(rootBranch.condId);
+      const thenEmitted = emitAndCount(() => {
+        for (const s of rootBranch.stmts) {
+          lowerStatement(s, rootInitCtx);
         }
+      });
+      dae.setStmtLeft(ifId, thenEmitted);
+      for (const b of activeBranches) {
+        const blkId = dae.addStatement(StmtKind.Block, b.condId, b.stmts.length);
+        const bInitCtx = inInitialContext || isInitialCondition(b.condId);
+        const blkEmitted = emitAndCount(() => {
+          for (const s of b.stmts) {
+            lowerStatement(s, bInitCtx);
+          }
+        });
+        dae.setStmtLeft(blkId, blkEmitted);
       }
       return;
     }
@@ -983,12 +1174,14 @@ export function lowerAlgorithmSection(
             for (let i = 0; i < targetElems.length; i++) {
               if (targetElems[i]! >= 0) {
                 dae.addStatement(StmtKind.Assignment, targetElems[i]!, valElems[i]!);
+                currentBlockCount++;
               }
             }
             return;
           }
         }
         dae.addStatement(StmtKind.Assignment, targetId, valId);
+        currentBlockCount++;
       }
       return;
     }
@@ -1069,72 +1262,23 @@ export function lowerAlgorithmSection(
         }
       }
 
-      if (elseWhenList.length > 0) {
-        const hasNestedWhen =
-          thenStmts.some((s: SyntaxNode) => s.type === "when_statement" || s.type === "when_equation") ||
-          elseWhenList.some((ew) =>
-            ew.stmts?.some((s: SyntaxNode) => s.type === "when_statement" || s.type === "when_equation"),
-          );
-        if (hasNestedWhen) {
-          return;
-        }
-        const getTarget = (s: SyntaxNode): string | null => {
-          if (s.type === "assignment_statement") {
-            const tgt = (s.children || []).find((k: SyntaxNode) => k.type === "component_reference");
-            if (tgt) return stripAsciiWhitespace(tgt.text);
-          }
-          return null;
-        };
-        const thenVars: string[] = [];
+      const whenId = dae.addStatement(StmtKind.When, condId, thenStmts.length, elseWhenList.length);
+      currentBlockCount++;
+      const thenEmitted = emitAndCount(() => {
         for (const s of thenStmts) {
-          const t = getTarget(s);
-          if (t && !thenVars.includes(t)) thenVars.push(t);
+          lowerStatement(s, inInitialContext);
         }
-        thenVars.sort();
-        let hasMismatch = false;
-        for (const ew of elseWhenList) {
-          const ewVars: string[] = [];
-          for (const s of ew.stmts) {
-            const t = getTarget(s);
-            if (t && !ewVars.includes(t)) ewVars.push(t);
-          }
-          ewVars.sort();
-          if (thenVars.length !== ewVars.length) {
-            hasMismatch = true;
-            break;
-          }
-          for (let i = 0; i < thenVars.length; i++) {
-            if (thenVars[i] !== ewVars[i]) {
-              hasMismatch = true;
-              break;
-            }
-          }
-          if (hasMismatch) break;
-        }
-        if (hasMismatch) {
-          dae.diagnostics.push({
-            severity: "error",
-            code: ModelicaErrorCode.ELSEWHEN_VARIABLE_MISMATCH.code,
-            message: ModelicaErrorCode.ELSEWHEN_VARIABLE_MISMATCH.message(),
-            range: {
-              startPosition: sNode.startPosition,
-              endPosition: sNode.endPosition,
-            },
-          });
-          return;
-        }
-      }
-
-      dae.addStatement(StmtKind.When, condId, thenStmts.length, elseWhenList.length);
-      for (const s of thenStmts) {
-        lowerStatement(s);
-      }
+      });
+      dae.setStmtLeft(whenId, thenEmitted);
       for (const ew of elseWhenList) {
         const ewCondId = ew.condNode ? flattener.lowerExpr(ew.condNode, dae, prefix, substitutions) : -1;
-        dae.addStatement(StmtKind.Block, ewCondId, ew.stmts.length);
-        for (const s of ew.stmts) {
-          lowerStatement(s);
-        }
+        const blkId = dae.addStatement(StmtKind.Block, ewCondId, ew.stmts.length);
+        const ewEmitted = emitAndCount(() => {
+          for (const s of ew.stmts) {
+            lowerStatement(s, inInitialContext);
+          }
+        });
+        dae.setStmtLeft(blkId, ewEmitted);
       }
       return;
     }
@@ -1148,7 +1292,7 @@ export function lowerAlgorithmSection(
         child.type === "while_statement" ||
         child.type === "if_statement"
       ) {
-        lowerStatement(child);
+        lowerStatement(child, inInitialContext);
       }
     }
   };
