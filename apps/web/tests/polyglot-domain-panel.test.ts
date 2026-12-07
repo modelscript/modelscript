@@ -27,7 +27,10 @@ describe("PolyglotDomainPanel Render & Variable Scope Integrity", () => {
       }),
     );
     assert.ok(html.length > 0, "Should generate HTML output");
-    assert.ok(html.includes("MODELICA Model Structure"), "Should display domain label");
+    assert.ok(
+      html.includes("Modelica / DAE Inspector") || html.includes("MODELICA Model Structure"),
+      "Should display domain label",
+    );
   });
 
   it("short-circuits rendering and heavy analysis when isVisible is false", () => {

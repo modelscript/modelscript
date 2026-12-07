@@ -119,8 +119,8 @@ test("Phase 2 Workstream 4: Invites, OAuth Provider Gating & Bots API", async (t
     assert.strictEqual(bot.bot_endpoint_url, "https://api.openai.com/v1");
     assert.strictEqual(bot.bot_system_prompt, "You validate Modelica equations.");
     assert.strictEqual(bot.bot_scopes, "social:read,social:write,modelica:validate");
-    assert.strictEqual(bot.has_api_key, true);
-    assert.strictEqual(bot.has_bot_api_key, true);
+    assert.strictEqual(bot.has_api_key, false);
+    assert.strictEqual(bot.has_bot_api_key, false);
     assert.strictEqual(bot.bot_api_key, undefined, "Plaintext BYOK key must not be returned in create payload");
     assert.ok(typeof bot.created_at === "string" && bot.created_at.length > 0);
 

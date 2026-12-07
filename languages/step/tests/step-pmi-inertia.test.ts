@@ -193,7 +193,10 @@ END-ISO-10303-21;
     ]);
 
     const feaAction = stepLanguage.actions?.find((a) => a.id === "generate_fea_mesh");
-    const feaRes = await feaAction!.execute({ uri: "robot_arm.stp" }, { documentText: multiPartStep });
+    const feaRes = await feaAction!.execute(
+      { uri: "robot_arm.stp" },
+      { documentText: multiPartStep, elementType: "C3D8" },
+    );
     assert.ok(feaRes.deckText.includes("*ELEMENT, TYPE=C3D8"));
     // Verify C3D8 elements have 8 distinct node IDs
     const elemBlock = feaRes.deckText.split("*ELEMENT")[1]!.split("*MATERIAL")[0]!;

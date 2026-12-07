@@ -601,6 +601,7 @@ export function runArenaAdaptiveSimulation(
         try {
           return rawEventCb(tEv, yEv, evIdx, dir);
         } finally {
+          invalidateArenaEnvSyncCache(host);
           pushDigitalWhenFrozen(host.arena);
           pushMixedDiscreteFrozen(host);
         }
@@ -1470,6 +1471,7 @@ export async function runArenaCvodeWasm(
         try {
           return rawCvodeEventCb(tEv, yEv, evIdx, dir);
         } finally {
+          invalidateArenaEnvSyncCache(host);
           pushDigitalWhenFrozen(host.arena);
           pushMixedDiscreteFrozen(host);
         }

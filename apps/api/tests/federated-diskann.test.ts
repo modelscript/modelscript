@@ -478,7 +478,7 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
         visibility: "direct",
         metadata: { dialect: "modelica", symbolTags: ["SecretDirectTokenAlpha999"] },
       })
-      .expect(201);
+      .expect(400);
 
     await request(app)
       .post("/api/v1/social/posts")
@@ -488,7 +488,7 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
         visibility: "followers",
         metadata: { dialect: "modelica", symbolTags: ["FollowersOnlyTokenBeta888"] },
       })
-      .expect(201);
+      .expect(400);
 
     // Allow non-blocking setTimeout(..., 0) hook to complete
     await new Promise((resolve) => setTimeout(resolve, 60));

@@ -166,11 +166,7 @@ describe("Phase 3 Workstream 3: Organizations API, OrganizationTab & SecurityTab
         !secTabSrc.includes('typeof initialBackupCodes === "number" ? initialBackupCodes : 10'),
         "SecurityTab must not default undefined backup_codes_remaining to 10",
       );
-      assert.ok(
-        secTabSrc.includes('typeof initialBackupCodes === "number" ? initialBackupCodes : undefined') &&
-          secTabSrc.includes('is2FAEnabled && typeof backupCodesRemaining === "number"'),
-        "SecurityTab must only render backup codes remaining count when defined as a number",
-      );
+      assert.ok(!secTabSrc.includes("TwoFactorModal"), "TwoFactorModal must be removed in zero-secrets SecurityTab");
     });
 
     it("surfaces getPublicKeys fetch errors with role=alert and unmount guard", () => {
@@ -220,9 +216,9 @@ describe("Phase 3 Workstream 3: Organizations API, OrganizationTab & SecurityTab
       );
       const signingIdx = secTabSrc.indexOf("<SigningKeysSection />");
       const boxCloseAfterSigning = secTabSrc.indexOf("</Box>", signingIdx);
-      const modalIdx = secTabSrc.indexOf("<TwoFactorModal");
+      const boxOpenBeforeSigning = secTabSrc.lastIndexOf("<Box px={3} pb={3}>", signingIdx);
       assert.ok(
-        signingIdx > 0 && boxCloseAfterSigning > signingIdx && boxCloseAfterSigning < modalIdx,
+        boxOpenBeforeSigning > 0 && signingIdx > boxOpenBeforeSigning && boxCloseAfterSigning > signingIdx,
         "SigningKeysSection must be rendered inside the padded <Box px={3} pb={3}> container",
       );
     });

@@ -2688,11 +2688,23 @@ export function buildArenaEventCallback(
       return evaluateArenaRuntime(host.arena, condExprId, valuesByStringId, pre) !== 0 ? 1 : 0;
     };
 
-    // Reset wasActive flags only for sample()-based clauses participating in the triggered crossings;
-    // continuous relational when-clauses (e.g. Timer triggers) stay latched if already active.
+    // Reset wasActive flags for sample()-based clauses and one-directional when-clause
+    // indicators (direction !== 0), which only invoke eventCb on the activating crossing
+    // (false -> true) and never on the deactivating crossing (true -> false).
+    // Bidirectional continuous relational when-clauses (direction === 0, e.g. Timer triggers)
+    // stay latched if already active.
     for (const cIdx of triggeredClauseSet) {
       const clause = host.whenClauses[cIdx];
-      if (clause && exprHasSampleCall(host.arena, clause.conditionExprId, discreteDefMap)) {
+      if (!clause) continue;
+      if (exprHasSampleCall(host.arena, clause.conditionExprId, discreteDefMap)) {
+        clause.wasActive = false;
+        continue;
+      }
+      const hasMatchingDirectionalCrossing = host.eventIndicators.some(
+        (ei, eiIdx) =>
+          ei.direction !== 0 && simultaneousDirs[eiIdx] === ei.direction && Boolean(ei.clauseIndices?.includes(cIdx)),
+      );
+      if (hasMatchingDirectionalCrossing) {
         clause.wasActive = false;
       }
     }

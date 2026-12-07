@@ -64,3 +64,40 @@ export function isModelScriptPlatformUrl(href: string, localNetworkOrigin?: stri
 
   return false;
 }
+
+/**
+ * Appends optional query parameters and/or hash fragment onto a base editor URL or origin
+ * (preserving existing query parameters such as `?standalone=1`).
+ */
+export function buildEditorHref(
+  baseUrlOrOrigin: string,
+  options?: { params?: Record<string, string>; hash?: string },
+): string {
+  const trimmed = baseUrlOrOrigin.replace(/\/$/, "");
+  const hashIdx = trimmed.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+  const qIdx = withoutHash.indexOf("?");
+  let basePath = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const existingQuery = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : "";
+
+  try {
+    const parsed = new URL(basePath);
+    if ((parsed.pathname === "" || parsed.pathname === "/") && !/^editor\./i.test(parsed.hostname)) {
+      basePath = `${basePath.replace(/\/$/, "")}/editor`;
+    }
+  } catch {
+    if (!basePath.endsWith("/editor")) {
+      basePath = `${basePath}/editor`;
+    }
+  }
+
+  const mergedParams = new URLSearchParams(existingQuery);
+  if (options?.params) {
+    for (const [k, v] of Object.entries(options.params)) {
+      mergedParams.set(k, v);
+    }
+  }
+  const qs = mergedParams.toString();
+  const cleanHash = options?.hash ? options.hash.replace(/^#/, "") : "";
+  return `${basePath}${qs ? `?${qs}` : ""}${cleanHash ? `#${cleanHash}` : ""}`;
+}

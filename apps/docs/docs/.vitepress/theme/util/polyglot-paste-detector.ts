@@ -6,7 +6,7 @@
  * alongside the stateful ModelScript Editor handoff URL encoder (`#m=<deflated-base64url>`).
  */
 
-import { buildEditorHref } from "./network";
+import { buildEditorHref } from "./url-theme";
 
 export {
   applyStackedFaults,

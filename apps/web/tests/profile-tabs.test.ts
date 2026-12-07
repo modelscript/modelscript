@@ -14,17 +14,21 @@ describe("Profile Page Tab Bar & Reposts Tab Suite", () => {
   const profilePostsSrc = fs.readFileSync(profilePostsPath, "utf-8");
   const socialApiSrc = fs.readFileSync(socialApiPath, "utf-8");
 
-  it("verifies PROFILE_TABS orders tabs: Posts, Replies, Reposts, Packages, Articles, Repos", () => {
+  it("verifies PROFILE_TABS orders tabs: Posts, Replies, Reposts, Packages, Articles, Corpus, Repos", () => {
     assert.ok(
-      profilePageSrc.includes('const PROFILE_TABS = ["Posts", "Replies", "Reposts", "Packages", "Articles", "Repos"];'),
-      "PROFILE_TABS must be defined in order: Posts, Replies, Reposts, Packages, Articles, Repos",
+      profilePageSrc.includes(
+        'const PROFILE_TABS = ["Posts", "Replies", "Reposts", "Packages", "Articles", "Corpus", "Repos"];',
+      ),
+      "PROFILE_TABS must be defined in order: Posts, Replies, Reposts, Packages, Articles, Corpus, Repos",
     );
   });
 
-  it("verifies ProfilePage TabBar renders tabs in order: Posts, Replies, Reposts, Packages, Articles, and Repos", () => {
+  it("verifies ProfilePage TabBar renders tabs in order: Posts, Replies, Reposts, Packages, Articles, Corpus, and Repos", () => {
     assert.ok(
-      profilePageSrc.includes('["Replies", "Reposts", "Packages", "Articles", ...(hasRepos ? ["Repos"] : [])]'),
-      "TabBar must render Replies right after Posts, Reposts right after Replies, then Packages, then Articles",
+      profilePageSrc.includes(
+        '["Replies", "Reposts", "Packages", "Articles", "Corpus", ...(hasRepos ? ["Repos"] : [])]',
+      ),
+      "TabBar must render Replies right after Posts, Reposts right after Replies, then Packages, Articles, Corpus",
     );
   });
 

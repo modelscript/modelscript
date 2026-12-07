@@ -176,8 +176,10 @@ async function main(): Promise<void> {
   }
   env = {
     ...env,
-    PATH: `${path.join(wasmDir, "node_modules", ".bin")}:${path.join(repoRoot, "node_modules", ".bin")}:${env["PATH"] ?? ""}`,
+    PATH: `${path.join(wasmDir, "node_modules", ".bin")}:${env["PATH"] ?? ""}`,
   };
+  delete env["NODE_PATH"];
+  delete env["INIT_CWD"];
 
   const buildDir = path.join(srcDir, "build-wasm-release");
   run(

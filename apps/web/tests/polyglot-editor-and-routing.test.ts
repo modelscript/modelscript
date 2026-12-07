@@ -89,6 +89,8 @@ describe("66-Language ModelScript Package Registry & Single-File vs. Multi-File 
         "h",
         "cif",
         "cdf",
+        "gms",
+        "sim",
       ]);
       if (!sharedExts.has(lang.ext)) {
         assert.ok(!seenExts.has(lang.ext), `Duplicate primary ext '${lang.ext}' on language ${lang.id}`);

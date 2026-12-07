@@ -629,7 +629,8 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
       "Sidebar version link must point to https://github.com/modelscript/modelscript",
     );
     assert.ok(
-      sidebarSrc.includes("ModelScript v{version}") ||
+      sidebarSrc.includes("ModelScript {versionLabel}") ||
+        sidebarSrc.includes("ModelScript v{version}") ||
         sidebarSrc.includes('{branding.instanceName || "ModelScript"} v{version}'),
       "Sidebar footer must display the ModelScript version",
     );

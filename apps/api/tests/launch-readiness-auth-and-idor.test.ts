@@ -447,15 +447,15 @@ test("Launch Readiness: Auth, IDOR, Secret Hygiene, MCP & Enumeration", async (t
       assert.strictEqual(isWeakSecret("a8f4c1e9b2d7053a9e6f1c4b8d2a7e3f9c0b5d1e4a7f2c8b", 32), false);
 
       const prevNodeEnv = process.env["NODE_ENV"];
-      const prevTotpKey = process.env["TOTP_ENCRYPTION_KEY"];
+      const prevJwtSecret = process.env["JWT_SECRET"];
       const prevAuditSecret = process.env["AUDIT_HMAC_SECRET"];
       const prevAdminPw = process.env["ADMIN_INIT_PASSWORD"];
       const prevForceReset = process.env["ADMIN_INIT_FORCE_RESET"];
 
       try {
-        // AUDIT_HMAC_SECRET rejects missing/weak keys in production; TOTP_ENCRYPTION_KEY is optional (TOTP removed)
+        // AUDIT_HMAC_SECRET rejects missing/weak keys in production; resolveSecretKeyMaterial derives from JWT_SECRET
         process.env["NODE_ENV"] = "production";
-        process.env["TOTP_ENCRYPTION_KEY"] = "9f2b6c1e4a8d0f3e5b7c9a1d2e4f6b8c0a2d4e6f8b1c3e5a";
+        process.env["JWT_SECRET"] = "9f2b6c1e4a8d0f3e5b7c9a1d2e4f6b8c0a2d4e6f8b1c3e5a";
         assert.strictEqual(resolveSecretKeyMaterial(), "9f2b6c1e4a8d0f3e5b7c9a1d2e4f6b8c0a2d4e6f8b1c3e5a");
 
         process.env["AUDIT_HMAC_SECRET"] = "change-me-audit-hmac-placeholder-secret";
@@ -506,8 +506,8 @@ test("Launch Readiness: Auth, IDOR, Secret Hygiene, MCP & Enumeration", async (t
         }
       } finally {
         process.env["NODE_ENV"] = prevNodeEnv;
-        if (prevTotpKey === undefined) delete process.env["TOTP_ENCRYPTION_KEY"];
-        else process.env["TOTP_ENCRYPTION_KEY"] = prevTotpKey;
+        if (prevJwtSecret === undefined) delete process.env["JWT_SECRET"];
+        else process.env["JWT_SECRET"] = prevJwtSecret;
         if (prevAuditSecret === undefined) delete process.env["AUDIT_HMAC_SECRET"];
         else process.env["AUDIT_HMAC_SECRET"] = prevAuditSecret;
         if (prevAdminPw === undefined) delete process.env["ADMIN_INIT_PASSWORD"];

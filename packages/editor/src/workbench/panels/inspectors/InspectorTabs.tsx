@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import React from "react";
+
 export interface InspectorTabItem<T extends string = string> {
   id: T;
   label: string;
@@ -20,7 +22,7 @@ export function InspectorTabs<T extends string = string>({
   value,
   onChange,
   ariaLabel = "Inspector sub-views",
-}: InspectorTabsProps<T>) {
+}: InspectorTabsProps<T>): React.ReactElement {
   return (
     <div
       role="tablist"

@@ -105,7 +105,7 @@ describe("Inspector View Hardening & UI Primitives", () => {
         code: "",
         dialect: "psse",
         colorMode: "light",
-        mode: "inspector",
+        mode: "workbench",
         host: {},
       }),
     );
@@ -148,7 +148,7 @@ describe("Inspector View Hardening & UI Primitives", () => {
         code: sysmlCode,
         dialect: "sysml2",
         colorMode: "light",
-        mode: "inspector",
+        mode: "workbench",
         host: {},
       }),
     );

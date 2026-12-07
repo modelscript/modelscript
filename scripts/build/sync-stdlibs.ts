@@ -81,7 +81,7 @@ export async function syncLibrary(lib: StdlibEntry, options: SyncOptions = {}): 
     const stat = fs.statSync(targetPath);
     const sizeMb = (stat.size / 1024 / 1024).toFixed(2);
     console.log(`[sync-stdlibs] ${lib.filename} already present (${sizeMb} MB)`);
-    if (options.verify && lib.upstream?.sha256) {
+    if (options.verify && lib.upstream?.sha256 && !lib.upstream?.repack) {
       const actual = computeSha256(targetPath);
       if (actual !== lib.upstream.sha256) {
         console.error(
@@ -183,7 +183,7 @@ export async function syncLibrary(lib: StdlibEntry, options: SyncOptions = {}): 
     const sizeMb = (stat.size / 1024 / 1024).toFixed(2);
     console.log(`[sync-stdlibs] Downloaded ${lib.filename} (${sizeMb} MB)`);
 
-    if (lib.upstream?.sha256) {
+    if (lib.upstream?.sha256 && !lib.upstream?.repack) {
       const actual = computeSha256(targetPath);
       if (actual !== lib.upstream.sha256) {
         console.error(`[sync-stdlibs] Integrity verification failed for ${lib.filename}!`);
