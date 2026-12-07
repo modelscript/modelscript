@@ -23,7 +23,7 @@
     "typecheck": "NODE_OPTIONS='--max-old-space-size=6144' tsc -p tsconfig.app.json --composite false --declaration false --declarationMap false --noEmit"
   },
   "dependencies": {
-    "@antv/layout": "^0.3.25",
+    "@antv/layout": "^2.1.0",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@mlc-ai/web-llm": "^0.2.85",

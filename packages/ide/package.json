@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@antv/layout": "^0.3.25",
+    "@antv/layout": "^2.1.0",
     "@mlc-ai/web-llm": "^0.2.85",
     "@modelscript/c": "workspace:*",
     "@modelscript/cad": "workspace:*",

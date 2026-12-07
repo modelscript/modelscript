@@ -196,7 +196,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@antv/layout": "^0.3.25",
+    "@antv/layout": "^2.1.0",
     "@modelscript/canvas": "workspace:*",
     "vscode-languageserver-protocol": "^3.18.2"
   },
