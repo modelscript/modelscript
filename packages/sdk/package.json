@@ -24,7 +24,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "assemblyscript": "^0.28.19",
+    "assemblyscript": "^0.28.21",
     "typescript": "^5.9.3"
   },
   "modelscript": {

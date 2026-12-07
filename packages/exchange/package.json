@@ -134,12 +134,12 @@
     "@modelscript/simulate": "workspace:*",
     "aedes": "^1.1.1",
     "aedes-server-factory": "^0.2.1",
-    "assemblyscript": "^0.28.19",
+    "assemblyscript": "^0.28.21",
     "fflate": "^0.8.3",
-    "mqtt": "^5.10.0",
+    "mqtt": "^5.17.0",
     "pako": "^3.0.3",
     "pg": "^8.16.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@modelscript/formal": "workspace:*",

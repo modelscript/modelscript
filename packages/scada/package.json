@@ -77,7 +77,7 @@
     "@modelscript/runtime": "workspace:*",
     "@modelscript/scl": "workspace:*",
     "@modelscript/simulate": "workspace:*",
-    "mqtt": "^5.10.0"
+    "mqtt": "^5.17.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

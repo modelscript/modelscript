@@ -58,7 +58,7 @@
     "@modelscript/modelica": "workspace:*",
     "@modelscript/simulate": "workspace:*",
     "@primer/octicons-react": "^19.43.0",
-    "@primer/react": "^38.47.0",
+    "@primer/react": "^38.48.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/xr": "^6.6.29",

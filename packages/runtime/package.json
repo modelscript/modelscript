@@ -292,7 +292,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pako": "^3.0.0",
-    "assemblyscript": "^0.28.19",
+    "assemblyscript": "^0.28.21",
     "n3": "^2.0.1",
     "rimraf": "^6.1.0",
     "typescript": "^5.9.3"

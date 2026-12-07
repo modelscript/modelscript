@@ -23,12 +23,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@babel/standalone": "^8.1.3",
+    "@babel/standalone": "^8.1.5",
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
     "@modelscript/ide-packager": "workspace:*",
     "@modelscript/modelica": "workspace:*",
-    "assemblyscript": "^0.28.19",
+    "assemblyscript": "^0.28.21",
     "lz-string": "^1.5.0",
     "monaco-editor": "^0.58.0"
   },
