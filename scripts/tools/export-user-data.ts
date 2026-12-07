@@ -298,7 +298,7 @@ async function main() {
 
       try {
         if (job.format === "zip") {
-          const zipBuffer = generateUserArchiveZip(database, job.user.id);
+          const zipBuffer = await generateUserArchiveZip(database, job.user.id);
           if (!zipBuffer) {
             throw new Error("Failed to generate archive: user record or data missing.");
           }

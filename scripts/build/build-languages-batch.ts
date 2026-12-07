@@ -205,7 +205,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   let parallel = Math.max(1, Math.min(typeof os.availableParallelism === "function" ? os.availableParallelism() : 4, 8));
   let forceRebuild = false;
-  let forceStandaloneWasm = process.env.MS_STANDALONE_WASM === "1";
+  let forceStandaloneWasm = process.env["MS_STANDALONE_WASM"] === "1";
   let dirsFile: string | null = null;
   const rawDirs: string[] = [];
 

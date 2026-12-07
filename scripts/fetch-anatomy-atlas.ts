@@ -111,7 +111,7 @@ function parseAsciiVtpToThreeTriangles(vtpXml: string): { positions: number[]; i
   return { positions, indices };
 }
 
-function computeSmoothNormals(positions: readonly number[], indices: readonly number[]): Float32Array {
+function computeSmoothNormals(positions: ArrayLike<number>, indices: readonly number[]): Float32Array {
   const normals = new Float32Array(positions.length);
   for (let i = 0; i + 2 < indices.length; i += 3) {
     const a = indices[i]! * 3;
@@ -347,7 +347,7 @@ export async function stageAnatomyAtlasAssets(opts?: StageAnatomyOptions): Promi
   let stagedGlbs = 0;
   let cachedGlbs = 0;
 
-  if (!opts?.manifestOnly && process.env.OFFLINE !== "1") {
+  if (!opts?.manifestOnly && process.env["OFFLINE"] !== "1") {
     for (const recipe of OPENSIM_SKELETON_RECIPES) {
       const destGlb = join(opensimDir, `${recipe.targetName}.glb`);
       if (isNonEmptyFile(destGlb)) {
