@@ -132,7 +132,7 @@ export class LocalDiskBlobStore implements BlobAndShardStore {
       throw err;
     }
 
-    const etag = crypto.createHash("md5").update(buf).digest("hex");
+    const etag = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 32);
     return { key: cleanKey, bytes: buf.length, etag };
   }
 

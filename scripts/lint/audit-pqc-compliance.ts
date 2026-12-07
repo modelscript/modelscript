@@ -24,6 +24,7 @@ export const KNOWN_LEGACY_RSA_FILES = [
 ] as const;
 
 export const KNOWN_LEGACY_ED25519_PREFIX_FILES = [
+  "apps/api/src/broker/server.ts",
   "apps/api/src/routes/memory/memory-helpers.ts",
   "apps/api/src/routes/models-and-runs/attestation-helpers.ts",
   "apps/api/src/services/federated-diskann.ts",

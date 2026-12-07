@@ -1015,9 +1015,10 @@ export function qaRouter(database: LibraryDatabase): Router {
 
     if (!commitSha) {
       commitSha = crypto
-        .createHash("sha1")
+        .createHash("sha256")
         .update(`${JSON.stringify(qaJson)}\n${variantsJsonl}`)
-        .digest("hex");
+        .digest("hex")
+        .slice(0, 40);
     }
 
     let ecoId: string | null = null;
