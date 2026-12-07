@@ -37,6 +37,7 @@ import { isValidPackageName } from "../packages-admin.js";
 import { extractPkgAndVersion, isScopeInvalid, resolveCanonicalManifest } from "../packages-compliance.js";
 import {
   cacheAndEnqueuePackage,
+  createPackageAccessGuard,
   fetchUpstreamRegistry,
   getFederatedUpstreamCandidates,
   safePackageFileBase,
@@ -153,6 +154,7 @@ export function createReleaseArtifactsAndExportsRouter(
   database: LibraryDatabase,
 ): Router {
   const router = createRouter();
+  const packageAccessGuard = createPackageAccessGuard(database);
 
   /**
    * GET /api/v1/libraries/:name/:version
@@ -169,7 +171,7 @@ export function createReleaseArtifactsAndExportsRouter(
       path: ["/:name/:version", "/:scope/:name/:version"],
       summary: "Get package release metadata for a specific version",
       tags: ["packages"],
-      middleware: [skipInvalidScope, optionalAuth],
+      middleware: [skipInvalidScope, optionalAuth, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -423,7 +425,7 @@ export function createReleaseArtifactsAndExportsRouter(
       path: ["/:name/:version/files", "/:scope/:name/:version/files"],
       summary: "Get extracted source files or file tree for a package version",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -655,6 +657,7 @@ export function createReleaseArtifactsAndExportsRouter(
       "/:scope/:name/:version/archive.zip",
     ],
     optionalAuth,
+    packageAccessGuard,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version, remoteNode, remotePackageName } = extractPkgAndVersion(req);
@@ -884,6 +887,7 @@ export function createReleaseArtifactsAndExportsRouter(
    */
   router.get(
     ["/:name/:version/symbols.bin", "/:scope/:name/:version/symbols.bin"],
+    packageAccessGuard,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -944,7 +948,7 @@ export function createReleaseArtifactsAndExportsRouter(
       path: ["/:name/:version/manifest", "/:scope/:name/:version/manifest"],
       summary: "Project package metadata manifest across standards lenses (npm, aas, okh, kpar, datapackage, lockfile)",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -1020,6 +1024,7 @@ export function createReleaseArtifactsAndExportsRouter(
    */
   router.get(
     ["/:name/:version/export/kpar", "/:scope/:name/:version/export/kpar"],
+    packageAccessGuard,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -1069,6 +1074,7 @@ export function createReleaseArtifactsAndExportsRouter(
    */
   router.get(
     ["/:name/:version/export/aasx", "/:scope/:name/:version/export/aasx"],
+    packageAccessGuard,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -1135,7 +1141,7 @@ export function createReleaseArtifactsAndExportsRouter(
       path: ["/:name/:version/export/okh", "/:scope/:name/:version/export/okh"],
       summary: "Export Open Know-How (DIN SPEC 3105) okh.json manifest",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -1191,7 +1197,7 @@ export function createReleaseArtifactsAndExportsRouter(
       path: ["/:name/:version/export/datapackage", "/:scope/:name/:version/export/datapackage"],
       summary: "Export Frictionless / Engineering Data Package datapackage.json manifest",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {

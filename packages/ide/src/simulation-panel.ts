@@ -1351,7 +1351,7 @@ export class SimulationPanel {
     const nonce = getNonce();
 
     // Allow WebSocket connections for live MQTT streaming, source maps, and local dev server
-    const connectSrc = `connect-src 'self' ${webview.cspSource} http: https: ws: wss: data: blob:;`;
+    const connectSrc = `connect-src 'self' ${webview.cspSource} https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* data: blob:;`;
 
     return `<!DOCTYPE html>
 <html lang="en">

@@ -23,6 +23,7 @@ import {
   validateBondgraph,
 } from "@modelscript/bondgraph";
 import { bufrLanguage, getBufrDocumentSymbols, getBufrHover, validateBufr } from "@modelscript/bufr";
+import { parseObjMeshGroups, parseStlMesh } from "@modelscript/cad";
 import { ceaLanguage, getCeaDocumentSymbols, getCeaHover, validateCea } from "@modelscript/cea";
 import { chemkinLanguage, getChemkinDocumentSymbols, getChemkinHover, validateChemkin } from "@modelscript/chemkin";
 import { cifLanguage, getCifDocumentSymbols, getCifHover, validateCif } from "@modelscript/cif";
@@ -154,8 +155,14 @@ import { getVhdlDocumentSymbols, getVhdlHover, validateVhdl, vhdlLanguage } from
 import { getVtkDocumentSymbols, getVtkHover, validateVtk, vtkLanguage } from "@modelscript/vtk";
 import { getZemaxDocumentSymbols, getZemaxHover, validateZemax, zemaxLanguage } from "@modelscript/zemax";
 import type { WorkspaceManager } from "../services/workspace-manager.js";
-import type { LanguageDefLike, PluginCustomHandlers } from "./LanguageRegistry.js";
+import type { LanguageDefLike, PluginCustomHandlers, PluginProtocolHandler } from "./LanguageRegistry.js";
 import { registerStandardPlugin } from "./standard-plugin.js";
+
+type CadHandlerContext =
+  | { documentManager?: { documents?: { get?: (uri: string) => { getText?: () => string } | undefined } } }
+  | null
+  | undefined;
+type CadHandlerParams = { documentText?: string; text?: string; uri?: string } | null | undefined;
 
 export interface HeritagePluginSpec {
   id: string;
@@ -167,6 +174,7 @@ export interface HeritagePluginSpec {
   hoverOffset?: (text: string, offset: number) => unknown;
   validate?: (text: string) => unknown;
   customHandlers?: PluginCustomHandlers;
+  handlers?: Record<string, PluginProtocolHandler>;
   actionHandlers?: Record<
     string,
     (ctx: { documentText?: string }, params?: Record<string, unknown>) => Promise<unknown>
@@ -741,6 +749,37 @@ export function registerHeritageLanguagePlugins(
       symbols: getStlDocumentSymbols,
       hoverPos: getStlHover,
       validate: validateStl,
+      handlers: {
+        "modelscript/getCadComponents": (context: CadHandlerContext, params: CadHandlerParams) => {
+          const text =
+            params?.documentText ??
+            params?.text ??
+            context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+            "";
+          if (typeof text !== "string" || !text.trim()) return [];
+          const mesh = parseStlMesh(text);
+          if (mesh.vertices.length < 9 || mesh.indices.length < 3) return [];
+          const baseName = ((params?.uri ?? "").split("/").pop() ?? "StlMesh").replace(/\.stl$/i, "") || "StlMesh";
+          return [
+            {
+              name: baseName,
+              shapeType: "mesh",
+              cad: {
+                uri: params?.uri ?? `stl://${baseName}`,
+                position: [0, 0, 0] as [number, number, number],
+              },
+              proceduralMesh: {
+                vertices: Array.from(mesh.vertices),
+                indices: Array.from(mesh.indices),
+                normals: Array.from(mesh.normals),
+                color: [0.66, 0.72, 0.8, 1] as [number, number, number, number],
+                metallic: 0.25,
+                roughness: 0.42,
+              },
+            },
+          ];
+        },
+      },
     },
     {
       id: "obj",
@@ -750,6 +789,41 @@ export function registerHeritageLanguagePlugins(
       symbols: getObjDocumentSymbols,
       hoverPos: getObjHover,
       validate: validateObj,
+      handlers: {
+        "modelscript/getCadComponents": (context: CadHandlerContext, params: CadHandlerParams) => {
+          const text =
+            params?.documentText ??
+            params?.text ??
+            context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+            "";
+          if (typeof text !== "string" || !text.trim()) return [];
+          const defaultName =
+            ((params?.uri ?? "").split("/").pop() ?? "ObjMesh").replace(/\.(obj|mtl)$/i, "") || "ObjMesh";
+          const groups = parseObjMeshGroups(text, { defaultName });
+          const seenNames = new Map<string, number>();
+          return groups.map((g) => {
+            const count = (seenNames.get(g.name) ?? 0) + 1;
+            seenNames.set(g.name, count);
+            const uniqueName = count === 1 ? g.name : `${g.name}#${count}`;
+            return {
+              name: uniqueName,
+              shapeType: "mesh",
+              cad: {
+                uri: params?.uri ?? `obj://${uniqueName}`,
+                position: [0, 0, 0] as [number, number, number],
+              },
+              proceduralMesh: {
+                vertices: Array.from(g.vertices),
+                indices: Array.from(g.indices),
+                normals: Array.from(g.normals),
+                color: g.color ?? ([0.66, 0.72, 0.8, 1] as [number, number, number, number]),
+                metallic: 0.25,
+                roughness: 0.42,
+              },
+            };
+          });
+        },
+      },
     },
     {
       id: "ihex",

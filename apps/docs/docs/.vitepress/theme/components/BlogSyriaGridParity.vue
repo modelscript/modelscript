@@ -131,7 +131,7 @@ const envFooter = computed(() => {
     <div class="ms-syria-head">
       <div>
         <div class="ms-syria-eyebrow">Interactive Transient Cross-Verification</div>
-        <h4 class="ms-syria-title">Syrian 400/230 kV Grid: Native PSS/E vs OpenIPSL 3.1.0</h4>
+        <h4 class="ms-syria-title">Syrian 400/230 kV Grid: Clean-Room PSS/E-Compatible DAE vs OpenIPSL 3.1.0</h4>
         <p class="ms-syria-sub">
           Bus 101 voltage magnitude |V| (pu) during a 3-phase fault at <code>t = 0.25–0.40 s</code> · Gate ≤ 15% NRMSE
         </p>
@@ -169,7 +169,7 @@ const envFooter = computed(() => {
         <label class="ms-toggle">
           <input v-model="showNative" type="checkbox" />
           <span class="sw sw-nat" />
-          <span>Native PSS/E DAE (<code>@modelscript/psse-std-lib</code>)</span>
+          <span>Clean-room PSS/E-compatible DAE (<code>@modelscript/psse-std-lib</code>)</span>
         </label>
         <label class="ms-toggle">
           <input v-model="showProjected" type="checkbox" />

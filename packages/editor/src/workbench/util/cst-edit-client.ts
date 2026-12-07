@@ -110,9 +110,13 @@ function postOneWay(msg: CstEditWorkerRequest): void {
   if (t.kind === "worker") {
     t.worker.postMessage(msg);
   } else {
-    void t.corePromise.then((core) => {
-      core.handleMessage(msg);
-    });
+    void t.corePromise
+      .then((core) => {
+        core.handleMessage(msg);
+      })
+      .catch((err) => {
+        console.warn("[CST-edit] core handleMessage failed:", err);
+      });
   }
 }
 

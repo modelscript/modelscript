@@ -386,4 +386,42 @@ describe("66-Language Catalog & 2-Level Example Templates Suite", () => {
       "ArtifactModel_studio_modelica",
     );
   });
+
+  it("scaffolds clean starter filenames (never ArtifactModel_studio_*) for unregistered studio-<lang> workspaces", () => {
+    for (const langId of ["modelica", "sysml2", "spice", "c", "customlang"]) {
+      const tpl = `artifact-studio-${langId}`;
+      const memFs = new MemoryFsMock();
+      const ws = { scheme: "memfs", path: `/${tpl}` } as any;
+      scaffoldTemplateFiles(memFs, ws);
+
+      const primary = getTemplatePrimaryFile(tpl);
+      assert.ok(primary.length > 0, `Expected non-empty primaryFile for ${tpl}`);
+      assert.ok(
+        memFs.files.has(`/${tpl}/${primary}`),
+        `Expected scaffolded file '/${tpl}/${primary}' to match getTemplatePrimaryFile('${tpl}')`,
+      );
+
+      for (const filePath of memFs.files.keys()) {
+        assert.ok(
+          !filePath.includes("ArtifactModel_studio"),
+          `Must not scaffold ArtifactModel_studio_* filename: got '${filePath}'`,
+        );
+      }
+    }
+
+    assert.strictEqual(getTemplatePrimaryFile("artifact-studio-modelica"), "BouncingBall.mo");
+    assert.strictEqual(getTemplatePrimaryFile("artifact-studio-sysml2"), "VehicleSystem.sysml");
+
+    // Unknown language without a starter still falls back cleanly to Main.mo
+    const memFsUnknown = new MemoryFsMock();
+    scaffoldTemplateFiles(memFsUnknown, { scheme: "memfs", path: "/artifact-studio-customlang" } as any);
+    assert.strictEqual(getTemplatePrimaryFile("artifact-studio-customlang"), "Main.mo");
+    assert.ok(memFsUnknown.files.has("/artifact-studio-customlang/Main.mo"));
+
+    // Unregistered numeric artifact scaffolds Main.mo and matches getTemplatePrimaryFile
+    const memFsNumeric = new MemoryFsMock();
+    scaffoldTemplateFiles(memFsNumeric, { scheme: "memfs", path: "/artifact-999999" } as any);
+    assert.strictEqual(getTemplatePrimaryFile("artifact-999999"), "Main.mo");
+    assert.ok(memFsNumeric.files.has("/artifact-999999/Main.mo"));
+  });
 });

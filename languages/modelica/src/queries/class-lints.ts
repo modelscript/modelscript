@@ -1462,6 +1462,94 @@ export const classLintQueries: ModelicaQueryHooks = {
 
     if (arrayUnknowns || localVars === 0) return null;
     if (localVars !== localEqs) {
+      if (localEqs > localVars) {
+        const simpleResolvers: Array<(n: string) => SymbolEntry | null> = [];
+        let scopeId: SymbolId | null | undefined = self.id;
+        while (scopeId !== null && scopeId !== undefined) {
+          const fn = db.query<ResolveSimpleNameFn | null>("resolveSimpleName", scopeId);
+          if (fn) simpleResolvers.push(fn);
+          scopeId = db.symbol(scopeId)?.parentId;
+        }
+        const builtinEqNames = new Set([
+          "time",
+          "StateSelect",
+          "AssertionLevel",
+          "Modelica",
+          "Real",
+          "Integer",
+          "Boolean",
+          "String",
+          "Clock",
+          "true",
+          "false",
+        ]);
+        const unresolvedVarNames = new Set<string>();
+        const isResolvableIdent = (name: string): boolean => {
+          if (!name || builtinEqNames.has(name)) return true;
+          for (const res of simpleResolvers) {
+            if (res(name)) return true;
+          }
+          return false;
+        };
+
+        for (const clsSym of classChain) {
+          const clsCst = db.cstNode(clsSym.id) as SyntaxNode | null;
+          if (!clsCst) continue;
+          const scanUnresolved = (n: SyntaxNode, inEqSection: boolean, loopIters: Set<string>) => {
+            if (!n) return;
+            if (n !== clsCst && n.type === "class_definition") return;
+            if (n.type === "annotation" || n.type === "annotation_clause") return;
+            if (n.type === "equation_section") {
+              if (
+                String(n.text ?? "")
+                  .trimStart()
+                  .startsWith("initial")
+              )
+                return;
+              for (const ch of n.children ?? []) scanUnresolved(ch, true, loopIters);
+              return;
+            }
+            if (!inEqSection) {
+              for (const ch of n.children ?? []) scanUnresolved(ch, false, loopIters);
+              return;
+            }
+            if (
+              n.type === "component_reference" &&
+              n.parent?.type !== "function_call" &&
+              !(
+                (n.parent?.type === "primary" || n.parent?.type === "lhs_primary") &&
+                n.parent.namedChildren?.some((c: SyntaxNode) => c.type === "function_call_args")
+              )
+            ) {
+              const raw = String(n.text ?? "").trim();
+              const rootIdent = raw.split(".")[0]?.split("[")[0]?.trim() ?? "";
+              if (rootIdent && !loopIters.has(rootIdent) && !isResolvableIdent(rootIdent)) {
+                unresolvedVarNames.add(rootIdent);
+              }
+              return;
+            }
+            let nextIters = loopIters;
+            if (n.type === "array_arguments" || n.type === "function_arguments" || n.type === "for_equation") {
+              for (const ch of n.children ?? []) {
+                if (ch.type === "for_indices" || ch.type === "for_index") {
+                  const idMatch = String(ch.text ?? "").match(/^\s*([A-Za-z_][A-Za-z0-9_]*)/);
+                  if (idMatch?.[1]) {
+                    if (nextIters === loopIters) nextIters = new Set(loopIters);
+                    nextIters.add(idMatch[1]);
+                  }
+                }
+              }
+            }
+            for (const ch of n.children ?? []) scanUnresolved(ch, true, nextIters);
+          };
+          scanUnresolved(clsCst, false, new Set<string>());
+        }
+
+        if (unresolvedVarNames.size > 0 && localEqs - localVars <= unresolvedVarNames.size) {
+          return null;
+        }
+      }
+
       const classKind = /\bblock\b/.test(prefix) ? "block" : "model";
       return warning(
         ModelicaErrorCode.LOCALLY_UNBALANCED_CLASS.message(classKind, self.name, String(localEqs), String(localVars)),

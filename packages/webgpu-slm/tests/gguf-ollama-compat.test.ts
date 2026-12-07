@@ -339,7 +339,7 @@ async function testTrainerWithWebGpuAndDeviceLostFallback(wasm: SlmWasmHandle): 
   const mock1 = createMockWebGpuDevice();
   const trainer1 = await WebGpuSlmTrainer.create(recipe, wasm, { gpuDevice: mock1.device, maxChunkMs: 40 });
   assert.equal(trainer1.getBackend(), "webgpu");
-  assert.equal(trainer1.getCompiledShaderNames().length, 15);
+  assert.equal(trainer1.getCompiledShaderNames().length, 18);
   assert.ok(trainer1.getVramPlannedBytes() > 0);
 
   const progress1: SlmTrainerProgress[] = [];

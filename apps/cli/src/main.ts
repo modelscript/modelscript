@@ -68,6 +68,13 @@ try {
 } catch {
   // fallback
 }
+const buildSha = (process.env["MSX_BUILD_SHA"] || process.env["IMAGE_TAG"] || "").trim();
+if (buildSha && buildSha !== "latest") {
+  const shaMatch = buildSha.match(/^(?:sha-|git-sha-)([0-9a-f]{7})[0-9a-f]*$/i);
+  if (shaMatch) {
+    pkgVersion = `sha-${shaMatch[1]}`;
+  }
+}
 
 const rawArgs = process.argv.slice(2);
 

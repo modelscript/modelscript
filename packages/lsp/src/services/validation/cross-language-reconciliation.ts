@@ -136,10 +136,17 @@ export function reconcileCrossLanguageWasmDiagnosticsImpl(
       return curr;
     };
 
+    const isValidSingleSegmentExternal = (cand: SymbolEntry): boolean => {
+      if (normLang !== "modelica" && normLang !== "modelscript") return true;
+      if (cand.parentId !== null && cand.parentId !== undefined) return false;
+      return cand.kind === "Package" || cand.kind === "Class" || cand.kind === "Function";
+    };
+
     const roots: SymbolEntry[] = (unifiedIndex.byName?.get(parts[0]!) ?? [])
       .map((id: number) => unifiedIndex.symbols.get(id))
       .filter((s): s is SymbolEntry => Boolean(s && s.kind !== "Import" && s.kind !== "Extends"));
     for (const r of roots) {
+      if (parts.length === 1 && !isValidSingleSegmentExternal(r)) continue;
       const hit = parts.length === 1 ? r : walkChildren(r, parts.slice(1));
       if (hit && isExternalMatch(hit)) return hit;
     }
@@ -150,23 +157,43 @@ export function reconcileCrossLanguageWasmDiagnosticsImpl(
       .filter((s): s is SymbolEntry => Boolean(s && isExternalMatch(s)));
     const expected = parts.join(".").toLowerCase();
     for (const c of candidates) {
-      if (parts.length === 1) return c;
+      if (parts.length === 1) {
+        if (isValidSingleSegmentExternal(c)) return c;
+        continue;
+      }
       const np = (c.namePath ?? c.name).replaceAll("::", ".").toLowerCase();
       if (np === expected || np.endsWith(`.${expected}`)) return c;
     }
     return undefined;
   };
 
+  const resolvedChainCache = new Map<string, boolean>();
   const resolveImportedOrQualifiedChain = (chain: string): boolean => {
+    const cached = resolvedChainCache.get(chain);
+    if (cached !== undefined) return cached;
     const parts = splitQualifiedPath(chain);
-    if (parts.length === 0) return false;
-    if (resolvePathInUnified(parts)) return true;
-    const aliased = importedLeafMap.get(parts[0]!);
-    if (aliased && resolvePathInUnified([...aliased, ...parts.slice(1)])) return true;
-    for (const pref of importedPrefixes) {
-      if (resolvePathInUnified([...pref, ...parts])) return true;
+    if (parts.length === 0) {
+      resolvedChainCache.set(chain, false);
+      return false;
     }
-    return false;
+    let found = false;
+    if (resolvePathInUnified(parts)) {
+      found = true;
+    } else {
+      const aliased = importedLeafMap.get(parts[0]!);
+      if (aliased && resolvePathInUnified([...aliased, ...parts.slice(1)])) {
+        found = true;
+      } else {
+        for (const pref of importedPrefixes) {
+          if (resolvePathInUnified([...pref, ...parts])) {
+            found = true;
+            break;
+          }
+        }
+      }
+    }
+    resolvedChainCache.set(chain, found);
+    return found;
   };
 
   const computeOffset = (pos: { line: number; character: number }): number => {

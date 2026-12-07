@@ -23,6 +23,7 @@ import {
   stripArraySubscripts,
   tokenizeCommentStrippedWords,
 } from "../../expressions/cst-utils.js";
+import { ensureCstRealConstantsResolved } from "../../expressions/eval.js";
 import {
   castToRealExpr,
   evalDaeExpr,
@@ -101,8 +102,7 @@ export function lowerAlgorithmSection(
     }
     if (kind === ExprKind.Binary) {
       return (
-        isStaticOrFinalRefExpr(dae.getExprLeft(id), visited) &&
-        isStaticOrFinalRefExpr(dae.getExprRight(id), visited)
+        isStaticOrFinalRefExpr(dae.getExprLeft(id), visited) && isStaticOrFinalRefExpr(dae.getExprRight(id), visited)
       );
     }
     if (kind === ExprKind.Call) {
@@ -981,9 +981,10 @@ export function lowerAlgorithmSection(
 
         // 3. Check assignment to constant or parameter, and propagate deduced array shapes
         // from the RHS expression onto dynamically sized output variables.
-        const printer = new ArenaDAEPrinter({ write: () => {} }, dae, true);
-        const targetStr = printer.printExprToString(targetId);
-        let valStr = printer.printExprToString(valId);
+        let targetStr =
+          targetId >= 0 && dae.getExprKind(targetId) === ExprKind.Name
+            ? (dae.interner.resolve(dae.getExprData1(targetId)) ?? "")
+            : new ArenaDAEPrinter({ write: () => {} }, dae, true).printExprToString(targetId);
 
         let vIdx = dae.getVarIdxByName(targetStr);
         if (vIdx < 0 && cleanTargetText) vIdx = dae.getVarIdxByName(cleanTargetText);
@@ -1012,6 +1013,7 @@ export function lowerAlgorithmSection(
           const variability = dae.getVarVariability(vIdx);
           if (variability === Variability.Constant || variability === Variability.Parameter) {
             const displayTarget = targetText || cleanTargetText || targetStr;
+            let valStr = new ArenaDAEPrinter({ write: () => {} }, dae, true).printExprToString(valId);
             if (dae.getVarType(vIdx) === VarType.Real && isSignedAsciiIntText(valStr)) {
               valStr = `${valStr}.0`;
             }
@@ -1467,6 +1469,9 @@ export function lowerAlgorithmSection(
     }
   };
 
+  if (db) {
+    ensureCstRealConstantsResolved(node, db, ctx.classId ?? flattener.currentClassId, flattener.currentRootClassId);
+  }
   for (const stmt of node.children || []) {
     if (
       stmt.type === "statement" ||

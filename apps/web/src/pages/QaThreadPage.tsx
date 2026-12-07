@@ -28,6 +28,7 @@ import { Link, useParams } from "react-router-dom";
 import styled from "styled-components";
 import { api, getCsrfHeaders } from "../api/client";
 import { useToast } from "../components/ToastContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { usePageTitle } from "../util/title";
 
 type QaStatus = "open" | "answered" | "verified" | "graduated";
@@ -474,6 +475,7 @@ const DrawerPanel = styled.aside`
 export const QaThreadPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const toast = useToast();
+  const hasEncyclopedia = useFeatureFlag("encyclopedia");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -874,10 +876,12 @@ export const QaThreadPage: React.FC = () => {
             <RepoPushIcon size={13} />
             {actionBusy === "graduate" ? "Graduating..." : "Graduate to Space Git (sft/)"}
           </SecondaryButton>
-          <SecondaryButton type="button" disabled={actionBusy !== null} onClick={handleDistillWiki}>
-            <BookIcon size={13} />
-            {actionBusy === "distill" ? "Distilling..." : "Distill into Wiki"}
-          </SecondaryButton>
+          {hasEncyclopedia && (
+            <SecondaryButton type="button" disabled={actionBusy !== null} onClick={handleDistillWiki}>
+              <BookIcon size={13} />
+              {actionBusy === "distill" ? "Distilling..." : "Distill into Wiki"}
+            </SecondaryButton>
+          )}
           <PrimaryButton type="button" disabled={actionBusy !== null} onClick={handlePromoteRlvr}>
             <BeakerIcon size={13} />
             {actionBusy === "rlvr" ? "Promoting..." : "Promote to RLVR Task"}
@@ -917,7 +921,7 @@ export const QaThreadPage: React.FC = () => {
                 <CodeIcon size={11} />
                 {thread.dialect}
               </Pill>
-              {thread.wikiSlug && (
+              {hasEncyclopedia && thread.wikiSlug && (
                 <Link
                   to={`/wiki/${thread.domain}/${thread.wikiSlug}`}
                   style={{

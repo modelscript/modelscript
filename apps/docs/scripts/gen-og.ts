@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   }
 
   const cards = new Map<string, CardSpec>();
-  const footerMeta = `Computable Digital Thread · ${METRICS.languages} Engineering Formats`;
+  const footerMeta = `${METRICS.engineeringLanguages} Engineering Formats · ${METRICS.cleanroomStdlibs} Clean-Room Stdlibs · ${METRICS.theoryOracles} Oracles`;
 
   for (const mdFile of walkMarkdown(docsRoot)) {
     const rel = path.relative(docsRoot, mdFile).replace(/\\/g, "/");
@@ -94,10 +94,10 @@ async function main(): Promise<void> {
     const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT";
     const palette = SECTION_ACCENTS[section] ?? { accent: "#22d3ee", accentSecondary: "#818cf8" };
     cards.set(slug, {
-      title: slug === "index" ? "Computable Digital Thread" : title,
+      title: slug === "index" ? "Digital Engineering & Physical AI" : title,
       subtitle:
         slug === "index"
-          ? "One web-native polyglot compiler for every engineering model, solver, and verification artifact"
+          ? `Clean-room WASM toolchain, ${METRICS.theoryOracles}-oracle verifier, and RLVR across ${METRICS.engineeringLanguages} formats`
           : subtitle,
       eyebrow: section,
       routeLabel: cleanRoute ? `/${cleanRoute}` : "/",

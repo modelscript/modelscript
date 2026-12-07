@@ -42,9 +42,10 @@ export class NexarConnector {
       return this.generateMockQuotes(mpn);
     }
 
+    const allowMockFallback = process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"] === "1";
+
     try {
       const token = await this.getAccessToken();
-      if (!token) return this.generateMockQuotes(mpn);
 
       const query = `
         query SearchPart($q: String!) {
@@ -84,7 +85,7 @@ export class NexarConnector {
       });
 
       if (!res.ok) {
-        return this.generateMockQuotes(mpn);
+        throw new Error(`Nexar API request failed with HTTP ${res.status}`);
       }
 
       const data = (await res.json()) as {
@@ -158,36 +159,46 @@ export class NexarConnector {
         }
       }
 
-      return quotes.length > 0 ? quotes : this.generateMockQuotes(mpn);
-    } catch {
-      return this.generateMockQuotes(mpn);
+      if (quotes.length === 0 && allowMockFallback) {
+        return this.generateMockQuotes(mpn);
+      }
+      return quotes;
+    } catch (err) {
+      if (allowMockFallback) {
+        return this.generateMockQuotes(mpn);
+      }
+      throw err instanceof Error ? err : new Error(String(err));
     }
   }
 
-  private async getAccessToken(): Promise<string | null> {
+  private async getAccessToken(): Promise<string> {
     if (this.accessToken && Date.now() < this.tokenExpiresAt - 60000) {
       return this.accessToken;
     }
-    if (!this.clientId || !this.clientSecret) return null;
-
-    try {
-      const res = await fetch("https://identity.nexar.com/connect/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "client_credentials",
-          client_id: this.clientId,
-          client_secret: this.clientSecret,
-        }),
-      });
-      if (!res.ok) return null;
-      const data = (await res.json()) as { access_token?: string; expires_in?: number };
-      this.accessToken = data.access_token ?? null;
-      this.tokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
-      return this.accessToken;
-    } catch {
-      return null;
+    if (!this.clientId || !this.clientSecret) {
+      throw new Error("Nexar API credentials are not configured.");
     }
+
+    const res = await fetch("https://identity.nexar.com/connect/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: this.clientId,
+        client_secret: this.clientSecret,
+      }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`Nexar OAuth token request failed with HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!data.access_token) {
+      throw new Error("Nexar OAuth token response did not include access_token.");
+    }
+    this.accessToken = data.access_token;
+    this.tokenExpiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
+    return this.accessToken;
   }
 
   private generateMockQuotes(mpn: string): DistributorQuote[] {

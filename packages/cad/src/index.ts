@@ -460,10 +460,13 @@ export {
 } from "./step-provenance.js";
 export {
   buildRobotAnimationBindings,
+  extractObjMtllibNames,
   parseColladaMesh,
   parseObjMesh,
+  parseObjMeshGroups,
   parseStlMesh,
   type LoadedMeshBuffers,
+  type ObjMeshGroup,
   type RobotSceneInput,
 } from "./urdf-scene-builder.js";
 

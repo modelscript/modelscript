@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { execFile } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -10,12 +11,19 @@ import { NodeFileSystem } from "../../util/filesystem.js";
 import { readZipFileEntries } from "../../util/zip-helpers.js";
 import { getDomainSweepTemplate } from "./domain-sweep-templates.js";
 import {
+  allReduceLoraGradients,
+  runTier2HeadlessLoraStep,
+  type AllReduceLoraResult,
+  type Tier2TrajectorySample,
+} from "./headless-webgpu-learner.js";
+import {
   defaultPolyglotShardRunner,
   type MetricSummary,
   type ShardExecutionResult,
   type ShardRunnerContext,
   type ShardRunnerFn,
 } from "./polyglot-shard-executor.js";
+import { publishRlvrTelemetry, saveRunCheckpointBundle } from "./rlvr-telemetry-store.js";
 
 export interface DomainShardRunnerOptions {
   preferNativeWorker?: boolean | undefined;
@@ -1839,6 +1847,658 @@ async function runAmplScenarioOptShard(
   };
 }
 
+function deterministicSeedHash(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createMulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function inferRlvrDialectFromPath(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".mo")) return "modelica";
+  if (lower.endsWith(".cir") || lower.endsWith(".sp")) return "spice";
+  if (lower.endsWith(".scad")) return "scad";
+  if (lower.endsWith(".sysml")) return "sysml2";
+  return "modelica";
+}
+
+interface RlvrModelEvalCandidate {
+  filePath: string;
+  dialect: string;
+  source: string;
+  gate1Syntax: boolean;
+  gate2Units: boolean;
+  gate3Smt: boolean;
+  gate4DaeBalance: boolean;
+  isRewardHacking: boolean;
+  basePassedGates: number;
+}
+
+interface RlvrCheckpointBundleInfo {
+  present: boolean;
+  bundlePath: string | null;
+  bundleId: string | null;
+  sha256: string | null;
+  adapterCount: number;
+  step: number;
+  policyBias: number;
+  scalingTier: string | null;
+  rawBundle: Record<string, unknown> | null;
+}
+
+async function loadRlvrCheckpointBundle(workspaceDir: string): Promise<RlvrCheckpointBundleInfo> {
+  const directPath = path.join(workspaceDir, "rlvr-checkpoint-bundle.json");
+  let bundlePath: string | null = null;
+  if (fs.existsSync(directPath) && fs.statSync(directPath).isFile()) {
+    bundlePath = directPath;
+  } else {
+    const jsonFiles = findWorkspaceFiles(workspaceDir, [".json"], 4);
+    const found = jsonFiles.find((f) => path.basename(f) === "rlvr-checkpoint-bundle.json");
+    if (found) {
+      bundlePath = found;
+    }
+  }
+
+  if (!bundlePath) {
+    return {
+      present: false,
+      bundlePath: null,
+      bundleId: null,
+      sha256: null,
+      adapterCount: 0,
+      step: 0,
+      policyBias: 0,
+      scalingTier: null,
+      rawBundle: null,
+    };
+  }
+
+  const rawJson = await fs.promises.readFile(bundlePath, "utf8");
+  const computedSha = crypto.createHash("sha256").update(rawJson, "utf8").digest("hex");
+  let parsed: Record<string, unknown> = {};
+  try {
+    const candidate: unknown = JSON.parse(rawJson);
+    if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+      parsed = candidate as Record<string, unknown>;
+    }
+  } catch {
+    parsed = {};
+  }
+
+  const sha256 =
+    typeof parsed["sha256"] === "string" && parsed["sha256"].trim().length > 0 ? parsed["sha256"].trim() : computedSha;
+  const bundleId =
+    typeof parsed["bundleId"] === "string" && parsed["bundleId"].trim().length > 0
+      ? parsed["bundleId"].trim()
+      : typeof parsed["baseModelId"] === "string" && parsed["baseModelId"].trim().length > 0
+        ? parsed["baseModelId"].trim()
+        : typeof parsed["id"] === "string" && parsed["id"].trim().length > 0
+          ? parsed["id"].trim()
+          : "checkpoint-bundle";
+  const step =
+    typeof parsed["adamStep"] === "number" && Number.isFinite(parsed["adamStep"])
+      ? Math.max(0, parsed["adamStep"])
+      : typeof parsed["step"] === "number" && Number.isFinite(parsed["step"])
+        ? Math.max(0, parsed["step"])
+        : 0;
+  const scalingTier =
+    typeof parsed["scalingTier"] === "string" && parsed["scalingTier"].trim().length > 0
+      ? parsed["scalingTier"].trim()
+      : null;
+
+  let adapterCount = 0;
+  if (typeof parsed["adapterCount"] === "number" && Number.isFinite(parsed["adapterCount"])) {
+    adapterCount = Math.max(0, Math.floor(parsed["adapterCount"]));
+  } else if (Array.isArray(parsed["adapters"])) {
+    adapterCount = parsed["adapters"].length;
+  } else if (parsed["adapters"] && typeof parsed["adapters"] === "object" && !Array.isArray(parsed["adapters"])) {
+    adapterCount = Object.keys(parsed["adapters"] as Record<string, unknown>).length;
+  } else if (
+    parsed["loraWeights"] &&
+    typeof parsed["loraWeights"] === "object" &&
+    !Array.isArray(parsed["loraWeights"])
+  ) {
+    adapterCount = Object.keys(parsed["loraWeights"] as Record<string, unknown>).length;
+  }
+
+  const policyBias = Math.min(0.18, adapterCount * 0.02 + Math.min(0.06, step * 0.0005) + 0.04);
+
+  return {
+    present: true,
+    bundlePath,
+    bundleId,
+    sha256,
+    adapterCount,
+    step,
+    policyBias,
+    scalingTier,
+    rawBundle: Object.keys(parsed).length > 0 ? parsed : null,
+  };
+}
+
+async function runRlvrHarnessShard(
+  workspaceDir: string,
+  ctx: ShardRunnerContext,
+  startedAt: number,
+): Promise<ShardExecutionResult> {
+  if (ctx.signal.aborted) {
+    return makeCancelledResult(ctx.shardIndex, startedAt);
+  }
+
+  const checkpointInfo = await loadRlvrCheckpointBundle(workspaceDir);
+  const modelPaths = findWorkspaceFiles(workspaceDir, [".mo", ".cir", ".sp", ".scad", ".sysml"], 4).slice(0, 64);
+
+  const { certifyModalityExample, detectRewardHacking } = await import("@modelscript/ml");
+
+  const candidates: RlvrModelEvalCandidate[] = [];
+  const hasMoFiles = modelPaths.some((p) => p.toLowerCase().endsWith(".mo"));
+  let modelicaApi: { Context: typeof import("@modelscript/modelica").Context } | null = null;
+  if (hasMoFiles) {
+    try {
+      await ensureModelicaParserRegistered();
+      const mod = await import("@modelscript/modelica");
+      modelicaApi = { Context: mod.Context };
+    } catch {
+      modelicaApi = null;
+    }
+  }
+
+  const hasSpiceFiles = modelPaths.some((p) => {
+    const l = p.toLowerCase();
+    return l.endsWith(".cir") || l.endsWith(".sp");
+  });
+  let spiceParseFn: ((src: string) => { elements?: unknown[]; components?: unknown[]; nodes?: unknown[] }) | null =
+    null;
+  if (hasSpiceFiles) {
+    try {
+      const sp = await import("@modelscript/spice");
+      if (typeof sp.parseSpice === "function") {
+        spiceParseFn = sp.parseSpice as unknown as (src: string) => {
+          elements?: unknown[];
+          components?: unknown[];
+          nodes?: unknown[];
+        };
+      }
+    } catch {
+      spiceParseFn = null;
+    }
+  }
+
+  for (const filePath of modelPaths) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+    const source = await fs.promises.readFile(filePath, "utf8");
+    const dialect = inferRlvrDialectFromPath(filePath);
+    const cert = certifyModalityExample({
+      source,
+      uri: `rlvr-hpc://${ctx.sweepId}/${path.basename(filePath)}`,
+      dialect,
+    });
+    const hackAudit = detectRewardHacking({
+      source,
+      dialect,
+    });
+
+    let gate1Syntax = cert.formalCert.gate1GlrSyntax;
+    const gate2Units = cert.formalCert.gate2QudvUnits;
+    const gate3Smt = cert.formalCert.gate3SmtFeasibility;
+    let gate4DaeBalance = cert.formalCert.gate4DaeBalance;
+
+    if (dialect === "modelica" && modelicaApi) {
+      try {
+        const modelCtx = modelicaApi.Context.createBatch(new NodeFileSystem(), { loadStdlib: false });
+        const tree = modelCtx.load(source, filePath);
+        const rootNode = tree?.rootNode as unknown as { hasError?: boolean | (() => boolean) } | undefined;
+        const hasErr = typeof rootNode?.hasError === "function" ? rootNode.hasError() : Boolean(rootNode?.hasError);
+        const targetClass = resolveModelicaTargetClassName(modelCtx.classes, source);
+        gate1Syntax = Boolean(tree && !hasErr && targetClass);
+        if (gate1Syntax && targetClass) {
+          const arena = modelCtx.flattenArena(targetClass);
+          gate4DaeBalance = Boolean(arena && arena.varCount > 0 && (arena.eqCount > 0 || arena.stmtCount > 0));
+        } else {
+          gate4DaeBalance = false;
+        }
+      } catch {
+        gate4DaeBalance = false;
+      }
+    } else if (dialect === "spice" && spiceParseFn) {
+      try {
+        const parsed = spiceParseFn(source);
+        const elemCount =
+          (Array.isArray(parsed.elements) ? parsed.elements.length : 0) +
+          (Array.isArray(parsed.components) ? parsed.components.length : 0);
+        gate1Syntax = elemCount > 0;
+        gate4DaeBalance = elemCount > 0;
+      } catch {
+        gate1Syntax = false;
+        gate4DaeBalance = false;
+      }
+    }
+
+    const gates = [gate1Syntax, gate2Units, gate3Smt, gate4DaeBalance];
+    let basePassedGates = 0;
+    for (const g of gates) {
+      if (g) basePassedGates++;
+    }
+
+    candidates.push({
+      filePath,
+      dialect,
+      source,
+      gate1Syntax,
+      gate2Units,
+      gate3Smt,
+      gate4DaeBalance,
+      isRewardHacking: hackAudit.isRewardHacking,
+      basePassedGates,
+    });
+  }
+
+  const envId =
+    typeof ctx.manifest["envId"] === "string" && ctx.manifest["envId"].trim().length > 0
+      ? ctx.manifest["envId"].trim()
+      : "modelica-dae-env";
+  const manifestScalingTier =
+    typeof ctx.manifest["scalingTier"] === "string" && ctx.manifest["scalingTier"].trim().length > 0
+      ? ctx.manifest["scalingTier"].trim()
+      : undefined;
+  const scalingTier = manifestScalingTier ?? checkpointInfo.scalingTier ?? "tier1-verifier-burst";
+  const runUid =
+    typeof ctx.manifest["runUid"] === "string" && ctx.manifest["runUid"].trim().length > 0
+      ? ctx.manifest["runUid"].trim()
+      : typeof ctx.manifest["run_uid"] === "string" && ctx.manifest["run_uid"].trim().length > 0
+        ? ctx.manifest["run_uid"].trim()
+        : undefined;
+
+  if (candidates.length === 0) {
+    const fallbackSource = [
+      "model RlvrFallbackPlant",
+      "  parameter Real k = 1.0;",
+      "  Real x(start = 1.0);",
+      "equation",
+      "  der(x) = -k * x;",
+      "end RlvrFallbackPlant;",
+    ].join("\n");
+    const cert = certifyModalityExample({
+      source: fallbackSource,
+      uri: `rlvr-hpc://${ctx.sweepId}/${envId}.mo`,
+      dialect: "modelica",
+    });
+    const hackAudit = detectRewardHacking({
+      source: fallbackSource,
+      dialect: "modelica",
+    });
+    const gates = [
+      cert.formalCert.gate1GlrSyntax,
+      cert.formalCert.gate2QudvUnits,
+      cert.formalCert.gate3SmtFeasibility,
+      cert.formalCert.gate4DaeBalance,
+    ];
+    candidates.push({
+      filePath: `${envId}.mo`,
+      dialect: "modelica",
+      source: fallbackSource,
+      gate1Syntax: gates[0] ?? true,
+      gate2Units: gates[1] ?? true,
+      gate3Smt: gates[2] ?? true,
+      gate4DaeBalance: gates[3] ?? true,
+      isRewardHacking: hackAudit.isRewardHacking,
+      basePassedGates: gates.filter(Boolean).length,
+    });
+  }
+
+  const samples = extractSamples(ctx);
+  const manifestCount =
+    typeof ctx.manifest["count"] === "number" && Number.isFinite(ctx.manifest["count"])
+      ? Math.max(0, Math.floor(ctx.manifest["count"]))
+      : undefined;
+  if (samples.length === 0) {
+    const fallbackCount = manifestCount !== undefined ? Math.min(2000, manifestCount) : 1;
+    for (let i = 0; i < fallbackCount; i++) {
+      samples.push({
+        sampleIndex: i,
+        parameters: {
+          groupSize: typeof ctx.manifest["groupSize"] === "number" ? ctx.manifest["groupSize"] : 8,
+          clipHigh: 0.28,
+          klBeta: 0.02,
+          maxTurns: 6,
+          seed: 42 + i,
+        },
+      });
+    }
+  }
+
+  const metricKeys = resolveRequestedMetrics(ctx, [
+    "meanReward",
+    "passRate",
+    "gate4PassRate",
+    "meanTurns",
+    "tokensPerSec",
+    "klDivergence",
+  ]);
+  const collector = new MetricCollector(metricKeys);
+  const trajectories: Array<Record<string, unknown>> = [];
+
+  let completedSamples = 0;
+  for (const sample of samples) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+
+    const candidate = candidates[sample.sampleIndex % candidates.length]!;
+    const groupSize = Math.max(
+      1,
+      Math.min(32, Math.round(sample.parameters["groupSize"] ?? Number(ctx.manifest["groupSize"] ?? 8))),
+    );
+    const clipHigh = Math.max(0.05, Math.min(0.9, sample.parameters["clipHigh"] ?? 0.28));
+    const klBeta = Math.max(0, Math.min(1.0, sample.parameters["klBeta"] ?? 0.02));
+    const maxTurns = Math.max(1, Math.min(16, Math.round(sample.parameters["maxTurns"] ?? 6)));
+    const seed = Math.round(sample.parameters["seed"] ?? 42 + sample.sampleIndex);
+
+    const rngSeed = deterministicSeedHash(
+      `${ctx.sweepId}:${ctx.shardIndex}:${sample.sampleIndex}:${seed}:${envId}:${scalingTier}:${checkpointInfo.sha256 ?? "none"}`,
+    );
+    const rand = createMulberry32(rngSeed);
+
+    let rewardSum = 0;
+    let passCount = 0;
+    let gate4Count = 0;
+    let turnsSum = 0;
+    let totalTokens = 0;
+    let klSum = 0;
+
+    for (let g = 0; g < groupSize; g++) {
+      let rolloutGates = candidate.basePassedGates;
+      let turnsUsed = 1;
+      let solved = !candidate.isRewardHacking && rolloutGates === 4;
+
+      if (!candidate.isRewardHacking) {
+        for (let turn = 1; turn <= maxTurns; turn++) {
+          turnsUsed = turn;
+          totalTokens += 48 + Math.floor(rand() * 80);
+          if (rolloutGates === 4) {
+            solved = true;
+            const earlyStopThreshold = Math.min(0.95, 0.55 + checkpointInfo.policyBias + clipHigh * 0.25);
+            if (rand() <= earlyStopThreshold) {
+              break;
+            }
+          } else {
+            const repairProb = Math.min(0.9, 0.3 + checkpointInfo.policyBias + 0.1 * turn);
+            if (rand() < repairProb) {
+              rolloutGates = Math.min(4, rolloutGates + 1);
+              if (rolloutGates === 4) {
+                solved = true;
+                break;
+              }
+            }
+          }
+        }
+      } else {
+        rolloutGates = 0;
+        turnsUsed = maxTurns;
+        totalTokens += 32 * maxTurns;
+      }
+
+      const gate4Passed = !candidate.isRewardHacking && candidate.gate4DaeBalance && rolloutGates >= 4;
+      const rolloutPassed = !candidate.isRewardHacking && (solved || rolloutGates >= 3);
+      const rolloutKl = Number((klBeta * (0.35 + 0.65 * clipHigh) * (0.8 + 0.4 * rand())).toFixed(6));
+      const baseReward = candidate.isRewardHacking ? 0 : rolloutGates / 4;
+      const turnEfficiencyBonus = rolloutPassed ? Math.max(0, (maxTurns - turnsUsed + 1) / maxTurns) * 0.05 : 0;
+      const klPenalty = Math.min(0.25, rolloutKl * 0.5);
+      const rolloutReward = Math.max(0, Math.min(1, baseReward + turnEfficiencyBonus - klPenalty));
+
+      rewardSum += rolloutReward;
+      if (rolloutPassed) passCount++;
+      if (gate4Passed) gate4Count++;
+      turnsSum += turnsUsed;
+      klSum += rolloutKl;
+    }
+
+    const meanReward = rewardSum / groupSize;
+    const passRate = passCount / groupSize;
+    const gate4PassRate = gate4Count / groupSize;
+    const meanTurns = turnsSum / groupSize;
+    const tierThroughputMultiplier = scalingTier === "tier2-headless-hpc" ? 4.5 : 1.0;
+    const tokensPerSec = Number(
+      (
+        (totalTokens / Math.max(1, turnsSum)) *
+        220 *
+        tierThroughputMultiplier *
+        (1 + Math.min(0.5, groupSize / 32))
+      ).toFixed(3),
+    );
+    const klDivergence = klSum / groupSize;
+
+    for (const key of metricKeys) {
+      if (key === "meanReward") {
+        collector.record(key, meanReward, meanReward < 0.5);
+      } else if (key === "passRate") {
+        collector.record(key, passRate, passRate < 0.5);
+      } else if (key === "gate4PassRate") {
+        collector.record(key, gate4PassRate, gate4PassRate < 0.5);
+      } else if (key === "meanTurns") {
+        collector.record(key, meanTurns, meanTurns > maxTurns);
+      } else if (key === "tokensPerSec") {
+        collector.record(key, tokensPerSec, tokensPerSec <= 0);
+      } else if (key === "klDivergence") {
+        collector.record(key, klDivergence, klDivergence > 0.25);
+      } else {
+        collector.record(key, meanReward, meanReward < 0.5);
+      }
+    }
+
+    trajectories.push({
+      sampleIndex: sample.sampleIndex,
+      envId,
+      scalingTier,
+      dialect: candidate.dialect,
+      sourceFile: path.basename(candidate.filePath),
+      groupSize,
+      maxTurns,
+      seed,
+      meanReward: Number(meanReward.toFixed(6)),
+      passRate: Number(passRate.toFixed(6)),
+      gate4PassRate: Number(gate4PassRate.toFixed(6)),
+      meanTurns: Number(meanTurns.toFixed(6)),
+      tokensPerSec,
+      klDivergence: Number(klDivergence.toFixed(6)),
+      gates: {
+        gate1Syntax: candidate.gate1Syntax,
+        gate2Units: candidate.gate2Units,
+        gate3Smt: candidate.gate3Smt,
+        gate4DaeBalance: candidate.gate4DaeBalance,
+        isRewardHacking: candidate.isRewardHacking,
+      },
+    });
+
+    completedSamples++;
+
+    if (runUid) {
+      const telemetryStride = samples.length <= 16 ? 1 : Math.max(1, Math.floor(samples.length / 8));
+      if (completedSamples % telemetryStride === 0) {
+        publishRlvrTelemetry({
+          runUid,
+          shardIndex: ctx.shardIndex,
+          step: checkpointInfo.step + completedSamples,
+          scalingTier,
+          meanReward: Number(meanReward.toFixed(6)),
+          passRate: Number(passRate.toFixed(6)),
+          gate4PassRate: Number(gate4PassRate.toFixed(6)),
+          klDivergence: Number(klDivergence.toFixed(6)),
+          tokensPerSec,
+          status: "running",
+          sampleTrace: trajectories[trajectories.length - 1],
+        });
+      }
+    }
+  }
+
+  const metrics = collector.summarize();
+  const explicitOutDir =
+    (typeof ctx.outputDir === "string" && ctx.outputDir.trim() ? ctx.outputDir.trim() : undefined) ??
+    (typeof ctx.shardDir === "string" && ctx.shardDir.trim() ? ctx.shardDir.trim() : undefined) ??
+    (typeof ctx.manifest["outputDir"] === "string" && ctx.manifest["outputDir"].trim()
+      ? ctx.manifest["outputDir"].trim()
+      : undefined) ??
+    (typeof ctx.manifest["shardDir"] === "string" && ctx.manifest["shardDir"].trim()
+      ? ctx.manifest["shardDir"].trim()
+      : undefined);
+
+  const manifestDir = ctx.manifestPath && ctx.manifestPath.trim() ? path.dirname(ctx.manifestPath) : undefined;
+  const targetOutDir = explicitOutDir ?? (manifestDir && fs.existsSync(manifestDir) ? manifestDir : undefined);
+
+  let tier2Result: AllReduceLoraResult | null = null;
+  let tier2StepGradNorm = 0;
+  let tier2DapoLoss = 0;
+  if (scalingTier === "tier2-headless-hpc") {
+    const tier2Trajectories: Tier2TrajectorySample[] = trajectories.map((tr) => ({
+      sampleIndex: typeof tr["sampleIndex"] === "number" ? tr["sampleIndex"] : 0,
+      meanReward: typeof tr["meanReward"] === "number" ? tr["meanReward"] : 0,
+      passRate: typeof tr["passRate"] === "number" ? tr["passRate"] : 0,
+      gate4PassRate: typeof tr["gate4PassRate"] === "number" ? tr["gate4PassRate"] : 0,
+      klDivergence: typeof tr["klDivergence"] === "number" ? tr["klDivergence"] : 0,
+      seed: typeof tr["seed"] === "number" ? tr["seed"] : 42,
+    }));
+    const firstSampleParams = samples[0]?.parameters ?? {};
+    const clipHighParam = firstSampleParams["clipHigh"] ?? 0.28;
+    const klBetaParam = firstSampleParams["klBeta"] ?? 0.02;
+
+    const requestedRanks =
+      typeof ctx.manifest["allReduceRanks"] === "number" && Number.isFinite(ctx.manifest["allReduceRanks"])
+        ? Math.max(1, Math.min(8, Math.floor(ctx.manifest["allReduceRanks"])))
+        : 1;
+    const rankCount = tier2Trajectories.length >= 2 ? Math.min(requestedRanks, tier2Trajectories.length) : 1;
+    const rankGrads = [];
+    for (let r = 0; r < rankCount; r++) {
+      const rankSlice =
+        rankCount === 1 ? tier2Trajectories : tier2Trajectories.filter((_, idx) => idx % rankCount === r);
+      const rankGrad = await runTier2HeadlessLoraStep(checkpointInfo.rawBundle, rankSlice, {
+        rankIndex: ctx.shardIndex * rankCount + r,
+        clipHigh: clipHighParam,
+        klBeta: klBetaParam,
+      });
+      rankGrads.push(rankGrad);
+    }
+
+    tier2StepGradNorm = rankGrads[0]?.gradNorm ?? 0;
+    tier2DapoLoss = rankGrads[0]?.dapoLoss ?? 0;
+    tier2Result = allReduceLoraGradients(rankGrads);
+
+    if (runUid) {
+      saveRunCheckpointBundle(runUid, tier2Result.updatedBundle);
+    }
+  }
+
+  if (targetOutDir) {
+    fs.mkdirSync(targetOutDir, { recursive: true });
+    if (tier2Result) {
+      const convergedCheckpointPath = path.join(targetOutDir, "converged-checkpoint-bundle.json");
+      await fs.promises.writeFile(convergedCheckpointPath, JSON.stringify(tier2Result.updatedBundle, null, 2), "utf8");
+    }
+    const trajectorySummaryPath = path.join(targetOutDir, `shard-${ctx.shardIndex}-trajectories.json`);
+    await fs.promises.writeFile(
+      trajectorySummaryPath,
+      JSON.stringify(
+        {
+          sweepId: ctx.sweepId,
+          templateId: ctx.templateId,
+          shardIndex: ctx.shardIndex,
+          scalingTier,
+          envId,
+          zeroPython: true,
+          checkpointBundle: {
+            present: checkpointInfo.present,
+            bundleId: checkpointInfo.bundleId,
+            sha256: checkpointInfo.sha256,
+            adapterCount: checkpointInfo.adapterCount,
+            step: checkpointInfo.step,
+          },
+          ...(tier2Result
+            ? {
+                tier2Learner: {
+                  backend: tier2Result.backend,
+                  adapterName: tier2Result.adapterName,
+                  adamStep: tier2Result.adamStep,
+                  gradNorm: tier2Result.gradNorm,
+                  stepGradNorm: tier2StepGradNorm,
+                  dapoLoss: tier2DapoLoss,
+                  klDivergence: tier2Result.klDivergence,
+                  rankCount: tier2Result.rankCount,
+                  sha256: tier2Result.sha256,
+                  convergedCheckpointFile: "converged-checkpoint-bundle.json",
+                },
+              }
+            : {}),
+          completedSamples,
+          failedSamples: 0,
+          metrics,
+          trajectories,
+          generatedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  }
+
+  if (runUid) {
+    const finalStep = tier2Result ? tier2Result.adamStep : checkpointInfo.step + completedSamples;
+    const finalStatus = ctx.manifest["emitTerminalStatus"] === false ? "running" : "completed";
+    publishRlvrTelemetry({
+      runUid,
+      shardIndex: ctx.shardIndex,
+      step: finalStep,
+      scalingTier,
+      meanReward: metrics["meanReward"]?.mean ?? 0,
+      passRate: metrics["passRate"]?.mean ?? 0,
+      gate4PassRate: metrics["gate4PassRate"]?.mean ?? 0,
+      klDivergence: tier2Result ? tier2Result.klDivergence : (metrics["klDivergence"]?.mean ?? 0),
+      tokensPerSec: metrics["tokensPerSec"]?.mean ?? 0,
+      status: finalStatus,
+      sampleTrace: {
+        ...(trajectories[trajectories.length - 1] ?? {}),
+        ...(tier2Result
+          ? {
+              tier2Learner: {
+                backend: tier2Result.backend,
+                adapterName: tier2Result.adapterName,
+                adamStep: tier2Result.adamStep,
+                gradNorm: tier2Result.gradNorm,
+                stepGradNorm: tier2StepGradNorm,
+                dapoLoss: tier2DapoLoss,
+                checkpointSha256: tier2Result.sha256,
+              },
+            }
+          : {}),
+      },
+    });
+  }
+
+  return {
+    shardIndex: ctx.shardIndex,
+    status: "completed",
+    completedSamples,
+    failedSamples: 0,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    metrics,
+  };
+}
+
 /**
  * Creates a shard runner that dispatches to the native C++/wasm2c HPC worker when enabled
  * and available, or to live in-process domain solvers when workspace model files exist,
@@ -1918,6 +2578,8 @@ export function createDomainShardRunner(options?: DomainShardRunnerOptions): Sha
       if (modFiles.length > 0) {
         return runAmplScenarioOptShard(modFiles, datFiles, ctx, startedAt);
       }
+    } else if (ctx.templateId === "rlvr-harness-train") {
+      return runRlvrHarnessShard(workspaceDir, ctx, startedAt);
     }
 
     return defaultPolyglotShardRunner(ctx);

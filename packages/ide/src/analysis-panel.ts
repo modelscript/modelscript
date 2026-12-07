@@ -262,7 +262,7 @@ export class AnalysisPanel {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${this.panel.webview.cspSource} data: blob:; style-src ${this.panel.webview.cspSource} 'unsafe-inline'; script-src ${this.panel.webview.cspSource} 'nonce-${nonce}'; connect-src ${this.panel.webview.cspSource} https: http: data: blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${this.panel.webview.cspSource} data: blob:; style-src ${this.panel.webview.cspSource} 'unsafe-inline'; script-src ${this.panel.webview.cspSource} 'nonce-${nonce}'; connect-src ${this.panel.webview.cspSource} https: http://localhost:* http://127.0.0.1:* data: blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BLT Structural Analysis</title>
   <style>
@@ -300,7 +300,7 @@ export class AnalysisPanel {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; connect-src 'self' ${webview.cspSource} http: https: ws: wss: data: blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; connect-src 'self' ${webview.cspSource} https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* data: blob:;">
   <title>Analysis</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }

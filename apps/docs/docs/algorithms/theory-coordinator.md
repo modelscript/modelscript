@@ -1,6 +1,6 @@
 ---
 title: Nelson-Oppen Theory Combination & SMT Solvers
-description: Academic foundations and ModelScript modifications for Nelson-Oppen DPLL(T) theory combination across 22 engineering and SMT oracles, CDCL SAT, Craig interpolation, HC4 contractors, STL robustness, and constrained zonotopes.
+description: Academic foundations and ModelScript modifications for Nelson-Oppen DPLL(T) theory combination across {{metrics.engineeringTheoryOracles}} engineering and SMT oracles ({{metrics.theoryOracles}} total domain oracles), CDCL SAT, Craig interpolation, HC4 contractors, STL robustness, and constrained zonotopes.
 ---
 
 # Nelson-Oppen Theory Combination & SMT Solvers
@@ -24,7 +24,7 @@ description: Academic foundations and ModelScript modifications for Nelson-Oppen
 
 Proves cross-domain assertions spanning discrete architectural modes, differential equations, interval constraints, 3D CAD collisions, classical SMT theories (arrays, bit-vectors, strings), and industrial safety envelopes.
 
-- **Modifications**: Combines classical SMT theories with specialized engineering domains across **22 domain theory oracles** (matching [Multi-Domain Theory Coordinator](../architecture/theory-coordinator.md)) over the canonical `TheoryDomain` union (`"ontology" | "constraint" | "abstract_domain" | "continuous_safety" | "dynamic_simulation" | "spatial_physics" | "algebraic" | "custom"`); integrates learned conflict clause propagation with Salsa query invalidation:
+- **Modifications**: Combines classical SMT theories with specialized engineering domains across **{{metrics.engineeringTheoryOracles}} engineering & SMT domain theory oracles** ({{metrics.theoryOracles}} total exported domain oracles, matching [Multi-Domain Theory Coordinator](../architecture/theory-coordinator.md)) over the canonical `TheoryDomain` union (`"ontology" | "constraint" | "abstract_domain" | "continuous_safety" | "dynamic_simulation" | "spatial_physics" | "algebraic" | "custom"`); integrates learned conflict clause propagation with Salsa query invalidation:
 
 | #   | Theory Oracle                      | `TheoryDomain`       | Primary Decision / Propagation Procedure                                                                                                                 |
 | :-- | :--------------------------------- | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |

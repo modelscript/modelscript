@@ -348,6 +348,7 @@ const FAIL_CLOSED_EXPERIMENTAL_FLAGS: ReadonlySet<string> = new Set([
   "digital_thread_explorer",
   "inspector_rtm_contracts",
   "cad_variable_bindings",
+  "cad_direct_editing",
   "live_sim",
 ]);
 
@@ -395,7 +396,7 @@ function getPreAlphaFlagKeys(): ReadonlySet<string> {
   return preAlphaFlagKeysCache;
 }
 
-function isDefaultHostFlagEnabled(flag: string | readonly string[]): boolean {
+export function isDefaultHostFlagEnabled(flag: string | readonly string[]): boolean {
   if (Array.isArray(flag)) {
     return (flag as readonly string[]).some((k) => isDefaultHostFlagEnabled(k));
   }
@@ -448,28 +449,54 @@ function getEditorHostContext(): React.Context<EditorHostAdapter> {
 
 const EditorHostContext = getEditorHostContext();
 
+const HOST_CONFIG_STACK_SYMBOL = Symbol.for("@modelscript/editor/lspHostConfigStack");
+const HOST_TRANSPORT_STACK_SYMBOL = Symbol.for("@modelscript/editor/lspTransportStack");
+
+function getHostConfigStack(): Array<{ id: symbol; config: EditorLspHostConfig }> {
+  const g = globalThis as Record<symbol, Array<{ id: symbol; config: EditorLspHostConfig }> | undefined>;
+  if (!g[HOST_CONFIG_STACK_SYMBOL]) g[HOST_CONFIG_STACK_SYMBOL] = [];
+  return g[HOST_CONFIG_STACK_SYMBOL]!;
+}
+
+function getHostTransportStack(): Array<{ id: symbol; transport: EditorLspTransport }> {
+  const g = globalThis as Record<symbol, Array<{ id: symbol; transport: EditorLspTransport }> | undefined>;
+  if (!g[HOST_TRANSPORT_STACK_SYMBOL]) g[HOST_TRANSPORT_STACK_SYMBOL] = [];
+  return g[HOST_TRANSPORT_STACK_SYMBOL]!;
+}
+
 export const EditorHostProvider: React.FC<{
   host: EditorHostAdapter;
   children: React.ReactNode;
 }> = ({ host, children }) => {
   useEffect(() => {
-    setActiveEditorLspHostConfig({
+    const id = Symbol("EditorHostProviderConfig");
+    const config: EditorLspHostConfig = {
       lspBasePath: host.lspBasePath,
       disableRemoteLookups: host.disableRemoteLookups,
       enableLocalStdlibs: host.enableLocalStdlibs,
       registryUrl: host.registryUrl,
       maxCachedLanguages: host.maxCachedLanguages,
-    });
+    };
+    const stack = getHostConfigStack();
+    stack.push({ id, config });
+    setActiveEditorLspHostConfig(config);
     return () => {
-      setActiveEditorLspHostConfig(null);
+      const idx = stack.findIndex((e) => e.id === id);
+      if (idx !== -1) stack.splice(idx, 1);
+      setActiveEditorLspHostConfig(stack.length > 0 ? stack[stack.length - 1]!.config : null);
     };
   }, [host.lspBasePath, host.disableRemoteLookups, host.enableLocalStdlibs, host.registryUrl, host.maxCachedLanguages]);
 
   useEffect(() => {
     if (!host.lspTransport) return;
+    const id = Symbol("EditorHostProviderTransport");
+    const stack = getHostTransportStack();
+    stack.push({ id, transport: host.lspTransport });
     setActiveEditorLspTransport(host.lspTransport);
     return () => {
-      setActiveEditorLspTransport(null);
+      const idx = stack.findIndex((e) => e.id === id);
+      if (idx !== -1) stack.splice(idx, 1);
+      setActiveEditorLspTransport(stack.length > 0 ? stack[stack.length - 1]!.transport : null);
     };
   }, [host.lspTransport]);
 

@@ -210,7 +210,9 @@ services:
       - PORT=3001
       - MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
       - STORAGE_DIR=/app/apps/api/storage
+      - UPLOAD_DIR=/app/apps/api/uploads
       - MSX_EDITION=${MSX_EDITION:-ee}
+      - MSX_BUILD_SHA=${MSX_BUILD_SHA:-${IMAGE_TAG:-}}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
       - TRUST_PROXY=true
@@ -428,7 +430,9 @@ services:
       - NODE_ENV=production
       - PORT=3001
       - STORAGE_DIR=/app/apps/api/storage
+      - UPLOAD_DIR=/app/apps/api/uploads
       - MSX_EDITION=ce
+      - MSX_BUILD_SHA=${MSX_BUILD_SHA:-${IMAGE_TAG:-}}
       - TRUST_PROXY=true
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:3000}
       - FEDERATION_MODE=${FEDERATION_MODE:-disabled}
@@ -494,6 +498,7 @@ services:
       target: cli-ee
     environment:
       - MSX_EDITION=${MSX_EDITION:-ee}
+      - MSX_BUILD_SHA=${MSX_BUILD_SHA:-${IMAGE_TAG:-}}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
 
@@ -505,6 +510,7 @@ services:
       target: cli-ce
     environment:
       - MSX_EDITION=ce
+      - MSX_BUILD_SHA=${MSX_BUILD_SHA:-${IMAGE_TAG:-}}
 
   appliance:
     image: ghcr.io/modelscript/appliance:${IMAGE_TAG:-latest}
@@ -537,8 +543,10 @@ services:
       - NODE_ENV=production
       - PORT=8080
       - STORAGE_DIR=/app/apps/api/storage
+      - UPLOAD_DIR=/app/apps/api/uploads
       - NODE_OPTIONS=${NODE_OPTIONS:---max-old-space-size=3072}
       - MSX_EDITION=${MSX_EDITION:-ee}
+      - MSX_BUILD_SHA=${MSX_BUILD_SHA:-${IMAGE_TAG:-}}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}

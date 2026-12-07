@@ -7,17 +7,17 @@ description: "Overview of the modelscript (msx) command-line interface, global o
 
 The `@modelscript/cli` package provides two identical binary executables: `modelscript` and its shorthand alias `msx`. The command-line interface serves as the primary headless automation driver for compiling, simulating, verifying, linting, rendering, and orchestrating polyglot engineering systems across local workspaces, CI/CD pipelines, and cloud HPC clusters.
 
-## Installation
+## Installation & Running
 
-You can run the CLI directly via `npx @modelscript/cli`, or install it globally for system-wide `msx` access:
+You can run `msx` directly using the continuously built `:latest` Docker image, or build it locally from source:
 
 ```bash
-# Run directly without global install
-npx @modelscript/cli --help
+# Run directly via Docker (continuously built from main)
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/modelscript/cli-ce:latest --help
 
-# Install globally
-npm install -g @modelscript/cli
-msx --version
+# Or build locally from the monorepo
+pnpm install && pnpm --filter @modelscript/cli run build
+node apps/cli/dist/main.js --version
 ```
 
 ## Global Options & Environment Variables
@@ -30,7 +30,7 @@ The CLI parser (`apps/cli/src/main.ts`) intercepts global execution flags prior 
 | :---------- | :-------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--daemon`  | `boolean` | Route command execution through the persistent background compiler daemon (`~/.modelscript/daemon.sock`) to bypass cold-start WASM initialization and reuse warm Salsa caches. |
 | `--help`    | `boolean` | Display usage information and command-specific options.                                                                                                                        |
-| `--version` | `boolean` | Print the installed `@modelscript/cli` semantic version.                                                                                                                       |
+| `--version` | `boolean` | Print the installed `@modelscript/cli` build SHA or package version.                                                                                                           |
 
 ### Environment Variables
 

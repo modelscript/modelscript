@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { parseObjMesh } from "@modelscript/cad";
+import { parseObjMesh, parseObjMeshGroups } from "@modelscript/cad";
 import assert from "node:assert/strict";
 import nodeFs from "node:fs";
 import path from "node:path";
@@ -322,6 +322,9 @@ describe("Modelica.Mechanics.MultiBody.Visualizers Extraction & Procedural Meshe
       assert.ok(parsed.vertices.length >= 9, `Expected triangles for ${uri}`);
       assert.equal(parsed.vertices.length, parsed.normals.length, `Normals length mismatch for ${uri}`);
       assert.ok(parsed.indices.length > 0 && parsed.indices.length % 3 === 0);
+      const groups = parseObjMeshGroups(objSource);
+      assert.ok(groups.length >= 1, `Expected OBJ mesh groups for ${uri}`);
+      assert.ok(groups[0]!.vertices.length >= 9, `Expected group triangles for ${uri}`);
     }
 
     const fs = new NodeFileSystem();

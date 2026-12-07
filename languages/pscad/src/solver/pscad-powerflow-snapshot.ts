@@ -98,6 +98,7 @@ function normalizeToEmtInput(raw: EmtNetlist | EmtNetlistInput): {
     secondaryKv: Number(t["secondaryKv"] ?? t["primaryKv"] ?? 230),
     mvaRating: Number(t["mvaRating"] ?? 100),
     leakageReactancePu: Number(t["leakageReactancePu"] ?? 0.08),
+    resistancePu: typeof t["resistancePu"] === "number" ? t["resistancePu"] : undefined,
     tapPu: typeof t["tapRatio"] === "number" && t["tapRatio"] > 0 ? t["tapRatio"] : 1.0,
     windingConnection: (t["windingConnection"] as "Yg-Yg" | "Yg-D" | "D-Yg" | "D-D" | undefined) ?? "Yg-Yg",
   }));
@@ -108,8 +109,8 @@ function normalizeToEmtInput(raw: EmtNetlist | EmtNetlistInput): {
     vPeakKv: Number(s["vPeakKv"] ?? 0),
     frequencyHz: Number(s["frequencyHz"] ?? 60),
     phaseDeg: typeof s["phaseRad"] === "number" ? (s["phaseRad"] * 180) / Math.PI : Number(s["phaseDeg"] ?? 0),
-    rOhm: Number(s["rSourceOhm"] ?? s["rOhm"] ?? 0.5),
-    lHenry: Number(s["lSourceH"] ?? s["lHenry"] ?? 0.005),
+    rSourceOhm: Number(s["rSourceOhm"] ?? s["rOhm"] ?? 0.5),
+    lSourceH: Number(s["lSourceH"] ?? s["lHenry"] ?? 0.005),
   }));
 
   return {

@@ -8,6 +8,9 @@
   "exports": {
     "./assembly/*": "./assembly/*"
   },
+  "scripts": {
+    "test": "node ../../scripts/ci/test-runner.js"
+  },
   "modelscript": {
     "tier": "beta",
     "category": "core"

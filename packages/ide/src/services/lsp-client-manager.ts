@@ -107,53 +107,7 @@ export function buildDynamicDocumentSelector(
     (context.extension?.packageJSON?.contributes?.languages as
       { id: string; extensions?: string[] | undefined }[] | undefined) || [];
   const dynamicLanguageSelectors: ({ language: string } | { pattern: string })[] = [];
-  const allExts: string[] = [
-    "mo",
-    "mos",
-    "sysml",
-    "sysml2",
-    "step",
-    "stp",
-    "p21",
-    "owl",
-    "ttl",
-    "ofn",
-    "csv",
-    "scad",
-    "cfg",
-    "cfd",
-    "cfgt",
-    "su2",
-    "inp",
-    "fea",
-    "inpt",
-    "bdf",
-    "calc",
-    "run",
-    "sub",
-    "geom",
-    "trax",
-    "wheel",
-    "spck",
-    "sim",
-    "mbs",
-    "c",
-    "h",
-    "g01",
-    "g02",
-    "rasgeo",
-    "ocpp",
-    "oadr",
-    "tgh",
-    "dis",
-    "dis6",
-    "npf",
-    "wel",
-    "landgem",
-    "lfg",
-    "biogas",
-    "gtfs",
-  ];
+  const allExts: string[] = [];
 
   if (contributedLanguages.length > 0) {
     for (const lang of contributedLanguages) {
@@ -168,28 +122,20 @@ export function buildDynamicDocumentSelector(
       }
     }
   } else {
+    allExts.push("mo", "mos", "sysml", "sysml2", "step", "stp", "p21", "owl", "ttl", "ofn", "scad");
     dynamicLanguageSelectors.push(
       { language: "modelica" },
       { language: "sysml" },
       { language: "sysml2" },
       { language: "step" },
       { language: "owl2" },
-      { language: "csv" },
       { language: "scad" },
-      { language: "cfd" },
-      { language: "fea" },
-      { language: "c" },
-      { language: "hec-ras" },
-      { language: "ocpp" },
-      { language: "openadr" },
-      { language: "tough" },
-      { language: "modflow" },
-      { language: "landgem" },
-      { language: "gtfs" },
     );
   }
 
-  dynamicLanguageSelectors.push({ pattern: `**/*.{${allExts.join(",")}}` });
+  if (allExts.length > 0) {
+    dynamicLanguageSelectors.push({ pattern: `**/*.{${allExts.join(",")}}` });
+  }
   return dynamicLanguageSelectors;
 }
 
@@ -496,7 +442,8 @@ export class LspClientManager implements vscode.Disposable {
           extensionUri: this.context.extensionUri.toString(),
           registryUrl: isAirgapped()
             ? ""
-            : vscode.workspace.getConfiguration("modelscript").get("registryUrl") ||
+            : vscode.workspace.getConfiguration("modelscript").get("registry.url") ||
+              vscode.workspace.getConfiguration("modelscript").get("registryUrl") ||
               (typeof location !== "undefined" &&
               (location.hostname === "localhost" || location.hostname === "127.0.0.1")
                 ? `${location.protocol}//${location.hostname}:3001`

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { EditorHostProvider, registerEditorLanguageUi, type EditorHostAdapter } from "@modelscript/editor";
+import {
+  EditorHostProvider,
+  isDefaultHostFlagEnabled,
+  registerEditorLanguageUi,
+  type EditorHostAdapter,
+} from "@modelscript/editor";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import { uint8ArrayToBase64 } from "@modelscript/editor/workbench/util/file-drop-utils";
 import {
@@ -29,7 +34,7 @@ import {
   LANGUAGE_STENCILS,
   LANGUAGE_TOOLBAR_BUTTONS,
 } from "virtual:modelscript-language-ui";
-import { isCadVariableBindingsEnabled } from "../data/feature-flags";
+import { isCadVariableBindingsEnabled, isHpcModeEnabled } from "../data/feature-flags";
 
 registerEditorLanguageUi({
   editorPanels: EDITOR_PANEL_LOADERS,
@@ -60,6 +65,19 @@ export interface DocsEditorMountProps {
   editorKey?: string | number | undefined;
   simulateTriggerCount?: number | undefined;
   revealRange?: { startLine: number; endLine: number; seq: number } | undefined;
+  externalCadComponents?: unknown[] | undefined;
+  externalVerificationOverlay?: unknown | null | undefined;
+  externalGhostPoseSamples?: unknown[] | undefined;
+  externalAnimationController?: unknown | null | undefined;
+  enableCadDirectEditing?: boolean | undefined;
+  onCadPartSelect?: ((partName: string) => void) | undefined;
+  onExternalCadGizmoCommit?:
+    | ((payload: {
+        componentName: string;
+        delta: [number, number, number];
+        newPosition: [number, number, number];
+      }) => void)
+    | undefined;
   onCodeChange?: ((code: string) => void) | undefined;
   onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
@@ -96,6 +114,7 @@ export interface DocsEditorMountHandle {
 function resolveLspBasePath(explicit?: string): string {
   if (explicit) return explicit;
   const rawBase = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(/\/$/, "");
+  if (!rawBase || rawBase === ".") return "/lsp";
   return `${rawBase}/lsp`;
 }
 
@@ -120,7 +139,7 @@ function buildDocsHost(isDark: boolean, lspBasePath: string, registryUrl?: strin
       return keys.every((k) => {
         if (k === "vr_rotunda" || k === "ml_arena") return false;
         if (k === "cad_variable_bindings") return isCadVariableBindingsEnabled;
-        return true;
+        return isDefaultHostFlagEnabled(k);
       });
     },
     featureFlags: {
@@ -148,7 +167,18 @@ function buildDocsHost(isDark: boolean, lspBasePath: string, registryUrl?: strin
     disableRemoteLookups: true,
     enableLocalStdlibs: false,
     maxCachedLanguages: 8,
-    notify: () => {},
+    notify: (message, level = "info") => {
+      if (level === "error") {
+        console.error(`[ModelScript Docs] ${message}`);
+      } else if (level === "warning") {
+        console.warn(`[ModelScript Docs] ${message}`);
+      } else {
+        console.info(`[ModelScript Docs] ${message}`);
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("modelscript:editor-notify", { detail: { level, message } }));
+      }
+    },
   };
 }
 
@@ -345,6 +375,29 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
                     colorMode={colorMode}
                     simulateTriggerCount={props.simulateTriggerCount}
                     revealRange={props.revealRange}
+                    externalCadComponents={
+                      props.externalCadComponents as React.ComponentProps<
+                        typeof ModelScriptEditor
+                      >["externalCadComponents"]
+                    }
+                    externalVerificationOverlay={
+                      props.externalVerificationOverlay as React.ComponentProps<
+                        typeof ModelScriptEditor
+                      >["externalVerificationOverlay"]
+                    }
+                    externalGhostPoseSamples={
+                      props.externalGhostPoseSamples as React.ComponentProps<
+                        typeof ModelScriptEditor
+                      >["externalGhostPoseSamples"]
+                    }
+                    externalAnimationController={
+                      props.externalAnimationController as React.ComponentProps<
+                        typeof ModelScriptEditor
+                      >["externalAnimationController"]
+                    }
+                    enableCadDirectEditing={props.enableCadDirectEditing ?? false}
+                    onCadPartSelect={props.onCadPartSelect}
+                    onExternalCadGizmoCommit={props.onExternalCadGizmoCommit}
                     onCodeChange={props.onCodeChange}
                     onUpdateProjectFile={props.onUpdateProjectFile}
                     onSelectProjectFile={props.onSelectProjectFile}
@@ -401,6 +454,7 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
                       }
                       staticDatasetsUrl={props.slmDatasetsUrl}
                       embeddedLandingMode={true}
+                      hpcModeEnabled={isHpcModeEnabled}
                       colorMode={colorMode}
                       onModelRegistered={props.onModelRegistered}
                       onLoadSource={props.onLoadGeneratedSource}
@@ -868,4 +922,164 @@ export async function runLocalTrainedModelChat(params: {
     modelName: wrapped.modelName,
     ...(verifier ? { reward: bestReward, passedGates: bestGates, candidatesEvaluated: nCandidates } : {}),
   };
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Physical AI 6-DOF Arm Demo Helpers (lazy-loaded with docs-editor chunk)
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function getArm6DofDemoAssets() {
+  const sim = await import("@modelscript/simulate");
+  return {
+    mjcfXml: sim.ARM6DOF_MJCF_XML,
+    pickPlaceMjcfXml: sim.ARM6DOF_PICK_PLACE_MJCF_XML,
+    pickPlaceSpaceAnchor: sim.ARM6DOF_PICK_PLACE_SPACE_ANCHOR,
+    actuatorModelica: sim.ARM6DOF_ACTUATOR_MODELICA,
+    safetySysml: sim.ARM6DOF_SAFETY_SYSML,
+    jointNames: sim.ARM6DOF_JOINT_NAMES,
+    goalPos: sim.ARM6DOF_GOAL_POS,
+    minClearanceM: sim.ARM6DOF_MIN_CLEARANCE_M,
+  };
+}
+
+export async function parseArm6DofFileOverrides(files: {
+  mjcfXml?: string;
+  actuatorModelica?: string;
+  safetySysml?: string;
+}) {
+  const { parseArm6DofOverridesFromFiles } = await import("@modelscript/simulate");
+  return parseArm6DofOverridesFromFiles(files);
+}
+
+export async function encodeArm6DofBinaryOnnx(
+  onnx: import("@modelscript/simulate").OnnxGraphExport,
+): Promise<Uint8Array> {
+  const { encodeBinaryOnnxModelProto } = await import("@modelscript/simulate");
+  return encodeBinaryOnnxModelProto(onnx);
+}
+
+export async function createArm6DofAnimationController() {
+  const { AnimationController } = await import("@modelscript/cad-viewer/animation-controller");
+  return new AnimationController();
+}
+
+export async function buildArm6DofRolloutOverlay(
+  rollout: import("@modelscript/simulate").MujocoRolloutResult,
+  spaceAnchor?: import("@modelscript/simulate").SpaceAnchorManifest,
+) {
+  const { toMujocoVerification3DOverlay } = await import("@modelscript/cad-viewer");
+  return toMujocoVerification3DOverlay(rollout, spaceAnchor);
+}
+
+export async function buildArm6DofPoseComponents(
+  q: readonly number[],
+  opts?: {
+    violation?: boolean;
+    goalReached?: boolean;
+    goalPos?: readonly [number, number, number];
+    keepOutMin?: readonly [number, number, number];
+    keepOutMax?: readonly [number, number, number];
+    preset?: "reach_avoid" | "pick_place";
+    ghostJointAngles?: readonly number[];
+    pokeArrow?: { bodyName: string; force: readonly [number, number, number] };
+  },
+) {
+  const { buildArm6DofCadComponents } = await import("@modelscript/cad-viewer");
+  return buildArm6DofCadComponents(q, opts);
+}
+
+export async function runArm6DofMujocoTrain(
+  options: {
+    mujocoWasmUrl?: string;
+    seed?: number;
+    iterations?: number;
+    mjcfXml?: string;
+    goalPos?: readonly [number, number, number];
+    keepOutMin?: readonly [number, number, number];
+    keepOutMax?: readonly [number, number, number];
+    thresholds?: Partial<import("@modelscript/simulate").Arm6DofContractThresholds>;
+    onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
+  },
+  onProgress?: (metric: import("@modelscript/simulate").PolicyTrainStepMetric) => void,
+) {
+  const { trainMujocoPolicyAsync } = await import("@modelscript/cad-viewer");
+  return trainMujocoPolicyAsync(options, onProgress);
+}
+
+export async function runArm6DofMujocoVerify(options: {
+  reluLayers: import("@modelscript/formal").DenseReluLayer[];
+  enableFault?: boolean;
+  enableCbfShield?: boolean;
+  mjcfXml?: string;
+  goalPos?: readonly [number, number, number];
+  keepOutMin?: readonly [number, number, number];
+  keepOutMax?: readonly [number, number, number];
+  thresholds?: Partial<import("@modelscript/simulate").Arm6DofContractThresholds>;
+  mujocoWasmUrl?: string;
+  onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
+}) {
+  const { verifyMujocoPolicyAsync } = await import("@modelscript/cad-viewer");
+  return verifyMujocoPolicyAsync(options);
+}
+
+export async function runArm6DofSingleRollout(options: {
+  mjcfXml?: string;
+  spaceAnchor?: import("@modelscript/simulate").SpaceAnchorManifest;
+  policySpec?: import("@modelscript/cad-viewer").MujocoArm6DofPolicySpec;
+  mujocoWasmUrl?: string;
+  durationSec?: number;
+  onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
+}) {
+  const [{ runMujocoRolloutAsync }, { ARM6DOF_MJCF_XML, ARM6DOF_SPACE_ANCHOR }] = await Promise.all([
+    import("@modelscript/cad-viewer"),
+    import("@modelscript/simulate"),
+  ]);
+  const bundle = await runMujocoRolloutAsync(
+    {
+      mjcfXml: options.mjcfXml ?? ARM6DOF_MJCF_XML,
+      spaceAnchor: options.spaceAnchor ?? ARM6DOF_SPACE_ANCHOR,
+      durationSec: options.durationSec ?? 1.4,
+      dt: 0.01,
+      substeps: 2,
+    },
+    undefined,
+    options.mujocoWasmUrl,
+    options.onStatus,
+    options.policySpec ?? { mode: "untrained" },
+  );
+  return bundle;
+}
+
+export async function runArm6DofPokeWrench(options: {
+  mjcfXml?: string;
+  spaceAnchor?: import("@modelscript/simulate").SpaceAnchorManifest;
+  policySpec?: import("@modelscript/cad-viewer").MujocoArm6DofPolicySpec;
+  mujocoWasmUrl?: string;
+  forkTimeSec?: number;
+  bodyName?: string;
+  force?: [number, number, number];
+  wrenchDurationSec?: number;
+  durationSec?: number;
+  onStatus?: (status: import("@modelscript/cad-viewer").MujocoWasmLoadStatus) => void;
+}) {
+  const [{ pokeArm6DofWrenchAsync }, { ARM6DOF_MJCF_XML, ARM6DOF_SPACE_ANCHOR }] = await Promise.all([
+    import("@modelscript/cad-viewer"),
+    import("@modelscript/simulate"),
+  ]);
+  return pokeArm6DofWrenchAsync({
+    config: {
+      mjcfXml: options.mjcfXml ?? ARM6DOF_MJCF_XML,
+      spaceAnchor: options.spaceAnchor ?? ARM6DOF_SPACE_ANCHOR,
+      durationSec: options.durationSec ?? 1.4,
+      dt: 0.01,
+      substeps: 2,
+    },
+    policySpec: options.policySpec ?? { mode: "untrained" },
+    forkTimeSec: options.forkTimeSec ?? 0.35,
+    bodyName: options.bodyName ?? "forearm",
+    force: options.force ?? [0, -25, 10],
+    wrenchDurationSec: options.wrenchDurationSec ?? 0.25,
+    mujocoWasmUrl: options.mujocoWasmUrl,
+    onStatus: options.onStatus,
+  });
 }

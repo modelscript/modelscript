@@ -503,6 +503,7 @@ export abstract class LibraryDatabaseAdminFacade extends LibraryDatabaseFederati
     approvedBy: number | null = null,
   ): {
     success: boolean;
+    alreadyApproved?: boolean | undefined;
     submission?: WaitlistSubmissionRow | undefined;
     inviteCode?: string | undefined;
   } {

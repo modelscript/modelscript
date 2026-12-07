@@ -2,7 +2,8 @@
 
 import type { AmplOptimizationResults } from "@modelscript/ampl/ui/AmplOptimizationResults";
 import type { DynamicBindingConfig, GdtOverlayPayload, Verification3DOverlayPayload } from "@modelscript/cad";
-import {
+import type {
+  CadComponent,
   CadParameterItem,
   CalloutPin3D,
   CameraTour,
@@ -17,8 +18,6 @@ import {
   CommitShellPayload,
   CommitSketchPayload,
   GizmoCommitPayload,
-  runMujocoRolloutAsync,
-  type CadComponent,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { computeCadSafeInsets } from "@modelscript/cad-viewer/viewport-safe-area";
@@ -31,15 +30,8 @@ import type {
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/eda/ecad";
-import { GALLERY_COMPONENTS } from "@modelscript/rotunda/componentGalleryCatalog";
-import { diagramPaletteToGalleryCatalog } from "@modelscript/rotunda/spatial-diagram-state";
-import {
-  buildRotundaCanvasDocument,
-  type RotundaCadPartInput,
-  type RotundaModelEntry,
-  type RotundaModelKind,
-} from "@modelscript/rotunda/types";
-import { parseSpaceAnchorManifest, type EnsembleResult, type GhostPoseSample } from "@modelscript/simulate";
+import type { RotundaCadPartInput, RotundaModelEntry, RotundaModelKind } from "@modelscript/rotunda/types";
+import type { EnsembleResult, GhostPoseSample } from "@modelscript/simulate";
 import { PulseIcon, StackIcon, TableIcon, WorkflowIcon, type Icon } from "@primer/octicons-react";
 import { Breadcrumbs, UnderlineNav } from "@primer/react";
 import type { editor } from "monaco-editor";
@@ -70,6 +62,12 @@ import { StarterGalleryView } from "./visualizer/StarterGalleryView";
 import { VisualizerFloatingToolbar } from "./visualizer/VisualizerFloatingToolbar";
 import { VisualizerInspectorSection } from "./visualizer/VisualizerInspectorSection";
 import { extractNodeDuplicateInfo, VisualizerPropertiesDrawer } from "./visualizer/VisualizerPropertiesDrawer";
+
+type RotundaRuntimeHelpers = {
+  GALLERY_COMPONENTS: typeof import("@modelscript/rotunda/componentGalleryCatalog").GALLERY_COMPONENTS;
+  diagramPaletteToGalleryCatalog: typeof import("@modelscript/rotunda/spatial-diagram-state").diagramPaletteToGalleryCatalog;
+  buildRotundaCanvasDocument: typeof import("@modelscript/rotunda/types").buildRotundaCanvasDocument;
+};
 
 const Cad3DVisualizerSection = React.lazy(() =>
   import("./visualizer/Cad3DVisualizerSection").then((m) => ({
@@ -179,6 +177,8 @@ export interface EditorVisualizerPaneProps {
     Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }> | undefined;
   animationMode: "stopped" | "playing" | "paused" | "live";
   animationControllerRef: React.RefObject<AnimationController | null>;
+  externalAnimationController?: AnimationController | null | undefined;
+  enableCadDirectEditing?: boolean | undefined;
   diagramEditorRef?: React.RefObject<DiagramEditorHandle | null> | undefined;
   diagramData: DiagramDataProp;
   selectedTreeClassName: string | null;
@@ -353,6 +353,9 @@ export interface EditorVisualizerPaneProps {
         className: string;
       }
     | undefined;
+  externalCadComponents?: CadComponent[] | undefined;
+  externalVerificationOverlay?: Verification3DOverlayPayload | null | undefined;
+  externalGhostPoseSamples?: GhostPoseSample[] | undefined;
 }
 
 const isSplit = (v: EditorView) => v === EditorView.SPLIT_COLUMNS || v === EditorView.SPLIT_ROWS;
@@ -384,6 +387,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   showCadView,
   setShowCadView,
   cadComponents,
+  externalCadComponents,
+  externalVerificationOverlay,
+  externalGhostPoseSamples,
   isCadLoading,
   cadCameraTour = null,
   cadCallouts = null,
@@ -401,6 +407,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   gdtOverlay = null,
   animationMode,
   animationControllerRef,
+  externalAnimationController,
+  enableCadDirectEditing,
   diagramEditorRef,
   diagramData,
   selectedTreeClassName,
@@ -540,6 +548,10 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       codeSnapshot: string;
       spaceAnchorId?: string | undefined;
     }) => {
+      const [{ parseSpaceAnchorManifest }, { runMujocoRolloutAsync }] = await Promise.all([
+        import("@modelscript/simulate"),
+        import("@modelscript/cad-viewer"),
+      ]);
       const anchorRaw = projectFiles?.["space.anchor.json"] ?? projectFiles?.["harness/space.anchor.json"];
       let spaceAnchor: ReturnType<typeof parseSpaceAnchorManifest> | undefined;
       if (anchorRaw) {
@@ -711,6 +723,30 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   const setShowAnalysisView = controlledSetShowAnalysisView ?? setInternalShowAnalysisView;
   const [internalShowVrRotunda, setInternalShowVrRotunda] = useState(false);
   const showVrRotunda = hasVrRotunda && Boolean(controlledIsVrMode ?? internalShowVrRotunda);
+  const [rotundaHelpers, setRotundaHelpers] = useState<RotundaRuntimeHelpers | null>(null);
+  useEffect(() => {
+    if (!showVrRotunda || rotundaHelpers) return;
+    let cancelled = false;
+    void Promise.all([
+      import("@modelscript/rotunda/componentGalleryCatalog"),
+      import("@modelscript/rotunda/spatial-diagram-state"),
+      import("@modelscript/rotunda/types"),
+    ])
+      .then(([galleryMod, spatialMod, typesMod]) => {
+        if (cancelled) return;
+        setRotundaHelpers({
+          GALLERY_COMPONENTS: galleryMod.GALLERY_COMPONENTS,
+          diagramPaletteToGalleryCatalog: spatialMod.diagramPaletteToGalleryCatalog,
+          buildRotundaCanvasDocument: typesMod.buildRotundaCanvasDocument,
+        });
+      })
+      .catch(() => {
+        // Defer handling until VR mode retry
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showVrRotunda, rotundaHelpers]);
   useEffect(() => {
     onStudioActiveChange?.(Boolean(showAnalysisView && !showVrRotunda && inspectorSubtab === "studio"));
   }, [onStudioActiveChange, showAnalysisView, showVrRotunda, inspectorSubtab]);
@@ -1075,7 +1111,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       window.location.pathname.startsWith("/sketch") ||
       window.location.pathname.startsWith("/editor"));
 
-  const supports3dView = activeLangInfo.supports3d || cadComponents.length > 0 || Boolean(vtkBuffer);
+  const resolvedCadComponents =
+    externalCadComponents && externalCadComponents.length > 0 ? externalCadComponents : cadComponents;
+  const supports3dView = activeLangInfo.supports3d || resolvedCadComponents.length > 0 || Boolean(vtkBuffer);
   const centerViewTabs = useMemo(() => {
     const tabs: Array<{
       id: "diagram" | "simulation" | "3d" | "inspector";
@@ -1091,7 +1129,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     if (supports3dView) {
       tabs.push({
         id: "3d",
-        label: cadComponents.length > 0 || vtkBuffer ? `3D (${cadComponents.length || 1})` : "3D",
+        label: resolvedCadComponents.length > 0 || vtkBuffer ? `3D (${resolvedCadComponents.length || 1})` : "3D",
         icon: StackIcon,
       });
     }
@@ -1111,7 +1149,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     activeLangInfo.supportsDiagram,
     activeLangInfo.supportsSimulation,
     supports3dView,
-    cadComponents.length,
+    resolvedCadComponents.length,
     vtkBuffer,
     translations.diagram,
     translations.simulation,
@@ -1330,8 +1368,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   }, [localSimulationData, selectedSimulationVariables]);
 
   const rotundaLibraryCatalog = useMemo(() => {
-    if (lspPaletteCategories.length === 0) return GALLERY_COMPONENTS;
-    return diagramPaletteToGalleryCatalog(
+    if (!rotundaHelpers) return undefined;
+    if (lspPaletteCategories.length === 0) return rotundaHelpers.GALLERY_COMPONENTS;
+    return rotundaHelpers.diagramPaletteToGalleryCatalog(
       {
         categories: lspPaletteCategories.map((c) => ({
           name: c.label,
@@ -1346,9 +1385,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
         })),
       },
       dialect || "modelica",
-      GALLERY_COMPONENTS,
+      rotundaHelpers.GALLERY_COMPONENTS,
     );
-  }, [lspPaletteCategories, dialect]);
+  }, [rotundaHelpers, lspPaletteCategories, dialect]);
 
   const rotundaLibraryProvider = useMemo(() => {
     if (!documentUri) return undefined;
@@ -1370,7 +1409,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   }, [documentUri]);
 
   const rotundaDocument = useMemo(() => {
-    const doc = buildRotundaCanvasDocument({
+    if (!rotundaHelpers) return undefined;
+    const doc = rotundaHelpers.buildRotundaCanvasDocument({
       title: rotundaTitle,
       languageId: dialect || "modelica",
       artifactUri: activeFileName || documentUri,
@@ -1393,6 +1433,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     }
     return doc;
   }, [
+    rotundaHelpers,
     rotundaTitle,
     dialect,
     activeFileName,
@@ -2644,7 +2685,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             showVrRotunda={showVrRotunda}
             setShowVrRotunda={setShowVrRotunda}
             openVrRotunda={openVrRotunda}
-            cadComponents={cadComponents}
+            cadComponents={resolvedCadComponents}
             isCadLoading={Boolean(isCadLoading || isLoadingModel)}
             cadCameraTour={cadCameraTour}
             cadCallouts={cadCallouts}
@@ -2665,6 +2706,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             selectedComponentProperties={selectedComponentProperties}
             colorMode={colorMode}
             animationControllerRef={animationControllerRef}
+            externalAnimationController={externalAnimationController}
+            enableCadDirectEditing={enableCadDirectEditing}
             simulationVariables={simulationVariables}
             selectedSimulationVariables={selectedSimulationVariables}
             onToggleSimulationVariable={onToggleSimulationVariable}
@@ -2742,8 +2785,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             onSimulate={onSimulate}
             ensembleResult={ensembleResult}
             onSelectEnsembleTime={onSelectTime}
-            verificationOverlay={mujocoPreviewOverlay}
-            ghostPoseSamples={mujocoPreviewGhosts}
+            verificationOverlay={externalVerificationOverlay ?? mujocoPreviewOverlay}
+            ghostPoseSamples={externalGhostPoseSamples ?? mujocoPreviewGhosts}
             scadSource={isScadActive ? editorValue : undefined}
             onScadParamChange={isScadActive ? handleScadParamChange : undefined}
             onScadReset={isScadActive ? handleScadReset : undefined}

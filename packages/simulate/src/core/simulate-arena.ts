@@ -140,6 +140,8 @@ const cachedPantelidesMeta = new WeakMap<
   { allStates: Set<number>; stateSelectionMap: Map<number, number> }
 >();
 
+const cachedScalarizedArenaMap = new WeakMap<DAEBuilder, { arena: DAEBuilder; overridesKey: string }>();
+
 /**
  * Arena-native DAE/ODE simulation engine operating directly on linear-memory `DAEBuilder` structures.
  *
@@ -531,52 +533,65 @@ export class ArenaSimulator {
     this.discreteEventEpoch = allocateDiscreteEventEpoch();
     this.algebraicSolver.resetWarmStart();
     this.eliminatedDerVars.clear();
+    const origArena = this.arena;
     const preOverrides = this.parameters.size > 0 ? new Map(this.parameters) : null;
+    const overridesKey = preOverrides
+      ? Array.from(preOverrides.entries())
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, v]) => `${k}=${v}`)
+          .join("|")
+      : "";
 
-    let hasPreservedArrays = hasArrayEquations(this.arena);
-    if (!hasPreservedArrays) {
-      for (let i = 0; i < this.arena.varCount; i++) {
-        if (!this.arena.isVarRemoved(i) && this.arena.getVarShape(i).length > 0) {
-          hasPreservedArrays = true;
-          break;
+    const cachedScalarized = cachedScalarizedArenaMap.get(origArena);
+    if (cachedScalarized && cachedScalarized.overridesKey === overridesKey) {
+      this.arena = cachedScalarized.arena;
+    } else {
+      let hasPreservedArrays = hasArrayEquations(this.arena);
+      if (!hasPreservedArrays) {
+        for (let i = 0; i < this.arena.varCount; i++) {
+          if (!this.arena.isVarRemoved(i) && this.arena.getVarShape(i).length > 0) {
+            hasPreservedArrays = true;
+            break;
+          }
         }
       }
-    }
-    if (hasPreservedArrays) {
-      if (detectPreservedVectorODE(this.arena, this.parameters, this.vectorStates, preOverrides)) {
-        this.isVectorMode = true;
-        return;
+      if (hasPreservedArrays) {
+        if (detectPreservedVectorODE(this.arena, this.parameters, this.vectorStates, preOverrides)) {
+          this.isVectorMode = true;
+          return;
+        }
+        promoteInitialIfArrayEqsArena(this.arena);
+        pruneSpuriousZeroFlowConnectEqsArena(this.arena);
+        // Repair dropped Vectors.interpolate (`-1` branches in BearingFriction/SupportFriction)
+        // before `scalarizeArena` clones invalid `-1` subexpressions into `0`.
+        lowerVectorsInterpolateInArena(this.arena, this.parameters);
+        this.arena = (scalarizeArena as (arena: DAEBuilder, forceFullScalarize?: boolean) => DAEBuilder)(
+          this.arena,
+          false,
+        );
+        expandPreservedArraysAndCallsArena(this.arena);
+        materializeNonParamBindingsArena(this.arena);
+        lowerMatchedBranchIfEquationsArena(this.arena);
+        // Skip WASM dae_foldConstantsEx here: fold.ts resolveNameExprToVarId falls back to
+        // data1u < varCount when lookupVariableByName fails (e.g. built-in "time"), which
+        // corrupts "time" into an unrelated variable/parameter if its interner ID < varCount.
+        // Passing a stub db forces TS-only folding (without needing a full SymbolIndex).
+        foldArenaConstants(
+          this.arena,
+          { query: () => null } as unknown as Parameters<typeof foldArenaConstants>[1],
+          undefined,
+          false,
+          4,
+        );
+        eliminateArenaAliases(this.arena);
+      } else {
+        pruneSpuriousZeroFlowConnectEqsArena(this.arena);
+        lowerMatchedBranchIfEquationsArena(this.arena);
       }
-      promoteInitialIfArrayEqsArena(this.arena);
-      pruneSpuriousZeroFlowConnectEqsArena(this.arena);
-      // Repair dropped Vectors.interpolate (`-1` branches in BearingFriction/SupportFriction)
-      // before `scalarizeArena` clones invalid `-1` subexpressions into `0`.
-      lowerVectorsInterpolateInArena(this.arena, this.parameters);
-      this.arena = (scalarizeArena as (arena: DAEBuilder, forceFullScalarize?: boolean) => DAEBuilder)(
-        this.arena,
-        false,
-      );
-      expandPreservedArraysAndCallsArena(this.arena);
-      materializeNonParamBindingsArena(this.arena);
-      lowerMatchedBranchIfEquationsArena(this.arena);
-      // Skip WASM dae_foldConstantsEx here: fold.ts resolveNameExprToVarId falls back to
-      // data1u < varCount when lookupVariableByName fails (e.g. built-in "time"), which
-      // corrupts "time" into an unrelated variable/parameter if its interner ID < varCount.
-      // Passing a stub db forces TS-only folding (without needing a full SymbolIndex).
-      foldArenaConstants(
-        this.arena,
-        { query: () => null } as unknown as Parameters<typeof foldArenaConstants>[1],
-        undefined,
-        false,
-        4,
-      );
-      eliminateArenaAliases(this.arena);
-    } else {
-      pruneSpuriousZeroFlowConnectEqsArena(this.arena);
-      lowerMatchedBranchIfEquationsArena(this.arena);
-    }
 
-    ArenaSimulator.installIsolateCollisionGuard(this.arena);
+      ArenaSimulator.installIsolateCollisionGuard(this.arena);
+      cachedScalarizedArenaMap.set(origArena, { arena: this.arena, overridesKey });
+    }
     const simArena = this.arena as SimDAEBuilder;
     const cachedPrep = simArena._cachedSimPrep;
     const canUseCachedPrep =
@@ -2712,6 +2727,7 @@ export class ArenaSimulator {
       solver?: ArenaCpuSolver | undefined;
       atol?: number | undefined;
       rtol?: number | undefined;
+      maxWallMs?: number | undefined;
       outputStringIds?: number[] | undefined;
       stlMonitors?: OnlineSTLMonitor[] | undefined;
       earlyTerminateOnViolation?: boolean | undefined;
@@ -3053,6 +3069,7 @@ export class ArenaSimulator {
       solver?: ArenaCpuSolver | undefined;
       atol?: number | undefined;
       rtol?: number | undefined;
+      maxWallMs?: number | undefined;
       outputStringIds?: number[] | undefined;
     },
   ) {

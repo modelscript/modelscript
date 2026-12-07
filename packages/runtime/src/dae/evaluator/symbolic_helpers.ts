@@ -702,7 +702,7 @@ function resolvePathFromScope(
     let cur: SymbolEntry | undefined = sym;
     for (let pi = parts.length - 1 - idxFromEnd; pi >= 0; pi--) {
       if (!cur || cur.name !== parts[pi]) return false;
-      cur = cur.parentId !== null ? db.symbol(cur.parentId) ?? undefined : undefined;
+      cur = cur.parentId !== null ? (db.symbol(cur.parentId) ?? undefined) : undefined;
     }
     return true;
   };
@@ -926,7 +926,7 @@ function evalModelicaConstTextExpr(
     if (peek() === "not") {
       consume();
       const v = parseRel();
-      return v === null ? null : !Boolean(v);
+      return v === null ? null : !v;
     }
     return parseRel();
   };
@@ -1127,13 +1127,7 @@ function evalModArgValue(
     const fields = new Map<string, ArenaValue>();
     for (const nArg of arg.nestedArgs) {
       if (!nArg.name) continue;
-      const nv = evalModArgValue(
-        db,
-        nArg,
-        nArg.evaluationScopeId ?? evalScopeId,
-        onlyConstants,
-        visitedSyms,
-      );
+      const nv = evalModArgValue(db, nArg, nArg.evaluationScopeId ?? evalScopeId, onlyConstants, visitedSyms);
       if (nv !== null) fields.set(nArg.name, nv);
     }
     return { __kind: "object", fields };
@@ -1199,7 +1193,8 @@ export function resolveQueryDbSymbolValue(
     visitedSyms.add(resolved.id);
     try {
       const mod = db.query<QueryModResultLike | null>("effectiveModification", resolved.id);
-      const evalScope = mod?.bindingExpression?.evaluationScopeId ?? mod?.evaluationScopeId ?? resolved.parentId ?? scopeId;
+      const evalScope =
+        mod?.bindingExpression?.evaluationScopeId ?? mod?.evaluationScopeId ?? resolved.parentId ?? scopeId;
       if (mod?.bindingExpression?.text) {
         const val = evalModelicaConstTextExpr(mod.bindingExpression.text, (ident) =>
           resolveQueryDbSymbolValue(db, evalScope ?? undefined, ident, onlyConstants, visitedSyms),

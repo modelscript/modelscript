@@ -81,9 +81,11 @@
     var links = document.querySelectorAll('link[rel="icon"]');
     for (var i = 0; i < links.length; i++) {
       var link = links[i];
+      var href = link.getAttribute("href") || "";
       if (
         link.getAttribute("type") === "image/svg+xml" ||
-        (link.getAttribute("href") || "").indexOf("modelscript") !== -1
+        href.indexOf("modelscript") !== -1 ||
+        href.indexOf("ms-logo") !== -1
       ) {
         link.setAttribute("type", "image/png");
         link.setAttribute("href", iconHref);

@@ -1,9 +1,9 @@
 ---
-title: "LS-DYNA / DYNA3D (.k)"
+title: "LS-DYNA / DYNA3D-Compatible Explicit FEA (.k)"
 description: "Explicit dynamics finite-element keyword deck & CFL solver"
 ---
 
-# LS-DYNA / DYNA3D (`.k`)
+# LS-DYNA / DYNA3D-Compatible Explicit FEA (`.k`)
 
 **Package:** `@modelscript/lsdyna` · **Maturity:** `Pre-Alpha` · **Extensions:** `.k`
 

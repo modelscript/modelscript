@@ -9,7 +9,32 @@ import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { moderatorAuth, staffAuth, type AdminRouteContext } from "./admin-helpers.js";
+import {
+  isFullAdminRequest,
+  moderatorAuth,
+  parsePositiveIntId,
+  staffAuth,
+  type AdminRouteContext,
+} from "./admin-helpers.js";
+
+const VALID_MODERATION_ACTIONS = new Set([
+  "none",
+  "delete_post",
+  "quarantine_resource",
+  "silence_post",
+  "mark_sensitive",
+  "silence_domain",
+  "suspend_domain",
+  "freeze_user",
+  "suspend_user",
+  "restore_user",
+]);
+
+function isValidDomainHost(domain: string): boolean {
+  const clean = domain.trim().toLowerCase();
+  if (!clean || clean.length > 253 || /[\s,;/\\@]/.test(clean)) return false;
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(clean);
+}
 
 const CONTENT_REPORT_SCHEMA = {
   type: "object",
@@ -233,7 +258,11 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
       },
     },
     ({ req, params, body, res, send }) => {
-      const reportId = Number(params.id);
+      const reportId = parsePositiveIntId(params.id);
+      if (!reportId) {
+        res.status(400).json({ error: "Invalid report ID" });
+        return;
+      }
       const {
         status,
         resolutionNotes,
@@ -248,11 +277,29 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         res.status(400).json({ error: "Status must be 'resolved' or 'dismissed'" });
         return;
       }
+      if (action !== undefined && (typeof action !== "string" || !VALID_MODERATION_ACTIONS.has(action))) {
+        res.status(400).json({ error: "Invalid moderation action" });
+        return;
+      }
+      if (status === "dismissed" && action && action !== "none") {
+        res.status(400).json({ error: "Destructive moderation actions cannot be executed when dismissing a report" });
+        return;
+      }
 
       try {
         const report = database.getContentReport(reportId);
         if (!report) {
           res.status(404).json({ error: "Report not found" });
+          return;
+        }
+        if (report.status === "resolved" || report.status === "dismissed") {
+          res.status(409).json({ error: `Report has already been ${report.status}` });
+          return;
+        }
+
+        const callerIsAdmin = isFullAdminRequest(req);
+        if ((action === "silence_domain" || action === "suspend_domain") && !callerIsAdmin) {
+          res.status(403).json({ error: "Administrator privileges required to silence or suspend federated domains." });
           return;
         }
 
@@ -262,102 +309,118 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         const targetUserId = report.post_author_id ?? report.target_user_id ?? null;
         const preDeletePost = report.post_id ? database.getPost(report.post_id) : null;
 
-        // Execute moderation action if specified
-        if (action === "delete_post" && report.post_id) {
-          const deleteResult = database.deletePost(report.post_id);
-          if (deleteResult.apId) {
-            tombstoneActivity = {
-              "@context": "https://www.w3.org/ns/activitystreams",
-              id: `${deleteResult.apId}#delete`,
-              type: "Delete",
-              actor: `${process.env["PUBLIC_URL"] || "https://modelscript.net"}/actor`,
-              to: ["https://www.w3.org/ns/activitystreams#Public"],
-              object: deleteResult.apId,
-            };
-            if (deleteResult.authorId) {
-              const fedWorker = worker || new FederationWorker(database);
-              fedWorker.enqueueActivityBroadcast(tombstoneActivity, deleteResult.authorId);
+        // Execute moderation action if specified (only when status === "resolved")
+        if (status === "resolved") {
+          if (action === "delete_post" && report.post_id) {
+            const deleteResult = database.deletePost(report.post_id);
+            if (deleteResult.apId) {
+              tombstoneActivity = {
+                "@context": "https://www.w3.org/ns/activitystreams",
+                id: `${deleteResult.apId}#delete`,
+                type: "Delete",
+                actor: `${process.env["PUBLIC_URL"] || "https://modelscript.net"}/actor`,
+                to: ["https://www.w3.org/ns/activitystreams#Public"],
+                object: deleteResult.apId,
+              };
+              if (deleteResult.authorId) {
+                const fedWorker = worker || new FederationWorker(database);
+                fedWorker.enqueueActivityBroadcast(tombstoneActivity, deleteResult.authorId);
+              }
             }
-          }
-        } else if (action === "quarantine_resource") {
-          const resType = report.target_type || (report.post_id ? "post" : "package");
-          const resId = report.target_resource_id || (report.post_id ? String(report.post_id) : `report-${reportId}`);
-          database.quarantineResource({
-            resourceType: resType,
-            resourceId: resId,
-            reason: resolutionNotes || report.reason,
-            quarantinedBy: req.user?.id ?? null,
-          });
-        } else if (action === "silence_post" && report.post_id) {
-          database.silencePost(report.post_id, true);
-        } else if (action === "mark_sensitive" && report.post_id) {
-          database.markPostSensitive(
-            report.post_id,
-            true,
-            (typeof contentWarning === "string" && contentWarning.trim()) || resolutionNotes || report.reason,
-          );
-        } else if (action === "silence_domain" || action === "suspend_domain") {
-          const targetTier = action === "suspend_domain" ? "suspend" : "silence";
-          const inferredDomain =
-            (typeof explicitDomain === "string" && explicitDomain.trim()) ||
-            report.author_domain ||
-            (report.author_username && report.author_username.includes("@")
-              ? report.author_username.split("@").pop()
-              : undefined);
-          if (inferredDomain) {
-            database.setDomainTier(
-              inferredDomain,
-              targetTier,
-              resolutionNotes || `Report #${reportId}: ${report.reason}`,
+          } else if (action === "quarantine_resource") {
+            const resType = report.target_type || (report.post_id ? "post" : "package");
+            const resId = report.target_resource_id || (report.post_id ? String(report.post_id) : `report-${reportId}`);
+            database.quarantineResource({
+              resourceType: resType,
+              resourceId: resId,
+              reason: resolutionNotes || report.reason,
+              quarantinedBy: req.user?.id ?? null,
+            });
+          } else if (action === "silence_post" && report.post_id) {
+            database.silencePost(report.post_id, true);
+          } else if (action === "mark_sensitive" && report.post_id) {
+            database.markPostSensitive(
+              report.post_id,
+              true,
+              (typeof contentWarning === "string" && contentWarning.trim()) || resolutionNotes || report.reason,
             );
+          } else if (action === "silence_domain" || action === "suspend_domain") {
+            const targetTier = action === "suspend_domain" ? "suspend" : "silence";
+            const inferredDomain =
+              (typeof explicitDomain === "string" && explicitDomain.trim()) ||
+              report.author_domain ||
+              (report.author_username && report.author_username.includes("@")
+                ? report.author_username.split("@").pop()
+                : undefined);
+            if (inferredDomain) {
+              if (!isValidDomainHost(inferredDomain)) {
+                res.status(400).json({ error: "Invalid domain hostname" });
+                return;
+              }
+              database.setDomainTier(
+                inferredDomain,
+                targetTier,
+                resolutionNotes || `Report #${reportId}: ${report.reason}`,
+              );
+              database.logAudit({
+                actorId: req.user?.id || null,
+                action: `federation_tier_${targetTier}`,
+                resourceType: "domain",
+                resourceId: inferredDomain.toLowerCase(),
+                ipAddress: getClientIp(req),
+                details: { domain: inferredDomain, tier: targetTier, reportId, reason: resolutionNotes },
+              });
+            }
+          } else if ((action === "freeze_user" || action === "suspend_user") && targetUserId) {
+            const targetUser = database.getUserById(targetUserId);
+            if (
+              targetUser &&
+              (targetUser.account_type === "admin" || targetUser.account_type === "moderator") &&
+              !callerIsAdmin
+            ) {
+              res.status(403).json({
+                error: "Moderators cannot freeze or suspend administrator or moderator accounts.",
+              });
+              return;
+            }
+            const newStatus = action === "suspend_user" ? "suspended" : "frozen";
+            database.moderateUserAccount(targetUserId, {
+              status: newStatus,
+              revokeSessions: true,
+            });
             database.logAudit({
               actorId: req.user?.id || null,
-              action: `federation_tier_${targetTier}`,
-              resourceType: "domain",
-              resourceId: inferredDomain.toLowerCase(),
+              action: `user_${newStatus}`,
+              resourceType: "user",
+              resourceId: String(targetUserId),
               ipAddress: getClientIp(req),
-              details: { domain: inferredDomain, tier: targetTier, reportId, reason: resolutionNotes },
+              details: { userId: targetUserId, status: newStatus, reportId, reason: resolutionNotes },
+            });
+          } else if (action === "restore_user" && targetUserId) {
+            const targetUser = database.getUserById(targetUserId);
+            if (
+              targetUser &&
+              (targetUser.account_type === "admin" || targetUser.account_type === "moderator") &&
+              !callerIsAdmin
+            ) {
+              res.status(403).json({
+                error: "Moderators cannot restore administrator or moderator accounts.",
+              });
+              return;
+            }
+            database.moderateUserAccount(targetUserId, {
+              status: "active",
+              revokeSessions: false,
+            });
+            database.logAudit({
+              actorId: req.user?.id || null,
+              action: "user_restored_appeal",
+              resourceType: "user",
+              resourceId: String(targetUserId),
+              ipAddress: getClientIp(req),
+              details: { userId: targetUserId, status: "active", reportId, reason: resolutionNotes },
             });
           }
-        } else if ((action === "freeze_user" || action === "suspend_user") && targetUserId) {
-          const targetUser = database.getUserById(targetUserId);
-          const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
-          if (
-            targetUser &&
-            (targetUser.account_type === "admin" || targetUser.account_type === "moderator") &&
-            !callerIsAdmin
-          ) {
-            res.status(403).json({
-              error: "Moderators cannot freeze or suspend administrator or moderator accounts.",
-            });
-            return;
-          }
-          const newStatus = action === "suspend_user" ? "suspended" : "frozen";
-          database.moderateUserAccount(targetUserId, {
-            status: newStatus,
-            revokeSessions: true,
-          });
-          database.logAudit({
-            actorId: req.user?.id || null,
-            action: `user_${newStatus}`,
-            resourceType: "user",
-            resourceId: String(targetUserId),
-            ipAddress: getClientIp(req),
-            details: { userId: targetUserId, status: newStatus, reportId, reason: resolutionNotes },
-          });
-        } else if (action === "restore_user" && targetUserId) {
-          database.moderateUserAccount(targetUserId, {
-            status: "active",
-            revokeSessions: false,
-          });
-          database.logAudit({
-            actorId: req.user?.id || null,
-            action: "user_restored_appeal",
-            resourceType: "user",
-            resourceId: String(targetUserId),
-            ipAddress: getClientIp(req),
-            details: { userId: targetUserId, status: "active", reportId, reason: resolutionNotes },
-          });
         }
 
         // Send automated security_alert notification to affected user when enforcement or restoration occurs
@@ -393,10 +456,10 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
               ? report.author_username.split("@").pop()
               : undefined);
 
-          if (remoteDomain) {
+          if (remoteDomain && isValidDomainHost(remoteDomain)) {
             const baseUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
             const flagId = `${baseUrl}/flags/${reportId}-${Date.now()}`;
-            const targetInbox = fedInfo?.inbox_url || `https://${remoteDomain}/inbox`;
+            const targetInbox = fedInfo?.inbox_url || `https://${remoteDomain.trim().toLowerCase()}/inbox`;
             const targetObjects: string[] = [];
 
             if (fedInfo?.actor_url) {
@@ -519,96 +582,152 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         res.status(400).json({ error: "reportIds must be a non-empty array" });
         return;
       }
+      if (reportIds.length > 100) {
+        res.status(400).json({ error: "reportIds cannot exceed 100 items per batch" });
+        return;
+      }
       if (status !== "resolved" && status !== "dismissed") {
         res.status(400).json({ error: "Status must be 'resolved' or 'dismissed'" });
         return;
       }
+      if (action !== undefined && (typeof action !== "string" || !VALID_MODERATION_ACTIONS.has(action))) {
+        res.status(400).json({ error: "Invalid moderation action" });
+        return;
+      }
+      if (status === "dismissed" && action && action !== "none") {
+        res.status(400).json({ error: "Destructive moderation actions cannot be executed when dismissing reports" });
+        return;
+      }
+
+      const callerIsAdmin = isFullAdminRequest(req);
+      if ((action === "silence_domain" || action === "suspend_domain") && !callerIsAdmin) {
+        res.status(403).json({ error: "Administrator privileges required to silence or suspend federated domains." });
+        return;
+      }
 
       try {
-        let resolvedCount = 0;
-        for (const rawId of reportIds) {
-          const id = Number(rawId);
-          if (!Number.isFinite(id)) continue;
-          const report = database.getContentReport(id);
-          if (!report) continue;
+        const validIds = reportIds.map((rawId) => parsePositiveIntId(rawId)).filter((id): id is number => id !== null);
+        const targetReports = validIds
+          .map((id) => database.getContentReport(id))
+          .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
+        // Pre-validate all permissions before mutating any row
+        for (const report of targetReports) {
           const targetUserId = report.post_author_id ?? report.target_user_id ?? null;
-
-          if (action === "delete_post" && report.post_id) {
-            database.deletePost(report.post_id);
-          } else if (action === "silence_post" && report.post_id) {
-            database.silencePost(report.post_id, true);
-          } else if (action === "mark_sensitive" && report.post_id) {
-            database.markPostSensitive(
-              report.post_id,
-              true,
-              (typeof contentWarning === "string" && contentWarning.trim()) || resolutionNotes || report.reason,
-            );
-          } else if ((action === "freeze_user" || action === "suspend_user") && targetUserId) {
-            const targetUser = database.getUserById(targetUserId);
-            const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
-            if (
-              targetUser &&
-              (targetUser.account_type === "admin" || targetUser.account_type === "moderator") &&
-              !callerIsAdmin
-            ) {
-              res.status(403).json({
-                error: "Moderators cannot freeze or suspend administrator or moderator accounts.",
-              });
-              return;
-            }
-            database.moderateUserAccount(targetUserId, {
-              status: action === "suspend_user" ? "suspended" : "frozen",
-              revokeSessions: true,
-            });
-          } else if (action === "restore_user" && targetUserId) {
-            const targetUser = database.getUserById(targetUserId);
-            const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
-            if (
-              targetUser &&
-              (targetUser.account_type === "admin" || targetUser.account_type === "moderator") &&
-              !callerIsAdmin
-            ) {
-              res.status(403).json({
-                error: "Moderators cannot restore administrator or moderator accounts.",
-              });
-              return;
-            }
-            database.moderateUserAccount(targetUserId, {
-              status: "active",
-              revokeSessions: false,
-            });
-          } else if ((action === "silence_domain" || action === "suspend_domain") && report.author_domain) {
-            database.setDomainTier(
-              report.author_domain,
-              action === "suspend_domain" ? "suspend" : "silence",
-              resolutionNotes || `Bulk report #${id}`,
-            );
-          }
-
           if (
+            status === "resolved" &&
             targetUserId &&
-            action &&
-            ["delete_post", "silence_post", "mark_sensitive", "freeze_user", "suspend_user", "restore_user"].includes(
-              action,
-            )
+            (action === "freeze_user" || action === "suspend_user" || action === "restore_user")
           ) {
-            database.createNotification(
-              targetUserId,
-              req.user?.id || targetUserId,
-              "security_alert",
-              action === "delete_post" ? null : (report.post_id ?? null),
-              {
-                moderationAction: action,
-                reportId: id,
-                reason: resolutionNotes || report.reason,
-                canAppeal: action !== "restore_user",
-              },
-            );
+            const targetUser = database.getUserById(targetUserId);
+            if (
+              targetUser &&
+              (targetUser.account_type === "admin" || targetUser.account_type === "moderator") &&
+              !callerIsAdmin
+            ) {
+              res.status(403).json({
+                error:
+                  action === "restore_user"
+                    ? "Moderators cannot restore administrator or moderator accounts."
+                    : "Moderators cannot freeze or suspend administrator or moderator accounts.",
+              });
+              return;
+            }
           }
+        }
 
-          if (database.resolveContentReport(id, status, resolutionNotes, action || "none")) {
-            resolvedCount++;
+        const pendingTombstones: { activity: Record<string, unknown>; authorId: number }[] = [];
+
+        const resolvedCount = database.db.transaction(() => {
+          let count = 0;
+          for (const report of targetReports) {
+            const id = report.id;
+            const targetUserId = report.post_author_id ?? report.target_user_id ?? null;
+
+            if (status === "resolved") {
+              if (action === "delete_post" && report.post_id) {
+                const deleteResult = database.deletePost(report.post_id);
+                if (deleteResult.apId && deleteResult.authorId) {
+                  pendingTombstones.push({
+                    authorId: deleteResult.authorId,
+                    activity: {
+                      "@context": "https://www.w3.org/ns/activitystreams",
+                      id: `${deleteResult.apId}#delete`,
+                      type: "Delete",
+                      actor: `${process.env["PUBLIC_URL"] || "https://modelscript.net"}/actor`,
+                      to: ["https://www.w3.org/ns/activitystreams#Public"],
+                      object: deleteResult.apId,
+                    },
+                  });
+                }
+              } else if (action === "silence_post" && report.post_id) {
+                database.silencePost(report.post_id, true);
+              } else if (action === "mark_sensitive" && report.post_id) {
+                database.markPostSensitive(
+                  report.post_id,
+                  true,
+                  (typeof contentWarning === "string" && contentWarning.trim()) || resolutionNotes || report.reason,
+                );
+              } else if ((action === "freeze_user" || action === "suspend_user") && targetUserId) {
+                database.moderateUserAccount(targetUserId, {
+                  status: action === "suspend_user" ? "suspended" : "frozen",
+                  revokeSessions: true,
+                });
+              } else if (action === "restore_user" && targetUserId) {
+                database.moderateUserAccount(targetUserId, {
+                  status: "active",
+                  revokeSessions: false,
+                });
+              } else if (
+                (action === "silence_domain" || action === "suspend_domain") &&
+                report.author_domain &&
+                isValidDomainHost(report.author_domain)
+              ) {
+                database.setDomainTier(
+                  report.author_domain,
+                  action === "suspend_domain" ? "suspend" : "silence",
+                  resolutionNotes || `Bulk report #${id}`,
+                );
+              }
+
+              if (
+                targetUserId &&
+                action &&
+                [
+                  "delete_post",
+                  "silence_post",
+                  "mark_sensitive",
+                  "freeze_user",
+                  "suspend_user",
+                  "restore_user",
+                ].includes(action)
+              ) {
+                database.createNotification(
+                  targetUserId,
+                  req.user?.id || targetUserId,
+                  "security_alert",
+                  action === "delete_post" ? null : (report.post_id ?? null),
+                  {
+                    moderationAction: action,
+                    reportId: id,
+                    reason: resolutionNotes || report.reason,
+                    canAppeal: action !== "restore_user",
+                  },
+                );
+              }
+            }
+
+            if (database.resolveContentReport(id, status, resolutionNotes, action || "none")) {
+              count++;
+            }
+          }
+          return count;
+        })();
+
+        if (pendingTombstones.length > 0) {
+          const fedWorker = worker || new FederationWorker(database);
+          for (const t of pendingTombstones) {
+            fedWorker.enqueueActivityBroadcast(t.activity, t.authorId);
           }
         }
 
@@ -618,7 +737,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
           resourceType: "content_report",
           resourceId: `batch(${resolvedCount})`,
           ipAddress: getClientIp(req),
-          details: { reportIds, status, action, resolutionNotes, resolvedCount },
+          details: { reportIds: validIds, status, action, resolutionNotes, resolvedCount },
         });
 
         send(200, { success: true, resolvedCount, status });
@@ -754,13 +873,22 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
       },
     },
     ({ query, res, send }) => {
-      const targetType = String(query.targetType || query.target_type || "user") as "user" | "domain" | "report";
-      const targetId = String(query.targetId || query.target_id || "");
-      if (!targetId) {
-        res.status(400).json({ error: "targetId query parameter is required" });
-        return;
+      try {
+        const rawTargetType = String(query.targetType || query.target_type || "user").trim();
+        if (rawTargetType !== "user" && rawTargetType !== "domain" && rawTargetType !== "report") {
+          res.status(400).json({ error: "targetType must be 'user', 'domain', or 'report'" });
+          return;
+        }
+        const targetId = String(query.targetId || query.target_id || "").trim();
+        if (!targetId) {
+          res.status(400).json({ error: "targetId query parameter is required" });
+          return;
+        }
+        send(200, { notes: database.listStaffNotes(rawTargetType, targetId) });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] GET /admin/notes error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to list staff notes") });
       }
-      send(200, { notes: database.listStaffNotes(targetType, targetId) });
     },
   );
 
@@ -797,19 +925,45 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
       },
     },
     ({ req, body, res, send }) => {
-      if (isPublicDbModeEnabled()) {
-        res.status(403).json({ error: "Private staff notes are disabled in Public-Database Mode." });
-        return;
+      try {
+        if (isPublicDbModeEnabled()) {
+          res.status(403).json({ error: "Private staff notes are disabled in Public-Database Mode." });
+          return;
+        }
+        const actorId = req.user?.id;
+        if (!actorId) {
+          res.status(401).json({ error: "Authentication required" });
+          return;
+        }
+        const rawTargetType = String(body?.targetType || body?.target_type || "user").trim();
+        if (rawTargetType !== "user" && rawTargetType !== "domain" && rawTargetType !== "report") {
+          res.status(400).json({ error: "targetType must be 'user', 'domain', or 'report'" });
+          return;
+        }
+        const targetId = String(body?.targetId ?? body?.target_id ?? "").trim();
+        const content = String(body?.content || "").trim();
+        if (!targetId || !content) {
+          res.status(400).json({ error: "targetId and content are required" });
+          return;
+        }
+        if (content.length > 5000) {
+          res.status(400).json({ error: "Staff note content must not exceed 5000 characters" });
+          return;
+        }
+        const note = database.createStaffNote(rawTargetType, targetId, actorId, content);
+        database.logAudit({
+          actorId,
+          action: "staff_note_created",
+          resourceType: rawTargetType,
+          resourceId: targetId,
+          ipAddress: getClientIp(req),
+          details: { noteId: note.id },
+        });
+        send(201, { note });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] POST /admin/notes error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to create staff note") });
       }
-      const targetType = (body?.targetType || body?.target_type || "user") as "user" | "domain" | "report";
-      const targetId = String(body?.targetId ?? body?.target_id ?? "").trim();
-      const content = String(body?.content || "").trim();
-      if (!targetId || !content) {
-        res.status(400).json({ error: "targetId and content are required" });
-        return;
-      }
-      const note = database.createStaffNote(targetType, targetId, req.user?.id ?? 1, content);
-      send(201, { note });
     },
   );
 
@@ -841,13 +995,41 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         },
       },
     },
-    ({ params, res, send }) => {
-      const deleted = database.deleteStaffNote(Number(params.id));
-      if (!deleted) {
-        res.status(404).json({ error: "Staff note not found" });
-        return;
+    ({ req, params, res, send }) => {
+      try {
+        const noteId = parsePositiveIntId(params.id);
+        if (!noteId) {
+          res.status(400).json({ error: "Invalid staff note ID" });
+          return;
+        }
+        const callerIsAdmin = isFullAdminRequest(req);
+        const existingNote = database.db.prepare(`SELECT id, author_id FROM staff_notes WHERE id = ?`).get(noteId) as
+          { id: number; author_id: number } | undefined;
+        if (!existingNote) {
+          res.status(404).json({ error: "Staff note not found" });
+          return;
+        }
+        if (!callerIsAdmin && existingNote.author_id !== req.user?.id) {
+          res.status(403).json({ error: "Moderators can only delete their own staff notes" });
+          return;
+        }
+        const deleted = database.deleteStaffNote(noteId);
+        if (!deleted) {
+          res.status(404).json({ error: "Staff note not found" });
+          return;
+        }
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "staff_note_deleted",
+          resourceType: "staff_note",
+          resourceId: String(noteId),
+          ipAddress: getClientIp(req),
+        });
+        send(200, { success: true });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] DELETE /admin/notes/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to delete staff note") });
       }
-      send(200, { success: true });
     },
   );
 
@@ -875,8 +1057,13 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         },
       },
     },
-    ({ send }) => {
-      send(200, { filters: database.listContentFilters(null) });
+    ({ res, send }) => {
+      try {
+        send(200, { filters: database.listContentFilters(null) });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] GET /admin/filters error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to list content filters") });
+      }
     },
   );
 
@@ -923,34 +1110,71 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         },
       },
     },
-    ({ body, res, send }) => {
-      if (isPublicDbModeEnabled()) {
-        res.status(403).json({ error: "In-database content filters are disabled in Public-Database Mode." });
-        return;
+    ({ req, body, res, send }) => {
+      try {
+        if (isPublicDbModeEnabled()) {
+          res.status(403).json({ error: "In-database content filters are disabled in Public-Database Mode." });
+          return;
+        }
+        const { title, context, filter_action, filterAction, keywords, expires_at, expiresAt } = body ?? {};
+        if (!title || typeof title !== "string" || !title.trim()) {
+          res.status(400).json({ error: "Filter title is required" });
+          return;
+        }
+        const resolvedContexts = Array.isArray(context)
+          ? context.map((c) => String(c).trim())
+          : [...CONTENT_FILTER_CONTEXT_ENUM];
+        const allowedContextSet = new Set<string>(CONTENT_FILTER_CONTEXT_ENUM);
+        if (resolvedContexts.length === 0 || resolvedContexts.some((c) => !allowedContextSet.has(c))) {
+          res.status(400).json({ error: "Invalid filter context" });
+          return;
+        }
+        const resolvedAction = filter_action || filterAction || "warn";
+        if (!["warn", "hide", "drop"].includes(resolvedAction)) {
+          res.status(400).json({ error: "Invalid filter action" });
+          return;
+        }
+        const rawExpiry = expires_at ?? expiresAt ?? null;
+        if (rawExpiry !== null && rawExpiry !== "" && Number.isNaN(Date.parse(String(rawExpiry)))) {
+          res.status(400).json({ error: "expiresAt must be a valid ISO-8601 timestamp" });
+          return;
+        }
+        const rawKeywords = Array.isArray(keywords) ? keywords : [];
+        const parsedKeywords = rawKeywords
+          .map((k) => {
+            if (typeof k === "string") {
+              return { keyword: k.trim(), whole_word: true };
+            }
+            const obj = k && typeof k === "object" ? (k as { keyword?: unknown; whole_word?: unknown }) : {};
+            return { keyword: String(obj.keyword || "").trim(), whole_word: obj.whole_word !== false };
+          })
+          .filter((k) => k.keyword.length > 0);
+        if (rawKeywords.length > 0 && parsedKeywords.length === 0) {
+          res.status(400).json({ error: "Filter keywords cannot be empty strings" });
+          return;
+        }
+
+        const filter = database.createContentFilter({
+          userId: null,
+          title: title.trim(),
+          context: resolvedContexts,
+          filterAction: resolvedAction,
+          keywords: parsedKeywords,
+          expiresAt: rawExpiry ? String(rawExpiry) : null,
+        });
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "content_filter_created",
+          resourceType: "content_filter",
+          resourceId: String(filter.id),
+          ipAddress: getClientIp(req),
+          details: { title: filter.title, filterAction: resolvedAction, keywordCount: parsedKeywords.length },
+        });
+        send(201, { filter });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] POST /admin/filters error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to create content filter") });
       }
-      const { title, context, filter_action, filterAction, keywords, expires_at, expiresAt } = body ?? {};
-      if (!title || typeof title !== "string") {
-        res.status(400).json({ error: "Filter title is required" });
-        return;
-      }
-      const rawKeywords = Array.isArray(keywords) ? keywords : [];
-      const filter = database.createContentFilter({
-        userId: null,
-        title: title.trim(),
-        context: Array.isArray(context)
-          ? context.map(String)
-          : ["home", "public", "notifications", "thread", "account"],
-        filterAction: filter_action || filterAction || "warn",
-        keywords: rawKeywords.map((k) => {
-          if (typeof k === "string") {
-            return { keyword: k, whole_word: true };
-          }
-          const obj = k && typeof k === "object" ? (k as { keyword?: unknown; whole_word?: unknown }) : {};
-          return { keyword: String(obj.keyword || ""), whole_word: obj.whole_word !== false };
-        }),
-        expiresAt: expires_at ?? expiresAt ?? null,
-      });
-      send(201, { filter });
     },
   );
 
@@ -982,13 +1206,34 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         },
       },
     },
-    ({ params, res, send }) => {
-      const deleted = database.deleteContentFilter(Number(params.id), null);
-      if (!deleted) {
-        res.status(404).json({ error: "Server filter not found" });
-        return;
+    ({ req, params, res, send }) => {
+      try {
+        if (isPublicDbModeEnabled()) {
+          res.status(403).json({ error: "In-database content filters are disabled in Public-Database Mode." });
+          return;
+        }
+        const filterId = parsePositiveIntId(params.id);
+        if (!filterId) {
+          res.status(400).json({ error: "Invalid content filter ID" });
+          return;
+        }
+        const deleted = database.deleteContentFilter(filterId, null);
+        if (!deleted) {
+          res.status(404).json({ error: "Server filter not found" });
+          return;
+        }
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "content_filter_deleted",
+          resourceType: "content_filter",
+          resourceId: String(filterId),
+          ipAddress: getClientIp(req),
+        });
+        send(200, { success: true });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] DELETE /admin/filters/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to delete content filter") });
       }
-      send(200, { success: true });
     },
   );
 
@@ -1023,10 +1268,15 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
         },
       },
     },
-    ({ query, send }) => {
-      const status = typeof query.status === "string" ? query.status : undefined;
-      const limit = Math.min(100, Math.max(1, parseInt(query.limit ?? "", 10) || 50));
-      send(200, { topics: database.listTrendingTopicsForAdmin(status, limit) });
+    ({ query, res, send }) => {
+      try {
+        const status = typeof query.status === "string" ? query.status : undefined;
+        const limit = Math.min(100, Math.max(1, parseInt(query.limit ?? "", 10) || 50));
+        send(200, { topics: database.listTrendingTopicsForAdmin(status, limit) });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] GET /admin/trending error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to list trending topics") });
+      }
     },
   );
 
@@ -1068,18 +1318,35 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
       },
     },
     ({ req, params, body, res, send }) => {
-      const topicId = Number(params.id);
-      const status = body?.status || body?.review_status;
-      if (status !== "approved" && status !== "rejected" && status !== "pending") {
-        res.status(400).json({ error: "status must be 'approved', 'rejected', or 'pending'" });
-        return;
+      try {
+        const topicId = parsePositiveIntId(params.id);
+        if (!topicId) {
+          res.status(400).json({ error: "Invalid trending topic ID" });
+          return;
+        }
+        const status = body?.status || body?.review_status;
+        if (status !== "approved" && status !== "rejected" && status !== "pending") {
+          res.status(400).json({ error: "status must be 'approved', 'rejected', or 'pending'" });
+          return;
+        }
+        const updated = database.reviewTrendingTopic(topicId, status, req.user?.id ?? null);
+        if (!updated) {
+          res.status(404).json({ error: "Trending topic not found" });
+          return;
+        }
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "trending_topic_reviewed",
+          resourceType: "trending_topic",
+          resourceId: String(topicId),
+          ipAddress: getClientIp(req),
+          details: { status },
+        });
+        send(200, { success: true, topicId, status });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] PATCH /admin/trending/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to update trending topic") });
       }
-      const updated = database.reviewTrendingTopic(topicId, status, req.user?.id ?? null);
-      if (!updated) {
-        res.status(404).json({ error: "Trending topic not found" });
-        return;
-      }
-      send(200, { success: true, topicId, status });
     },
   );
 

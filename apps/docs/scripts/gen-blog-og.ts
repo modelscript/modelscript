@@ -45,12 +45,15 @@ async function main(): Promise<void> {
     tags: ["#modelica", "#wasm", "#network", "#simulation"],
   });
 
-  const { posts } = discoverPosts({ includeDrafts: true });
+  const includeDrafts = process.env["INCLUDE_DRAFTS"] === "1";
+  const { posts } = discoverPosts({ includeDrafts });
+  const expectedSlugs = new Set<string>(["index"]);
   for (const post of posts) {
     if (!post.urlSlug) continue;
     // Only skip auto-generation if the post points to a different custom OG image
     if (post.ogImageExplicit && post.ogImageExplicit !== `/blog/og/${post.urlSlug}.png`) continue;
 
+    expectedSlugs.add(post.urlSlug);
     writeCard(post.urlSlug, {
       title: post.title || post.slug,
       subtitle: post.description || "ModelScript & ModelScript Network Engineering",
@@ -61,6 +64,16 @@ async function main(): Promise<void> {
       accentSecondary: "#818cf8",
       tags: post.tags.slice(0, 4).map((t) => `#${t}`),
     });
+  }
+
+  for (const entry of fs.readdirSync(ogDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const ext = path.extname(entry.name);
+    if (ext !== ".png" && ext !== ".svg") continue;
+    const slug = entry.name.slice(0, -ext.length);
+    if (!expectedSlugs.has(slug)) {
+      fs.unlinkSync(path.join(ogDir, entry.name));
+    }
   }
 
   console.log(

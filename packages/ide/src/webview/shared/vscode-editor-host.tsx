@@ -22,20 +22,19 @@ export interface VsCodeMessageTarget {
 
 declare function acquireVsCodeApi(): VsCodeWebviewApi;
 
-let cachedVsCodeApi: VsCodeWebviewApi | null = null;
+const GLOBAL_VSCODE_API_KEY = "__msxVsCodeWebviewApi";
 
 /**
  * Safely acquires and caches the singleton VS Code webview API handle.
  * Falls back to a no-op stub when rendered outside a VS Code webview (e.g. unit tests).
  */
 export function getVsCodeWebviewApi(): VsCodeWebviewApi {
-  if (cachedVsCodeApi) return cachedVsCodeApi;
-  if (typeof acquireVsCodeApi === "function") {
-    cachedVsCodeApi = acquireVsCodeApi();
-  } else {
-    cachedVsCodeApi = { postMessage: () => undefined };
-  }
-  return cachedVsCodeApi;
+  const g = globalThis as Record<string, unknown>;
+  const existing = g[GLOBAL_VSCODE_API_KEY] as VsCodeWebviewApi | undefined;
+  if (existing) return existing;
+  const acquired = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : { postMessage: () => undefined };
+  g[GLOBAL_VSCODE_API_KEY] = acquired;
+  return acquired;
 }
 
 interface PendingRequest {

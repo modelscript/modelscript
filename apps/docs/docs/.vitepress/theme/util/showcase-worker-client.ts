@@ -37,8 +37,17 @@ function getWorker(): Worker | null {
         entry.resolve(res.result);
       }
     });
-    w.addEventListener("error", () => {
+    w.addEventListener("error", (event) => {
+      const err = new Error(event?.message || "Showcase worker crashed");
+      for (const entry of pending.values()) {
+        if (!entry.superseded) {
+          entry.reject(err);
+        }
+      }
+      pending.clear();
+      latestByChannel.clear();
       workerInstance = null;
+      w.terminate();
     });
     workerInstance = w;
     return w;

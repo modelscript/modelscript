@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed } from "vue";
+import { isEnterpriseEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
 import { useNetworkOrigin, useThemeMode, useWorkbenchUrls, withThemeParam } from "../util/network";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
@@ -10,7 +11,7 @@ const props = defineProps<{ screenMenu?: boolean }>();
 const themeMode = useThemeMode();
 const { networkOrigin } = useNetworkOrigin();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
-const networkHref = computed(() => withThemeParam(`${networkOrigin.value}/explore`, themeMode.value));
+const networkHref = computed(() => withThemeParam(`${networkOrigin.value}/packages`, themeMode.value));
 const networkLabel = computed(() => {
   try {
     const host = new URL(networkOrigin.value).host;
@@ -44,10 +45,9 @@ const columns = computed<MegaMenuColumn[]>(() => [
       {
         name: "VS Code Extension",
         tagline: "Polyglot LSP, diagnostics & simulation debugger",
-        href: "https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript",
+        href: "/guide/installation",
         icon: "code",
         accent: "#38bdf8",
-        target: "_blank",
       },
       {
         name: "Air-Gapped Appliance",
@@ -70,7 +70,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
         accent: "#818cf8",
       },
       {
-        name: "Clean-Room Libraries (93)",
+        name: `Clean-Room Libraries (${METRICS.cleanroomStdlibs})`,
         tagline: "Zero-dongle WASM physics for PSS/E, Simulink & Aspen",
         href: "/guide/cleanroom-standard-libraries",
         icon: "box",
@@ -84,7 +84,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
         accent: "#38bdf8",
       },
       {
-        name: "22-Oracle Formal Verifier",
+        name: `${METRICS.theoryOracles}-Oracle Formal Verifier`,
         tagline: "Nelson-Oppen theories, Zonotopes & abstract domains",
         href: "/architecture/theory-coordinator",
         icon: "shield",
@@ -138,18 +138,27 @@ const columns = computed<MegaMenuColumn[]>(() => [
 const feature: MegaMenuFeature = {
   eyebrow: "Physical AI & RLVR",
   title: "Turn physics into verifiable rewards",
-  body: `Run 22-oracle formal RLVR rollouts, compile 4-gate certified datasets, and expose ${METRICS.mcpTools} MCP tools across ${METRICS.languages} formats.`,
+  body: `Run ${METRICS.theoryOracles}-oracle formal RLVR rollouts, compile 4-gate certified datasets, and expose ${METRICS.mcpTools} MCP tools across ${METRICS.engineeringLanguages} engineering formats.`,
   code: "msx rlvr-serve --port 8765 --workers 8",
   ctaLabel: "Explore RLVR, Datasets & SLMs",
   ctaHref: "/guide/rlvr-and-slm",
 };
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
-  { label: "Enterprise & Sovereign Labs", href: "/enterprise", icon: "shield" },
+  ...(isEnterpriseEnabled
+    ? [{ label: "Enterprise & Sovereign Labs", href: "/enterprise", icon: "shield" as const }]
+    : []),
   { label: "Air-Gapped Appliance", href: "/guide/air-gapped-appliance", icon: "database" },
-  { label: "93 Clean-Room Libraries", href: "/guide/cleanroom-standard-libraries", icon: "box" },
+  { label: `${METRICS.cleanroomStdlibs} Clean-Room Libraries`, href: "/guide/cleanroom-standard-libraries", icon: "box" },
   { label: networkLabel.value, href: networkHref.value, icon: "globe", target: "_blank" },
   { label: "Algorithms Catalog", href: "/algorithms/overview", icon: "activity" },
+]);
+
+const activePrefixes = computed<string[]>(() => [
+  "/architecture/",
+  "/algorithms/",
+  "/network/",
+  ...(isEnterpriseEnabled ? ["/enterprise"] : []),
 ]);
 </script>
 
@@ -157,7 +166,7 @@ const footerLinks = computed<MegaMenuFooterLink[]>(() => [
   <NavMegaMenu
     menu-id="platform"
     label="Platform"
-    :active-prefixes="['/architecture/', '/algorithms/', '/network/', '/enterprise']"
+    :active-prefixes="activePrefixes"
     :columns="columns"
     :feature="feature"
     :footer-links="footerLinks"

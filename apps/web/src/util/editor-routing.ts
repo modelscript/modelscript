@@ -855,7 +855,7 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
     parsedViewConfig.title ||
     parsedViewConfig.modelName ||
     parsedViewConfig.projectTitle ||
-    (artifactId ? `Artifact_${artifactId}${ext}` : `ScratchModel${ext}`);
+    `Main${ext}`;
 
   const viewType =
     options.viewType ||

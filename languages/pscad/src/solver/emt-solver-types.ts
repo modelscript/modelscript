@@ -577,6 +577,7 @@ export interface LegacyTransformerLike {
   leakageXPu?: number | undefined;
   xLeakagePu?: number | undefined;
   leakageReactancePu?: number | undefined;
+  resistancePu?: number | undefined;
   primaryBus?: string | undefined;
   fromBus?: string | undefined;
   secondaryBus?: string | undefined;

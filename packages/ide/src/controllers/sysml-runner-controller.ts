@@ -1033,7 +1033,7 @@ export function registerSysmlRunnerCommands(
         "modelscript.sysmlVisualizer",
         `SysML v2: ${targetDef.name}`,
         vscode.ViewColumn.Beside,
-        { enableScripts: true },
+        { enableScripts: true, localResourceRoots: [] },
       );
       panel.webview.html = buildVisualizerHtml(targetDef.name, result, numericInputs);
 

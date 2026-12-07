@@ -5,7 +5,7 @@ import { DAEBuilder, type WorkspaceCstTree } from "@modelscript/runtime";
 import type { Connection, Diagnostic, TextDocumentChangeEvent, TextDocuments } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
-import { parseTreeWithXmlGuard } from "../utils/ast-utils.js";
+import { computeTreeEdit, parseTreeWithXmlGuard } from "../utils/ast-utils.js";
 import type { CadMetricsService } from "./cad-metrics-service.js";
 import type { DiagramService } from "./diagram-service.js";
 import type { DocumentManager } from "./document-manager.js";
@@ -232,7 +232,7 @@ export function createOnDidChangeContentHandler(
     }
 
     // === TIER 1: Keystroke (0ms) — Fast WASM GLR Incremental Parse + Syntax Errors ===
-    const plugin = globalLanguageRegistry.getPluginForUri(uri);
+    const plugin = globalLanguageRegistry.getPluginForUri(uri, change.document.getText());
     const isCfd = plugin?.id === "cfd" || /\.(cfg|cfgt|su2|cfd)$/i.test(uri);
     const isFea = plugin?.id === "fea" || /\.(inp|inpt|bdf|fea)$/i.test(uri);
     const isLargeStep =
@@ -263,13 +263,26 @@ export function createOnDidChangeContentHandler(
       try {
         const text = change.document.getText();
         const oldCached = documentManager.documentTrees.get(uri);
+        let incrementalEdit:
+          | {
+              startIndex: number;
+              oldEndIndex: number;
+              newEndIndex: number;
+              startPosition: { row: number; column: number };
+              oldEndPosition: { row: number; column: number };
+              newEndPosition: { row: number; column: number };
+            }
+          | undefined;
         const tree = parseTreeWithXmlGuard({
           uri,
           text,
           plugin,
           parser,
           oldCached,
-          onIncrementalEdit: (edit) => validationService.adjustDiagnostics(uri, edit),
+          onIncrementalEdit: (edit) => {
+            incrementalEdit = edit;
+            validationService.adjustDiagnostics(uri, edit);
+          },
         });
 
         if (tree) {
@@ -285,37 +298,88 @@ export function createOnDidChangeContentHandler(
             uDoc.text = text;
             uDoc.tree = wsTree;
           }
+          if (!incrementalEdit && oldCached && oldCached.text !== text) {
+            const fallbackEdit = computeTreeEdit(oldCached.text, text);
+            incrementalEdit = fallbackEdit;
+            validationService.adjustDiagnostics(uri, fallbackEdit);
+          }
+          const useRangedTier1 =
+            incrementalEdit !== undefined &&
+            Math.abs(incrementalEdit.newEndIndex - incrementalEdit.startIndex) <= 2048 &&
+            Math.abs(incrementalEdit.oldEndIndex - incrementalEdit.startIndex) <= 2048;
+          const rangeOpts = useRangedTier1
+            ? {
+                startOffset: Math.max(0, incrementalEdit!.startIndex - 256),
+                endOffset: Math.min(text.length, incrementalEdit!.newEndIndex + 256),
+              }
+            : undefined;
           const { syntaxDiags, wasmLintDiags } = validationService.collectSyntaxErrors(
             tree.rootNode,
             change.document,
             plugin,
+            rangeOpts,
           );
-          const wasmLspDiags = validationService
-            .convertWasmLintDiagnostics(wasmLintDiags, change.document, plugin, text)
-            .filter((d) => {
-              const codeStr = String(d.code ?? "").toLowerCase();
-              return (
-                codeStr !== "2002" &&
-                codeStr !== "2003" &&
-                codeStr !== "m2002" &&
-                codeStr !== "m2003" &&
-                codeStr !== "variable-not-found" &&
-                codeStr !== "class-not-found"
-              );
-            });
-          const fastDiags = deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags]);
-          const lastCount = lastSyntaxErrorsCount.get(uri) ?? 0;
+          const langId = plugin?.id ?? (change.document.languageId || "modelica");
+          const rawWasmLspDiags = validationService.convertWasmLintDiagnostics(
+            wasmLintDiags,
+            change.document,
+            plugin,
+            text,
+          );
+          const liveUnifiedIdx =
+            typeof workspaceManager?.unifiedWorkspace?.getIndex === "function"
+              ? workspaceManager.unifiedWorkspace.getIndex()
+              : undefined;
+          const liveEngine = plugin?.queryEngine ?? workspaceManager?.getQueryEngine?.(langId);
+          const wasmLspDiags =
+            liveUnifiedIdx && liveUnifiedIdx.symbols.size > 0
+              ? validationService.reconcileCrossLanguageWasmDiagnostics(
+                  rawWasmLspDiags,
+                  liveUnifiedIdx,
+                  liveEngine,
+                  null,
+                  uri,
+                  langId,
+                  text,
+                  change.document,
+                  plugin,
+                )
+              : rawWasmLspDiags.filter((d) => {
+                  const codeStr = String(d.code ?? "").toLowerCase();
+                  return (
+                    codeStr !== "2002" &&
+                    codeStr !== "2003" &&
+                    codeStr !== "m2002" &&
+                    codeStr !== "m2003" &&
+                    codeStr !== "variable-not-found" &&
+                    codeStr !== "class-not-found"
+                  );
+                });
+          const windowStartLine = rangeOpts ? change.document.positionAt(rangeOpts.startOffset).line : 0;
+          const windowEndLine = rangeOpts
+            ? change.document.positionAt(rangeOpts.endOffset).line
+            : Number.MAX_SAFE_INTEGER;
           const prevSemantic = validationService.lastSemanticDiagnostics.get(uri) || [];
+          const preservedOutsideWindow = rangeOpts
+            ? prevSemantic.filter(
+                (d) =>
+                  isFastSyntaxOrCstDiagnostic(d) &&
+                  (d.range.end.line < windowStartLine || d.range.start.line > windowEndLine),
+              )
+            : [];
+          const fastDiags = deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags, ...preservedOutsideWindow]);
+          const lastCount = lastSyntaxErrorsCount.get(uri) ?? 0;
           const hadFastDiag = lastCount > 0 || prevSemantic.some(isFastSyntaxOrCstDiagnostic);
 
-          const langId = plugin?.id ?? (change.document.languageId || "modelica");
-          // Surface fast syntax and WASM CST lint errors: clear immediately when 0, debounce by 40ms when editing
+          // Surface fast syntax and WASM CST lint errors: clear immediately when 0, debounce by 16ms when editing
           if (fastDiags.length === 0 && hadFastDiag) {
             lastSyntaxErrorsCount.set(uri, 0);
-            const cachedSemantic = validationService.applyDiagnosticFilters(
+            const filteredPrev = validationService.filterPendingStdlibDiagnostics(
               prevSemantic.filter((d) => !isFastSyntaxOrCstDiagnostic(d)),
-              { text, langId, uri },
+              langId,
+              text,
             );
+            const cachedSemantic = validationService.applyDiagnosticFilters(filteredPrev, { text, langId, uri });
             validationService.lastSemanticDiagnostics.set(uri, cachedSemantic);
             connection.sendDiagnostics({ uri, diagnostics: cachedSemantic });
           } else if (fastDiags.length > 0) {
@@ -328,13 +392,15 @@ export function createOnDidChangeContentHandler(
                 const cachedSemantic = (validationService.lastSemanticDiagnostics.get(uri) || []).filter(
                   (d) => !isFastSyntaxOrCstDiagnostic(d),
                 );
-                const allDiags = validationService.applyDiagnosticFilters(
+                const mergedDiags = validationService.filterPendingStdlibDiagnostics(
                   deduplicateAllDiagnostics([...fastDiags, ...cachedSemantic]),
-                  { text, langId, uri },
+                  langId,
+                  text,
                 );
+                const allDiags = validationService.applyDiagnosticFilters(mergedDiags, { text, langId, uri });
                 validationService.lastSemanticDiagnostics.set(uri, allDiags);
                 connection.sendDiagnostics({ uri, diagnostics: allDiags });
-              }, 40),
+              }, 16),
             );
           }
         }
@@ -350,19 +416,23 @@ export function createOnDidChangeContentHandler(
     }
 
     // === TIER 2: Short Debounce (~60ms) — Local File Index, QueryEngine Swap & Outline Update ===
-    activeShortDebounceTimers.set(
-      uri,
-      setTimeout(() => {
-        activeShortDebounceTimers.delete(uri);
-        if ((validationService.documentRevisions.get(uri) ?? 0) !== currentRevision) return;
+    // Skip when Tier 3 debounce is already short (<= 120ms) so Tier 2 does not trigger a duplicate
+    // index pass and premature projectTreeChanged -> modelscript/parse right before Tier 3 runs.
+    if (debounceMs > 120) {
+      activeShortDebounceTimers.set(
+        uri,
+        setTimeout(() => {
+          activeShortDebounceTimers.delete(uri);
+          if ((validationService.documentRevisions.get(uri) ?? 0) !== currentRevision) return;
 
-        void validationService.syncDocumentForDiagram(uri).then((didSync) => {
-          if (didSync && (validationService.documentRevisions.get(uri) ?? 0) === currentRevision) {
-            validationService.sendProjectTreeChanged(uri);
-          }
-        });
-      }, 60),
-    );
+          void validationService.syncDocumentForDiagram(uri).then((didSync) => {
+            if (didSync && (validationService.documentRevisions.get(uri) ?? 0) === currentRevision) {
+              validationService.sendProjectTreeChanged(uri);
+            }
+          });
+        }, 60),
+      );
+    }
 
     // === TIER 3: Longer Debounce — Salsa QueryEngine, Declarative Lints & Semantic Diagnostics ===
     validationService.activeValidationTimers.set(

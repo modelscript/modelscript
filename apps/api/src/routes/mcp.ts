@@ -16,10 +16,12 @@ import os from "node:os";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import { extractTrustedClientIp, isAccountBlocked, verifySessionJwt } from "../middleware/auth-middleware.js";
+import { aiChatRateLimiter } from "../middleware/rate-limiter.js";
 import { checkComputeQuota, resolveRequestUserId } from "../services/hpc/quota-guard.js";
 import { isIpInAllowlist } from "../util/cidr-matcher.js";
 
 const MAX_MCP_SESSIONS = 200;
+const MAX_MCP_SESSIONS_PER_USER = 10;
 const ALLOWED_MCP_PAT_SCOPES = new Set(["*", "admin", "mcp", "mcp:use", "mcp:tools", "mcp:read", "mcp:write"]);
 
 interface ActiveSession {
@@ -181,7 +183,7 @@ export function mcpRouter(database: LibraryDatabase): Router {
   }
 
   // POST /api/v1/mcp — Streamable HTTP MCP endpoint (stateless JSON-RPC / SSE)
-  router.post("/mcp", async (req: Request, res: Response) => {
+  router.post("/mcp", aiChatRateLimiter, async (req: Request, res: Response) => {
     const auth = resolveAuth(req);
     if (!auth.userId) {
       if (auth.status === 403) {
@@ -242,7 +244,7 @@ export function mcpRouter(database: LibraryDatabase): Router {
   });
 
   // GET /api/v1/mcp/sse — SSE handshake for MCP clients (Cursor, Claude Desktop, autonomous agents)
-  router.get("/mcp/sse", async (req: Request, res: Response) => {
+  router.get("/mcp/sse", aiChatRateLimiter, async (req: Request, res: Response) => {
     const auth = resolveAuth(req);
     if (!auth.userId) {
       if (auth.status === 403) {
@@ -265,6 +267,16 @@ export function mcpRouter(database: LibraryDatabase): Router {
     if (sessions.size >= MAX_MCP_SESSIONS) {
       res.status(429).json({
         error: "Too many active MCP sessions. Please close unused connections and try again.",
+      });
+      return;
+    }
+    let userSessionCount = 0;
+    for (const s of sessions.values()) {
+      if (s.userId === userId) userSessionCount++;
+    }
+    if (userSessionCount >= MAX_MCP_SESSIONS_PER_USER) {
+      res.status(429).json({
+        error: "Too many active MCP sessions for your account. Please close unused connections and try again.",
       });
       return;
     }

@@ -257,8 +257,8 @@ if (!self.MonacoEnvironment) {
       });
     },
   };
-  loader.config({ monaco });
 }
+loader.config({ monaco });
 
 interface DebouncedFunction<TArgs extends unknown[]> {
   (...args: TArgs): void;
@@ -455,6 +455,8 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   const editorRef = useRef<editor.ICodeEditor>(null);
   const adapterDisposableRef = useRef<IDisposable | null>(null);
   const mouseDownDisposableRef = useRef<IDisposable | null>(null);
+  const mountDisposablesRef = useRef<IDisposable[]>([]);
+  const sendVisibleRangesRef = useRef<DebouncedFunction<[]> | null>(null);
   const zonotopeActionsRef = useRef<IDisposable[]>([]);
   const gutterDecorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
   const latestHypergraphRef = useRef<EditorRelationalHypergraphRecord | null>(null);
@@ -568,42 +570,56 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     let cancelled = false;
 
     (async () => {
-      props.onProgress?.(20, "Initializing modeling & simulation engine…");
-      const connection = await startLsp(languageIdRef.current);
-      if (cancelled) return;
+      try {
+        props.onProgress?.(20, "Initializing modeling & simulation engine…");
+        const connection = await startLsp(languageIdRef.current);
+        if (cancelled) return;
 
-      props.onProgress?.(40, "Connecting editor to compiler runtime…");
+        props.onProgress?.(40, "Connecting editor to compiler runtime…");
 
-      // Register Monaco providers that proxy to the LSP
-      adapterDisposableRef.current = setupMonacoLspAdapter(monaco, connection, uriRef.current, {
-        onDiagnostics: (_uri, markers) => {
-          props.onDiagnostics?.(markers, _uri);
-        },
-        onStatus: (state, message) => {
-          props.onStatusChange?.(state, message);
-        },
-        onExecuteCommand: async (commandId, args) => {
-          const handled = await onExecuteCommandRef.current?.(commandId, args);
-          if (handled) return true;
-          if (
-            commandId === "modelscript.action.simulate" ||
-            /^modelscript\.[^.]+\.simulate(?:_.*)?$/i.test(commandId) ||
-            commandId === "modelscript.ampl.ampl_solve" ||
-            commandId === "modelscript.action.ampl_solve"
-          ) {
-            await onSimulateRef.current?.();
-            return true;
-          }
-          return false;
-        },
-      });
+        // Register Monaco providers that proxy to the LSP
+        adapterDisposableRef.current = setupMonacoLspAdapter(monaco, connection, uriRef.current, {
+          onDiagnostics: (_uri, markers) => {
+            props.onDiagnostics?.(markers, _uri);
+          },
+          onStatus: (state, message) => {
+            props.onStatusChange?.(state, message);
+          },
+          onExecuteCommand: async (commandId, args) => {
+            const handled = await onExecuteCommandRef.current?.(commandId, args);
+            if (handled) return true;
+            if (
+              commandId === "modelscript.action.simulate" ||
+              /^modelscript\.[^.]+\.simulate(?:_.*)?$/i.test(commandId) ||
+              commandId === "modelscript.ampl.ampl_solve" ||
+              commandId === "modelscript.action.ampl_solve"
+            ) {
+              await onSimulateRef.current?.();
+              return true;
+            }
+            return false;
+          },
+        });
 
-      props.onProgress?.(100, "Ready");
+        props.onProgress?.(100, "Ready");
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        props.onStatusChange?.("error", msg);
+        props.onProgress?.(100, "Failed to initialize language engine");
+      }
     })();
 
     return () => {
       cancelled = true;
       adapterDisposableRef.current?.dispose();
+      sendVisibleRangesRef.current?.cancel();
+      for (const d of mountDisposablesRef.current) {
+        d.dispose();
+      }
+      mountDisposablesRef.current = [];
+      mouseDownDisposableRef.current?.dispose();
+      mouseDownDisposableRef.current = null;
     };
   }, []);
 
@@ -678,21 +694,29 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
       }
     }
 
+    for (const d of mountDisposablesRef.current) {
+      d.dispose();
+    }
+    mountDisposablesRef.current = [];
+    sendVisibleRangesRef.current?.cancel();
+
     // Stream O(1) incremental Monaco content deltas directly into the Dedicated CST Edit Worker
-    ed.onDidChangeModelContent((e) => {
-      const m = ed.getModel();
-      if (!m || !e.changes || e.changes.length === 0) return;
-      notifyCstWorkerDeltas(
-        uriRef.current,
-        languageIdRef.current,
-        e.changes.map((c) => ({
-          rangeOffset: c.rangeOffset,
-          rangeLength: c.rangeLength,
-          text: c.text,
-        })),
-        m.getVersionId(),
-      );
-    });
+    mountDisposablesRef.current.push(
+      ed.onDidChangeModelContent((e) => {
+        const m = ed.getModel();
+        if (!m || !e.changes || e.changes.length === 0) return;
+        notifyCstWorkerDeltas(
+          uriRef.current,
+          languageIdRef.current,
+          e.changes.map((c) => ({
+            rangeOffset: c.rangeOffset,
+            rangeLength: c.rangeLength,
+            text: c.text,
+          })),
+          m.getVersionId(),
+        );
+      }),
+    );
 
     // ── Viewport tracking: send visible line ranges to LSP ──
     const sendVisibleRanges = debounce(() => {
@@ -705,8 +729,9 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
         didChangeVisibleRanges(uriRef.current, ranges);
       }
     }, 150);
+    sendVisibleRangesRef.current = sendVisibleRanges;
 
-    ed.onDidScrollChange(sendVisibleRanges);
+    mountDisposablesRef.current.push(ed.onDidScrollChange(sendVisibleRanges));
     mouseDownDisposableRef.current?.dispose();
     mouseDownDisposableRef.current = ed.onMouseDown((event) => {
       if (!showHypergraphOverlayRef.current) return;
@@ -738,22 +763,24 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
         onTokenClick?.(matchedSpan);
       }
     });
-    ed.onDidPaste((pasteEvent) => {
-      const handler = onPasteRef.current;
-      if (!handler) return;
-      const m = ed.getModel();
-      if (!m) return;
-      const pastedText = m.getValueInRange(pasteEvent.range);
-      if (pastedText) {
-        handler(pastedText, m.getValue());
-      }
-    });
-    ed.onDidBlurEditorText(() => {
-      if (!lintOnTypeRef.current && lastValueRef.current !== undefined) {
-        didChange(uriRef.current, lastValueRef.current);
-        props.onParsed?.();
-      }
-    });
+    mountDisposablesRef.current.push(
+      ed.onDidPaste((pasteEvent) => {
+        const handler = onPasteRef.current;
+        if (!handler) return;
+        const m = ed.getModel();
+        if (!m) return;
+        const pastedText = m.getValueInRange(pasteEvent.range);
+        if (pastedText) {
+          handler(pastedText, m.getValue());
+        }
+      }),
+      ed.onDidBlurEditorText(() => {
+        if (!lintOnTypeRef.current && lastValueRef.current !== undefined) {
+          didChange(uriRef.current, lastValueRef.current);
+          props.onParsed?.();
+        }
+      }),
+    );
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       const value = ed.getValue();
       void didSave(uriRef.current, value);
@@ -816,7 +843,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     () =>
       debounce((uri: string, value: string) => {
         void didChange(uri, value);
-      }, 35),
+      }, 16),
     [],
   );
 
@@ -824,7 +851,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     () =>
       debounce((value: string) => {
         onChangeRef.current?.(value);
-      }, 120),
+      }, 50),
     [],
   );
 
@@ -1406,6 +1433,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
                   minimap: { enabled: false },
                   stickyScroll: { enabled: !(props.isNarrow ?? false) },
                   scrollBeyondLastLine: false,
+                  readOnly: Boolean(props.readOnly),
                   padding: { top: 8, bottom: 8 },
                   "semanticHighlighting.enabled": true,
                 }

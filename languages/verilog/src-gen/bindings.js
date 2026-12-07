@@ -580,8 +580,8 @@ export class NativeRuntime {
   }
 }
 export const SYNTAX_NAMES =
-  typeof ["ERROR","/\\s+/","\"module\"","\"macromodule\"","\";\"","\"endmodule\"","\"#\"","\"(\"","\",\"","\")\"","\"parameter\"","\"localparam\"","\"=\"","\"input\"","\"output\"","\"inout\"","\"wire\"","\"reg\"","\"tri\"","\"integer\"","\"signed\"","\"[\"","\":\"","\"]\"","\"assign\"","\"always\"","\"initial\"","\"@\"","\"*\"","\"or\"","\"posedge\"","\"negedge\"","\"begin\"","\"end\"","\"if\"","\"else\"","\"case\"","\"casex\"","\"casez\"","\"endcase\"","\"default\"","\"<=\"","\"and\"","\"nand\"","\"nor\"","\"xor\"","\"xnor\"","\"buf\"","\"not\"","\"bufif0\"","\"bufif1\"","\"notif0\"","\"notif1\"","\".\"","\"?\"","\"~\"","\"!\"","\"-\"","\"+\"","\"&\"","\"|\"","\"^\"","\"{\"","\"}\"","\"===\"","\"!==\"","\"<<<\"","\">>>\"","\"==\"","\"!=\"","\">=\"","\"&&\"","\"||\"","\"<<\"","\">>\"","\"/\"","\"%\"","\"<\"","\">\"","/\\d*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ?_]+/","/\\d[\\d_]*/","/[A-Za-z_][A-Za-z0-9_$]*/","/(?:\\/\\/[^\\n]*|\\/\\*([^*]|\\*+[^*/])*\\*+\\/)/","SourceFile","ModuleDeclaration","ParamPortList","ParamPortItem","PortList","PortItem","Range","ModuleItem","PortDeclaration","NetDeclaration","NetDeclItem","ParamDeclaration","ParamAssign","ContinuousAssign","AlwaysBlock","InitialBlock","SensitivitySpec","SensitivityItem","Statement","BlockStatement","IfStatement","_OptionalElse","CaseStatement","CaseItem","BlockingAssign","NonBlockingAssign","GateInstantiation","ModuleInstantiation","PortConnection","Expression","_OptionalTernary","UnaryExpr","PrimaryExpr","BinaryOp","_START","_(ModuleDeclaration | Comment)","_(ModuleDeclaration | Comment)*","_(\"module\" | \"macromodule\")","_ParamPortList?","_PortList?","_ModuleItem*","_(\",\" ParamPortItem)*","_(ParamPortItem (\",\" ParamPortItem)*)?","_(\"parameter\" | \"localparam\")","_(\"parameter\" | \"localparam\")?","_Range?","_(\",\" PortItem)*","_(PortItem (\",\" PortItem)*)?","_(\"input\" | \"output\" | \"inout\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")?","_\"signed\"?","_(((\"input\" | \"output\" | \"inout\") (\"wire\"_0bf0cd13","_(PortDeclaration | NetDeclaration | Para_9b88965c","_(\",\" Identifier)*","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")_1","_(\",\" NetDeclItem)*","_(\"=\" Expression)?","_(\",\" ParamAssign)*","_SensitivitySpec?","_(\"*\" | (\"(\" (\"*\" | (SensitivityItem ((\"o_52c3e6f3","_(\"*\" | (SensitivityItem ((\"or\" | \",\") Se_8a368d8a","_(\"or\" | \",\")","_((\"or\" | \",\") SensitivityItem)*","_((\"posedge\" Identifier) | (\"negedge\" Ide_8b4a54c6","_(BlockStatement | IfStatement | CaseStat_310aae63","_(\":\" Identifier)?","_Statement*","_(\"else\" Statement)?","_(\"case\" | \"casex\" | \"casez\")","_CaseItem*","_\":\"?","_((\"default\" \":\"? Statement) | (Expressio_a58e866b","_(\",\" Expression)*","_(\"and\" | \"nand\" | \"or\" | \"nor\" | \"xor\" |_754ec910","_Identifier?","_(\",\" PortConnection)*","_(PortConnection (\",\" PortConnection)*)?","_((\".\" Identifier \"(\" Expression \")\") | E_8e05b700","_(BinaryOp UnaryExpr)*","_(\"?\" Expression \":\" Expression)?","_(\"~\" | \"!\" | \"-\" | \"+\" | \"&\" | \"|\" | \"^\")","_(((\"~\" | \"!\" | \"-\" | \"+\" | \"&\" | \"|\" | \"_5c7abc3f","_(SizedNumber | NumberLiteral | (Identifi_32043484","_(\":\" Expression)?","_(\"[\" Expression (\":\" Expression)? \"]\")?","_(\"===\" | \"!==\" | \"<<<\" | \">>>\" | \"==\" | _3db5eebe","SizedNumber","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
-    ? ["ERROR","/\\s+/","\"module\"","\"macromodule\"","\";\"","\"endmodule\"","\"#\"","\"(\"","\",\"","\")\"","\"parameter\"","\"localparam\"","\"=\"","\"input\"","\"output\"","\"inout\"","\"wire\"","\"reg\"","\"tri\"","\"integer\"","\"signed\"","\"[\"","\":\"","\"]\"","\"assign\"","\"always\"","\"initial\"","\"@\"","\"*\"","\"or\"","\"posedge\"","\"negedge\"","\"begin\"","\"end\"","\"if\"","\"else\"","\"case\"","\"casex\"","\"casez\"","\"endcase\"","\"default\"","\"<=\"","\"and\"","\"nand\"","\"nor\"","\"xor\"","\"xnor\"","\"buf\"","\"not\"","\"bufif0\"","\"bufif1\"","\"notif0\"","\"notif1\"","\".\"","\"?\"","\"~\"","\"!\"","\"-\"","\"+\"","\"&\"","\"|\"","\"^\"","\"{\"","\"}\"","\"===\"","\"!==\"","\"<<<\"","\">>>\"","\"==\"","\"!=\"","\">=\"","\"&&\"","\"||\"","\"<<\"","\">>\"","\"/\"","\"%\"","\"<\"","\">\"","/\\d*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ?_]+/","/\\d[\\d_]*/","/[A-Za-z_][A-Za-z0-9_$]*/","/(?:\\/\\/[^\\n]*|\\/\\*([^*]|\\*+[^*/])*\\*+\\/)/","SourceFile","ModuleDeclaration","ParamPortList","ParamPortItem","PortList","PortItem","Range","ModuleItem","PortDeclaration","NetDeclaration","NetDeclItem","ParamDeclaration","ParamAssign","ContinuousAssign","AlwaysBlock","InitialBlock","SensitivitySpec","SensitivityItem","Statement","BlockStatement","IfStatement","_OptionalElse","CaseStatement","CaseItem","BlockingAssign","NonBlockingAssign","GateInstantiation","ModuleInstantiation","PortConnection","Expression","_OptionalTernary","UnaryExpr","PrimaryExpr","BinaryOp","_START","_(ModuleDeclaration | Comment)","_(ModuleDeclaration | Comment)*","_(\"module\" | \"macromodule\")","_ParamPortList?","_PortList?","_ModuleItem*","_(\",\" ParamPortItem)*","_(ParamPortItem (\",\" ParamPortItem)*)?","_(\"parameter\" | \"localparam\")","_(\"parameter\" | \"localparam\")?","_Range?","_(\",\" PortItem)*","_(PortItem (\",\" PortItem)*)?","_(\"input\" | \"output\" | \"inout\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")?","_\"signed\"?","_(((\"input\" | \"output\" | \"inout\") (\"wire\"_0bf0cd13","_(PortDeclaration | NetDeclaration | Para_9b88965c","_(\",\" Identifier)*","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")_1","_(\",\" NetDeclItem)*","_(\"=\" Expression)?","_(\",\" ParamAssign)*","_SensitivitySpec?","_(\"*\" | (\"(\" (\"*\" | (SensitivityItem ((\"o_52c3e6f3","_(\"*\" | (SensitivityItem ((\"or\" | \",\") Se_8a368d8a","_(\"or\" | \",\")","_((\"or\" | \",\") SensitivityItem)*","_((\"posedge\" Identifier) | (\"negedge\" Ide_8b4a54c6","_(BlockStatement | IfStatement | CaseStat_310aae63","_(\":\" Identifier)?","_Statement*","_(\"else\" Statement)?","_(\"case\" | \"casex\" | \"casez\")","_CaseItem*","_\":\"?","_((\"default\" \":\"? Statement) | (Expressio_a58e866b","_(\",\" Expression)*","_(\"and\" | \"nand\" | \"or\" | \"nor\" | \"xor\" |_754ec910","_Identifier?","_(\",\" PortConnection)*","_(PortConnection (\",\" PortConnection)*)?","_((\".\" Identifier \"(\" Expression \")\") | E_8e05b700","_(BinaryOp UnaryExpr)*","_(\"?\" Expression \":\" Expression)?","_(\"~\" | \"!\" | \"-\" | \"+\" | \"&\" | \"|\" | \"^\")","_(((\"~\" | \"!\" | \"-\" | \"+\" | \"&\" | \"|\" | \"_5c7abc3f","_(SizedNumber | NumberLiteral | (Identifi_32043484","_(\":\" Expression)?","_(\"[\" Expression (\":\" Expression)? \"]\")?","_(\"===\" | \"!==\" | \"<<<\" | \">>>\" | \"==\" | _3db5eebe","SizedNumber","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
+  typeof ["ERROR","/\\s+/","\"module\"","\"macromodule\"","\";\"","\"endmodule\"","\"#\"","\"(\"","\",\"","\")\"","\"parameter\"","\"localparam\"","\"=\"","\"input\"","\"output\"","\"inout\"","\"wire\"","\"reg\"","\"tri\"","\"integer\"","\"signed\"","\"[\"","\":\"","\"]\"","\"assign\"","\"always\"","\"initial\"","\"@\"","\"*\"","\"or\"","\"posedge\"","\"negedge\"","\"begin\"","\"end\"","\"if\"","\"else\"","\"case\"","\"casex\"","\"casez\"","\"endcase\"","\"default\"","\"<=\"","\"and\"","\"nand\"","\"nor\"","\"xor\"","\"xnor\"","\"buf\"","\"not\"","\"bufif0\"","\"bufif1\"","\"notif0\"","\"notif1\"","\".\"","\"?\"","\"~&\"","\"~|\"","\"~^\"","\"^~\"","\"~\"","\"!\"","\"-\"","\"+\"","\"&\"","\"|\"","\"^\"","\"{\"","\"}\"","\"===\"","\"!==\"","\"<<<\"","\">>>\"","\"==\"","\"!=\"","\">=\"","\"&&\"","\"||\"","\"<<\"","\">>\"","\"/\"","\"%\"","\"<\"","\">\"","/\\d*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ?_]+/","/\\d[\\d_]*/","/[A-Za-z_][A-Za-z0-9_$]*/","/(?:\\/\\/[^\\n]*|\\/\\*([^*]|\\*+[^*/])*\\*+\\/)/","SourceFile","ModuleDeclaration","ParamPortList","ParamPortItem","PortList","PortItem","Range","ModuleItem","PortDeclaration","NetDeclaration","NetDeclItem","ParamDeclaration","ParamAssign","ContinuousAssign","AlwaysBlock","InitialBlock","SensitivitySpec","SensitivityItem","Statement","BlockStatement","IfStatement","_OptionalElse","CaseStatement","CaseItem","BlockingAssign","NonBlockingAssign","GateInstantiation","ModuleInstantiation","PortConnection","Expression","_OptionalTernary","UnaryExpr","PrimaryExpr","BinaryOp","_START","_ModuleDeclaration*","_(\"module\" | \"macromodule\")","_ParamPortList?","_PortList?","_ModuleItem*","_(\",\" ParamPortItem)*","_(ParamPortItem (\",\" ParamPortItem)*)?","_(\"parameter\" | \"localparam\")","_(\"parameter\" | \"localparam\")?","_Range?","_(\",\" PortItem)*","_(PortItem (\",\" PortItem)*)?","_(\"input\" | \"output\" | \"inout\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")?","_\"signed\"?","_(((\"input\" | \"output\" | \"inout\") (\"wire\"_0bf0cd13","_(PortDeclaration | NetDeclaration | Para_d773aeaf","_(\",\" Identifier)*","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")_1","_(\",\" NetDeclItem)*","_(\"=\" Expression)?","_(\",\" ParamAssign)*","_SensitivitySpec?","_(\"*\" | (\"(\" (\"*\" | (SensitivityItem ((\"o_52c3e6f3","_(\"*\" | (SensitivityItem ((\"or\" | \",\") Se_8a368d8a","_(\"or\" | \",\")","_((\"or\" | \",\") SensitivityItem)*","_((\"posedge\" Identifier) | (\"negedge\" Ide_8b4a54c6","_(BlockStatement | IfStatement | CaseStat_310aae63","_(\":\" Identifier)?","_Statement*","_(\"else\" Statement)?","_(\"case\" | \"casex\" | \"casez\")","_CaseItem*","_\":\"?","_((\"default\" \":\"? Statement) | (Expressio_a58e866b","_(\",\" Expression)*","_(\"and\" | \"nand\" | \"or\" | \"nor\" | \"xor\" |_754ec910","_Identifier?","_(\",\" PortConnection)*","_(PortConnection (\",\" PortConnection)*)?","_((\".\" Identifier \"(\" Expression \")\") | E_8e05b700","_(BinaryOp UnaryExpr)*","_(\"?\" Expression \":\" Expression)?","_(\"~&\" | \"~|\" | \"~^\" | \"^~\" | \"~\" | \"!\" |_be04213d","_(((\"~&\" | \"~|\" | \"~^\" | \"^~\" | \"~\" | \"!\"_fbf90c48","_(SizedNumber | NumberLiteral | (Identifi_32043484","_(\":\" Expression)?","_(\"[\" Expression (\":\" Expression)? \"]\")?","_(\"===\" | \"!==\" | \"<<<\" | \">>>\" | \"==\" | _3db5eebe","SizedNumber","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
+    ? ["ERROR","/\\s+/","\"module\"","\"macromodule\"","\";\"","\"endmodule\"","\"#\"","\"(\"","\",\"","\")\"","\"parameter\"","\"localparam\"","\"=\"","\"input\"","\"output\"","\"inout\"","\"wire\"","\"reg\"","\"tri\"","\"integer\"","\"signed\"","\"[\"","\":\"","\"]\"","\"assign\"","\"always\"","\"initial\"","\"@\"","\"*\"","\"or\"","\"posedge\"","\"negedge\"","\"begin\"","\"end\"","\"if\"","\"else\"","\"case\"","\"casex\"","\"casez\"","\"endcase\"","\"default\"","\"<=\"","\"and\"","\"nand\"","\"nor\"","\"xor\"","\"xnor\"","\"buf\"","\"not\"","\"bufif0\"","\"bufif1\"","\"notif0\"","\"notif1\"","\".\"","\"?\"","\"~&\"","\"~|\"","\"~^\"","\"^~\"","\"~\"","\"!\"","\"-\"","\"+\"","\"&\"","\"|\"","\"^\"","\"{\"","\"}\"","\"===\"","\"!==\"","\"<<<\"","\">>>\"","\"==\"","\"!=\"","\">=\"","\"&&\"","\"||\"","\"<<\"","\">>\"","\"/\"","\"%\"","\"<\"","\">\"","/\\d*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ?_]+/","/\\d[\\d_]*/","/[A-Za-z_][A-Za-z0-9_$]*/","/(?:\\/\\/[^\\n]*|\\/\\*([^*]|\\*+[^*/])*\\*+\\/)/","SourceFile","ModuleDeclaration","ParamPortList","ParamPortItem","PortList","PortItem","Range","ModuleItem","PortDeclaration","NetDeclaration","NetDeclItem","ParamDeclaration","ParamAssign","ContinuousAssign","AlwaysBlock","InitialBlock","SensitivitySpec","SensitivityItem","Statement","BlockStatement","IfStatement","_OptionalElse","CaseStatement","CaseItem","BlockingAssign","NonBlockingAssign","GateInstantiation","ModuleInstantiation","PortConnection","Expression","_OptionalTernary","UnaryExpr","PrimaryExpr","BinaryOp","_START","_ModuleDeclaration*","_(\"module\" | \"macromodule\")","_ParamPortList?","_PortList?","_ModuleItem*","_(\",\" ParamPortItem)*","_(ParamPortItem (\",\" ParamPortItem)*)?","_(\"parameter\" | \"localparam\")","_(\"parameter\" | \"localparam\")?","_Range?","_(\",\" PortItem)*","_(PortItem (\",\" PortItem)*)?","_(\"input\" | \"output\" | \"inout\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")?","_\"signed\"?","_(((\"input\" | \"output\" | \"inout\") (\"wire\"_0bf0cd13","_(PortDeclaration | NetDeclaration | Para_d773aeaf","_(\",\" Identifier)*","_(\"wire\" | \"reg\" | \"tri\" | \"integer\")_1","_(\",\" NetDeclItem)*","_(\"=\" Expression)?","_(\",\" ParamAssign)*","_SensitivitySpec?","_(\"*\" | (\"(\" (\"*\" | (SensitivityItem ((\"o_52c3e6f3","_(\"*\" | (SensitivityItem ((\"or\" | \",\") Se_8a368d8a","_(\"or\" | \",\")","_((\"or\" | \",\") SensitivityItem)*","_((\"posedge\" Identifier) | (\"negedge\" Ide_8b4a54c6","_(BlockStatement | IfStatement | CaseStat_310aae63","_(\":\" Identifier)?","_Statement*","_(\"else\" Statement)?","_(\"case\" | \"casex\" | \"casez\")","_CaseItem*","_\":\"?","_((\"default\" \":\"? Statement) | (Expressio_a58e866b","_(\",\" Expression)*","_(\"and\" | \"nand\" | \"or\" | \"nor\" | \"xor\" |_754ec910","_Identifier?","_(\",\" PortConnection)*","_(PortConnection (\",\" PortConnection)*)?","_((\".\" Identifier \"(\" Expression \")\") | E_8e05b700","_(BinaryOp UnaryExpr)*","_(\"?\" Expression \":\" Expression)?","_(\"~&\" | \"~|\" | \"~^\" | \"^~\" | \"~\" | \"!\" |_be04213d","_(((\"~&\" | \"~|\" | \"~^\" | \"^~\" | \"~\" | \"!\"_fbf90c48","_(SizedNumber | NumberLiteral | (Identifi_32043484","_(\":\" Expression)?","_(\"[\" Expression (\":\" Expression)? \"]\")?","_(\"===\" | \"!==\" | \"<<<\" | \">>>\" | \"==\" | _3db5eebe","SizedNumber","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
     : [];
 export const LINT_MESSAGES =
   typeof {} !== "undefined"
@@ -6860,11 +6860,22 @@ function resolveCoreWasmLocation(hint) {
   const pathMod = getNodePathModule();
   const fsMod = getNodeFsModule();
   if (hint && typeof hint === "string") {
+    if (isRemoteUrl(hint) || hint.includes("://")) {
+      try {
+        return new URL("./modelscript-core.wasm", hint).href;
+      } catch {}
+    }
     if (
-      isRemoteUrl(hint) ||
-      (typeof window !== "undefined" && !hint.startsWith("/")) ||
-      hint.includes("://")
+      !pathMod &&
+      typeof location !== "undefined" &&
+      typeof location.href === "string"
     ) {
+      try {
+        const resolvedHint = new URL(hint, location.href).href;
+        return new URL("./modelscript-core.wasm", resolvedHint).href;
+      } catch {}
+    }
+    if (typeof window !== "undefined" && !hint.startsWith("/")) {
       try {
         return new URL("./modelscript-core.wasm", hint).href;
       } catch {}
@@ -7481,48 +7492,48 @@ export const semanticLegend = { tokenTypes: ["keyword","type","class","variable"
 
 export const SyntaxKind = {
   ERROR: 0,
-  SourceFile: 83,
-  ModuleDeclaration: 84,
-  ParamPortList: 85,
-  ParamPortItem: 86,
-  PortList: 87,
-  PortItem: 88,
-  Range: 89,
-  ModuleItem: 90,
-  PortDeclaration: 91,
-  NetDeclaration: 92,
-  NetDeclItem: 93,
-  ParamDeclaration: 94,
-  ParamAssign: 95,
-  ContinuousAssign: 96,
-  AlwaysBlock: 97,
-  InitialBlock: 98,
-  SensitivitySpec: 99,
-  SensitivityItem: 100,
-  Statement: 101,
-  BlockStatement: 102,
-  IfStatement: 103,
-  OptionalElse: 104,
-  _OptionalElse: 104,
-  CaseStatement: 105,
-  CaseItem: 106,
-  BlockingAssign: 107,
-  NonBlockingAssign: 108,
-  GateInstantiation: 109,
-  ModuleInstantiation: 110,
-  PortConnection: 111,
-  Expression: 112,
-  OptionalTernary: 113,
-  _OptionalTernary: 113,
-  UnaryExpr: 114,
-  PrimaryExpr: 115,
-  BinaryOp: 116,
-  START: 117,
-  _START: 117,
-  SizedNumber: 170,
-  NumberLiteral: 171,
-  Identifier: 172,
-  Comment: 173,
+  SourceFile: 87,
+  ModuleDeclaration: 88,
+  ParamPortList: 89,
+  ParamPortItem: 90,
+  PortList: 91,
+  PortItem: 92,
+  Range: 93,
+  ModuleItem: 94,
+  PortDeclaration: 95,
+  NetDeclaration: 96,
+  NetDeclItem: 97,
+  ParamDeclaration: 98,
+  ParamAssign: 99,
+  ContinuousAssign: 100,
+  AlwaysBlock: 101,
+  InitialBlock: 102,
+  SensitivitySpec: 103,
+  SensitivityItem: 104,
+  Statement: 105,
+  BlockStatement: 106,
+  IfStatement: 107,
+  OptionalElse: 108,
+  _OptionalElse: 108,
+  CaseStatement: 109,
+  CaseItem: 110,
+  BlockingAssign: 111,
+  NonBlockingAssign: 112,
+  GateInstantiation: 113,
+  ModuleInstantiation: 114,
+  PortConnection: 115,
+  Expression: 116,
+  OptionalTernary: 117,
+  _OptionalTernary: 117,
+  UnaryExpr: 118,
+  PrimaryExpr: 119,
+  BinaryOp: 120,
+  START: 121,
+  _START: 121,
+  SizedNumber: 173,
+  NumberLiteral: 174,
+  Identifier: 175,
+  Comment: 176,
   EOF: 1023,
 };
 
@@ -7580,125 +7591,125 @@ export function cstKind(node) {
   return node ? normalizeToken(node.type) : "";
 }
 export function isSourceFile(node) {
-  return node != null && node.typeId === 83;
-}
-export function isModuleDeclaration(node) {
-  return node != null && node.typeId === 84;
-}
-export function isParamPortList(node) {
-  return node != null && node.typeId === 85;
-}
-export function isParamPortItem(node) {
-  return node != null && node.typeId === 86;
-}
-export function isPortList(node) {
   return node != null && node.typeId === 87;
 }
-export function isPortItem(node) {
+export function isModuleDeclaration(node) {
   return node != null && node.typeId === 88;
 }
-export function isRange(node) {
+export function isParamPortList(node) {
   return node != null && node.typeId === 89;
 }
-export function isModuleItem(node) {
+export function isParamPortItem(node) {
   return node != null && node.typeId === 90;
 }
-export function isPortDeclaration(node) {
+export function isPortList(node) {
   return node != null && node.typeId === 91;
 }
-export function isNetDeclaration(node) {
+export function isPortItem(node) {
   return node != null && node.typeId === 92;
 }
-export function isNetDeclItem(node) {
+export function isRange(node) {
   return node != null && node.typeId === 93;
 }
-export function isParamDeclaration(node) {
+export function isModuleItem(node) {
   return node != null && node.typeId === 94;
 }
-export function isParamAssign(node) {
+export function isPortDeclaration(node) {
   return node != null && node.typeId === 95;
 }
-export function isContinuousAssign(node) {
+export function isNetDeclaration(node) {
   return node != null && node.typeId === 96;
 }
-export function isAlwaysBlock(node) {
+export function isNetDeclItem(node) {
   return node != null && node.typeId === 97;
 }
-export function isInitialBlock(node) {
+export function isParamDeclaration(node) {
   return node != null && node.typeId === 98;
 }
-export function isSensitivitySpec(node) {
+export function isParamAssign(node) {
   return node != null && node.typeId === 99;
 }
-export function isSensitivityItem(node) {
+export function isContinuousAssign(node) {
   return node != null && node.typeId === 100;
 }
-export function isStatement(node) {
+export function isAlwaysBlock(node) {
   return node != null && node.typeId === 101;
 }
-export function isBlockStatement(node) {
+export function isInitialBlock(node) {
   return node != null && node.typeId === 102;
 }
-export function isIfStatement(node) {
+export function isSensitivitySpec(node) {
   return node != null && node.typeId === 103;
 }
-export function isCaseStatement(node) {
+export function isSensitivityItem(node) {
+  return node != null && node.typeId === 104;
+}
+export function isStatement(node) {
   return node != null && node.typeId === 105;
 }
-export function isCaseItem(node) {
+export function isBlockStatement(node) {
   return node != null && node.typeId === 106;
 }
-export function isBlockingAssign(node) {
+export function isIfStatement(node) {
   return node != null && node.typeId === 107;
 }
-export function isNonBlockingAssign(node) {
-  return node != null && node.typeId === 108;
-}
-export function isGateInstantiation(node) {
+export function isCaseStatement(node) {
   return node != null && node.typeId === 109;
 }
-export function isModuleInstantiation(node) {
+export function isCaseItem(node) {
   return node != null && node.typeId === 110;
 }
-export function isPortConnection(node) {
+export function isBlockingAssign(node) {
   return node != null && node.typeId === 111;
 }
-export function isExpression(node) {
+export function isNonBlockingAssign(node) {
   return node != null && node.typeId === 112;
 }
-export function isUnaryExpr(node) {
+export function isGateInstantiation(node) {
+  return node != null && node.typeId === 113;
+}
+export function isModuleInstantiation(node) {
   return node != null && node.typeId === 114;
 }
-export function isPrimaryExpr(node) {
+export function isPortConnection(node) {
   return node != null && node.typeId === 115;
 }
-export function isBinaryOp(node) {
+export function isExpression(node) {
   return node != null && node.typeId === 116;
 }
+export function isUnaryExpr(node) {
+  return node != null && node.typeId === 118;
+}
+export function isPrimaryExpr(node) {
+  return node != null && node.typeId === 119;
+}
+export function isBinaryOp(node) {
+  return node != null && node.typeId === 120;
+}
 export function isSizedNumber(node) {
-  return node != null && node.typeId === 170;
+  return node != null && node.typeId === 173;
 }
 export function isNumberLiteral(node) {
-  return node != null && node.typeId === 171;
+  return node != null && node.typeId === 174;
 }
 export function isIdentifier(node) {
-  return node != null && node.typeId === 172;
+  return node != null && node.typeId === 175;
 }
 export function isComment(node) {
-  return node != null && node.typeId === 173;
+  return node != null && node.typeId === 176;
 }
 export const Cst = {
   kind: cstKind,
   normalize: normalizeToken,
   SourceFile: {
-    typeId: 83,
+    typeId: 87,
     type: "SourceFile",
-    is(node) { return node != null && node.typeId === 83; },
+    is(node) { return node != null && node.typeId === 87; },
   },
   ModuleDeclaration: {
-    typeId: 84,
+    typeId: 88,
     type: "ModuleDeclaration",
-    is(node) { return node != null && node.typeId === 84; },
+    is(node) { return node != null && node.typeId === 88; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7707,14 +7718,14 @@ export const Cst = {
     },
   },
   ParamPortList: {
-    typeId: 85,
+    typeId: 89,
     type: "ParamPortList",
-    is(node) { return node != null && node.typeId === 85; },
+    is(node) { return node != null && node.typeId === 89; },
   },
   ParamPortItem: {
-    typeId: 86,
+    typeId: 90,
     type: "ParamPortItem",
-    is(node) { return node != null && node.typeId === 86; },
+    is(node) { return node != null && node.typeId === 90; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7729,14 +7740,14 @@ export const Cst = {
     },
   },
   PortList: {
-    typeId: 87,
+    typeId: 91,
     type: "PortList",
-    is(node) { return node != null && node.typeId === 87; },
+    is(node) { return node != null && node.typeId === 91; },
   },
   PortItem: {
-    typeId: 88,
+    typeId: 92,
     type: "PortItem",
-    is(node) { return node != null && node.typeId === 88; },
+    is(node) { return node != null && node.typeId === 92; },
     direction(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -7751,9 +7762,9 @@ export const Cst = {
     },
   },
   Range: {
-    typeId: 89,
+    typeId: 93,
     type: "Range",
-    is(node) { return node != null && node.typeId === 89; },
+    is(node) { return node != null && node.typeId === 93; },
     msb(node) {
       return node ? node.childForFieldId(4) : null;
     },
@@ -7768,14 +7779,14 @@ export const Cst = {
     },
   },
   ModuleItem: {
-    typeId: 90,
+    typeId: 94,
     type: "ModuleItem",
-    is(node) { return node != null && node.typeId === 90; },
+    is(node) { return node != null && node.typeId === 94; },
   },
   PortDeclaration: {
-    typeId: 91,
+    typeId: 95,
     type: "PortDeclaration",
-    is(node) { return node != null && node.typeId === 91; },
+    is(node) { return node != null && node.typeId === 95; },
     direction(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -7784,9 +7795,9 @@ export const Cst = {
     },
   },
   NetDeclaration: {
-    typeId: 92,
+    typeId: 96,
     type: "NetDeclaration",
-    is(node) { return node != null && node.typeId === 92; },
+    is(node) { return node != null && node.typeId === 96; },
     kind(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -7795,9 +7806,9 @@ export const Cst = {
     },
   },
   NetDeclItem: {
-    typeId: 93,
+    typeId: 97,
     type: "NetDeclItem",
-    is(node) { return node != null && node.typeId === 93; },
+    is(node) { return node != null && node.typeId === 97; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7806,14 +7817,14 @@ export const Cst = {
     },
   },
   ParamDeclaration: {
-    typeId: 94,
+    typeId: 98,
     type: "ParamDeclaration",
-    is(node) { return node != null && node.typeId === 94; },
+    is(node) { return node != null && node.typeId === 98; },
   },
   ParamAssign: {
-    typeId: 95,
+    typeId: 99,
     type: "ParamAssign",
-    is(node) { return node != null && node.typeId === 95; },
+    is(node) { return node != null && node.typeId === 99; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7828,9 +7839,9 @@ export const Cst = {
     },
   },
   ContinuousAssign: {
-    typeId: 96,
+    typeId: 100,
     type: "ContinuousAssign",
-    is(node) { return node != null && node.typeId === 96; },
+    is(node) { return node != null && node.typeId === 100; },
     lhs(node) {
       return node ? node.childForFieldId(7) : null;
     },
@@ -7845,9 +7856,9 @@ export const Cst = {
     },
   },
   AlwaysBlock: {
-    typeId: 97,
+    typeId: 101,
     type: "AlwaysBlock",
-    is(node) { return node != null && node.typeId === 97; },
+    is(node) { return node != null && node.typeId === 101; },
     body(node) {
       return node ? node.childForFieldId(9) : null;
     },
@@ -7856,9 +7867,9 @@ export const Cst = {
     },
   },
   InitialBlock: {
-    typeId: 98,
+    typeId: 102,
     type: "InitialBlock",
-    is(node) { return node != null && node.typeId === 98; },
+    is(node) { return node != null && node.typeId === 102; },
     body(node) {
       return node ? node.childForFieldId(9) : null;
     },
@@ -7867,14 +7878,14 @@ export const Cst = {
     },
   },
   SensitivitySpec: {
-    typeId: 99,
+    typeId: 103,
     type: "SensitivitySpec",
-    is(node) { return node != null && node.typeId === 99; },
+    is(node) { return node != null && node.typeId === 103; },
   },
   SensitivityItem: {
-    typeId: 100,
+    typeId: 104,
     type: "SensitivityItem",
-    is(node) { return node != null && node.typeId === 100; },
+    is(node) { return node != null && node.typeId === 104; },
     signal(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -7883,19 +7894,19 @@ export const Cst = {
     },
   },
   Statement: {
-    typeId: 101,
+    typeId: 105,
     type: "Statement",
-    is(node) { return node != null && node.typeId === 101; },
+    is(node) { return node != null && node.typeId === 105; },
   },
   BlockStatement: {
-    typeId: 102,
+    typeId: 106,
     type: "BlockStatement",
-    is(node) { return node != null && node.typeId === 102; },
+    is(node) { return node != null && node.typeId === 106; },
   },
   IfStatement: {
-    typeId: 103,
+    typeId: 107,
     type: "IfStatement",
-    is(node) { return node != null && node.typeId === 103; },
+    is(node) { return node != null && node.typeId === 107; },
     condition(node) {
       return node ? node.childForFieldId(11) : null;
     },
@@ -7916,9 +7927,9 @@ export const Cst = {
     },
   },
   CaseStatement: {
-    typeId: 105,
+    typeId: 109,
     type: "CaseStatement",
-    is(node) { return node != null && node.typeId === 105; },
+    is(node) { return node != null && node.typeId === 109; },
     expression(node) {
       return node ? node.childForFieldId(14) : null;
     },
@@ -7927,14 +7938,14 @@ export const Cst = {
     },
   },
   CaseItem: {
-    typeId: 106,
+    typeId: 110,
     type: "CaseItem",
-    is(node) { return node != null && node.typeId === 106; },
+    is(node) { return node != null && node.typeId === 110; },
   },
   BlockingAssign: {
-    typeId: 107,
+    typeId: 111,
     type: "BlockingAssign",
-    is(node) { return node != null && node.typeId === 107; },
+    is(node) { return node != null && node.typeId === 111; },
     lhs(node) {
       return node ? node.childForFieldId(7) : null;
     },
@@ -7949,9 +7960,9 @@ export const Cst = {
     },
   },
   NonBlockingAssign: {
-    typeId: 108,
+    typeId: 112,
     type: "NonBlockingAssign",
-    is(node) { return node != null && node.typeId === 108; },
+    is(node) { return node != null && node.typeId === 112; },
     lhs(node) {
       return node ? node.childForFieldId(7) : null;
     },
@@ -7966,9 +7977,9 @@ export const Cst = {
     },
   },
   GateInstantiation: {
-    typeId: 109,
+    typeId: 113,
     type: "GateInstantiation",
-    is(node) { return node != null && node.typeId === 109; },
+    is(node) { return node != null && node.typeId === 113; },
     gateType(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -7983,9 +7994,9 @@ export const Cst = {
     },
   },
   ModuleInstantiation: {
-    typeId: 110,
+    typeId: 114,
     type: "ModuleInstantiation",
-    is(node) { return node != null && node.typeId === 110; },
+    is(node) { return node != null && node.typeId === 114; },
     moduleType(node) {
       return node ? node.childForFieldId(17) : null;
     },
@@ -8000,9 +8011,9 @@ export const Cst = {
     },
   },
   PortConnection: {
-    typeId: 111,
+    typeId: 115,
     type: "PortConnection",
-    is(node) { return node != null && node.typeId === 111; },
+    is(node) { return node != null && node.typeId === 115; },
     port(node) {
       return node ? node.childForFieldId(18) : null;
     },
@@ -8017,43 +8028,43 @@ export const Cst = {
     },
   },
   Expression: {
-    typeId: 112,
-    type: "Expression",
-    is(node) { return node != null && node.typeId === 112; },
-  },
-  UnaryExpr: {
-    typeId: 114,
-    type: "UnaryExpr",
-    is(node) { return node != null && node.typeId === 114; },
-  },
-  PrimaryExpr: {
-    typeId: 115,
-    type: "PrimaryExpr",
-    is(node) { return node != null && node.typeId === 115; },
-  },
-  BinaryOp: {
     typeId: 116,
-    type: "BinaryOp",
+    type: "Expression",
     is(node) { return node != null && node.typeId === 116; },
   },
+  UnaryExpr: {
+    typeId: 118,
+    type: "UnaryExpr",
+    is(node) { return node != null && node.typeId === 118; },
+  },
+  PrimaryExpr: {
+    typeId: 119,
+    type: "PrimaryExpr",
+    is(node) { return node != null && node.typeId === 119; },
+  },
+  BinaryOp: {
+    typeId: 120,
+    type: "BinaryOp",
+    is(node) { return node != null && node.typeId === 120; },
+  },
   SizedNumber: {
-    typeId: 170,
+    typeId: 173,
     type: "SizedNumber",
-    is(node) { return node != null && node.typeId === 170; },
+    is(node) { return node != null && node.typeId === 173; },
   },
   NumberLiteral: {
-    typeId: 171,
+    typeId: 174,
     type: "NumberLiteral",
-    is(node) { return node != null && node.typeId === 171; },
+    is(node) { return node != null && node.typeId === 174; },
   },
   Identifier: {
-    typeId: 172,
+    typeId: 175,
     type: "Identifier",
-    is(node) { return node != null && node.typeId === 172; },
+    is(node) { return node != null && node.typeId === 175; },
   },
   Comment: {
-    typeId: 173,
+    typeId: 176,
     type: "Comment",
-    is(node) { return node != null && node.typeId === 173; },
+    is(node) { return node != null && node.typeId === 176; },
   },
 };

@@ -169,7 +169,10 @@ describe("Wave 3 Track 5 — Packaging, token transport & draft autosave", () =>
   });
 
   it("serves immutable versioned /static/embed@:version.js and /static/embed.iife.js routes in API app", () => {
-    const apiAppSrc = fs.readFileSync(path.resolve(__dirname, "../../../apps/api/src/app.ts"), "utf8");
+    const apiAppSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../../apps/api/src/bootstrap/static-serving.ts"),
+      "utf8",
+    );
     assert.ok(apiAppSrc.includes('app.get("/static/embed.js"'));
     assert.ok(apiAppSrc.includes('app.get("/static/embed.iife.js"'));
     assert.ok(apiAppSrc.includes('app.get("/static/embed@:version.js"'));

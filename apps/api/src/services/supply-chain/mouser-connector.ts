@@ -34,8 +34,14 @@ export class MouserConnector {
       return this.generateMockQuotes(mpn);
     }
 
+    const allowMockFallback = process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"] === "1";
+
     try {
-      const url = `${this.endpoint}/search/partnumber?apiKey=${this.apiKey}`;
+      if (!this.apiKey) {
+        throw new Error("Mouser API key is not configured.");
+      }
+
+      const url = `${this.endpoint}/search/partnumber?apiKey=${encodeURIComponent(this.apiKey)}`;
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -48,7 +54,9 @@ export class MouserConnector {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
 
-      if (!res.ok) return this.generateMockQuotes(mpn);
+      if (!res.ok) {
+        throw new Error(`Mouser API request failed with HTTP ${res.status}`);
+      }
 
       const data = (await res.json()) as {
         SearchResults?: {
@@ -103,9 +111,15 @@ export class MouserConnector {
         });
       }
 
-      return quotes.length > 0 ? quotes : this.generateMockQuotes(mpn);
-    } catch {
-      return this.generateMockQuotes(mpn);
+      if (quotes.length === 0 && allowMockFallback) {
+        return this.generateMockQuotes(mpn);
+      }
+      return quotes;
+    } catch (err) {
+      if (allowMockFallback) {
+        return this.generateMockQuotes(mpn);
+      }
+      throw err instanceof Error ? err : new Error(String(err));
     }
   }
 

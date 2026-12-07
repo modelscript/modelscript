@@ -55,6 +55,7 @@ packages/diagram/tests/*.py
 *.wasm
 !packages/simulate/src/wasm/sundials.wasm
 !packages/simulate/wasm/coinor.wasm
+apps/docs/docs/public/wasm/mujoco/
 apps/ide/models/
 apps/docs/docs/public/*.pdf
 *.a

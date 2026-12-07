@@ -11,8 +11,8 @@ const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: fa
 type MobileInstallTab = "vscode" | "ovsx" | "mcp";
 const mobileInstallTab = ref<MobileInstallTab>("vscode");
 const mobileInstallTabs: { id: MobileInstallTab; label: string }[] = [
-  { id: "vscode", label: "VS Code" },
-  { id: "ovsx", label: "Open VSX" },
+  { id: "vscode", label: "Hosted Studio" },
+  { id: "ovsx", label: "Desktop VSIX" },
   { id: "mcp", label: "AI / MCP" },
 ];
 
@@ -60,7 +60,7 @@ const copiedCodium = ref(false);
 
 async function copyCodeCmd() {
   try {
-    await navigator.clipboard.writeText("code --install-extension modelscript.modelscript");
+    await navigator.clipboard.writeText("https://modelscript.net/studio");
     copiedCode.value = true;
     setTimeout(() => (copiedCode.value = false), 2000);
   } catch {
@@ -70,7 +70,7 @@ async function copyCodeCmd() {
 
 async function copyCodiumCmd() {
   try {
-    await navigator.clipboard.writeText("codium --install-extension modelscript.modelscript");
+    await navigator.clipboard.writeText("code --install-extension modelscript-*.vsix");
     copiedCodium.value = true;
     setTimeout(() => (copiedCodium.value = false), 2000);
   } catch {
@@ -95,29 +95,29 @@ const mcpClientOptions: McpClientConfigOption[] = [
     label: "VS Code",
     fileHint: ".vscode/mcp.json (or CLI)",
     isJson: true,
-    code: `{\n  "servers": {\n    "modelscript": {\n      "type": "stdio",\n      "command": "npx",\n      "args": ["-y", "@modelscript/mcp"]\n    }\n  }\n}`,
-    secondaryCmd: `code --add-mcp '{"name":"modelscript","command":"npx","args":["-y","@modelscript/mcp"]}'`,
+    code: `{\n  "servers": {\n    "modelscript": {\n      "type": "stdio",\n      "command": "pnpm",\n      "args": ["--dir", "/path/to/modelscript", "--filter", "@modelscript/mcp", "run", "start"]\n    }\n  }\n}`,
+    secondaryCmd: `code --add-mcp '{"name":"modelscript","command":"pnpm","args":["--dir","/path/to/modelscript","--filter","@modelscript/mcp","run","start"]}'`,
   },
   {
     id: "claude-code",
     label: "Claude Code",
     fileHint: "Terminal CLI",
     isJson: false,
-    code: "claude mcp add modelscript -- npx -y @modelscript/mcp",
+    code: "claude mcp add modelscript -- pnpm --dir /path/to/modelscript --filter @modelscript/mcp run start",
   },
   {
     id: "cursor",
     label: "Cursor / Windsurf",
     fileHint: ".cursor/mcp.json · claude_desktop_config.json",
     isJson: true,
-    code: `{\n  "mcpServers": {\n    "modelscript": {\n      "command": "npx",\n      "args": ["-y", "@modelscript/mcp"]\n    }\n  }\n}`,
+    code: `{\n  "mcpServers": {\n    "modelscript": {\n      "command": "pnpm",\n      "args": ["--dir", "/path/to/modelscript", "--filter", "@modelscript/mcp", "run", "start"]\n    }\n  }\n}`,
   },
   {
     id: "vscode-ext",
     label: "IDE Extension",
-    fileHint: "Built-in @modelscript Chat & LM Tools",
+    fileHint: "Install CI .vsix build locally",
     isJson: false,
-    code: "code --install-extension modelscript.modelscript",
+    code: "code --install-extension modelscript-*.vsix",
   },
 ];
 
@@ -157,14 +157,14 @@ async function copySecondaryMcpCmd(): Promise<void> {
     <div :class="{ 'ms-container': !props.embedded }">
       <div v-if="!props.embedded" class="vscode-divider" aria-hidden="true"></div>
       <header v-if="props.embedded" class="vscode-embedded-head">
-        <h3 class="vscode-embedded-title">Install in your editor or AI assistant</h3>
-        <p class="vscode-embedded-sub">One command for VS Code, VSCodium, Cursor, Windsurf, or Claude Code.</p>
+        <h3 class="vscode-embedded-title">Open in ModelScript Studio or your editor</h3>
+        <p class="vscode-embedded-sub">Continuously deployed from main in your browser, with CI .vsix builds for desktop editors.</p>
       </header>
       <header v-else class="ms-section-head">
         <span class="ms-eyebrow">Editor Tooling</span>
-        <h2 class="ms-h2">ModelScript for VS Code &amp; VSCodium</h2>
+        <h2 class="ms-h2">ModelScript Studio &amp; Desktop VSIX</h2>
         <p class="ms-lead">
-          Full language intelligence, live schematics, and simulation debugging for {{ METRICS.languages }} formats — published to both primary extension ecosystems.
+          Full language intelligence, live schematics, and simulation debugging for {{ METRICS.languages }} formats — continuously deployed from main.
         </p>
       </header>
 
@@ -184,9 +184,9 @@ async function copySecondaryMcpCmd(): Promise<void> {
         </button>
       </div>
 
-      <!-- Prominent Marketplaces Grid -->
+      <!-- Prominent Delivery Grid -->
       <div class="marketplaces-grid">
-        <!-- Visual Studio Marketplace Card -->
+        <!-- Hosted ModelScript Studio Card -->
         <div class="marketplace-card marketplace-vs" :class="{ 'is-mobile-hidden': mobileInstallTab !== 'vscode' }">
           <div class="card-glow vs-glow" aria-hidden="true" />
           <div class="card-header">
@@ -195,36 +195,36 @@ async function copySecondaryMcpCmd(): Promise<void> {
             </div>
             <div class="header-text">
               <div class="title-row">
-                <h3 class="card-title">Visual Studio Marketplace</h3>
-                <span class="card-tag">Official</span>
+                <h3 class="card-title">Hosted ModelScript Studio</h3>
+                <span class="card-tag">Continuous</span>
               </div>
-              <p class="card-sub">VS Code · Cursor · Windsurf · Trae</p>
+              <p class="card-sub">Always up to date from main · Zero install</p>
             </div>
           </div>
 
           <p class="card-desc">
-            Directly available from Microsoft's Visual Studio Marketplace for official VS Code and compatible editor distributions.
+            Run the full VS Code-based ModelScript extension directly in your browser—automatically updated with every commit to main.
           </p>
 
           <div class="badge-row">
             <a
-              href="https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript"
+              href="https://modelscript.net/studio"
               target="_blank"
               rel="noopener noreferrer"
               class="badge-pill badge-pill-vs"
             >
-              <span class="badge-pill-label">VS Marketplace</span>
-              <span class="badge-pill-val">modelscript.modelscript</span>
+              <span class="badge-pill-label">Hosted IDE</span>
+              <span class="badge-pill-val">modelscript.net/studio</span>
             </a>
           </div>
 
           <div class="cli-install-box">
-            <span class="cli-label">CLI Install</span>
-            <code class="cli-cmd">code --install-extension modelscript.modelscript</code>
+            <span class="cli-label">Studio URL</span>
+            <code class="cli-cmd">https://modelscript.net/studio</code>
             <button
               type="button"
               class="cli-copy-btn"
-              :title="copiedCode ? 'Copied to clipboard' : 'Copy command'"
+              :title="copiedCode ? 'Copied to clipboard' : 'Copy URL'"
               @click="copyCodeCmd"
             >
               <MsIcon :name="copiedCode ? 'check' : 'copy'" :size="15" />
@@ -234,17 +234,17 @@ async function copySecondaryMcpCmd(): Promise<void> {
 
           <div class="card-actions">
             <a
-              href="https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript"
+              href="https://modelscript.net/studio"
               target="_blank"
               rel="noopener noreferrer"
               class="ms-btn ms-btn-brand"
             >
-              <MsIcon name="download" :size="16" /> Install from Marketplace
+              <MsIcon name="arrowRight" :size="16" /> Open ModelScript Studio
             </a>
           </div>
         </div>
 
-        <!-- Open VSX Registry Card -->
+        <!-- Desktop VSIX (CI Build) Card -->
         <div class="marketplace-card marketplace-ovsx" :class="{ 'is-mobile-hidden': mobileInstallTab !== 'ovsx' }">
           <div class="card-glow ovsx-glow" aria-hidden="true" />
           <div class="card-header">
@@ -253,32 +253,32 @@ async function copySecondaryMcpCmd(): Promise<void> {
             </div>
             <div class="header-text">
               <div class="title-row">
-                <h3 class="card-title">Open VSX Registry</h3>
-                <span class="card-tag tag-open">Open Source</span>
+                <h3 class="card-title">Desktop VSIX (CI Build)</h3>
+                <span class="card-tag tag-open">Artifact</span>
               </div>
-              <p class="card-sub">VSCodium · Gitpod · Eclipse Theia · Code-OSS</p>
+              <p class="card-sub">VS Code · Cursor · Windsurf · VSCodium</p>
             </div>
           </div>
 
           <p class="card-desc">
-            Neutral open-source extension registry maintained by the Eclipse Foundation for privacy-focused and cloud-hosted editors.
+            Download the latest <code>modelscript-vsix</code> build artifact from GitHub Actions CI for local desktop or air-gapped installation.
           </p>
 
           <div class="badge-row">
             <a
-              href="https://open-vsx.org/extension/modelscript/modelscript"
+              href="https://github.com/modelscript/modelscript/actions/workflows/ci.yml"
               target="_blank"
               rel="noopener noreferrer"
               class="badge-pill badge-pill-ovsx"
             >
-              <span class="badge-pill-label">Open VSX</span>
-              <span class="badge-pill-val">modelscript/modelscript</span>
+              <span class="badge-pill-label">CI Artifact</span>
+              <span class="badge-pill-val">modelscript-vsix</span>
             </a>
           </div>
 
           <div class="cli-install-box">
             <span class="cli-label">CLI Install</span>
-            <code class="cli-cmd">codium --install-extension modelscript.modelscript</code>
+            <code class="cli-cmd">code --install-extension modelscript-*.vsix</code>
             <button
               type="button"
               class="cli-copy-btn"
@@ -292,12 +292,12 @@ async function copySecondaryMcpCmd(): Promise<void> {
 
           <div class="card-actions">
             <a
-              href="https://open-vsx.org/extension/modelscript/modelscript"
+              href="https://github.com/modelscript/modelscript/actions/workflows/ci.yml"
               target="_blank"
               rel="noopener noreferrer"
               class="ms-btn ms-btn-ghost"
             >
-              <MsIcon name="download" :size="16" /> Install from Open VSX
+              <MsIcon name="download" :size="16" /> Download from CI
             </a>
           </div>
         </div>
@@ -375,7 +375,6 @@ async function copySecondaryMcpCmd(): Promise<void> {
         <div class="mcp-tiers">
           <span class="mcp-tier">stdio &amp; SSE transports</span>
           <span class="mcp-tier">In-WASM AOT dispatch</span>
-          <a href="/llms.txt" target="_blank" rel="noopener" class="mcp-tier mcp-tier-link">llms.txt context ↗</a>
         </div>
       </div>
 

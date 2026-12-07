@@ -19,17 +19,17 @@ export const mcnpLanguage = language({
   },
   errorCodes: McnpErrorCode,
 
-  conflicts: ($) => [[$["SurfaceCard"]!, $["PositiveInt"]!]],
+  conflicts: ($) => [[$["SurfaceCard"]!, $["CellCard"]!]],
 
-  extras: () => [/\s+/],
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
 
   rules: {
-    Deck: ($) => repeat(choice($["CellCard"]!, $["SurfaceCard"]!, $["DataCard"]!, $["Comment"]!)),
+    Deck: ($) => seq(repeat($["Identifier"]!), repeat(choice($["CellCard"]!, $["SurfaceCard"]!, $["DataCard"]!))),
 
     CellCard: ($) =>
       seq(
-        field("id", semanticToken("number", $["PositiveInt"]!, ["declaration"])),
-        field("material", $["NonNegInt"]!),
+        field("id", semanticToken("number", $["NumberLiteral"]!, ["declaration"])),
+        field("material", $["NumberLiteral"]!),
         optional(field("density", $["NumberLiteral"]!)),
         field("csg", $["CsgExpr"]!),
         repeat($["CellParam"]!),
@@ -40,10 +40,10 @@ export const mcnpLanguage = language({
 
     CsgTerm: ($) =>
       choice(
-        seq(semanticToken("operator", "#"), $["PositiveInt"]!),
+        seq(semanticToken("operator", "#"), $["NumberLiteral"]!),
         seq(semanticToken("operator", "#"), "(", $["CsgExpr"]!, ")"),
         seq("(", $["CsgExpr"]!, ")"),
-        $["SignedSurfaceId"]!,
+        $["NumberLiteral"]!,
       ),
 
     CellParam: ($) =>
@@ -58,11 +58,15 @@ export const mcnpLanguage = language({
           optional(semanticToken("operator", "=")),
           $["NumberLiteral"]!,
         ),
-        seq(semanticToken("parameter", choice("U", "u")), optional(semanticToken("operator", "=")), $["NonNegInt"]!),
+        seq(
+          semanticToken("parameter", choice("U", "u")),
+          optional(semanticToken("operator", "=")),
+          $["NumberLiteral"]!,
+        ),
         seq(
           semanticToken("parameter", choice("FILL", "fill")),
           optional(semanticToken("operator", "=")),
-          $["NonNegInt"]!,
+          $["NumberLiteral"]!,
         ),
         seq(
           semanticToken("parameter", choice("TMP", "tmp")),
@@ -72,14 +76,14 @@ export const mcnpLanguage = language({
         seq(
           semanticToken("parameter", choice("TRCL", "trcl")),
           optional(semanticToken("operator", "=")),
-          $["NonNegInt"]!,
+          $["NumberLiteral"]!,
         ),
       ),
 
     SurfaceCard: ($) =>
       seq(
         optional(semanticToken("operator", choice("*", "+"))),
-        field("id", semanticToken("number", $["PositiveInt"]!, ["declaration"])),
+        field("id", semanticToken("number", $["NumberLiteral"]!, ["declaration"])),
         field("mnemonic", $["SurfaceMnemonic"]!),
         repeat($["NumberLiteral"]!),
       ),
@@ -170,9 +174,6 @@ export const mcnpLanguage = language({
     ThermalId: () => semanticToken("class", /[Mm][Tt]\d+/, ["declaration"]),
     TallyId: () => semanticToken("function", /[Ff]\d+(?::[NnPpEe](?:,[NnPpEe])*)?/, ["declaration"]),
     Zaid: () => semanticToken("enumMember", /\d{4,6}(?:\.\d{2}[A-Za-z])?/),
-    SignedSurfaceId: () => semanticToken("number", /[+-]?\d+/),
-    PositiveInt: () => semanticToken("number", /[1-9]\d*/),
-    NonNegInt: () => semanticToken("number", /\d+/),
     NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
     Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.]*/),
     Comment: () => semanticToken("comment", /(?:[cC][ \t][^\n]*|\$[^\n]*)/),

@@ -382,7 +382,9 @@ export function foldArenaConstants(
 
   const pendingRecordPrefixes = new Set<string>();
   for (let eq = 0; eq < arena.eqCount; eq++) {
-    if (arena.isEqRemoved(eq) || arena.getEqKind(eq) !== EqKind.Simple) continue;
+    if (arena.isEqRemoved(eq)) continue;
+    const eqKind = arena.getEqKind(eq);
+    if (eqKind !== EqKind.Simple && eqKind !== EqKind.InitialSimple) continue;
     const l = arena.getEqLhs(eq);
     const r = arena.getEqRhs(eq);
     if (l < 0 || r < 0) continue;

@@ -111,18 +111,20 @@ export default {
       "HomeEnterpriseTeaser",
       defineAsyncComponent(() => import("./components/HomeEnterpriseTeaser.vue")),
     );
-    app.component(
-      "EnterpriseHero",
-      defineAsyncComponent(() => import("./components/EnterpriseHero.vue")),
-    );
-    app.component(
-      "HomeEnterpriseHpcShowcase",
-      defineAsyncComponent(() => import("./components/HomeEnterpriseHpcShowcase.vue")),
-    );
-    app.component(
-      "HpcRoiCalculator",
-      defineAsyncComponent(() => import("./components/HpcRoiCalculator.vue")),
-    );
+    if (__FEATURE_FLAG_ENTERPRISE__) {
+      app.component(
+        "EnterpriseHero",
+        defineAsyncComponent(() => import("./components/EnterpriseHero.vue")),
+      );
+      app.component(
+        "HomeEnterpriseHpcShowcase",
+        defineAsyncComponent(() => import("./components/HomeEnterpriseHpcShowcase.vue")),
+      );
+      app.component(
+        "HpcRoiCalculator",
+        defineAsyncComponent(() => import("./components/HpcRoiCalculator.vue")),
+      );
+    }
     app.component(
       "HomeStats",
       defineAsyncComponent(() => import("./components/HomeStats.vue")),

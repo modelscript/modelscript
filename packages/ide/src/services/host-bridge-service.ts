@@ -275,14 +275,24 @@ export class HostBridgeService implements vscode.Disposable {
     if (targetUri.path === `/${artIdStr}` || targetUri.path === `/artifact-${artIdStr}`) {
       try {
         const existingEntries = this.memFs.readDirectory(targetUri);
+        const isStudioPayloadWithFiles =
+          (artIdStr.startsWith("studio-") || artIdStr.startsWith("artifact-studio-")) &&
+          payload.files &&
+          Object.keys(payload.files).length > 0;
+        const existingNames = new Set(existingEntries.map(([name]) => name));
+        const hasSameFilesAsPayload =
+          isStudioPayloadWithFiles &&
+          Object.keys(payload.files!).every((f) => existingNames.has(f)) &&
+          existingNames.size === Object.keys(payload.files!).length;
         const hasRealFiles = existingEntries.some(
           ([name]) =>
             !name.startsWith("ArtifactModel") &&
             !name.startsWith("ScratchModel") &&
+            !name.startsWith("Main.") &&
             name !== "README.md" &&
             name !== "HelloWorld.mo",
         );
-        if (hasRealFiles) {
+        if (hasRealFiles && (!isStudioPayloadWithFiles || hasSameFilesAsPayload)) {
           this._lastMountedKey = mountKey;
           return;
         }

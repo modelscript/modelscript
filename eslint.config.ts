@@ -103,6 +103,7 @@ export default defineConfig([
       "apps/ide/vscode-web/**",
       "apps/ide/models/**",
       "apps/web/public/**",
+      "apps/docs/docs/public/**",
     ],
   },
   {

@@ -19,10 +19,35 @@ import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from "playwright";
 
 const docsRoot = path.resolve(import.meta.dirname, "..");
+const repoRoot = path.resolve(docsRoot, "../..");
 const distDir = path.join(docsRoot, "docs", ".vitepress", "dist");
 const languagesJsonPath = path.join(docsRoot, "docs", ".vitepress", "theme", "data", "languages.generated.json");
+const examplesJsonPath = path.join(docsRoot, "docs", ".vitepress", "theme", "data", "language-examples.generated.json");
 const thumbsOutDir = path.join(docsRoot, "docs", "public", "assets", "lang-thumbs");
 const thumbsManifestPath = path.join(docsRoot, "docs", ".vitepress", "theme", "data", "lang-thumbs.ts");
+
+const CODE_ONLY_3D_EXCLUSIONS = new Set([
+  "scad",
+  "stl",
+  "apt",
+  "dxf",
+  "iges",
+  "gcode",
+  "lsdyna",
+  "plot3d",
+  "molfile",
+  "usgs-dem",
+  "obj",
+]);
+
+const LEGACY_FAKE_3D_SLUGS = new Set(["step", "scad", "cfd", "fea", "usd"]);
+
+const OFFLINE_STDLIB_ZIPS = new Set([
+  "ModelicaStandardLibrary_v4.1.0.zip",
+  "OpenIPSL_v3.1.0.zip",
+  "SysML-v2-Release-2026-03.zip",
+  "SPICE-Standard-1.0.0.zip",
+]);
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -54,9 +79,32 @@ function hasFlag(flag: string): boolean {
 function loadThreeDSlugs(): string[] {
   const raw = JSON.parse(fs.readFileSync(languagesJsonPath, "utf8")) as Array<{
     slug: string;
-    workbenchViews?: { threeD?: boolean };
+    workbenchViews?: { threeD?: boolean; defaultView?: string };
   }>;
-  return raw.filter((l) => Boolean(l.workbenchViews?.threeD)).map((l) => l.slug);
+  return raw
+    .filter((l) => Boolean(l.workbenchViews?.threeD))
+    .filter((l) => l.workbenchViews?.defaultView !== "code" && !CODE_ONLY_3D_EXCLUSIONS.has(l.slug))
+    .map((l) => l.slug);
+}
+
+function loadRealDiagramSlugs(): string[] {
+  const langs = JSON.parse(fs.readFileSync(languagesJsonPath, "utf8")) as Array<{
+    slug: string;
+    workbenchViews?: { diagram?: boolean };
+  }>;
+  const examples = JSON.parse(fs.readFileSync(examplesJsonPath, "utf8")) as Array<{
+    slug: string;
+    svgDark?: string;
+  }>;
+  const svgBySlug = new Map<string, string>(examples.map((e) => [e.slug, e.svgDark ?? ""]));
+  return langs
+    .filter((l) => Boolean(l.workbenchViews?.diagram) && !LEGACY_FAKE_3D_SLUGS.has(l.slug))
+    .filter((l) => {
+      const svg = svgBySlug.get(l.slug) ?? "";
+      return svg.includes("<svg") && !svg.includes("core formulation") && !svg.includes("coupled subsystem");
+    })
+    .map((l) => l.slug)
+    .sort();
 }
 
 function startStaticServer(rootDir: string): Promise<{ server: http.Server; baseUrl: string }> {
@@ -76,6 +124,15 @@ function startStaticServer(rootDir: string): Promise<{ server: http.Server; base
       }
       if (!fs.existsSync(filePath) && fs.existsSync(`${filePath}.html`)) {
         filePath = `${filePath}.html`;
+      }
+      if (!fs.existsSync(filePath) && reqUrl.startsWith("/lsp/server/dist/")) {
+        const zipName = path.basename(reqUrl);
+        if (OFFLINE_STDLIB_ZIPS.has(zipName)) {
+          const fallbackZip = path.join(repoRoot, "scripts", zipName);
+          if (fs.existsSync(fallbackZip)) {
+            filePath = fallbackZip;
+          }
+        }
       }
       if (!fs.existsSync(filePath)) {
         res.statusCode = 404;
@@ -166,11 +223,11 @@ async function openThemeSession(browser: Browser, baseUrl: string, theme: "light
     localStorage.setItem("vitepress-theme-appearance", t);
   }, theme);
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 45_000 });
+  await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 90_000 });
 
   const card = page.locator(".sandbox-card--hero").first();
-  await card.waitFor({ state: "visible", timeout: 45_000 });
-  await page.waitForSelector("#polyglot-sandbox .sb-primer-trigger", { timeout: 45_000 });
+  await card.waitFor({ state: "visible", timeout: 90_000 });
+  await page.waitForSelector("#polyglot-sandbox .sb-primer-trigger", { timeout: 90_000 });
 
   await page.evaluate(() => {
     const tryCta = document.querySelector<HTMLElement>(".sbs-try-cta");
@@ -220,10 +277,14 @@ async function captureSlugInSession(
       { timeout: 25_000 },
     );
     session.currentSlug = slug;
-    await waitForSandboxVerified(page, 35_000);
+    if (slug === "modelica") {
+      await waitForSandboxVerified(page, 45_000);
+    }
     await page.waitForTimeout(300);
   } else {
-    await waitForSandboxVerified(page, 35_000);
+    if (slug === "modelica") {
+      await waitForSandboxVerified(page, 45_000);
+    }
   }
 
   // Activate the 3D view tab if it is present and not already active
@@ -257,11 +318,11 @@ async function captureSlugInSession(
       });
     },
     undefined,
-    { timeout: 10_000 },
+    { timeout: 60_000 },
   );
 
-  // Let first WebGL frames and camera framing settle
-  await page.waitForTimeout(900);
+  // Let async meshes/textures/simulation kinematics and camera framing settle
+  await page.waitForTimeout(slug === "modelica" ? 7500 : 3500);
 
   // Temporarily hide overlays/sidebars/verifier so only the pure 3D WebGL viewport is captured
   const clipBox = await page.evaluate(() => {
@@ -294,6 +355,13 @@ async function captureSlugInSession(
     const resultsPane = document.querySelector<HTMLElement>("#polyglot-sandbox .sb-results-pane");
     if (resultsPane) elementsToHide.push(resultsPane);
 
+    if (!document.getElementById("thumb-capture-hide")) {
+      const style = document.createElement("style");
+      style.id = "thumb-capture-hide";
+      style.textContent =
+        '#polyglot-sandbox .sb-results-pane, #polyglot-sandbox [data-testid="sandbox-verifier-pane"], #polyglot-sandbox [data-testid="readme-floating-bubble"] { display: none !important; visibility: hidden !important; }';
+      document.head.appendChild(style);
+    }
     for (const el of elementsToHide) {
       if (el.dataset.thumbHidden === "1") continue;
       el.dataset.thumbPrevVis = el.style.visibility;
@@ -356,6 +424,7 @@ async function captureSlugInSession(
   } finally {
     await page
       .evaluate(() => {
+        document.getElementById("thumb-capture-hide")?.remove();
         for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-thumb-hidden="1"]'))) {
           el.style.visibility = el.dataset.thumbPrevVis ?? "";
           delete el.dataset.thumbHidden;
@@ -374,13 +443,17 @@ function writeThumbManifest(): void {
     .map((f) => f.slice(0, -"-light.webp".length))
     .filter((slug) => files.has(`${slug}-dark.webp`))
     .sort();
+  const realDiagramSlugs = loadRealDiagramSlugs();
 
   const content = `// SPDX-License-Identifier: AGPL-3.0-or-later
 // Auto-generated by scripts/capture-lang-thumbs.ts — do not edit manually.
 
 export const CAPTURED_3D_THUMB_SLUGS = ${JSON.stringify(slugs, null, 2)} as const;
 
+export const REAL_DIAGRAM_SLUGS = ${JSON.stringify(realDiagramSlugs, null, 2)} as const;
+
 const CAPTURED_3D_THUMB_SET = new Set<string>(CAPTURED_3D_THUMB_SLUGS);
+const REAL_DIAGRAM_SET = new Set<string>(REAL_DIAGRAM_SLUGS);
 
 export function getLang3dThumbUrls(slug: string): { light: string; dark: string } | undefined {
   if (CAPTURED_3D_THUMB_SET.has(slug)) {
@@ -391,9 +464,15 @@ export function getLang3dThumbUrls(slug: string): { light: string; dark: string 
   }
   return undefined;
 }
+
+export function hasRealDiagramThumb(slug: string): boolean {
+  return REAL_DIAGRAM_SET.has(slug);
+}
 `;
   fs.writeFileSync(thumbsManifestPath, content, "utf8");
-  console.log(`✓ Updated ${path.relative(docsRoot, thumbsManifestPath)} (${slugs.length} 3D thumbnails)`);
+  console.log(
+    `✓ Updated ${path.relative(docsRoot, thumbsManifestPath)} (${slugs.length} 3D thumbnails, ${realDiagramSlugs.length} real diagrams)`,
+  );
 }
 
 async function main(): Promise<void> {
@@ -402,8 +481,8 @@ async function main(): Promise<void> {
   const slugsArg = parseArg("--slugs=");
   const presetArg = parseArg("--preset=");
   const force = hasFlag("--force");
-  const concurrencyRaw = Number.parseInt(parseArg("--concurrency=") || "3", 10);
-  const concurrency = Number.isFinite(concurrencyRaw) && concurrencyRaw >= 1 ? concurrencyRaw : 3;
+  const concurrencyRaw = Number.parseInt(parseArg("--concurrency=") || "1", 10);
+  const concurrency = Number.isFinite(concurrencyRaw) && concurrencyRaw >= 1 ? concurrencyRaw : 1;
 
   let targetSlugs: string[] = [];
   if (slugsArg) {
@@ -445,26 +524,44 @@ async function main(): Promise<void> {
       if (workerCount === 0) continue;
       await Promise.all(
         Array.from({ length: workerCount }, async () => {
-          const browser = await launchBrowser();
-          let session: ThemeSession | null = null;
+          let browser = await launchBrowser();
+          let capturesSinceRestart = 0;
           try {
             while (queue.length > 0) {
               const slug = queue.shift();
               if (!slug) break;
-              try {
-                if (!session) session = await openThemeSession(browser, baseUrl, theme);
-                await captureSlugInSession(session, slug, theme, force);
-              } catch (err) {
-                const reason = err instanceof Error ? err.message : String(err);
-                console.warn(`⚠ Skipped ${slug} (${theme}): ${reason}`);
-                failedSlugs.add(slug);
-                await session?.context.close().catch(() => {});
-                session = null;
+              let captured = false;
+              for (let attempt = 0; attempt < 2 && !captured; attempt++) {
+                if (capturesSinceRestart >= 4) {
+                  await browser.close().catch(() => {});
+                  browser = await launchBrowser();
+                  capturesSinceRestart = 0;
+                }
+                let session: ThemeSession | null = null;
+                try {
+                  session = await openThemeSession(browser, baseUrl, theme);
+                  await captureSlugInSession(session, slug, theme, force);
+                  capturesSinceRestart++;
+                  captured = true;
+                } catch (err) {
+                  const reason = err instanceof Error ? err.message : String(err);
+                  if (attempt === 0) {
+                    console.warn(`↻ Retrying ${slug} (${theme}) after restart: ${reason}`);
+                    await browser.close().catch(() => {});
+                    browser = await launchBrowser();
+                    capturesSinceRestart = 0;
+                  } else {
+                    console.warn(`⚠ Skipped ${slug} (${theme}): ${reason}`);
+                    failedSlugs.add(slug);
+                  }
+                } finally {
+                  await session?.context.close().catch(() => {});
+                  session = null;
+                }
               }
             }
           } finally {
-            await session?.context.close().catch(() => {});
-            await browser.close();
+            await browser.close().catch(() => {});
           }
         }),
       );

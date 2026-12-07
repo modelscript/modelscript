@@ -3,6 +3,7 @@
 import type * as vscode from "vscode";
 import { AEROSPACE_TEMPLATES } from "./domains/aerospace.js";
 import {
+  extractStudioLanguageId,
   generateArtifactWorkspaceFiles,
   generatePackageWorkspaceFiles,
   getPackageDescriptor,
@@ -45,6 +46,7 @@ export { LANGUAGE_GROUPS, LANGUAGE_TILES };
 
 export {
   clearArtifactRegistry,
+  extractStudioLanguageId,
   generateArtifactWorkspaceFiles,
   generatePackageWorkspaceFiles,
   getArtifactDescriptor,
@@ -106,6 +108,49 @@ for (const gen of GENERATED_IDE_TEMPLATES) {
     list.push(desc);
     EXAMPLES_BY_LANGUAGE.set(desc.languageId, list);
   }
+}
+
+export const LANGUAGE_EXT_BY_ID = new Map<string, string>();
+for (const tile of LANGUAGE_TILES) {
+  if (tile.ext) {
+    const normalizedExt = tile.ext.startsWith(".") ? tile.ext : `.${tile.ext}`;
+    LANGUAGE_EXT_BY_ID.set(tile.id.toLowerCase(), normalizedExt);
+  }
+}
+for (const gen of GENERATED_IDE_TEMPLATES) {
+  const key = gen.languageId.toLowerCase();
+  if (!LANGUAGE_EXT_BY_ID.has(key) && gen.ext) {
+    const normalizedExt = gen.ext.startsWith(".") ? gen.ext : `.${gen.ext}`;
+    LANGUAGE_EXT_BY_ID.set(key, normalizedExt);
+  }
+}
+
+export function resolveLanguageStarterExample(langId: string): ExampleWorkspaceDescriptor | undefined {
+  const id = langId.trim().toLowerCase();
+  if (!id) return undefined;
+  const tile = LANGUAGE_TILES.find((t) => t.id.toLowerCase() === id);
+  if (tile) {
+    const tileEx = EXAMPLE_BY_ID.get(tile.defaultTemplateId);
+    if (tileEx) return tileEx;
+  }
+  const byLang = EXAMPLES_BY_LANGUAGE.get(id) ?? EXAMPLES_BY_LANGUAGE.get(langId);
+  return byLang?.[0];
+}
+
+function buildUnregisteredArtifactDescriptor(artifactId: string): ArtifactWorkspaceDescriptor {
+  const studioLang = extractStudioLanguageId(artifactId);
+  if (studioLang) {
+    const ext = LANGUAGE_EXT_BY_ID.get(studioLang);
+    return {
+      artifactId,
+      viewType: studioLang,
+      viewConfig: {
+        dialect: studioLang,
+        ...(ext ? { filename: `Main${ext}` } : {}),
+      },
+    };
+  }
+  return { artifactId };
 }
 
 // Legacy/shorthand alias map to verified example IDs
@@ -176,8 +221,28 @@ export function scaffoldTemplateFiles(memFs: IMemoryFileSystemProvider, workspac
     const registered = resolveStoredArtifactDescriptor(template, artifactId);
     if (registered) {
       registerArtifactDescriptor(registered);
+      mountArtifactToMemFs(memFs, workspaceUri, registered);
+      console.log(`[blank-project] Scaffolded artifact file(s) for #${artifactId}`);
+      return;
     }
-    const descriptor: ArtifactWorkspaceDescriptor = registered || { artifactId };
+    const studioLang = extractStudioLanguageId(artifactId);
+    const langEx = studioLang ? resolveLanguageStarterExample(studioLang) : undefined;
+    if (langEx) {
+      const entries: [vscode.Uri, Uint8Array][] = Object.entries(langEx.files).map(([name, content]) => [
+        joinPath(workspaceUri, name),
+        encoder.encode(content),
+      ]);
+      if (memFs.writeFiles) {
+        memFs.writeFiles(entries);
+      } else {
+        for (const [uri, data] of entries) {
+          memFs.writeFile(uri, data);
+        }
+      }
+      console.log(`[blank-project] Scaffolded ${entries.length} studio starter file(s) for '${studioLang}'`);
+      return;
+    }
+    const descriptor: ArtifactWorkspaceDescriptor = buildUnregisteredArtifactDescriptor(artifactId);
     mountArtifactToMemFs(memFs, workspaceUri, descriptor);
     console.log(`[blank-project] Scaffolded artifact file(s) for #${artifactId}`);
     return;
@@ -263,7 +328,13 @@ export function getTemplatePrimaryFile(rawTemplate: string): string {
       const { primaryFile } = generateArtifactWorkspaceFiles(registered);
       return primaryFile;
     }
-    return template === "scratch" ? "ScratchModel.mo" : "ArtifactModel.mo";
+    const studioLang = extractStudioLanguageId(artifactId);
+    const langEx = studioLang ? resolveLanguageStarterExample(studioLang) : undefined;
+    if (langEx) {
+      return langEx.primaryFile;
+    }
+    const { primaryFile } = generateArtifactWorkspaceFiles(buildUnregisteredArtifactDescriptor(artifactId));
+    return primaryFile;
   }
 
   if (template.startsWith("package-")) {

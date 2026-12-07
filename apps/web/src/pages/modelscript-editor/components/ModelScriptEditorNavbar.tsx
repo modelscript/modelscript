@@ -333,7 +333,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
               objectFit: "contain",
               flexShrink: 0,
               display: "block",
-              borderRadius: "4px",
+              borderRadius: "12%",
             }}
             data-testid="modelscript-brand-icon"
           />

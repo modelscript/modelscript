@@ -39,9 +39,15 @@ interface SparseBlockCache {
   ccs: SparseCCSMatrix;
   lu?: SparseLU | undefined;
   luEpoch?: number | undefined;
+  constEpoch?: number | undefined;
   hasSymbolic?: boolean | undefined;
   rhsScratch: Float64Array;
   solScratch: Float64Array;
+  wasmValPtr?: number | undefined;
+  wasmValCap?: number | undefined;
+  wasmColEqPtr?: number | undefined;
+  wasmColOutPtr?: number | undefined;
+  wasmColCap?: number | undefined;
 }
 
 const sparseBlockCacheMap = new WeakMap<SystemExecutionBlock, SparseBlockCache>();
@@ -278,6 +284,26 @@ function getOrCreateSparseBlockCache(
     return existing;
   }
 
+  const compiledSparse = sysBlock._compiledSparseJacobian;
+  if (compiledSparse && compiledSparse.m === m) {
+    const values = new Float64Array(compiledSparse.constValues);
+    const cache: SparseBlockCache = {
+      m,
+      ccs: {
+        nRows: m,
+        nCols: m,
+        colPtr: compiledSparse.colPtr,
+        rowIndices: compiledSparse.rowIndices,
+        values,
+        nnz: compiledSparse.rowIndices.length,
+      },
+      rhsScratch: new Float64Array(m),
+      solScratch: new Float64Array(m),
+    };
+    sparseBlockCacheMap.set(sysBlock, cache);
+    return cache;
+  }
+
   const varNameIdToCol = new Map<number, number>();
   for (let j = 0; j < m; j++) {
     varNameIdToCol.set(varNameIds[j]!, j);
@@ -439,14 +465,90 @@ export class ArenaAlgebraicSolver {
    */
   private assembleSparseBlockJacobian(
     arena: DAEBuilder,
+    sysBlock: SystemExecutionBlock,
     cache: SparseBlockCache,
     varNameIds: Int32Array,
     resExprIds: Int32Array,
     valuesByStringId: Float64Array,
+    x: Float64Array,
     R: Float64Array | null,
+    discreteEventEpoch: number,
   ): void {
+    const compiledSparse = sysBlock._compiledSparseJacobian;
+    if (compiledSparse && compiledSparse.m === cache.m) {
+      if (cache.constEpoch !== discreteEventEpoch) {
+        if (compiledSparse.evalConst) {
+          compiledSparse.evalConst(valuesByStringId, cache.ccs.values);
+        }
+        cache.constEpoch = discreteEventEpoch;
+      }
+      compiledSparse.evalDynamic(valuesByStringId, x, R ?? cache.rhsScratch, cache.ccs.values);
+      return;
+    }
     const m = cache.m;
     const { colPtr, rowIndices, values } = cache.ccs;
+
+    // Zero-ceiling WASM linear-memory sparse Jacobian fallback for ultra-large blocks (m > 4096)
+    // or blocks with opaque helpers that skip JS JIT: copies `valuesByStringId` once and evaluates
+    // each sparse CSC column directly in WASM via `dae_evalDualJacobianColumn`.
+    const exp = arena.exports;
+    if (
+      arena.ptr !== 0 &&
+      exp &&
+      typeof exp.dae_evalDualJacobianColumn === "function" &&
+      sysBlock.eqIdxs.length === m
+    ) {
+      let maxColLen = 0;
+      for (let j = 0; j < m; j++) {
+        const len = colPtr[j + 1]! - colPtr[j]!;
+        if (len > maxColLen) maxColLen = len;
+      }
+      if (maxColLen > 0) {
+        if (!cache.wasmValPtr || (cache.wasmValCap ?? 0) < valuesByStringId.length) {
+          if (cache.wasmValPtr) exp.free(cache.wasmValPtr);
+          cache.wasmValCap = valuesByStringId.length + 256;
+          cache.wasmValPtr = exp.alloc(cache.wasmValCap * 8);
+        }
+        if (!cache.wasmColEqPtr || !cache.wasmColOutPtr || (cache.wasmColCap ?? 0) < maxColLen) {
+          if (cache.wasmColEqPtr) exp.free(cache.wasmColEqPtr);
+          if (cache.wasmColOutPtr) exp.free(cache.wasmColOutPtr);
+          cache.wasmColCap = maxColLen + 16;
+          cache.wasmColEqPtr = exp.alloc(cache.wasmColCap * 4);
+          cache.wasmColOutPtr = exp.alloc(cache.wasmColCap * 8);
+        }
+        const valPtr = cache.wasmValPtr;
+        const eqPtr = cache.wasmColEqPtr;
+        const outPtr = cache.wasmColOutPtr;
+        new Float64Array(exp.memory.buffer, valPtr, valuesByStringId.length).set(valuesByStringId);
+        const dualStack = this.newtonScratchDualStack;
+        for (let j = 0; j < m; j++) {
+          const cStart = colPtr[j]!;
+          const cEnd = colPtr[j + 1]!;
+          const colLen = cEnd - cStart;
+          if (colLen === 0) continue;
+          const nid = varNameIds[j] as number;
+          const eqView = new Int32Array(exp.memory.buffer, eqPtr, colLen);
+          for (let k = 0; k < colLen; k++) {
+            eqView[k] = sysBlock.eqIdxs[rowIndices[cStart + k]!]!;
+          }
+          exp.dae_evalDualJacobianColumn(arena.ptr, colLen, eqPtr, valPtr, nid, outPtr);
+          const outView = new Float64Array(exp.memory.buffer, outPtr, colLen);
+          for (let k = 0; k < colLen; k++) {
+            const p = cStart + k;
+            const dVal = outView[k]!;
+            if (Number.isFinite(dVal)) {
+              values[p] = dVal;
+            } else {
+              const i = rowIndices[p]!;
+              const resId = resExprIds[i] as number;
+              const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
+              values[p] = ok && Number.isFinite(dualStack[1] as number) ? (dualStack[1] as number) : 0;
+            }
+          }
+        }
+        return;
+      }
+    }
     const dualStack = this.newtonScratchDualStack;
     for (let j = 0; j < m; j++) {
       const nid = varNameIds[j] as number;
@@ -537,6 +639,12 @@ export class ArenaAlgebraicSolver {
       return false;
     }
     if (sysBlock._compiledJacobian !== undefined && tearing.tearingVars.length * 4 > m * 3) {
+      sysBlock._tornPlan = null;
+      return false;
+    }
+    // Large sparse networks (e.g. OpenIPSL PwPin Y-bus grids) with many tearing variables (k > 24)
+    // are much faster via compiled analytical sparse CSC + KLU than dense O(k^3) FD tearing.
+    if (useSparse && sysBlock._compiledSparseJacobian !== undefined && tearing.tearingVars.length > 24) {
       sysBlock._tornPlan = null;
       return false;
     }
@@ -1264,6 +1372,33 @@ export class ArenaAlgebraicSolver {
       if (compiledRes) {
         return compiledRes(valuesByStringId, xVec, RVec);
       }
+      const wasmExp = sparseCache && arena.ptr !== 0 ? arena.exports : undefined;
+      if (sparseCache && wasmExp && typeof wasmExp.dae_evalExpr === "function") {
+        if (!sparseCache.wasmValPtr || (sparseCache.wasmValCap ?? 0) < valuesByStringId.length) {
+          if (sparseCache.wasmValPtr) wasmExp.free(sparseCache.wasmValPtr);
+          sparseCache.wasmValCap = valuesByStringId.length + 256;
+          sparseCache.wasmValPtr = wasmExp.alloc(sparseCache.wasmValCap * 8);
+        }
+        const valPtr = sparseCache.wasmValPtr;
+        new Float64Array(wasmExp.memory.buffer, valPtr, valuesByStringId.length).set(valuesByStringId);
+        let mr = 0;
+        for (let i = 0; i < m; i++) {
+          const resId = cachedResIds![i] as number;
+          let exprVal = wasmExp.dae_evalExpr(arena.ptr, resId, valPtr);
+          if (!Number.isFinite(exprVal)) {
+            exprVal = evaluateArenaRuntime(arena, resId, valuesByStringId, this.host.preValuesByStringId);
+          }
+          if (Number.isFinite(exprVal)) {
+            RVec[i] = exprVal;
+            const absR = Math.abs(exprVal);
+            if (absR > mr) mr = absR;
+          } else {
+            RVec[i] = 1e10;
+            mr = Infinity;
+          }
+        }
+        return mr;
+      }
       let mr = 0;
       for (let i = 0; i < m; i++) {
         const resId = cachedResIds![i] as number;
@@ -1401,12 +1536,14 @@ export class ArenaAlgebraicSolver {
       const hasChordCachedLu = useSparse
         ? sparseCache?.lu !== undefined && sparseCache.luEpoch === discreteEventEpoch
         : sysBlock._cachedLuFact !== undefined && sysBlock._luEpoch === discreteEventEpoch;
+      const maxChordSteps = useSparse ? 6 : 3;
+      const maxChordResidual = useSparse ? 1e1 : 1e-2;
       if (
         !hasBoolVars &&
         !isLinearSystem &&
         (chordSteps > 0 || chordSkip === 0) &&
-        chordSteps < 3 &&
-        maxR < 1e-2 &&
+        chordSteps < maxChordSteps &&
+        maxR < maxChordResidual &&
         hasChordCachedLu
       ) {
         if (useSparse && sparseCache?.lu) {
@@ -1469,7 +1606,17 @@ export class ArenaAlgebraicSolver {
       // Compute Jacobian & solve J · Δx = -R
       try {
         if (useSparse && sparseCache) {
-          this.assembleSparseBlockJacobian(arena, sparseCache, cachedVarIds, cachedResIds, valuesByStringId, R);
+          this.assembleSparseBlockJacobian(
+            arena,
+            sysBlock,
+            sparseCache,
+            cachedVarIds,
+            cachedResIds,
+            valuesByStringId,
+            x,
+            R,
+            discreteEventEpoch,
+          );
           for (let i = 0; i < m; i++) sparseCache.rhsScratch[i] = -(R[i] as number);
           this.factorAndSolveSparseBlock(sparseCache, discreteEventEpoch, !hasBoolVars);
           for (let i = 0; i < m; i++) negR[i] = sparseCache.solScratch[i]!;
@@ -1757,7 +1904,17 @@ export class ArenaAlgebraicSolver {
     try {
       if (useSparse) {
         const sparseCache = getOrCreateSparseBlockCache(arena, sysBlock, cachedVarIds, cachedResIds, m);
-        this.assembleSparseBlockJacobian(arena, sparseCache, cachedVarIds, cachedResIds, valuesByStringId, null);
+        this.assembleSparseBlockJacobian(
+          arena,
+          sysBlock,
+          sparseCache,
+          cachedVarIds,
+          cachedResIds,
+          valuesByStringId,
+          sparseCache.solScratch,
+          null,
+          this.host.getDiscreteEventEpoch(),
+        );
         for (let i = 0; i < m; i++) sparseCache.rhsScratch[i] = rhsVec[i] as number;
         this.factorAndSolveSparseBlock(sparseCache, this.host.getDiscreteEventEpoch(), true);
         for (let j = 0; j < m; j++) {

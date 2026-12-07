@@ -15,6 +15,7 @@ import {
   type IndexedDataset,
   type TrackConfig,
 } from "@modelscript/simulate/charts";
+import { getVsCodeWebviewApi } from "./shared/vscode-editor-host.js";
 import {
   mountSimulationReactPanels,
   type MountedSimulationReactPanels,
@@ -270,10 +271,7 @@ simViewTabsEl?.addEventListener("click", (e) => {
   });
 });
 
-const vscodeApi = (window as typeof window & { acquireVsCodeApi?: () => { postMessage: (msg: unknown) => void } })
-  .acquireVsCodeApi
-  ? (window as typeof window & { acquireVsCodeApi?: () => { postMessage: (msg: unknown) => void } }).acquireVsCodeApi!()
-  : null;
+const vscodeApi = getVsCodeWebviewApi();
 
 // Settings & Parameters DOM elements
 const paramsSection = document.getElementById("params-section")!;

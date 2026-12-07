@@ -985,8 +985,7 @@
       "RESET",
       "STOP",
       "TERMINAL",
-      "TIMER",
-      "TITLE"
+      "TIMER"
     ],
     "types": [
       "FIXED"

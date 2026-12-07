@@ -1,9 +1,9 @@
 ---
-title: "ASPEN OneLiner / CAPE Protection (.olx, .dxt)"
-description: "The @modelscript/oneliner language package provides native support for ASPEN OneLiner / CAPE short-circuit cases, sequence networks, IEEE C37.112 TOC curves, and DAE lowering."
+title: "OneLiner / CAPE-Compatible Protection Models (.olx, .dxt)"
+description: "The @modelscript/oneliner language package provides native support for OneLiner / CAPE-compatible short-circuit cases, sequence networks, IEEE C37.112 TOC curves, and DAE lowering."
 ---
 
-# ASPEN OneLiner / CAPE Protection (`.olx`, `.dxt`)
+# OneLiner / CAPE-Compatible Protection Models (`.olx`, `.dxt`)
 
 The `@modelscript/oneliner` package (`languages/oneliner`) provides native support for **ASPEN OneLiner** and **Siemens CAPE (Computer-Aided Protection Engineering)** short-circuit and relay coordination cases (`.olx`, `.dxt`). OneLiner and CAPE are the premier protection engineering tools used across electric utilities and ISOs for fault calculations, breaker rating evaluations, and NERC PRC-027 protection coordination studies.
 

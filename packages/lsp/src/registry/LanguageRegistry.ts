@@ -982,6 +982,7 @@ export class LanguageRegistry {
     if (plugin) return plugin;
     if (norm === "sysml") return this.plugins.get("sysml2");
     if (norm === "sysml2") return this.plugins.get("sysml");
+    if (norm === "mjcf") return this.plugins.get("urdf");
     return undefined;
   }
 
@@ -1113,6 +1114,7 @@ export class LanguageRegistry {
           return this.getPluginById("relap5") ?? this.extMap.get(ext);
         }
       } else if (ext === ".xml") {
+        if (/<mujoco\b/i.test(header)) return this.getPluginById("urdf") ?? this.extMap.get(ext);
         if (/<REQ-IF\b/i.test(header)) return this.getPluginById("reqif") ?? this.extMap.get(ext);
         if (/<AUTOSAR\b/i.test(header)) return this.getPluginById("autosar") ?? this.extMap.get(ext);
         if (/<OpenDRIVE\b/i.test(header)) return this.getPluginById("opendrive") ?? this.extMap.get(ext);

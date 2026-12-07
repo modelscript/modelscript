@@ -8,6 +8,7 @@ import {
 import { Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LanguagePlugin } from "../../registry/LanguageRegistry.js";
+import { normalizeModelicaDiagnosticCode } from "../diagnostic-dedup.js";
 import type { DocumentManager } from "../document-manager.js";
 import { mapDiagnosticTags } from "./diagnostic-enrichment.js";
 import { findFirstNonWsIndex, hasWordMatch, type WasmLintDiagnostic } from "./text-helpers.js";
@@ -45,6 +46,35 @@ interface WasmFacadeLike {
   getDiagnostics?(rootPtr: number, a: number, b: number, docText: string): WasmLintDiagnostic[];
 }
 
+const fullWasmDiagCache = new WeakMap<object, { rootPtr: number; text: string; wasmDiags: WasmLintDiagnostic[] }>();
+
+/**
+ * Returns full-document WASM parser diagnostics for `(facade, rootPtr, docText)`,
+ * memoizing the last `(rootPtr, docText)` result per facade so Tier 3 validation
+ * and `modelscript/verifyAll` do not re-run full WASM CST lint sweeps on the same revision.
+ */
+export function getCachedOrComputeWasmDiagnostics(
+  facade: WasmFacadeLike,
+  rootPtr: number,
+  docText: string,
+): WasmLintDiagnostic[] {
+  if (!rootPtr || typeof facade.getDiagnostics !== "function") return [];
+  const facadeObj = facade as unknown as object;
+  const cached = fullWasmDiagCache.get(facadeObj);
+  if (cached && cached.rootPtr === rootPtr && cached.text === docText) {
+    return cached.wasmDiags;
+  }
+  if (docText && typeof facade.loadSource === "function") {
+    facade.loadSource(docText);
+  }
+  const wasmDiags = facade.getDiagnostics(rootPtr, 0, 0, docText) ?? [];
+  if (Array.isArray(wasmDiags)) {
+    fullWasmDiagCache.set(facadeObj, { rootPtr, text: docText, wasmDiags });
+    return wasmDiags;
+  }
+  return [];
+}
+
 export interface SyntaxCollectionContext {
   readonly defaultModelicaFacade: WasmFacadeLike | null | undefined;
   readonly getFacade?: ((langId: string) => WasmFacadeLike | null | undefined) | undefined;
@@ -52,6 +82,11 @@ export interface SyntaxCollectionContext {
     error(msg: string): void;
     warn(msg: string): void;
   };
+}
+
+export interface SyntaxCollectionRangeOptions {
+  readonly startOffset: number;
+  readonly endOffset: number;
 }
 
 /**
@@ -63,6 +98,7 @@ export function collectSyntaxErrorsFromRoot(
   rawRootNode: unknown,
   textDocument: TextDocument,
   plugin?: LanguagePlugin,
+  rangeOpts?: SyntaxCollectionRangeOptions,
 ): { syntaxDiags: Diagnostic[]; wasmLintDiags: WasmLintDiagnostic[] } {
   const t0 = performance.now();
   const syntaxDiags: Diagnostic[] = [];
@@ -166,10 +202,29 @@ export function collectSyntaxErrorsFromRoot(
       const rootPtr = rootNode.id ?? rootNode.ptr ?? rootNode.tree?.rootPtr ?? 0;
       if (rootPtr) {
         const docText = textDocument ? textDocument.getText() : (rootNode.tree?.sourceCode ?? "");
-        if (docText && typeof facade.loadSource === "function") {
-          facade.loadSource(docText);
+        const rootHasError = Boolean(typeof rootNode.hasError === "function" ? rootNode.hasError() : rootNode.hasError);
+        const useRanged =
+          Boolean(rangeOpts) &&
+          (rangeOpts!.endOffset > 0 || rangeOpts!.startOffset > 0) &&
+          !(rangeOpts!.startOffset <= 0 && rangeOpts!.endOffset >= docText.length);
+        let wasmDiags: WasmLintDiagnostic[];
+        if (useRanged) {
+          if (docText && typeof facade.loadSource === "function") {
+            facade.loadSource(docText);
+          }
+          const rStart = Math.max(0, rangeOpts!.startOffset);
+          const rEnd = Math.max(rStart + 1, rangeOpts!.endOffset);
+          wasmDiags = facade.getDiagnostics(rootPtr, rStart, rEnd, docText) ?? [];
+          if (
+            rootHasError &&
+            Array.isArray(wasmDiags) &&
+            !wasmDiags.some((d) => !d.code || d.code === "ERROR" || d.code === 1001 || d.code === 1002)
+          ) {
+            wasmDiags = getCachedOrComputeWasmDiagnostics(facade, rootPtr, docText);
+          }
+        } else {
+          wasmDiags = getCachedOrComputeWasmDiagnostics(facade, rootPtr, docText);
         }
-        const wasmDiags = facade.getDiagnostics(rootPtr, 0, 0, docText);
         if (Array.isArray(wasmDiags)) {
           for (const d of wasmDiags) {
             const isSyntax = !d.code || d.code === "ERROR" || d.code === 1001 || d.code === 1002;
@@ -190,7 +245,6 @@ export function collectSyntaxErrorsFromRoot(
               wasmLintDiags.push(d);
             }
           }
-          const rootHasError = typeof rootNode.hasError === "function" ? rootNode.hasError() : rootNode.hasError;
           if (syntaxDiags.length > 0 || !rootHasError) {
             return { syntaxDiags, wasmLintDiags };
           }
@@ -477,7 +531,7 @@ export function convertWasmLintDiagnosticsToLsp(
       severity = DiagnosticSeverity.Error;
     }
 
-    const diagCode = code ?? d.lintName;
+    const diagCode = normalizeModelicaDiagnosticCode(code ?? d.lintName, langId);
     const ruleSlug = d.rule ?? matchedCodeDef?.rule ?? d.lintName ?? matchedLintKey;
     const tags = mapDiagnosticTags(d.tags ?? matchedLint?.tags, ruleSlug, message);
     const data: Record<string, unknown> = {

@@ -300,8 +300,6 @@ export function registerStaticWebAndDocsServing(app: express.Express, opts: Stat
       "/modelscript",
       "/pricing",
       "/trademark",
-      "/llms.txt",
-      "/llms-full.txt",
       "/sitemap.xml",
       "/hashmap.json",
       "/modelscript-reference-manual.pdf",

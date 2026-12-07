@@ -1,9 +1,9 @@
 ---
-title: "Zemax ZMX (.zmx)"
+title: "Zemax ZMX-Compatible Optical Design (.zmx)"
 description: "Sequential optical prescription, paraxial ray tracing & lens data"
 ---
 
-# Zemax ZMX (`.zmx`)
+# Zemax ZMX-Compatible Optical Design (`.zmx`)
 
 **Package:** `@modelscript/zemax` · **Maturity:** `Pre-Alpha` · **Extensions:** `.zmx`
 

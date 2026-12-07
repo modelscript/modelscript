@@ -20,7 +20,10 @@ describe("Home Page Manifest Contributions", () => {
     const pkg = generatePackageJson(normalized) as Record<string, any>;
 
     assert.ok(!pkg.activationEvents.includes("*"), "Expected '*' to be excluded from activationEvents");
-    assert.ok(pkg.activationEvents.includes("onStartupFinished"), "Expected onStartupFinished activationEvent");
+    assert.ok(
+      !pkg.activationEvents.includes("onStartupFinished"),
+      "Expected 'onStartupFinished' to be excluded from activationEvents",
+    );
 
     const commandIds = new Set((pkg.contributes.commands ?? []).map((c: any) => c.command));
     for (const cmd of [
@@ -37,7 +40,7 @@ describe("Home Page Manifest Contributions", () => {
         ? pkg.contributes.configuration.map((c: any) => c.properties || {})
         : [pkg.contributes.configuration?.properties || {}]),
     );
-    assert.strictEqual(allConfigProps["modelscript.home.showOnStartup"]?.default, "emptyWorkspace");
+    assert.strictEqual(allConfigProps["modelscript.home.showOnStartup"]?.default, "never");
     assert.deepStrictEqual(allConfigProps["modelscript.home.showOnStartup"]?.enum, [
       "emptyWorkspace",
       "firstTime",

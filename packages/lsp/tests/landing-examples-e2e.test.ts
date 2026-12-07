@@ -141,21 +141,9 @@ const STRICT_CLEAN_SLUGS = new Set<string>([
 const STRICT_FAULT_SLUGS = new Set<string>([...STRICT_CLEAN_SLUGS, "asam-osi"]);
 
 /**
- * Pre-existing clean example files whose parser/validator currently reports errors.
- * Ratcheted strictly so any new clean-validation regression fails CI immediately.
+ * Clean example files whose parser/validator reports errors (must remain empty).
  */
-const KNOWN_CLEAN_ERROR_FILES = new Set<string>([
-  "oscal/AvionicsSSP.oscal.json",
-  "usd/MicroduckBiped.usda",
-  "mcap/AutonomyDriveLog.mcap.json",
-  "mdf4/DynoCalibrationSweep.mf4.json",
-  "csmp/SpringMassDamper.csmp",
-  "dynamo/LogisticGrowth.dyn",
-  "mcnp/GodivaCriticalSphere.mcnp",
-  "iges/BracketProfile.igs",
-  "gaussian/WaterFreq.gjf",
-  "jcamp-dx/CarbonylIr.jdx",
-]);
+const KNOWN_CLEAN_ERROR_FILES = new Set<string>([]);
 
 /**
  * Pre-existing faults that currently produce 0 diagnostics in standalone

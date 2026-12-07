@@ -2,7 +2,7 @@
   "name": "modelscript",
   "version": "0.1.0",
   "private": true,
-  "description": "ModelScript",
+  "description": "Democratizing digital engineering and physical AI — from requirements to hardware.",
   "keywords": [
     "modelscript"
   ],
@@ -45,6 +45,7 @@
     "build:ide:extension": "pnpm --filter @modelscript/ide run build-extension",
     "build:libs": "node scripts/ci/nx-coordinator.js run-many --target=build --exclude=@modelscript/docs,@modelscript/web",
     "build:local": "VITE_ENABLE_ALL_FEATURE_FLAGS=true node scripts/ci/nx-coordinator.js run-many --target=build --projects=@modelscript/api,@modelscript/web",
+    "build:mujoco-wasm": "npx tsx scripts/build/build-mujoco-wasm.ts",
     "check": "node scripts/ci/run-ci.mjs --mode=pr --stage=hygiene,lint",
     "check:api-types": "npx tsx apps/api/scripts/generate-openapi-types.ts --check",
     "ci:act": "bash scripts/ci/run-act.sh pull_request",
@@ -91,6 +92,7 @@
     "ee:verify-license": "npx tsx ee/src/cli/license-cli.ts verify",
     "fetch:benchmarks": "npx tsx scripts/bench/fetch-benchmarks.ts",
     "format": "prettier . --write",
+    "gen:arch-diagram": "npx tsx scripts/build/render-architecture-svg.ts",
     "gen:examples": "npx tsx scripts/build/gen-example-catalog.ts",
     "generate:api-types": "npx tsx apps/api/scripts/generate-openapi-types.ts",
     "lint": "node scripts/ci/nx-coordinator.js affected --target=lint && pnpm run lint:scripts",

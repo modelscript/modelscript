@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import vm from "node:vm";
 import { buildPsseDiagram, renderPsseSvg } from "../../../packages/diagram/src/psse-diagram-builder.js";
 import { extractPsse3dScene } from "../src/cad.js";
 import { createPsseDiagramBackend } from "../src/diagram-backend.js";
@@ -435,5 +438,39 @@ describe("PSS/E Diagram & Parser Hardening", () => {
       const errs = diags.filter((d) => d.severity === "error");
       assert.equal(errs.length, 0, `Unexpected errors for root=${root}: ${errs.map((d) => d.message).join("; ")}`);
     }
+  });
+
+  it("extracts SyriaGrid400kV 3D scene and resolves root-relative .tables.bin to sibling modelscript-core.wasm in browser context", () => {
+    const examplesPath = path.resolve(
+      import.meta.dirname,
+      "../../../apps/docs/docs/.vitepress/theme/data/language-examples.generated.json",
+    );
+    if (fs.existsSync(examplesPath)) {
+      const examples = JSON.parse(fs.readFileSync(examplesPath, "utf8")) as Array<{ slug: string; code: string }>;
+      const psseExample = examples.find((e) => e.slug === "psse");
+      assert.ok(psseExample, "Expected psse landing page example in language-examples.generated.json");
+      const scene = extractPsse3dScene(psseExample.code);
+      assert.ok(scene.components.length > 50, `Expected SyriaGrid400kV 3D components, got ${scene.components.length}`);
+      assert.equal(scene.tour?.sourceFormat, "psse");
+    }
+
+    const bindingsPath = path.resolve(import.meta.dirname, "../src-gen/bindings.js");
+    const bindingsSrc = fs.readFileSync(bindingsPath, "utf8");
+    const fnMatch = bindingsSrc.match(/function isRemoteUrl[\s\S]*?function resolveCoreWasmLocation\([\s\S]*?\n\}/);
+    assert.ok(fnMatch, "Expected resolveCoreWasmLocation in languages/psse/src-gen/bindings.js");
+
+    const sandbox: Record<string, unknown> = {
+      URL,
+      window: {},
+      location: { href: "https://modelscript.org/" },
+      getNodePathModule: () => null,
+      getNodeFsModule: () => null,
+      getCoreWasmModuleCache: () => new Map(),
+    };
+    vm.runInNewContext(
+      `${fnMatch[0]}; globalThis.__resolved = resolveCoreWasmLocation("/lsp/server/dist/psse.tables.bin");`,
+      sandbox,
+    );
+    assert.equal(sandbox.__resolved, "https://modelscript.org/lsp/server/dist/modelscript-core.wasm");
   });
 });

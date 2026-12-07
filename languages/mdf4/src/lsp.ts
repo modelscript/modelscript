@@ -4,6 +4,7 @@
  * Language Server Protocol (LSP) services for ASAM MDF4 (.mf4, .mdf) measurement files.
  */
 
+import { Mdf4ErrorCode } from "./errors.js";
 import { stringToMdf4Buffer } from "./indexing.js";
 import { lintMdf4, type Mdf4LintOptions } from "./lints/mdf4-linter.js";
 import { parseMdf4 } from "./parser/mdf4-parser.js";
@@ -115,7 +116,140 @@ export function getMdf4DocumentSymbols(content: string | Uint8Array, uri?: strin
   ];
 }
 
+const VALID_MANIFEST_DATA_TYPES = new Set([
+  "float64",
+  "float32",
+  "int8",
+  "int16",
+  "int32",
+  "int64",
+  "uint8",
+  "uint16",
+  "uint32",
+  "uint64",
+  "bool",
+  "string",
+  "bytes",
+  "uint_le",
+  "uint_be",
+  "int_le",
+  "int_be",
+  "float_le",
+  "float_be",
+  "string_latin1",
+  "string_utf8",
+  "byte_array",
+]);
+
+function validateMdf4JsonManifest(content: string): LspDiagnosticItem[] {
+  const zeroRange: LspRange = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch (err) {
+    return [
+      {
+        range: zeroRange,
+        severity: 1,
+        code: Mdf4ErrorCode.INVALID_HEADER.code,
+        source: "mdf4-lint",
+        message: Mdf4ErrorCode.INVALID_HEADER.message(
+          `invalid MDF4 JSON manifest: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      },
+    ];
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return [
+      {
+        range: zeroRange,
+        severity: 1,
+        code: Mdf4ErrorCode.INVALID_HEADER.code,
+        source: "mdf4-lint",
+        message: Mdf4ErrorCode.INVALID_HEADER.message("MDF4 JSON manifest must be a JSON object"),
+      },
+    ];
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const diags: LspDiagnosticItem[] = [];
+  if (Array.isArray(obj["channelGroups"])) {
+    for (let gIdx = 0; gIdx < obj["channelGroups"].length; gIdx++) {
+      const rawGroup = obj["channelGroups"][gIdx];
+      if (!rawGroup || typeof rawGroup !== "object") continue;
+      const group = rawGroup as Record<string, unknown>;
+      const groupName = typeof group["name"] === "string" && group["name"] ? group["name"] : `CG_${gIdx}`;
+      const hasTimeChannelProp = Object.prototype.hasOwnProperty.call(group, "timeChannel");
+      const timeChannel = typeof group["timeChannel"] === "string" ? group["timeChannel"].trim() : "";
+      const bus = typeof group["bus"] === "string" ? group["bus"].trim() : "";
+
+      if ((hasTimeChannelProp && !timeChannel) || (!hasTimeChannelProp && !bus)) {
+        diags.push({
+          range: zeroRange,
+          severity: 1,
+          code: Mdf4ErrorCode.MISSING_MASTER_CHANNEL.code,
+          source: "mdf4-lint",
+          message: Mdf4ErrorCode.MISSING_MASTER_CHANNEL.message(groupName),
+        });
+      }
+
+      if (Array.isArray(group["channels"])) {
+        const seenNames = new Set<string>();
+        for (const rawCh of group["channels"]) {
+          if (typeof rawCh === "string") {
+            if (seenNames.has(rawCh)) {
+              diags.push({
+                range: zeroRange,
+                severity: 1,
+                code: Mdf4ErrorCode.DUPLICATE_CHANNEL_NAME.code,
+                source: "mdf4-lint",
+                message: Mdf4ErrorCode.DUPLICATE_CHANNEL_NAME.message(rawCh, groupName),
+              });
+            } else {
+              seenNames.add(rawCh);
+            }
+            continue;
+          }
+          if (!rawCh || typeof rawCh !== "object") continue;
+          const ch = rawCh as Record<string, unknown>;
+          const chName = typeof ch["name"] === "string" ? ch["name"] : "";
+          if (chName) {
+            if (seenNames.has(chName)) {
+              diags.push({
+                range: zeroRange,
+                severity: 1,
+                code: Mdf4ErrorCode.DUPLICATE_CHANNEL_NAME.code,
+                source: "mdf4-lint",
+                message: Mdf4ErrorCode.DUPLICATE_CHANNEL_NAME.message(chName, groupName),
+              });
+            } else {
+              seenNames.add(chName);
+            }
+          }
+          if (typeof ch["dataType"] === "string" && !VALID_MANIFEST_DATA_TYPES.has(ch["dataType"])) {
+            diags.push({
+              range: zeroRange,
+              severity: 1,
+              code: Mdf4ErrorCode.INVALID_BIT_LAYOUT.code,
+              source: "mdf4-lint",
+              message: Mdf4ErrorCode.INVALID_BIT_LAYOUT.message(
+                chName || "channel",
+                `unsupported dataType '${ch["dataType"]}'`,
+              ),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return diags;
+}
+
 export function getMdf4Diagnostics(content: string | Uint8Array, options?: Mdf4LintOptions): LspDiagnosticItem[] {
+  if (typeof content === "string" && content.trimStart().startsWith("{")) {
+    return validateMdf4JsonManifest(content);
+  }
   const doc = parseMdf4(toBuffer(content));
   const zeroRange: LspRange = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
   const diags = lintMdf4(doc, options);

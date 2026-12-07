@@ -253,6 +253,7 @@ export class ReferralRepository extends BaseRepository {
     approvedBy: number | null = null,
   ): {
     success: boolean;
+    alreadyApproved?: boolean | undefined;
     submission?: WaitlistSubmissionRow | undefined;
     inviteCode?: string | undefined;
   } {
@@ -261,9 +262,8 @@ export class ReferralRepository extends BaseRepository {
       if (!sub) {
         return { success: false };
       }
-      if (sub.status === "approved" && sub.invite_code_id) {
-        const invite = this.get<{ code: string }>(`SELECT code FROM instance_invites WHERE id = ?`, sub.invite_code_id);
-        return { success: true, submission: sub, inviteCode: invite?.code };
+      if (sub.status === "approved") {
+        return { success: false, alreadyApproved: true, submission: sub };
       }
 
       const invite = this.facade.createInstanceInvite({
@@ -274,7 +274,7 @@ export class ReferralRepository extends BaseRepository {
       });
 
       this.run(
-        `UPDATE waitlist_submissions SET status = 'approved', approved_by = ?, invite_code_id = ?, reviewed_at = datetime('now') WHERE id = ?`,
+        `UPDATE waitlist_submissions SET status = 'approved', approved_by = ?, invite_code_id = ?, rejection_reason = NULL, reviewed_at = datetime('now') WHERE id = ?`,
         approvedBy,
         invite.id,
         id,
@@ -290,12 +290,19 @@ export class ReferralRepository extends BaseRepository {
   }
 
   rejectWaitlistSubmission(id: number, approvedBy: number | null = null, reason: string | null = null): boolean {
-    const res = this.run(
-      `UPDATE waitlist_submissions SET status = 'rejected', approved_by = ?, rejection_reason = COALESCE(?, rejection_reason), reviewed_at = datetime('now') WHERE id = ?`,
-      approvedBy,
-      reason,
-      id,
-    );
-    return res.changes > 0;
+    return this.immediateTransaction(() => {
+      const sub = this.getWaitlistSubmissionById(id);
+      if (!sub) return false;
+      if (sub.status === "approved" && sub.invite_code_id) {
+        this.facade.revokeInstanceInvite(sub.invite_code_id);
+      }
+      const res = this.run(
+        `UPDATE waitlist_submissions SET status = 'rejected', approved_by = ?, rejection_reason = COALESCE(?, rejection_reason), reviewed_at = datetime('now') WHERE id = ?`,
+        approvedBy,
+        reason,
+        id,
+      );
+      return res.changes > 0;
+    });
   }
 }

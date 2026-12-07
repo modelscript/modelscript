@@ -2,7 +2,13 @@
 
 import type { parseCsvMeasurements as ParseCsvMeasurementsFn } from "@modelscript/csv/csv-parser";
 import { CandidateFilter } from "@modelscript/formal";
-import { checkStructuralDaeSingularity, extractModelicaCosimGraph } from "@modelscript/modelica";
+import {
+  checkStructuralDaeSingularity,
+  extractModelicaCosimGraph,
+  findClassCstNode,
+  findEquationSpanFromCst,
+  type FormalValidatorCstNode,
+} from "@modelscript/modelica";
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import {
   Causality,
@@ -28,9 +34,11 @@ import type { Diagnostic } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { normalizeModelicaDiagnosticCode } from "../services/diagnostic-dedup.js";
 import { loadPolyglotCoordinatorProviders } from "../services/polyglot-coordinator-loader.js";
 import { lowerPolyglotToDae } from "../services/polyglot-sim-dispatcher.js";
 import { createFlattenArenaFromInstance, type FlattenableClassInstanceLike } from "../services/server-lifecycle.js";
+import { getCachedOrComputeWasmDiagnostics } from "../services/validation/syntax-and-wasm-diagnostics.js";
 import { evaluateArenaExprToNum, getArenaParameterInfo, printArenaExpression } from "../utils/arena-utils.js";
 import type { CstParserLike, CstTreeLike } from "../utils/ast-utils.js";
 import { extractMeshSourceDirectives, stripFileExtension } from "../utils/lexical-utils.js";
@@ -655,6 +663,57 @@ export function registerAnalysisEndpoints(context: LspContext) {
           ""
         ).toLowerCase();
 
+        const options: UnifiedVerificationOptions & {
+          digitalThread?: boolean;
+          polyglotThread?: boolean;
+          tradeStudy?: boolean;
+          pareto?: boolean;
+          structuralDae?: boolean;
+        } = params.options || { all: true };
+        if (!options.cancellationToken && token) {
+          options.cancellationToken = token;
+        }
+        const isFastSyntaxOnly = Boolean(
+          options.all === false &&
+          !options.flowpipes &&
+          !options.decisions &&
+          !options.barriers &&
+          !options.trajectories &&
+          !options.mcdc &&
+          !options.regionDecomposition &&
+          !options.b2b &&
+          !options.contracts &&
+          !options.stateMachines &&
+          !options.clearance &&
+          !options.algorithms &&
+          !options.digitalThread &&
+          !options.polyglotThread &&
+          !options.tradeStudy &&
+          !options.pareto,
+        );
+
+        if (isFastSyntaxOnly && context.validationService) {
+          const vs = context.validationService;
+          const pendingTimer = vs.activeValidationTimers?.get?.(params.uri);
+          if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            vs.activeValidationTimers.delete(params.uri);
+            const liveDoc = context.documents?.get?.(params.uri);
+            if (liveDoc) {
+              await vs.validateTextDocument(liveDoc);
+            }
+          } else {
+            const inflight = vs.activeValidationPromises?.get?.(params.uri);
+            if (inflight) {
+              try {
+                await Promise.race([inflight, new Promise((r) => setTimeout(r, 1000))]);
+              } catch {
+                // Ignore validation error; proceed with recorded diagnostics.
+              }
+            }
+          }
+        }
+
         if (sourceText && langId && context.parserService && typeof context.parserService.getParser === "function") {
           if (!context.parserService.getParser(langId)) {
             await context.parserService.ensureLanguageParserLoaded?.(langId)?.catch?.(() => {});
@@ -714,8 +773,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
               }
 
               if (rootPtr && facade && typeof facade.getDiagnostics === "function") {
-                facade.loadSource?.(sourceText);
-                const wasmDiags = facade.getDiagnostics(rootPtr, 0, 0, sourceText) ?? [];
+                const wasmDiags = getCachedOrComputeWasmDiagnostics(facade, rootPtr, sourceText);
                 const isSysml = langId === "sysml2" || langId === "sysml" || langId === "kerml";
                 const isModelica = langId === "modelica" || langId === "modelscript";
                 const sysmlMod = isSysml ? await import("@modelscript/sysml2").catch(() => null) : null;
@@ -835,7 +893,8 @@ export function registerAnalysisEndpoints(context: LspContext) {
                 endLine0 === line0
                   ? Math.max(col0 + 1, sd.range?.end?.character ?? col0 + 1)
                   : Math.max(0, sd.range?.end?.character ?? 0);
-              const codeId = sd.code !== undefined ? String(sd.code) : "MSC-SEMANTIC-ERROR";
+              const rawCodeId = sd.code !== undefined ? normalizeModelicaDiagnosticCode(sd.code, langId) : undefined;
+              const codeId = rawCodeId !== undefined ? String(rawCodeId) : "MSC-SEMANTIC-ERROR";
               const msg = String(sd.message || "Semantic error").trim();
               const dedupKey = `${line0}:${col0}:${codeId}:${msg}`;
               if (seenCompilerViolationKeys.has(dedupKey)) continue;
@@ -856,6 +915,41 @@ export function registerAnalysisEndpoints(context: LspContext) {
             }
           }
         }
+        const cachedVerifierEntry = context.validationService?.verifierDiagnosticsByUri?.get?.(params.uri);
+        if (
+          cachedVerifierEntry &&
+          cachedVerifierEntry.text === sourceText &&
+          cachedVerifierEntry.diagnostics.length > 0
+        ) {
+          for (const vd of cachedVerifierEntry.diagnostics) {
+            if (vd.severity !== undefined && vd.severity !== 1) continue;
+            const line0 = vd.range?.start.line ?? 0;
+            const col0 = vd.range?.start.character ?? 0;
+            const endLine0 = Math.max(line0, vd.range?.end?.line ?? line0);
+            const endCol0 =
+              endLine0 === line0
+                ? Math.max(col0 + 1, vd.range?.end?.character ?? col0 + 1)
+                : Math.max(0, vd.range?.end?.character ?? 0);
+            const codeId = vd.code !== undefined ? String(vd.code) : "MSC-VERIFIER-ERROR";
+            const msg = String(vd.message || "Structural verification error").trim();
+            const dedupKey = `${line0}:${col0}:${codeId}:${msg}`;
+            if (seenCompilerViolationKeys.has(dedupKey)) continue;
+            seenCompilerViolationKeys.add(dedupKey);
+            compilerViolations.push({
+              id: codeId,
+              stage: "syntax_and_lints",
+              severity: "error",
+              message: msg,
+              location: {
+                uri: params.uri,
+                line: line0 + 1,
+                column: col0 + 1,
+                endLine: endLine0 + 1,
+                endColumn: endCol0 + 1,
+              },
+            });
+          }
+        }
         const syntaxCheckDurationMs = Date.now() - syntaxCheckStart;
 
         // 1. Resolve queryDB from workspace manager (active language first, then fallback)
@@ -864,14 +958,14 @@ export function registerAnalysisEndpoints(context: LspContext) {
           context.workspaceManager.getQueryEngine("modelica") ||
           context.workspaceManager.getQueryEngine("sysml2");
         let queryDB: unknown = undefined;
-        if (qe && typeof qe.toQueryDB === "function") {
+        if (!isFastSyntaxOnly && qe && typeof qe.toQueryDB === "function") {
           try {
             queryDB = qe.toQueryDB();
           } catch {
             // QueryEngine DB conversion unavailable; fall back to unified workspace index below.
           }
         }
-        if (!queryDB && context.workspaceManager?.unifiedWorkspace) {
+        if (!isFastSyntaxOnly && !queryDB && context.workspaceManager?.unifiedWorkspace) {
           try {
             queryDB = context.workspaceManager.unifiedWorkspace.getIndex();
           } catch {
@@ -879,38 +973,14 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
         }
 
-        const options: UnifiedVerificationOptions & {
-          digitalThread?: boolean;
-          polyglotThread?: boolean;
-          tradeStudy?: boolean;
-          pareto?: boolean;
-        } = params.options || { all: true };
-        if (!options.cancellationToken && token) {
-          options.cancellationToken = token;
-        }
-        const isFastSyntaxOnly = Boolean(
-          options.all === false &&
-          !options.flowpipes &&
-          !options.decisions &&
-          !options.barriers &&
-          !options.trajectories &&
-          !options.mcdc &&
-          !options.regionDecomposition &&
-          !options.b2b &&
-          !options.contracts &&
-          !options.stateMachines &&
-          !options.clearance &&
-          !options.algorithms &&
-          !options.digitalThread &&
-          !options.polyglotThread &&
-          !options.tradeStudy &&
-          !options.pareto,
-        );
-
-        // 2. Resolve DAE arena if target is specified or available (skip when syntax errors exist or fast-mode non-Modelica)
+        // 2. Resolve DAE arena if target is specified or available (skip when syntax errors exist or in fast keystroke mode unless re-checking a prior structural DAE diagnostic)
         let arena: DAEBuilder | null = null;
         let resolvedModelName = params.target || extractModelNameFromUri(params.uri);
-        if (!hasSyntaxError && !(isFastSyntaxOnly && langId !== "modelica" && langId !== "modelscript")) {
+        const needsStaleVerifierRecheck = Boolean(
+          cachedVerifierEntry && cachedVerifierEntry.diagnostics.length > 0 && cachedVerifierEntry.text !== sourceText,
+        );
+        const wantFastStructuralDae = Boolean(options.structuralDae || needsStaleVerifierRecheck);
+        if (!hasSyntaxError && (!isFastSyntaxOnly || wantFastStructuralDae)) {
           try {
             const flattenRes = await flattenTargetClassOrPolyglot(context, params.uri, params.target);
             if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
@@ -939,7 +1009,8 @@ export function registerAnalysisEndpoints(context: LspContext) {
         const verifierLspDiags: Diagnostic[] = [];
         if (arena && arena.eqCount > 0 && (langId === "modelica" || langId === "modelscript")) {
           const hasStructuralDiag = compilerViolations.some((v) => v.id === "M7101" || v.id === "M7102");
-          if (!hasStructuralDiag) {
+          const hasUndeclaredVarError = compilerViolations.some((v) => v.id === "M2002" || v.id === "2002");
+          if (!hasStructuralDiag && !hasUndeclaredVarError) {
             const singularity = checkStructuralDaeSingularity(arena, resolvedModelName);
             if (singularity) {
               evaluatedSyntaxOrLints = true;
@@ -947,7 +1018,22 @@ export function registerAnalysisEndpoints(context: LspContext) {
               let column = 1;
               let endLine = 1;
               let endColumn = 2;
-              if (sourceText) {
+              const cachedTreeEntry = context.documentManager?.documentTrees?.get?.(params.uri);
+              const rootCst =
+                cachedTreeEntry?.text === sourceText
+                  ? (cachedTreeEntry.tree?.rootNode as FormalValidatorCstNode | undefined)
+                  : undefined;
+              const classCst = findClassCstNode(rootCst, resolvedModelName);
+              const textDocForPos = sourceText ? TextDocument.create(params.uri, langId, 1, sourceText) : null;
+              const cstSpan = classCst ? findEquationSpanFromCst(classCst, singularity.eqIdx) : null;
+              if (cstSpan && textDocForPos) {
+                const startPos = textDocForPos.positionAt(cstSpan.startOffset);
+                const endPos = textDocForPos.positionAt(cstSpan.endOffset);
+                line = startPos.line + 1;
+                column = startPos.character + 1;
+                endLine = endPos.line + 1;
+                endColumn = endPos.character + 1;
+              } else if (sourceText) {
                 let matchPos = -1;
                 if (singularity.eqText) {
                   const eqPos = sourceText.indexOf(singularity.eqText);
@@ -976,6 +1062,26 @@ export function registerAnalysisEndpoints(context: LspContext) {
                 endLine = line;
                 endColumn = column + Math.max(1, trimmedSpanLen);
               }
+              const relatedInformation: Diagnostic["relatedInformation"] = [];
+              if (textDocForPos && classCst && singularity.unmatchedEqIdxs) {
+                for (let i = 0; i < singularity.unmatchedEqIdxs.length; i++) {
+                  const eqIdx = singularity.unmatchedEqIdxs[i]!;
+                  if (eqIdx === singularity.eqIdx) continue;
+                  const relSpan = findEquationSpanFromCst(classCst, eqIdx);
+                  if (relSpan) {
+                    relatedInformation.push({
+                      location: {
+                        uri: params.uri,
+                        range: {
+                          start: textDocForPos.positionAt(relSpan.startOffset),
+                          end: textDocForPos.positionAt(relSpan.endOffset),
+                        },
+                      },
+                      message: `Conflicting unmatched equation '${singularity.unmatchedEqTexts?.[i] ?? `#${eqIdx + 1}`}'.`,
+                    });
+                  }
+                }
+              }
               const dedupKey = `${line - 1}:${column - 1}:${singularity.code}:${singularity.message}`;
               if (!seenCompilerViolationKeys.has(dedupKey)) {
                 seenCompilerViolationKeys.add(dedupKey);
@@ -996,6 +1102,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
                 code: singularity.code,
                 source: "modelscript-verifier",
                 message: singularity.message,
+                ...(relatedInformation.length > 0 ? { relatedInformation } : {}),
               });
             }
           }
@@ -1003,11 +1110,15 @@ export function registerAnalysisEndpoints(context: LspContext) {
 
         if (isFastSyntaxOnly) {
           (arena as { free?: () => void } | null)?.free?.();
-          if (!hasStaleDocument() && verifierLspDiags.length > 0) {
-            if (typeof context.validationService?.mergeVerifierDiagnostics === "function") {
-              context.validationService.mergeVerifierDiagnostics(params.uri, sourceText, verifierLspDiags);
-            } else if (typeof context.connection?.sendDiagnostics === "function") {
-              context.connection.sendDiagnostics({ uri: params.uri, diagnostics: verifierLspDiags });
+          if (!hasStaleDocument()) {
+            if (verifierLspDiags.length > 0) {
+              if (typeof context.validationService?.mergeVerifierDiagnostics === "function") {
+                context.validationService.mergeVerifierDiagnostics(params.uri, sourceText, verifierLspDiags);
+              } else if (typeof context.connection?.sendDiagnostics === "function") {
+                context.connection.sendDiagnostics({ uri: params.uri, diagnostics: verifierLspDiags });
+              }
+            } else if (needsStaleVerifierRecheck) {
+              context.validationService?.verifierDiagnosticsByUri?.delete?.(params.uri);
             }
           }
           const fastDurationMs = Date.now() - syntaxCheckStart;

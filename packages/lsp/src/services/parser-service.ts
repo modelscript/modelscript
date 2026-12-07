@@ -983,6 +983,7 @@ export class ParserService {
     if (!raw) return "modelica";
     const lower = raw.toLowerCase();
     if (lower === "sysml") return "sysml2";
+    if (lower === "mjcf") return "urdf";
 
     // Direct match in manifest
     const directManifest = this.manifest.find((m) => m.id.toLowerCase() === lower);

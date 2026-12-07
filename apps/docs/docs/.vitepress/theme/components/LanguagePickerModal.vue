@@ -3,7 +3,7 @@
 import { inBrowser, useData, withBase } from "vitepress";
 import { computed, nextTick, ref, watch } from "vue";
 import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
-import { getLang3dThumbUrls } from "../data/lang-thumbs";
+import { getLang3dThumbUrls, hasRealDiagramThumb } from "../data/lang-thumbs";
 import LanguageFileIcon from "./LanguageFileIcon.vue";
 import MsIcon from "./MsIcon.vue";
 
@@ -28,7 +28,7 @@ interface CodePreviewEntry {
   lines: string[];
 }
 
-type PreviewKind = "3d" | "diagram" | "plot" | "code";
+type PreviewKind = "3d" | "diagram" | "code";
 
 interface TilePreview {
   kind: PreviewKind;
@@ -275,18 +275,14 @@ function getTilePreview(lang: LanguagePickerItem): TilePreview {
   let badge = "Code";
   let imageUrl: string | null = null;
 
-  if (wv?.threeD) {
+  const thumbUrls = wv?.threeD ? getLang3dThumbUrls(lang.slug) : undefined;
+  if (thumbUrls) {
     kind = "3d";
     badge = "3D";
-    const thumbUrls = getLang3dThumbUrls(lang.slug);
-    imageUrl = thumbUrls ? withBase(isDark.value ? thumbUrls.dark : thumbUrls.light) : svgUrl;
-  } else if (wv?.diagram) {
+    imageUrl = withBase(isDark.value ? thumbUrls.dark : thumbUrls.light);
+  } else if (wv?.diagram && hasRealDiagramThumb(lang.slug)) {
     kind = "diagram";
     badge = "Diagram";
-    imageUrl = svgUrl;
-  } else if (wv?.simulation) {
-    kind = "plot";
-    badge = "Plot";
     imageUrl = svgUrl;
   }
 
@@ -481,10 +477,6 @@ watch(
                   @error="onImageError(lang.slug, getTilePreview(lang).imageUrl!)"
                 />
                 <div v-else class="sb-lang-code-preview" aria-hidden="true">
-                  <div class="sb-lang-code-head">
-                    <span class="sb-lang-code-dots"><i /><i /><i /></span>
-                    <span class="sb-lang-code-file">{{ getCodePreview(lang).filename }}</span>
-                  </div>
                   <pre class="sb-lang-code-pre"><code><span
                     v-for="(line, li) in getCodePreview(lang).lines"
                     :key="li"
@@ -832,60 +824,23 @@ watch(
   color: #047857;
 }
 
-.sb-lang-tile-kind.is-plot {
-  background: rgba(245, 158, 11, 0.15);
-  border-color: rgba(245, 158, 11, 0.36);
-  color: #b45309;
-}
-
 .sb-lang-code-preview {
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   background: #ffffff;
-  color: #24292e;
-}
-
-.sb-lang-code-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #f1f5f9;
-}
-
-.sb-lang-code-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.sb-lang-code-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #cbd5e1;
-  display: block;
-}
-
-.sb-lang-code-file {
-  font-family: var(--vp-font-family-mono);
-  font-size: 9.5px;
-  color: #64748b;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #000000;
 }
 
 .sb-lang-code-pre {
   margin: 0;
-  padding: 6px 8px;
+  padding: 8px 10px;
   flex: 1 1 auto;
   overflow: hidden;
   font-family: var(--vp-font-family-mono);
   font-size: 9.5px;
-  line-height: 1.42;
+  line-height: 1.45;
   white-space: pre;
 }
 
@@ -1040,24 +995,9 @@ html.dark .sb-lang-tile-kind.is-diagram {
   border-color: rgba(52, 211, 153, 0.4);
   color: #6ee7b7;
 }
-html.dark .sb-lang-tile-kind.is-plot {
-  background: rgba(245, 158, 11, 0.2);
-  border-color: rgba(251, 191, 36, 0.4);
-  color: #fcd34d;
-}
 html.dark .sb-lang-code-preview {
-  background: #0d1117;
-  color: #e1e4e8;
-}
-html.dark .sb-lang-code-head {
-  background: #161b22;
-  border-bottom-color: #30363d;
-}
-html.dark .sb-lang-code-dots i {
-  background: #484f58;
-}
-html.dark .sb-lang-code-file {
-  color: #8b949e;
+  background: #1e1e1e;
+  color: #d4d4d4;
 }
 html.dark .sb-lang-code-line span[style*="--shiki-dark"] {
   color: var(--shiki-dark, inherit) !important;

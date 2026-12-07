@@ -25,6 +25,7 @@ import {
   parseXmlFallbackTree,
   type XmlFallbackTree,
 } from "../utils/ast-utils.js";
+import { mountedLibraryMetadata } from "../utils/hierarchy-utils.js";
 import { LspWorkDoneProgressReporter } from "../utils/progress-reporter.js";
 import { ReasonerService } from "./reasoner-service.js";
 
@@ -104,6 +105,7 @@ import {
   collectSyntaxErrorsFromRoot,
   convertWasmLintDiagnosticsToLsp,
   type SyntaxCollectionContext,
+  type SyntaxCollectionRangeOptions,
 } from "./validation/syntax-and-wasm-diagnostics.js";
 import {
   type PolyglotTreeLike,
@@ -576,6 +578,7 @@ export class ValidationService {
     rootNode: unknown,
     textDocument: TextDocument,
     plugin?: LanguagePlugin,
+    rangeOpts?: SyntaxCollectionRangeOptions,
   ): { syntaxDiags: Diagnostic[]; wasmLintDiags: WasmLintDiagnostic[] } {
     return collectSyntaxErrorsFromRoot(
       {
@@ -589,6 +592,7 @@ export class ValidationService {
       rootNode,
       textDocument,
       plugin,
+      rangeOpts,
     );
   }
 
@@ -803,10 +807,38 @@ export class ValidationService {
    * avoiding false errors on first load while still surfacing syntax errors immediately.
    */
   public filterPendingStdlibDiagnostics(diagnostics: Diagnostic[], langId: string, text: string): Diagnostic[] {
-    if (this.dependenciesReady || diagnostics.length === 0) return diagnostics;
+    if (diagnostics.length === 0) return diagnostics;
     const norm = langId.toLowerCase();
+    const isModelicaFamily = norm === "modelica" || norm === "modelscript";
+    if (
+      isModelicaFamily &&
+      this.parserService?.disableRemoteLookups &&
+      !mountedLibraryMetadata.has("Modelica") &&
+      (/\bModelica\s*\./.test(text) || /\buses\s*\(\s*Modelica\b/.test(text))
+    ) {
+      const mslAliases = new Set<string>(["Modelica", "SI"]);
+      for (const m of text.matchAll(/\bimport\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Modelica\b/g)) {
+        if (m[1]) mslAliases.add(m[1]);
+      }
+      diagnostics = diagnostics.filter((d) => {
+        const codeStr = d.code !== undefined && d.code !== null ? String(d.code).toLowerCase() : "";
+        if (
+          codeStr !== "2003" &&
+          codeStr !== "m2003" &&
+          codeStr !== "class-not-found" &&
+          codeStr !== "type-not-found"
+        ) {
+          return true;
+        }
+        const match = /Class or type '([^']+)' not found in scope\./i.exec(d.message ?? "");
+        if (!match?.[1]) return true;
+        const rootIdent = match[1].split(".")[0] ?? "";
+        return !mslAliases.has(rootIdent);
+      });
+    }
+    if (this.dependenciesReady || diagnostics.length === 0) return diagnostics;
     let deferUnresolved = false;
-    if (norm === "modelica" || norm === "modelscript") {
+    if (isModelicaFamily) {
       const waitingForModelica = this.declaredDependencies.some(
         (d) => d.name === "Modelica" && !this.loadedDependencies.has(`${d.name}@${d.version}`),
       );
@@ -955,7 +987,7 @@ export class ValidationService {
 
     const oldCached = this.documentManager.documentTrees.get(uri);
     let tree: StoredDocumentTree | undefined;
-    let editRanges: Array<{ startOffset: number; endOffset: number }> | undefined;
+    let editRanges: Array<{ startOffset: number; endOffset: number; delta?: number }> | undefined;
     let syntaxDiags: Diagnostic[] = [];
     let wasmLintDiags: WasmLintDiagnostic[] = [];
 
@@ -1008,7 +1040,8 @@ export class ValidationService {
             editRanges = [
               {
                 startOffset: edit.startIndex,
-                endOffset: edit.newEndIndex,
+                endOffset: Math.max(edit.oldEndIndex, edit.newEndIndex),
+                delta: edit.newEndIndex - edit.oldEndIndex,
               },
             ];
           } else if (oldCached && oldCached.text === text && isOldTreeActiveInWasm) {
@@ -1092,12 +1125,12 @@ export class ValidationService {
       : rawWasmLspDiags;
     const fastStaticDiags = await collectFastStaticDiagnostics(isModelica, langId, uri, text, tree?.rootNode);
     const prevPublished = this.lastSemanticDiagnostics.get(uri);
-    const cachedSemantic = (prevPublished || []).filter(
-      (d) =>
-        d.source !== "sysml2-verifier" &&
-        d.source !== "modelscript-fast-static" &&
-        (typeof d.code !== "number" || d.code < 1000 || d.code >= 6000),
-    );
+    const cachedSemantic = (prevPublished || []).filter((d) => {
+      if (d.source === "sysml2-verifier" || d.source === "modelscript-fast-static") return false;
+      if (typeof d.code === "number") return d.code < 1000 || d.code >= 6000;
+      if (typeof d.code === "string" && /^[MS]?[12]\d{3}$/i.test(d.code)) return false;
+      return true;
+    });
     const initialDiags = this.applyDiagnosticFilters(
       this.filterPendingStdlibDiagnostics(
         deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags, ...fastStaticDiags, ...cachedSemantic]),
@@ -1334,7 +1367,7 @@ export class ValidationService {
    * cross-language `UnifiedWorkspace` and Salsa `QueryEngine` so resolved imported or foreign types,
    * ports, and variables never produce false single-file errors while genuine unresolved errors remain.
    */
-  private reconcileCrossLanguageWasmDiagnostics(
+  public reconcileCrossLanguageWasmDiagnostics(
     wasmDiags: Diagnostic[],
     unifiedIndex: SymbolIndex,
     engine: ValidationQueryEngine | null | undefined,

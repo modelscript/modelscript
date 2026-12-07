@@ -10,6 +10,14 @@
 
 import { emitSparseEmtSolverWGSL, type SparseEmtGpuConfig } from "./wgsl/sparse-emt-solver.wgsl.js";
 
+// Numeric WebGPU buffer usage & map mode flags (safe in headless Node without WebGPU globals)
+const GPU_USAGE_MAP_READ = 0x0001;
+const GPU_USAGE_COPY_SRC = 0x0004;
+const GPU_USAGE_COPY_DST = 0x0008;
+const GPU_USAGE_UNIFORM = 0x0040;
+const GPU_USAGE_STORAGE = 0x0080;
+const GPU_MAP_READ = 0x0001;
+
 export interface GpuSourceDef {
   nodeIdx: number;
   vPeak: number;
@@ -159,7 +167,7 @@ export class WebGpuSparseEmtSolver {
         numNodes: this.numNodes,
         numBranches: this.branches.length,
         numSources: this.sources.length,
-        sparseNnz: Math.max(1, this.sparseMatrix.valL.length),
+        sparseNnz: Math.max(1, this.sparseMatrix.valL.length, this.sparseMatrix.valU.length),
         dtSec: this.options.dtSec,
         nominalFrequencyHz: this.options.nominalFrequencyHz ?? 60.0,
         batchStepsPerDispatch: this.options.batchStepsPerDispatch ?? 50,
@@ -194,8 +202,9 @@ export class WebGpuSparseEmtSolver {
     if (this.isGpuReady && this.device && this.pipeline && !this.options.preferCpu) {
       try {
         return await this.solveGpu(startTime);
-      } catch {
+      } catch (err) {
         // Fall back gracefully to CPU if GPU execution fails
+        console.warn("WebGpuSparseEmtSolver: GPU dispatch failed, falling back to CPU solver:", err);
         return this.solveCpu(startTime);
       }
     }
@@ -212,6 +221,20 @@ export class WebGpuSparseEmtSolver {
     const totalSteps = this.options.totalSteps;
     const batchSteps = Math.min(totalSteps, this.options.batchStepsPerDispatch ?? 50);
     const dt = this.options.dtSec;
+    const n = this.numNodes;
+    const rowPtrSize = n + 1;
+    const sparseNnz = Math.max(1, this.sparseMatrix.valL.length, this.sparseMatrix.valU.length);
+
+    if (
+      n <= 0 ||
+      this.sparseMatrix.rowPtrL.length < rowPtrSize ||
+      this.sparseMatrix.rowPtrU.length < rowPtrSize ||
+      this.sparseMatrix.diagInvU.length < n ||
+      this.sparseMatrix.colIdxL.length !== this.sparseMatrix.valL.length ||
+      this.sparseMatrix.colIdxU.length !== this.sparseMatrix.valU.length
+    ) {
+      throw new Error("WebGpuSparseEmtSolver: malformed CSR sparse matrix dimensions for GPU buffer upload");
+    }
 
     // Allocate GPU buffers
     // 1. Uniforms (EmtGridParams: 8 x u32/f32 = 32 bytes)
@@ -223,11 +246,11 @@ export class WebGpuSparseEmtSolver {
       dt,
       0.0, // time_start
       2.0 * Math.PI * (this.options.nominalFrequencyHz ?? 60.0),
-      this.sparseMatrix.valL.length,
+      sparseNnz,
     ]);
     const uniformBuffer = dev.createBuffer({
       size: Math.max(64, uniformArray.byteLength),
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      usage: GPU_USAGE_UNIFORM | GPU_USAGE_COPY_DST,
     });
     dev.queue.writeBuffer(uniformBuffer, 0, uniformArray);
 
@@ -246,7 +269,7 @@ export class WebGpuSparseEmtSolver {
     }
     const sourceBuffer = dev.createBuffer({
       size: Math.max(64, sourceData.byteLength),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_DST,
     });
     dev.queue.writeBuffer(sourceBuffer, 0, sourceData);
 
@@ -267,9 +290,36 @@ export class WebGpuSparseEmtSolver {
     }
     const branchBuffer = dev.createBuffer({
       size: Math.max(64, branchData.byteLength),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_DST | GPU_USAGE_COPY_SRC,
     });
     dev.queue.writeBuffer(branchBuffer, 0, branchData);
+
+    // 3b. Sparse LU matrix buffer (matches WGSL SparseMatrixData struct layout)
+    const totalSparseWords = rowPtrSize + sparseNnz + sparseNnz + rowPtrSize + sparseNnz + sparseNnz + n;
+    const sparseData = new ArrayBuffer(Math.max(64, totalSparseWords * 4));
+    const sparseU32 = new Uint32Array(sparseData);
+    const sparseF32 = new Float32Array(sparseData);
+
+    let wordOffset = 0;
+    sparseU32.set(this.sparseMatrix.rowPtrL.subarray(0, rowPtrSize), wordOffset);
+    wordOffset += rowPtrSize;
+    sparseU32.set(this.sparseMatrix.colIdxL.subarray(0, sparseNnz), wordOffset);
+    wordOffset += sparseNnz;
+    sparseF32.set(this.sparseMatrix.valL.subarray(0, sparseNnz), wordOffset);
+    wordOffset += sparseNnz;
+    sparseU32.set(this.sparseMatrix.rowPtrU.subarray(0, rowPtrSize), wordOffset);
+    wordOffset += rowPtrSize;
+    sparseU32.set(this.sparseMatrix.colIdxU.subarray(0, sparseNnz), wordOffset);
+    wordOffset += sparseNnz;
+    sparseF32.set(this.sparseMatrix.valU.subarray(0, sparseNnz), wordOffset);
+    wordOffset += sparseNnz;
+    sparseF32.set(this.sparseMatrix.diagInvU.subarray(0, n), wordOffset);
+
+    const sparseMatrixBuffer = dev.createBuffer({
+      size: sparseData.byteLength,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_DST,
+    });
+    dev.queue.writeBuffer(sparseMatrixBuffer, 0, sparseData);
 
     // 4. Trajectory buffers
     const trajVoltsSize = totalSteps * this.numNodes * 4;
@@ -277,21 +327,21 @@ export class WebGpuSparseEmtSolver {
 
     const trajVoltsBuffer = dev.createBuffer({
       size: Math.max(64, trajVoltsSize),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_SRC,
     });
     const trajCurrsBuffer = dev.createBuffer({
       size: Math.max(64, trajCurrsSize),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_SRC,
     });
 
     // 5. Working J and V vectors
     const jBuffer = dev.createBuffer({
       size: Math.max(64, this.numNodes * 4),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_DST,
     });
     const vBuffer = dev.createBuffer({
       size: Math.max(64, this.numNodes * 4),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      usage: GPU_USAGE_STORAGE | GPU_USAGE_COPY_DST,
     });
 
     // Compute pass encoding
@@ -301,7 +351,7 @@ export class WebGpuSparseEmtSolver {
         { binding: 0, resource: { buffer: uniformBuffer } },
         { binding: 1, resource: { buffer: sourceBuffer } },
         { binding: 2, resource: { buffer: branchBuffer } },
-        { binding: 3, resource: { buffer: uniformBuffer } }, // Sparse matrix data placeholder
+        { binding: 3, resource: { buffer: sparseMatrixBuffer } },
         { binding: 4, resource: { buffer: jBuffer } },
         { binding: 5, resource: { buffer: vBuffer } },
         { binding: 6, resource: { buffer: trajVoltsBuffer } },
@@ -319,13 +369,13 @@ export class WebGpuSparseEmtSolver {
     // Staging buffers for readback
     const stagingVoltsBuffer = dev.createBuffer({
       size: Math.max(64, trajVoltsSize),
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      usage: GPU_USAGE_MAP_READ | GPU_USAGE_COPY_DST,
     });
     commandEncoder.copyBufferToBuffer(trajVoltsBuffer, 0, stagingVoltsBuffer, 0, Math.max(64, trajVoltsSize));
 
     dev.queue.submit([commandEncoder.finish()]);
 
-    await stagingVoltsBuffer.mapAsync(GPUMapMode.READ);
+    await stagingVoltsBuffer.mapAsync(GPU_MAP_READ);
     const readArray = new Float32Array(stagingVoltsBuffer.getMappedRange());
 
     // Map outputs

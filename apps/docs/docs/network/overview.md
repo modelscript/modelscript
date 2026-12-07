@@ -5,7 +5,7 @@ description: "ModelScript Network (modelscript.net) is a federated engineering n
 
 # ModelScript Commons & Network Overview
 
-**ModelScript Network** (`modelscript.net`) is the collaborative web workspace and **ModelScript Commons** layer built on top of ModelScript's clean-room WebAssembly compiler, 93 standard libraries, and 22-oracle formal verifier.
+**ModelScript Network** (`modelscript.net`) is the collaborative web workspace and **ModelScript Commons** layer built on top of ModelScript's clean-room WebAssembly compiler, {{metrics.cleanroomStdlibs}} standard libraries, and {{metrics.theoryOracles}}-oracle formal verifier.
 
 > [!NOTE]
 > **Research Preview & Air-Gapped Separation:**
@@ -15,9 +15,9 @@ description: "ModelScript Network (modelscript.net) is a federated engineering n
 
 ## What is ModelScript Commons & Network?
 
-While **ModelScript** provides the headless command-line toolchain (`msx`), WebAssembly GLR parsers, linear-memory DAE solvers, and `modelscript-rlvr` / `msx dataset` SDKs, **ModelScript Network** provides the web-hosted collaboration and open-science commons layer:
+While **ModelScript** provides the headless command-line toolchain (`msx`), WebAssembly GLR parsers, linear-memory DAE solvers, and `modelscript-rlvr` / `msx ml-dataset` SDKs, **ModelScript Network** provides the web-hosted collaboration and open-science commons layer:
 
-1. **Wikipedia-Style Package & Class Encyclopedia _(Preview)_:** Browsable registry and class explorer rendering inheritance trees, typed ports, flattened equations, parametric SVG schematics, and 3D previews across [93 clean-room standard libraries](/guide/cleanroom-standard-libraries) and published packages (`msx stdlib`).
+1. **Wikipedia-Style Package & Class Encyclopedia _(Preview)_:** Browsable registry and class explorer rendering inheritance trees, typed ports, flattened equations, parametric SVG schematics, and 3D previews across [{{metrics.cleanroomStdlibs}} clean-room standard libraries](/guide/cleanroom-standard-libraries) and published packages (`msx stdlib`).
 2. **Certified Pre-Train & Post-Train Dataset Commons _(Preview)_:** Packaging open and crowdsourced `dataset-pretrain` and `dataset-posttrain` shards audited through 4 formal compiler gates, `sealed_test` decontamination, **MLCommons Croissant** metadata, and explicit `allowPretrain` / `allowPosttrain` nutrition labels.
 3. **Scholarly Citations & Literature Graph (`/references`):** Integrated OpenAlex, Crossref, BibTeX, and RIS bibliographic links tying peer-reviewed literature (`[@cite_key]`) directly to executable models, parameters, and verification cases.
 4. **Interactive Browser Workbenches (`/editor`, `/studio`):** Zero-install Monaco editing, client-side WebAssembly simulation, equation-level DAP debugging, SVG schematic layout, and Three.js 3D CAD visualization.

@@ -687,8 +687,9 @@ const SYRIA_MODELICA_PLANT = `model SyriaPalmyraPlant "Palmyra 460 MVA Hybrid So
   parameter Real V_ref = 1.015 "POI voltage setpoint [pu]";
   parameter Real X_grid = 0.0338 "Equivalent Palmyra-Adraa-Homs reactance [pu]";
   parameter Real Kp_lvrt = 1.8 "LVRT reactive current proportional gain [pu/pu]";
+  parameter Real P_ref = 0.78 "Pre-fault active power export setpoint [pu]";
 
-  Real delta(start = 0.18) "Equivalent plant rotor/VSG angle [rad]";
+  Real delta(start = 0.39405) "Equivalent plant rotor/VSG angle [rad]";
   Real omega(start = 1.0) "Per-unit frequency [pu]";
   Real v_poi(start = 1.015) "Palmyra 400 kV POI voltage magnitude [pu]";
   Real freq_hz "Palmyra POI frequency [Hz]";
@@ -697,9 +698,9 @@ const SYRIA_MODELICA_PLANT = `model SyriaPalmyraPlant "Palmyra 460 MVA Hybrid So
   Real fault_dip "Deir ez-Zor fault voltage sag profile [pu]";
 equation
   fault_dip = if time >= 0.12 and time <= 0.24 then 0.22 else 0.0;
-  p_export = ((S_pv_mva + S_bess_mva) / 500.0) * sin(delta) / (X_grid * 20.0 + 0.5) * (1.0 - 0.6 * fault_dip);
+  p_export = ((S_pv_mva + S_bess_mva) / 500.0) * sin(delta) / (X_grid * 6.0 + 0.25) * (1.0 - 0.6 * fault_dip);
   q_bess = Kp_lvrt * (V_ref - v_poi);
-  2.0 * H_vsg * der(omega) = 0.78 - p_export - D_vsg * (omega - 1.0);
+  2.0 * H_vsg * der(omega) = P_ref - p_export - D_vsg * (omega - 1.0);
   der(delta) = 2.0 * 3.141592653589793 * f_nom * (omega - 1.0);
   0.03 * der(v_poi) = (V_ref - fault_dip + 0.08 * q_bess) - v_poi;
   freq_hz = f_nom * omega;
@@ -740,8 +741,8 @@ const SYRIA_SYSML_STUDY = `package SyriaReconstructionStudy {
   requirement def VoltageBoundsReq {
     doc /* National 400/230 kV backbone steady-state bus voltages shall remain within 0.90 to 1.10 pu. */
     subject grid : SyriaBackboneGrid;
-    require constraint { grid.vMinLimitPu >= 0.90 }
-    require constraint { grid.vMaxLimitPu <= 1.10 }
+    require constraint { minVmPu >= grid.vMinLimitPu }
+    require constraint { maxVmPu <= grid.vMaxLimitPu }
   }
 
   requirement def WeakGridScrReq {
@@ -775,6 +776,46 @@ const SYRIA_SYSML_STUDY = `package SyriaReconstructionStudy {
   satisfy HarmonicQualityReq by PalmyraSolarBessPlant;
   satisfy FaultRideThroughReq by PalmyraSolarBessPlant;
 
+  part def SummerOperatingScenario :> SyriaBackboneGrid {
+    attribute season = "SummerPeak";
+    attribute rawFile = "SyriaGrid400kV.raw";
+    attribute dyrFile = "SyriaGrid400kV.dyr";
+    attribute loadScale = 1.15;
+    attribute ambientTempC = 45;
+    attribute windSpeedMs = 0.61;
+  }
+
+  part def WinterOperatingScenario :> SyriaBackboneGrid {
+    attribute season = "WinterPeak";
+    attribute rawFile = "SyriaGrid400kV.raw";
+    attribute dyrFile = "SyriaGrid400kV.dyr";
+    attribute loadScale = 0.85;
+    attribute ambientTempC = 5;
+    attribute windSpeedMs = 1.8;
+  }
+
+  variation part def SeasonalOperatingScenarios {
+    variant part summerPeak : SummerOperatingScenario;
+    variant part winterPeak : WinterOperatingScenario;
+  }
+
+  requirement def SummerBadiaThermalAndVoltageReq {
+    doc /* Summer peak (45 C desert ambient): converged powerflow, V_min >= 0.90 pu, IEEE 738 DLR >= 0.70. */
+    subject scenario : SummerOperatingScenario;
+    assume constraint { season == "SummerPeak" }
+    require constraint { minVmPu >= 0.90 and convergedPowerFlow == true and dlrRatingFactor >= 0.70 }
+  }
+
+  requirement def WinterBackboneThermalAndVoltageReq {
+    doc /* Winter peak (5 C ambient): converged powerflow, V_min >= 0.94 pu, IEEE 738 DLR >= 1.15. */
+    subject scenario : WinterOperatingScenario;
+    assume constraint { season == "WinterPeak" }
+    require constraint { minVmPu >= 0.94 and convergedPowerFlow == true and dlrRatingFactor >= 1.15 }
+  }
+
+  satisfy SummerBadiaThermalAndVoltageReq by SummerOperatingScenario;
+  satisfy WinterBackboneThermalAndVoltageReq by WinterOperatingScenario;
+
   verification def SyriaIbrInterconnectionStudy {
     objective interconnectionComplianceObjective {
       doc /* Verify 50 Hz Syrian Badia 460 MVA Solar+BESS integration against weak-grid EMT and steady-state contracts. */
@@ -784,6 +825,8 @@ const SYRIA_SYSML_STUDY = `package SyriaReconstructionStudy {
     verify SurgeProtectionBilReq;
     verify HarmonicQualityReq;
     verify FaultRideThroughReq;
+    verify SummerBadiaThermalAndVoltageReq;
+    verify WinterBackboneThermalAndVoltageReq;
   }
 }`;
 
@@ -6926,9 +6969,9 @@ END`,
       "Initial Graphics Exchange Specification ASCII file containing directory entries and 3D line/arc parameter records.",
     viewLabel: "IGES 5.3 Directory & Parameter Entity Tree",
     code: `IGES 5.3 Machined Mounting Bracket Profile (ModelScript CAD)            S      1
-1H,,1H;,10HBRACKET_2D,11Hbracket.igs,15HModelScript-CAD,15HModelScript 1G      1
-.0,32,38,6,308,15,10HBRACKET_2D,1.0,2,2HMM,1,0.0,15H20260101.000000,1.0EG      2
--6,1000.0,11HModelScript,13HPrecision CAD,11,0,15H20260101.000000;      G      3
+1H,,1H;,10HBRACKET_2D,11Hbracket.igs,15HModelScript-CAD,11HModelScript, G      1
+16,38,6,308,15,10HBRACKET_2D,1.0,2,2HMM,1,0.0,15H20260101.000000,       G      2
+0.0001,1000.0,11HModelScript,13HPrecision CAD,11,0,15H20260101.000000;  G      3
      110       1       0       1       0       0       0       000000000D      1
      110       0       0       1       0                EDGE_BTM       0D      2
      110       2       0       1       0       0       0       000000000D      3

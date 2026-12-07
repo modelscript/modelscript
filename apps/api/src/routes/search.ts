@@ -3,6 +3,7 @@
 import { Router as createRouter, type Router } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
+import type { FeatureFlagService } from "../services/feature-flag-service.js";
 
 const SEARCH_COMPLETIONS_RESPONSE_SCHEMA = {
   type: "object",
@@ -236,7 +237,7 @@ function searchQaThreads(database: LibraryDatabase, rawQuery: string, limit: num
   }
 }
 
-export function searchRouter(database: LibraryDatabase): Router {
+export function searchRouter(database: LibraryDatabase, featureFlagService?: FeatureFlagService): Router {
   const router = createRouter();
 
   /**
@@ -264,7 +265,7 @@ export function searchRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ query, res, send }) => {
+    ({ req, query, res, send }) => {
       const q = query.q ?? "";
       const rawLimit = Number(query.limit);
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 50) : 3;
@@ -280,8 +281,10 @@ export function searchRouter(database: LibraryDatabase): Router {
           SearchCompletionsPayload,
           "wikiArticles" | "qaThreads"
         >;
-        const wikiArticles = searchWikiArticles(database, safeQuery, limit);
-        const qaThreads = searchQaThreads(database, safeQuery, limit);
+        const allowEncyclopedia = !featureFlagService || featureFlagService.isEnabled("encyclopedia", req.user);
+        const allowQa = !featureFlagService || featureFlagService.isEnabled("qa_portal", req.user);
+        const wikiArticles = allowEncyclopedia ? searchWikiArticles(database, safeQuery, limit) : [];
+        const qaThreads = allowQa ? searchQaThreads(database, safeQuery, limit) : [];
         send(200, {
           ...results,
           wikiArticles,

@@ -163,6 +163,7 @@ export interface RlvrRolloutReplaySectionProps {
   dialect: string;
   documentUri: string;
   onLoadExampleSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
+  onForkFromTurn?: ((turn: RlvrTraceTurn, editedCode: string) => void) | undefined;
   onPreview3dRollout?:
     | ((payload: {
         traceId: string;
@@ -173,6 +174,7 @@ export interface RlvrRolloutReplaySectionProps {
       }) => void)
     | undefined;
   rewards?: Record<string, number> | undefined;
+  liveHarnessTraces?: unknown[] | undefined;
   palette: RlvrStudioPalette;
 }
 
@@ -689,13 +691,38 @@ const REWARD_LADDER_BARS: Array<{
   { key: "rewardHackingGuard", label: "Reward-Hacking Guard", positiveColor: "#10b981" },
 ];
 
+function normalizeLiveHarnessTrace(
+  liveTraces: unknown[] | undefined,
+  dialect: string,
+  documentUri: string,
+): RlvrTraceJson | null {
+  if (!liveTraces || liveTraces.length === 0) return null;
+  const last = liveTraces[liveTraces.length - 1];
+  if (last && typeof last === "object" && !Array.isArray(last) && Array.isArray((last as { turns?: unknown }).turns)) {
+    const parsed = parseRlvrTraceJson(JSON.stringify(last));
+    if (parsed.trace) return parsed.trace;
+  }
+  const wrapped = parseRlvrTraceJson(
+    JSON.stringify({
+      traceId: "live-harness-rlvr",
+      envId: slugifyEnvId(documentUri, dialect),
+      dialect,
+      documentUri,
+      turns: liveTraces,
+    }),
+  );
+  return wrapped.trace;
+}
+
 export const RlvrRolloutReplaySection: React.FC<RlvrRolloutReplaySectionProps> = ({
   sourceCode,
   dialect,
   documentUri,
   onLoadExampleSource,
+  onForkFromTurn,
   onPreview3dRollout,
   rewards,
+  liveHarnessTraces,
   palette,
 }) => {
   const { border, bg, bgSubtle, fg, fgMuted, accent, isDark } = palette;
@@ -704,12 +731,22 @@ export const RlvrRolloutReplaySection: React.FC<RlvrRolloutReplaySectionProps> =
   // -------------------------------------------------------------------------
   // A. Rollout Trace Replay State
   // -------------------------------------------------------------------------
-  const [traceJsonInput, setTraceJsonInput] = useState<string>(() =>
-    JSON.stringify(SAMPLE_MODELICA_PID_RLVR_TRACE, null, 2),
-  );
+  const [traceJsonInput, setTraceJsonInput] = useState<string>(() => {
+    const initialLive = normalizeLiveHarnessTrace(liveHarnessTraces, dialect, documentUri);
+    return JSON.stringify(initialLive ?? SAMPLE_MODELICA_PID_RLVR_TRACE, null, 2);
+  });
   const [showRawJsonEditor, setShowRawJsonEditor] = useState<boolean>(false);
   const [selectedTurnIdx, setSelectedTurnIdx] = useState<number>(0);
   const [replayNotice, setReplayNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const normalized = normalizeLiveHarnessTrace(liveHarnessTraces, dialect, documentUri);
+    if (!normalized) return;
+    setTraceJsonInput(JSON.stringify(normalized, null, 2));
+    setSelectedTurnIdx(Math.max(0, normalized.turns.length - 1));
+    setShowRawJsonEditor(false);
+    setReplayNotice(`Loaded live harness rollout trace (${normalized.turns.length} turn(s)).`);
+  }, [liveHarnessTraces, dialect, documentUri]);
 
   const parsedTraceResult = useMemo(() => parseRlvrTraceJson(traceJsonInput), [traceJsonInput]);
   const trace = parsedTraceResult.trace;
@@ -736,6 +773,21 @@ export const RlvrRolloutReplaySection: React.FC<RlvrRolloutReplaySectionProps> =
       `Applied Turn #${activeTurn.stepIndex} (${activeTurn.action.kind}) snapshot to editor (${targetDialect}).`,
     );
   }, [activeTurn, trace, onLoadExampleSource, dialect, documentUri]);
+
+  const handleForkFromTurn = useCallback(() => {
+    if (!activeTurn || !trace) return;
+    const editedCode = activeTurn.codeSnapshot ?? "";
+    if (!onForkFromTurn) {
+      setReplayNotice(
+        `Fork RL from Turn #${activeTurn.stepIndex} staged (${editedCode.split("\n").length} lines); connect onForkFromTurn to branch browser rollouts.`,
+      );
+      return;
+    }
+    onForkFromTurn(activeTurn, editedCode);
+    setReplayNotice(
+      `Forked RL rollouts from Turn #${activeTurn.stepIndex} (${activeTurn.action.kind}, ${trace.dialect || dialect}).`,
+    );
+  }, [activeTurn, trace, onForkFromTurn, dialect]);
 
   // -------------------------------------------------------------------------
   // B. Author RLVR Environment State
@@ -1115,6 +1167,24 @@ export const RlvrRolloutReplaySection: React.FC<RlvrRolloutReplaySectionProps> =
                       }}
                     >
                       Apply Turn Code to Editor
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!activeTurn.codeSnapshot}
+                      onClick={handleForkFromTurn}
+                      title="Branch G new RLVR browser rollouts starting from this turn's codeSnapshot"
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 6,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        border: `1px solid ${activeTurn.codeSnapshot ? "#a78bfa" : border}`,
+                        background: activeTurn.codeSnapshot ? "rgba(167,139,250,0.16)" : "transparent",
+                        color: activeTurn.codeSnapshot ? "#a78bfa" : fgMuted,
+                        cursor: activeTurn.codeSnapshot ? "pointer" : "not-allowed",
+                      }}
+                    >
+                      Fork RL from Turn
                     </button>
                     {(trace.dialect === "mjcf" || trace.dialect === "mujoco") && onPreview3dRollout && (
                       <button

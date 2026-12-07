@@ -1465,33 +1465,34 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  IgesFile = 34,
-  StartRecord = 35,
-  GlobalRecord = 36,
-  GlobalField = 37,
-  DirectoryRecord = 38,
-  DirFields = 39,
-  _DirFields = 39,
-  ParameterRecord = 40,
-  ParamFields = 41,
-  _ParamFields = 41,
-  OptParamValue = 42,
-  _OptParamValue = 42,
-  ParamValue = 43,
-  TerminateRecord = 44,
-  EntityTypeCode = 45,
-  START = 46,
-  _START = 46,
-  TerminateSummary = 59,
-  HollerithString = 60,
-  StartMarker = 61,
-  GlobalMarker = 62,
-  DirectoryMarker = 63,
-  ParameterMarker = 64,
-  TerminateMarker = 65,
-  SequenceNumber = 66,
-  NumberLiteral = 67,
-  Identifier = 68,
+  IgesFile = 37,
+  StartRecord = 38,
+  GlobalRecord = 39,
+  GlobalField = 40,
+  DirectoryRecord = 41,
+  DirFields = 42,
+  _DirFields = 42,
+  ParameterRecord = 43,
+  ParamFields = 44,
+  _ParamFields = 44,
+  OptParamValue = 45,
+  _OptParamValue = 45,
+  ParamValue = 46,
+  TerminateRecord = 47,
+  EntityTypeCode = 48,
+  HollerithString = 49,
+  START = 50,
+  _START = 50,
+  StartCard = 54,
+  TerminateSummary = 65,
+  StartMarker = 67,
+  GlobalMarker = 68,
+  DirectoryMarker = 69,
+  ParameterMarker = 70,
+  TerminateMarker = 71,
+  SequenceNumber = 72,
+  NumberLiteral = 73,
+  Identifier = 74,
   EOF = 1023,
 }
 
@@ -1549,14 +1550,18 @@ export interface EntityTypeCodeNode extends SyntaxNode {
   readonly typeId: SyntaxKind.EntityTypeCode;
 }
 export declare function isEntityTypeCode(node: SyntaxNode | null | undefined): node is EntityTypeCodeNode;
-export interface TerminateSummaryNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.TerminateSummary;
-}
-export declare function isTerminateSummary(node: SyntaxNode | null | undefined): node is TerminateSummaryNode;
 export interface HollerithStringNode extends SyntaxNode {
   readonly typeId: SyntaxKind.HollerithString;
 }
 export declare function isHollerithString(node: SyntaxNode | null | undefined): node is HollerithStringNode;
+export interface StartCardNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StartCard;
+}
+export declare function isStartCard(node: SyntaxNode | null | undefined): node is StartCardNode;
+export interface TerminateSummaryNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TerminateSummary;
+}
+export declare function isTerminateSummary(node: SyntaxNode | null | undefined): node is TerminateSummaryNode;
 export interface StartMarkerNode extends SyntaxNode {
   readonly typeId: SyntaxKind.StartMarker;
 }
@@ -1665,15 +1670,20 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is EntityTypeCodeNode;
   };
-  export const TerminateSummary: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TerminateSummaryNode;
-  };
   export const HollerithString: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is HollerithStringNode;
+  };
+  export const StartCard: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StartCardNode;
+  };
+  export const TerminateSummary: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TerminateSummaryNode;
   };
   export const StartMarker: {
     readonly typeId: number;

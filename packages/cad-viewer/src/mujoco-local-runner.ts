@@ -6,14 +6,79 @@
  */
 
 import type { Verification3DOverlayPayload } from "@modelscript/cad";
+import type { DenseReluLayer } from "@modelscript/formal";
 import {
+  registerMujocoWasmLoader,
   runMujocoRollout,
+  trainMujocoReluPolicy,
+  verifyArm6DofClosedLoop,
+  type Arm6DofContractThresholds,
+  type Arm6DofVerificationResult,
   type GhostPoseSample,
   type MujocoRolloutConfig,
   type MujocoRolloutResult,
+  type MujocoWasmModule,
+  type PolicyTrainOptions,
+  type PolicyTrainStepMetric,
+  type TrainedArmPolicyBundle,
 } from "@modelscript/simulate";
 import { buildMujocoGhostSamples, toMujocoVerification3DOverlay, type MujocoGhostCornerInput } from "./mujoco-animator";
-import type { MujocoWorkerCornerSpec, MujocoWorkerRequest, MujocoWorkerResponse } from "./mujoco.worker";
+import {
+  resolveRolloutConfigWithPolicySpec,
+  type MujocoArm6DofPolicySpec,
+  type MujocoWasmLoadStatus,
+  type MujocoWorkerCornerSpec,
+  type MujocoWorkerRequest,
+  type MujocoWorkerResponse,
+} from "./mujoco.worker";
+
+export type { MujocoArm6DofPolicySpec };
+
+interface PendingWorkerEntry {
+  onMessage: (msg: MujocoWorkerResponse) => void;
+  onErrorFallback: () => void;
+}
+
+let pooledMujocoWorker: Worker | null = null;
+const pendingWorkerRequests = new Map<string, PendingWorkerEntry>();
+
+export function disposeMujocoWorker(): void {
+  if (pooledMujocoWorker) {
+    try {
+      pooledMujocoWorker.terminate();
+    } catch {
+      // ignore termination failure
+    }
+    pooledMujocoWorker = null;
+  }
+  pendingWorkerRequests.clear();
+}
+
+export function getPooledMujocoWorker(): Worker | null {
+  if (typeof Worker === "undefined") return null;
+  if (pooledMujocoWorker) return pooledMujocoWorker;
+  try {
+    const worker = new Worker(new URL("./mujoco.worker.js", import.meta.url), { type: "module" });
+    worker.onmessage = (ev: MessageEvent<MujocoWorkerResponse>) => {
+      const msg = ev.data;
+      if (!msg?.id) return;
+      const entry = pendingWorkerRequests.get(msg.id);
+      if (!entry) return;
+      entry.onMessage(msg);
+    };
+    worker.onerror = () => {
+      const stale = Array.from(pendingWorkerRequests.values());
+      disposeMujocoWorker();
+      for (const entry of stale) {
+        entry.onErrorFallback();
+      }
+    };
+    pooledMujocoWorker = worker;
+    return worker;
+  } catch {
+    return null;
+  }
+}
 
 export interface MujocoRolloutBundleResult {
   result: MujocoRolloutResult;
@@ -25,16 +90,18 @@ export interface MujocoRolloutBundleResult {
 async function runMujocoInThread(
   config: MujocoRolloutConfig,
   corners?: MujocoWorkerCornerSpec[],
+  policySpec?: MujocoArm6DofPolicySpec,
 ): Promise<MujocoRolloutBundleResult> {
-  const result = await runMujocoRollout(config);
+  const result = await runMujocoRollout(resolveRolloutConfigWithPolicySpec(config, policySpec));
   const cornerResults: Array<{ id: string; result: MujocoRolloutResult }> = [];
   const ghostInputs: MujocoGhostCornerInput[] = [];
 
   for (const corner of corners ?? []) {
+    const cornerCfg = resolveRolloutConfigWithPolicySpec(config, policySpec);
     const cRes = await runMujocoRollout({
-      ...config,
+      ...cornerCfg,
       randomization: {
-        ...config.randomization,
+        ...cornerCfg.randomization,
         ...corner.randomization,
       },
     });
@@ -51,71 +118,97 @@ async function runMujocoInThread(
   return { result, overlay, cornerResults, ghostSamples };
 }
 
+function runPooledWorkerRequest<T>(
+  reqId: string,
+  payload: MujocoWorkerRequest,
+  handlers: {
+    onProgress?: ((msg: MujocoWorkerResponse) => void) | undefined;
+    onSuccess: (msg: MujocoWorkerResponse) => T;
+    fallback: () => Promise<T>;
+  },
+): Promise<T> {
+  const worker = getPooledMujocoWorker();
+  if (!worker) {
+    return handlers.fallback();
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    pendingWorkerRequests.set(reqId, {
+      onMessage: (msg) => {
+        if (msg.type === "wasm_status" || msg.type === "train_progress") {
+          handlers.onProgress?.(msg);
+          return;
+        }
+        pendingWorkerRequests.delete(reqId);
+        if (!msg.ok) {
+          reject(new Error(msg.error));
+          return;
+        }
+        resolve(handlers.onSuccess(msg));
+      },
+      onErrorFallback: () => {
+        pendingWorkerRequests.delete(reqId);
+        void handlers.fallback().then(resolve, reject);
+      },
+    });
+    worker.postMessage(payload);
+  });
+}
+
 /**
- * Runs a MuJoCo rollout inside `mujoco.worker.ts` when Web Workers are supported,
+ * Runs a MuJoCo rollout inside the pooled `mujoco.worker.ts` when Web Workers are supported,
  * falling back cleanly to deterministic in-thread execution otherwise.
  */
 export async function runMujocoRolloutAsync(
   config: MujocoRolloutConfig,
   corners?: MujocoWorkerCornerSpec[],
+  mujocoWasmUrl?: string,
+  onStatus?: (status: MujocoWasmLoadStatus) => void,
+  policySpec?: MujocoArm6DofPolicySpec,
 ): Promise<MujocoRolloutBundleResult> {
+  const fallback = async () => {
+    registerInThreadMujocoWasmUrl(mujocoWasmUrl);
+    return runMujocoInThread(config, corners, policySpec);
+  };
+
   if (typeof Worker === "undefined") {
-    return runMujocoInThread(config, corners);
+    return fallback();
   }
 
-  return new Promise<MujocoRolloutBundleResult>((resolve, reject) => {
-    let worker: Worker | null = null;
-    try {
-      worker = new Worker(new URL("./mujoco.worker.js", import.meta.url), { type: "module" });
-    } catch {
-      void runMujocoInThread(config, corners).then(resolve, reject);
-      return;
-    }
-
-    const reqId = `mj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const cleanup = () => {
-      try {
-        worker?.terminate();
-      } catch {
-        // ignore termination error
-      }
-      worker = null;
-    };
-
-    worker.onmessage = (ev: MessageEvent<MujocoWorkerResponse>) => {
-      const msg = ev.data;
-      if (!msg || msg.id !== reqId) return;
-      cleanup();
-      if (!msg.ok) {
-        reject(new Error(msg.error));
-        return;
-      }
-      const ghostInputs: MujocoGhostCornerInput[] = msg.cornerResults.map((c) => ({
-        label: c.id,
-        rollout: c.result,
-        isCounterexample: c.result.clearanceHistory.some((clr) => clr.isViolation),
-      }));
-      resolve({
-        result: msg.result,
-        overlay: msg.overlay,
-        cornerResults: msg.cornerResults,
-        ghostSamples: buildMujocoGhostSamples([{ label: "nominal", rollout: msg.result }, ...ghostInputs]),
-      });
-    };
-
-    worker.onerror = () => {
-      cleanup();
-      void runMujocoInThread(config, corners).then(resolve, reject);
-    };
-
-    const payload: MujocoWorkerRequest = {
+  const reqId = `mj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return runPooledWorkerRequest(
+    reqId,
+    {
       id: reqId,
       type: "run_rollout",
       config,
+      ...(policySpec ? { policySpec } : {}),
       corners,
-    };
-    worker.postMessage(payload);
-  });
+      ...(mujocoWasmUrl ? { mujocoWasmUrl } : {}),
+    },
+    {
+      fallback,
+      onProgress: (msg) => {
+        if (msg.type === "wasm_status") onStatus?.(msg.status);
+      },
+      onSuccess: (msg) => {
+        if (msg.type !== "run_rollout") {
+          throw new Error(`Unexpected worker response type: ${msg.type}`);
+        }
+        const ghostInputs: MujocoGhostCornerInput[] = msg.cornerResults.map((c) => ({
+          label: c.id,
+          rollout: c.result,
+          isCounterexample: c.result.clearanceHistory.some((clr) => clr.isViolation),
+        }));
+        return {
+          result: msg.result,
+          overlay: msg.overlay,
+          cornerResults: msg.cornerResults,
+          ghostSamples: buildMujocoGhostSamples([{ label: "nominal", rollout: msg.result }, ...ghostInputs]),
+        };
+      },
+    },
+  );
 }
 
 export interface MujocoWrenchForkOptions {
@@ -147,16 +240,19 @@ export interface MujocoWrenchForkResult {
 export async function forkMujocoRolloutWithWrench(
   config: MujocoRolloutConfig,
   opts: MujocoWrenchForkOptions,
+  policySpec?: MujocoArm6DofPolicySpec,
 ): Promise<MujocoWrenchForkResult> {
   const duration = opts.wrenchDurationSec ?? 0.25;
   const cornerId = opts.cornerId ?? `poke_${opts.bodyName}_${Math.round(opts.forkTimeSec * 1000)}ms`;
 
+  const nomCfg = resolveRolloutConfigWithPolicySpec(config, policySpec);
+  const forkCfg = resolveRolloutConfigWithPolicySpec(config, policySpec);
   const [nominal, forked] = await Promise.all([
-    runMujocoRollout(config),
+    runMujocoRollout(nomCfg),
     runMujocoRollout({
-      ...config,
+      ...forkCfg,
       externalWrenches: [
-        ...(config.externalWrenches ?? []),
+        ...(forkCfg.externalWrenches ?? []),
         {
           bodyName: opts.bodyName,
           startSec: opts.forkTimeSec,
@@ -181,7 +277,7 @@ export async function forkMujocoRolloutWithWrench(
     },
   ];
 
-  const overlay = toMujocoVerification3DOverlay(nominal, config.spaceAnchor, cornerInputs);
+  const overlay = toMujocoVerification3DOverlay(forked, config.spaceAnchor, [{ label: "nominal", rollout: nominal }]);
   const ghostSamples = buildMujocoGhostSamples([{ label: "nominal", rollout: nominal }, ...cornerInputs]);
 
   return {
@@ -199,4 +295,223 @@ export async function forkMujocoRolloutWithWrench(
       },
     },
   };
+}
+
+function registerInThreadMujocoWasmUrl(mujocoWasmUrl?: string): void {
+  if (!mujocoWasmUrl) return;
+  registerMujocoWasmLoader(async () => {
+    const mod = (await import(/* @vite-ignore */ mujocoWasmUrl)) as {
+      default?: () => Promise<MujocoWasmModule>;
+    } & Partial<MujocoWasmModule>;
+    return typeof mod.default === "function" ? mod.default() : (mod as MujocoWasmModule);
+  });
+}
+
+/**
+ * Trains the 6-DOF robotic arm ReLU policy in the pooled `mujoco.worker.ts` (falling back
+ * cleanly to in-thread execution when Workers are unavailable).
+ */
+export async function trainMujocoPolicyAsync(
+  options: PolicyTrainOptions & {
+    mujocoWasmUrl?: string | undefined;
+    onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+  } = {},
+  onProgress?: (metric: PolicyTrainStepMetric) => void,
+): Promise<TrainedArmPolicyBundle> {
+  const { mujocoWasmUrl, onStatus, ...trainOpts } = options;
+  const fallback = async () => {
+    registerInThreadMujocoWasmUrl(mujocoWasmUrl);
+    return trainMujocoReluPolicy({
+      ...trainOpts,
+      onProgress: (m) => {
+        onProgress?.(m);
+        trainOpts.onProgress?.(m);
+      },
+    });
+  };
+
+  if (typeof Worker === "undefined") {
+    return fallback();
+  }
+
+  const reqId = `mj_train_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const { onProgress: _ignored, ...serializableOpts } = trainOpts;
+  return runPooledWorkerRequest(
+    reqId,
+    {
+      id: reqId,
+      type: "train_policy",
+      options: serializableOpts,
+      mujocoWasmUrl,
+    },
+    {
+      fallback,
+      onProgress: (msg) => {
+        if (msg.type === "wasm_status") onStatus?.(msg.status);
+        else if (msg.type === "train_progress") {
+          onProgress?.(msg.metric);
+          trainOpts.onProgress?.(msg.metric);
+        }
+      },
+      onSuccess: (msg) => {
+        if (msg.type !== "train_done") {
+          throw new Error(`Unexpected worker response type: ${msg.type}`);
+        }
+        return msg.bundle;
+      },
+    },
+  );
+}
+
+export interface VerifyMujocoPolicyBundle {
+  verification: Arm6DofVerificationResult;
+  ghostSamples: GhostPoseSample[];
+}
+
+/**
+ * Runs closed-loop CROWN + multi-corner STL + Modelica thermal/torque verification
+ * (with optional CBF safety shield) inside the pooled `mujoco.worker.ts`.
+ */
+export async function verifyMujocoPolicyAsync(options: {
+  reluLayers: DenseReluLayer[];
+  enableFault?: boolean | undefined;
+  enableCbfShield?: boolean | undefined;
+  backend?: "auto" | "wasm" | "analytic" | undefined;
+  mjcfXml?: string | undefined;
+  goalPos?: readonly [number, number, number] | undefined;
+  keepOutMin?: readonly [number, number, number] | undefined;
+  keepOutMax?: readonly [number, number, number] | undefined;
+  thresholds?: Partial<Arm6DofContractThresholds> | undefined;
+  mujocoWasmUrl?: string | undefined;
+  onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+}): Promise<VerifyMujocoPolicyBundle> {
+  const { mujocoWasmUrl, onStatus, ...verifyOpts } = options;
+  const fallback = async (): Promise<VerifyMujocoPolicyBundle> => {
+    registerInThreadMujocoWasmUrl(mujocoWasmUrl);
+    const verification = await verifyArm6DofClosedLoop(verifyOpts);
+    const ghostSamples = buildMujocoGhostSamples(
+      verification.corners.map((c) => ({
+        label: c.label,
+        rollout: c.rollout,
+        isCounterexample: !c.isSafe,
+      })),
+    );
+    return { verification, ghostSamples };
+  };
+
+  if (typeof Worker === "undefined") {
+    return fallback();
+  }
+
+  const reqId = `mj_ver_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return runPooledWorkerRequest(
+    reqId,
+    {
+      id: reqId,
+      type: "verify_policy",
+      reluLayers: options.reluLayers,
+      enableFault: options.enableFault,
+      enableCbfShield: options.enableCbfShield,
+      backend: options.backend,
+      mjcfXml: options.mjcfXml,
+      goalPos: options.goalPos,
+      keepOutMin: options.keepOutMin,
+      keepOutMax: options.keepOutMax,
+      thresholds: options.thresholds,
+      mujocoWasmUrl,
+    },
+    {
+      fallback,
+      onProgress: (msg) => {
+        if (msg.type === "wasm_status") onStatus?.(msg.status);
+      },
+      onSuccess: (msg) => {
+        if (msg.type !== "verify_done") {
+          throw new Error(`Unexpected worker response type: ${msg.type}`);
+        }
+        return {
+          verification: msg.verification,
+          ghostSamples: msg.ghostSamples,
+        };
+      },
+    },
+  );
+}
+
+/**
+ * Injects an external wrench disturbance on a 6-DOF robot link inside the pooled MuJoCo worker,
+ * returning nominal + perturbed trajectories, 3D comparison overlay, and ghost samples.
+ */
+export async function pokeArm6DofWrenchAsync(options: {
+  config: MujocoRolloutConfig;
+  policySpec?: MujocoArm6DofPolicySpec | undefined;
+  forkTimeSec?: number | undefined;
+  bodyName?: string | undefined;
+  force?: [number, number, number] | undefined;
+  wrenchDurationSec?: number | undefined;
+  mujocoWasmUrl?: string | undefined;
+  onStatus?: ((status: MujocoWasmLoadStatus) => void) | undefined;
+}): Promise<MujocoWrenchForkResult> {
+  const forkTimeSec = options.forkTimeSec ?? 0.35;
+  const bodyName = options.bodyName ?? "forearm";
+  const force: [number, number, number] = options.force ?? [0, -25, 10];
+  const wrenchDurationSec = options.wrenchDurationSec ?? 0.25;
+  const cornerId = `poke_${bodyName}_${Math.round(forkTimeSec * 1000)}ms`;
+
+  const fallback = async (): Promise<MujocoWrenchForkResult> => {
+    registerInThreadMujocoWasmUrl(options.mujocoWasmUrl);
+    return forkMujocoRolloutWithWrench(
+      options.config,
+      {
+        forkTimeSec,
+        bodyName,
+        force,
+        wrenchDurationSec,
+        cornerId,
+      },
+      options.policySpec,
+    );
+  };
+
+  if (typeof Worker === "undefined") {
+    return fallback();
+  }
+
+  const reqId = `mj_poke_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return runPooledWorkerRequest(
+    reqId,
+    {
+      id: reqId,
+      type: "poke_wrench",
+      config: options.config,
+      ...(options.policySpec ? { policySpec: options.policySpec } : {}),
+      forkTimeSec,
+      bodyName,
+      force,
+      wrenchDurationSec,
+      mujocoWasmUrl: options.mujocoWasmUrl,
+    },
+    {
+      fallback,
+      onProgress: (msg) => {
+        if (msg.type === "wasm_status") options.onStatus?.(msg.status);
+      },
+      onSuccess: (msg) => {
+        if (msg.type !== "poke_done") {
+          throw new Error(`Unexpected worker response type: ${msg.type}`);
+        }
+        return {
+          nominal: msg.nominal,
+          forked: msg.forked,
+          overlay: msg.overlay,
+          ghostSamples: msg.ghostSamples,
+          cornerSpec: {
+            id: cornerId,
+            description: `Interactive wrench [${force.join(", ")}] N on '${bodyName}' at t=${forkTimeSec}s`,
+            paramOverrides: { pushForceX: force[0], pushForceY: force[1], pushForceZ: force[2] },
+          },
+        };
+      },
+    },
+  );
 }

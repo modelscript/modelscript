@@ -673,6 +673,8 @@ export function useEditorEngine({
       dialect !== "urdf" &&
       dialect !== "usd" &&
       dialect !== "three-mf" &&
+      dialect !== "obj" &&
+      dialect !== "stl" &&
       dialect !== "gdsii"
     ) {
       setIsCadLoading(false);
@@ -1010,6 +1012,7 @@ export function useEditorEngine({
 
       if (
         dialect !== "gdsii" &&
+        dialect !== "psse" &&
         dialect !== "verilog" &&
         dialect !== "vhdl" &&
         dialect !== "urdf" &&
@@ -1255,6 +1258,110 @@ export function useEditorEngine({
             setIsCadLoading(false);
           });
         return;
+      } else if (dialect === "obj") {
+        void import("@modelscript/cad")
+          .then(({ extractObjMtllibNames, parseObjMeshGroups }) => {
+            if (cancelled) return;
+            const mtllibNames = extractObjMtllibNames(editorValue);
+            const mtlChunks: string[] = [];
+            if (mtllibNames.length > 0) {
+              for (const libName of mtllibNames) {
+                const cleanLib = libName.replace(/\\/g, "/").toLowerCase();
+                const baseLib = cleanLib.split("/").pop() ?? cleanLib;
+                const matched = Object.entries(effectiveFiles).find(([p]) => {
+                  const lower = p.replace(/\\/g, "/").toLowerCase();
+                  return (
+                    lower === cleanLib ||
+                    lower.endsWith(`/${cleanLib}`) ||
+                    (baseLib && lower.endsWith(`/${baseLib}`)) ||
+                    lower === baseLib
+                  );
+                });
+                if (matched?.[1]) {
+                  mtlChunks.push(matched[1]);
+                }
+              }
+            }
+            const mtlText = mtlChunks.length > 0 ? mtlChunks.join("\n") : undefined;
+            const defaultName = (activePath.split("/").pop() ?? "ObjMesh").replace(/\.(obj|mtl)$/i, "") || "ObjMesh";
+            const groups = parseObjMeshGroups(editorValue, { defaultName, mtlText });
+            const seenNames = new Map<string, number>();
+            const objComps: CadComponent[] = groups.map((g) => {
+              const count = (seenNames.get(g.name) ?? 0) + 1;
+              seenNames.set(g.name, count);
+              const uniqueName = count === 1 ? g.name : `${g.name}#${count}`;
+              return {
+                name: uniqueName,
+                shapeType: "mesh",
+                cad: {
+                  uri: documentUri || `obj://${uniqueName}`,
+                  position: [0, 0, 0],
+                },
+                ports: [],
+                proceduralMesh: {
+                  vertices: Array.from(g.vertices),
+                  indices: Array.from(g.indices),
+                  normals: Array.from(g.normals),
+                  color: g.color ?? [0.66, 0.72, 0.8, 1],
+                  metallic: 0.25,
+                  roughness: 0.42,
+                },
+              };
+            });
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(markReadOnlyCadComponents(objComps, "Wavefront OBJ meshes are read-only."));
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setIsCadLoading(false);
+          });
+        return;
+      } else if (dialect === "stl") {
+        void import("@modelscript/cad")
+          .then(({ parseStlMesh }) => {
+            if (cancelled) return;
+            const mesh = parseStlMesh(editorValue);
+            const stlName = (activePath.split("/").pop() ?? "StlMesh").replace(/\.stl$/i, "") || "StlMesh";
+            const stlComps: CadComponent[] =
+              mesh.vertices.length >= 9 && mesh.indices.length >= 3
+                ? [
+                    {
+                      name: stlName,
+                      shapeType: "mesh",
+                      cad: {
+                        uri: documentUri || `stl://${stlName}`,
+                        position: [0, 0, 0],
+                      },
+                      ports: [],
+                      proceduralMesh: {
+                        vertices: Array.from(mesh.vertices),
+                        indices: Array.from(mesh.indices),
+                        normals: Array.from(mesh.normals),
+                        color: [0.66, 0.72, 0.8, 1],
+                        metallic: 0.25,
+                        roughness: 0.42,
+                      },
+                    },
+                  ]
+                : [];
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(markReadOnlyCadComponents(stlComps, "STL meshes are read-only."));
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setIsCadLoading(false);
+          });
+        return;
       } else if (dialect === "gdsii") {
         void import("@modelscript/gdsii/cad")
           .then(({ extractGdsiiCadScene }) => {
@@ -1281,7 +1388,11 @@ export function useEditorEngine({
         const hostCfg = getActiveEditorLspHostConfig();
         const basePath = (hostCfg?.lspBasePath || "/lsp").replace(/\/+$/, "");
         const wasmUrl = `${basePath}/server/dist/release.wasm`;
-        const psseTablesUrl = `${basePath}/server/dist/psse.tables.bin`;
+        const rawPsseTablesUrl = `${basePath}/server/dist/psse.tables.bin`;
+        const psseTablesUrl =
+          typeof window !== "undefined" && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawPsseTablesUrl)
+            ? new URL(rawPsseTablesUrl, window.location.href).href
+            : rawPsseTablesUrl;
         void Promise.all([
           import("@modelscript/psse"),
           import("@modelscript/psse/cad"),
@@ -1290,7 +1401,15 @@ export function useEditorEngine({
           .then(async ([{ ensurePsseWasmParser }, { extractPsse3dScene }]) => {
             await ensurePsseWasmParser(psseTablesUrl);
             if (cancelled) return;
-            const scene = extractPsse3dScene(editorValue);
+            let scene = extractPsse3dScene(editorValue);
+            if (scene.components.length === 0) {
+              const rawFallbackEntry = Object.entries(effectiveFiles)
+                .filter(([p, txt]) => p !== activePath && /\.raw$/i.test(p) && txt.trim().length > 0)
+                .sort(([a], [b]) => a.localeCompare(b))[0];
+              if (rawFallbackEntry) {
+                scene = extractPsse3dScene(rawFallbackEntry[1]);
+              }
+            }
             setGdtOverlay(null);
             setVtkBuffer(null);
             setCadComponents(
@@ -1299,8 +1418,9 @@ export function useEditorEngine({
             setCadCameraTour(scene.tour);
             markNonScadSettled();
           })
-          .catch(() => {
+          .catch((err) => {
             if (cancelled) return;
+            console.warn("[useEditorEngine] PSS/E 3D extraction failed:", err);
             setGdtOverlay(null);
             setVtkBuffer(null);
             setCadComponents([]);
@@ -1392,6 +1512,27 @@ export function useEditorEngine({
             });
         }, 120);
         return;
+      } else if (dialect === "cfd" || dialect === "fea") {
+        void import("../util/cae-3d-mesh")
+          .then(({ buildCfdAirfoilVtkBuffer, buildFeaBracketVtkBuffer }) => {
+            if (cancelled) return;
+            const vtkBytes =
+              dialect === "cfd" ? buildCfdAirfoilVtkBuffer(editorValue) : buildFeaBracketVtkBuffer(editorValue);
+            setGdtOverlay(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
+            setCadCallouts(null);
+            setVtkBuffer(vtkBytes);
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setIsCadLoading(false);
+          });
+        return;
       }
 
       const hasPairedCadArtifacts = Object.keys(effectiveFiles).some((p) => /\.(scad|qif|step|stp|p21)$/i.test(p));
@@ -1452,11 +1593,19 @@ export function useEditorEngine({
                 return;
               }
               if (isStepText) {
+                setVtkBuffer(null);
+                setCadComponents([]);
                 markNonScadSettled();
                 return;
               }
             } else {
               setGdtOverlay(null);
+              if (isStepText) {
+                setVtkBuffer(null);
+                setCadComponents([]);
+                markNonScadSettled();
+                return;
+              }
             }
 
             if (!isStepText) {
@@ -1468,6 +1617,10 @@ export function useEditorEngine({
             setGdtOverlay(null);
             if (!isStepText) {
               runClassicCad(markNonScadSettled);
+            } else {
+              setVtkBuffer(null);
+              setCadComponents([]);
+              markNonScadSettled();
             }
           });
       }

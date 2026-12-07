@@ -13,6 +13,11 @@ export function ensureScratchSlot(slotPtr: usize, bytes: usize): usize {
       heap.free(ptr);
     }
     ptr = heap.alloc(bytes);
+    if (ptr == 0) {
+      store<usize>(slotPtr, 0);
+      store<usize>(slotPtr + sizeof<usize>(), 0);
+      return 0;
+    }
     store<usize>(slotPtr, ptr);
     store<usize>(slotPtr + sizeof<usize>(), bytes);
   }

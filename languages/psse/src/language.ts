@@ -658,9 +658,9 @@ export const psseLanguage = language({
     BangComment: () => semanticToken("comment", /@![^\r\n]*/),
     DoubleSlashComment: () => semanticToken("comment", /\/\/[^\r\n]*/),
     Number: () => semanticToken("number", /[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eEdD][-+]?[0-9]+)?/),
-    QuotedString: () => semanticToken("string", /'(?:''|[^'])*'|"(?:""|[^"])*"/),
+    QuotedString: () => semanticToken("string", /'(?:''|[^'\r\n])*'|"(?:""|[^"\r\n])*"/),
     Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_@!.-]*/),
-    SymbolPunct: () => semanticToken("operator", /[:;()[\]=+*<>~#%&$^|\\?-]+/),
+    SymbolPunct: () => semanticToken("operator", /[:;()[\]=+*<>~#%&$^|\\?'-]+|"/),
   },
 });
 

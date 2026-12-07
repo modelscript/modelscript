@@ -67,6 +67,7 @@ export interface ArenaSimulatorRunnerTarget {
       solver?: ArenaCpuSolver | undefined;
       atol?: number | undefined;
       rtol?: number | undefined;
+      maxWallMs?: number | undefined;
       outputStringIds?: number[] | undefined;
       stlMonitors?: OnlineSTLMonitor[] | undefined;
       earlyTerminateOnViolation?: boolean | undefined;
@@ -93,6 +94,7 @@ export interface ArenaSimulatorRunnerTarget {
       solver?: ArenaCpuSolver | undefined;
       atol?: number | undefined;
       rtol?: number | undefined;
+      maxWallMs?: number | undefined;
       outputStringIds?: number[] | undefined;
     },
   ): Promise<{
@@ -515,6 +517,7 @@ export function executeArenaSimulation(
     solver: chosenSolver,
     atol: options?.atol ?? exp.tolerance,
     rtol: options?.rtol ?? exp.tolerance,
+    ...(options?.maxWallMs !== undefined && { maxWallMs: options.maxWallMs }),
     ...(pinnedOutputIds !== undefined && { outputStringIds: pinnedOutputIds }),
     ...(options?.stlMonitors !== undefined && { stlMonitors: options.stlMonitors }),
     ...(options?.earlyTerminateOnViolation !== undefined && {
@@ -803,6 +806,7 @@ export async function executeArenaSimulationAsync(
     ...(options?.signal !== undefined && { signal: options.signal }),
     atol: options?.atol ?? exp.tolerance,
     rtol: options?.rtol ?? exp.tolerance,
+    ...(options?.maxWallMs !== undefined && { maxWallMs: options.maxWallMs }),
     ...(pinnedAsyncOutputIds !== undefined && { outputStringIds: pinnedAsyncOutputIds }),
   });
 

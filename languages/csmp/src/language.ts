@@ -45,7 +45,7 @@ export const csmpLanguage = language({
         ),
       ),
 
-    TitleStmt: () => seq(semanticToken("keyword", "TITLE"), semanticToken("string", /[^\r\n]*/)),
+    TitleStmt: () => semanticToken("keyword", /TITLE[^\r\n]*/),
 
     SectionHeader: () => semanticToken("keyword", choice("INITIAL", "DYNAMIC", "TERMINAL")),
 

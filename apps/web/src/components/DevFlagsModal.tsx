@@ -237,6 +237,16 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Community & Federation",
     description: "Show the Explore navigation button in the left sidebar and enable the /explore page.",
   },
+  encyclopedia: {
+    title: "Federated Engineering Encyclopedia",
+    category: "Community & Federation",
+    description: "Show Encyclopedia in the sidebar and enable the /wiki pages and API endpoints.",
+  },
+  qa_portal: {
+    title: "Engineering Q&A Portal",
+    category: "Community & Federation",
+    description: "Show Q&A in the sidebar and enable the /qa pages and API endpoints.",
+  },
   right_panel_join: {
     title: "Right Panel: Join ModelScript",
     category: "Community & Federation",

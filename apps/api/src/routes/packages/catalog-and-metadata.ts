@@ -16,7 +16,7 @@ import {
   type ManufacturingSummaryDto,
 } from "../../database/repositories/manufacturing.js";
 import type { JobQueue } from "../../jobs.js";
-import { optionalAuth } from "../../middleware/auth-middleware.js";
+import { canUserAccessPackage, optionalAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute, type InferObject } from "../../middleware/typed-route.js";
 import type { LibraryStorage } from "../../storage.js";
 import { comparePackageVulnerabilities } from "../../util/osv-scanner.js";
@@ -24,6 +24,7 @@ import { resolveInstallableSpace } from "../../util/space-as-package.js";
 import { isValidPackageName } from "../packages-admin.js";
 import { extractPkgAndVersion, isScopeInvalid } from "../packages-compliance.js";
 import {
+  createPackageAccessGuard,
   fetchUpstreamRegistry,
   getFederatedUpstreamCandidates,
   PERSONA_DISPLAY_LABEL,
@@ -196,6 +197,7 @@ export function createCatalogAndMetadataRouter(
   database: LibraryDatabase,
 ): Router {
   const router = createRouter();
+  const packageAccessGuard = createPackageAccessGuard(database);
 
   /**
    * GET /api/v1/libraries
@@ -311,7 +313,9 @@ export function createCatalogAndMetadataRouter(
       for (const pkgName of catalogByPkgName.keys()) {
         if (!isToyPackage(pkgName)) storageNames.add(pkgName);
       }
-      const names = Array.from(storageNames).sort();
+      const names = Array.from(storageNames)
+        .filter((pkgName) => canUserAccessPackage(database, pkgName, req.user))
+        .sort();
 
       const allPackages = await Promise.all(
         names.map(async (name) => {
@@ -693,7 +697,7 @@ export function createCatalogAndMetadataRouter(
       path: ["/:name", "/:scope/:name"],
       summary: "List package versions and release metadata",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -822,7 +826,7 @@ export function createCatalogAndMetadataRouter(
       path: ["/:name/stats", "/:scope/:name/stats"],
       summary: "Get package download statistics and daily trajectory",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -896,7 +900,7 @@ export function createCatalogAndMetadataRouter(
       path: ["/:name/compare", "/:scope/:name/compare"],
       summary: "Compare two versions of a package across classes, CAD models, units, and vulnerabilities",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -1340,7 +1344,7 @@ export function createCatalogAndMetadataRouter(
       path: ["/:name/dependents", "/:scope/:name/dependents"],
       summary: "List packages that depend on this package",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {

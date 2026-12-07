@@ -14,6 +14,7 @@
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
+import type { FeatureFlagService } from "../services/feature-flag-service.js";
 import {
   buildVirtualStubArticle,
   getWikiArticleBySlug,
@@ -23,7 +24,7 @@ import { extractPostTitle } from "../util/og-renderer.js";
 import { resolveRequestHost } from "../util/seo-injector.js";
 import { isCorporateOrAirgapTier } from "../util/tier-presets.js";
 
-export function markdownMirrorRouter(database: LibraryDatabase): Router {
+export function markdownMirrorRouter(database: LibraryDatabase, featureFlagService?: FeatureFlagService): Router {
   const router = createRouter();
 
   function getParam(param: string | string[] | undefined): string {
@@ -72,6 +73,9 @@ export function markdownMirrorRouter(database: LibraryDatabase): Router {
       }
       const wikiMatch = req.path.match(/^\/wiki\/([^/]+)\/(.+)$/);
       if (wikiMatch && wikiMatch[1] && wikiMatch[2]) {
+        if (featureFlagService && !featureFlagService.isEnabled("encyclopedia", req.user)) {
+          return next();
+        }
         req.params = { domain: wikiMatch[1], slug: wikiMatch[2] };
         return handleWikiMarkdown(req, res);
       }
@@ -407,6 +411,10 @@ This registry hosts computable, reproducible engineering libraries across Modeli
 
   // ── Federated Encyclopedia Wiki Markdown Mirror: /wiki/:domain/:slug.md ──
   const handleWikiMarkdown = (req: Request, res: Response): void => {
+    if (featureFlagService && !featureFlagService.isEnabled("encyclopedia", req.user)) {
+      res.status(404).send("# 404 Not Found\n\nEncyclopedia is currently disabled.");
+      return;
+    }
     const domain = getParam(req.params["domain"]).trim();
     const rawSlug = getParam(req.params["slug"]).replace(/\.md$/, "").trim();
     if (!domain || !rawSlug) {

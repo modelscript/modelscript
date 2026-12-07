@@ -1,9 +1,9 @@
 ---
-title: "Gaussian Input (.gjf)"
+title: "Gaussian-Compatible Quantum Chemistry Input (.gjf)"
 description: "Quantum chemistry input, NeRF Z-matrix & vibrational modes"
 ---
 
-# Gaussian Input (`.gjf`)
+# Gaussian-Compatible Quantum Chemistry Input (`.gjf`)
 
 **Package:** `@modelscript/gaussian` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gjf`
 

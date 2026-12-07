@@ -10,14 +10,23 @@
 
 import cliData from "./cli.generated.json" with { type: "json" };
 import { INDUSTRIES } from "./industries";
-import { ALL_POLYGLOT_LANGUAGES, LANGUAGE_COUNT, TIER_COUNTS } from "./languages";
+import {
+  ALL_POLYGLOT_LANGUAGES,
+  ENGINEERING_LANGUAGE_COUNT,
+  ENGINEERING_TIER_COUNTS,
+  LANGUAGE_COUNT,
+  TIER_COUNTS,
+} from "./languages";
 import languagesData from "./languages.generated.json" with { type: "json" };
 import lintRulesData from "./lint-rules.generated.json" with { type: "json" };
 import mcpData from "./mcp-tools.generated.json" with { type: "json" };
+import platformMetricsData from "./platform-metrics.generated.json" with { type: "json" };
 
 const totalLintRules = languagesData.reduce((sum, lang) => sum + (lang.ruleCount || 0), 0);
 const totalLintRulesCatalog = lintRulesData.reduce((sum, lang) => sum + lang.rules.length, 0);
 const lintedLanguageCount = languagesData.filter((lang) => (lang.ruleCount || 0) > 0).length;
+const daeLanguageCount = languagesData.filter((lang) => Boolean(lang.capabilities?.dae)).length;
+const simulatedLanguageCount = languagesData.filter((lang) => Boolean(lang.capabilities?.simulate)).length;
 const modelicaLintRuleCount = lintRulesData.find((lang) => lang.slug === "modelica")?.rules.length ?? 0;
 const sysml2LintRuleCount = lintRulesData.find((lang) => lang.slug === "sysml2")?.rules.length ?? 0;
 const mcpToolCount = typeof mcpData.toolCount === "number" ? mcpData.toolCount : mcpData.tools.length;
@@ -25,6 +34,18 @@ const mcpToolCount = typeof mcpData.toolCount === "number" ? mcpData.toolCount :
 export const METRICS = {
   /** Documented public polyglot languages/formats (respects SHOW_MODELSCRIPT_LANG). */
   languages: LANGUAGE_COUNT,
+  /** Engineering & scientific formats (excludes Digital Humanities/music/linguistics). */
+  engineeringLanguages: ENGINEERING_LANGUAGE_COUNT,
+  /** Engineering Beta-tier languages. */
+  engineeringBetaLanguages: ENGINEERING_TIER_COUNTS.beta,
+  /** Engineering Alpha-tier languages. */
+  engineeringAlphaLanguages: ENGINEERING_TIER_COUNTS.alpha,
+  /** Engineering Pre-Alpha-tier languages. */
+  engineeringPreAlphaLanguages: ENGINEERING_TIER_COUNTS["pre-alpha"],
+  /** Documented formats with DAE arena lowering. */
+  daeLanguages: daeLanguageCount,
+  /** Documented formats with numerical/domain simulation. */
+  simulatedLanguages: simulatedLanguageCount,
   /** Total workspace language packages including hidden experimental languages. */
   workspaceLanguages: ALL_POLYGLOT_LANGUAGES.length,
   /** Documented Beta-tier languages. */
@@ -33,6 +54,12 @@ export const METRICS = {
   alphaLanguages: TIER_COUNTS.alpha,
   /** Documented Pre-Alpha-tier languages. */
   preAlphaLanguages: TIER_COUNTS["pre-alpha"],
+  /** Built-in clean-room standard library WASM bundles scanned from languages/. */
+  cleanroomStdlibs: platformMetricsData.cleanroomStdlibs,
+  /** Total specialized domain theory oracles exported in packages/runtime/src/formal/oracles. */
+  theoryOracles: platformMetricsData.theoryOracles,
+  /** Engineering & SMT domain theory oracles (excluding humanities oracles). */
+  engineeringTheoryOracles: platformMetricsData.engineeringTheoryOracles,
   /** Total static lint rules across documented languages. */
   lintRules: totalLintRules,
   /** Locale-formatted static lint rule count (e.g. "2,381"). */
@@ -55,10 +82,19 @@ export const METRICS = {
 
 export const METRIC_TOKENS: Record<string, string> = {
   languages: String(METRICS.languages),
+  engineeringLanguages: String(METRICS.engineeringLanguages),
+  engineeringBetaLanguages: String(METRICS.engineeringBetaLanguages),
+  engineeringAlphaLanguages: String(METRICS.engineeringAlphaLanguages),
+  engineeringPreAlphaLanguages: String(METRICS.engineeringPreAlphaLanguages),
+  daeLanguages: String(METRICS.daeLanguages),
+  simulatedLanguages: String(METRICS.simulatedLanguages),
   workspaceLanguages: String(METRICS.workspaceLanguages),
   betaLanguages: String(METRICS.betaLanguages),
   alphaLanguages: String(METRICS.alphaLanguages),
   preAlphaLanguages: String(METRICS.preAlphaLanguages),
+  cleanroomStdlibs: String(METRICS.cleanroomStdlibs),
+  theoryOracles: String(METRICS.theoryOracles),
+  engineeringTheoryOracles: String(METRICS.engineeringTheoryOracles),
   tierBreakdown: `${METRICS.betaLanguages} Beta, ${METRICS.alphaLanguages} Alpha, ${METRICS.preAlphaLanguages} Pre-Alpha`,
   lintRules: METRICS.lintRulesFormatted,
   lintRulesRaw: String(METRICS.lintRules),

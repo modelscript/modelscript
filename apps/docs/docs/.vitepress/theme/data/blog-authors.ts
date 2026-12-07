@@ -4,6 +4,7 @@ export interface BlogAuthor {
   id: string;
   name: string;
   role: string;
+  avatar?: string;
   handle?: string;
   twitter?: string;
   linkedin?: string;
@@ -15,9 +16,8 @@ export const AUTHORS: Record<string, BlogAuthor> = {
   omar: {
     id: "omar",
     name: "Mohamad Omar Nachawati",
-    role: "Creator of ModelScript",
-    handle: "@omar",
-    msnet: "https://modelscript.net/@omar",
+    role: "Founder, ModelScript",
+    avatar: "/blog/authors/omar.jpg",
     twitter: "https://x.com/modelscript",
     linkedin: "https://www.linkedin.com/company/modelscript",
   },

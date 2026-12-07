@@ -27,7 +27,7 @@ export const CALLOUTS: readonly CalloutSpec[] = [
     equation: "π_f = (1 + (γ - 1)/2 · M_rel²)^(γ/(γ - 1)) · η_poly",
     summary: "Wide-chord titanium fan stage modeled with 3D blade-row Euler maps and coupled N1 shaft inertia.",
     link: "/industries/aerospace",
-    linkLabel: "Aerospace & Defense →",
+    linkLabel: "Aerospace & Aviation →",
   },
   {
     key: "hpc",

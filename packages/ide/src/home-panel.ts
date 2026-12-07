@@ -74,10 +74,8 @@ function isHomeStartupBehavior(value: unknown): value is HomeStartupBehavior {
 }
 
 function getConfiguredStartupBehavior(): HomeStartupBehavior {
-  const value = vscode.workspace
-    .getConfiguration("modelscript")
-    .get<string>(HOME_SHOW_ON_STARTUP_CONFIG, "emptyWorkspace");
-  return isHomeStartupBehavior(value) ? value : "emptyWorkspace";
+  const value = vscode.workspace.getConfiguration("modelscript").get<string>(HOME_SHOW_ON_STARTUP_CONFIG, "never");
+  return isHomeStartupBehavior(value) ? value : "never";
 }
 
 function toHomeExampleCard(
@@ -708,6 +706,7 @@ export function openHomePanel(context: vscode.ExtensionContext, memFs?: MemoryFi
   const panel = vscode.window.createWebviewPanel(HOME_VIEW_TYPE, "ModelScript Home", vscode.ViewColumn.One, {
     enableScripts: true,
     retainContextWhenHidden: true,
+    localResourceRoots: [context.extensionUri],
   });
 
   const catalog = buildHomeCatalogData();

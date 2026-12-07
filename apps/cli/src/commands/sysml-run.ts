@@ -26,6 +26,7 @@ import {
   evaluateSysmlAssumptions,
   evaluateSysmlDefinition,
   extractSysML2SeasonalSpec,
+  parseBusIdMapAttribute,
   parseSysmlDefinitions,
   resolveDefinitionInputs,
   resolveSysmlExecutionOrder,
@@ -148,7 +149,9 @@ async function simulateModelicaFile(
   const { Context } = await import("@modelscript/modelica/context");
   const { NodeFileSystem } = await import("../util/filesystem.js");
   const { createWasmParser } = await import("@modelscript/modelica/parser");
+  const { initBltWasm } = await import("@modelscript/runtime");
   const { simulateArenaAsync } = await import("@modelscript/simulate");
+  await initBltWasm();
   const req = createRequire(import.meta.url);
   const { parser } = await createWasmParser(req.resolve("@modelscript/modelica/parser.tables.bin"));
   Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
@@ -166,6 +169,20 @@ async function simulateModelicaFile(
   for (let i = 0; i < sim.states.length; i++) {
     const varName = sim.states[i]!;
     waveforms[varName] = { x: sim.t, y: sim.y.map((row) => row[i] ?? 0) };
+  }
+  const simAny = sim as unknown as {
+    algebraics?: string[];
+    alg?: number[][];
+    algebraicNames?: string[];
+    algebraicValues?: number[][];
+  };
+  const algNames = simAny.algebraics ?? simAny.algebraicNames ?? [];
+  const algVals = simAny.alg ?? simAny.algebraicValues ?? [];
+  for (let i = 0; i < algNames.length; i++) {
+    const varName = algNames[i]!;
+    if (!waveforms[varName]) {
+      waveforms[varName] = { x: sim.t, y: algVals.map((row) => row[i] ?? 0) };
+    }
   }
   return waveforms;
 }
@@ -360,7 +377,8 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
     const defs = selectDefinitionsForExecution(pkg.definitions, argv.def);
     const seasonalSpec = extractSysML2SeasonalSpec(sysmlSource);
 
-    if (argv.seasonal || argv.variant || (defs.length === 0 && seasonalSpec.variants.length > 0)) {
+    const hasExecutableDefs = defs.some((d) => d.kind !== "requirement def");
+    if (argv.seasonal || argv.variant || (!argv.def && !hasExecutableDefs && seasonalSpec.variants.length > 0)) {
       const matrix = await runSysML2SeasonalVerificationSweep(sysmlSource, async (variant) => {
         if (argv.variant && variant.name.toLowerCase() !== argv.variant.toLowerCase()) {
           return { metrics: { skippedVariant: true } };
@@ -374,11 +392,23 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
         const comparators: PowerFlowSnapshot[] = [];
         const metrics: Record<string, number | boolean | string> = {};
 
+        const busIdMap = parseBusIdMapAttribute(variant.attributes["busIdMap"]);
+        const loadScale =
+          typeof variant.attributes["loadScale"] === "number" && variant.attributes["loadScale"] > 0
+            ? variant.attributes["loadScale"]
+            : 1.0;
+
         if (rawRel) {
           const rawAbs = resolveConfinedPath(rootDir, rawRel);
           const psseCase = parseRaw(fs.readFileSync(rawAbs, "utf8"));
           if (dyrRel) {
             psseCase.dyr = parseDyr(fs.readFileSync(resolveConfinedPath(rootDir, dyrRel), "utf8"));
+          }
+          if (loadScale !== 1.0) {
+            for (const ld of psseCase.loads) {
+              ld.pl *= loadScale;
+              ld.ql *= loadScale;
+            }
           }
           const pf = await solvePowerFlowAsync(psseCase);
           baseline = pssePowerFlowToSnapshot(psseCase, pf, variant.name);
@@ -400,7 +430,7 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
             );
           } else {
             comparators.push(
-              extractPscadSteadyStateSnapshot(psseToEmtNetlist(psseCase, { dyrCase: psseCase.dyr }), {
+              extractPscadSteadyStateSnapshot(psseToEmtNetlist(psseCase, { dyrCase: psseCase.dyr, powerFlow: pf }), {
                 solver: "pscad (projected)",
                 nominalFrequencyHz: baseline.frequencyHz,
               }),
@@ -429,7 +459,7 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
         return {
           baseline,
           comparators,
-          comparisonOptions: { vmTolerancePu: 0.01, vaToleranceDeg: 3.0 },
+          comparisonOptions: { vmTolerancePu: 0.01, vaToleranceDeg: 3.0, ...(busIdMap ? { busIdMap } : {}) },
           metrics,
         };
       });
@@ -445,11 +475,13 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
         overallPassed: filteredVariants.every((v) => v.allSatisfied),
       };
 
+      const jsonReplacer = (_key: string, value: unknown) => (typeof value === "bigint" ? Number(value) : value);
+
       if (argv.bundle) {
         const seasonalReportRel = "reports/seasonal-matrix.json";
         const seasonalReportAbs = resolveConfinedPath(rootDir, seasonalReportRel);
         fs.mkdirSync(path.dirname(seasonalReportAbs), { recursive: true });
-        const seasonalJson = JSON.stringify(outMatrix, null, 2);
+        const seasonalJson = JSON.stringify(outMatrix, jsonReplacer, 2);
         fs.writeFileSync(seasonalReportAbs, seasonalJson, "utf8");
         const seasonalResults: ExecutedDefinitionRecord[] = outMatrix.variants.map((v) => ({
           definition: v.name,
@@ -486,7 +518,7 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
               ...outMatrix,
               ...(argv.bundle ? { bundle: path.resolve(argv.bundle) } : {}),
             },
-            null,
+            jsonReplacer,
             2,
           ),
         );

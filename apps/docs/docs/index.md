@@ -1,9 +1,10 @@
 ---
 layout: home
 markdownStyles: false
-title: ModelScript — One Clean-Room Compiler for Every Engineering Model & Physical AI
+title: "ModelScript — Clean-Room Engineering Toolchain & Physical AI"
 titleTemplate: false
-description: Open-source, clean-room WebAssembly compiler, 22-oracle formal verifier, and RLVR + dataset engine across {{metrics.languages}} engineering formats — in your browser, CLI, RL training cluster, or air-gapped sovereign enclave.
+description: Democratizing digital engineering and physical AI — from requirements to hardware. Open-source, clean-room WebAssembly toolchain, {{metrics.theoryOracles}}-oracle formal verifier, and RLVR + dataset engine across {{metrics.engineeringLanguages}} engineering formats — in your browser, CLI, RL training cluster, or air-gapped sovereign enclave.
+ogAlt: "ModelScript — clean-room engineering toolchain, simulator, and Physical AI verification platform"
 ---
 
 <script setup lang="ts">

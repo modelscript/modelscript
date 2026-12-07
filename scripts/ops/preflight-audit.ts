@@ -537,6 +537,47 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
     }
   }
 
+  // ==========================================
+  // Category 5: Dangerous Dev Flags Guard
+  // ==========================================
+  {
+    const allowDevSeeding = process.env["ALLOW_DEV_SEEDING"] === "true";
+    checks.push({
+      id: "DEV_SEEDING_DISABLED",
+      name: "Dev Seeding Disabled in Production",
+      category: "secrets",
+      level: "P0",
+      passed: !allowDevSeeding,
+      message: !allowDevSeeding
+        ? "ALLOW_DEV_SEEDING is disabled."
+        : "ALLOW_DEV_SEEDING=true must never be enabled in production.",
+    });
+
+    const allowInsecureSecrets = process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true";
+    checks.push({
+      id: "DEV_INSECURE_SECRETS_DISABLED",
+      name: "Insecure Dev Secrets Disabled",
+      category: "secrets",
+      level: "P0",
+      passed: !allowInsecureSecrets,
+      message: !allowInsecureSecrets
+        ? "ALLOW_INSECURE_DEV_SECRETS is disabled."
+        : "ALLOW_INSECURE_DEV_SECRETS=true must never be enabled in production.",
+    });
+
+    const allowQueryToken = process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
+    checks.push({
+      id: "AUTH_QUERY_TOKEN_DISABLED",
+      name: "Query String Token Auth Disabled",
+      category: "secrets",
+      level: "P0",
+      passed: !allowQueryToken,
+      message: !allowQueryToken
+        ? "ALLOW_QUERY_STRING_TOKEN is disabled."
+        : "ALLOW_QUERY_STRING_TOKEN=true exposes bearer tokens in proxy/server logs and must be disabled in production.",
+    });
+  }
+
   const criticalFailed = checks.filter((c) => c.level === "P0" && !c.passed);
   const anyFailed = checks.filter((c) => !c.passed);
 

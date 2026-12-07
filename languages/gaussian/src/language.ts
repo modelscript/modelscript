@@ -44,16 +44,13 @@ export const gaussianLanguage = language({
 
     Link1Separator: () => semanticToken("macro", /--[Ll][Ii][Nn][Kk]1--/),
 
-    Link0Command: ($) =>
+    Link0Command: () => semanticToken("macro", /%[A-Za-z][A-Za-z0-9_]*(?:=[^\s!]+)?/),
+
+    RouteSection: ($) =>
       seq(
-        field("directive", $["Link0Directive"]!),
-        optional(seq(semanticToken("operator", "="), field("value", $["Link0Value"]!))),
+        field("prefix", $["RoutePrefix"]!),
+        repeat(choice($["MethodBasis"]!, $["RouteKeyword"]!, $["ElementSymbol"]!)),
       ),
-
-    Link0Directive: () => semanticToken("macro", /%[A-Za-z][A-Za-z0-9_]*/),
-    Link0Value: () => semanticToken("string", /[^\s!=]+/),
-
-    RouteSection: ($) => seq(field("prefix", $["RoutePrefix"]!), repeat(choice($["MethodBasis"]!, $["RouteKeyword"]!))),
 
     RoutePrefix: () => semanticToken("macro", /#[pPnNtT]?/),
 
@@ -139,7 +136,8 @@ export const gaussianLanguage = language({
     BasisToken: () => semanticToken("type", /[A-Za-z0-9][A-Za-z0-9\-+*,()]*/),
     Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_\-+]*/),
     IntegerLiteral: () => semanticToken("number", /[+-]?\d+/),
-    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eEdD][+-]?\d+)?/),
+    FloatLiteral: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+)(?:[eEdD][+-]?\d+)?|[+-]?\d+[eEdD][+-]?\d+/),
+    NumberLiteral: ($) => choice($["FloatLiteral"]!, $["IntegerLiteral"]!),
     Comment: () => semanticToken("comment", /![^\r\n]*/),
   },
 });

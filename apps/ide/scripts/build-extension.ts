@@ -26,10 +26,10 @@ const outDir = outDirFlag
     : path.resolve(__dirname, "..", "dist", "extension");
 
 console.log(
-  `Building IDE extension (target=${targetFlag ?? "web"}, mode=${bundleAllAssets ? "full" : "slim"}) into ${outDir}...`,
+  `Building IDE extension (target=${targetFlag ?? "universal"}, mode=${bundleAllAssets ? "full" : "slim"}) into ${outDir}...`,
 );
 await buildIdeExtension(outDir, {
-  platformTarget: targetFlag ?? "web",
+  platformTarget: targetFlag ?? "universal",
   nativeAddonPath: nativeAddonFlag ? path.resolve(process.cwd(), nativeAddonFlag) : undefined,
   ...(versionFlag ? { version: versionFlag } : {}),
   bundleAllAssets,

@@ -4,6 +4,7 @@ import { inBrowser, withBase } from "vitepress";
 import { computed, onMounted, ref } from "vue";
 import { resolveAuthor } from "../data/blog-authors";
 import { data as allPosts } from "../data/blog-posts.data";
+import { isEnterpriseEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
@@ -79,11 +80,9 @@ function formatDate(isoDate: string): string {
 <template>
   <div class="ms-blog-home">
     <header class="ms-blog-hero">
-      <p class="ms-blog-eyebrow">MODELSCRIPT ENGINEERING BLOG</p>
-      <h1 class="ms-blog-headline">Computable Engineering, Live in the Browser</h1>
+      <h1 class="ms-blog-headline">ModelScript Research &amp; Engineering Blog</h1>
       <p class="ms-blog-lead">
-        Announcements and technical deep dives on polyglot simulation, linear-memory WebAssembly compilers, formal
-        verification, and air-gapped engineering infrastructure—with runnable models embedded directly in every post.
+        Deep dives on polyglot simulation, formal verification, and Physical AI — with runnable models in every post.
       </p>
       <div class="ms-blog-utility-row">
         <a :href="withBase('/blog/rss.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
@@ -92,7 +91,10 @@ function formatDate(isoDate: string): string {
         <a :href="withBase('/blog/atom.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
           Atom Feed
         </a>
-        <a :href="withBase('/enterprise')" class="ms-utility-link accent">
+        <a
+          :href="withBase(isEnterpriseEnabled ? '/enterprise' : '/guide/air-gapped-appliance')"
+          class="ms-utility-link accent"
+        >
           Enterprise Appliance
           <MsIcon name="arrowRight" :size="13" :stroke="2" />
         </a>
@@ -141,7 +143,13 @@ function formatDate(isoDate: string): string {
         <p class="ms-featured-desc">{{ featuredPost.description }}</p>
         <div class="ms-post-footer-row">
           <div class="ms-author-chip">
-            <span class="ms-author-avatar" aria-hidden="true">
+            <img
+              v-if="resolveAuthor(featuredPost.author).avatar"
+              :src="withBase(resolveAuthor(featuredPost.author).avatar!)"
+              :alt="resolveAuthor(featuredPost.author).name"
+              class="ms-author-avatar ms-author-avatar--img"
+            />
+            <span v-else class="ms-author-avatar" aria-hidden="true">
               {{ initialsFor(resolveAuthor(featuredPost.author).name) }}
             </span>
             <span class="ms-author-name">{{ resolveAuthor(featuredPost.author).name }}</span>
@@ -173,7 +181,13 @@ function formatDate(isoDate: string): string {
         <p class="ms-post-card-desc">{{ post.description }}</p>
         <div class="ms-post-footer-row">
           <div class="ms-author-chip">
-            <span class="ms-author-avatar" aria-hidden="true">
+            <img
+              v-if="resolveAuthor(post.author).avatar"
+              :src="withBase(resolveAuthor(post.author).avatar!)"
+              :alt="resolveAuthor(post.author).name"
+              class="ms-author-avatar ms-author-avatar--img"
+            />
+            <span v-else class="ms-author-avatar" aria-hidden="true">
               {{ initialsFor(resolveAuthor(post.author).name) }}
             </span>
             <span class="ms-author-name">{{ resolveAuthor(post.author).name }}</span>
@@ -212,13 +226,16 @@ function formatDate(isoDate: string): string {
           <span class="ms-explore-link">Browse Language Matrix →</span>
         </a>
 
-        <a :href="withBase('/enterprise')" class="ms-explore-card highlight">
+        <a
+          :href="withBase(isEnterpriseEnabled ? '/enterprise' : '/guide/air-gapped-appliance')"
+          class="ms-explore-card highlight"
+        >
           <div class="ms-explore-icon">
             <MsIcon name="shield" :size="18" :stroke="1.9" />
           </div>
           <h3>Air-Gapped Enterprise Appliance</h3>
           <p>Zero-egress CI/CD gates, offline Ed25519 licensing, signed compliance dossiers, and 100k-case HPC sweeps.</p>
-          <span class="ms-explore-link">Start a 30-Day Pilot →</span>
+          <span class="ms-explore-link">{{ isEnterpriseEnabled ? "Start a 30-Day Pilot →" : "Read Appliance Guide →" }}</span>
         </a>
       </div>
     </section>
@@ -496,6 +513,11 @@ function formatDate(isoDate: string): string {
   background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
   border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 30%, transparent);
+}
+
+.ms-author-avatar--img {
+  object-fit: cover;
+  display: block;
 }
 
 .ms-author-name {

@@ -439,10 +439,47 @@ export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | nu
       }
     }
   }
+  if (kind === ExprKind.Binary) {
+    const op = dae.getExprData1(exprId) as BinOp;
+    if (
+      op === BinOp.Add ||
+      op === BinOp.Sub ||
+      op === BinOp.Mul ||
+      op === BinOp.Div ||
+      op === BinOp.Pow ||
+      op === BinOp.ElemAdd ||
+      op === BinOp.ElemSub ||
+      op === BinOp.ElemMul ||
+      op === BinOp.ElemDiv ||
+      op === BinOp.ElemPow
+    ) {
+      const left = dae.getExprLeft(exprId);
+      const right = dae.getExprRight(exprId);
+      const lElems = getArrayElements(dae, left);
+      const rElems = getArrayElements(dae, right);
+      if (lElems && rElems && lElems.length === rElems.length) {
+        return lElems.map((l, idx) => dae.addBinaryExpr(op, l, rElems[idx]!));
+      }
+      if (lElems && !rElems) {
+        return lElems.map((l) => dae.addBinaryExpr(op, l, right));
+      }
+      if (
+        !lElems &&
+        rElems &&
+        op !== BinOp.Div &&
+        op !== BinOp.ElemDiv &&
+        op !== BinOp.Pow &&
+        op !== BinOp.ElemPow &&
+        (op !== BinOp.Mul || dae.getExprKind(left) !== ExprKind.Call)
+      ) {
+        return rElems.map((r) => dae.addBinaryExpr(op, left, r));
+      }
+    }
+  }
   return null;
 }
 
-function normalizeComplexSubtypeFn(fnName: string): string | null {
+export function normalizeComplexSubtypeFn(fnName: string): string | null {
   const opIdx = fnName.indexOf(".'");
   if (opIdx > 0) {
     const prefix = fnName.slice(0, opIdx);
@@ -454,7 +491,7 @@ function normalizeComplexSubtypeFn(fnName: string): string | null {
   return null;
 }
 
-function isComplexRecordCall(dae: DAEBuilder, exprId: number): boolean {
+export function isComplexRecordCall(dae: DAEBuilder, exprId: number): boolean {
   if (exprId < 0 || dae.getExprKind(exprId) !== ExprKind.Call) return false;
   const fnName = dae.interner.resolve(dae.getExprData1(exprId)) || "";
   if (fnName.startsWith("Complex.'=='") || fnName.startsWith("Complex.'<>'")) return false;
@@ -464,10 +501,72 @@ function isComplexRecordCall(dae: DAEBuilder, exprId: number): boolean {
     fnName === "Complex" ||
     fnName.startsWith("Complex.") ||
     fnName === "Modelica.ComplexMath.conj" ||
+    fnName === "ComplexMath.conj" ||
     fnName === "Modelica.ComplexMath.fromPolar" ||
+    fnName === "ComplexMath.fromPolar" ||
     fnName === "Modelica.ComplexMath.exp" ||
-    fnName === "Modelica.ComplexMath.sqrt"
+    fnName === "ComplexMath.exp" ||
+    fnName === "Modelica.ComplexMath.sqrt" ||
+    fnName === "ComplexMath.sqrt"
   );
+}
+
+/**
+ * Returns true if `exprId` evaluates to a `Complex` operator record rather than a scalar Real/Boolean/Integer.
+ */
+export function isComplexExpression(
+  dae: DAEBuilder,
+  exprId: number,
+  recordIndex?: RecordFieldIndex,
+  depth = 0,
+): boolean {
+  if (exprId < 0 || depth > 24) return false;
+  const kind = dae.getExprKind(exprId);
+  switch (kind) {
+    case ExprKind.Call: {
+      if (isComplexRecordCall(dae, exprId)) return true;
+      const fnName = dae.interner.resolve(dae.getExprData1(exprId)) || "";
+      if ((fnName === "Modelica.ComplexMath.sum" || fnName === "ComplexMath.sum") && dae.getExprRight(exprId) >= 1) {
+        const elems = getArrayElements(dae, dae.getExprLeft(exprId));
+        return Boolean(elems && elems.some((el) => isComplexExpression(dae, el, recordIndex, depth + 1)));
+      }
+      const rf = getRecordFields(dae, exprId, true, recordIndex);
+      return Boolean(rf && rf.length === 2 && rf[0] === "re" && rf[1] === "im");
+    }
+    case ExprKind.Name: {
+      const name = dae.interner.resolve(dae.getExprData1(exprId));
+      if (!name) return false;
+      if (name === "Modelica.ComplexMath.j" || name === "ComplexMath.j" || name.endsWith(".ComplexMath.j")) {
+        return true;
+      }
+      if (dae.getVarIdxByName(`${name}.re`) >= 0 && dae.getVarIdxByName(`${name}.im`) >= 0) return true;
+      const rf = getRecordFields(dae, exprId, true, recordIndex);
+      return Boolean(rf && rf.length === 2 && rf[0] === "re" && rf[1] === "im");
+    }
+    case ExprKind.Subscript: {
+      const rf = getRecordFields(dae, exprId, true, recordIndex);
+      if (rf && rf.length === 2 && rf[0] === "re" && rf[1] === "im") return true;
+      return isComplexExpression(dae, dae.getExprData1(exprId), recordIndex, depth + 1);
+    }
+    case ExprKind.IfElse:
+      return (
+        isComplexExpression(dae, dae.getExprLeft(exprId), recordIndex, depth + 1) ||
+        isComplexExpression(dae, dae.getExprRight(exprId), recordIndex, depth + 1)
+      );
+    case ExprKind.Der:
+    case ExprKind.Pre:
+      return isComplexExpression(dae, dae.getExprData1(exprId), recordIndex, depth + 1);
+    case ExprKind.Negate:
+    case ExprKind.Unary:
+      return isComplexExpression(dae, dae.getExprLeft(exprId), recordIndex, depth + 1);
+    case ExprKind.Binary:
+      return (
+        isComplexExpression(dae, dae.getExprLeft(exprId), recordIndex, depth + 1) ||
+        isComplexExpression(dae, dae.getExprRight(exprId), recordIndex, depth + 1)
+      );
+    default:
+      return false;
+  }
 }
 
 export interface RecordFieldIndex {
@@ -753,6 +852,96 @@ export function getFieldExpr(
             out.addCallExpr(field === "re" ? "cos" : "sin", [aIm]),
           );
         }
+        if ((rawFnName === "Modelica.ComplexMath.sqrt" || rawFnName === "ComplexMath.sqrt") && argCount >= 1) {
+          const aRe = getRe(getArg(0));
+          const aIm = getIm(getArg(0));
+          const mag = out.addCallExpr("sqrt", [
+            out.addBinaryExpr(
+              BinOp.Add,
+              out.addBinaryExpr(BinOp.Mul, aRe, aRe),
+              out.addBinaryExpr(BinOp.Mul, aIm, aIm),
+            ),
+          ]);
+          const ang = out.addCallExpr("Modelica.Math.atan3", [aIm, aRe, out.addRealLiteral(0.0)]);
+          const halfAng = out.addBinaryExpr(BinOp.Div, ang, out.addRealLiteral(2.0));
+          return out.addBinaryExpr(
+            BinOp.Mul,
+            out.addCallExpr("sqrt", [mag]),
+            out.addCallExpr(field === "re" ? "cos" : "sin", [halfAng]),
+          );
+        }
+        if ((normFnName === "Complex.'^'.power" || normFnName === "Complex.'^'") && argCount >= 2) {
+          const aRe = getRe(getArg(0));
+          const aIm = getIm(getArg(0));
+          const bRe = getRe(getArg(1));
+          const bIm = getIm(getArg(1));
+          const magSq = out.addBinaryExpr(
+            BinOp.Add,
+            out.addBinaryExpr(BinOp.Mul, aRe, aRe),
+            out.addBinaryExpr(BinOp.Mul, aIm, aIm),
+          );
+          const lnz = out.addBinaryExpr(BinOp.Mul, out.addRealLiteral(0.5), out.addCallExpr("log", [magSq]));
+          const phi = out.addCallExpr("atan2", [aIm, aRe]);
+          const reExp = out.addBinaryExpr(
+            BinOp.Sub,
+            out.addBinaryExpr(BinOp.Mul, lnz, bRe),
+            out.addBinaryExpr(BinOp.Mul, phi, bIm),
+          );
+          const imExp = out.addBinaryExpr(
+            BinOp.Add,
+            out.addBinaryExpr(BinOp.Mul, lnz, bIm),
+            out.addBinaryExpr(BinOp.Mul, phi, bRe),
+          );
+          return out.addBinaryExpr(
+            BinOp.Mul,
+            out.addCallExpr("exp", [reExp]),
+            out.addCallExpr(field === "re" ? "cos" : "sin", [imExp]),
+          );
+        }
+        if (normFnName === "Complex.'*'.scalarProduct" && argCount >= 2) {
+          const aElems = getArrayElements(dae, getArg(0));
+          const bElems = getArrayElements(dae, getArg(1));
+          if (aElems && bElems && aElems.length > 0 && aElems.length === bElems.length) {
+            let acc = -1;
+            for (let k = 0; k < aElems.length; k++) {
+              const aRe = getRe(aElems[k]!);
+              const aIm = getIm(aElems[k]!);
+              const bRe = getRe(bElems[k]!);
+              const bIm = getIm(bElems[k]!);
+              const term =
+                field === "re"
+                  ? out.addBinaryExpr(
+                      BinOp.Sub,
+                      out.addBinaryExpr(BinOp.Mul, aRe, bRe),
+                      out.addBinaryExpr(BinOp.Mul, aIm, bIm),
+                    )
+                  : out.addBinaryExpr(
+                      BinOp.Add,
+                      out.addBinaryExpr(BinOp.Mul, aRe, bIm),
+                      out.addBinaryExpr(BinOp.Mul, aIm, bRe),
+                    );
+              acc = acc < 0 ? term : out.addBinaryExpr(BinOp.Add, acc, term);
+            }
+            return acc;
+          }
+        }
+        if ((rawFnName === "Modelica.ComplexMath.sum" || rawFnName === "ComplexMath.sum") && argCount >= 1) {
+          const elems = getArrayElements(dae, getArg(0));
+          if (elems && elems.length > 0) {
+            const anyComplex = elems.some((el) => isComplexExpression(dae, el));
+            if (!anyComplex && field === "im") {
+              return out.addRealLiteral(0.0);
+            }
+            let acc = -1;
+            for (let k = 0; k < elems.length; k++) {
+              const term = anyComplex
+                ? getFieldExpr(dae, out, elems[k]!, field, cloneExpr, true)
+                : cloneScalar(elems[k]!);
+              acc = acc < 0 ? term : out.addBinaryExpr(BinOp.Add, acc, term);
+            }
+            return acc;
+          }
+        }
       }
       const fn = lookupRecordFunctionInDae(dae, rawFnName);
       if (fn && cloneExpr) {
@@ -868,11 +1057,69 @@ export function getFieldExpr(
       const target = getFieldExpr(dae, out, baseId, field, cloneExpr, expandOperatorRecords);
       return out.addSubscriptExpr(target, subs);
     }
+    case ExprKind.Binary: {
+      if (expandOperatorRecords && (field === "re" || field === "im")) {
+        const op = dae.getExprData1(exprId) as BinOp;
+        const left = dae.getExprLeft(exprId);
+        const right = dae.getExprRight(exprId);
+        const leftComplex = isComplexExpression(dae, left);
+        const rightComplex = isComplexExpression(dae, right);
+        if (!leftComplex && !rightComplex) {
+          return field === "im" ? out.addRealLiteral(0.0) : cloneExpr ? cloneExpr(exprId, "", null) : exprId;
+        }
+        const aRe = getFieldExpr(dae, out, left, "re", cloneExpr, true);
+        const aIm = getFieldExpr(dae, out, left, "im", cloneExpr, true);
+        const bRe = getFieldExpr(dae, out, right, "re", cloneExpr, true);
+        const bIm = getFieldExpr(dae, out, right, "im", cloneExpr, true);
+        if (op === BinOp.Add || op === BinOp.ElemAdd) {
+          return out.addBinaryExpr(BinOp.Add, field === "re" ? aRe : aIm, field === "re" ? bRe : bIm);
+        }
+        if (op === BinOp.Sub || op === BinOp.ElemSub) {
+          return out.addBinaryExpr(BinOp.Sub, field === "re" ? aRe : aIm, field === "re" ? bRe : bIm);
+        }
+        if (op === BinOp.Mul || op === BinOp.ElemMul) {
+          if (field === "re") {
+            return out.addBinaryExpr(
+              BinOp.Sub,
+              out.addBinaryExpr(BinOp.Mul, aRe, bRe),
+              out.addBinaryExpr(BinOp.Mul, aIm, bIm),
+            );
+          }
+          return out.addBinaryExpr(
+            BinOp.Add,
+            out.addBinaryExpr(BinOp.Mul, aRe, bIm),
+            out.addBinaryExpr(BinOp.Mul, aIm, bRe),
+          );
+        }
+        if (op === BinOp.Div || op === BinOp.ElemDiv) {
+          const denom = out.addBinaryExpr(
+            BinOp.Add,
+            out.addBinaryExpr(BinOp.Mul, bRe, bRe),
+            out.addBinaryExpr(BinOp.Mul, bIm, bIm),
+          );
+          if (field === "re") {
+            const numRe = out.addBinaryExpr(
+              BinOp.Add,
+              out.addBinaryExpr(BinOp.Mul, aRe, bRe),
+              out.addBinaryExpr(BinOp.Mul, aIm, bIm),
+            );
+            return out.addBinaryExpr(BinOp.Div, numRe, denom);
+          }
+          const numIm = out.addBinaryExpr(
+            BinOp.Sub,
+            out.addBinaryExpr(BinOp.Mul, aIm, bRe),
+            out.addBinaryExpr(BinOp.Mul, aRe, bIm),
+          );
+          return out.addBinaryExpr(BinOp.Div, numIm, denom);
+        }
+      }
+      return cloneExpr ? cloneExpr(exprId, "", null) : exprId;
+    }
     default:
       if (
         expandOperatorRecords &&
         field === "im" &&
-        (kind === ExprKind.RealLiteral || kind === ExprKind.IntLiteral || kind === ExprKind.Binary)
+        (kind === ExprKind.RealLiteral || kind === ExprKind.IntLiteral || kind === ExprKind.BoolLiteral)
       ) {
         return out.addRealLiteral(0.0);
       }

@@ -21,7 +21,11 @@ const BACKUP_ENTRY_SCHEMA = {
   },
 } as const;
 
-export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: AdminRouteContext): Router {
+export function createDatabaseAndBackupsRouter({
+  database,
+  featureFlagService,
+  verifyAdminSudo,
+}: AdminRouteContext): Router {
   const router = express.Router();
 
   // ── Database Operations & Migration Management ──
@@ -125,12 +129,20 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
         },
       },
     },
-    async ({ body, res, send }) => {
+    async ({ req, body, res, send }) => {
       try {
         const dryRun = Boolean(body?.dryRun);
         const skipBackup = Boolean(body?.skipBackup);
         const runner = database.migrationRunner;
         const result = await runner.runPending(allMigrations, { dryRun, skipBackup });
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "database_migration_upgrade",
+          resourceType: "database",
+          resourceId: "migrations",
+          ipAddress: getClientIp(req),
+          details: { dryRun, skipBackup, appliedCount: result.appliedCount },
+        });
         send(200, { success: true, ...result });
       } catch (err: unknown) {
         res.status(500).json({ error: publicErrorMessage(err, "Failed to execute database upgrade") });
@@ -186,7 +198,8 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
         });
         send(200, { success: true, ...result });
       } catch (err: unknown) {
-        res.status(400).json({ error: err instanceof Error ? err.message : "Failed to rollback database migration" });
+        logger.error("[AdminRouter] POST /admin/db/rollback error", { error: err });
+        res.status(400).json({ error: publicErrorMessage(err, "Failed to rollback database migration") });
       }
     },
   );
@@ -243,7 +256,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       summary: "Create an online SQLite WAL snapshot backup",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -356,6 +369,14 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
         res.setHeader("Content-Disposition", `attachment; filename="${backup.fileName}"`);
         res.setHeader("X-Backup-SHA256", backup.sha256);
         const stream = fs.createReadStream(backup.backupPath);
+        stream.on("error", (streamErr) => {
+          logger.error("[AdminRouter] Backup download stream error", { error: streamErr, fileName: backup.fileName });
+          if (!res.headersSent) {
+            res.status(500).json({ error: "Failed to stream backup snapshot" });
+          } else {
+            res.destroy(streamErr);
+          }
+        });
         stream.pipe(res);
       } catch (err: unknown) {
         res.status(500).json({ error: publicErrorMessage(err, "Failed to download backup snapshot") });
@@ -465,8 +486,16 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
     ({ req, query, body, res, send }) => {
       try {
         const settings = database.getInstanceSettings();
-        const rawKeep = body?.keepCount ?? body?.keepLatest ?? query.keepCount ?? settings.backupRetentionCount;
-        const keepCount = Math.max(1, parseInt(String(rawKeep), 10) || 7);
+        const rawKeep = body?.keepCount ?? body?.keepLatest ?? query.keepCount;
+        let keepCount = settings.backupRetentionCount || 7;
+        if (rawKeep !== undefined) {
+          const parsed = typeof rawKeep === "number" ? rawKeep : Number(String(rawKeep).trim());
+          if (String(rawKeep).trim() === "" || !Number.isInteger(parsed) || parsed < 1) {
+            res.status(400).json({ error: "keepCount must be an integer >= 1" });
+            return;
+          }
+          keepCount = parsed;
+        }
         const result = database.pruneBackups(keepCount);
 
         database.logAudit({
@@ -556,8 +585,13 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
           },
         });
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Failed to restore database from backup";
-        res.status(msg.includes("not found") ? 404 : 400).json({ error: msg });
+        const msg = err instanceof Error ? err.message : "";
+        logger.error("[AdminRouter] POST /admin/backups/:fileName/restore error", { error: err });
+        res.status(msg.includes("not found") ? 404 : 400).json({
+          error: msg.includes("not found")
+            ? "Backup snapshot not found"
+            : publicErrorMessage(err, "Failed to restore database from backup"),
+        });
       }
     },
   );
@@ -642,8 +676,9 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
           restoreResult: result.restoreResult,
         });
       } catch (err: unknown) {
+        logger.error("[AdminRouter] POST /admin/backups/upload error", { error: err });
         res.status(400).json({
-          error: err instanceof Error ? err.message : "Failed to upload and verify SQLite backup snapshot",
+          error: publicErrorMessage(err, "Failed to upload and verify SQLite backup snapshot"),
         });
       }
     },
@@ -652,82 +687,84 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
   // ── Portable Instance Migration Bundles ──
 
   /**
-   * GET /api/v1/admin/bundle/export
+   * GET / POST /api/v1/admin/bundle/export
    * Creates an online SQLite snapshot and exports a portable instance migration bundle with SHA-256 manifest
    */
-  registerTypedRoute(
-    router,
-    {
-      method: "get",
-      mountPath: "/api/v1",
-      path: "/admin/bundle/export",
-      summary: "Export a portable instance migration bundle",
-      tags: ["admin"],
-      security: AUTH_SECURITY,
-      middleware: [adminAuth],
-      responses: {
-        200: {
-          description: "Portable instance migration bundle",
-          schema: {
-            type: "object",
-            properties: {
-              formatVersion: { type: "number", required: true },
-              exportedAt: { type: "string", required: true },
-              snapshot: {
-                type: "object",
-                required: true,
-                properties: {
-                  fileName: { type: "string", required: true },
-                  sizeBytes: { type: "number", required: true },
-                  sha256: { type: "string", required: true },
+  for (const method of ["get", "post"] as const) {
+    registerTypedRoute(
+      router,
+      {
+        method,
+        mountPath: "/api/v1",
+        path: "/admin/bundle/export",
+        summary: "Export a portable instance migration bundle",
+        tags: ["admin"],
+        security: AUTH_SECURITY,
+        middleware: [adminAuth, verifyAdminSudo],
+        responses: {
+          200: {
+            description: "Portable instance migration bundle",
+            schema: {
+              type: "object",
+              properties: {
+                formatVersion: { type: "number", required: true },
+                exportedAt: { type: "string", required: true },
+                snapshot: {
+                  type: "object",
+                  required: true,
+                  properties: {
+                    fileName: { type: "string", required: true },
+                    sizeBytes: { type: "number", required: true },
+                    sha256: { type: "string", required: true },
+                  },
                 },
+                settings: { type: "object", required: true, properties: {}, additionalProperties: true },
+                federationDomains: {
+                  type: "array",
+                  required: true,
+                  items: { type: "object", properties: {}, additionalProperties: true },
+                },
+                quarantinedResources: {
+                  type: "array",
+                  required: true,
+                  items: { type: "object", properties: {}, additionalProperties: true },
+                },
+                featureFlags: {
+                  type: "array",
+                  required: true,
+                  items: { type: "object", properties: {}, additionalProperties: true },
+                },
+                packageCount: { type: "number", required: true },
+                userCount: { type: "number", required: true },
+                bundleSha256: { type: "string", required: true },
               },
-              settings: { type: "object", required: true, properties: {}, additionalProperties: true },
-              federationDomains: {
-                type: "array",
-                required: true,
-                items: { type: "object", properties: {}, additionalProperties: true },
-              },
-              quarantinedResources: {
-                type: "array",
-                required: true,
-                items: { type: "object", properties: {}, additionalProperties: true },
-              },
-              featureFlags: {
-                type: "array",
-                required: true,
-                items: { type: "object", properties: {}, additionalProperties: true },
-              },
-              packageCount: { type: "number", required: true },
-              userCount: { type: "number", required: true },
-              bundleSha256: { type: "string", required: true },
-            },
-          } as const,
+            } as const,
+          },
         },
       },
-    },
-    ({ req, res, send }) => {
-      try {
-        const bundle = database.exportInstanceBundle();
-        database.logAudit({
-          actorId: req.user?.id || null,
-          action: "instance_bundle_exported",
-          resourceType: "database",
-          resourceId: bundle.snapshot.fileName,
-          ipAddress: getClientIp(req),
-          details: {
-            snapshotFile: bundle.snapshot.fileName,
-            bundleSha256: bundle.bundleSha256,
-            federationDomains: bundle.federationDomains.length,
-            featureFlags: bundle.featureFlags.length,
-          },
-        });
-        send(200, bundle);
-      } catch (err: unknown) {
-        res.status(500).json({ error: publicErrorMessage(err, "Failed to export instance migration bundle") });
-      }
-    },
-  );
+      ({ req, res, send }) => {
+        try {
+          const bundle = database.exportInstanceBundle();
+          database.logAudit({
+            actorId: req.user?.id || null,
+            action: "instance_bundle_exported",
+            resourceType: "database",
+            resourceId: bundle.snapshot.fileName,
+            ipAddress: getClientIp(req),
+            details: {
+              snapshotFile: bundle.snapshot.fileName,
+              bundleSha256: bundle.bundleSha256,
+              federationDomains: bundle.federationDomains.length,
+              featureFlags: bundle.featureFlags.length,
+            },
+          });
+          send(200, bundle);
+        } catch (err: unknown) {
+          res.status(500).json({ error: publicErrorMessage(err, "Failed to export instance migration bundle") });
+        }
+      },
+    );
+  }
 
   /**
    * POST /api/v1/admin/bundle/import
@@ -804,6 +841,9 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       try {
         const bundleInput = (body || {}) as Parameters<typeof database.importInstanceBundle>[0];
         const result = database.importInstanceBundle(bundleInput, req.user?.id || null);
+        if (result.importedFlags > 0) {
+          featureFlagService?.invalidateCache();
+        }
         database.logAudit({
           actorId: req.user?.id || null,
           action: "instance_bundle_imported",
@@ -814,9 +854,8 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
         });
         send(200, result);
       } catch (err: unknown) {
-        res
-          .status(400)
-          .json({ error: err instanceof Error ? err.message : "Failed to import instance migration bundle" });
+        logger.error("[AdminRouter] POST /admin/bundle/import error", { error: err });
+        res.status(400).json({ error: publicErrorMessage(err, "Failed to import instance migration bundle") });
       }
     },
   );

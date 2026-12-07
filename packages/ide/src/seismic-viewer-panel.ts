@@ -63,6 +63,7 @@ export class SeismicViewerPanel extends BaseWebviewPanel {
     const panel = vscode.window.createWebviewPanel(SeismicViewerPanel.viewType, "SEG-Y Seismic Survey Viewer", column, {
       enableScripts: true,
       retainContextWhenHidden: true,
+      localResourceRoots: [extensionUri],
     });
 
     SeismicViewerPanel.currentPanel = new SeismicViewerPanel(panel, extensionUri, client, resolvedUri);

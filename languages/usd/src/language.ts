@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, semanticToken, seq } from "@modelscript/dsl";
+import { choice, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { lowerUsdToDae } from "./dae/usd-to-dae.js";
 import { indexUsdFile } from "./indexing.js";
 import { lintUsdStage } from "./lints/index.js";
@@ -99,7 +99,12 @@ export const usdLanguage = language({
   extras: () => [/\s+/],
 
   rules: {
-    Stage: ($) => seq(choice($["Header"]!, ""), repeat(choice($["PrimDef"]!, $["Comment"]!, $["MetadataAssignment"]!))),
+    Stage: ($) =>
+      seq(
+        optional($["Header"]!),
+        optional(seq("(", repeat(choice($["MetadataItem"]!, $["Comment"]!)), ")")),
+        repeat(choice($["PrimDef"]!, $["Comment"]!, $["MetadataAssignment"]!)),
+      ),
 
     Header: () => semanticToken("macro", /#usda\s+[0-9]+\.[0-9]+/),
 
@@ -115,7 +120,7 @@ export const usdLanguage = language({
         semanticToken("keyword", choice("def", "over", "class")),
         semanticToken("type", $["Identifier"]!),
         semanticToken("class", $["StringLiteral"]!, ["declaration"]),
-        choice(seq("(", repeat(choice($["MetadataItem"]!, $["Comment"]!)), ")"), ""),
+        optional(seq("(", repeat(choice($["MetadataItem"]!, $["Comment"]!)), ")")),
         "{",
         repeat(choice($["PrimDef"]!, $["AttributeDef"]!, $["RelationshipDef"]!, $["Comment"]!)),
         "}",
@@ -123,17 +128,20 @@ export const usdLanguage = language({
 
     AttributeDef: ($) =>
       seq(
-        choice(semanticToken("keyword", "uniform"), ""),
-        $["TypeIdentifier"]!,
+        optional(semanticToken("keyword", "uniform")),
+        choice($["TypeIdentifier"]!, semanticToken("type", $["Identifier"]!)),
         semanticToken("property", $["Identifier"]!, ["declaration"]),
-        choice(
-          seq(semanticToken("operator", "="), $["Value"]!),
-          seq(
-            semanticToken("property", ".timeSamples"),
-            semanticToken("operator", "="),
-            "{",
-            repeat($["TimeSample"]!),
-            "}",
+        optional(
+          choice(
+            seq(semanticToken("operator", "="), $["Value"]!),
+            seq(
+              semanticToken("property", ".timeSamples"),
+              semanticToken("operator", "="),
+              "{",
+              repeat($["TimeSample"]!),
+              "}",
+            ),
+            seq(semanticToken("property", ".connect"), semanticToken("operator", "="), $["PathReference"]!),
           ),
         ),
       ),
@@ -148,13 +156,13 @@ export const usdLanguage = language({
 
     MetadataItem: ($) =>
       seq(
-        choice(semanticToken("keyword", "prepend"), semanticToken("keyword", "append"), ""),
+        optional(choice(semanticToken("keyword", "prepend"), semanticToken("keyword", "append"))),
         semanticToken("parameter", $["Identifier"]!),
         semanticToken("operator", "="),
         $["Value"]!,
       ),
 
-    TimeSample: ($) => seq($["NumberLiteral"]!, semanticToken("operator", ":"), $["Value"]!, choice(",", "")),
+    TimeSample: ($) => seq($["NumberLiteral"]!, semanticToken("operator", ":"), $["Value"]!, optional(",")),
 
     Value: ($) =>
       choice(
@@ -171,7 +179,7 @@ export const usdLanguage = language({
     ArrayValue: ($) => seq("[", repeat(choice($["Value"]!, ",")), "]"),
 
     PathReference: () => semanticToken("namespace", /<[^>]+>/),
-    TypeIdentifier: () => semanticToken("type", /[A-Za-z_][A-Za-z0-9_:[\]]*/),
+    TypeIdentifier: () => semanticToken("type", /[A-Za-z_][A-Za-z0-9_:]*\[\]/),
     Identifier: () => semanticToken("variable", /[A-Za-z_:][A-Za-z0-9_:-]*/),
     StringLiteral: () => semanticToken("string", /"[^"]*"|'[^']*'/),
     NumberLiteral: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?/),

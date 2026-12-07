@@ -17,6 +17,12 @@ export interface LoadedMeshBuffers {
   indices: Uint32Array;
 }
 
+export interface ObjMeshGroup extends LoadedMeshBuffers {
+  name: string;
+  materialName?: string | undefined;
+  color?: [number, number, number, number] | undefined;
+}
+
 export interface RobotSceneInput {
   linkNames: string[];
   baseLinkName?: string | undefined;
@@ -138,6 +144,109 @@ function resolveObjIndex(raw: string | undefined, length: number): number {
   return resolved >= 0 && resolved < length ? resolved : -1;
 }
 
+function appendObjFaceTriangles(
+  faceVerts: readonly string[],
+  rawPositions: readonly [number, number, number][],
+  rawNormals: readonly [number, number, number][],
+  verts: number[],
+  norms: number[],
+): void {
+  for (let i = 1; i + 1 < faceVerts.length; i++) {
+    const triTokens = [faceVerts[0]!, faceVerts[i]!, faceVerts[i + 1]!] as const;
+    const triPos: [number, number, number][] = [];
+    const triNorm: ([number, number, number] | undefined)[] = [];
+
+    for (const token of triTokens) {
+      const [vStr, , vnStr] = token.split("/");
+      const vIdx = resolveObjIndex(vStr, rawPositions.length);
+      const pos: [number, number, number] = vIdx >= 0 ? rawPositions[vIdx]! : [0, 0, 0];
+      triPos.push(pos);
+      const vnIdx = resolveObjIndex(vnStr, rawNormals.length);
+      triNorm.push(vnIdx >= 0 ? rawNormals[vnIdx] : undefined);
+    }
+
+    const needsFaceNormal = !triNorm[0] || !triNorm[1] || !triNorm[2];
+    const faceNormal = needsFaceNormal
+      ? computeTriangleNormal(triPos[0]!, triPos[1]!, triPos[2]!)
+      : ([0, 0, 1] as [number, number, number]);
+
+    for (let k = 0; k < 3; k++) {
+      const p = triPos[k]!;
+      const n = triNorm[k] ?? faceNormal;
+      verts.push(p[0], p[1], p[2]);
+      norms.push(n[0], n[1], n[2]);
+    }
+  }
+}
+
+function finalizeBuffers(verts: number[], norms: number[]): LoadedMeshBuffers {
+  const count = Math.floor(verts.length / 3);
+  const indices = new Uint32Array(count);
+  for (let i = 0; i < count; i++) indices[i] = i;
+  return {
+    vertices: new Float32Array(verts),
+    normals: new Float32Array(norms),
+    indices,
+  };
+}
+
+function parseMtlColors(mtlText: string): Map<string, [number, number, number, number]> {
+  const colors = new Map<string, [number, number, number, number]>();
+  let currentMat: string | null = null;
+  let kd: [number, number, number] | null = null;
+  let alpha = 1;
+
+  const flush = () => {
+    if (currentMat && kd) {
+      colors.set(currentMat, [kd[0], kd[1], kd[2], alpha]);
+    }
+  };
+
+  for (const rawLine of mtlText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    const cmd = parts[0];
+    if (cmd === "newmtl" && parts.length >= 2) {
+      flush();
+      currentMat = line.slice(6).trim();
+      kd = null;
+      alpha = 1;
+    } else if (cmd === "Kd" && parts.length >= 4) {
+      const r = Number.parseFloat(parts[1]!);
+      const g = Number.parseFloat(parts[2]!);
+      const b = Number.parseFloat(parts[3]!);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        kd = [r, g, b];
+      }
+    } else if (cmd === "d" && parts.length >= 2) {
+      const d = Number.parseFloat(parts[1]!);
+      if (Number.isFinite(d)) alpha = Math.max(0, Math.min(1, d));
+    } else if (cmd === "Tr" && parts.length >= 2) {
+      const tr = Number.parseFloat(parts[1]!);
+      if (Number.isFinite(tr)) alpha = Math.max(0, Math.min(1, 1 - tr));
+    }
+  }
+  flush();
+  return colors;
+}
+
+/**
+ * Extracts `mtllib` filenames referenced in a Wavefront `.obj` source string.
+ */
+export function extractObjMtllibNames(text: string): string[] {
+  const names: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (/^mtllib\s+/i.test(line)) {
+      const name = line.replace(/^mtllib\s+/i, "").trim();
+      if (name && !names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+
 /**
  * Parses a Wavefront `.obj` mesh into triangle buffers, supporting positive 1-based and
  * negative relative indices (`idx < 0 ? arr.length + idx : idx - 1`) and computing true
@@ -166,44 +275,99 @@ export function parseObjMesh(text: string): LoadedMeshBuffers {
         Number.parseFloat(parts[3]!) || 0,
       ]);
     } else if (parts[0] === "f" && parts.length >= 4) {
-      const faceVerts = parts.slice(1);
-      for (let i = 1; i + 1 < faceVerts.length; i++) {
-        const triTokens = [faceVerts[0]!, faceVerts[i]!, faceVerts[i + 1]!] as const;
-        const triPos: [number, number, number][] = [];
-        const triNorm: ([number, number, number] | undefined)[] = [];
-
-        for (const token of triTokens) {
-          const [vStr, , vnStr] = token.split("/");
-          const vIdx = resolveObjIndex(vStr, rawPositions.length);
-          const pos: [number, number, number] = vIdx >= 0 ? rawPositions[vIdx]! : [0, 0, 0];
-          triPos.push(pos);
-          const vnIdx = resolveObjIndex(vnStr, rawNormals.length);
-          triNorm.push(vnIdx >= 0 ? rawNormals[vnIdx] : undefined);
-        }
-
-        const needsFaceNormal = !triNorm[0] || !triNorm[1] || !triNorm[2];
-        const faceNormal = needsFaceNormal
-          ? computeTriangleNormal(triPos[0]!, triPos[1]!, triPos[2]!)
-          : ([0, 0, 1] as [number, number, number]);
-
-        for (let k = 0; k < 3; k++) {
-          const p = triPos[k]!;
-          const n = triNorm[k] ?? faceNormal;
-          verts.push(p[0], p[1], p[2]);
-          norms.push(n[0], n[1], n[2]);
-        }
-      }
+      appendObjFaceTriangles(parts.slice(1), rawPositions, rawNormals, verts, norms);
     }
   }
 
-  const count = Math.floor(verts.length / 3);
-  const indices = new Uint32Array(count);
-  for (let i = 0; i < count; i++) indices[i] = i;
-  return {
-    vertices: new Float32Array(verts),
-    normals: new Float32Array(norms),
-    indices,
+  return finalizeBuffers(verts, norms);
+}
+
+/**
+ * Parses a Wavefront `.obj` document into per-object / per-material triangle groups,
+ * preserving shared 1-based and negative relative vertex indices across `o`/`g` blocks
+ * and optionally resolving diffuse RGBA colors from companion `.mtl` text.
+ */
+export function parseObjMeshGroups(text: string, options?: { defaultName?: string; mtlText?: string }): ObjMeshGroup[] {
+  const rawPositions: [number, number, number][] = [];
+  const rawNormals: [number, number, number][] = [];
+  const defaultName = options?.defaultName?.trim() || "ObjMesh";
+  const mtlColors = options?.mtlText ? parseMtlColors(options.mtlText) : undefined;
+
+  let currentObjectName: string | undefined;
+  let currentGroupName: string | undefined;
+  let currentMaterialName: string | undefined;
+
+  interface MutableGroup {
+    name: string;
+    materialName?: string | undefined;
+    verts: number[];
+    norms: number[];
+  }
+  const groups = new Map<string, MutableGroup>();
+
+  const getActiveGroup = (): MutableGroup => {
+    const groupBase =
+      (currentGroupName && currentGroupName !== "default" ? currentGroupName : undefined) ||
+      currentObjectName ||
+      currentGroupName ||
+      defaultName;
+    const key = `${groupBase}\0${currentMaterialName ?? ""}`;
+    let existing = groups.get(key);
+    if (!existing) {
+      existing = {
+        name: groupBase,
+        materialName: currentMaterialName,
+        verts: [],
+        norms: [],
+      };
+      groups.set(key, existing);
+    }
+    return existing;
   };
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    const cmd = parts[0];
+    if (cmd === "v" && parts.length >= 4) {
+      rawPositions.push([
+        Number.parseFloat(parts[1]!) || 0,
+        Number.parseFloat(parts[2]!) || 0,
+        Number.parseFloat(parts[3]!) || 0,
+      ]);
+    } else if (cmd === "vn" && parts.length >= 4) {
+      rawNormals.push([
+        Number.parseFloat(parts[1]!) || 0,
+        Number.parseFloat(parts[2]!) || 0,
+        Number.parseFloat(parts[3]!) || 0,
+      ]);
+    } else if (cmd === "o" && parts.length >= 2) {
+      currentObjectName = line.slice(1).trim() || undefined;
+      currentGroupName = undefined;
+    } else if (cmd === "g" && parts.length >= 2) {
+      currentGroupName = line.slice(1).trim() || undefined;
+    } else if (cmd === "usemtl" && parts.length >= 2) {
+      currentMaterialName = line.slice(6).trim() || undefined;
+    } else if (cmd === "f" && parts.length >= 4) {
+      const grp = getActiveGroup();
+      appendObjFaceTriangles(parts.slice(1), rawPositions, rawNormals, grp.verts, grp.norms);
+    }
+  }
+
+  const out: ObjMeshGroup[] = [];
+  for (const grp of groups.values()) {
+    if (grp.verts.length === 0) continue;
+    const buffers = finalizeBuffers(grp.verts, grp.norms);
+    const color = grp.materialName ? mtlColors?.get(grp.materialName) : undefined;
+    out.push({
+      name: grp.name,
+      ...(grp.materialName ? { materialName: grp.materialName } : {}),
+      ...(color ? { color } : {}),
+      ...buffers,
+    });
+  }
+  return out;
 }
 
 function parseXmlAttrs(attrText: string): Record<string, string> {

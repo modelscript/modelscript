@@ -1465,76 +1465,73 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 19,
-  JobStep = 20,
-  Link0Command = 21,
-  RouteSection = 22,
-  MethodBasis = 23,
-  RouteKeyword = 24,
-  OptionGroup = 25,
-  OptionItem = 26,
-  ChargeMultiplicity = 27,
-  AtomSpec = 28,
-  CoordValue = 29,
-  VariableAssignment = 30,
-  START = 31,
-  _START = 31,
-  Link1Separator = 40,
-  Link0Directive = 42,
-  Link0Value = 43,
-  RoutePrefix = 46,
-  VariablesHeader = 55,
-  ConstantsHeader = 56,
-  ElementSymbol = 58,
-  BasisToken = 59,
-  Identifier = 60,
-  IntegerLiteral = 61,
-  NumberLiteral = 62,
-  Comment = 63,
+  Document = 18,
+  JobStep = 19,
+  RouteSection = 20,
+  MethodBasis = 21,
+  RouteKeyword = 22,
+  OptionGroup = 23,
+  OptionItem = 24,
+  ChargeMultiplicity = 25,
+  AtomSpec = 26,
+  CoordValue = 27,
+  VariableAssignment = 28,
+  NumberLiteral = 29,
+  START = 30,
+  _START = 30,
+  Link1Separator = 39,
+  Link0Command = 40,
+  RoutePrefix = 43,
+  VariablesHeader = 52,
+  ConstantsHeader = 53,
+  ElementSymbol = 55,
+  BasisToken = 56,
+  Identifier = 57,
+  IntegerLiteral = 58,
+  FloatLiteral = 59,
+  Comment = 61,
   EOF = 1023,
 }
 
 export declare enum FieldId {
-  Directive = 1,
-  directive = 1,
-  Value = 2,
-  value = 2,
-  Prefix = 3,
-  prefix = 3,
-  Method = 4,
-  method = 4,
-  Basis = 5,
-  basis = 5,
-  Name = 6,
-  name = 6,
-  Options = 7,
-  options = 7,
-  ParenOptions = 8,
-  parenOptions = 8,
-  Charge = 9,
-  charge = 9,
-  Multiplicity = 10,
-  multiplicity = 10,
-  Element = 11,
-  element = 11,
-  X = 12,
-  x = 12,
-  Y = 13,
-  y = 13,
-  Z = 14,
-  z = 14,
-  BondRef = 15,
-  bondRef = 15,
-  BondLength = 16,
-  bondLength = 16,
-  AngleRef = 17,
-  angleRef = 17,
-  BondAngle = 18,
-  bondAngle = 18,
-  DihedralRef = 19,
-  dihedralRef = 19,
-  DihedralAngle = 20,
-  dihedralAngle = 20,
+  Prefix = 1,
+  prefix = 1,
+  Method = 2,
+  method = 2,
+  Basis = 3,
+  basis = 3,
+  Name = 4,
+  name = 4,
+  Options = 5,
+  options = 5,
+  ParenOptions = 6,
+  parenOptions = 6,
+  Charge = 7,
+  charge = 7,
+  Multiplicity = 8,
+  multiplicity = 8,
+  Element = 9,
+  element = 9,
+  X = 10,
+  x = 10,
+  Y = 11,
+  y = 11,
+  Z = 12,
+  z = 12,
+  BondRef = 13,
+  bondRef = 13,
+  BondLength = 14,
+  bondLength = 14,
+  AngleRef = 15,
+  angleRef = 15,
+  BondAngle = 16,
+  bondAngle = 16,
+  DihedralRef = 17,
+  dihedralRef = 17,
+  DihedralAngle = 18,
+  dihedralAngle = 18,
+  Value = 19,
+  value = 19,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1550,10 +1547,6 @@ export interface JobStepNode extends SyntaxNode {
   readonly typeId: SyntaxKind.JobStep;
 }
 export declare function isJobStep(node: SyntaxNode | null | undefined): node is JobStepNode;
-export interface Link0CommandNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Link0Command;
-}
-export declare function isLink0Command(node: SyntaxNode | null | undefined): node is Link0CommandNode;
 export interface RouteSectionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.RouteSection;
 }
@@ -1590,18 +1583,18 @@ export interface VariableAssignmentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.VariableAssignment;
 }
 export declare function isVariableAssignment(node: SyntaxNode | null | undefined): node is VariableAssignmentNode;
+export interface NumberLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NumberLiteral;
+}
+export declare function isNumberLiteral(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
 export interface Link1SeparatorNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Link1Separator;
 }
 export declare function isLink1Separator(node: SyntaxNode | null | undefined): node is Link1SeparatorNode;
-export interface Link0DirectiveNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Link0Directive;
+export interface Link0CommandNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Link0Command;
 }
-export declare function isLink0Directive(node: SyntaxNode | null | undefined): node is Link0DirectiveNode;
-export interface Link0ValueNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Link0Value;
-}
-export declare function isLink0Value(node: SyntaxNode | null | undefined): node is Link0ValueNode;
+export declare function isLink0Command(node: SyntaxNode | null | undefined): node is Link0CommandNode;
 export interface RoutePrefixNode extends SyntaxNode {
   readonly typeId: SyntaxKind.RoutePrefix;
 }
@@ -1630,10 +1623,10 @@ export interface IntegerLiteralNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IntegerLiteral;
 }
 export declare function isIntegerLiteral(node: SyntaxNode | null | undefined): node is IntegerLiteralNode;
-export interface NumberLiteralNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.NumberLiteral;
+export interface FloatLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FloatLiteral;
 }
-export declare function isNumberLiteral(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+export declare function isFloatLiteral(node: SyntaxNode | null | undefined): node is FloatLiteralNode;
 export interface CommentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Comment;
 }
@@ -1650,15 +1643,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is JobStepNode;
-  };
-  export const Link0Command: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is Link0CommandNode;
-    directive(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    directiveList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const RouteSection: {
     readonly typeId: number;
@@ -1745,20 +1729,20 @@ export declare namespace Cst {
     value(node: SyntaxNode | null | undefined): SyntaxNode | null;
     valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const NumberLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+  };
   export const Link1Separator: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is Link1SeparatorNode;
   };
-  export const Link0Directive: {
+  export const Link0Command: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is Link0DirectiveNode;
-  };
-  export const Link0Value: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is Link0ValueNode;
+    is(node: SyntaxNode | null | undefined): node is Link0CommandNode;
   };
   export const RoutePrefix: {
     readonly typeId: number;
@@ -1795,10 +1779,10 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is IntegerLiteralNode;
   };
-  export const NumberLiteral: {
+  export const FloatLiteral: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+    is(node: SyntaxNode | null | undefined): node is FloatLiteralNode;
   };
   export const Comment: {
     readonly typeId: number;

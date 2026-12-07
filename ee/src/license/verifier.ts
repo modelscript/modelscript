@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import {
   detectPrivateKeyAlgorithm,
   detectPublicKeyAlgorithm,
@@ -124,6 +125,111 @@ export const DEFAULT_ENTERPRISE_PUBLIC_KEY_PEM = PRODUCTION_ENTERPRISE_PUBLIC_KE
  */
 export const REVOKED_LICENSE_JTIS: ReadonlySet<string> = new Set(["lic_c78c809d5618433c"]);
 
+interface CachedCrlEntry {
+  mtimeMs: number;
+  size: number;
+  jtis: ReadonlySet<string>;
+}
+
+const externalCrlCache = new Map<string, CachedCrlEntry>();
+
+function parseCrlJson(raw: string, crlPath: string): ReadonlySet<string> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Invalid license CRL JSON at '${crlPath}': ${msg}`, { cause: err });
+  }
+
+  let entries: unknown;
+  if (Array.isArray(parsed)) {
+    entries = parsed;
+  } else if (typeof parsed === "object" && parsed !== null && "revokedJtis" in parsed) {
+    entries = (parsed as { revokedJtis?: unknown }).revokedJtis;
+  } else {
+    throw new Error(`Invalid license CRL format at '${crlPath}': expected string[] or { revokedJtis: string[] }.`);
+  }
+
+  if (!Array.isArray(entries) || !entries.every((item) => typeof item === "string")) {
+    throw new Error(`Invalid license CRL entries at '${crlPath}': expected string[].`);
+  }
+
+  const jtis = new Set<string>();
+  for (const entry of entries) {
+    const trimmed = entry.trim();
+    if (trimmed !== "") {
+      jtis.add(trimmed);
+    }
+  }
+  return jtis;
+}
+
+/**
+ * Loads revoked license JTIs from an external JSON file (cached by mtime + size).
+ * Supports `{ "revokedJtis": ["lic_..."] }` or a plain string array `["lic_..."]`.
+ */
+function loadExternalRevokedJtis(crlPath: string): ReadonlySet<string> {
+  const resolvedPath = path.resolve(crlPath);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(resolvedPath);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Failed to stat license CRL file '${resolvedPath}': ${msg}`, { cause: err });
+  }
+
+  const cached = externalCrlCache.get(resolvedPath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.jtis;
+  }
+
+  let raw: string;
+  try {
+    raw = fs.readFileSync(resolvedPath, "utf-8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Failed to read license CRL file '${resolvedPath}': ${msg}`, { cause: err });
+  }
+
+  const jtis = parseCrlJson(raw, resolvedPath);
+  externalCrlCache.set(resolvedPath, {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    jtis,
+  });
+  return jtis;
+}
+
+function isLicenseJtiRevoked(
+  jti: string,
+  options?: {
+    crlPath?: string | undefined;
+    revokedJtis?: readonly string[] | ReadonlySet<string> | undefined;
+  },
+): boolean {
+  if (REVOKED_LICENSE_JTIS.has(jti)) {
+    return true;
+  }
+  if (options?.revokedJtis) {
+    if (Array.isArray(options.revokedJtis)) {
+      if (options.revokedJtis.includes(jti)) {
+        return true;
+      }
+    } else if ((options.revokedJtis as ReadonlySet<string>).has(jti)) {
+      return true;
+    }
+  }
+  const crlPath = (options?.crlPath ?? process.env["MSX_LICENSE_CRL_PATH"])?.trim();
+  if (crlPath) {
+    const externalRevoked = loadExternalRevokedJtis(crlPath);
+    if (externalRevoked.has(jti)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Generates a fresh random keypair in PEM format for signing enterprise license tokens.
  * Defaults to Ed25519 for backward compatibility; pass `"ml-dsa-65"` or `"ml-dsa-87"` for post-quantum keys.
@@ -235,6 +341,8 @@ export function verifyEnterpriseLicense(
     requireQuantumSafe?: boolean | undefined;
     nowSeconds?: number | undefined;
     lastKnownTimestampSeconds?: number | undefined;
+    crlPath?: string | undefined;
+    revokedJtis?: readonly string[] | ReadonlySet<string> | undefined;
   },
 ): LicenseVerificationResult {
   const trimmed = token.trim();
@@ -409,7 +517,7 @@ export function verifyEnterpriseLicense(
       };
     }
 
-    if (REVOKED_LICENSE_JTIS.has(claims.jti)) {
+    if (isLicenseJtiRevoked(claims.jti, options)) {
       return {
         valid: false,
         mode: "invalid",
@@ -486,6 +594,7 @@ const LICENSE_CACHE_TTL_MS = 5_000;
 export function resolveActiveEnterpriseLicense(): LicenseVerificationResult {
   const envKey = process.env["MSX_LICENSE_KEY"]?.trim() ?? "";
   const licenseFile = process.env["MSX_LICENSE_FILE"]?.trim() ?? "";
+  const crlPathEnv = process.env["MSX_LICENSE_CRL_PATH"]?.trim() ?? "";
   const enforceEnv = process.env["MSX_LICENSE_ENFORCE"] ?? "";
   const nodeEnv = process.env["NODE_ENV"] ?? "";
   const pubKeyEnv = process.env["MSX_LICENSE_PUBLIC_KEY"] ?? "";
@@ -499,7 +608,16 @@ export function resolveActiveEnterpriseLicense(): LicenseVerificationResult {
     }
   }
 
-  const cacheKey = `${nodeEnv}|${enforceEnv}|${pubKeyEnv}|${envKey}|${licenseFile}:${fileMtime}`;
+  let crlMtime = 0;
+  if (crlPathEnv && fs.existsSync(crlPathEnv)) {
+    try {
+      crlMtime = fs.statSync(crlPathEnv).mtimeMs;
+    } catch {
+      crlMtime = -1;
+    }
+  }
+
+  const cacheKey = `${nodeEnv}|${enforceEnv}|${pubKeyEnv}|${envKey}|${licenseFile}:${fileMtime}|${crlPathEnv}:${crlMtime}`;
   const nowMs = Date.now();
   if (cachedLicenseResult && cachedLicenseCacheKey === cacheKey && nowMs - cachedLicenseAtMs < LICENSE_CACHE_TTL_MS) {
     return cachedLicenseResult;

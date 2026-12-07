@@ -1,9 +1,9 @@
 ---
-title: MagicDraw / Cameo (.mdzip)
-description: Read, inspect, lint, render diagrams, lower parametrics to DAE, and migrate MagicDraw / Cameo Systems Modeler (.mdzip, .mdxml, .xmi) models to SysML v2, ReqIF, and Modelica.
+title: MagicDraw / Cameo-Compatible Models (.mdzip)
+description: Read, inspect, lint, render diagrams, lower parametrics to DAE, and migrate MagicDraw / Cameo-compatible (.mdzip, .mdxml, .xmi) models to SysML v2, ReqIF, and Modelica.
 ---
 
-# MagicDraw / Cameo (`.mdzip`, `.mdxml`, `.xmi`)
+# MagicDraw / Cameo-Compatible Models (`.mdzip`, `.mdxml`, `.xmi`)
 
 `@modelscript/magicdraw` provides first-class read, inspection, linting, 2D diagram rendering, arena-native DAE lowering, and polyglot migration support for **MagicDraw / Cameo Systems Modeler** archives (`.mdzip`, `.mdxml`) and **OMG UML 2.x / SysML 1.x XMI** (`.xmi`) files.
 

@@ -8,10 +8,12 @@ declare const __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: boolean;
 declare const __FEATURE_FLAG_HOME_THREAD__: boolean;
 declare const __FEATURE_FLAG_HOME_EDITOR_INSTALL__: boolean;
 declare const __FEATURE_FLAG_SANDBOX_RLVR_SLM__: boolean;
+declare const __FEATURE_FLAG_HPC_MODE__: boolean;
 declare const __FEATURE_FLAG_SANDBOX_AGENT_CHAT__: boolean;
 declare const __FEATURE_FLAG_SANDBOX_AGENT_JSON__: boolean;
 declare const __FEATURE_FLAG_CAD_VARIABLE_BINDINGS__: boolean;
 declare const __FEATURE_FLAG_PRICING__: boolean;
+declare const __FEATURE_FLAG_ENTERPRISE__: boolean;
 declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
 
 function readEnvFlag(...keys: string[]): boolean | undefined {
@@ -117,6 +119,13 @@ export const isPricingEnabled: boolean = resolveDefinedFlag(
   "VITE_FEATURE_FLAG_PRICING",
 );
 
+export const isEnterpriseEnabled: boolean = resolveDefinedFlag(
+  typeof __FEATURE_FLAG_ENTERPRISE__ !== "undefined" ? __FEATURE_FLAG_ENTERPRISE__ : undefined,
+  false,
+  "FEATURE_FLAG_ENTERPRISE",
+  "VITE_FEATURE_FLAG_ENTERPRISE",
+);
+
 export const isBenchmarksEnabled: boolean = resolveDefinedFlag(
   typeof __FEATURE_FLAG_BENCHMARKS__ !== "undefined" ? __FEATURE_FLAG_BENCHMARKS__ : undefined,
   false,
@@ -163,4 +172,11 @@ export const isCadVariableBindingsEnabled: boolean = resolveDefinedFlag(
   false,
   "FEATURE_FLAG_CAD_VARIABLE_BINDINGS",
   "VITE_FEATURE_FLAG_CAD_VARIABLE_BINDINGS",
+);
+
+export const isHpcModeEnabled: boolean = resolveDefinedFlag(
+  typeof __FEATURE_FLAG_HPC_MODE__ !== "undefined" ? __FEATURE_FLAG_HPC_MODE__ : undefined,
+  false,
+  "FEATURE_FLAG_HPC_MODE",
+  "VITE_FEATURE_FLAG_HPC_MODE",
 );

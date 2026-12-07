@@ -907,7 +907,7 @@ if (fs.existsSync(blogPostsDir)) {
   }
 }
 const publicRoot = path.join(docsRoot, "public");
-const generatedPublicRoutes = new Set(["/blog/rss.xml", "/blog/atom.xml", "/llms.txt", "/llms-full.txt"]);
+const generatedPublicRoutes = new Set(["/blog/rss.xml", "/blog/atom.xml"]);
 
 function internalLinkExists(fromFile: string, rawHref: string): boolean {
   const href = rawHref.split("#")[0]?.split("?")[0]?.trim() ?? "";

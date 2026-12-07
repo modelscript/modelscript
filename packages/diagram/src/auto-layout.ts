@@ -26,16 +26,106 @@ const antvLayoutModule = antvLayout as unknown as {
   };
 };
 
-const DagreLayout =
-  antvLayoutModule.DagreLayout ||
-  (class {
-    layout(model: {
-      nodes: { id: string; width: number; height: number }[];
-      edges: { source: string; target: string }[];
-    }) {
-      return { nodes: model.nodes.map((n) => ({ id: n.id, x: 0, y: 0 })) };
+export interface FallbackGridNodeInput {
+  id: string;
+  width: number;
+  height: number;
+}
+
+export interface FallbackGridLayoutOptions {
+  nodesep?: number | undefined;
+  ranksep?: number | undefined;
+  padding?: number | undefined;
+}
+
+let dagreFallbackWarned = false;
+
+/**
+ * Computes a deterministic, non-overlapping grid layout using node dimensions
+ * and padding across `Math.ceil(Math.sqrt(nodes.length))` columns.
+ */
+export function computeFallbackGridLayout(
+  nodes: readonly FallbackGridNodeInput[],
+  options?: FallbackGridLayoutOptions,
+): { nodes: { id: string; x: number; y: number }[] } {
+  if (nodes.length === 0) {
+    return { nodes: [] };
+  }
+
+  const cols = Math.ceil(Math.sqrt(nodes.length));
+  const rows = Math.ceil(nodes.length / cols);
+  const padX = Math.max(0, options?.padding ?? options?.nodesep ?? 40);
+  const padY = Math.max(0, options?.padding ?? options?.ranksep ?? 40);
+
+  const sanitized = nodes.map((n) => ({
+    id: n.id,
+    width: Number.isFinite(n.width) && n.width > 0 ? n.width : 80,
+    height: Number.isFinite(n.height) && n.height > 0 ? n.height : 60,
+  }));
+
+  const colWidths = new Array<number>(cols).fill(0);
+  const rowHeights = new Array<number>(rows).fill(0);
+  for (let i = 0; i < sanitized.length; i++) {
+    const item = sanitized[i]!;
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    if (item.width > colWidths[col]!) colWidths[col] = item.width;
+    if (item.height > rowHeights[row]!) rowHeights[row] = item.height;
+  }
+
+  const colX = new Array<number>(cols).fill(0);
+  for (let c = 1; c < cols; c++) {
+    colX[c] = colX[c - 1]! + colWidths[c - 1]! + padX;
+  }
+
+  const rowY = new Array<number>(rows).fill(0);
+  for (let r = 1; r < rows; r++) {
+    rowY[r] = rowY[r - 1]! + rowHeights[r - 1]! + padY;
+  }
+
+  return {
+    nodes: sanitized.map((item, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      return {
+        id: item.id,
+        x: colX[col]! + colWidths[col]! / 2,
+        y: rowY[row]! + rowHeights[row]! / 2,
+      };
+    }),
+  };
+}
+
+/**
+ * Fallback layout adapter used when `@antv/layout`'s `DagreLayout` export is unavailable.
+ */
+export class FallbackDagreLayout {
+  private readonly options: FallbackGridLayoutOptions;
+
+  constructor(options: Record<string, unknown> = {}) {
+    this.options = {
+      nodesep: typeof options["nodesep"] === "number" ? options["nodesep"] : undefined,
+      ranksep: typeof options["ranksep"] === "number" ? options["ranksep"] : undefined,
+      padding: typeof options["padding"] === "number" ? options["padding"] : undefined,
+    };
+  }
+
+  layout(model: {
+    nodes: { id: string; width: number; height: number }[];
+    edges: { source: string; target: string }[];
+  }): { nodes: { id: string; x: number; y: number }[] } {
+    if (!dagreFallbackWarned) {
+      dagreFallbackWarned = true;
+      console.warn(
+        "[@modelscript/diagram] @antv/layout DagreLayout is unavailable; using deterministic grid layout fallback.",
+      );
     }
-  } as unknown as NonNullable<typeof antvLayoutModule.DagreLayout>);
+    return computeFallbackGridLayout(model.nodes, this.options);
+  }
+}
+
+const DagreLayout =
+  antvLayoutModule.DagreLayout || (FallbackDagreLayout as unknown as NonNullable<typeof antvLayoutModule.DagreLayout>);
 
 export interface AutoLayoutNodePort {
   id: string;

@@ -23,18 +23,23 @@ import {
   cstContainsNodeType,
   endExternalCstEval,
   evalBinaryNumericOp,
+  evalScalarBuiltinCall,
   evaluateCSTNumber,
+  extractBindingExprFromDeclCst,
   extractBracketSubscripts,
   extractFunctionCallArgExprNodesCst,
   getSymbolEnumLiterals,
+  isIntegerTypeSpec,
+  lookupDbConstant,
   parseStandaloneExpressionCst,
   parseTrailingNumericSubscripts,
+  stripAnnotation,
   stripArraySubscripts,
   stripLeadingDot,
   stripOuterDoubleQuotes,
   unwrapParenExprCst,
 } from "./cst-utils.js";
-import { SCALAR_VECTORIZABLE_FUNCTIONS } from "./functions.js";
+import { getSymbolQualifiedName, SCALAR_VECTORIZABLE_FUNCTIONS } from "./functions.js";
 
 export type EvalValue = number | boolean | string | EvalValue[];
 
@@ -77,6 +82,7 @@ interface OverconstrainedGraphLike {
 type EvalFlatteningState = FlatteningState & {
   realLoopVars?: Set<string> | undefined;
   _exprDimsByNameCache?: Map<string, number[] | null> | undefined;
+  _callStaticDimsCache?: Map<string, number[] | null | "DYNAMIC"> | undefined;
 };
 
 type EvalDaeExt = DAEBuilder & {
@@ -89,6 +95,22 @@ type EvalDaeExt = DAEBuilder & {
   enclosingScopeId?: SymbolId | undefined;
   symId?: SymbolId | undefined;
   namedArrayTypes?: Map<string, number> | undefined;
+  _evalNameDbCache?: Map<string, EvalValue | null> | undefined;
+  _evalPendingExprCache?: Map<string, EvalValue | null> | undefined;
+};
+
+interface DbConstCacheValue {
+  value: number | string | number[];
+  isInteger: boolean;
+  isBoolean?: boolean;
+}
+
+type DbRealConstExt = QueryDB & {
+  _dbConstantCache?: Map<string, DbConstCacheValue | null> | undefined;
+  _hasRealDivConstLeaf?: Map<string, boolean> | undefined;
+  _verifiedRealConstRefs?: Set<string> | undefined;
+  _checkedAlgRealSections?: Set<string> | undefined;
+  _repairedDbConstCacheSize?: number | undefined;
 };
 
 type VisitedExprSet = Set<number> & {
@@ -99,6 +121,388 @@ type VisitedExprSet = Set<number> & {
 interface SymbolMetaLike {
   classKind?: string | undefined;
   variability?: string | undefined;
+}
+
+function getConstBindingText(sym: SymbolEntry, db: QueryDB): string {
+  const mod = db.query<EffectiveModEvalLike | null>("effectiveModification", sym.id);
+  const modText = mod?.bindingExpression?.text;
+  if (modText) return stripAnnotation(modText).replace(/^=\s*/, "").trim();
+  const cst = db.cstNode(sym.id) as SyntaxNode | null | undefined;
+  const declBind = extractBindingExprFromDeclCst(cst, sym.name);
+  const declText = declBind?.text ?? "";
+  return declText ? stripAnnotation(declText).replace(/^=\s*/, "").trim() : "";
+}
+
+function isNonIntegerNumericConst(sym: SymbolEntry, db: QueryDB): boolean {
+  if (sym.kind !== "Component") return false;
+  const v = (sym.metadata as SymbolMetaLike | undefined)?.variability ?? db.query<string | null>("variability", sym.id);
+  if (v !== "constant") return false;
+  const typeSpec = db.query<string | null>("typeSpecifier", sym.id);
+  if (!typeSpec) return true;
+  if (typeSpec === "Boolean" || typeSpec === "String") return false;
+  return !isIntegerTypeSpec(typeSpec, db, undefined, sym.parentId ?? undefined);
+}
+
+function resolveSymbolInScopeChain(refText: string, db: QueryDB, scopeId?: SymbolId): SymbolEntry | null {
+  const clean = stripLeadingDot(refText.trim());
+  if (!clean) return null;
+  const parts = clean.split(".");
+  const hasLeadingDot = refText.trim().startsWith(".");
+
+  const descendParts = (startSym: SymbolEntry, startIdx: number): SymbolEntry | null => {
+    let cur: SymbolEntry = startSym;
+    for (let i = startIdx; i < parts.length; i++) {
+      const seg = parts[i]!;
+      let nextSym: SymbolEntry | null =
+        db.query<SimpleNameResolver | null>("resolveSimpleName", cur.id)?.(seg) ??
+        db.childrenOf(cur.id)?.find((c) => c.name === seg) ??
+        null;
+      if (!nextSym) {
+        const seen = new Set<SymbolId>([cur.id]);
+        const queue: SymbolId[] = [];
+        const directBase = db.query<SymbolEntry | null>("resolvedBaseClass", cur.id);
+        if (directBase) queue.push(directBase.id);
+        for (const ch of db.childrenOf(cur.id) || []) {
+          if (ch.kind === "Extends") {
+            const eb = db.query<SymbolEntry | null>("resolvedBaseClass", ch.id);
+            if (eb && !seen.has(eb.id)) queue.push(eb.id);
+          }
+        }
+        while (queue.length > 0 && !nextSym) {
+          const bid = queue.shift()!;
+          if (seen.has(bid)) continue;
+          seen.add(bid);
+          nextSym = db.childrenOf(bid)?.find((c) => c.name === seg) ?? null;
+          if (!nextSym) {
+            const nb = db.query<SymbolEntry | null>("resolvedBaseClass", bid);
+            if (nb && !seen.has(nb.id)) queue.push(nb.id);
+          }
+        }
+      }
+      if (!nextSym) return null;
+      cur = nextSym;
+    }
+    return cur;
+  };
+
+  if (!hasLeadingDot && scopeId !== undefined) {
+    const direct = db.query<SimpleNameResolver | null>("resolveName", scopeId)?.(clean);
+    if (direct && !Array.isArray(direct)) return direct;
+    let curScope: SymbolId | null | undefined = scopeId;
+    for (let hop = 0; hop < 12 && curScope !== null && curScope !== undefined; hop++) {
+      const head =
+        db.query<SimpleNameResolver | null>("resolveName", curScope)?.(parts[0]!) ??
+        db.query<SimpleNameResolver | null>("resolveSimpleName", curScope)?.(parts[0]!) ??
+        db.childrenOf(curScope)?.find((c) => c.name === parts[0]!) ??
+        null;
+      if (head && !Array.isArray(head)) {
+        const found = descendParts(head, 1);
+        if (found) return found;
+      }
+      curScope = db.symbol(curScope)?.parentId;
+    }
+  }
+
+  for (const root of db.byName(parts[0]!)) {
+    if (hasLeadingDot && root.parentId !== null) continue;
+    if (root.kind === "Component" && parts.length > 1) continue;
+    const found = descendParts(root, 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Evaluates a CST numeric expression using Modelica real division (`integerDivision = false`)
+ * so `Real` constant expressions containing `/` (such as `Modelica.Constants.k / CHARGE`)
+ * do not suffer integer floor truncation.
+ */
+function evalCstRealExpr(
+  nodeOrText: SyntaxNode | string | null | undefined,
+  scopeId: SymbolId | undefined,
+  db: QueryDB,
+  dae?: DAEBuilder,
+  prefix = "",
+  depth = 0,
+): number | null {
+  if (!nodeOrText || depth > 12) return null;
+  const root: SyntaxNode | null | undefined =
+    typeof nodeOrText === "string" ? parseStandaloneExpressionCst(nodeOrText) : nodeOrText;
+  if (!root) {
+    return typeof nodeOrText === "string" ? evaluateCSTNumber(nodeOrText, undefined, scopeId, db, dae, prefix) : null;
+  }
+
+  const evalNode = (node: SyntaxNode | null | undefined): number | null => {
+    let cur = node;
+    while (
+      cur &&
+      cur.childCount === 1 &&
+      cur.type !== "component_reference" &&
+      cur.type !== "identifier" &&
+      cur.type !== "unsigned_integer" &&
+      cur.type !== "unsigned_real" &&
+      cur.type !== "unsigned_number"
+    ) {
+      cur = cur.child(0);
+    }
+    if (!cur) return null;
+    if (cur.childCount === 3 && cur.child(0)?.text === "(" && cur.child(2)?.text === ")") {
+      return evalNode(cur.child(1));
+    }
+    const text = stripAnnotation(cur.text ?? "").trim();
+    if (!text) return null;
+    if (text === "true") return 1;
+    if (text === "false") return 0;
+    const num = Number(text);
+    if (!isNaN(num) && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+      return num;
+    }
+    if (cur.type === "expression" && cur.child(0)?.text === "if") {
+      let i = 0;
+      while (i < cur.childCount) {
+        const tok = cur.child(i)?.text;
+        if ((tok === "if" || tok === "elseif") && i + 3 < cur.childCount && cur.child(i + 2)?.text === "then") {
+          const condVal = evalNode(cur.child(i + 1));
+          if (condVal === null) return null;
+          if (condVal !== 0) return evalNode(cur.child(i + 3));
+          i += 4;
+          continue;
+        }
+        if (tok === "else" && i + 1 < cur.childCount) {
+          return evalNode(cur.child(i + 1));
+        }
+        i++;
+      }
+      return null;
+    }
+    if (cur.type === "expression" && cur.childCount === 2) {
+      const op = stripOuterDoubleQuotes(cur.child(0)?.text?.trim() ?? cur.child(0)?.type ?? "");
+      const v = evalNode(cur.child(1));
+      if (v === null) return null;
+      if (op === "-") return -v;
+      if (op === "+") return v;
+      if (op === "not") return v === 0 ? 1 : 0;
+      return null;
+    }
+    if (cur.type === "expression" && cur.childCount === 3) {
+      const op = stripOuterDoubleQuotes(cur.child(1)?.text?.trim() ?? cur.child(1)?.type ?? "");
+      const l = evalNode(cur.child(0));
+      const r = evalNode(cur.child(2));
+      if (l !== null && r !== null) {
+        return evalBinaryNumericOp(op, l, r, false);
+      }
+      return null;
+    }
+    if (cur.type === "primary") {
+      const callee = stripLeadingDot(cur.childForFieldName("callee")?.text?.trim() ?? "");
+      if (callee) {
+        const argNodes = extractFunctionCallArgExprNodesCst(cur);
+        const argVals: number[] = [];
+        for (const an of argNodes) {
+          const av = evalNode(an);
+          if (av === null) {
+            argVals.length = 0;
+            break;
+          }
+          argVals.push(av);
+        }
+        if (argVals.length === argNodes.length && argVals.length > 0) {
+          const scalarVal = evalScalarBuiltinCall(callee.split(".").pop() ?? callee, argVals);
+          if (scalarVal !== null) return scalarVal;
+        }
+        return evaluateCSTNumber(cur, undefined, scopeId, db, dae, prefix);
+      }
+    }
+    if (cur.type === "component_reference" || cur.type === "identifier") {
+      const sym = resolveSymbolInScopeChain(text, db, scopeId);
+      if (sym && isNonIntegerNumericConst(sym, db)) {
+        const bText = getConstBindingText(sym, db);
+        if (bText && bText !== text && bText !== sym.name) {
+          if (bText.includes("/")) {
+            const subVal = evalCstRealExpr(bText, sym.parentId ?? scopeId, db, dae, "", depth + 1);
+            if (subVal !== null && Number.isFinite(subVal)) return subVal;
+          }
+        }
+      }
+      const dbRes = lookupDbConstant(text, db, scopeId);
+      if (dbRes && typeof dbRes.value === "number" && Number.isFinite(dbRes.value)) {
+        if (!dbRes.isInteger && !dbRes.isBoolean && Number.isInteger(dbRes.value) && sym) {
+          const bText = getConstBindingText(sym, db);
+          if (bText.includes("/")) {
+            const fixed = evalCstRealExpr(bText, sym.parentId ?? scopeId, db, dae, "", depth + 1);
+            if (fixed !== null && Number.isFinite(fixed)) return fixed;
+          }
+        }
+        return dbRes.value;
+      }
+      return evaluateCSTNumber(cur, undefined, scopeId, db, dae, prefix);
+    }
+    return evaluateCSTNumber(cur, undefined, scopeId, db, dae, prefix);
+  };
+
+  return evalNode(root);
+}
+
+function seedRealConstantCache(
+  dbExt: DbRealConstExt,
+  sym: SymbolEntry,
+  refText: string,
+  trueVal: number,
+  scopeId?: SymbolId,
+  rootScopeId?: SymbolId,
+): void {
+  let cache = dbExt._dbConstantCache;
+  if (!cache) {
+    cache = new Map();
+    dbExt._dbConstantCache = cache;
+  }
+  const entry: DbConstCacheValue = { value: trueVal, isInteger: false };
+  const scopes = new Set<SymbolId>();
+  const addAncestors = (startId: SymbolId | null | undefined) => {
+    let cur = startId;
+    for (let hop = 0; hop < 8 && cur !== null && cur !== undefined; hop++) {
+      scopes.add(cur);
+      cur = dbExt.symbol(cur)?.parentId;
+    }
+  };
+  addAncestors(scopeId);
+  addAncestors(rootScopeId);
+  addAncestors(sym.parentId);
+
+  const qual = getSymbolQualifiedName(dbExt, sym.id);
+  const segs = qual ? qual.split(".") : [sym.name];
+  const dottedSuffixes: string[] = [];
+  for (let i = 0; i < segs.length - 1; i++) {
+    dottedSuffixes.push(segs.slice(i).join("."));
+  }
+  const cleanRef = stripLeadingDot(refText.trim());
+  for (const sId of scopes) {
+    cache.set(`${sId}:${cleanRef}`, entry);
+    if (refText.trim() !== cleanRef) cache.set(`${sId}:${refText.trim()}`, entry);
+    for (const suf of dottedSuffixes) {
+      cache.set(`${sId}:${suf}`, entry);
+    }
+  }
+  if (sym.parentId !== null && sym.parentId !== undefined) {
+    cache.set(`${sym.parentId}:${sym.name}`, entry);
+  }
+}
+
+function hasAnyRealDivConstantWithLeaf(dbExt: DbRealConstExt, leaf: string): boolean {
+  let leafMap = dbExt._hasRealDivConstLeaf;
+  if (!leafMap) {
+    leafMap = new Map();
+    dbExt._hasRealDivConstLeaf = leafMap;
+  }
+  const cached = leafMap.get(leaf);
+  if (cached !== undefined) return cached;
+  let found = false;
+  for (const c of dbExt.byName(leaf)) {
+    if (isNonIntegerNumericConst(c, dbExt) && getConstBindingText(c, dbExt).includes("/")) {
+      found = true;
+      break;
+    }
+  }
+  leafMap.set(leaf, found);
+  return found;
+}
+
+/**
+ * Repairs any integer-truncated `/` entries already in `_dbConstantCache` and pre-seeds
+ * true real-division values for any `constant Real` references inside `rootNode` before
+ * expression lowering invokes `lookupDbConstant`.
+ */
+export function ensureCstRealConstantsResolved(
+  rootNode: SyntaxNode | null | undefined,
+  db: QueryDB | null | undefined,
+  scopeId?: SymbolId,
+  rootScopeId?: SymbolId,
+): void {
+  if (!db) return;
+  const dbExt = db as DbRealConstExt;
+  const cache = dbExt._dbConstantCache;
+  if (cache && cache.size > (dbExt._repairedDbConstCacheSize ?? 0)) {
+    let idx = 0;
+    const prevCount = dbExt._repairedDbConstCacheSize ?? 0;
+    for (const [k, v] of cache.entries()) {
+      if (idx++ < prevCount) continue;
+      if (v && !v.isInteger && !v.isBoolean && typeof v.value === "number" && Number.isInteger(v.value)) {
+        const colon = k.indexOf(":");
+        if (colon > 0) {
+          const entryScope = Number(k.slice(0, colon)) || undefined;
+          const refName = k.slice(colon + 1);
+          const leaf = refName.includes(".") ? refName.slice(refName.lastIndexOf(".") + 1) : refName;
+          if (hasAnyRealDivConstantWithLeaf(dbExt, leaf)) {
+            const sym = resolveSymbolInScopeChain(refName, dbExt, entryScope);
+            if (sym && isNonIntegerNumericConst(sym, dbExt)) {
+              const bText = getConstBindingText(sym, dbExt);
+              if (bText.includes("/")) {
+                const trueVal = evalCstRealExpr(bText, sym.parentId ?? entryScope, dbExt);
+                if (trueVal !== null && Number.isFinite(trueVal) && trueVal !== v.value) {
+                  cache.set(k, { value: trueVal, isInteger: false });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    dbExt._repairedDbConstCacheSize = cache.size;
+  }
+
+  if (!rootNode) return;
+  if (rootNode.type === "algorithm_clause" || rootNode.type === "algorithm_section") {
+    let checkedSecs = dbExt._checkedAlgRealSections;
+    if (!checkedSecs) {
+      checkedSecs = new Set();
+      dbExt._checkedAlgRealSections = checkedSecs;
+    }
+    const secKey = `${scopeId ?? 0}:${rootNode.startIndex}:${rootNode.endIndex}`;
+    if (checkedSecs.has(secKey)) return;
+    checkedSecs.add(secKey);
+  }
+
+  let verifiedRefs = dbExt._verifiedRealConstRefs;
+  if (!verifiedRefs) {
+    verifiedRefs = new Set();
+    dbExt._verifiedRealConstRefs = verifiedRefs;
+  }
+
+  const walk = (n: SyntaxNode | null | undefined) => {
+    if (!n) return;
+    if (n.type === "component_reference" || n.type === "identifier") {
+      const refText = n.text?.trim();
+      if (refText && !refText.includes("[")) {
+        const refKey = `${scopeId ?? 0}:${rootScopeId ?? 0}:${refText}`;
+        if (!verifiedRefs!.has(refKey)) {
+          verifiedRefs!.add(refKey);
+          const leaf = refText.includes(".") ? refText.slice(refText.lastIndexOf(".") + 1) : refText;
+          if (hasAnyRealDivConstantWithLeaf(dbExt, leaf)) {
+            const sym =
+              resolveSymbolInScopeChain(refText, dbExt, scopeId) ??
+              (rootScopeId !== undefined && rootScopeId !== scopeId
+                ? resolveSymbolInScopeChain(refText, dbExt, rootScopeId)
+                : null);
+            if (sym && isNonIntegerNumericConst(sym, dbExt)) {
+              const bText = getConstBindingText(sym, dbExt);
+              if (bText.includes("/")) {
+                const trueVal = evalCstRealExpr(bText, sym.parentId ?? scopeId, dbExt);
+                if (trueVal !== null && Number.isFinite(trueVal)) {
+                  seedRealConstantCache(dbExt, sym, refText, trueVal, scopeId, rootScopeId);
+                }
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
+    const cnt = n.childCount ?? 0;
+    for (let i = 0; i < cnt; i++) {
+      walk(n.child(i));
+    }
+  };
+  walk(rootNode);
 }
 
 /**
@@ -1093,14 +1497,14 @@ export function getExprDims(
         if (!dae.hasArrayElements(vName)) return null;
       }
 
-      // 1c. Reconstruct multi-dimensional bounds by scanning scalarized DAE variables `vName[i,j,...]`
+      // 1c. Reconstruct multi-dimensional bounds from scalarized DAE variables `vName[i,j,...]`
       if (dae.hasArrayElements(vName)) {
         if (dae.classKind === "function" && flat?.currentBindingCompName === vName) {
           return null;
         }
         const prefixMatch = `${vName}[`;
         const maxDims: number[] = [];
-        for (let v = 0; v < dae.varCount; v++) {
+        for (const v of dae.getArrayElementIndices(vName)) {
           if (!dae.isVarRemoved(v)) {
             const n = dae.getVarName(v);
             if (n.startsWith(prefixMatch) && n.endsWith("]")) {
@@ -1555,283 +1959,300 @@ export function getExprDims(
       const aId = dae.getExprLeft(exprId);
       return getExprDims(aId, dae, db, flattener);
     }
-    // User-defined function already compiled into `dae.functions`: inspect its output variable shape
+    // User-defined function already compiled into `dae.functions` or indexed in Salsa `db`:
+    // cache static output shapes (including scalar `null`) to avoid rescanning huge parameter records.
     const fnObj =
       dae.getFunction?.(fnName) ??
       (flattener?.currentPrefix ? dae.getFunction?.(`${flattener.currentPrefix}.${fnName}`) : undefined);
-    if (fnObj) {
-      const fnState = getFlatteningState(fnObj);
-      const inputNames: string[] = [];
-      for (let vi = 0; vi < fnObj.varCount; vi++) {
-        if (!fnObj.isVarRemoved(vi) && fnObj.getVarCausality(vi) === Causality.Input) {
-          inputNames.push(fnObj.getVarName(vi));
-        }
-      }
-      const callArgCount = dae.getExprRight(exprId);
-      const scalarOutputCounts = new Map<string, number[]>();
-      for (let vi = 0; vi < fnObj.varCount; vi++) {
-        if (fnObj.getVarCausality(vi) === Causality.Output) {
-          const vName = fnObj.getVarName(vi);
-          const explicitShape = fnObj.getVarShape(vi);
-          const shapeExprs = fnObj.getVarShapeExprs?.(vi);
-          if (shapeExprs && shapeExprs.length > 0) {
-            let hasInputDep = false;
-            const callSiteShape: number[] = [];
-            for (let dIdx = 0; dIdx < shapeExprs.length; dIdx++) {
-              const seId = shapeExprs[dIdx]!;
-              if (seId >= 0 && fnObj.getExprKind(seId) === ExprKind.Name) {
-                const seName = fnObj.interner.resolve(fnObj.getExprData1(seId)) ?? "";
-                const inpIdx = inputNames.indexOf(seName);
-                if (inpIdx >= 0 && inpIdx < callArgCount) {
-                  hasInputDep = true;
-                  const argExprId = inpIdx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + inpIdx);
-                  const evalVal = evalDaeExpr(argExprId, dae);
-                  callSiteShape.push(typeof evalVal === "number" && evalVal > 0 ? Math.round(evalVal) : -1);
-                  continue;
-                }
-              }
-              callSiteShape.push(explicitShape?.[dIdx] ?? -1);
-            }
-            if (hasInputDep) {
-              return callSiteShape;
-            }
-          }
-          const outShape =
-            explicitShape && explicitShape.length > 0 && explicitShape.every((d) => d > 0)
-              ? explicitShape
-              : (fnState.deducedOutputShapes?.get(vName) ?? explicitShape);
-          if (outShape && outShape.length > 0 && outShape.every((d) => d > 0)) return outShape;
-          const parsed = parseTrailingNumericSubscripts(vName);
-          if (parsed) {
-            const { base, indices } = parsed;
-            const prev = scalarOutputCounts.get(base) ?? indices.map(() => 0);
-            for (let k = 0; k < indices.length; k++) {
-              if (indices[k]! > (prev[k] ?? 0)) prev[k] = indices[k]!;
-            }
-            scalarOutputCounts.set(base, prev);
-          }
-        }
-      }
-      for (const dims of scalarOutputCounts.values()) {
-        if (dims.length > 0 && dims.every((d) => d > 0)) return dims;
-      }
+    let callStaticCache = state._callStaticDimsCache;
+    if (!callStaticCache) {
+      callStaticCache = new Map();
+      state._callStaticDimsCache = callStaticCache;
     }
-    // Fallback to Salsa symbol table for user-defined functions with symbolic output dimensions
-    // (e.g. `output Real y[size(u, 1), n]` evaluated by substituting actual call-site argument shapes/values)
-    if (db) {
-      const cleanFnName = fnName.includes(".") ? fnName.split(".").pop()! : fnName;
-      let fnSyms = db.byName(cleanFnName).filter((s) => s.kind === "Function" || s.kind === "Class");
-      if (fnName.includes(".") && fnSyms.length > 1) {
-        const normTarget = stripLeadingDot(fnName);
-        const qualifiedMatches = fnSyms.filter((s) => {
-          const fqn = String(db.query<string | null>("symbolFullName", s.id) ?? s.name);
-          return fqn === normTarget || fqn.endsWith(`.${normTarget}`) || normTarget.endsWith(`.${fqn}`);
-        });
-        if (qualifiedMatches.length > 0) {
-          fnSyms = qualifiedMatches;
+    const callCacheKey = `${fnObj ? "1" : "0"}:${db ? "1" : "0"}:${fnName}`;
+    const cachedStatic = callStaticCache.get(callCacheKey);
+    if (cachedStatic !== undefined && cachedStatic !== "DYNAMIC") {
+      return cachedStatic;
+    }
+    let isDynamicCallDims = false;
+    const resolveUserCallDims = (): number[] | null => {
+      if (fnObj) {
+        const fnState = getFlatteningState(fnObj);
+        const inputNames: string[] = [];
+        for (let vi = 0; vi < fnObj.varCount; vi++) {
+          if (!fnObj.isVarRemoved(vi) && fnObj.getVarCausality(vi) === Causality.Input) {
+            inputNames.push(fnObj.getVarName(vi));
+          }
         }
-      }
-      for (const fnSym of fnSyms) {
-        const children = db.childrenOf(fnSym.id) || [];
-        for (const c of children) {
-          if (c.kind === "Component" && db.query<string | null>("causality", c.id) === "output") {
-            const rawDims = db.query<RawDimItem[] | null>("arrayDimensions", c.id);
-            const dims = normalizeDims(rawDims);
-            if (dims) {
-              return dims;
-            }
-            if (rawDims && Array.isArray(rawDims) && rawDims.length > 0) {
-              const inputs = children.filter(
-                (ch) => ch.kind === "Component" && db.query<string | null>("causality", ch.id) === "input",
-              );
-              const resolved: number[] = [];
-              let allResolved = true;
-              for (const rd of rawDims) {
-                const norm = normalizeDims([rd]);
-                if (norm && norm[0]! > 0) {
-                  resolved.push(norm[0]!);
-                  continue;
-                }
-                const rdObj = rd && typeof rd === "object" ? rd : null;
-                const dimText = rdObj?.text?.trim();
-                if (dimText) {
-                  const inputIdx = inputs.findIndex((inp) => inp.name === dimText);
-                  if (inputIdx >= 0) {
-                    const argExprId = inputIdx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + inputIdx);
+        const callArgCount = dae.getExprRight(exprId);
+        const scalarOutputCounts = new Map<string, number[]>();
+        for (let vi = 0; vi < fnObj.varCount; vi++) {
+          if (fnObj.getVarCausality(vi) === Causality.Output) {
+            const vName = fnObj.getVarName(vi);
+            const explicitShape = fnObj.getVarShape(vi);
+            const shapeExprs = fnObj.getVarShapeExprs?.(vi);
+            if (shapeExprs && shapeExprs.length > 0) {
+              isDynamicCallDims = true;
+              let hasInputDep = false;
+              const callSiteShape: number[] = [];
+              for (let dIdx = 0; dIdx < shapeExprs.length; dIdx++) {
+                const seId = shapeExprs[dIdx]!;
+                if (seId >= 0 && fnObj.getExprKind(seId) === ExprKind.Name) {
+                  const seName = fnObj.interner.resolve(fnObj.getExprData1(seId)) ?? "";
+                  const inpIdx = inputNames.indexOf(seName);
+                  if (inpIdx >= 0 && inpIdx < callArgCount) {
+                    hasInputDep = true;
+                    const argExprId = inpIdx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + inpIdx);
                     const evalVal = evalDaeExpr(argExprId, dae);
-                    if (typeof evalVal === "number" && evalVal > 0) {
-                      resolved.push(Math.round(evalVal));
-                      continue;
-                    }
-                  }
-                  const argDimCache = new Map<number, number[] | null>();
-                  const argValCache = new Map<number, number | null>();
-                  const getArgExprId = (iIdx: number): number =>
-                    iIdx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + iIdx);
-                  const getArgVal = (iIdx: number): number | null => {
-                    if (argValCache.has(iIdx)) return argValCache.get(iIdx)!;
-                    const ev = evalDaeExpr(getArgExprId(iIdx), dae);
-                    const num = typeof ev === "number" ? ev : typeof ev === "boolean" ? (ev ? 1 : 0) : null;
-                    argValCache.set(iIdx, num);
-                    return num;
-                  };
-                  const getArgDims = (iIdx: number): number[] | null => {
-                    if (argDimCache.has(iIdx)) return argDimCache.get(iIdx)!;
-                    const dimsVal = getExprDims(getArgExprId(iIdx), dae, db, flattener);
-                    argDimCache.set(iIdx, dimsVal);
-                    return dimsVal;
-                  };
-                  const evalOutputDimNode = (node: SyntaxNode | null | undefined): number | null => {
-                    if (!node) return null;
-                    if (node.childCount === 3 && node.child(0)?.text === "(" && node.child(2)?.text === ")") {
-                      return evalOutputDimNode(node.child(1));
-                    }
-                    if (
-                      node.childCount === 1 &&
-                      node.type !== "component_reference" &&
-                      node.type !== "identifier" &&
-                      node.type !== "unsigned_integer" &&
-                      node.type !== "unsigned_real" &&
-                      node.type !== "unsigned_number"
-                    ) {
-                      return evalOutputDimNode(node.child(0));
-                    }
-                    const nText = node.text?.trim() ?? "";
-                    if (nText === "true") return 1;
-                    if (nText === "false") return 0;
-                    if (
-                      node.type === "unsigned_integer" ||
-                      node.type === "unsigned_real" ||
-                      node.type === "unsigned_number"
-                    ) {
-                      const num = Number(nText);
-                      return isNaN(num) ? null : num;
-                    }
-                    if (node.type === "expression" && node.child(0)?.text === "if") {
-                      const cond0 = evalOutputDimNode(node.child(1));
-                      if (cond0 === null) return null;
-                      if (cond0 !== 0) return evalOutputDimNode(node.child(3));
-                      let idx = 4;
-                      while (idx + 3 < node.childCount && node.child(idx)?.text === "elseif") {
-                        const condK = evalOutputDimNode(node.child(idx + 1));
-                        if (condK === null) return null;
-                        if (condK !== 0) return evalOutputDimNode(node.child(idx + 3));
-                        idx += 4;
-                      }
-                      if (idx + 1 < node.childCount && node.child(idx)?.text === "else") {
-                        return evalOutputDimNode(node.child(idx + 1));
-                      }
-                      return null;
-                    }
-                    if (
-                      node.type === "primary" &&
-                      node.childCount === 2 &&
-                      node.child(1)?.type === "function_call_args"
-                    ) {
-                      const callee = node.child(0)?.text?.trim();
-                      const callArgs = extractFunctionCallArgExprNodesCst(node);
-                      if (callee === "size") {
-                        const arrName = unwrapParenExprCst(callArgs[0])?.text?.trim();
-                        const dimIdx = callArgs[1] ? evalOutputDimNode(callArgs[1]) : 1;
-                        if (arrName && dimIdx !== null && dimIdx >= 1) {
-                          const iIdx = inputs.findIndex((inp) => inp.name === arrName);
-                          if (iIdx >= 0) {
-                            const argDims = getArgDims(iIdx);
-                            if (argDims && dimIdx <= argDims.length && argDims[dimIdx - 1]! > 0) {
-                              return argDims[dimIdx - 1]!;
-                            }
-                          }
-                        }
-                        return evaluateCSTNumber(node, undefined, c.parentId ?? fnSym.id, db, dae);
-                      }
-                      if ((callee === "min" || callee === "max") && callArgs.length > 0) {
-                        const vals: number[] = [];
-                        for (const ca of callArgs) {
-                          const v = evalOutputDimNode(ca);
-                          if (v === null) {
-                            vals.length = 0;
-                            break;
-                          }
-                          vals.push(v);
-                        }
-                        if (vals.length === callArgs.length) {
-                          return callee === "min" ? Math.min(...vals) : Math.max(...vals);
-                        }
-                      }
-                      if (callee === "integer" && callArgs[0]) {
-                        return evalOutputDimNode(callArgs[0]);
-                      }
-                      return evaluateCSTNumber(node, undefined, c.parentId ?? fnSym.id, db, dae);
-                    }
-                    if (node.type === "expression" && node.childCount === 2) {
-                      const op = stripOuterDoubleQuotes(node.child(0)?.text?.trim() ?? "");
-                      const v = evalOutputDimNode(node.child(1));
-                      if (v !== null) {
-                        if (op === "+") return v;
-                        if (op === "-") return -v;
-                        if (op === "not") return v === 0 ? 1 : 0;
-                      }
-                    }
-                    if (node.type === "expression" && node.childCount === 3) {
-                      const op = stripOuterDoubleQuotes(node.child(1)?.text?.trim() ?? "");
-                      const l = evalOutputDimNode(node.child(0));
-                      const r = evalOutputDimNode(node.child(2));
-                      if (l !== null && r !== null) {
-                        const res = evalBinaryNumericOp(op, l, r, false);
-                        if (res !== null) return res;
-                      }
-                    }
-                    if (node.type === "component_reference" || node.type === "identifier") {
-                      const iIdx = inputs.findIndex((inp) => inp.name === nText);
-                      if (iIdx >= 0) {
-                        const v = getArgVal(iIdx);
-                        if (v !== null) return v;
-                      }
-                    }
-                    return evaluateCSTNumber(node, undefined, c.parentId ?? fnSym.id, db, dae);
-                  };
-                  const dimCst =
-                    (rdObj?.cstBytes
-                      ? (db.cstNodeRange(rdObj.cstBytes[0], rdObj.cstBytes[1], c) as SyntaxNode | null)
-                      : null) ?? parseStandaloneExpressionCst(dimText);
-                  const evalDim = dimCst
-                    ? evalOutputDimNode(dimCst)
-                    : evaluateCSTNumber(dimText, undefined, c.parentId ?? fnSym.id, db, dae);
-                  if (typeof evalDim === "number" && evalDim > 0) {
-                    resolved.push(Math.round(evalDim));
+                    callSiteShape.push(typeof evalVal === "number" && evalVal > 0 ? Math.round(evalVal) : -1);
                     continue;
                   }
                 }
-                allResolved = false;
-                break;
+                callSiteShape.push(explicitShape?.[dIdx] ?? -1);
               }
-              if (allResolved && resolved.length === rawDims.length) {
-                return resolved;
+              if (hasInputDep) {
+                return callSiteShape;
               }
-            } else if (!fnObj?.description?.includes("record constructor") && fnName.includes("ComplexMath.")) {
-              const inputs = children.filter(
-                (ch) => ch.kind === "Component" && db.query<string | null>("causality", ch.id) === "input",
-              );
-              const hasArrayDimInHierarchy = (symId: number): boolean => {
-                let curId: number | null = symId;
-                for (let hop = 0; hop < 8 && curId !== null; hop++) {
-                  const dims = db.query<RawDimItem[] | null>("arrayDimensions", curId);
-                  if (dims && dims.length > 0) return true;
-                  const baseSym: { id: number } | null = db.query<{ id: number } | null>("resolvedBaseClass", curId);
-                  curId = baseSym ? baseSym.id : null;
+            }
+            const outShape =
+              explicitShape && explicitShape.length > 0 && explicitShape.every((d) => d > 0)
+                ? explicitShape
+                : (fnState.deducedOutputShapes?.get(vName) ?? explicitShape);
+            if (outShape && outShape.length > 0 && outShape.every((d) => d > 0)) return outShape;
+            const parsed = parseTrailingNumericSubscripts(vName);
+            if (parsed) {
+              const { base, indices } = parsed;
+              const prev = scalarOutputCounts.get(base) ?? indices.map(() => 0);
+              for (let k = 0; k < indices.length; k++) {
+                if (indices[k]! > (prev[k] ?? 0)) prev[k] = indices[k]!;
+              }
+              scalarOutputCounts.set(base, prev);
+            }
+          }
+        }
+        for (const dims of scalarOutputCounts.values()) {
+          if (dims.length > 0 && dims.every((d) => d > 0)) return dims;
+        }
+      }
+      // Fallback to Salsa symbol table for user-defined functions with symbolic output dimensions
+      // (e.g. `output Real y[size(u, 1), n]` evaluated by substituting actual call-site argument shapes/values)
+      if (db) {
+        const cleanFnName = fnName.includes(".") ? fnName.split(".").pop()! : fnName;
+        let fnSyms = db.byName(cleanFnName).filter((s) => s.kind === "Function" || s.kind === "Class");
+        if (fnName.includes(".") && fnSyms.length > 1) {
+          const normTarget = stripLeadingDot(fnName);
+          const qualifiedMatches = fnSyms.filter((s) => {
+            const fqn = String(db.query<string | null>("symbolFullName", s.id) ?? s.name);
+            return fqn === normTarget || fqn.endsWith(`.${normTarget}`) || normTarget.endsWith(`.${fqn}`);
+          });
+          if (qualifiedMatches.length > 0) {
+            fnSyms = qualifiedMatches;
+          }
+        }
+        for (const fnSym of fnSyms) {
+          const children = db.childrenOf(fnSym.id) || [];
+          for (const c of children) {
+            if (c.kind === "Component" && db.query<string | null>("causality", c.id) === "output") {
+              const rawDims = db.query<RawDimItem[] | null>("arrayDimensions", c.id);
+              const dims = normalizeDims(rawDims);
+              if (dims) {
+                return dims;
+              }
+              if (rawDims && Array.isArray(rawDims) && rawDims.length > 0) {
+                isDynamicCallDims = true;
+                const inputs = children.filter(
+                  (ch) => ch.kind === "Component" && db.query<string | null>("causality", ch.id) === "input",
+                );
+                const resolved: number[] = [];
+                let allResolved = true;
+                for (const rd of rawDims) {
+                  const norm = normalizeDims([rd]);
+                  if (norm && norm[0]! > 0) {
+                    resolved.push(norm[0]!);
+                    continue;
+                  }
+                  const rdObj = rd && typeof rd === "object" ? rd : null;
+                  const dimText = rdObj?.text?.trim();
+                  if (dimText) {
+                    const inputIdx = inputs.findIndex((inp) => inp.name === dimText);
+                    if (inputIdx >= 0) {
+                      const argExprId = inputIdx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + inputIdx);
+                      const evalVal = evalDaeExpr(argExprId, dae);
+                      if (typeof evalVal === "number" && evalVal > 0) {
+                        resolved.push(Math.round(evalVal));
+                        continue;
+                      }
+                    }
+                    const argDimCache = new Map<number, number[] | null>();
+                    const argValCache = new Map<number, number | null>();
+                    const getArgExprId = (iIdx: number): number =>
+                      iIdx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + iIdx);
+                    const getArgVal = (iIdx: number): number | null => {
+                      if (argValCache.has(iIdx)) return argValCache.get(iIdx)!;
+                      const ev = evalDaeExpr(getArgExprId(iIdx), dae);
+                      const num = typeof ev === "number" ? ev : typeof ev === "boolean" ? (ev ? 1 : 0) : null;
+                      argValCache.set(iIdx, num);
+                      return num;
+                    };
+                    const getArgDims = (iIdx: number): number[] | null => {
+                      if (argDimCache.has(iIdx)) return argDimCache.get(iIdx)!;
+                      const dimsVal = getExprDims(getArgExprId(iIdx), dae, db, flattener);
+                      argDimCache.set(iIdx, dimsVal);
+                      return dimsVal;
+                    };
+                    const evalOutputDimNode = (node: SyntaxNode | null | undefined): number | null => {
+                      if (!node) return null;
+                      if (node.childCount === 3 && node.child(0)?.text === "(" && node.child(2)?.text === ")") {
+                        return evalOutputDimNode(node.child(1));
+                      }
+                      if (
+                        node.childCount === 1 &&
+                        node.type !== "component_reference" &&
+                        node.type !== "identifier" &&
+                        node.type !== "unsigned_integer" &&
+                        node.type !== "unsigned_real" &&
+                        node.type !== "unsigned_number"
+                      ) {
+                        return evalOutputDimNode(node.child(0));
+                      }
+                      const nText = node.text?.trim() ?? "";
+                      if (nText === "true") return 1;
+                      if (nText === "false") return 0;
+                      if (
+                        node.type === "unsigned_integer" ||
+                        node.type === "unsigned_real" ||
+                        node.type === "unsigned_number"
+                      ) {
+                        const num = Number(nText);
+                        return isNaN(num) ? null : num;
+                      }
+                      if (node.type === "expression" && node.child(0)?.text === "if") {
+                        const cond0 = evalOutputDimNode(node.child(1));
+                        if (cond0 === null) return null;
+                        if (cond0 !== 0) return evalOutputDimNode(node.child(3));
+                        let idx = 4;
+                        while (idx + 3 < node.childCount && node.child(idx)?.text === "elseif") {
+                          const condK = evalOutputDimNode(node.child(idx + 1));
+                          if (condK === null) return null;
+                          if (condK !== 0) return evalOutputDimNode(node.child(idx + 3));
+                          idx += 4;
+                        }
+                        if (idx + 1 < node.childCount && node.child(idx)?.text === "else") {
+                          return evalOutputDimNode(node.child(idx + 1));
+                        }
+                        return null;
+                      }
+                      if (
+                        node.type === "primary" &&
+                        node.childCount === 2 &&
+                        node.child(1)?.type === "function_call_args"
+                      ) {
+                        const callee = node.child(0)?.text?.trim();
+                        const callArgs = extractFunctionCallArgExprNodesCst(node);
+                        if (callee === "size") {
+                          const arrName = unwrapParenExprCst(callArgs[0])?.text?.trim();
+                          const dimIdx = callArgs[1] ? evalOutputDimNode(callArgs[1]) : 1;
+                          if (arrName && dimIdx !== null && dimIdx >= 1) {
+                            const iIdx = inputs.findIndex((inp) => inp.name === arrName);
+                            if (iIdx >= 0) {
+                              const argDims = getArgDims(iIdx);
+                              if (argDims && dimIdx <= argDims.length && argDims[dimIdx - 1]! > 0) {
+                                return argDims[dimIdx - 1]!;
+                              }
+                            }
+                          }
+                          return evaluateCSTNumber(node, undefined, c.parentId ?? fnSym.id, db, dae);
+                        }
+                        if ((callee === "min" || callee === "max") && callArgs.length > 0) {
+                          const vals: number[] = [];
+                          for (const ca of callArgs) {
+                            const v = evalOutputDimNode(ca);
+                            if (v === null) {
+                              vals.length = 0;
+                              break;
+                            }
+                            vals.push(v);
+                          }
+                          if (vals.length === callArgs.length) {
+                            return callee === "min" ? Math.min(...vals) : Math.max(...vals);
+                          }
+                        }
+                        if (callee === "integer" && callArgs[0]) {
+                          return evalOutputDimNode(callArgs[0]);
+                        }
+                        return evaluateCSTNumber(node, undefined, c.parentId ?? fnSym.id, db, dae);
+                      }
+                      if (node.type === "expression" && node.childCount === 2) {
+                        const op = stripOuterDoubleQuotes(node.child(0)?.text?.trim() ?? "");
+                        const v = evalOutputDimNode(node.child(1));
+                        if (v !== null) {
+                          if (op === "+") return v;
+                          if (op === "-") return -v;
+                          if (op === "not") return v === 0 ? 1 : 0;
+                        }
+                      }
+                      if (node.type === "expression" && node.childCount === 3) {
+                        const op = stripOuterDoubleQuotes(node.child(1)?.text?.trim() ?? "");
+                        const l = evalOutputDimNode(node.child(0));
+                        const r = evalOutputDimNode(node.child(2));
+                        if (l !== null && r !== null) {
+                          const res = evalBinaryNumericOp(op, l, r, false);
+                          if (res !== null) return res;
+                        }
+                      }
+                      if (node.type === "component_reference" || node.type === "identifier") {
+                        const iIdx = inputs.findIndex((inp) => inp.name === nText);
+                        if (iIdx >= 0) {
+                          const v = getArgVal(iIdx);
+                          if (v !== null) return v;
+                        }
+                      }
+                      return evaluateCSTNumber(node, undefined, c.parentId ?? fnSym.id, db, dae);
+                    };
+                    const dimCst =
+                      (rdObj?.cstBytes
+                        ? (db.cstNodeRange(rdObj.cstBytes[0], rdObj.cstBytes[1], c) as SyntaxNode | null)
+                        : null) ?? parseStandaloneExpressionCst(dimText);
+                    const evalDim = dimCst
+                      ? evalOutputDimNode(dimCst)
+                      : evaluateCSTNumber(dimText, undefined, c.parentId ?? fnSym.id, db, dae);
+                    if (typeof evalDim === "number" && evalDim > 0) {
+                      resolved.push(Math.round(evalDim));
+                      continue;
+                    }
+                  }
+                  allResolved = false;
+                  break;
                 }
-                return false;
-              };
-              const callArgCount = dae.getExprRight(exprId);
-              const maxCheck = Math.min(callArgCount, inputs.length);
-              for (let ai = 0; ai < maxCheck; ai++) {
-                if (!hasArrayDimInHierarchy(inputs[ai]!.id)) {
-                  const argId = ai === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + ai);
-                  const argDims = getExprDims(argId, dae, db, flattener);
-                  if (argDims && argDims.length > 0) return argDims;
-                  if (argId >= 0 && dae.getExprKind(argId) === ExprKind.Comprehension) {
-                    const iterCnt = dae.getExprRight(argId);
-                    return Array<number>(iterCnt > 0 ? iterCnt : 1).fill(-1);
+                if (allResolved && resolved.length === rawDims.length) {
+                  return resolved;
+                }
+              } else if (!fnObj?.description?.includes("record constructor") && fnName.includes("ComplexMath.")) {
+                isDynamicCallDims = true;
+                const inputs = children.filter(
+                  (ch) => ch.kind === "Component" && db.query<string | null>("causality", ch.id) === "input",
+                );
+                const hasArrayDimInHierarchy = (symId: number): boolean => {
+                  let curId: number | null = symId;
+                  for (let hop = 0; hop < 8 && curId !== null; hop++) {
+                    const dims = db.query<RawDimItem[] | null>("arrayDimensions", curId);
+                    if (dims && dims.length > 0) return true;
+                    const baseSym: { id: number } | null = db.query<{ id: number } | null>("resolvedBaseClass", curId);
+                    curId = baseSym ? baseSym.id : null;
+                  }
+                  return false;
+                };
+                const callArgCount = dae.getExprRight(exprId);
+                const maxCheck = Math.min(callArgCount, inputs.length);
+                for (let ai = 0; ai < maxCheck; ai++) {
+                  if (!hasArrayDimInHierarchy(inputs[ai]!.id)) {
+                    const argId = ai === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + ai);
+                    const argDims = getExprDims(argId, dae, db, flattener);
+                    if (argDims && argDims.length > 0) return argDims;
+                    if (argId >= 0 && dae.getExprKind(argId) === ExprKind.Comprehension) {
+                      const iterCnt = dae.getExprRight(argId);
+                      return Array<number>(iterCnt > 0 ? iterCnt : 1).fill(-1);
+                    }
                   }
                 }
               }
@@ -1839,7 +2260,11 @@ export function getExprDims(
           }
         }
       }
-    }
+      return null;
+    };
+    const resolvedCallDims = resolveUserCallDims();
+    callStaticCache.set(callCacheKey, isDynamicCallDims ? "DYNAMIC" : resolvedCallDims);
+    if (resolvedCallDims) return resolvedCallDims;
   }
 
   // ── Case 8: Subscripted expression `base[s1, s2, ...]` (ExprKind.Subscript) ──
@@ -2134,7 +2559,7 @@ function evalDaeExprInner(
           }
           const flat = state.flattener;
           const db = state.db ?? flat?.db;
-          const scopeIds = [
+          const rawScopeIds = [
             daeExt.enclosingScopeId,
             flat?.currentParentMods?.currentClassId,
             flat?.currentParentMods?.ownerClassId,
@@ -2142,7 +2567,11 @@ function evalDaeExprInner(
             state.currentClassId,
             daeExt.symId ? db?.symbol(daeExt.symId)?.parentId : null,
           ];
-          const scopeId = scopeIds.find((id): id is SymbolId => id != null) ?? null;
+          const uniqueScopeIds: SymbolId[] = [];
+          for (const id of rawScopeIds) {
+            if (id != null && !uniqueScopeIds.includes(id)) uniqueScopeIds.push(id);
+          }
+          const scopeId = uniqueScopeIds[0] ?? null;
           if (db) {
             const simpleName = name.includes(".") ? name.split(".").pop()! : name;
             const prefixPart = name.includes(".") ? name.split(".").slice(0, -1).join(".") : "";
@@ -2155,89 +2584,134 @@ function evalDaeExprInner(
               ((pendingOrigin !== undefined && pendingOrigin !== prefixPart) ||
                 (pendingExprText !== simpleName && pendingExprText !== name))
             ) {
-              const evalVal = evaluateCSTNumber(
-                pendingExprText,
-                undefined,
-                scopeId ?? undefined,
-                db,
-                dae,
-                pendingOrigin ?? prefixPart,
-              );
-              if (evalVal !== null) return evalVal;
-            }
-            const candidates: SymbolEntry[] = [];
-            for (const sId of scopeIds) {
-              if (!sId) continue;
-              const parentChild =
-                db.childrenOf(sId)?.find((c) => c.name === simpleName && c.kind === "Component") ??
-                db.query<SimpleNameResolver | null>("resolveSimpleName", sId)?.(simpleName);
-              if (parentChild && parentChild.kind === "Component" && !candidates.includes(parentChild)) {
-                candidates.push(parentChild);
+              let pendingCache = daeExt._evalPendingExprCache;
+              if (!pendingCache) {
+                pendingCache = new Map();
+                daeExt._evalPendingExprCache = pendingCache;
               }
-            }
-            if (candidates.length === 0) {
-              const byNameCands = db.byName(simpleName);
-              if (byNameCands && byNameCands.length <= 32) {
-                for (const c of byNameCands) {
-                  if (c.kind === "Component") candidates.push(c);
-                }
-              }
-            }
-            for (const cand of candidates) {
-              const v =
-                (cand.metadata as SymbolMetaLike | undefined)?.variability ??
-                db.query<string | null>("variability", cand.id);
-              if (v === "constant" || v === "parameter") {
-                const compInst = db.query<ComponentInstEvalLike | null>("componentInstance", cand.id);
-                const compMod = db.query<EffectiveModEvalLike | null>("effectiveModification", cand.id);
-                const bExpr =
-                  compInst?.modification?.bindingExpression ??
-                  compInst?.bindingExpression ??
-                  compInst?.modification?.value ??
-                  compMod?.bindingExpression;
-                if (bExpr?.text) {
-                  const bText = bExpr.text.trim();
-                  if (
-                    isArrayLiteral(bText) &&
-                    !cstContainsNodeType(
-                      (bExpr.cstBytes
-                        ? (db.cstNodeRange(bExpr.cstBytes[0], bExpr.cstBytes[1], cand) as SyntaxNode | null)
-                        : null) ?? parseStandaloneExpressionCst(bText),
-                      "for_indices",
-                    )
-                  ) {
-                    const elems = parseArrayLiteralElements(bText);
-                    const parsedElems: number[] = [];
-                    let allOk = true;
-                    for (const e of elems) {
-                      const num = Number(e.trim());
-                      if (!isNaN(num)) {
-                        parsedElems.push(num);
-                      } else {
-                        allOk = false;
-                        break;
-                      }
-                    }
-                    if (allOk) return parsedElems;
-                  }
-                  const num = Number(bText);
-                  if (!isNaN(num)) return num;
-                  if (bText === "true") return true;
-                  if (bText === "false") return false;
-                  if (bText !== simpleName && bText !== name) {
-                    const evalVal = evaluateCSTNumber(
-                      bText,
+              const pendingKey = `${dae.varCount}:${scopeId ?? 0}:${pendingOrigin ?? prefixPart}:${pendingExprText}`;
+              let evalVal: EvalValue | null | undefined = pendingCache.get(pendingKey);
+              if (evalVal === undefined) {
+                evalVal = pendingExprText.includes("/")
+                  ? (evalCstRealExpr(pendingExprText, scopeId ?? undefined, db, dae, pendingOrigin ?? prefixPart) ??
+                    evaluateCSTNumber(
+                      pendingExprText,
                       undefined,
-                      cand.parentId ?? scopeId ?? undefined,
+                      scopeId ?? undefined,
                       db,
                       dae,
-                      prefixPart,
+                      pendingOrigin ?? prefixPart,
+                    ))
+                  : evaluateCSTNumber(
+                      pendingExprText,
+                      undefined,
+                      scopeId ?? undefined,
+                      db,
+                      dae,
+                      pendingOrigin ?? prefixPart,
                     );
-                    if (evalVal !== null) return evalVal;
+                pendingCache.set(pendingKey, evalVal);
+              }
+              if (evalVal !== null) return evalVal;
+            }
+            let nameDbCache = daeExt._evalNameDbCache;
+            if (!nameDbCache) {
+              nameDbCache = new Map();
+              daeExt._evalNameDbCache = nameDbCache;
+            }
+            const nameDbKey = `${dae.varCount}:${uniqueScopeIds.join(",")}:${name}`;
+            if (nameDbCache.has(nameDbKey)) {
+              return nameDbCache.get(nameDbKey)!;
+            }
+            const resolveFromDb = (): EvalValue | null => {
+              const candidates: SymbolEntry[] = [];
+              for (const sId of uniqueScopeIds) {
+                const parentChild =
+                  db.childrenOf(sId)?.find((c) => c.name === simpleName && c.kind === "Component") ??
+                  db.query<SimpleNameResolver | null>("resolveSimpleName", sId)?.(simpleName);
+                if (parentChild && parentChild.kind === "Component" && !candidates.includes(parentChild)) {
+                  candidates.push(parentChild);
+                }
+              }
+              if (candidates.length === 0) {
+                const byNameCands = db.byName(simpleName);
+                if (byNameCands && byNameCands.length <= 32) {
+                  for (const c of byNameCands) {
+                    if (c.kind === "Component") candidates.push(c);
                   }
                 }
               }
-            }
+              for (const cand of candidates) {
+                const v =
+                  (cand.metadata as SymbolMetaLike | undefined)?.variability ??
+                  db.query<string | null>("variability", cand.id);
+                if (v === "constant" || v === "parameter") {
+                  const compInst = db.query<ComponentInstEvalLike | null>("componentInstance", cand.id);
+                  const compMod = db.query<EffectiveModEvalLike | null>("effectiveModification", cand.id);
+                  const bExpr =
+                    compInst?.modification?.bindingExpression ??
+                    compInst?.bindingExpression ??
+                    compInst?.modification?.value ??
+                    compMod?.bindingExpression;
+                  if (bExpr?.text) {
+                    const bText = bExpr.text.trim();
+                    if (
+                      isArrayLiteral(bText) &&
+                      !cstContainsNodeType(
+                        (bExpr.cstBytes
+                          ? (db.cstNodeRange(bExpr.cstBytes[0], bExpr.cstBytes[1], cand) as SyntaxNode | null)
+                          : null) ?? parseStandaloneExpressionCst(bText),
+                        "for_indices",
+                      )
+                    ) {
+                      const elems = parseArrayLiteralElements(bText);
+                      const parsedElems: number[] = [];
+                      let allOk = true;
+                      for (const e of elems) {
+                        const num = Number(e.trim());
+                        if (!isNaN(num)) {
+                          parsedElems.push(num);
+                        } else {
+                          allOk = false;
+                          break;
+                        }
+                      }
+                      if (allOk) return parsedElems;
+                    }
+                    const num = Number(bText);
+                    if (!isNaN(num)) return num;
+                    if (bText === "true") return true;
+                    if (bText === "false") return false;
+                    if (bText !== simpleName && bText !== name) {
+                      const useRealDiv = bText.includes("/") && isNonIntegerNumericConst(cand, db);
+                      const evalVal = useRealDiv
+                        ? (evalCstRealExpr(bText, cand.parentId ?? scopeId ?? undefined, db, dae, prefixPart) ??
+                          evaluateCSTNumber(
+                            bText,
+                            undefined,
+                            cand.parentId ?? scopeId ?? undefined,
+                            db,
+                            dae,
+                            prefixPart,
+                          ))
+                        : evaluateCSTNumber(
+                            bText,
+                            undefined,
+                            cand.parentId ?? scopeId ?? undefined,
+                            db,
+                            dae,
+                            prefixPart,
+                          );
+                      if (evalVal !== null) return evalVal;
+                    }
+                  }
+                }
+              }
+              return null;
+            };
+            const dbVal = resolveFromDb();
+            nameDbCache.set(nameDbKey, dbVal);
+            if (dbVal !== null) return dbVal;
           }
         }
         return null;

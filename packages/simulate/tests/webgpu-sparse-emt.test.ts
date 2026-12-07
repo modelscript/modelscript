@@ -289,3 +289,172 @@ test("WebGPU Sparse EMT: Batched multi-contingency fault screening execution", a
   const sagCase = batchedRes.contingencies.find((c) => c.id === "VOLTAGE_SAG")!;
   assert(sagCase.peakOvervoltageKv < baseCase.peakOvervoltageKv, "Sag case must have lower peak voltage");
 });
+
+interface RecordedGpuBuffer {
+  size: number;
+  usage: number;
+  backing: ArrayBuffer;
+}
+
+function createMockEmtGpuDevice(): {
+  device: GPUDevice;
+  boundEntries: Array<{ binding: number; buffer: RecordedGpuBuffer }>;
+} {
+  const boundEntries: Array<{ binding: number; buffer: RecordedGpuBuffer }> = [];
+  const bufferMap = new WeakMap<object, RecordedGpuBuffer>();
+
+  const device = {
+    createShaderModule(_desc: GPUShaderModuleDescriptor) {
+      return {} as unknown as GPUShaderModule;
+    },
+    async createComputePipelineAsync(_desc: GPUComputePipelineDescriptor) {
+      return {
+        getBindGroupLayout(_index: number) {
+          return {} as unknown as GPUBindGroupLayout;
+        },
+      } as unknown as GPUComputePipeline;
+    },
+    createBuffer(desc: GPUBufferDescriptor) {
+      const rec: RecordedGpuBuffer = {
+        size: desc.size,
+        usage: desc.usage,
+        backing: new ArrayBuffer(Math.max(desc.size, 4)),
+      };
+      const handle = {
+        size: desc.size,
+        usage: desc.usage,
+        async mapAsync(_mode: number) {
+          // no-op
+        },
+        getMappedRange() {
+          return rec.backing;
+        },
+        unmap() {
+          // no-op
+        },
+      };
+      bufferMap.set(handle, rec);
+      return handle as unknown as GPUBuffer;
+    },
+    createBindGroup(desc: GPUBindGroupDescriptor) {
+      for (const entry of desc.entries) {
+        const res = entry.resource as { buffer?: object };
+        if (res.buffer) {
+          const rec = bufferMap.get(res.buffer);
+          if (rec) {
+            boundEntries.push({ binding: entry.binding, buffer: rec });
+          }
+        }
+      }
+      return {} as unknown as GPUBindGroup;
+    },
+    createCommandEncoder() {
+      return {
+        beginComputePass() {
+          return {
+            setPipeline(_p: GPUComputePipeline) {},
+            setBindGroup(_i: number, _bg: GPUBindGroup) {},
+            dispatchWorkgroups(_x: number, _y?: number, _z?: number) {},
+            end() {},
+          };
+        },
+        copyBufferToBuffer() {},
+        finish() {
+          return {} as unknown as GPUCommandBuffer;
+        },
+      } as unknown as GPUCommandEncoder;
+    },
+    queue: {
+      writeBuffer(buffer: GPUBuffer, bufferOffset: number, data: BufferSource, dataOffset = 0, size?: number) {
+        const rec = bufferMap.get(buffer as unknown as object);
+        if (!rec) return;
+        const srcBytes =
+          data instanceof ArrayBuffer
+            ? new Uint8Array(data, dataOffset, size ?? data.byteLength - dataOffset)
+            : new Uint8Array(data.buffer, data.byteOffset + dataOffset, size ?? data.byteLength - dataOffset);
+        new Uint8Array(rec.backing, bufferOffset).set(srcBytes.subarray(0, rec.backing.byteLength - bufferOffset));
+      },
+      submit() {},
+    },
+  } as unknown as GPUDevice;
+
+  return { device, boundEntries };
+}
+
+test("WebGPU Sparse EMT: binds real SparseMatrixData storage buffer at binding 3 and fails closed on malformed CSR", async () => {
+  const numNodes = 2;
+  const sources: GpuSourceDef[] = [
+    { nodeIdx: 0, vPeak: 100.0, freqRad: 2.0 * Math.PI * 60.0, phaseRad: 0.0, gSrc: 1.0 },
+  ];
+  const branches: GpuBranchDef[] = [{ id: "B0", fromNode: 0, toNode: 1, gEq: 0.5, alphaHist: 0.0, vCoeffHist: 0.0 }];
+  const sparseMatrix: GpuSparseMatrixCsr = {
+    rowPtrL: new Uint32Array([0, 0, 1]),
+    colIdxL: new Uint32Array([0]),
+    valL: new Float32Array([-0.25]),
+    rowPtrU: new Uint32Array([0, 1, 1]),
+    colIdxU: new Uint32Array([1]),
+    valU: new Float32Array([-0.5]),
+    diagInvU: new Float32Array([1.0 / 1.5, 1.0 / 0.375]),
+  };
+
+  const { device, boundEntries } = createMockEmtGpuDevice();
+  const solver = await WebGpuSparseEmtSolver.create(
+    numNodes,
+    sources,
+    branches,
+    sparseMatrix,
+    { dtSec: 50e-6, totalSteps: 4, batchStepsPerDispatch: 4 },
+    device,
+  );
+
+  const gpuRes = await solver.solve();
+  assert.strictEqual(gpuRes.metrics.isGpuAccelerated, true);
+
+  const b0 = boundEntries.find((e) => e.binding === 0);
+  const b3 = boundEntries.find((e) => e.binding === 3);
+  assert(b0 && b3, "bindings 0 and 3 must be present");
+  assert.notStrictEqual(b3.buffer, b0.buffer, "binding 3 must NOT alias uniformBuffer at binding 0");
+  assert.strictEqual(b3.buffer.usage & 0x0080, 0x0080, "binding 3 buffer must have STORAGE usage");
+
+  // Verify packed SparseMatrixData layout: rowPtrL(3), colIdxL(1), valL(1), rowPtrU(3), colIdxU(1), valU(1), diagInvU(2)
+  const u32 = new Uint32Array(b3.buffer.backing);
+  const f32 = new Float32Array(b3.buffer.backing);
+  assert.deepStrictEqual(Array.from(u32.subarray(0, 3)), [0, 0, 1]); // row_ptr_l
+  assert.strictEqual(u32[3], 0); // col_idx_l
+  assert(Math.abs(f32[4]! - -0.25) < 1e-6); // val_l
+  assert.deepStrictEqual(Array.from(u32.subarray(5, 8)), [0, 1, 1]); // row_ptr_u
+  assert.strictEqual(u32[8], 1); // col_idx_u
+  assert(Math.abs(f32[9]! - -0.5) < 1e-6); // val_u
+  assert(Math.abs(f32[10]! - 1.0 / 1.5) < 1e-6); // diag_inv_u[0]
+  assert(Math.abs(f32[11]! - 1.0 / 0.375) < 1e-6); // diag_inv_u[1]
+
+  // Malformed CSR dimensions must fail closed to CPU fallback rather than silently uploading bad data
+  const badSparse: GpuSparseMatrixCsr = {
+    ...sparseMatrix,
+    rowPtrL: new Uint32Array([0]), // too short for numNodes + 1 = 3
+  };
+  const { device: device2 } = createMockEmtGpuDevice();
+  const badSolver = await WebGpuSparseEmtSolver.create(
+    numNodes,
+    sources,
+    branches,
+    badSparse,
+    { dtSec: 50e-6, totalSteps: 4, batchStepsPerDispatch: 4 },
+    device2,
+  );
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  try {
+    const fallbackRes = await badSolver.solve();
+    assert.strictEqual(fallbackRes.metrics.isGpuAccelerated, false);
+    assert(
+      warnings.some((w) => w.includes("falling back to CPU")),
+      "malformed CSR GPU failure must emit clear fallback warning",
+    );
+  } finally {
+    console.warn = origWarn;
+  }
+});

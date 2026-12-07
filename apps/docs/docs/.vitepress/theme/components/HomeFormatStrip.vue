@@ -3,9 +3,9 @@
 import { computed, ref } from "vue";
 import { withBase } from "vitepress";
 import {
-  LANGUAGES,
+  ENGINEERING_LANGUAGES,
+  ENGINEERING_TIER_COUNTS,
   PLATFORM_GROUPS,
-  TIER_COUNTS,
   TIER_LABELS,
   type LanguageGroupId,
   type LanguageMaturityTier,
@@ -44,10 +44,10 @@ const industryGroupLabels: Partial<Record<LanguageGroupId, string>> = {
 
 const domainChips = computed<FilterChip[]>(() => {
   const counts = new Map<LanguageGroupId, number>();
-  for (const l of LANGUAGES) {
+  for (const l of ENGINEERING_LANGUAGES) {
     counts.set(l.group, (counts.get(l.group) ?? 0) + 1);
   }
-  const list: FilterChip[] = [{ id: "all", label: "All Domains", count: LANGUAGES.length }];
+  const list: FilterChip[] = [{ id: "all", label: "All Domains", count: ENGINEERING_LANGUAGES.length }];
   for (const g of PLATFORM_GROUPS) {
     const c = counts.get(g.id) ?? 0;
     if (c > 0) list.push({ id: g.id, label: g.label, count: c });
@@ -61,16 +61,16 @@ const domainChips = computed<FilterChip[]>(() => {
 
 const tierChips = computed(() =>
   [
-    { id: "all" as const, label: "All Tiers", count: LANGUAGES.length },
-    { id: "beta" as const, label: "Beta", count: TIER_COUNTS.beta },
-    { id: "alpha" as const, label: "Alpha", count: TIER_COUNTS.alpha },
-    { id: "pre-alpha" as const, label: "Pre-Alpha", count: TIER_COUNTS["pre-alpha"] },
+    { id: "all" as const, label: "All Tiers", count: ENGINEERING_LANGUAGES.length },
+    { id: "beta" as const, label: "Beta", count: ENGINEERING_TIER_COUNTS.beta },
+    { id: "alpha" as const, label: "Alpha", count: ENGINEERING_TIER_COUNTS.alpha },
+    { id: "pre-alpha" as const, label: "Pre-Alpha", count: ENGINEERING_TIER_COUNTS["pre-alpha"] },
   ].filter((c) => c.id === "all" || c.count > 0),
 );
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return LANGUAGES.filter((l) => {
+  return ENGINEERING_LANGUAGES.filter((l) => {
     if (activeGroup.value !== "all" && l.group !== activeGroup.value) return false;
     if (activeTier.value !== "all" && l.tier !== activeTier.value) return false;
     if (!q) return true;
@@ -113,7 +113,7 @@ function resetFilters() {
     <div class="ms-container">
       <div v-if="props.heading" class="ms-section-head">
         <span class="ms-eyebrow">Polyglot catalog</span>
-        <h2 class="ms-h2">Reads, checks, and simulates {{ LANGUAGES.length }} engineering formats</h2>
+        <h2 class="ms-h2">Parses, verifies, and simulates across {{ ENGINEERING_LANGUAGES.length }} engineering formats</h2>
         <p class="ms-lead">
           Search by format name, file extension, maturity tier, or engineering domain.
         </p>
@@ -126,7 +126,7 @@ function resetFilters() {
             <input
               v-model="query"
               type="search"
-              :placeholder="`Search ${LANGUAGES.length} languages (e.g. .mo, SysML, STEP, SPICE, OpenDSS)…`"
+              :placeholder="`Search ${ENGINEERING_LANGUAGES.length} engineering formats (e.g. .mo, SysML, STEP, SPICE, OpenDSS)…`"
               aria-label="Filter languages and formats"
             />
           </div>

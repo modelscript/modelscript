@@ -25,6 +25,20 @@ import type {
 import { JWT_SECRET, optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { checkLivingRecipeTriggers } from "../../services/chat-harvest-pipeline.js";
+import { computeShardPlan, getDomainSweepTemplate } from "../../services/hpc/domain-sweep-templates.js";
+import { buildK8sIndexedJobManifest } from "../../services/hpc/drivers/k8s-indexed-job-driver.js";
+import { generatePbsScript } from "../../services/hpc/drivers/pbs-driver.js";
+import type { HpcJobSpec } from "../../services/hpc/hpc-types.js";
+import {
+  getRlvrTelemetryHistory,
+  loadRunCheckpointBundle,
+  publishRlvrTelemetry,
+  saveRunCheckpointBundle,
+  subscribeRlvrTelemetry,
+  type RlvrTelemetryEvent,
+  type RlvrTelemetryStatus,
+} from "../../services/hpc/rlvr-telemetry-store.js";
+import { generateSbatchScript } from "../../services/hpc/sbatch-generator.js";
 import {
   resolveTrainingOrchestratorFromEnv,
   verifyTrainingCallbackSignature,
@@ -65,6 +79,56 @@ function serializeTrainingRun(row: TrainingRunRow) {
     ...mapTrainingRunRow(row),
     spaceId: row.space_id ?? null,
   };
+}
+
+type RlvrBurstScalingTier = "tier1-verifier-burst" | "tier2-headless-hpc";
+type RlvrBurstScheduler = "slurm" | "pbs" | "kuberay" | "k8s-indexed" | "local";
+
+const VALID_BURST_SCALING_TIERS = new Set<RlvrBurstScalingTier>(["tier1-verifier-burst", "tier2-headless-hpc"]);
+const VALID_BURST_SCHEDULERS = new Set<RlvrBurstScheduler>(["slurm", "pbs", "kuberay", "k8s-indexed", "local"]);
+
+function validateCandidateSlmRecipe(
+  candidateRecipe: unknown,
+): { ok: true; recipe: SlmTrainingRecipeV1; bodyObj: Record<string, unknown> } | { ok: false; errors: string[] } {
+  if (!candidateRecipe || typeof candidateRecipe !== "object" || Array.isArray(candidateRecipe)) {
+    return {
+      ok: false,
+      errors: ["Request body must be a JSON object matching SlmTrainingRecipeV1."],
+    };
+  }
+
+  const bodyObj = candidateRecipe as Record<string, unknown>;
+  const rawModel = bodyObj["model"];
+  if (!rawModel || typeof rawModel !== "object" || Array.isArray(rawModel)) {
+    const preErrors: string[] = [];
+    if (bodyObj["schema"] !== "modelscript.slm-recipe.v1") {
+      preErrors.push(`Unsupported recipe schema '${String(bodyObj["schema"])}'; expected 'modelscript.slm-recipe.v1'.`);
+    }
+    if (typeof bodyObj["id"] !== "string" || bodyObj["id"].trim().length === 0) {
+      preErrors.push("Recipe 'id' must be a non-empty string.");
+    }
+    if (typeof bodyObj["name"] !== "string" || bodyObj["name"].trim().length === 0) {
+      preErrors.push("Recipe 'name' must be a non-empty string.");
+    }
+    preErrors.push("Recipe 'model' must be an object with mode 'nano-scratch' or 'qlora-base'.");
+    return { ok: false, errors: preErrors };
+  }
+
+  const modelMode = (rawModel as Record<string, unknown>)["mode"];
+  if (modelMode !== "nano-scratch" && modelMode !== "qlora-base") {
+    return {
+      ok: false,
+      errors: [`Unsupported model.mode '${String(modelMode)}'; expected 'nano-scratch' or 'qlora-base'.`],
+    };
+  }
+
+  const recipe = candidateRecipe as SlmTrainingRecipeV1;
+  const validation = validateSlmTrainingRecipe(recipe);
+  if (!validation.valid) {
+    return { ok: false, errors: validation.errors };
+  }
+
+  return { ok: true, recipe, bodyObj };
 }
 
 export interface TrainingRunsRouterOptions {
@@ -408,52 +472,14 @@ export function runsRouter(database: LibraryDatabase, options: TrainingRunsRoute
         }
       }
       const candidateRecipe: unknown = isWrapped ? envelope["recipe"] : rawBody;
-
-      if (!candidateRecipe || typeof candidateRecipe !== "object" || Array.isArray(candidateRecipe)) {
+      const recipeCheck = validateCandidateSlmRecipe(candidateRecipe);
+      if (!recipeCheck.ok) {
         return res.status(400).json({
           error: "Invalid SlmTrainingRecipeV1",
-          errors: ["Request body must be a JSON object matching SlmTrainingRecipeV1."],
+          errors: recipeCheck.errors,
         });
       }
-
-      const bodyObj = candidateRecipe as Record<string, unknown>;
-      const rawModel = bodyObj["model"];
-      if (!rawModel || typeof rawModel !== "object" || Array.isArray(rawModel)) {
-        const preErrors: string[] = [];
-        if (bodyObj["schema"] !== "modelscript.slm-recipe.v1") {
-          preErrors.push(
-            `Unsupported recipe schema '${String(bodyObj["schema"])}'; expected 'modelscript.slm-recipe.v1'.`,
-          );
-        }
-        if (typeof bodyObj["id"] !== "string" || bodyObj["id"].trim().length === 0) {
-          preErrors.push("Recipe 'id' must be a non-empty string.");
-        }
-        if (typeof bodyObj["name"] !== "string" || bodyObj["name"].trim().length === 0) {
-          preErrors.push("Recipe 'name' must be a non-empty string.");
-        }
-        preErrors.push("Recipe 'model' must be an object with mode 'nano-scratch' or 'qlora-base'.");
-        return res.status(400).json({
-          error: "Invalid SlmTrainingRecipeV1",
-          errors: preErrors,
-        });
-      }
-
-      const modelMode = (rawModel as Record<string, unknown>)["mode"];
-      if (modelMode !== "nano-scratch" && modelMode !== "qlora-base") {
-        return res.status(400).json({
-          error: "Invalid SlmTrainingRecipeV1",
-          errors: [`Unsupported model.mode '${String(modelMode)}'; expected 'nano-scratch' or 'qlora-base'.`],
-        });
-      }
-
-      const recipe = candidateRecipe as SlmTrainingRecipeV1;
-      const validation = validateSlmTrainingRecipe(recipe);
-      if (!validation.valid) {
-        return res.status(400).json({
-          error: "Invalid SlmTrainingRecipeV1",
-          errors: validation.errors,
-        });
-      }
+      const { recipe, bodyObj } = recipeCheck;
 
       const sanitizedId =
         recipe.id
@@ -551,6 +577,656 @@ export function runsRouter(database: LibraryDatabase, options: TrainingRunsRoute
       });
     } catch (err) {
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch SLM training recipe") });
+    }
+  });
+
+  /**
+   * POST /api/v1/runs/slm-recipe/burst-hpc
+   * Dispatches a zero-Python harness-native RLVR training/verifier burst targeting
+   * `rlvr-harness-train` across Slurm, PBS, KubeRay, K8s Indexed Jobs, or local burst runners.
+   */
+  router.post("/slm-recipe/burst-hpc", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const rawBody: unknown = req.body;
+      if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+        return res.status(400).json({ error: "Request body must be a JSON object." });
+      }
+
+      const body = rawBody as Record<string, unknown>;
+      const scalingTierRaw = typeof body["scalingTier"] === "string" ? body["scalingTier"].trim() : "";
+      if (!VALID_BURST_SCALING_TIERS.has(scalingTierRaw as RlvrBurstScalingTier)) {
+        return res.status(400).json({
+          error: "scalingTier must be one of: tier1-verifier-burst, tier2-headless-hpc.",
+        });
+      }
+      const scalingTier = scalingTierRaw as RlvrBurstScalingTier;
+
+      const schedulerRaw = typeof body["scheduler"] === "string" ? body["scheduler"].trim() : "";
+      if (!VALID_BURST_SCHEDULERS.has(schedulerRaw as RlvrBurstScheduler)) {
+        return res.status(400).json({
+          error: "scheduler must be one of: slurm, pbs, kuberay, k8s-indexed, local.",
+        });
+      }
+      const scheduler = schedulerRaw as RlvrBurstScheduler;
+
+      const recipeCheck = validateCandidateSlmRecipe(body["recipe"]);
+      if (!recipeCheck.ok) {
+        return res.status(400).json({
+          error: "Invalid SlmTrainingRecipeV1",
+          errors: recipeCheck.errors,
+        });
+      }
+      const { recipe, bodyObj } = recipeCheck;
+
+      const defaultShards = scalingTier === "tier2-headless-hpc" ? 16 : 4;
+      let numShards = defaultShards;
+      if (body["numShards"] !== undefined) {
+        const parsedShards = Number(body["numShards"]);
+        if (!Number.isInteger(parsedShards) || parsedShards < 1 || parsedShards > 1024) {
+          return res.status(400).json({ error: "numShards must be an integer between 1 and 1024." });
+        }
+        numShards = parsedShards;
+      }
+
+      const defaultGroupSize = recipe.rlvr?.groupSize ?? 8;
+      let groupSize = defaultGroupSize;
+      if (body["groupSize"] !== undefined) {
+        const parsedGroup = Number(body["groupSize"]);
+        if (!Number.isInteger(parsedGroup) || parsedGroup < 1 || parsedGroup > 64) {
+          return res.status(400).json({ error: "groupSize must be an integer between 1 and 64." });
+        }
+        groupSize = parsedGroup;
+      }
+
+      const defaultGpusPerNode = scalingTier === "tier2-headless-hpc" ? 1 : 0;
+      let gpusPerNode = defaultGpusPerNode;
+      if (body["gpusPerNode"] !== undefined) {
+        const parsedGpus = Number(body["gpusPerNode"]);
+        if (!Number.isInteger(parsedGpus) || parsedGpus < 0 || parsedGpus > 16) {
+          return res.status(400).json({ error: "gpusPerNode must be an integer between 0 and 16." });
+        }
+        gpusPerNode = parsedGpus;
+      }
+
+      const partition =
+        typeof body["partition"] === "string" && body["partition"].trim().length > 0
+          ? body["partition"].trim()
+          : scalingTier === "tier2-headless-hpc"
+            ? "gpu"
+            : "highmem";
+
+      const harnessConfig =
+        body["harnessConfig"] && typeof body["harnessConfig"] === "object" && !Array.isArray(body["harnessConfig"])
+          ? (body["harnessConfig"] as Record<string, unknown>)
+          : {};
+
+      const rawBundle = body["checkpointBundle"];
+      let uploadedBundleObj: Record<string, unknown> | null = null;
+      let checkpointRef: {
+        present: boolean;
+        sha256: string | null;
+        adapterCount: number;
+        bundleId: string | null;
+      } = {
+        present: false,
+        sha256: null,
+        adapterCount: 0,
+        bundleId: null,
+      };
+
+      if (rawBundle !== undefined && rawBundle !== null) {
+        if (typeof rawBundle !== "object" || Array.isArray(rawBundle)) {
+          return res.status(400).json({ error: "checkpointBundle must be an object when provided." });
+        }
+        const bundleObj = rawBundle as Record<string, unknown>;
+        uploadedBundleObj = bundleObj;
+        const computedSha = crypto.createHash("sha256").update(JSON.stringify(bundleObj), "utf8").digest("hex");
+        const sha256 =
+          typeof bundleObj["sha256"] === "string" && bundleObj["sha256"].trim().length > 0
+            ? bundleObj["sha256"].trim()
+            : computedSha;
+        let adapterCount = 0;
+        if (typeof bundleObj["adapterCount"] === "number" && Number.isFinite(bundleObj["adapterCount"])) {
+          adapterCount = Math.max(0, Math.floor(bundleObj["adapterCount"]));
+        } else if (Array.isArray(bundleObj["adapters"])) {
+          adapterCount = bundleObj["adapters"].length;
+        } else if (
+          bundleObj["adapters"] &&
+          typeof bundleObj["adapters"] === "object" &&
+          !Array.isArray(bundleObj["adapters"])
+        ) {
+          adapterCount = Object.keys(bundleObj["adapters"] as Record<string, unknown>).length;
+        } else if (
+          bundleObj["loraWeights"] &&
+          typeof bundleObj["loraWeights"] === "object" &&
+          !Array.isArray(bundleObj["loraWeights"])
+        ) {
+          adapterCount = Object.keys(bundleObj["loraWeights"] as Record<string, unknown>).length;
+        }
+        const bundleId =
+          typeof bundleObj["bundleId"] === "string" && bundleObj["bundleId"].trim().length > 0
+            ? bundleObj["bundleId"].trim()
+            : typeof bundleObj["baseModelId"] === "string" && bundleObj["baseModelId"].trim().length > 0
+              ? bundleObj["baseModelId"].trim()
+              : typeof bundleObj["id"] === "string" && bundleObj["id"].trim().length > 0
+                ? bundleObj["id"].trim()
+                : null;
+        checkpointRef = {
+          present: true,
+          sha256,
+          adapterCount,
+          bundleId,
+        };
+      }
+
+      const sanitizedId =
+        recipe.id
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, "_")
+          .replace(/^_+|_+$/g, "") || "slm-recipe";
+      const runSuffix = crypto.randomBytes(4).toString("hex");
+      const runUid = `rlvr_${sanitizedId.slice(0, 28)}_${runSuffix}`;
+      const initialJobId = `burst_${sanitizedId.slice(0, 24)}_${runSuffix}`;
+      const templateId = "rlvr-harness-train";
+      const template = getDomainSweepTemplate(templateId);
+      const telemetryChannel = `/api/v1/runs/${encodeURIComponent(runUid)}/telemetry`;
+      const checkpointDownloadUrl = `/api/v1/runs/${encodeURIComponent(runUid)}/checkpoint`;
+      const shardPlan = computeShardPlan(numShards * groupSize, groupSize, numShards);
+      const shardIds = shardPlan.shards.map((s) => `shard_${s.shardIndex}`);
+
+      if (uploadedBundleObj) {
+        const storedBundle = saveRunCheckpointBundle(runUid, uploadedBundleObj);
+        if (!checkpointRef.sha256) {
+          checkpointRef.sha256 = storedBundle.sha256;
+        }
+      }
+
+      const hpcJobSpec: HpcJobSpec = {
+        jobId: initialJobId,
+        name: `msx_rlvr_${sanitizedId.slice(0, 32)}`,
+        command: "msx-hpc-worker",
+        args: [
+          "rlvr-burst",
+          "--template",
+          templateId,
+          "--run-uid",
+          runUid,
+          "--scaling-tier",
+          scalingTier,
+          "--group-size",
+          String(groupSize),
+          "--shard-index",
+          "$SLURM_ARRAY_TASK_ID",
+        ],
+        workingDir: `work/${runUid}`,
+        profileId: template?.recommendedProfile ?? "high-memory",
+        resources: {
+          nodes: scalingTier === "tier2-headless-hpc" ? Math.min(numShards, 8) : 1,
+          tasksPerNode: 1,
+          cpusPerTask: scalingTier === "tier2-headless-hpc" ? 16 : 8,
+          memoryMb: scalingTier === "tier2-headless-hpc" ? 131072 : 32768,
+          ...(gpusPerNode > 0 ? { gpus: gpusPerNode } : {}),
+          partition,
+          arrayRange: shardPlan.arrayRange,
+          arrayThrottle: shardPlan.arrayThrottle,
+          shardSize: shardPlan.shardSize,
+          timeLimitMinutes: scalingTier === "tier2-headless-hpc" ? 480 : 60,
+        },
+        env: {
+          MSX_RUN_UID: runUid,
+          MSX_TEMPLATE_ID: templateId,
+          MSX_SCALING_TIER: scalingTier,
+          MSX_SCHEDULER: scheduler,
+          MSX_ZERO_PYTHON: "1",
+          MSX_TELEMETRY_CHANNEL: telemetryChannel,
+          MSX_CHECKPOINT_DOWNLOAD_URL: checkpointDownloadUrl,
+          ...(checkpointRef.sha256 ? { MSX_CHECKPOINT_SHA256: checkpointRef.sha256 } : {}),
+        },
+      };
+
+      const dispatchPlan: Record<string, unknown> = {
+        zeroPython: true,
+        runtime: "wasm-webgpu-harness",
+        templateId,
+        runUid,
+        jobId: initialJobId,
+        scalingTier,
+        scheduler,
+        numShards,
+        groupSize,
+        partition,
+        gpusPerNode,
+        telemetryChannel,
+        checkpointDownloadUrl,
+        checkpointRef,
+        harnessConfig,
+        shardPlan: {
+          totalShards: shardPlan.totalShards,
+          shardSize: shardPlan.shardSize,
+          arrayRange: shardPlan.arrayRange,
+          arrayThrottle: shardPlan.arrayThrottle,
+        },
+        metrics: template?.metrics ?? [
+          "meanReward",
+          "passRate",
+          "gate4PassRate",
+          "meanTurns",
+          "tokensPerSec",
+          "klDivergence",
+        ],
+      };
+
+      if (scheduler === "slurm") {
+        dispatchPlan["sbatchPreview"] = generateSbatchScript(hpcJobSpec);
+      } else if (scheduler === "pbs") {
+        dispatchPlan["pbsPreview"] = generatePbsScript(hpcJobSpec);
+      } else if (scheduler === "k8s-indexed") {
+        const k8sManifest = buildK8sIndexedJobManifest(hpcJobSpec);
+        dispatchPlan["k8sManifestSummary"] = {
+          apiVersion: k8sManifest.apiVersion,
+          kind: k8sManifest.kind,
+          name: k8sManifest.metadata.name,
+          namespace: k8sManifest.metadata.namespace,
+          completionMode: k8sManifest.spec.completionMode,
+          completions: k8sManifest.spec.completions,
+          parallelism: k8sManifest.spec.parallelism,
+          activeDeadlineSeconds: k8sManifest.spec.activeDeadlineSeconds,
+          command: k8sManifest.spec.template.spec.containers[0]?.command ?? [],
+        };
+        dispatchPlan["k8sManifest"] = k8sManifest;
+      } else if (scheduler === "kuberay") {
+        dispatchPlan["rayJobSummary"] = {
+          submissionId: initialJobId,
+          entrypoint: [hpcJobSpec.command, ...hpcJobSpec.args].join(" "),
+          numCpus: hpcJobSpec.resources.cpusPerTask ?? 8,
+          numGpus: gpusPerNode,
+        };
+      } else {
+        dispatchPlan["localCommand"] = [hpcJobSpec.command, ...hpcJobSpec.args].join(" ");
+      }
+
+      const modelName = recipe.model.mode === "qlora-base" ? recipe.model.baseModelUri : recipe.id;
+      const slmSpaceIdRaw = body["spaceId"] ?? body["space_id"] ?? bodyObj["spaceId"] ?? bodyObj["space_id"];
+      const slmSpaceId = typeof slmSpaceIdRaw === "string" && slmSpaceIdRaw.trim() ? slmSpaceIdRaw.trim() : null;
+
+      const initialHyperparams: Record<string, unknown> = {
+        recipeId: recipe.id,
+        slmRecipe: recipe,
+        templateId,
+        scalingTier,
+        scheduler,
+        numShards,
+        groupSize,
+        partition,
+        gpusPerNode,
+        zeroPython: true,
+        telemetryChannel,
+        checkpointRef,
+        harnessConfig,
+      };
+
+      const createdRun = database.modelsAndRuns.createTrainingRun({
+        runUid,
+        spaceId: slmSpaceId,
+        recipeName: recipe.name,
+        recipeVersion: "1.0.0",
+        modelName,
+        backend: "slurm",
+        status: "queued",
+        hyperparamsJson: JSON.stringify(initialHyperparams),
+        shardIdsJson: JSON.stringify(shardIds),
+        slurmJobId: initialJobId,
+        latestCheckpointKey: checkpointRef.sha256,
+        evalReportJson: null,
+        startedAt: null,
+        finishedAt: null,
+        createdBy: req.user?.id ?? null,
+      });
+
+      const orchestrator = options.orchestrator ?? resolveTrainingOrchestratorFromEnv();
+      const orchResult = await orchestrator.submit(createdRun, dispatchPlan);
+      const effectiveJobId = orchResult.externalJobId || initialJobId;
+      const effectiveStatus: TrainingRunStatus = orchResult.status;
+
+      if (orchResult.externalJobId) {
+        dispatchPlan["externalJobId"] = orchResult.externalJobId;
+      }
+      dispatchPlan["jobId"] = effectiveJobId;
+      dispatchPlan["orchestrator"] = orchResult.orchestratorName;
+
+      const updatedHyperparams: Record<string, unknown> = {
+        ...initialHyperparams,
+        ...(orchResult.externalJobId ? { externalJobId: orchResult.externalJobId } : {}),
+        orchestrator: orchResult.orchestratorName,
+      };
+      database.db
+        .prepare(`UPDATE training_runs SET hyperparams_json = ?, updated_at = datetime('now') WHERE id = ?`)
+        .run(JSON.stringify(updatedHyperparams), createdRun.id);
+
+      if (effectiveStatus !== "queued") {
+        const nowIso = new Date().toISOString();
+        database.modelsAndRuns.updateTrainingRunStatus({
+          runId: createdRun.id,
+          status: effectiveStatus,
+          latestCheckpointKey: createdRun.latest_checkpoint_key,
+          slurmJobId: effectiveJobId,
+          evalReportJson: createdRun.eval_report_json,
+          startedAt: nowIso,
+          finishedAt: null,
+        });
+      }
+
+      publishRlvrTelemetry({
+        runUid,
+        shardIndex: 0,
+        step: 0,
+        scalingTier,
+        meanReward: 0,
+        passRate: 0,
+        gate4PassRate: 0,
+        klDivergence: 0,
+        tokensPerSec: 0,
+        status: "queued",
+      });
+
+      return res.status(201).json({
+        runUid,
+        ...(slmSpaceId ? { spaceId: slmSpaceId } : {}),
+        jobId: effectiveJobId,
+        status: effectiveStatus,
+        scalingTier,
+        scheduler,
+        templateId,
+        telemetryChannel,
+        checkpointDownloadUrl,
+        checkpointRef,
+        dispatchPlan,
+        dryRun: orchResult.dryRun,
+        dispatched: orchResult.dispatched,
+        orchestrator: orchResult.orchestratorName,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch RLVR burst HPC job") });
+    }
+  });
+
+  const VALID_TELEMETRY_STATUSES = new Set<RlvrTelemetryStatus>([
+    "queued",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+  ]);
+
+  /**
+   * GET /api/v1/runs/:runUid/telemetry
+   * Returns a JSON telemetry snapshot (`?format=json` or `Accept: application/json`)
+   * or streams Server-Sent Events (`text/event-stream`), replaying buffered history first.
+   */
+  router.get("/:runUid/telemetry", optionalAuth, (req: Request, res: Response) => {
+    try {
+      const runUid = String(req.params["runUid"] ?? "").trim();
+      if (!runUid) {
+        return res.status(400).json({ error: "runUid is required." });
+      }
+
+      const formatParam = typeof req.query["format"] === "string" ? req.query["format"].trim().toLowerCase() : "";
+      const acceptHeader = typeof req.headers["accept"] === "string" ? req.headers["accept"].toLowerCase() : "";
+      const wantsJson =
+        formatParam === "json" ||
+        (acceptHeader.includes("application/json") && !acceptHeader.includes("text/event-stream"));
+
+      const history = getRlvrTelemetryHistory(runUid);
+      if (wantsJson) {
+        const latest = history.length > 0 ? history[history.length - 1]! : null;
+        return res.status(200).json({
+          runUid,
+          events: history,
+          latest,
+        });
+      }
+
+      res.status(200);
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+
+      let closed = false;
+      let lastSeq = 0;
+      let unsubscribe: (() => void) | null = null;
+      let heartbeat: NodeJS.Timeout | null = null;
+
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        if (heartbeat) {
+          clearInterval(heartbeat);
+          heartbeat = null;
+        }
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
+        }
+      };
+
+      const endStream = () => {
+        cleanup();
+        if (!res.writableEnded && !res.destroyed) {
+          try {
+            res.end();
+          } catch {
+            // Ignore stream close errors
+          }
+        }
+      };
+
+      const writeEvent = (ev: RlvrTelemetryEvent): boolean => {
+        if (closed || res.writableEnded || res.destroyed) return false;
+        if (ev.seq <= lastSeq) return true;
+        lastSeq = ev.seq;
+        try {
+          res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        } catch {
+          cleanup();
+          return false;
+        }
+        if (ev.status === "completed" || ev.status === "failed") {
+          endStream();
+        }
+        return true;
+      };
+
+      unsubscribe = subscribeRlvrTelemetry(runUid, (ev) => {
+        writeEvent(ev);
+      });
+
+      req.on("close", cleanup);
+      res.on("close", cleanup);
+
+      for (const ev of history) {
+        if (!writeEvent(ev) || closed) {
+          return;
+        }
+      }
+
+      if (!closed) {
+        heartbeat = setInterval(() => {
+          if (closed || res.writableEnded || res.destroyed) {
+            cleanup();
+            return;
+          }
+          try {
+            res.write(": keepalive\n\n");
+          } catch {
+            cleanup();
+          }
+        }, 15_000);
+        heartbeat.unref?.();
+      }
+      return;
+    } catch (err) {
+      if (!res.headersSent) {
+        return res.status(500).json({ error: publicErrorMessage(err, "Failed to stream run telemetry") });
+      }
+      return;
+    }
+  });
+
+  /**
+   * POST /api/v1/runs/:runUid/telemetry
+   * Ingests live RLVR telemetry events and optional converged checkpoint bundles from HPC shards.
+   */
+  router.post("/:runUid/telemetry", requireAuth, (req: Request, res: Response) => {
+    try {
+      const runUid = String(req.params["runUid"] ?? "").trim();
+      if (!runUid) {
+        return res.status(400).json({ error: "runUid is required." });
+      }
+
+      const run = database.modelsAndRuns.getTrainingRunByUid(runUid);
+      if (run && run.created_by !== null && run.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the run owner or an administrator can publish run telemetry.",
+        });
+      }
+
+      const rawBody: unknown = req.body ?? {};
+      if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+        return res.status(400).json({ error: "Telemetry payload must be a JSON object." });
+      }
+      const body = rawBody as Record<string, unknown>;
+
+      const rawCheckpoint = body["convergedCheckpointBundle"] ?? body["checkpointBundle"];
+      let savedCheckpoint: { sha256: string } | null = null;
+      if (rawCheckpoint !== undefined && rawCheckpoint !== null) {
+        if (typeof rawCheckpoint !== "object" || Array.isArray(rawCheckpoint)) {
+          return res.status(400).json({ error: "convergedCheckpointBundle must be an object when provided." });
+        }
+        const stored = saveRunCheckpointBundle(runUid, rawCheckpoint as Record<string, unknown>);
+        savedCheckpoint = { sha256: stored.sha256 };
+      }
+
+      const rawEventList = Array.isArray(body["events"])
+        ? (body["events"] as unknown[])
+        : body["event"] && typeof body["event"] === "object" && !Array.isArray(body["event"])
+          ? [body["event"]]
+          : [body];
+
+      const published: RlvrTelemetryEvent[] = [];
+      for (const item of rawEventList) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          return res.status(400).json({ error: "Each telemetry event must be a JSON object." });
+        }
+        const ev = item as Record<string, unknown>;
+        const statusRaw = typeof ev["status"] === "string" ? ev["status"].trim().toLowerCase() : "running";
+        if (!VALID_TELEMETRY_STATUSES.has(statusRaw as RlvrTelemetryStatus)) {
+          return res.status(400).json({
+            error: "status must be one of: queued, running, completed, failed, cancelled.",
+          });
+        }
+
+        const shardIndex = optionalNonNegInt(ev["shardIndex"], 0);
+        const step = optionalNonNegInt(ev["step"], 0);
+        const scalingTier =
+          typeof ev["scalingTier"] === "string" && ev["scalingTier"].trim().length > 0
+            ? ev["scalingTier"].trim()
+            : "tier1-verifier-burst";
+        const meanReward = optionalFiniteNumber(ev["meanReward"]) ?? 0;
+        const passRate = optionalFiniteNumber(ev["passRate"]) ?? 0;
+        const gate4PassRate = optionalFiniteNumber(ev["gate4PassRate"]) ?? 0;
+        const klDivergence = optionalFiniteNumber(ev["klDivergence"]) ?? 0;
+        const tokensPerSec = optionalFiniteNumber(ev["tokensPerSec"]) ?? 0;
+        const timestamp = typeof ev["timestamp"] === "string" ? ev["timestamp"] : undefined;
+        const seqVal = optionalFiniteNumber(ev["seq"]);
+
+        const emitted = publishRlvrTelemetry({
+          ...(seqVal !== null && Number.isInteger(seqVal) ? { seq: seqVal } : {}),
+          ...(timestamp !== undefined ? { timestamp } : {}),
+          runUid,
+          shardIndex,
+          step,
+          scalingTier,
+          meanReward,
+          passRate,
+          gate4PassRate,
+          klDivergence,
+          tokensPerSec,
+          status: statusRaw as RlvrTelemetryStatus,
+          ...(ev["sampleTrace"] !== undefined ? { sampleTrace: ev["sampleTrace"] } : {}),
+        });
+        published.push(emitted);
+      }
+
+      if (run && published.length > 0) {
+        const lastEv = published[published.length - 1]!;
+        const nextDbStatus: TrainingRunStatus | null =
+          lastEv.status === "completed" || lastEv.status === "failed" || lastEv.status === "cancelled"
+            ? lastEv.status
+            : lastEv.status === "running" && run.status === "queued"
+              ? "running"
+              : null;
+        if (nextDbStatus !== null || savedCheckpoint !== null) {
+          const nowIso = new Date().toISOString();
+          const effectiveStatus = nextDbStatus ?? (run.status === "queued" ? "running" : run.status);
+          database.modelsAndRuns.updateTrainingRunStatus({
+            runId: run.id,
+            status: effectiveStatus,
+            latestCheckpointKey: savedCheckpoint?.sha256 ?? run.latest_checkpoint_key,
+            slurmJobId: run.slurm_job_id,
+            evalReportJson: run.eval_report_json,
+            startedAt: run.started_at ?? nowIso,
+            finishedAt:
+              effectiveStatus === "completed" || effectiveStatus === "failed" || effectiveStatus === "cancelled"
+                ? nowIso
+                : run.finished_at,
+          });
+        }
+      }
+
+      return res.status(201).json({
+        success: true,
+        runUid,
+        event: published[published.length - 1] ?? null,
+        events: published,
+        ...(savedCheckpoint ? { checkpointRef: { present: true, sha256: savedCheckpoint.sha256 } } : {}),
+      });
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to ingest run telemetry") });
+    }
+  });
+
+  /**
+   * GET /api/v1/runs/:runUid/checkpoint
+   * Pulls the staged or converged `RlvrCheckpointBundle` for a run.
+   */
+  router.get("/:runUid/checkpoint", requireAuth, (req: Request, res: Response) => {
+    try {
+      const runUid = String(req.params["runUid"] ?? "").trim();
+      if (!runUid) {
+        return res.status(400).json({ error: "runUid is required." });
+      }
+
+      const run = database.modelsAndRuns.getTrainingRunByUid(runUid);
+      if (run && run.created_by !== null && run.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the run owner or an administrator can download this checkpoint.",
+        });
+      }
+
+      const loaded = loadRunCheckpointBundle(runUid);
+      if (!loaded) {
+        return res.status(404).json({ error: `Checkpoint bundle for run '${runUid}' not found.` });
+      }
+
+      return res.status(200).json({
+        runUid: loaded.runUid,
+        sha256: loaded.sha256,
+        checkpointBundle: loaded.checkpointBundle,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to load run checkpoint") });
     }
   });
 

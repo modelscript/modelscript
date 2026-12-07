@@ -51,6 +51,9 @@ interface UserLanguageCatalogEntry {
   name?: string | undefined;
 }
 
+let processCrashGuardsRegistered = false;
+let activeCrashGuardConnection: Connection | null = null;
+
 /**
  * Starts a headless Language Server Protocol server over Node.js standard I/O, IPC, or custom streams.
  *
@@ -71,6 +74,27 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
     connection = createConnection(ProposedFeatures.all);
   } else {
     connection = createConnection(ProposedFeatures.all, process.stdin, process.stdout);
+  }
+
+  activeCrashGuardConnection = connection;
+  if (!processCrashGuardsRegistered) {
+    processCrashGuardsRegistered = true;
+    process.on("uncaughtException", (err: unknown) => {
+      const detail = err instanceof Error ? err.stack || err.message : String(err);
+      try {
+        activeCrashGuardConnection?.console.error(`[NodeServer] Uncaught exception: ${detail}`);
+      } catch {
+        // Ignore logging errors when the LSP connection stream is already closed.
+      }
+    });
+    process.on("unhandledRejection", (reason: unknown) => {
+      const detail = reason instanceof Error ? reason.stack || reason.message : String(reason);
+      try {
+        activeCrashGuardConnection?.console.error(`[NodeServer] Unhandled rejection: ${detail}`);
+      } catch {
+        // Ignore logging errors when the LSP connection stream is already closed.
+      }
+    });
   }
   const sharedFs = new BrowserFileSystem();
 

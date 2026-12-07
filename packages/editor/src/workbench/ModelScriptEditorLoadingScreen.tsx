@@ -56,7 +56,7 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
           src={`${basePrefix}${colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}`}
           alt="ModelScript"
           height={36}
-          style={{ height: "36px", width: "auto", display: "block", borderRadius: "6px" }}
+          style={{ height: "36px", width: "auto", display: "block", borderRadius: "12%" }}
           data-testid="editor-brand-icon"
         />
         <span

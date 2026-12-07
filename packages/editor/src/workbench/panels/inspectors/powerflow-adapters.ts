@@ -3,7 +3,13 @@
 import type { PowerFlowSnapshot } from "@modelscript/exchange";
 import { parseOpenDss, solveDistributionPowerFlow } from "@modelscript/opendss";
 import { extractEmtNetlist, extractPscadSteadyStateSnapshot, parsePscx } from "@modelscript/pscad";
-import { pssePowerFlowToSnapshot, psseToEmtNetlist, solvePowerFlowAsync, type PsseCase } from "@modelscript/psse";
+import {
+  pssePowerFlowToSnapshot,
+  psseToEmtNetlist,
+  solvePowerFlowAsync,
+  type PowerFlowSolution,
+  type PsseCase,
+} from "@modelscript/psse";
 
 /**
  * Discovers and solves all sibling power-grid files in a multi-file workspace
@@ -15,29 +21,37 @@ export async function collectComparatorPowerFlowSnapshots(
   baselinePsseCase?: PsseCase | undefined,
   frequencyHz = 60.0,
   sbaseMva = 100.0,
+  baselinePowerFlow?: PowerFlowSolution | undefined,
 ): Promise<PowerFlowSnapshot[]> {
   const comparators: PowerFlowSnapshot[] = [];
   const entries = Object.entries(projectFiles ?? {});
+  const baselineBusIds = new Set<string>(
+    baselinePsseCase ? Array.from(baselinePsseCase.buses.keys()).map((id) => String(id)) : [],
+  );
 
   // 1. PSCAD (.pscx)
-  let hasPscad = false;
+  let hasMatchedPscad = false;
   for (const [fName, content] of entries) {
     if (!fName.toLowerCase().endsWith(".pscx")) continue;
     try {
       const netlist = extractEmtNetlist(parsePscx(content));
-      comparators.push(
-        extractPscadSteadyStateSnapshot(netlist, {
-          solver: `pscad:${fName.split("/").pop() ?? fName}`,
-          nominalFrequencyHz: frequencyHz,
-        }),
-      );
-      hasPscad = true;
+      const snap = extractPscadSteadyStateSnapshot(netlist, {
+        solver: `pscad:${fName.split("/").pop() ?? fName}`,
+        nominalFrequencyHz: frequencyHz,
+      });
+      if (baselineBusIds.size === 0 || snap.buses.some((b) => baselineBusIds.has(b.busId))) {
+        comparators.push(snap);
+        hasMatchedPscad = true;
+      }
     } catch {
       // Skip partial/invalid .pscx
     }
   }
-  if (!hasPscad && baselinePsseCase) {
-    const projected = psseToEmtNetlist(baselinePsseCase, { dyrCase: baselinePsseCase.dyr });
+  if (!hasMatchedPscad && baselinePsseCase) {
+    const projected = psseToEmtNetlist(baselinePsseCase, {
+      dyrCase: baselinePsseCase.dyr,
+      powerFlow: baselinePowerFlow,
+    });
     comparators.push(
       extractPscadSteadyStateSnapshot(projected, {
         solver: "pscad (projected)",

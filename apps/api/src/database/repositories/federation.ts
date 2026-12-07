@@ -226,12 +226,16 @@ export class FederationRepository extends BaseRepository {
 
   exportFederationDomains(format: "json" | "csv" = "json"): string {
     const domains = this.listFederationDomains();
+    const escapeCsvCell = (raw: string): string => {
+      const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
     if (format === "csv") {
       const header = "#domain,#severity,#reject_media,#reject_reports,#public_comment,#obfuscate";
       const rows = domains.map((d) => {
         const severity = d.tier === "suspend" ? "suspend" : d.tier === "silence" ? "silence" : "allow";
-        const comment = (d.public_comment ?? d.reason ?? "").replace(/"/g, '""');
-        return `${d.domain},${severity},${Boolean(d.reject_media)},${Boolean(d.reject_reports)},"${comment}",${Boolean(d.obfuscate)}`;
+        const comment = d.public_comment ?? d.reason ?? "";
+        return `${escapeCsvCell(d.domain)},${severity},${Boolean(d.reject_media)},${Boolean(d.reject_reports)},${escapeCsvCell(comment)},${Boolean(d.obfuscate)}`;
       });
       return [header, ...rows].join("\n");
     }

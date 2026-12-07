@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { isEnterpriseEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
+import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
 /**
@@ -13,19 +15,19 @@ const pillars: { icon: IconName; title: string; body: string; href: string }[] =
     icon: "terminal",
     title: "Headless CI/CD gates",
     body: "Block pull requests on lint, safety-invariant, and grid-code failures, with SARIF, JUnit, and signed evidence.",
-    href: "/enterprise#showcase",
+    href: isEnterpriseEnabled ? "/enterprise#showcase" : "/guide/ci-cd",
   },
   {
     icon: "grid",
     title: "100k-case HPC sweeps",
     body: "Shard Monte Carlo and N-1 contingency studies across Slurm job arrays or Kubernetes Indexed Jobs.",
-    href: "/enterprise#showcase",
+    href: isEnterpriseEnabled ? "/enterprise#showcase" : "/guide/hpc-batch-sweeps",
   },
   {
     icon: "bot",
     title: "Sovereign AI & RLVR factory",
-    body: "Compile 4-gate pre-train datasets and run 22-oracle RLVR rollouts over internal vaults with zero data egress.",
-    href: "/enterprise#showcase",
+    body: `Compile 4-gate pre-train datasets and run ${METRICS.theoryOracles}-oracle RLVR rollouts over internal vaults with zero data egress.`,
+    href: isEnterpriseEnabled ? "/enterprise#showcase" : "/guide/rlvr-and-slm",
   },
   {
     icon: "shield",
@@ -35,7 +37,7 @@ const pillars: { icon: IconName; title: string; body: string; href: string }[] =
   },
 ];
 
-const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "National Labs & DoD"];
+const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "National Labs"];
 </script>
 
 <template>
@@ -45,7 +47,7 @@ const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "N
         <div class="ent-glow" aria-hidden="true" />
         <div class="ent-head">
           <div>
-            <span class="ms-eyebrow">For corporate, defense &amp; government labs</span>
+            <span class="ms-eyebrow">For corporate, industrial &amp; government labs</span>
             <h2 id="home-ent-title" class="ent-title">
               Keep your incumbent tools. Add gates, sweeps, and sovereign Physical AI.
             </h2>
@@ -55,11 +57,16 @@ const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "N
             </p>
           </div>
           <div class="ent-actions">
-            <a class="ms-btn ms-btn-brand" href="/enterprise">
+            <a v-if="isEnterpriseEnabled" class="ms-btn ms-btn-brand" href="/enterprise">
               Explore enterprise
               <MsIcon name="arrowRight" :size="15" />
             </a>
-            <a class="ms-btn ms-btn-ghost" href="/enterprise#roi">Estimate your ROI</a>
+            <a v-else class="ms-btn ms-btn-brand" href="/guide/air-gapped-appliance">
+              Air-gapped appliance
+              <MsIcon name="arrowRight" :size="15" />
+            </a>
+            <a v-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise#roi">Estimate your ROI</a>
+            <a v-else class="ms-btn ms-btn-ghost" href="/guide/security-and-procurement">Security &amp; compliance</a>
           </div>
         </div>
 

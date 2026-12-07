@@ -667,7 +667,7 @@ export function CadModel({
   const showTransformGizmo = Boolean(
     selected &&
     isTransformModeAllowed &&
-    (!animationController || animationController.mode === "stopped") &&
+    (!animationController || animationController.mode === "stopped" || animationController.mode === "paused") &&
     onCommitGizmoDelta,
   );
 

@@ -116,6 +116,7 @@ export function registerSecurityMiddleware(app: express.Express, database: Libra
           res.header("Vary", "Origin");
         } else if (!requestOrigin) {
           res.header("Access-Control-Allow-Origin", Array.from(allowedOrigins)[0]!);
+          res.header("Vary", "Origin");
         } else {
           res.header("Vary", "Origin");
         }
@@ -222,6 +223,23 @@ export function registerSecurityMiddleware(app: express.Express, database: Libra
   const defaultJsonParser = express.json({ limit: "2mb", verify: captureRawBody });
 
   app.use((req, res, next) => {
+    // Allow binary/multipart/Git routes to enforce their own route-level payload limits
+    // (e.g. Git receive-pack, 100 MB FMUs, 100 MB packages, 250 MB CAE meshes).
+    const isBinaryOrStreamingRoute =
+      req.path.startsWith("/git/") ||
+      req.path.startsWith("/api/v1/fmus") ||
+      req.path.startsWith("/api/v1/cae") ||
+      req.path.startsWith("/api/v1/storage/upload") ||
+      req.path.startsWith("/api/v1/packages/publish") ||
+      req.path.startsWith("/api/v1/libraries/publish");
+
+    const contentType = String(req.headers["content-type"] || "").toLowerCase();
+    const isJsonPayload = !contentType || contentType.includes("application/json") || contentType.includes("+json");
+    if (isBinaryOrStreamingRoute && !isJsonPayload) {
+      next();
+      return;
+    }
+
     const isAuthRoute = req.path.startsWith("/api/v1/auth");
     const isLargePayloadRoute =
       req.path.includes("/admin/") ||
@@ -251,7 +269,11 @@ export function registerSecurityMiddleware(app: express.Express, database: Libra
 
     if (isLargePayloadRoute) {
       optionalAuth(req, res, () => {
-        if (req.user) {
+        const isAdminPath = req.path.includes("/admin/");
+        const userRole = req.user?.role || req.user?.accountType || req.user?.account_type;
+        const isStaff = userRole === "admin" || userRole === "moderator" || userRole === "auditor";
+        const allowLargePayload = Boolean(req.user) && (!isAdminPath || isStaff);
+        if (allowLargePayload) {
           if (contentLength !== null && contentLength > 50 * 1024 * 1024) {
             res.status(413).json({ error: "Payload too large for API endpoint (max 50MB)" });
             return;
@@ -265,6 +287,11 @@ export function registerSecurityMiddleware(app: express.Express, database: Libra
         }
         defaultJsonParser(req, res, next);
       });
+      return;
+    }
+
+    if (!isJsonPayload) {
+      next();
       return;
     }
 

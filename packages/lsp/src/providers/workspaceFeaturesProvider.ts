@@ -1344,6 +1344,7 @@ export function registerWorkspaceFeaturesProvider(
           const action: CodeAction = {
             title: fix.title,
             kind: fix.kind ?? CodeActionKind.QuickFix,
+            ...(fix.diagnostics ? { diagnostics: fix.diagnostics } : {}),
             ...(fix.edit ? { edit: fix.edit } : {}),
             ...(fix.command ? { command: fix.command } : {}),
           };

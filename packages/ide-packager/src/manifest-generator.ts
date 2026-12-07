@@ -695,7 +695,7 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
         "modelscript.home.showOnStartup": {
           type: "string",
           enum: ["emptyWorkspace", "firstTime", "never"],
-          default: "emptyWorkspace",
+          default: "never",
           enumDescriptions: [
             "Open ModelScript Home automatically whenever VS Code starts with no workspace folder open.",
             "Open ModelScript Home automatically only on first install.",
@@ -1051,17 +1051,31 @@ export function generatePackageJson(
     ".js",
     ".ts",
     ".py",
+    ".c",
+    ".h",
+    ".cmd",
+    ".log",
+    ".m",
+    ".csv",
+    ".cfg",
+    ".lib",
+    ".out",
+    ".obj",
+    ".hex",
+    ".inc",
+    ".asm",
+    ".f",
+    ".for",
+    ".f90",
+    ".v",
+    ".vhd",
+    ".vhdl",
   ]);
+  const claimedExtensions = new Set<string>();
   const contributesLanguages: Record<string, unknown>[] = [];
   const contributesGrammars: Record<string, unknown>[] = [];
   const customEditors: Record<string, unknown>[] = [];
-  const activationEvents: string[] = [
-    "onStartupFinished",
-    "onUri",
-    "onFileSystem:memfs",
-    "onFileSystem:modelica",
-    "onFileSystem:github",
-  ];
+  const activationEvents: string[] = ["onUri", "onFileSystem:memfs", "onFileSystem:modelica", "onFileSystem:github"];
 
   for (const lang of languages) {
     const aliases = [lang.displayName, lang.name];
@@ -1071,7 +1085,14 @@ export function generatePackageJson(
       }
     }
 
-    const filteredExtensions = lang.fileExtensions.filter((ext) => !RESERVED_BUILTIN_EXTENSIONS.has(ext.toLowerCase()));
+    const filteredExtensions = lang.fileExtensions.filter((ext) => {
+      const lower = ext.toLowerCase();
+      if (RESERVED_BUILTIN_EXTENSIONS.has(lower) || claimedExtensions.has(lower)) {
+        return false;
+      }
+      claimedExtensions.add(lower);
+      return true;
+    });
     const langEntry: Record<string, unknown> = {
       id: lang.id,
       aliases,
@@ -2173,7 +2194,7 @@ export function generatePackageJson(
     description,
     ...(options?.icon ? { icon: options.icon } : {}),
     categories: ["Programming Languages", "Linters", "Formatters"],
-    keywords: ["modelica", "sysml", "simulation", "dsl", "modeling", "wasm"],
+    keywords: ["modelica", "sysml", "simulation", "dsl", "modeling"],
     homepage: options?.homepage || "https://modelscript.org",
     repository: {
       type: "git",

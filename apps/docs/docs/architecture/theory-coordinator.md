@@ -1,6 +1,6 @@
 ---
 title: Multi-Domain Theory Coordinator
-description: System architecture of the Nelson-Oppen and CDCL(T) Multi-Domain Theory Coordinator across 22 specialized engineering and logical theory oracles.
+description: System architecture of the Nelson-Oppen and CDCL(T) Multi-Domain Theory Coordinator across {{metrics.theoryOracles}} specialized domain theory oracles ({{metrics.engineeringTheoryOracles}} core engineering and SMT oracles).
 ---
 
 # Multi-Domain Theory Coordinator (Nelson-Oppen & CDCL(T))
@@ -22,7 +22,7 @@ No single solver understands all four representations. The **Theory Coordinator*
 
 ---
 
-## The 22 Domain Theory Oracles
+## The {{metrics.engineeringTheoryOracles}} Engineering & SMT Domain Oracles ({{metrics.theoryOracles}} Total Exported)
 
 `packages/runtime/src/formal/theory_coordinator.ts` defines the canonical `TheoryDomain` union:
 
@@ -38,7 +38,7 @@ export type TheoryDomain =
   | "custom";
 ```
 
-`packages/runtime/src/formal/oracles/index.ts` exports 22 specialized domain theory oracles implementing the `TheoryOracle` interface:
+`packages/runtime/src/formal/oracles/index.ts` exports {{metrics.theoryOracles}} domain theory oracles implementing the `TheoryOracle` interface, led by the {{metrics.engineeringTheoryOracles}} core engineering and SMT domain oracles below:
 
 ```mermaid
 flowchart TB

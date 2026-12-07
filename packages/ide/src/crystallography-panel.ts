@@ -73,6 +73,7 @@ export class CrystallographyPanel extends BaseWebviewPanel {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
+        localResourceRoots: [extensionUri],
       },
     );
 

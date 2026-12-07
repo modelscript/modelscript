@@ -6860,11 +6860,22 @@ function resolveCoreWasmLocation(hint) {
   const pathMod = getNodePathModule();
   const fsMod = getNodeFsModule();
   if (hint && typeof hint === "string") {
+    if (isRemoteUrl(hint) || hint.includes("://")) {
+      try {
+        return new URL("./modelscript-core.wasm", hint).href;
+      } catch {}
+    }
     if (
-      isRemoteUrl(hint) ||
-      (typeof window !== "undefined" && !hint.startsWith("/")) ||
-      hint.includes("://")
+      !pathMod &&
+      typeof location !== "undefined" &&
+      typeof location.href === "string"
     ) {
+      try {
+        const resolvedHint = new URL(hint, location.href).href;
+        return new URL("./modelscript-core.wasm", resolvedHint).href;
+      } catch {}
+    }
+    if (typeof window !== "undefined" && !hint.startsWith("/")) {
       try {
         return new URL("./modelscript-core.wasm", hint).href;
       } catch {}

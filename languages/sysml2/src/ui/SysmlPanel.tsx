@@ -13,8 +13,9 @@ import {
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
+import { extractSysML2SeasonalSpec } from "../seasonal-sweep.js";
 
-type SysmlTabId = "diagram" | "requirements" | "elements" | "traceability";
+type SysmlTabId = "diagram" | "requirements" | "elements" | "traceability" | "variants";
 
 interface SysmlRequirementRow {
   id: string;
@@ -425,22 +426,26 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
 }) => {
   const isInspectorMode = mode === "inspector";
   const scanned = useMemo(() => scanSysml2(code), [code]);
-  const visibleTabs = useMemo(
-    () =>
-      isInspectorMode
-        ? [
-            { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
-            { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
-            { id: "traceability" as const, label: "Traceability" },
-          ]
-        : [
-            { id: "diagram" as const, label: "Architecture Graph" },
-            { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
-            { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
-            { id: "traceability" as const, label: "Traceability" },
-          ],
-    [isInspectorMode, scanned.requirements.length, scanned.elements.length],
-  );
+  const variantCount = useMemo(() => extractSysML2SeasonalSpec(code).variants.length, [code]);
+  const renderVariantsPanel = (host as { renderVariantsPanel?: () => React.ReactNode }).renderVariantsPanel;
+  const visibleTabs = useMemo(() => {
+    const base = isInspectorMode
+      ? [
+          { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
+          { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
+          { id: "traceability" as const, label: "Traceability" },
+        ]
+      : [
+          { id: "diagram" as const, label: "Architecture Graph" },
+          { id: "requirements" as const, label: "Requirements Matrix", count: scanned.requirements.length },
+          { id: "elements" as const, label: "Element Table", count: scanned.elements.length },
+          { id: "traceability" as const, label: "Traceability" },
+        ];
+    if (renderVariantsPanel) {
+      return [...base, { id: "variants" as const, label: "Variants", count: variantCount }];
+    }
+    return base;
+  }, [isInspectorMode, scanned.requirements.length, scanned.elements.length, renderVariantsPanel, variantCount]);
   const [activeTab, setActiveTab] = useState<SysmlTabId>(() => (isInspectorMode ? "requirements" : "diagram"));
   const effectiveTab: SysmlTabId = visibleTabs.some((t) => t.id === activeTab)
     ? activeTab
@@ -557,7 +562,7 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
       <PanelToolbar
         title={title}
-        subtitle="SysML v2 MBSE Studio"
+        subtitle="SysML v2 MBSE"
         badge={{ label: "SysML v2", tone: "info" }}
         actions={
           <>
@@ -699,6 +704,10 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
             })
           )}
         </div>
+      )}
+
+      {effectiveTab === "variants" && renderVariantsPanel && (
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "12px" }}>{renderVariantsPanel()}</div>
       )}
     </PanelShell>
   );

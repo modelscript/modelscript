@@ -39,14 +39,14 @@ Beyond standard Modelica 3.x, `@modelscript/modelica` includes first-class compi
 
 1. **Embedded 3D CSG & STEP Export (`shape-flattener.ts`, `csg.ts`, `cad.ts`)**:
    - `ShapeFlattener` extracts `Modelica.Mechanics.MultiBody.Visualizers.FixedShape` components, parametric dimensions, and `Placement` transformations directly from flattened models.
-   - Compiles visualizers into parametric OpenSCAD scripts (`npx msx csg ModelName file.mo`) or exports watertight ISO 10303-21 STEP B-Rep geometry via the `modelscript/exportShapeToStep` LSP command.
+   - Compiles visualizers into parametric OpenSCAD scripts (`msx csg ModelName file.mo`) or exports watertight ISO 10303-21 STEP B-Rep geometry via the `modelscript/exportShapeToStep` LSP command.
 2. **Embedded FEA & CFD Multiphysics Studies (`study-flattener.ts`, `studies.ts`)**:
    - `StudyFlattener` (`modelscript/flattenStudy`) extracts embedded structural and fluid study annotations, material properties, and boundary conditions from Modelica components to synthesize CalculiX (`.inp`) and SU2 (`.cfg`) solver decks.
 3. **Octagon Abstract Interpretation & Formal Safety Verification (`src/formal/`)**:
    - `ModelicaCfgLowerer` (`modelica-cfg-lowerer.ts`), `ModelicaAbstractEvaluator` (`modelica-abstract-evaluator.ts`), and `ModelicaStaticAnalyzer` (`modelica-analyzer.ts`) lower flattened DAE equations and `algorithm` statements into relational Control Flow Graphs evaluated over the **Octagon Abstract Domain** ($\pm x_i \pm x_j \le c$).
    - `PhysicalInvariantBridge` (`physical-invariant-bridge.ts`) proves division-by-zero freedom, square-root/logarithm domain safety, and physical state invariants (`domain.octagon()`).
 4. **Gettext `.po` / `.pot` Internationalization (`po.ts`)**:
-   - Extracts translatable description strings and `Dialog`/`Documentation` annotations into GNU Gettext `.pot` templates and merges localized `.po` catalogs (`npx msx i18n`).
+   - Extracts translatable description strings and `Dialog`/`Documentation` annotations into GNU Gettext `.pot` templates and merges localized `.po` catalogs (`msx i18n`).
 
 ---
 

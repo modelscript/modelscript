@@ -495,6 +495,99 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 `;
 
 /**
+ * Prompt-masked fused log-softmax + asymmetric DAPO clipped GRPO surrogate + Schulman k3 KL
+ * loss and logits gradient over `[seq_len, vocab_size]`.
+ *
+ * Positions with `loss_mask[t] == 0u` emit zero loss and zero logit gradients.
+ * Dispatch grid: `(ceil(seq_len / 64), 1, 1)`.
+ */
+export const MASKED_GRPO_DAPO_LOGITS_LOSS_WGSL = /* wgsl */ `
+struct GrpoLogitsParams {
+  seq_len: u32,
+  vocab_size: u32,
+  inv_active_tokens: f32,
+  clip_low: f32,
+  clip_high: f32,
+  kl_beta: f32,
+  _pad0: u32,
+  _pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: GrpoLogitsParams;
+@group(0) @binding(1) var<storage, read> logits_buf: array<f32>;
+@group(0) @binding(2) var<storage, read> target_ids: array<u32>;
+@group(0) @binding(3) var<storage, read> loss_mask: array<u32>;
+@group(0) @binding(4) var<storage, read> logp_old: array<f32>;
+@group(0) @binding(5) var<storage, read> logp_ref: array<f32>;
+@group(0) @binding(6) var<storage, read> advantages: array<f32>;
+@group(0) @binding(7) var<storage, read_write> losses_out: array<f32>;
+@group(0) @binding(8) var<storage, read_write> grad_logits: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let t: u32 = gid.x;
+  if (t >= params.seq_len) {
+    return;
+  }
+
+  let row_base: u32 = t * params.vocab_size;
+  if (loss_mask[t] == 0u) {
+    losses_out[t] = 0.0;
+    for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+      grad_logits[row_base + v] = 0.0;
+    }
+    return;
+  }
+
+  let tgt: u32 = min(target_ids[t], params.vocab_size - 1u);
+
+  var max_logit: f32 = -1.0e30;
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    max_logit = max(max_logit, logits_buf[row_base + v]);
+  }
+
+  var sum_exp: f32 = 0.0;
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    sum_exp = sum_exp + exp(clamp(logits_buf[row_base + v] - max_logit, -80.0, 0.0));
+  }
+
+  let lse: f32 = max_logit + log(max(sum_exp, 1.0e-12));
+  let l_new: f32 = logits_buf[row_base + tgt] - lse;
+  let l_old: f32 = logp_old[t];
+  let l_ref: f32 = logp_ref[t];
+  let adv: f32 = advantages[t];
+
+  let log_ratio: f32 = clamp(l_new - l_old, -20.0, 20.0);
+  let ratio: f32 = exp(log_ratio);
+  let low: f32 = 1.0 - params.clip_low;
+  let high: f32 = 1.0 + params.clip_high;
+  let clipped_ratio: f32 = clamp(ratio, low, high);
+
+  let surr1: f32 = ratio * adv;
+  let surr2: f32 = clipped_ratio * adv;
+
+  let ref_diff: f32 = clamp(l_ref - l_new, -20.0, 20.0);
+  let exp_ref_diff: f32 = exp(ref_diff);
+  let kl: f32 = exp_ref_diff - ref_diff - 1.0;
+
+  let elem_loss: f32 = -min(surr1, surr2) + params.kl_beta * kl;
+  losses_out[t] = elem_loss * params.inv_active_tokens;
+
+  let is_unclipped: bool = (surr1 <= surr2);
+  let d_surr: f32 = select(0.0, -ratio * adv, is_unclipped);
+  let d_kl: f32 = params.kl_beta * (1.0 - exp_ref_diff);
+  let d_logp: f32 = (d_surr + d_kl) * params.inv_active_tokens;
+
+  let inv_sum: f32 = 1.0 / max(sum_exp, 1.0e-12);
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    let prob: f32 = exp(clamp(logits_buf[row_base + v] - max_logit, -80.0, 0.0)) * inv_sum;
+    let one_hot: f32 = select(0.0, 1.0, v == tgt);
+    grad_logits[row_base + v] = d_logp * (one_hot - prob);
+  }
+}
+`;
+
+/**
  * Decoupled AdamW optimizer step over FP32 parameter & moment buffers.
  *
  * Dispatch grid: `(ceil(count / 64), 1, 1)`.
@@ -999,6 +1092,172 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 `;
 
 /**
+ * Single-token causal Grouped-Query Attention (GQA) decode kernel reading a shared
+ * prefix KV cache (`k_cache`, `v_cache`) plus per-branch local KV tails (`k_branch`, `v_branch`).
+ *
+ * `q_buf` shape: `[n_branches, n_heads, head_dim]`
+ * `k_cache`, `v_cache` shape: `[prefix_len, n_kv_heads, head_dim]`
+ * `k_branch`, `v_branch` shape: `[n_branches, branch_stride, n_kv_heads, head_dim]`
+ * Output shape: `[n_branches, n_heads, head_dim]`
+ * Dispatch grid: `(ceil(head_dim / 64), n_heads, n_branches)`.
+ */
+export const KV_CACHE_ATTN_DECODE_WGSL = /* wgsl */ `
+struct KvDecodeParams {
+  prefix_len: u32,
+  branch_pos: u32,
+  n_heads: u32,
+  n_kv_heads: u32,
+  head_dim: u32,
+  scale: f32,
+  branch_stride: u32,
+  _pad0: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: KvDecodeParams;
+@group(0) @binding(1) var<storage, read> q_buf: array<f32>;
+@group(0) @binding(2) var<storage, read> k_cache: array<f32>;
+@group(0) @binding(3) var<storage, read> v_cache: array<f32>;
+@group(0) @binding(4) var<storage, read> k_branch: array<f32>;
+@group(0) @binding(5) var<storage, read> v_branch: array<f32>;
+@group(0) @binding(6) var<storage, read_write> out_buf: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let d: u32 = gid.x;
+  let q_head: u32 = gid.y;
+  let branch_idx: u32 = gid.z;
+
+  if (d >= params.head_dim || q_head >= params.n_heads) {
+    return;
+  }
+
+  let kv_group_size: u32 = max(params.n_heads / max(params.n_kv_heads, 1u), 1u);
+  let kv_head: u32 = min(q_head / kv_group_size, params.n_kv_heads - 1u);
+  let q_base: u32 = (branch_idx * params.n_heads + q_head) * params.head_dim;
+
+  var m_i: f32 = -1.0e30;
+  var l_i: f32 = 0.0;
+  var acc_v: f32 = 0.0;
+
+  for (var p_pos: u32 = 0u; p_pos < params.prefix_len; p_pos = p_pos + 1u) {
+    let kv_base: u32 = (p_pos * params.n_kv_heads + kv_head) * params.head_dim;
+    var dot: f32 = 0.0;
+    for (var i: u32 = 0u; i < params.head_dim; i = i + 1u) {
+      dot = dot + q_buf[q_base + i] * k_cache[kv_base + i];
+    }
+    let score: f32 = dot * params.scale;
+    let m_new: f32 = max(m_i, score);
+    let alpha: f32 = exp(clamp(m_i - m_new, -80.0, 0.0));
+    let p: f32 = exp(clamp(score - m_new, -80.0, 0.0));
+    l_i = l_i * alpha + p;
+    acc_v = acc_v * alpha + p * v_cache[kv_base + d];
+    m_i = m_new;
+  }
+
+  let b_stride: u32 = max(params.branch_stride, params.branch_pos + 1u);
+  for (var b_pos: u32 = 0u; b_pos <= params.branch_pos; b_pos = b_pos + 1u) {
+    let kv_base: u32 = ((branch_idx * b_stride + b_pos) * params.n_kv_heads + kv_head) * params.head_dim;
+    var dot: f32 = 0.0;
+    for (var i: u32 = 0u; i < params.head_dim; i = i + 1u) {
+      dot = dot + q_buf[q_base + i] * k_branch[kv_base + i];
+    }
+    let score: f32 = dot * params.scale;
+    let m_new: f32 = max(m_i, score);
+    let alpha: f32 = exp(clamp(m_i - m_new, -80.0, 0.0));
+    let p: f32 = exp(clamp(score - m_new, -80.0, 0.0));
+    l_i = l_i * alpha + p;
+    acc_v = acc_v * alpha + p * v_branch[kv_base + d];
+    m_i = m_new;
+  }
+
+  out_buf[q_base + d] = acc_v / max(l_i, 1.0e-12);
+}
+`;
+
+/**
+ * Stable log-softmax and temperature / greedy token sampling kernel over `[batch_size, vocab_size]`.
+ *
+ * Writes sampled `out_token_ids[row]` and exact log-probability `out_logprobs[row]`.
+ * Dispatch grid: `(ceil(batch_size / 64), 1, 1)`.
+ */
+export const LOGITS_SAMPLE_LOGPROB_WGSL = /* wgsl */ `
+struct SampleLogitsParams {
+  batch_size: u32,
+  vocab_size: u32,
+  temperature: f32,
+  seed: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: SampleLogitsParams;
+@group(0) @binding(1) var<storage, read> logits_buf: array<f32>;
+@group(0) @binding(2) var<storage, read> rand_u32: array<u32>;
+@group(0) @binding(3) var<storage, read_write> out_token_ids: array<u32>;
+@group(0) @binding(4) var<storage, read_write> out_logprobs: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let row: u32 = gid.x;
+  if (row >= params.batch_size || params.vocab_size == 0u) {
+    return;
+  }
+
+  let row_base: u32 = row * params.vocab_size;
+
+  var max_raw: f32 = -1.0e30;
+  var best_tok: u32 = 0u;
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    let val: f32 = logits_buf[row_base + v];
+    if (val > max_raw) {
+      max_raw = val;
+      best_tok = v;
+    }
+  }
+
+  var sum_exp_raw: f32 = 0.0;
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    sum_exp_raw = sum_exp_raw + exp(clamp(logits_buf[row_base + v] - max_raw, -80.0, 0.0));
+  }
+  let lse_raw: f32 = max_raw + log(max(sum_exp_raw, 1.0e-12));
+
+  if (params.temperature <= 1.0e-5) {
+    out_token_ids[row] = best_tok;
+    out_logprobs[row] = logits_buf[row_base + best_tok] - lse_raw;
+    return;
+  }
+
+  let inv_temp: f32 = 1.0 / max(params.temperature, 1.0e-5);
+  let max_scaled: f32 = max_raw * inv_temp;
+  var sum_exp_scaled: f32 = 0.0;
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    let scaled: f32 = logits_buf[row_base + v] * inv_temp;
+    sum_exp_scaled = sum_exp_scaled + exp(clamp(scaled - max_scaled, -80.0, 0.0));
+  }
+  let inv_sum_scaled: f32 = 1.0 / max(sum_exp_scaled, 1.0e-12);
+
+  var rng: u32 = params.seed ^ rand_u32[row] ^ (row * 2654435761u + 1u);
+  rng = rng ^ (rng << 13u);
+  rng = rng ^ (rng >> 17u);
+  rng = rng ^ (rng << 5u);
+  let u: f32 = f32(rng & 0x00FFFFFFu) / 16777216.0;
+
+  var cdf: f32 = 0.0;
+  var chosen: u32 = params.vocab_size - 1u;
+  for (var v: u32 = 0u; v < params.vocab_size; v = v + 1u) {
+    let scaled: f32 = logits_buf[row_base + v] * inv_temp;
+    let p: f32 = exp(clamp(scaled - max_scaled, -80.0, 0.0)) * inv_sum_scaled;
+    cdf = cdf + p;
+    if (cdf >= u) {
+      chosen = v;
+      break;
+    }
+  }
+
+  out_token_ids[row] = chosen;
+  out_logprobs[row] = logits_buf[row_base + chosen] - lse_raw;
+}
+`;
+
+/**
  * Canonical registry mapping WGSL kernel identifiers to their validated WGSL 1.0 source strings.
  */
 export const ALL_SLM_WGSL_SHADERS: Record<string, string> = {
@@ -1009,6 +1268,7 @@ export const ALL_SLM_WGSL_SHADERS: Record<string, string> = {
   CAUSAL_GQA_ATTN_WGSL,
   SWIGLU_FWD_WGSL,
   MASKED_XENT_LOSS_WGSL,
+  MASKED_GRPO_DAPO_LOGITS_LOSS_WGSL,
   GRPO_LOSS_WGSL,
   ADAMW_STEP_WGSL,
   GEMM_BWD_X_WGSL,
@@ -1017,4 +1277,6 @@ export const ALL_SLM_WGSL_SHADERS: Record<string, string> = {
   ROPE_BWD_WGSL,
   CAUSAL_GQA_ATTN_BWD_WGSL,
   SWIGLU_BWD_WGSL,
+  KV_CACHE_ATTN_DECODE_WGSL,
+  LOGITS_SAMPLE_LOGPROB_WGSL,
 };

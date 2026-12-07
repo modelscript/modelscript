@@ -124,7 +124,7 @@ function onStepKey(e: KeyboardEvent, i: number): void {
 
 async function copyInstall(): Promise<void> {
   try {
-    await navigator.clipboard.writeText("npm install -g @modelscript/cli");
+    await navigator.clipboard.writeText("docker run --rm ghcr.io/modelscript/cli-ce:latest --help");
     copied.value = true;
     setTimeout(() => (copied.value = false), 1800);
   } catch {
@@ -189,8 +189,8 @@ onBeforeUnmount(() => timer && clearInterval(timer));
 
         <div class="thread-panel">
           <div class="install">
-            <span class="install-label">Install</span>
-            <code>npm install -g @modelscript/cli</code>
+            <span class="install-label">Run</span>
+            <code>docker run --rm ghcr.io/modelscript/cli-ce:latest --help</code>
             <button type="button" class="install-copy" @click="copyInstall">
               {{ copied ? "Copied" : "Copy" }}
             </button>

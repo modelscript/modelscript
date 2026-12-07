@@ -414,7 +414,7 @@ export function registerPolyglotEndpoints(
       try {
         const regChange = await connection.client.register(DidChangeTextDocumentNotification.type, {
           documentSelector,
-          syncKind: TextDocumentSyncKind.Full,
+          syncKind: TextDocumentSyncKind.Incremental,
         });
         disposables.push(regChange);
       } catch (e: unknown) {

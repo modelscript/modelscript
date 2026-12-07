@@ -5052,7 +5052,7 @@
   },
   {
     "slug": "simulink",
-    "name": "MATLAB Simulink",
+    "name": "Simulink",
     "packageName": "@modelscript/simulink",
     "sources": [
       "languages/simulink/src/lints/rules.ts"
@@ -6761,7 +6761,7 @@
   },
   {
     "slug": "powerfactory",
-    "name": "DIgSILENT PowerFactory",
+    "name": "PowerFactory",
     "packageName": "@modelscript/powerfactory",
     "sources": [
       "languages/powerfactory/src/lints/index.ts"
@@ -6808,7 +6808,7 @@
   },
   {
     "slug": "pslf",
-    "name": "GE Vernova PSLF",
+    "name": "PSLF",
     "packageName": "@modelscript/pslf",
     "sources": [
       "languages/pslf/src/lints/index.ts"
@@ -7385,7 +7385,7 @@
   },
   {
     "slug": "oneliner",
-    "name": "ASPEN OneLiner / CAPE",
+    "name": "OneLiner / CAPE",
     "packageName": "@modelscript/oneliner",
     "sources": [
       "languages/oneliner/src/errors.ts"
@@ -7502,7 +7502,7 @@
   },
   {
     "slug": "cyme",
-    "name": "Eaton CYME",
+    "name": "CYME",
     "packageName": "@modelscript/cyme",
     "sources": [
       "languages/cyme/src/errors.ts"
@@ -9276,7 +9276,7 @@
   },
   {
     "slug": "adams",
-    "name": "MSC Adams",
+    "name": "Adams",
     "packageName": "@modelscript/adams",
     "sources": [
       "languages/adams/src/errors.ts"
@@ -15695,7 +15695,7 @@
   },
   {
     "slug": "apdl",
-    "name": "ANSYS APDL",
+    "name": "APDL",
     "packageName": "@modelscript/apdl",
     "sources": [
       "languages/apdl/src/errors.ts"

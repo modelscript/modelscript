@@ -31,6 +31,7 @@
     "build": "tsc",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "lint": "eslint src --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

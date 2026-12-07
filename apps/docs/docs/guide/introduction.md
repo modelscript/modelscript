@@ -1,11 +1,20 @@
 ---
 title: Introduction
-description: "Overview of ModelScript's clean-room WebAssembly compiler, 93 built-in standard libraries, 22 Nelson-Oppen theory oracles, computable digital thread, and Physical AI RLVR & dataset infrastructure."
+description: "Overview of ModelScript's clean-room WebAssembly compiler, {{metrics.cleanroomStdlibs}} built-in standard libraries, {{metrics.theoryOracles}} Nelson-Oppen theory oracles, computable digital thread, and Physical AI RLVR & dataset infrastructure."
 ---
 
 # Introduction
 
+> **Democratizing digital engineering and physical AI — from requirements to hardware.**
+
 Welcome to **ModelScript**—the open-core, clean-room polyglot compiler, **computable digital thread**, and **Physical AI verification & dataset engine** spanning **{{metrics.languages}} documented engineering formats**—from browser tabs and campus research labs to zero-egress corporate and government enclaves.
+
+### Two Tracks, One Engine
+
+| Track                   | Lifecycle Scope                                     | Key Capabilities & Guides                                                                                                                                                                      |
+| :---------------------- | :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Digital Engineering** | Requirements → Multiphysics → CAD/ECAD → Hardware   | [Clean-Room Standard Libraries](./cleanroom-standard-libraries.md), [Getting Started](./getting-started.md), [CI/CD Gates](./ci-cd.md), [Air-Gapped Appliance](./air-gapped-appliance.md)      |
+| **Physical AI**         | Formal Verification → RLVR → 4-Gate Datasets → SLMs | [RLVR, Datasets & SLMs](./rlvr-and-slm.md), [AI Agents & MCP ({{metrics.mcpTools}} tools)](./ai-agents.md), [Nelson-Oppen {{metrics.theoryOracles}} Oracles](/architecture/theory-coordinator) |
 
 ---
 
@@ -31,7 +40,7 @@ flowchart LR
     A["Architecture & Requirements<br/>(SysML v2 / ReqIF / OSCAL / OWL2)"] <-->|"Bidirectional TGG"| P["1D & Multibody Physics<br/>(Modelica / Simulink / PSCAD)"]
     P <-->|"Dynamic Kinematic & CSG Binding"| G["3D CAD, Metrology & Robotics<br/>(STEP / QIF / OpenSCAD / URDF)"]
     P <-->|"ROM Surrogates & Field Coupling"| C["Continuum CAE, Process & Bio/Med<br/>(FEA / CFD / OLGA / DICOM-RT)"]
-    A & P & G & C -->|"22 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
+    A & P & G & C -->|"{{metrics.theoryOracles}} Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
     M["AI Agents (@modelscript/mcp)"] <-->|"Closed-Loop Synthesis"| P & V
 ```
 
@@ -62,9 +71,9 @@ Each language grammar compiles ahead-of-time via `@modelscript/dsl` (`buildParse
 
 Keep system architecture, electronics, CAD, and physics in permanent synchronization. Declarative Double-Pushout (DPO) Triple Graph Grammar rules propagate architectural changes (`SysML v2`) forward into physical simulation models (`Modelica`, `SPICE`, `STEP`), while back-annotating numerical sizing results back into system requirements — verified for confluence via static Critical Pair Analysis (CPA).
 
-### 4. Nelson-Oppen Multi-Theory Formal Verification (22 Theory Oracles)
+### 4. Nelson-Oppen Multi-Theory Formal Verification ({{metrics.theoryOracles}} Theory Oracles)
 
-Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson-Oppen coordinator (`@modelscript/runtime`) that exchanges equality facts, interval contractors, and conflict clauses across **22 specialized domain theory oracles**:
+Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson-Oppen coordinator (`@modelscript/runtime`) that exchanges equality facts, interval contractors, and conflict clauses across **{{metrics.theoryOracles}} specialized domain theory oracles**:
 
 1. **Ontology Theory (`OntologyTheoryOracle`)** — OWL2 Description Logic ($\mathcal{SROIQ}$) subsumption and disjointness
 2. **Interval Constraint Theory (`ConstraintTheoryOracle`)** — SysML v2 / KerML HC4 revise and $\delta$-complete contractors

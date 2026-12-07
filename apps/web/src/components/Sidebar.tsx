@@ -1020,11 +1020,15 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   const hasMlArena = useFeatureFlag("ml_arena");
   const hasFeeds = useFeatureFlag("feeds_page");
   const hasExplore = useFeatureFlag("explore_page");
+  const hasEncyclopedia = useFeatureFlag("encyclopedia");
+  const hasQa = useFeatureFlag("qa_portal");
   const hasSocial = useFeatureFlag("community_social");
   const hasOpenData = useFeatureFlag("public_open_data");
   const hasSignup = useFeatureFlag("user_signup");
   const branding = useInstanceBranding();
-  const version = (branding.buildVersion || MODELSCRIPT_VERSION).replace(/^v/i, "");
+  const rawVersion = (branding.buildVersion || MODELSCRIPT_VERSION).trim();
+  const shaMatch = rawVersion.match(/^(?:sha-|git-sha-)([0-9a-f]{7})[0-9a-f]*$/i);
+  const versionLabel = shaMatch ? shaMatch[1] : `v${rawVersion.replace(/^v/i, "")}`;
   const customLogoSrc = theme === "dark" ? branding.brandLogoDarkUrl || branding.brandLogoUrl : branding.brandLogoUrl;
   const docsBase = (branding.docsBaseUrl || "").trim().replace(/\/+$/, "");
   const nodeDomainLabel = React.useMemo(() => {
@@ -1073,8 +1077,12 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   if (hasReferences) {
     registryLinks.push({ to: "/references", icon: BookIcon, label: "References" });
   }
-  registryLinks.push({ to: "/wiki", icon: BookIcon, label: "Encyclopedia" });
-  registryLinks.push({ to: "/qa", icon: CommentDiscussionIcon, label: "Q&A" });
+  if (hasEncyclopedia) {
+    registryLinks.push({ to: "/wiki", icon: BookIcon, label: "Encyclopedia" });
+  }
+  if (hasQa) {
+    registryLinks.push({ to: "/qa", icon: CommentDiscussionIcon, label: "Q&A" });
+  }
   if (hasCae) {
     registryLinks.push({ to: "/jobs", icon: ServerIcon, label: "Jobs" });
   }
@@ -1590,7 +1598,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
           <Link to="/cookies">Cookies</Link>
           <span>·</span>
           <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">
-            ModelScript v{version}
+            ModelScript {versionLabel}
           </a>
         </SidebarLegalFooter>
       </FooterSection>

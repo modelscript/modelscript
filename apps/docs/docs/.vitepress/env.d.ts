@@ -21,12 +21,13 @@ declare const __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: boolean;
 declare const __FEATURE_FLAG_HOME_THREAD__: boolean;
 declare const __FEATURE_FLAG_HOME_EDITOR_INSTALL__: boolean;
 declare const __FEATURE_FLAG_SANDBOX_RLVR_SLM__: boolean;
+declare const __FEATURE_FLAG_HPC_MODE__: boolean;
 declare const __FEATURE_FLAG_SANDBOX_AGENT_CHAT__: boolean;
 declare const __FEATURE_FLAG_SANDBOX_AGENT_JSON__: boolean;
 declare const __FEATURE_FLAG_CAD_VARIABLE_BINDINGS__: boolean;
 declare const __FEATURE_FLAG_PRICING__: boolean;
+declare const __FEATURE_FLAG_ENTERPRISE__: boolean;
 declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
-declare const __APP_VERSION__: string;
 
 declare module "virtual:modelscript-language-ui" {
   import type { EditorLanguageUiRegistry } from "@modelscript/editor";

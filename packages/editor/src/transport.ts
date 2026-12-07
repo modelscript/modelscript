@@ -74,24 +74,32 @@ export function createHttpLspTransport(endpoint = "/__editor/lsp"): EditorLspTra
       return post(method, params) as Promise<R>;
     },
     sendNotification(method: string, params?: unknown): void {
-      void post(method, params).then(() => {
-        if (method === "textDocument/didOpen" || method === "textDocument/didChange") {
-          const td = (params as { textDocument?: { uri?: string } } | undefined)?.textDocument;
-          const docUri = td?.uri;
-          if (docUri) {
-            void post("textDocument/diagnostic", { textDocument: { uri: docUri } }).then((diags) => {
-              if (Array.isArray(diags)) {
-                const payload = { uri: docUri, diagnostics: diags };
-                lastDiagnosticsByUri.set(docUri, payload);
-                emitNotification("textDocument/publishDiagnostics", payload);
-              }
-            });
+      void post(method, params)
+        .then(() => {
+          if (method === "textDocument/didOpen" || method === "textDocument/didChange") {
+            const td = (params as { textDocument?: { uri?: string } } | undefined)?.textDocument;
+            const docUri = td?.uri;
+            if (docUri) {
+              void post("textDocument/diagnostic", { textDocument: { uri: docUri } })
+                .then((diags) => {
+                  if (Array.isArray(diags)) {
+                    const payload = { uri: docUri, diagnostics: diags };
+                    lastDiagnosticsByUri.set(docUri, payload);
+                    emitNotification("textDocument/publishDiagnostics", payload);
+                  }
+                })
+                .catch((err) => {
+                  console.warn("[LSP] diagnostic notification failed:", err);
+                });
+            }
+          } else if (method === "textDocument/didClose") {
+            const td = (params as { textDocument?: { uri?: string } } | undefined)?.textDocument;
+            if (td?.uri) lastDiagnosticsByUri.delete(td.uri);
           }
-        } else if (method === "textDocument/didClose") {
-          const td = (params as { textDocument?: { uri?: string } } | undefined)?.textDocument;
-          if (td?.uri) lastDiagnosticsByUri.delete(td.uri);
-        }
-      });
+        })
+        .catch((err) => {
+          console.warn(`[LSP] notification '${method}' failed:`, err);
+        });
     },
     onNotification(method: string, handler: (params: unknown) => void) {
       let set = listeners.get(method);

@@ -1,9 +1,9 @@
 ---
-title: "PLS-CADD Overhead Transmission Line Design (.pol, .loa, .plscadd)"
-description: "The @modelscript/plscadd package provides native parsing, catenary sag-tension & span impedance calculations, static diagnostics, DAE lowering, and TGG synchronization for PLS-CADD overhead line models."
+title: "PLS-CADD-Compatible Overhead Transmission Line Design (.pol, .loa, .plscadd)"
+description: "The @modelscript/plscadd package provides native parsing, catenary sag-tension & span impedance calculations, static diagnostics, DAE lowering, and TGG synchronization for PLS-CADD-compatible overhead line models."
 ---
 
-# PLS-CADD Overhead Transmission Line Design (`.pol`, `.loa`, `.plscadd`)
+# PLS-CADD-Compatible Overhead Transmission Line Design (`.pol`, `.loa`, `.plscadd`)
 
 The `@modelscript/plscadd` package (`languages/plscadd`) provides native support for **PLS-CADD** overhead transmission line structural and electrical design files (`.pol`, `.loa`, `.plscadd`). It parses tower/pole structures, conductor spans, and weather load cases, computes parabolic sag-tension and span impedance, and lowers transmission line parameters into `DAEBuilder`.
 

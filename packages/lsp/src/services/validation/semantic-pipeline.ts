@@ -9,6 +9,7 @@ import type { LanguagePlugin } from "../../registry/LanguageRegistry.js";
 import { computeTreeEdit } from "../../utils/ast-utils.js";
 import {
   deduplicateAllDiagnostics,
+  normalizeModelicaDiagnosticCode,
   SemanticDiagnosticLineIndex,
   tryDeduplicateOrMergeSemanticDiagnostic,
 } from "../diagnostic-dedup.js";
@@ -416,6 +417,7 @@ export async function runUnifiedSemanticPipelineImpl(
     let changedNames: Set<string> | null = null;
     let structuralChangedIds: Set<number> | null = null;
 
+    let actualEditRangesForInvalidation: { startOffset: number; endOffset: number; delta?: number }[] | undefined;
     if (wsIndex) {
       if (textChanged) {
         let actualEditRanges: { startOffset: number; endOffset: number; delta?: number }[] | undefined = editRanges;
@@ -435,6 +437,7 @@ export async function runUnifiedSemanticPipelineImpl(
             ];
           }
         }
+        actualEditRangesForInvalidation = actualEditRanges;
 
         if (typeof wsIndex.has === "function") {
           if (wsIndex.has(effectiveUri)) {
@@ -449,12 +452,16 @@ export async function runUnifiedSemanticPipelineImpl(
         ctx.workspaceManager.documentInstances.delete(uri);
         ctx.workspaceManager.documentInstances.delete(effectiveUri);
         ctx.lastIndexedText.set(effectiveUri, text);
-        const activeEngine = asValidationEngineOps(plugin?.queryEngine ?? ctx.workspaceManager.getQueryEngine(langId));
-        if (activeEngine && typeof activeEngine.disposeDocument === "function") {
-          activeEngine.disposeDocument(effectiveUri);
-          activeEngine.disposeDocument(uri);
-          const effNorm = effectiveUri.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
-          activeEngine.disposeDocument(effNorm);
+        if (!actualEditRanges || actualEditRanges.length === 0) {
+          const activeEngine = asValidationEngineOps(
+            plugin?.queryEngine ?? ctx.workspaceManager.getQueryEngine(langId),
+          );
+          if (activeEngine && typeof activeEngine.disposeDocument === "function") {
+            activeEngine.disposeDocument(effectiveUri);
+            activeEngine.disposeDocument(uri);
+            const effNorm = effectiveUri.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+            activeEngine.disposeDocument(effNorm);
+          }
         }
       }
 
@@ -464,6 +471,33 @@ export async function runUnifiedSemanticPipelineImpl(
       changedIds = changedIdsObj ? changedIdsObj.changedIds : null;
       structuralChangedIds = changedIdsObj?.structuralChangedIds ?? null;
       changedNames = typeof wsIndex.takeGlobalChangedNames === "function" ? wsIndex.takeGlobalChangedNames() : null;
+
+      if (textChanged && actualEditRangesForInvalidation && actualEditRangesForInvalidation.length > 0) {
+        const curUnified = ctx.workspaceManager.unifiedWorkspace?.getIndex?.();
+        const effNorm = effectiveUri.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+        const docSymIds =
+          curUnified?.symbolsByResource?.get(effectiveUri) ??
+          curUnified?.symbolsByResource?.get(effNorm) ??
+          curUnified?.symbolsByResource?.get(uri);
+        if (docSymIds && curUnified?.symbols) {
+          if (!changedIds) changedIds = new Set<number>();
+          if (!structuralChangedIds) structuralChangedIds = new Set<number>();
+          for (const symId of docSymIds) {
+            const sym = curUnified.symbols.get(symId);
+            if (!sym) continue;
+            const sStart = sym.startOffset ?? 0;
+            const sEnd = sym.endOffset ?? text.length;
+            for (const r of actualEditRangesForInvalidation) {
+              const rEnd = Math.max(r.endOffset, r.startOffset + Math.max(0, r.delta ?? 0));
+              if (sStart <= rEnd && sEnd >= r.startOffset) {
+                changedIds.add(symId);
+                structuralChangedIds.add(symId);
+                break;
+              }
+            }
+          }
+        }
+      }
     } else if (textChanged && (plugin?.languageDef as LanguageDefIndexingLike | undefined)?.indexing?.indexFile) {
       ctx.indexNativeDslDocument(effectiveUri, text, plugin?.id ?? langId, plugin?.languageDef);
       ctx.workspaceManager.workspaceInstances.delete(uri);
@@ -501,6 +535,19 @@ export async function runUnifiedSemanticPipelineImpl(
       } else if (textChanged && typeof engineOps?.updateIndex === "function") {
         engineOps.updateIndex(unifiedIndex);
       }
+      if (
+        changedNames &&
+        changedNames.size > 0 &&
+        engineOps &&
+        "invalidate" in engineOps &&
+        typeof (engineOps as { invalidate?: unknown }).invalidate === "function"
+      ) {
+        (engineOps as { invalidate: (ids: number[], structIds?: Set<number>, names?: Set<string>) => void }).invalidate(
+          [],
+          undefined,
+          changedNames,
+        );
+      }
       if (typeof engineOps?.updateTree === "function") {
         engineOps.updateTree(cstTreeWrapper);
       }
@@ -532,8 +579,7 @@ export async function runUnifiedSemanticPipelineImpl(
       ctx.populateClassWrappers(effectiveUri, uri, unifiedIndex, engine, context);
     }
 
-    await yieldToEventLoop();
-    if (isStale()) return;
+    if (await yieldAndCheckStale()) return;
 
     // ── Step 4: Preflight Cache Hydration ────────────────────────────────
     const resourceSymbolIds = unifiedIndex.symbolsByResource?.get(effectiveUri);
@@ -615,7 +661,7 @@ export async function runUnifiedSemanticPipelineImpl(
         else if (d.severity === "info") severity = DiagnosticSeverity.Information;
         else if (d.severity === "hint") severity = DiagnosticSeverity.Hint;
 
-        const diagCode = d.code ?? d.lintName;
+        const diagCode = normalizeModelicaDiagnosticCode(d.code ?? d.lintName, langId);
         const ruleSlug = d.rule ?? d.lintName;
         const tags = mapDiagnosticTags(d.tags, ruleSlug, d.message);
         const relatedInformation = normalizeRelatedInformation(
@@ -682,8 +728,12 @@ export async function runUnifiedSemanticPipelineImpl(
         : dedupedEarly,
       { text: currentText, langId, uri },
     );
+    ctx.lastSemanticDiagnostics.set(uri, earlyDiags);
     ctx.connection.sendDiagnostics({ uri, diagnostics: earlyDiags });
-    ctx.sendProjectTreeChanged(uri);
+
+    await yieldToEventLoop();
+    lastYieldAt = performance.now();
+    if (isStale()) return;
 
     // ── Step 6: Domain Post-Validation Hooks ──────────────────────────────
     if (plugin?.customHandlers?.postValidate && textDocument) {
@@ -797,15 +847,13 @@ export async function runUnifiedSemanticPipelineImpl(
       isStale,
     });
     if (isStale()) return;
-    ctx.lastSemanticDiagnostics.set(uri, finalSemanticDiags);
-    const rawDiagnostics = [...baseDiagnostics, ...finalSemanticDiags];
+    const filteredFinalSemantic = ctx.filterPendingStdlibDiagnostics
+      ? ctx.filterPendingStdlibDiagnostics(finalSemanticDiags, langId, currentText)
+      : finalSemanticDiags;
+    ctx.lastSemanticDiagnostics.set(uri, filteredFinalSemantic);
+    const rawDiagnostics = [...baseDiagnostics, ...filteredFinalSemantic];
     const dedupedFinal = deduplicateAllDiagnostics(rawDiagnostics);
-    const diagnostics = ctx.applyDiagnosticFilters(
-      ctx.filterPendingStdlibDiagnostics
-        ? ctx.filterPendingStdlibDiagnostics(dedupedFinal, langId, currentText)
-        : dedupedFinal,
-      { text: currentText, langId, uri },
-    );
+    const diagnostics = ctx.applyDiagnosticFilters(dedupedFinal, { text: currentText, langId, uri });
     const unchangedFromEarly =
       diagnostics.length === earlyDiags.length &&
       diagnostics.every((d, i) => {
@@ -820,8 +868,8 @@ export async function runUnifiedSemanticPipelineImpl(
       });
     if (!unchangedFromEarly) {
       ctx.connection.sendDiagnostics({ uri, diagnostics });
-      ctx.sendProjectTreeChanged(uri);
     }
+    ctx.sendProjectTreeChanged(uri);
 
     if (textChanged || (changedNames && changedNames.size > 0)) {
       ctx.scheduleCrossLanguageRevalidation(effectiveUri);

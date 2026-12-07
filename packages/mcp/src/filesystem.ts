@@ -21,14 +21,18 @@ export interface FileSystem {
 export interface NodeFileSystemOptions {
   /** Optional explicit workspace root confining all filesystem reads/stats. */
   workspaceRoot?: string | undefined;
+  /** Explicitly opt out of default `process.cwd()` confinement when no workspace root is configured. */
+  allowUnconfined?: boolean | undefined;
 }
 
 export class NodeFileSystem implements FileSystem {
   private readonly configuredWorkspaceRoot: string | undefined;
+  private readonly allowUnconfined: boolean;
 
   constructor(options?: string | NodeFileSystemOptions) {
     const raw = typeof options === "string" ? options : options?.workspaceRoot;
     this.configuredWorkspaceRoot = raw && raw.trim() !== "" ? resolve(raw.trim()) : undefined;
+    this.allowUnconfined = typeof options === "object" && options !== null ? Boolean(options.allowUnconfined) : false;
   }
 
   private getEffectiveWorkspaceRoot(): string | undefined {
@@ -43,7 +47,10 @@ export class NodeFileSystem implements FileSystem {
     if (envRoot && envRoot.trim() !== "") {
       return resolve(envRoot.trim());
     }
-    return undefined;
+    if (this.allowUnconfined || process.env["MSX_MCP_ALLOW_UNCONFINED_FS"] === "1") {
+      return undefined;
+    }
+    return process.cwd();
   }
 
   private resolveConfinedPath(targetPath: string): string {

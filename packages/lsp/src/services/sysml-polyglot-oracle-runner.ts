@@ -85,11 +85,15 @@ export interface OracleRunnerValidationServiceLike {
     ReadonlyMap<string, ReadonlyMap<string, DaeVerificationEntryOracleLike>> | undefined;
 }
 
+/** Default maximum number of document reports retained in `SysmlPolyglotOracleRunner`'s LRU cache. */
+export const DEFAULT_MAX_ORACLE_CACHE_ENTRIES = 256;
+
 /** Constructor options for {@link SysmlPolyglotOracleRunner}. */
 export interface SysmlPolyglotOracleRunnerOptions {
   workspaceManager?: OracleRunnerWorkspaceManagerLike | undefined;
   validationService?: OracleRunnerValidationServiceLike | undefined;
   customOracles?: PolyglotOracle[] | undefined;
+  maxCacheEntries?: number | undefined;
 }
 
 /** Options for {@link SysmlPolyglotOracleRunner.verifyDocument}. */
@@ -500,6 +504,7 @@ export class SysmlPolyglotOracleRunner {
   private readonly customOracles: PolyglotOracle[] = [];
   private readonly cache = new Map<string, CachedPolyglotCegarEntry>();
   private readonly linkedUrisByDoc = new Map<string, Set<string>>();
+  private readonly maxCacheEntries: number;
   private lastQdb: QueryDB | undefined;
 
   /** Built-in Tier 3 oracle resolving undecided variables via workspace twin/TGG metadata. */
@@ -510,6 +515,8 @@ export class SysmlPolyglotOracleRunner {
   constructor(options: SysmlPolyglotOracleRunnerOptions = {}) {
     this.workspaceManager = options.workspaceManager;
     this.validationService = options.validationService;
+    const rawMax = options.maxCacheEntries ?? DEFAULT_MAX_ORACLE_CACHE_ENTRIES;
+    this.maxCacheEntries = Number.isFinite(rawMax) ? Math.max(0, Math.floor(rawMax)) : DEFAULT_MAX_ORACLE_CACHE_ENTRIES;
     if (options.customOracles) {
       for (const oracle of options.customOracles) {
         this.registerOracle(oracle);
@@ -597,14 +604,31 @@ export class SysmlPolyglotOracleRunner {
       ...(options.scopeFilter !== undefined ? { scopeFilter: options.scopeFilter } : {}),
     });
 
-    this.cache.set(normDocUri, { report, timestamp: Date.now() });
-    this.linkedUrisByDoc.set(normDocUri, linkedUris);
+    this.cache.delete(normDocUri);
+    if (this.maxCacheEntries > 0) {
+      this.cache.set(normDocUri, { report, timestamp: Date.now() });
+      this.linkedUrisByDoc.set(normDocUri, linkedUris);
+      while (this.cache.size > this.maxCacheEntries) {
+        const oldestUri = this.cache.keys().next().value;
+        if (oldestUri === undefined) break;
+        this.cache.delete(oldestUri);
+        this.linkedUrisByDoc.delete(oldestUri);
+      }
+    } else {
+      this.linkedUrisByDoc.delete(normDocUri);
+    }
     return report;
   }
 
   /** Returns the cached {@link PolyglotCegarReport} for `docUri`, if present. */
   public getCachedReport(docUri: string): PolyglotCegarReport | undefined {
-    return this.cache.get(normalizeUri(docUri))?.report;
+    const normDocUri = normalizeUri(docUri);
+    const entry = this.cache.get(normDocUri);
+    if (!entry) return undefined;
+    // Refresh Map-order LRU position on cache hit
+    this.cache.delete(normDocUri);
+    this.cache.set(normDocUri, entry);
+    return entry.report;
   }
 
   /**

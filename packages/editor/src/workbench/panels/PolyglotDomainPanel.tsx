@@ -2758,6 +2758,29 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
     [props.onCodeChange, props.onRevealLine, props.onUpdateProjectFile, editorHost.isFeatureEnabled, normalizedDialect],
   );
 
+  const sysmlLines = useMemo(() => debouncedCode.split("\n"), [debouncedCode]);
+  const isSysmlDialect = normalizedDialect === "sysml2" || normalizedDialect === "sysml";
+  const effectiveDslHost = useMemo(
+    () =>
+      isSysmlDialect
+        ? {
+            ...dslHost,
+            renderVariantsPanel: () => (
+              <RequirementsOntologyInspector
+                code={debouncedCode}
+                lines={sysmlLines}
+                colorMode={props.colorMode}
+                projectFiles={props.projectFiles}
+                defaultSubView="seasonal"
+                variantsOnly
+                onRevealLine={props.onRevealLine}
+              />
+            ),
+          }
+        : dslHost,
+    [isSysmlDialect, dslHost, debouncedCode, sysmlLines, props.colorMode, props.projectFiles, props.onRevealLine],
+  );
+
   if (!isVisible) {
     return null;
   }
@@ -2775,7 +2798,7 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
         mode="inspector"
         documentUri={props.documentUri}
         projectFiles={props.projectFiles}
-        host={dslHost}
+        host={effectiveDslHost}
       />
     );
   }

@@ -11,6 +11,10 @@
   --ms-accent-strength: 100%;
 }
 
+.VPNavBarTitle .logo {
+  border-radius: 12%;
+}
+
 .VPNavBar:not(.home.top),
 .VPNavBar.has-sidebar {
   background: color-mix(in srgb, var(--vp-c-bg) 82%, transparent) !important;

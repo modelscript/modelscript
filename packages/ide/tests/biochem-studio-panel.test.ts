@@ -287,7 +287,7 @@ describe("BioChem Studio Webview Panel (renderBioChemStudioHtml & BioChemStudioP
     }
   });
 
-  it("registers modelscript.openBioChemStudio command in browser-client-main.ts and desktop-client-main.ts", () => {
+  it("registers modelscript.openBioChemStudio command in browser-client-main.ts and delegates via desktop-client-main.ts", () => {
     const browserMainSrc = fs.readFileSync(path.resolve(__dirname, "../src/browser-client-main.ts"), "utf8");
     const desktopMainSrc = fs.readFileSync(path.resolve(__dirname, "../src/desktop-client-main.ts"), "utf8");
 
@@ -297,9 +297,9 @@ describe("BioChem Studio Webview Panel (renderBioChemStudioHtml & BioChemStudioP
       "browser-client-main.ts must register modelscript.openBioChemStudio",
     );
     assert.ok(
-      desktopMainSrc.includes("modelscript.openBioChemStudio") &&
-        desktopMainSrc.includes("BioChemStudioPanel.createOrShow"),
-      "desktopMainSrc must register modelscript.openBioChemStudio",
+      desktopMainSrc.includes("./browserClientMain.js") &&
+        desktopMainSrc.includes("loadedSharedClient.activate(context)"),
+      "desktop-client-main.ts must delegate activation (including command registration) to browserClientMain.js",
     );
   });
 

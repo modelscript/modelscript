@@ -147,7 +147,7 @@ export const EditorFloatingDock: React.FC<EditorFloatingDockProps> = ({
             <img
               src={colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}
               alt="ModelScript"
-              style={{ height: 20, borderRadius: 4 }}
+              style={{ height: 20, borderRadius: "12%" }}
             />
           </a>
           <div

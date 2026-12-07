@@ -1,17 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { METRICS } from "../data/metrics";
 import { isHomePolyglotSandboxEnabled, isPricingEnabled } from "../data/feature-flags";
+import { METRICS } from "../data/metrics";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
-
-const appVersion = __APP_VERSION__;
 
 const { editorUrl } = useWorkbenchUrls();
 
 /** Launch announcement shown above the headline. */
-const LAUNCH_POST_URL = "/blog/2026-12-04-introducing-modelscript";
+const LAUNCH_POST_URL = "/blog/2026-12-07-introducing-modelscript";
 
 /** In-page anchor for the live sandbox rendered directly below the hero. */
 const SANDBOX_ANCHOR = "#polyglot-sandbox";
@@ -19,12 +17,12 @@ const SANDBOX_ANCHOR = "#polyglot-sandbox";
 /** Rotating completions for "One toolchain for every …". The first entry is the SSR / reduced-motion text. */
 const ROTATING_PHRASES = [
   "engineering model",
-  "Modelica model",
-  "SysML v2 architecture",
+  "SysML v2 requirement",
+  "Modelica system",
   "SPICE netlist",
   "KiCad board",
   "STEP assembly",
-  "PSS/E grid case",
+  "power grid case",
 ] as const;
 
 const HOLD_MS = 2600;
@@ -87,21 +85,18 @@ onBeforeUnmount(() => {
       <a class="hero-announce" :href="LAUNCH_POST_URL">
         <span class="hero-announce-tag">
           <MsIcon name="sparkles" :size="12" :stroke="2" />
-          v{{ appVersion }}
+          Launch
         </span>
         <span class="hero-announce-text">
-          <span class="hero-announce-lead">Unlocking Physical AI across {{ METRICS.languages }} formats.</span>
+          <span class="hero-announce-lead">ModelScript is now in public preview.</span>
           Read the launch post
         </span>
         <MsIcon name="arrowRight" :size="13" :stroke="2.1" class="hero-announce-arrow" />
       </a>
 
-      <h1
-        id="home-hero-title"
-        class="hero-title"
-        aria-label="One clean-room compiler for every engineering model — and verifiable Physical AI"
-      >
-        <span class="hero-title-lead" aria-hidden="true">One compiler for every</span>
+      <h1 id="home-hero-title" class="hero-title">
+        <span class="hero-sr-only">One toolchain for every engineering model and verifiable Physical AI.</span>
+        <span class="hero-title-lead" aria-hidden="true">One toolchain for every</span>
         <span class="hero-rotator" aria-hidden="true">
           <Transition name="hero-roll">
             <span :key="phraseIndex" class="hero-rotator-word">
@@ -113,9 +108,8 @@ onBeforeUnmount(() => {
       </h1>
 
       <p class="hero-subtitle">
-        Parse, simulate, and formally verify {{ METRICS.languages }} engineering formats with 93 clean-room standard
-        libraries and 22 theory oracles—from zero-install browser tabs and RLVR training clusters to air-gapped
-        sovereign enclaves. <strong>No vendor dongles, no sign-up, and your models never leave your machine.</strong>
+        Democratizing digital engineering and physical AI — from requirements to hardware.
+        <strong>Open AGPL-3.0 for the public commons; air-gapped appliances for regulated teams.</strong>
       </p>
 
       <div class="hero-actions">
@@ -144,11 +138,6 @@ onBeforeUnmount(() => {
           <span>Open the full Editor</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
-
-        <a class="hero-link" href="/guide/rlvr-and-slm">
-          <span>RLVR &amp; Datasets</span>
-          <MsIcon name="arrowRight" :size="14" :stroke="2.1" class="hero-btn-icon" />
-        </a>
       </div>
 
       <ul class="hero-meta">
@@ -156,13 +145,13 @@ onBeforeUnmount(() => {
           <MsIcon name="github" :size="14" :stroke="2" class="hero-meta-icon" />
           <span>
             Open source (AGPL-3.0) &amp;
-            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">Enterprise / Sovereign</a>
-            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">Enterprise / Sovereign</a>
+            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">Enterprise</a>
+            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">Enterprise</a>
           </span>
         </li>
         <li>
           <MsIcon name="box" :size="14" :stroke="2" class="hero-meta-icon" />
-          <span>93 clean-room stdlibs · Zero vendor dongles</span>
+          <span>{{ METRICS.cleanroomStdlibs }} clean-room stdlibs · Zero vendor dongles</span>
         </li>
         <li>
           <MsIcon name="shield" :size="14" :stroke="2" class="hero-meta-icon" />
@@ -286,6 +275,18 @@ onBeforeUnmount(() => {
 
 .hero-title-lead {
   display: block;
+}
+
+.hero-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .hero-title-tail {

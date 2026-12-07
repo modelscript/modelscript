@@ -1,11 +1,11 @@
 ---
 title: "RLVR, Certified Datasets & Compact Engineering SLMs"
-description: "Cross-format verifiable RLVR environments (@modelscript/rlvr-core, modelscript-rlvr), 4-gate certified pre/post-train datasets (msx dataset), and Dynamic-m Relational Zonotope SLMs—for open labs and air-gapped sovereign enclaves."
+description: "Cross-format verifiable RLVR environments (@modelscript/rlvr-core, modelscript-rlvr), 4-gate certified pre/post-train datasets (msx ml-dataset), and Dynamic-m Relational Zonotope SLMs—for open labs and air-gapped sovereign enclaves."
 ---
 
 # RLVR, Certified Datasets & Compact Engineering SLMs
 
-ModelScript pairs **Reinforcement Learning with Verifiable Rewards (RLVR)**, **4-gate formally certified dataset compilation**, and **Dynamic-$m$ Relational Zonotope Small Language Models (SLMs)** directly with its clean-room WebAssembly compiler, [93 built-in standard libraries](/guide/cleanroom-standard-libraries), and [22-oracle formal verifier](/architecture/theory-coordinator).
+ModelScript pairs **Reinforcement Learning with Verifiable Rewards (RLVR)**, **4-gate formally certified dataset compilation**, and **Dynamic-$m$ Relational Zonotope Small Language Models (SLMs)** directly with its clean-room WebAssembly compiler, [{{metrics.cleanroomStdlibs}} built-in standard libraries](/guide/cleanroom-standard-libraries), and [{{metrics.theoryOracles}}-oracle formal verifier](/architecture/theory-coordinator).
 
 ---
 
@@ -79,9 +79,9 @@ msx rlvr verify packages/examples/rlvr-active-filter --write-lock
 
 ---
 
-## 4. Formally Certified Pre-Train & Post-Train Datasets (`msx dataset`)
+## 4. Formally Certified Pre-Train & Post-Train Datasets (`msx ml-dataset`)
 
-Raw scraped engineering files often contain syntax errors, mismatched SI/imperial units, or structurally singular equations. `@modelscript/ml` and `msx dataset` treat **dataset construction as a formal compiler pass**:
+Raw scraped engineering files often contain syntax errors, mismatched SI/imperial units, or structurally singular equations. `@modelscript/ml` and `msx ml-dataset` treat **dataset construction as a formal compiler pass**:
 
 1. **Four-Gate Formal Certification per Example:**
    - **Gate 1 (`gate1GlrSyntax`):** Zero WASM GLR syntax errors.
@@ -114,9 +114,9 @@ msx ml-dataset diff ./shards-v1 ./shards-v2
 
 ## 6. Two Deployment Tracks: Open University Labs vs. Air-Gapped Enclaves
 
-| Dimension               | Public, University & Open Labs (`AGPL-3.0`)                                                                 | Corporate, Utility, Aerospace & Government Labs ([Air-Gapped Appliance](/guide/air-gapped-appliance))         |
-| :---------------------- | :---------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| **Execution Perimeter** | Browser WebGPU, local workstations, campus Slurm clusters, and **ModelScript Commons** _(entering preview)_ | Zero-egress Docker Compose or restricted Kubernetes (`AIRGAP_ENFORCED=true`, `NetworkPolicy` deny-all)        |
-| **Standard Libraries**  | Built-in 93 clean-room WASM libraries (zero commercial CAD/CAE seat licenses required)                      | Mounted read-only from SHA-256 verified `msx ci airgap-bundle --preset stdlib-core` (`503` fail-closed)       |
-| **Pre/Post-Train Data** | Open & crowdsourced Croissant/Zonotope shards + `sealed_test` RLVR suites _(Commons preview)_               | Internal ITAR, EAR, FERC CEII, NERC CIP, or proprietary vaults compiled via `msx dataset` with tenant RBAC    |
-| **Audit & Provenance**  | Public SHA-256 checksums, Croissant JSON-LD, and OpenAlex/DOI citations                                     | Offline Ed25519 licensing plus signed **NIST OSCAL**, **SARIF 2.1**, **NERC CIP**, and **FDA 21 CFR Part 11** |
+| Dimension               | Public, University & Open Labs (`AGPL-3.0`)                                                                      | Corporate, Utility, Aerospace & Government Labs ([Air-Gapped Appliance](/guide/air-gapped-appliance))         |
+| :---------------------- | :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| **Execution Perimeter** | Browser WebGPU, local workstations, campus Slurm clusters, and **ModelScript Commons** _(entering preview)_      | Zero-egress Docker Compose or restricted Kubernetes (`AIRGAP_ENFORCED=true`, `NetworkPolicy` deny-all)        |
+| **Standard Libraries**  | Built-in {{metrics.cleanroomStdlibs}} clean-room WASM libraries (zero commercial CAD/CAE seat licenses required) | Mounted read-only from SHA-256 verified `msx ci airgap-bundle --preset stdlib-core` (`503` fail-closed)       |
+| **Pre/Post-Train Data** | Open & crowdsourced Croissant/Zonotope shards + `sealed_test` RLVR suites _(Commons preview)_                    | Internal ITAR, EAR, FERC CEII, NERC CIP, or proprietary vaults compiled via `msx ml-dataset` with tenant RBAC |
+| **Audit & Provenance**  | Public SHA-256 checksums, Croissant JSON-LD, and OpenAlex/DOI citations                                          | Offline Ed25519 licensing plus signed **NIST OSCAL**, **SARIF 2.1**, **NERC CIP**, and **FDA 21 CFR Part 11** |

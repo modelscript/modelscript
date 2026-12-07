@@ -101,22 +101,27 @@ export function escapeHtml(unsafe: string): string {
  * injected analytics beacon script in the outer webview frame CSP.
  */
 export function patchWebviewPreHtml(html: string): string {
-  let out = html.replace(
-    "script-src 'sha256-TaWGDzV7c9rUH2q/5ygOyYUHSyHIqBMYfucPh3lnKvU=' 'self'",
-    "script-src 'unsafe-inline' 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com https://*.cloudflareinsights.com",
-  );
-  out = out.replace(
-    /script-src 'sha256-[A-Za-z0-9+/=]+' 'self'/g,
-    "script-src 'unsafe-inline' 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com https://*.cloudflareinsights.com",
-  );
+  const hasConnectSrc = /\bconnect-src\b/.test(html);
+  const scriptReplacement = hasConnectSrc
+    ? "script-src 'unsafe-inline' 'self' https://static.cloudflareinsights.com"
+    : "script-src 'unsafe-inline' 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com https://*.cloudflareinsights.com";
+
+  let out = html.replace("script-src 'sha256-TaWGDzV7c9rUH2q/5ygOyYUHSyHIqBMYfucPh3lnKvU=' 'self'", scriptReplacement);
+  out = out.replace(/script-src 'sha256-[A-Za-z0-9+/=]+' 'self'/g, scriptReplacement);
   out = out.replace(
     /script-src 'unsafe-inline' 'self'(?! https:\/\/static\.cloudflareinsights\.com)/g,
-    "script-src 'unsafe-inline' 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com https://*.cloudflareinsights.com",
+    scriptReplacement,
   );
 
   out = out.replace(
     /if \((?:hostname === "localhost" \|\| hostname === "127\.0\.0\.1" \|\| )?(?:location\.origin === parentOrigin \|\| )?hostname === parentOriginHash/g,
     'if (hostname === "localhost" || hostname === "127.0.0.1" || location.origin === parentOrigin || hostname === parentOriginHash',
+  );
+
+  // Prevent a racing Service Worker registration from hanging controllerchange forever (blank white webview)
+  out = out.replace(
+    "navigator.serviceWorker.addEventListener('controllerchange', r, { once: true });",
+    "navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }); setTimeout(r, 1500);",
   );
   return out;
 }
@@ -202,6 +207,7 @@ export function renderWorkbenchHtml(
     configurationDefaults: {
       "editor.codeLens": true,
       "editor.semanticHighlighting.enabled": true,
+      "workbench.iconTheme": "modelscript-file-icons",
       "security.workspace.trust.enabled": false,
       "security.workspace.trust.startupPrompt": "never",
       "security.workspace.trust.banner": "never",
@@ -332,6 +338,7 @@ export function renderWorkbenchHtml(
   config.configurationDefaults["security.workspace.trust.startupPrompt"] = "never";
   config.configurationDefaults["security.workspace.trust.banner"] = "never";
   config.configurationDefaults["editor.codeLens"] = true;
+  config.configurationDefaults["workbench.iconTheme"] = "modelscript-file-icons";
   var requestedTheme = null;
   try {
     var rawThemeParam = new URLSearchParams(location.search).get('theme');
@@ -1063,6 +1070,19 @@ export function resolveIdeServerDistFallbackAsset(
   } else if (filename === "occt-import-js.wasm") {
     contentType = "application/wasm";
     candidates = [resolve(repoRoot, "node_modules", "occt-import-js", "dist", "occt-import-js.wasm")];
+  } else if (filename === "modelscript-core.wasm") {
+    contentType = "application/wasm";
+    candidates = [resolve(repoRoot, "packages", "dsl", "dist", "modelscript-core.wasm")];
+  } else if (filename.endsWith(".tables.bin")) {
+    const langId = filename.slice(0, -".tables.bin".length);
+    if (!/^[a-zA-Z0-9_-]+$/.test(langId)) {
+      return null;
+    }
+    contentType = "application/octet-stream";
+    candidates = [
+      resolve(repoRoot, "languages", langId, "dist", "parser.tables.bin"),
+      resolve(repoRoot, "languages", langId, "parser.tables.bin"),
+    ];
   } else if (filename.endsWith(".wasm")) {
     const langId = filename.slice(0, -5);
     if (!/^[a-zA-Z0-9_-]+$/.test(langId)) {

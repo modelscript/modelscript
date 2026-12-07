@@ -32,7 +32,7 @@ test("Polyglot HPC Batch Sweep Engine & Slurm Array Sharding", async (t) => {
   await t.test("DOMAIN_SWEEP_TEMPLATES covers all prioritized tiers and template IDs", () => {
     const expectedIdsByTier: Record<DomainSweepTier, string[]> = {
       "1A": ["psse-n1", "pscad-scr-lvrt", "opendss-hosting"],
-      "1B": ["modelica-uq", "ssp-cosim-uq", "ampl-scenario-opt"],
+      "1B": ["modelica-uq", "ssp-cosim-uq", "ampl-scenario-opt", "rlvr-harness-train"],
       "2A": ["spice-pvt", "kicad-tolerance", "telecom-rf-siting"],
       "2B": ["olga-flow-assurance", "lps-surge"],
       "2C": ["adas-openscenario", "gensys-homologation", "cad-cae-parametric"],
@@ -56,7 +56,7 @@ test("Polyglot HPC Batch Sweep Engine & Slurm Array Sharding", async (t) => {
       }
     }
 
-    assert.strictEqual(DOMAIN_SWEEP_TEMPLATES.length, 17);
+    assert.strictEqual(DOMAIN_SWEEP_TEMPLATES.length, 18);
   });
 
   await t.test(
@@ -239,7 +239,7 @@ test("Polyglot HPC Batch Sweep Engine & Slurm Array Sharding", async (t) => {
 
     const tplRes = await request(app).get("/api/v1/cae/sweeps/templates").expect(200);
     assert.ok(Array.isArray(tplRes.body.templates));
-    assert.strictEqual(tplRes.body.templates.length, 17);
+    assert.strictEqual(tplRes.body.templates.length, 18);
 
     const submitRes = await request(app)
       .post("/api/v1/cae/sweeps/polyglot")

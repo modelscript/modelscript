@@ -13,6 +13,7 @@ import {
   parseDataPackageResources,
 } from "@modelscript/exchange";
 import type { LibraryDatabase } from "../database.js";
+import { canUserAccessPackage, optionalAuth } from "../middleware/auth-middleware.js";
 import type { LibraryStorage } from "../storage.js";
 import { getPackageVersionResources, resolveDataPackageLockfile } from "../util/datapackage-indexer.js";
 import { resolveFederatedPackageTarget } from "../util/federated-package.js";
@@ -275,6 +276,25 @@ export async function resolveCanonicalManifest(
  */
 export function packagesComplianceRouter(storage: LibraryStorage, database: LibraryDatabase): Router {
   const router = createRouter();
+  const guardComplianceAccess = (req: Request, res: Response, next: NextFunction): void => {
+    if (isScopeInvalid(req)) {
+      next("route");
+      return;
+    }
+    req.database = req.database ?? database;
+    const { name, version } = extractPkgAndVersion(req);
+    if (!name) {
+      next();
+      return;
+    }
+    optionalAuth(req, res, () => {
+      if (!canUserAccessPackage(database, name, req.user, version || undefined)) {
+        res.status(404).json({ error: `Package "${name}${version ? `@${version}` : ""}" not found` });
+        return;
+      }
+      next();
+    });
+  };
 
   /**
    * GET /api/v1/libraries/:name/:version/lockfile
@@ -291,6 +311,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
       "/:name/:version/export/lockfile",
       "/:scope/:name/:version/export/lockfile",
     ],
+    guardComplianceAccess,
     (req: Request, res: Response, next: NextFunction): void => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -324,6 +345,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
    */
   router.get(
     ["/:name/:version/sbom.json", "/:scope/:name/:version/sbom.json"],
+    guardComplianceAccess,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -608,6 +630,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
       "/:name/:version/provenance.intoto.jsonl",
       "/:scope/:name/:version/provenance.intoto.jsonl",
     ],
+    guardComplianceAccess,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -685,6 +708,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
    */
   router.get(
     ["/:name/:version/audit", "/:scope/:name/:version/audit"],
+    guardComplianceAccess,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);

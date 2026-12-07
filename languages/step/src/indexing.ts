@@ -2,6 +2,7 @@
 
 import type { DslIndexFileContext, SyntaxNode } from "@modelscript/dsl";
 import type { SymbolEntry, SymbolIndex, UnifiedWorkspace } from "@modelscript/runtime";
+import { synthesizeAnalyticStepMeshes } from "./analytic-fallback.js";
 import { extractStepAssembly } from "./assembly-extractor.js";
 import { assignOcctNodeNames, getOcct, occtMeshesToStepSolidMesh, type OcctMesh } from "./occt-tessellator.js";
 import type { StepAssemblyModel } from "./physical-data.js";
@@ -522,6 +523,9 @@ export async function indexStepDocument(
         } catch (e) {
           console.error(`[step] OCCT parse failed for ${uri}:`, e);
         }
+      }
+      if (meshes.length === 0) {
+        meshes = synthesizeAnalyticStepMeshes(text);
       }
     }
 

@@ -630,4 +630,27 @@ Q
     assert.ok(ruleNames.includes("PsseDyrRecordToPscadComponent"));
     assert.ok(ruleNames.includes("PssePortToPscadPort"));
   });
+
+  it("parses RAW files whose title lines contain unmatched apostrophes without multi-line string swallowing", () => {
+    const rawWithApostrophe = `0, 100.00, 32, 0, 1, 60.00 / PSS(R)E 32 RAW
+MODIFIED KUNDUR'S TWO-AREA TEST SYSTEM
+SECOND TITLE LINE WITH "UNMATCHED DOUBLE QUOTE
+     1,'1           ',  20.0000,3,   1,   1,   1,1.00000,  32.6732
+     2,'2           ',  20.0000,2,   1,   1,   1,1.00000,  21.6548
+ 0 /End of Bus data, Begin Load data
+     2,'1 ',1,   1,   1,  100.000,    20.000,     0.000,     0.000,     0.000,     0.000,   1,1
+ 0 /End of Load data, Begin Fixed shunt data
+ 0 /End of Fixed shunt data, Begin Generator data
+     1,'1 ',   105.000,    20.000,   600.000,     0.000,1.00000,     0,   900.000, 0.0, 0.25, 0.0, 0.0,1.0,1, 100.0, 900.0, 0.0, 1, 1.0
+ 0 /End of Generator data, Begin Branch data
+     1,     2,'1 ', 0.005, 0.05, 0.02, 200.0, 200.0, 200.0, 0.0, 0.0, 0.0, 0.0,1,1, 0.0, 1,1.0
+ 0 /End of Branch data
+Q
+`;
+    const parsed = parseRaw(rawWithApostrophe);
+    assert.equal(parsed.buses.size, 2);
+    assert.equal(parsed.loads.length, 1);
+    assert.equal(parsed.generators.length, 1);
+    assert.equal(parsed.branches.length, 1);
+  });
 });

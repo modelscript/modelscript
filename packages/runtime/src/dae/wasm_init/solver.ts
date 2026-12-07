@@ -66,32 +66,40 @@ function seedNonFiniteInitResiduals(
   };
 
   const unknownSet = new Set(unknownList.slice(0, nSolve));
+  const hadNonZeroStart = new Set<number>();
+  for (let i = 0; i < nSolve; i++) {
+    const id = unknownList[i]!;
+    if ((valuesByStringId[id] ?? 0) !== 0) {
+      hadNonZeroStart.add(id);
+    }
+  }
   const maxSeedPasses = Math.min(Math.max(eqPairs.length, 3), 10);
-  const propagateExplicitChain = (stopOnAllFinite: boolean): void => {
+  const propagateExplicitChain = (stopOnAllFinite: boolean, preserveNonZeroStarts: boolean): void => {
+    const tryAssign = (id: number, exprId: number): boolean => {
+      if (!unknownSet.has(id)) return false;
+      if (preserveNonZeroStarts && hadNonZeroStart.has(id)) return false;
+      const val = safeEvalInitRuntime(arena, exprId, valuesByStringId);
+      if (Number.isFinite(val) && valuesByStringId[id] !== val) {
+        valuesByStringId[id] = val;
+        return true;
+      }
+      return false;
+    };
+
     for (let pass = 0; pass < maxSeedPasses; pass++) {
       let progress = false;
       for (const eq of eqPairs) {
         const lhsKind = eq.lhs >= 0 ? arena.getExprKind(eq.lhs) : -1;
         const rhsKind = eq.rhs >= 0 ? arena.getExprKind(eq.rhs) : -1;
         if (lhsKind === ExprKind.Name) {
-          const id = arena.getExprData1(eq.lhs);
-          if (unknownSet.has(id)) {
-            const val = safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
-            if (Number.isFinite(val) && valuesByStringId[id] !== val) {
-              valuesByStringId[id] = val;
-              progress = true;
-            }
-            continue;
+          if (tryAssign(arena.getExprData1(eq.lhs), eq.rhs)) {
+            progress = true;
           }
+          continue;
         }
         if (rhsKind === ExprKind.Name) {
-          const id = arena.getExprData1(eq.rhs);
-          if (unknownSet.has(id)) {
-            const val = safeEvalInitRuntime(arena, eq.lhs, valuesByStringId);
-            if (Number.isFinite(val) && valuesByStringId[id] !== val) {
-              valuesByStringId[id] = val;
-              progress = true;
-            }
+          if (tryAssign(arena.getExprData1(eq.rhs), eq.lhs)) {
+            progress = true;
           }
         }
       }
@@ -104,7 +112,7 @@ function seedNonFiniteInitResiduals(
     if (initialStatus.maxAbs <= tol) return;
     const prev = new Float64Array(nSolve);
     for (let i = 0; i < nSolve; i++) prev[i] = valuesByStringId[unknownList[i]!] ?? 0;
-    propagateExplicitChain(false);
+    propagateExplicitChain(false, true);
     const afterStatus = computeMaxResidual();
     if (!afterStatus.finite || afterStatus.maxAbs >= initialStatus.maxAbs) {
       for (let i = 0; i < nSolve; i++) valuesByStringId[unknownList[i]!] = prev[i]!;
@@ -112,7 +120,10 @@ function seedNonFiniteInitResiduals(
     return;
   }
 
-  propagateExplicitChain(true);
+  propagateExplicitChain(true, true);
+  if (computeMaxResidual().finite) return;
+
+  propagateExplicitChain(true, false);
   if (computeMaxResidual().finite) return;
 
   // Break zero-division / domain singularities (e.g., p_s / (vps - vns) when vps=vns=0)

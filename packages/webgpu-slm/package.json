@@ -21,6 +21,14 @@
       "types": "./dist/data-parallel-worker.d.ts",
       "default": "./dist/data-parallel-worker.js"
     },
+    "./harness-worker": {
+      "types": "./dist/harness-worker.d.ts",
+      "default": "./dist/harness-worker.js"
+    },
+    "./verifier-worker": {
+      "types": "./dist/verifier-worker.d.ts",
+      "default": "./dist/verifier-worker.js"
+    },
     "./wasm": {
       "default": "./build/release.wasm"
     }

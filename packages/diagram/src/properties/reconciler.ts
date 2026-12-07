@@ -6,6 +6,7 @@
  * active input focus, text selection ranges, scroll positions, and details fold states.
  */
 
+import { invertSvgColors } from "../color-inversion.js";
 import { evaluatePropertyPredicate } from "../property-evaluator.js";
 import { validatePropertyValue } from "../property-validator.js";
 import type {
@@ -24,6 +25,7 @@ export interface PropertiesReconcilerState {
   activeTabId?: string;
   filterText?: string;
   conflictManager?: ConflictManager;
+  isDark?: boolean;
 }
 
 export interface PropertiesReconcilerHandlers {
@@ -139,9 +141,17 @@ export function reconcilePropertiesDOM(
   // Update Header contents in-place
   header.open = folds["info"] ?? true;
   const iconWrapper = header.querySelector<HTMLElement>(".ms-prop-icon-wrapper");
-  if (iconWrapper && data.iconSvg && iconWrapper.dataset["svgRaw"] !== data.iconSvg) {
-    iconWrapper.innerHTML = data.iconSvg;
-    iconWrapper.dataset["svgRaw"] = data.iconSvg;
+  const isDark =
+    state.isDark ??
+    (typeof document !== "undefined" &&
+      (document.body?.classList.contains("vscode-dark") ||
+        document.body?.classList.contains("vscode-high-contrast") ||
+        document.documentElement?.classList.contains("vscode-dark") ||
+        document.documentElement?.getAttribute("data-color-mode") === "dark"));
+  const iconCacheKey = data.iconSvg ? `${isDark ? "dark" : "light"}:${data.iconSvg}` : "";
+  if (iconWrapper && data.iconSvg && iconWrapper.dataset["svgRaw"] !== iconCacheKey) {
+    iconWrapper.innerHTML = isDark ? invertSvgColors(data.iconSvg, true) : data.iconSvg;
+    iconWrapper.dataset["svgRaw"] = iconCacheKey;
   }
   const typeDisplay = header.querySelector<HTMLElement>(".ms-prop-type-display");
   if (typeDisplay) {

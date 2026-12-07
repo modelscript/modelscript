@@ -1,7 +1,8 @@
 ---
 layout: page
-title: ModelScript Engineering Blog
-description: Engineering deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive ModelScript artifacts.
+title: ModelScript Research & Engineering Blog
+titleTemplate: false
+description: Deep dives on polyglot simulation, formal verification, and Physical AI — with runnable models in every post.
 ---
 
 <BlogIndex />

@@ -10,7 +10,7 @@ import {
   readBrowserFlagOverride,
 } from "@modelscript/editor/host";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import api from "./api";
+import { api } from "./api/client";
 import { useAuth } from "./AuthContext";
 import { isModelScriptOrgHost } from "./util/host-mode";
 
@@ -76,9 +76,12 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   inspector_repl: false,
   inspector_modelica_diagram: false,
   cad_variable_bindings: false,
+  cad_direct_editing: false,
   live_sim: false,
   feeds_page: false,
   explore_page: false,
+  encyclopedia: false,
+  qa_portal: false,
   right_panel_join: false,
   right_panel_topics: false,
   right_panel_who_to_follow: false,

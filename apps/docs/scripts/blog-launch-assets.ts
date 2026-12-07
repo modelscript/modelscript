@@ -20,7 +20,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 
 const docsRoot = path.resolve(import.meta.dirname, "..");
-const POST_SLUG = "2026-12-04-introducing-modelscript";
+const POST_SLUG = "2026-12-07-introducing-modelscript";
 const posterOutDir = path.join(docsRoot, "docs", "public", "blog", "assets", POST_SLUG);
 const benchOutFile = path.join(docsRoot, ".cache", "blog-bench", "browser-bench.json");
 

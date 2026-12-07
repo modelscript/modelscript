@@ -44,6 +44,7 @@ function testWgslShaders(): void {
     "CAUSAL_GQA_ATTN_WGSL",
     "SWIGLU_FWD_WGSL",
     "MASKED_XENT_LOSS_WGSL",
+    "MASKED_GRPO_DAPO_LOGITS_LOSS_WGSL",
     "GRPO_LOSS_WGSL",
     "ADAMW_STEP_WGSL",
     "GEMM_BWD_X_WGSL",
@@ -52,9 +53,11 @@ function testWgslShaders(): void {
     "ROPE_BWD_WGSL",
     "CAUSAL_GQA_ATTN_BWD_WGSL",
     "SWIGLU_BWD_WGSL",
+    "KV_CACHE_ATTN_DECODE_WGSL",
+    "LOGITS_SAMPLE_LOGPROB_WGSL",
   ];
 
-  assert.equal(Object.keys(ALL_SLM_WGSL_SHADERS).length, 15, "Expected 15 registered WGSL shaders");
+  assert.equal(Object.keys(ALL_SLM_WGSL_SHADERS).length, 18, "Expected 18 registered WGSL shaders");
 
   for (const key of expectedKeys) {
     const src = ALL_SLM_WGSL_SHADERS[key];
@@ -371,7 +374,7 @@ async function testWebGpuExecutor(wasm: SlmWasmHandle): Promise<void> {
   });
 
   const stats0 = executor.getStats();
-  assert.equal(stats0.compiledPipelines, 15, "All 15 WGSL shaders should compile into pipelines");
+  assert.equal(stats0.compiledPipelines, 18, "All 18 WGSL shaders should compile into pipelines");
   assert.ok(stats0.activationBufferBytes > 0, "Unified activation buffer must be planned via WASM");
   assert.equal(stats0.deviceLost, false);
 

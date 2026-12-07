@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express, { type Request, type Response, type Router } from "express";
+import { socialEngageLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { locationService } from "../../services/location.js";
 import { getClientIp } from "../../util/client-ip.js";
@@ -26,7 +27,11 @@ const AUDIT_LOG_SCHEMA = {
   },
 } as const;
 
-export function createAnalyticsAndAuditRouter({ database, featureFlagService }: AdminRouteContext): Router {
+export function createAnalyticsAndAuditRouter({
+  database,
+  featureFlagService,
+  verifyAdminSudo,
+}: AdminRouteContext): Router {
   const router = express.Router();
 
   const isAnalyticsEnabled = (): boolean => {
@@ -158,7 +163,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
       summary: "Redact expired audit log IP addresses",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       query: {
         type: "object",
         properties: {
@@ -188,11 +193,34 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
         },
       },
     },
-    ({ query, body, res, send }) => {
+    ({ req, query, body, res, send }) => {
       try {
-        const rawDays = body?.retentionDays ?? query.retentionDays;
-        const retentionDays = rawDays !== undefined ? Math.max(0, parseInt(String(rawDays), 10) || 0) : 30;
+        const rawDays = body?.retentionDays !== undefined ? body.retentionDays : query.retentionDays;
+        let retentionDays = 30;
+        if (rawDays !== undefined) {
+          const parsed = typeof rawDays === "number" ? rawDays : Number(String(rawDays).trim());
+          if (
+            rawDays === null ||
+            typeof rawDays === "boolean" ||
+            String(rawDays).trim() === "" ||
+            !Number.isInteger(parsed) ||
+            parsed < 0 ||
+            parsed > 36500
+          ) {
+            res.status(400).json({ error: "retentionDays must be an integer >= 0" });
+            return;
+          }
+          retentionDays = parsed;
+        }
         const result = database.purgeExpiredLogs(retentionDays);
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "admin.audit_logs_redacted",
+          resourceType: "audit_log",
+          resourceId: `retention:${retentionDays}d`,
+          ipAddress: getClientIp(req),
+          details: { retentionDays, ...result },
+        });
         const verification = database.verifyAuditLogChain();
         send(200, {
           success: true,
@@ -223,7 +251,11 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
       path: "/analytics/pageview",
       summary: "Record a privacy-preserving first-party page view beacon",
       tags: ["analytics"],
-      middleware: [requireAnalyticsEnabled, express.text({ type: ["application/json", "text/plain"], limit: "8kb" })],
+      middleware: [
+        socialEngageLimiter,
+        requireAnalyticsEnabled,
+        express.text({ type: ["application/json", "text/plain"], limit: "8kb" }),
+      ],
       validateRequestBody: false, // Body arrives as raw text/plain or JSON string parsed manually in handler
       body: {
         type: "object",
@@ -259,13 +291,22 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
         const rawBody: unknown = req.body;
         let parsedBody: Record<string, unknown> = {};
         if (typeof rawBody === "string" && rawBody.trim()) {
+          let decoded: unknown;
           try {
-            parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+            decoded = JSON.parse(rawBody);
           } catch {
-            parsedBody = { path: rawBody.trim() };
+            decoded = { path: rawBody.trim() };
           }
-        } else if (rawBody && typeof rawBody === "object") {
+          if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+            res.status(400).json({ error: "Malformed pageview payload" });
+            return;
+          }
+          parsedBody = decoded as Record<string, unknown>;
+        } else if (rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)) {
           parsedBody = rawBody as Record<string, unknown>;
+        } else if (rawBody !== undefined && rawBody !== "") {
+          res.status(400).json({ error: "Malformed pageview payload" });
+          return;
         }
 
         const rawPath =
@@ -350,7 +391,11 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
       path: "/analytics/client-error",
       summary: "Report a bounded client-side error beacon",
       tags: ["analytics"],
-      middleware: [requireAnalyticsEnabled, express.text({ type: ["application/json", "text/plain"], limit: "8kb" })],
+      middleware: [
+        socialEngageLimiter,
+        requireAnalyticsEnabled,
+        express.text({ type: ["application/json", "text/plain"], limit: "8kb" }),
+      ],
       validateRequestBody: false, // Body arrives as raw text/plain or JSON string parsed manually in handler
       body: {
         type: "object",
@@ -380,8 +425,13 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
         const rawBody: unknown = req.body;
         let parsedBody: Record<string, unknown> = {};
         if (typeof rawBody === "string" && rawBody.trim()) {
-          parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
-        } else if (rawBody && typeof rawBody === "object") {
+          const decoded: unknown = JSON.parse(rawBody);
+          if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+            res.status(400).json({ error: "Malformed client error report" });
+            return;
+          }
+          parsedBody = decoded as Record<string, unknown>;
+        } else if (rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)) {
           parsedBody = rawBody as Record<string, unknown>;
         }
 
@@ -616,7 +666,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
           geoipConfigured,
           geolocation: {
             dbLoaded: geoipConfigured,
-            fallbackActive: true,
+            fallbackActive: !geoipConfigured,
           },
           totals: {
             totalViews: summary.totalViews,
@@ -669,7 +719,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
       summary: "Prune aggregated page view analytics records",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [requireAnalyticsEnabled, adminAuth, express.json()],
+      middleware: [requireAnalyticsEnabled, adminAuth, express.json(), verifyAdminSudo],
       query: {
         type: "object",
         properties: {
@@ -700,8 +750,16 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
     },
     ({ req, query, body, res, send }) => {
       try {
-        const rawRetain = body?.retainDays ?? query.retainDays;
-        const retainDays = rawRetain !== undefined ? Math.max(0, parseInt(String(rawRetain), 10) || 0) : 90;
+        const rawRetain = body?.retainDays !== undefined ? body.retainDays : query.retainDays;
+        let retainDays = 90;
+        if (rawRetain !== undefined) {
+          const parsed = typeof rawRetain === "number" ? rawRetain : Number(String(rawRetain).trim());
+          if (String(rawRetain).trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > 36500) {
+            res.status(400).json({ error: "retainDays must be an integer >= 1" });
+            return;
+          }
+          retainDays = parsed;
+        }
 
         const result = database.prunePageAnalytics(retainDays);
 

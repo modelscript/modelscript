@@ -2243,7 +2243,10 @@ export function elaboratePrimitiveAndArray(
               attrExprId =
                 varType === VarType.Integer ? dae.addIntLiteral(parseInt(t, 10)) : dae.addRealLiteral(parseFloat(t));
             } else if (
-              (arg.name === "quantity" || arg.name === "unit" || arg.name === "displayUnit" || varType === VarType.String) &&
+              (arg.name === "quantity" ||
+                arg.name === "unit" ||
+                arg.name === "displayUnit" ||
+                varType === VarType.String) &&
               isSimpleQuotedStringLiteral(t)
             ) {
               attrExprId = dae.addExpression(ExprKind.StringLiteral, dae.interner.intern(t.slice(1, -1)));
@@ -2281,7 +2284,9 @@ export function elaboratePrimitiveAndArray(
                 }
                 isDaeVar =
                   isDottedT &&
-                  (dae.getVarIdxByName(resolvedT) >= 0 || dae.getVarIdxByName(`${resolvedT}[1]`) >= 0 || isArrayTarget(t));
+                  (dae.getVarIdxByName(resolvedT) >= 0 ||
+                    dae.getVarIdxByName(`${resolvedT}[1]`) >= 0 ||
+                    isArrayTarget(t));
                 if (isDaeVar && flattener.options.omcCompatibility) {
                   const directIdx = dae.getVarIdxByName(resolvedT);
                   const arrIdx = dae.getVarIdxByName(`${resolvedT}[1]`);
@@ -2359,30 +2364,84 @@ export function elaboratePrimitiveAndArray(
                     evalVal = evalVal[idxTuple[0]! - 1];
                   }
                 } else {
-                const isIfPrefix = t.startsWith("if") && (t.length === 2 || !isAsciiIdentContinue(t.charCodeAt(2)));
-                const isArrayCallPrefix = t.startsWith("array") && t.slice(5).trimStart().startsWith("(");
-                const shouldSkipPreEval =
-                  (flattener.options.omcCompatibility &&
-                    isIfPrefix &&
-                    (t.includes("flowDirection") || t.includes("allowFlowReversal")) &&
-                    arg.name !== "stateSelect" &&
-                    arg.name !== "fixed") ||
-                  (Boolean(dae.extensionMetadata?.["isOldFrontend"]) && arg.name === "start" && isArrayCallPrefix);
-                if (attrExprId === null && !shouldSkipPreEval) {
-                  try {
-                    const pkgScopeId = redeclPkgId ?? parentMods?.packageScopeId;
-                    const elemParentSymId = flattener.db.symbol(elemId)?.parentId;
-                    const scopeId = pkgScopeId ?? elemParentSymId;
-                    const attrPkgPrefix = pkgScopeId
-                      ? extractReplaceablePackagePrefix(t, flattener, dae, redeclPkgPrefix, parentMods, elemParentSymId)
-                      : null;
-                    const evalT = pkgScopeId && attrPkgPrefix ? t.slice(attrPkgPrefix.length + 1) : t;
-                    const refsDaeParamInRel =
-                      (evalT.includes("==") || evalT.includes("<>")) &&
-                      (() => {
-                        const ids = extractAsciiIdentifiers(evalT);
-                        if (ids.length === 0) return false;
-                        for (const id of ids) {
+                  const isIfPrefix = t.startsWith("if") && (t.length === 2 || !isAsciiIdentContinue(t.charCodeAt(2)));
+                  const isArrayCallPrefix = t.startsWith("array") && t.slice(5).trimStart().startsWith("(");
+                  const shouldSkipPreEval =
+                    (flattener.options.omcCompatibility &&
+                      isIfPrefix &&
+                      (t.includes("flowDirection") || t.includes("allowFlowReversal")) &&
+                      arg.name !== "stateSelect" &&
+                      arg.name !== "fixed") ||
+                    (Boolean(dae.extensionMetadata?.["isOldFrontend"]) && arg.name === "start" && isArrayCallPrefix);
+                  if (attrExprId === null && !shouldSkipPreEval) {
+                    try {
+                      const pkgScopeId = redeclPkgId ?? parentMods?.packageScopeId;
+                      const elemParentSymId = flattener.db.symbol(elemId)?.parentId;
+                      const scopeId = pkgScopeId ?? elemParentSymId;
+                      const attrPkgPrefix = pkgScopeId
+                        ? extractReplaceablePackagePrefix(
+                            t,
+                            flattener,
+                            dae,
+                            redeclPkgPrefix,
+                            parentMods,
+                            elemParentSymId,
+                          )
+                        : null;
+                      const evalT = pkgScopeId && attrPkgPrefix ? t.slice(attrPkgPrefix.length + 1) : t;
+                      const refsDaeParamInRel =
+                        (evalT.includes("==") || evalT.includes("<>")) &&
+                        (() => {
+                          const ids = extractAsciiIdentifiers(evalT);
+                          if (ids.length === 0) return false;
+                          for (const id of ids) {
+                            if (
+                              id === "if" ||
+                              id === "then" ||
+                              id === "else" ||
+                              id === "true" ||
+                              id === "false" ||
+                              id === "and" ||
+                              id === "or" ||
+                              id === "not"
+                            )
+                              continue;
+                            for (const startPfx of [effAttrPrefix, prefix]) {
+                              let p: string | undefined = startPfx;
+                              while (p !== undefined) {
+                                const cand = p ? `${p}.${id}` : id;
+                                const vIdx = dae.getVarIdxByName(cand);
+                                if (vIdx >= 0 && dae.getVarVariability(vIdx) !== Variability.Constant) {
+                                  return true;
+                                }
+                                const dot = p.lastIndexOf(".");
+                                p = dot !== -1 ? p.slice(0, dot) : p !== "" ? "" : undefined;
+                              }
+                            }
+                          }
+                          return false;
+                        })();
+                      const isRealNumericAttr =
+                        varType === VarType.Real &&
+                        (arg.name === "start" || arg.name === "min" || arg.name === "max" || arg.name === "nominal");
+                      const refsNonConstDaeVar = (() => {
+                        if (!isRealNumericAttr) return false;
+                        const dottedRefs = evalT.match(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+/g);
+                        if (dottedRefs) {
+                          for (const dr of dottedRefs) {
+                            const cand = resolveScopedName(dr, effAttrPrefix, dae);
+                            const vIdx =
+                              dae.getVarIdxByName(cand) >= 0 ? dae.getVarIdxByName(cand) : dae.getVarIdxByName(dr);
+                            if (
+                              vIdx >= 0 &&
+                              dae.getVarVariability(vIdx) !== Variability.Constant &&
+                              !dae.isVarFinal(vIdx)
+                            ) {
+                              return true;
+                            }
+                          }
+                        }
+                        for (const id of extractAsciiIdentifiers(evalT)) {
                           if (
                             id === "if" ||
                             id === "then" ||
@@ -2399,7 +2458,11 @@ export function elaboratePrimitiveAndArray(
                             while (p !== undefined) {
                               const cand = p ? `${p}.${id}` : id;
                               const vIdx = dae.getVarIdxByName(cand);
-                              if (vIdx >= 0 && dae.getVarVariability(vIdx) !== Variability.Constant) {
+                              if (
+                                vIdx >= 0 &&
+                                dae.getVarVariability(vIdx) !== Variability.Constant &&
+                                !dae.isVarFinal(vIdx)
+                              ) {
                                 return true;
                               }
                               const dot = p.lastIndexOf(".");
@@ -2409,175 +2472,177 @@ export function elaboratePrimitiveAndArray(
                         }
                         return false;
                       })();
-                    if (!refsDaeParamInRel) {
-                      evalVal = flattener.db.evaluate(evalT, scopeId ?? undefined);
-                      if (evalVal === null && evalT !== t) {
-                        evalVal = flattener.db.evaluate(t, scopeId ?? undefined);
+                      const skipCstNumForRealDiv =
+                        isRealNumericAttr && (evalT.includes("/") || t.includes("/") || refsNonConstDaeVar);
+                      if (!refsDaeParamInRel && !refsNonConstDaeVar) {
+                        evalVal = flattener.db.evaluate(evalT, scopeId ?? undefined);
+                        if (evalVal === null && evalT !== t) {
+                          evalVal = flattener.db.evaluate(t, scopeId ?? undefined);
+                        }
                       }
-                    }
-                    if (evalVal === null) {
-                      const encPkgId =
-                        pkgScopeId ??
-                        (elemParentSymId ? flattener.db.symbol(elemParentSymId)?.parentId : undefined) ??
-                        scopeId;
-                      const dbConst =
-                        (encPkgId ? lookupDbConstant(evalT, flattener.db, encPkgId) : null) ??
-                        (scopeId && scopeId !== encPkgId ? lookupDbConstant(evalT, flattener.db, scopeId) : null);
-                      if (dbConst !== null && dbConst.value !== undefined) {
-                        evalVal = dbConst.value;
+                      if (evalVal === null && !refsNonConstDaeVar) {
+                        const encPkgId =
+                          pkgScopeId ??
+                          (elemParentSymId ? flattener.db.symbol(elemParentSymId)?.parentId : undefined) ??
+                          scopeId;
+                        const dbConst =
+                          (encPkgId ? lookupDbConstant(evalT, flattener.db, encPkgId) : null) ??
+                          (scopeId && scopeId !== encPkgId ? lookupDbConstant(evalT, flattener.db, scopeId) : null);
+                        if (dbConst !== null && dbConst.value !== undefined) {
+                          evalVal = dbConst.value;
+                        }
                       }
-                    }
-                    if (evalVal === null) {
-                      evalVal = evaluateCSTNumber(evalT, undefined, scopeId ?? undefined, flattener.db, dae);
-                    }
-                    if (evalVal === null && evalT !== t) {
-                      evalVal = evaluateCSTNumber(t, undefined, scopeId ?? undefined, flattener.db, dae);
-                    }
-                    if (idxTuple.length > 0 && Array.isArray(evalVal)) {
-                      evalVal = evalVal[idxTuple[0]! - 1];
-                    }
-                    if (
-                      evalVal !== null &&
-                      flattener.options.omcCompatibility &&
-                      !dae.extensionMetadata?.["isOldFrontend"]
-                    ) {
-                      const idMatches = extractAsciiIdentifiers(t);
-                      if (idMatches.length > 0) {
-                        for (const id of idMatches) {
-                          if (id === "if" || id === "then" || id === "else" || id === "true" || id === "false")
-                            continue;
-                          let p: string | undefined = prefix;
-                          while (p) {
-                            const cand = `${p}.${id}`;
-                            const idx = dae.getVarIdxByName(cand);
-                            if (idx >= 0 && dae.getVarVariability(idx) === Variability.Parameter) {
-                              dae.setVarFinal(idx, true);
-                              break;
+                      if (evalVal === null && !skipCstNumForRealDiv) {
+                        evalVal = evaluateCSTNumber(evalT, undefined, scopeId ?? undefined, flattener.db, dae);
+                      }
+                      if (evalVal === null && evalT !== t && !skipCstNumForRealDiv) {
+                        evalVal = evaluateCSTNumber(t, undefined, scopeId ?? undefined, flattener.db, dae);
+                      }
+                      if (idxTuple.length > 0 && Array.isArray(evalVal)) {
+                        evalVal = evalVal[idxTuple[0]! - 1];
+                      }
+                      if (
+                        evalVal !== null &&
+                        flattener.options.omcCompatibility &&
+                        !dae.extensionMetadata?.["isOldFrontend"]
+                      ) {
+                        const idMatches = extractAsciiIdentifiers(t);
+                        if (idMatches.length > 0) {
+                          for (const id of idMatches) {
+                            if (id === "if" || id === "then" || id === "else" || id === "true" || id === "false")
+                              continue;
+                            let p: string | undefined = prefix;
+                            while (p) {
+                              const cand = `${p}.${id}`;
+                              const idx = dae.getVarIdxByName(cand);
+                              if (idx >= 0 && dae.getVarVariability(idx) === Variability.Parameter) {
+                                dae.setVarFinal(idx, true);
+                                break;
+                              }
+                              const dot = p.lastIndexOf(".");
+                              p = dot !== -1 ? p.substring(0, dot) : undefined;
                             }
-                            const dot = p.lastIndexOf(".");
-                            p = dot !== -1 ? p.substring(0, dot) : undefined;
-                          }
-                          const rootIdx = dae.getVarIdxByName(id);
-                          if (rootIdx >= 0 && dae.getVarVariability(rootIdx) === Variability.Parameter) {
-                            dae.setVarFinal(rootIdx, true);
+                            const rootIdx = dae.getVarIdxByName(id);
+                            if (rootIdx >= 0 && dae.getVarVariability(rootIdx) === Variability.Parameter) {
+                              dae.setVarFinal(rootIdx, true);
+                            }
                           }
                         }
                       }
-                    }
-                  } catch {
-                    evalVal = null;
-                  }
-                }
-                if (evalVal === null && !shouldSkipPreEval && t.includes("(") && t.endsWith(")")) {
-                  const parenIdx = t.indexOf("(");
-                  const fnCallName = t.substring(0, parenIdx).trim();
-                  const argsText = t.substring(parenIdx + 1, t.length - 1).trim();
-                  const prefixFnCallName = prefix ? `${prefix}.${fnCallName}` : fnCallName;
-                  const fnObj = dae.getFunction(fnCallName) || dae.getFunction(prefixFnCallName);
-                  if (fnObj) {
-                    const extFnObj = asExtDae(fnObj);
-                    extFnObj.wasCalled = true;
-                    if (extFnObj.symId) flattener.calledFunctionSymIds?.add(extFnObj.symId);
-                    const argParts = splitTopLevelArgs(argsText);
-                    const evalArgs: ArenaEvalArg[] = [];
-                    let allArgsOk = true;
-                    for (const ap of argParts) {
-                      const vIdx = dae.lookupVariable(ap);
-                      if (vIdx >= 0) {
-                        const sv = dae.getVarExpression(vIdx);
-                        const val = sv !== undefined && sv >= 0 ? evalDaeExpr(sv, dae) : dae.getVarStartValue(vIdx);
-                        if (val !== null && val !== undefined) {
-                          evalArgs.push(val as ArenaEvalArg);
-                          continue;
-                        }
-                      }
-                      const num = Number(ap);
-                      if (!isNaN(num)) {
-                        evalArgs.push(num);
-                        continue;
-                      }
-                      if (ap.startsWith("{") && ap.endsWith("}")) {
-                        const parsedArr = parseModelicaArrayArg(
-                          ap,
-                          dae,
-                          flattener,
-                          effAttrPrefix,
-                          flattener.currentClassId ?? undefined,
-                        );
-                        if (parsedArr != null) {
-                          evalArgs.push(parsedArr);
-                          continue;
-                        }
-                      }
-                      allArgsOk = false;
-                      break;
-                    }
-                    if (allArgsOk) {
-                      try {
-                        const resolvedFnName = dae.getFunction(fnCallName) ? fnCallName : prefixFnCallName;
-                        const fnInternId = dae.interner.intern(resolvedFnName);
-                        evalVal = evaluateArenaFunctionCall(
-                          dae,
-                          fnInternId,
-                          evalArgs,
-                          flattener.db,
-                          flattener.currentRootClassId ?? undefined,
-                        );
-                        if (!didSliceAttrText) {
-                          attrInvariantCache.set(arg, {
-                            isDaeVar,
-                            resolvedT,
-                            evalVal,
-                            hasEvalVal: true,
-                          });
-                        }
-                        if (idxTuple.length > 0 && Array.isArray(evalVal)) {
-                          evalVal = evalVal[idxTuple[0]! - 1];
-                        }
-                      } catch (err: unknown) {
-                        const diagErr = err as {
-                          code?: number;
-                          message?: string;
-                          range?: DaeDiagnosticRange;
-                        } | null;
-                        if (
-                          diagErr?.code === 4009 ||
-                          diagErr?.message?.includes("causes a cyclic dependency") ||
-                          diagErr?.message?.includes("assert triggered:") ||
-                          diagErr?.message?.includes("limit (--eval")
-                        ) {
-                          let compClause: SyntaxNode | null = elemCst;
-                          while (compClause && compClause.type !== "component_clause") {
-                            compClause = compClause.parent;
-                          }
-                          const diagNode = compClause ?? elemCst;
-                          const startB = diagErr.range?.startOffset ?? diagNode?.startIndex ?? diagNode?.startOffset;
-                          const endB = diagErr.range?.endOffset ?? diagNode?.endIndex ?? diagNode?.endOffset;
-                          dae.diagnostics.push({
-                            severity: "error",
-                            code: diagErr?.code ?? 0,
-                            message: diagErr.message ?? "",
-                            range: {
-                              startOffset: startB,
-                              endOffset: endB,
-                              startPosition: diagErr.range?.startPosition ?? diagNode?.startPosition,
-                              endPosition: diagErr.range?.endPosition ?? diagNode?.endPosition,
-                            },
-                          });
-                          return;
-                        }
-                        evalVal = null;
-                      }
+                    } catch {
+                      evalVal = null;
                     }
                   }
-                } else if (!didSliceAttrText && (attrExprId === null || evalVal !== null)) {
-                  attrInvariantCache.set(arg, {
-                    isDaeVar,
-                    resolvedT,
-                    evalVal,
-                    hasEvalVal: true,
-                  });
-                }
+                  if (evalVal === null && !shouldSkipPreEval && t.includes("(") && t.endsWith(")")) {
+                    const parenIdx = t.indexOf("(");
+                    const fnCallName = t.substring(0, parenIdx).trim();
+                    const argsText = t.substring(parenIdx + 1, t.length - 1).trim();
+                    const prefixFnCallName = prefix ? `${prefix}.${fnCallName}` : fnCallName;
+                    const fnObj = dae.getFunction(fnCallName) || dae.getFunction(prefixFnCallName);
+                    if (fnObj) {
+                      const extFnObj = asExtDae(fnObj);
+                      extFnObj.wasCalled = true;
+                      if (extFnObj.symId) flattener.calledFunctionSymIds?.add(extFnObj.symId);
+                      const argParts = splitTopLevelArgs(argsText);
+                      const evalArgs: ArenaEvalArg[] = [];
+                      let allArgsOk = true;
+                      for (const ap of argParts) {
+                        const vIdx = dae.lookupVariable(ap);
+                        if (vIdx >= 0) {
+                          const sv = dae.getVarExpression(vIdx);
+                          const val = sv !== undefined && sv >= 0 ? evalDaeExpr(sv, dae) : dae.getVarStartValue(vIdx);
+                          if (val !== null && val !== undefined) {
+                            evalArgs.push(val as ArenaEvalArg);
+                            continue;
+                          }
+                        }
+                        const num = Number(ap);
+                        if (!isNaN(num)) {
+                          evalArgs.push(num);
+                          continue;
+                        }
+                        if (ap.startsWith("{") && ap.endsWith("}")) {
+                          const parsedArr = parseModelicaArrayArg(
+                            ap,
+                            dae,
+                            flattener,
+                            effAttrPrefix,
+                            flattener.currentClassId ?? undefined,
+                          );
+                          if (parsedArr != null) {
+                            evalArgs.push(parsedArr);
+                            continue;
+                          }
+                        }
+                        allArgsOk = false;
+                        break;
+                      }
+                      if (allArgsOk) {
+                        try {
+                          const resolvedFnName = dae.getFunction(fnCallName) ? fnCallName : prefixFnCallName;
+                          const fnInternId = dae.interner.intern(resolvedFnName);
+                          evalVal = evaluateArenaFunctionCall(
+                            dae,
+                            fnInternId,
+                            evalArgs,
+                            flattener.db,
+                            flattener.currentRootClassId ?? undefined,
+                          );
+                          if (!didSliceAttrText) {
+                            attrInvariantCache.set(arg, {
+                              isDaeVar,
+                              resolvedT,
+                              evalVal,
+                              hasEvalVal: true,
+                            });
+                          }
+                          if (idxTuple.length > 0 && Array.isArray(evalVal)) {
+                            evalVal = evalVal[idxTuple[0]! - 1];
+                          }
+                        } catch (err: unknown) {
+                          const diagErr = err as {
+                            code?: number;
+                            message?: string;
+                            range?: DaeDiagnosticRange;
+                          } | null;
+                          if (
+                            diagErr?.code === 4009 ||
+                            diagErr?.message?.includes("causes a cyclic dependency") ||
+                            diagErr?.message?.includes("assert triggered:") ||
+                            diagErr?.message?.includes("limit (--eval")
+                          ) {
+                            let compClause: SyntaxNode | null = elemCst;
+                            while (compClause && compClause.type !== "component_clause") {
+                              compClause = compClause.parent;
+                            }
+                            const diagNode = compClause ?? elemCst;
+                            const startB = diagErr.range?.startOffset ?? diagNode?.startIndex ?? diagNode?.startOffset;
+                            const endB = diagErr.range?.endOffset ?? diagNode?.endIndex ?? diagNode?.endOffset;
+                            dae.diagnostics.push({
+                              severity: "error",
+                              code: diagErr?.code ?? 0,
+                              message: diagErr.message ?? "",
+                              range: {
+                                startOffset: startB,
+                                endOffset: endB,
+                                startPosition: diagErr.range?.startPosition ?? diagNode?.startPosition,
+                                endPosition: diagErr.range?.endPosition ?? diagNode?.endPosition,
+                              },
+                            });
+                            return;
+                          }
+                          evalVal = null;
+                        }
+                      }
+                    }
+                  } else if (!didSliceAttrText && (attrExprId === null || evalVal !== null)) {
+                    attrInvariantCache.set(arg, {
+                      isDaeVar,
+                      resolvedT,
+                      evalVal,
+                      hasEvalVal: true,
+                    });
+                  }
                 }
                 if (arg.name === "stateSelect") {
                   const ssLiterals = ["never", "avoid", "default", "prefer", "always"];

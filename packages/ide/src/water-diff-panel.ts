@@ -57,6 +57,7 @@ export class WaterDiffPanel extends BaseWebviewPanel {
     const panel = vscode.window.createWebviewPanel(WaterDiffPanel.viewType, "Water Network Diff Viewer", column, {
       enableScripts: true,
       retainContextWhenHidden: true,
+      localResourceRoots: [extensionUri],
     });
 
     WaterDiffPanel.currentPanel = new WaterDiffPanel(panel, extensionUri, client, resolvedUri);

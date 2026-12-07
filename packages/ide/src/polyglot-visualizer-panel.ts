@@ -440,7 +440,7 @@ export class PolyglotVisualizerPanel extends BaseWebviewPanel {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self' ${this._panel.webview.cspSource} http: https: ws: wss: data: blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self' ${this._panel.webview.cspSource} https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* data: blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Polyglot Live Visualizer</title>
   <style>

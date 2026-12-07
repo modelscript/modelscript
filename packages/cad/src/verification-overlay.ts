@@ -29,6 +29,7 @@ export interface DynamicClearanceVectorEntry {
   pointA: [number, number, number];
   pointB: [number, number, number];
   distance: number;
+  unit?: "m" | "mm" | undefined;
   requiredClearance: number;
   isViolation: boolean;
 }

@@ -94,7 +94,7 @@ end BouncingBall;`;
 
   // Look for VARIABLE_NOT_FOUND (2002) on line 9 (1-indexed line 10)
   const varDiag = lastDiags.diagnostics.find(
-    (d: any) => d.code === 2002 || (typeof d.message === "string" && d.message.includes("'e'")),
+    (d: any) => d.code === "M2002" || d.code === 2002 || (typeof d.message === "string" && d.message.includes("'e'")),
   );
 
   assert(

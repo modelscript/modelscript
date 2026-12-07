@@ -96,10 +96,82 @@ export interface DocumentTreeInputEntry {
   positionIndexText?: string | undefined;
 }
 
+/** Default maximum number of closed/non-open document entries retained in `DocumentTreeMap`. */
+export const DEFAULT_MAX_NON_OPEN_DOCUMENT_TREES = 256;
+
+/** Options configuring bounded LRU eviction on {@link DocumentTreeMap}. */
+export interface DocumentTreeMapOptions {
+  /** Maximum number of non-open entries kept in the cache (defaults to 256). */
+  maxNonOpenEntries?: number | undefined;
+  /** Predicate returning true if the URI is currently open in the editor (never evicted). */
+  isOpenUri?: ((uri: string) => boolean) | undefined;
+}
+
 /** Map subclass storing normalized document CST entries (full WASM trees, CstTreeLike fallbacks, or null). */
 export class DocumentTreeMap extends Map<string, DocumentTreeEntry> {
+  private readonly maxNonOpenEntries: number;
+  private readonly isOpenUri: (uri: string) => boolean;
+
+  constructor(options: DocumentTreeMapOptions = {}) {
+    super();
+    const rawMax = options.maxNonOpenEntries ?? DEFAULT_MAX_NON_OPEN_DOCUMENT_TREES;
+    this.maxNonOpenEntries = Number.isFinite(rawMax)
+      ? Math.max(0, Math.floor(rawMax))
+      : DEFAULT_MAX_NON_OPEN_DOCUMENT_TREES;
+    this.isOpenUri = options.isOpenUri ?? (() => false);
+  }
+
+  override get(key: string): DocumentTreeEntry | undefined {
+    const entry = super.get(key);
+    if (entry !== undefined) {
+      // Refresh LRU order without triggering tree disposal
+      super.delete(key);
+      super.set(key, entry);
+    }
+    return entry;
+  }
+
   override set(key: string, value: DocumentTreeInputEntry): this {
-    return super.set(key, { ...value, tree: normalizeStoredTree(value.tree, value.text) });
+    const normalized: DocumentTreeEntry = { ...value, tree: normalizeStoredTree(value.tree, value.text) };
+    if (super.has(key)) {
+      super.delete(key);
+    }
+    super.set(key, normalized);
+    this.evictIfNeeded();
+    return this;
+  }
+
+  private evictIfNeeded(): void {
+    if (super.size <= this.maxNonOpenEntries) return;
+
+    const nonOpenKeys: string[] = [];
+    for (const uri of super.keys()) {
+      if (!this.isOpenUri(uri)) {
+        nonOpenKeys.push(uri);
+      }
+    }
+    const excess = nonOpenKeys.length - this.maxNonOpenEntries;
+    if (excess <= 0) return;
+
+    for (let i = 0; i < excess; i++) {
+      const victimUri = nonOpenKeys[i]!;
+      const victimEntry = super.get(victimUri);
+      super.delete(victimUri);
+      this.disposeEvictedTree(victimUri, victimEntry);
+    }
+  }
+
+  private disposeEvictedTree(victimUri: string, victimEntry: DocumentTreeEntry | undefined): void {
+    const victimTree = victimEntry?.tree as CachedCstTree | null | undefined;
+    if (!victimTree) return;
+    // Skip disposal if another alias URI in the map still points to the same tree object.
+    for (const remaining of super.values()) {
+      if (remaining.tree === victimTree) {
+        return;
+      }
+    }
+    victimTree.facade?.removeDocument?.(victimUri);
+    victimTree.delete?.();
   }
 }
 
@@ -154,6 +226,12 @@ export interface SharedCompilerContext {
   __attachedExternalUw?: unknown;
 }
 
+/** Optional configuration for {@link DocumentManager}. */
+export interface DocumentManagerOptions {
+  /** Maximum number of closed/non-open entries kept in `documentTrees` (defaults to 256). */
+  maxNonOpenDocumentTrees?: number | undefined;
+}
+
 /**
  * Manages open text documents and their cached Concrete Syntax Trees (CSTs).
  *
@@ -164,7 +242,7 @@ export class DocumentManager {
   /** LSP text document synchronization manager tracking open editor files. */
   public documents: TextDocuments<TextDocument>;
   /** Map from document URI to cached parse tree entry (`{ text, tree, classCache }`). */
-  public documentTrees: DocumentTreeMap = new DocumentTreeMap();
+  public documentTrees: DocumentTreeMap;
   /** Map from library file URI to lazily parsed CST and source text for non-open files. */
   public lazyLibTrees: LazyTreeMap = new LazyTreeMap();
   /** Optional shared compiler context used for fallback parsing and virtual filesystem reads. */
@@ -177,10 +255,30 @@ export class DocumentManager {
    *
    * @param documents - The LSP `TextDocuments` collection managing open files.
    * @param getSharedCstTreeWrapper - Callback providing the shared CST tree wrapper for query engines.
+   * @param options - Optional cache bounding settings.
    */
-  constructor(documents: TextDocuments<TextDocument>, getSharedCstTreeWrapper: () => CSTTree) {
+  constructor(
+    documents: TextDocuments<TextDocument>,
+    getSharedCstTreeWrapper: () => CSTTree,
+    options?: DocumentManagerOptions,
+  ) {
     this.documents = documents;
     this.getSharedCstTreeWrapper = getSharedCstTreeWrapper;
+    this.documentTrees = new DocumentTreeMap({
+      maxNonOpenEntries: options?.maxNonOpenDocumentTrees,
+      isOpenUri: (uri) => this.isUriOpen(uri),
+    });
+  }
+
+  private isUriOpen(uri: string): boolean {
+    const docs = this.documents;
+    if (!docs || typeof docs.get !== "function") return false;
+    if (docs.get(uri) !== undefined) return true;
+    const norm = uri.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+    if (norm !== uri && docs.get(norm) !== undefined) return true;
+    const oneSlash = uri.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:/");
+    if (oneSlash !== uri && docs.get(oneSlash) !== undefined) return true;
+    return false;
   }
 
   /**

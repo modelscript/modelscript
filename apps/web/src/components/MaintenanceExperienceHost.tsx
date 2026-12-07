@@ -11,7 +11,7 @@ import {
 } from "@primer/octicons-react";
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { patchAdminInstanceSettings, verifyAdminSudo as verifySudoPassword } from "../api";
+import { patchAdminInstanceSettings, verifyAdminSudo as verifySudoPassword } from "../api/admin";
 import { setAdminSudoToken, type SudoRequiredEventDetail } from "../api/client";
 import { useAuth } from "../AuthContext";
 import { notifyInstanceBrandingUpdated, useInstanceBranding } from "../InstanceBrandingContext";

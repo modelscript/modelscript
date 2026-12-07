@@ -17,6 +17,9 @@ import { oscalToReqif, oscalToSysML2 } from "./projections/index.js";
 import { resolveOscalProfile } from "./resolver/index.js";
 import { oscalPolyglotConfig } from "./tgg/index.js";
 
+const { Document: _xmlDoc, ...oscalXmlRules } = xmlRules;
+const { Document: _jsonDoc, ...oscalJsonRules } = jsonRules;
+
 export const oscalLanguage = language({
   polyglot: oscalPolyglotConfig,
   name: "oscal",
@@ -164,9 +167,35 @@ export const oscalLanguage = language({
       : [/[ \t\r\n]+/, semanticToken("comment", /#[^\r\n]*/)];
   },
   rules: {
-    ...xmlRules,
-    ...jsonRules,
     Document: ($) => optional(choice(repeat1($["Element"]!), $["JsonValue"]!)),
+    ...oscalXmlRules,
+    ...oscalJsonRules,
+    SingleQuotedAttr: () => semanticToken("string", /'[^'<]*'/),
+    XmlName: () => /[A-Za-z_][A-Za-z0-9_.:-]*/,
+    AttrValue: ($) => choice($["JsonString"]!, $["SingleQuotedAttr"]!),
+    TextChunk: () => /[^<>"'=/\s{}[\]:,]+/,
+    Text: ($) =>
+      choice(
+        $["TextChunk"]!,
+        $["XmlName"]!,
+        $["JsonString"]!,
+        $["SingleQuotedAttr"]!,
+        $["JsonNumber"]!,
+        $["JsonBoolean"]!,
+        $["JsonNull"]!,
+        "=",
+        ">",
+        "/>",
+        "/",
+        '"',
+        "'",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+      ),
   },
 
   actions: [

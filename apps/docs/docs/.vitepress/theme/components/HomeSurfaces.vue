@@ -55,10 +55,9 @@ const surfaces = computed<Surface[]>(() => [
     icon: "code",
     tone: ["cyan", "amber"],
     title: "VS Code extension",
-    body: `Language server for ${METRICS.languages} formats on Visual Studio Marketplace & Open VSX Registry.`,
-    cta: "Get the extension",
-    link: "https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript",
-    target: "_blank",
+    body: `Language server for ${METRICS.engineeringLanguages} engineering formats — continuously deployed in ModelScript Studio with CI .vsix builds.`,
+    cta: "Extension & VSIX",
+    link: "/guide/installation",
   },
   {
     id: "cli",

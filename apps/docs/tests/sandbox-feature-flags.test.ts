@@ -12,6 +12,7 @@ const THEME_DIR = path.resolve(__dirname, "../docs/.vitepress/theme");
 const FEATURE_FLAGS_PATH = path.join(THEME_DIR, "data/feature-flags.ts");
 const SANDBOX_VUE_PATH = path.join(THEME_DIR, "components/HomePolyglotSandbox.vue");
 const VITEPRESS_CONFIG_PATH = path.resolve(__dirname, "../docs/.vitepress/config.ts");
+const DOCS_EDITOR_MOUNT_PATH = path.join(THEME_DIR, "util/docs-editor-mount.tsx");
 
 const SANDBOX_ENV_KEYS = [
   "FEATURE_FLAG_SANDBOX_RLVR_SLM",
@@ -22,6 +23,10 @@ const SANDBOX_ENV_KEYS = [
   "VITE_FEATURE_FLAG_SANDBOX_AGENT_JSON",
   "FEATURE_FLAG_SANDBOX_AI",
   "VITE_FEATURE_FLAG_SANDBOX_AI",
+  "FEATURE_FLAG_HPC_MODE",
+  "VITE_FEATURE_FLAG_HPC_MODE",
+  "FEATURE_FLAG_ENTERPRISE",
+  "VITE_FEATURE_FLAG_ENTERPRISE",
 ];
 
 async function importFlagsFresh(envOverrides: Record<string, string | undefined>) {
@@ -95,5 +100,51 @@ describe("HomePolyglotSandbox flagship feature flags", () => {
     assert.match(sandboxSrc, /v-if="isSandboxAgentChatEnabled"[\s\S]*?data-testid="verifier-tab-chat"/);
     assert.match(sandboxSrc, /v-if="isSandboxAgentChatEnabled && verifierTab === 'chat'"/);
     assert.match(sandboxSrc, /v-else-if="isSandboxAgentJsonEnabled && verifierTab === 'agent'"/);
+  });
+
+  it("defaults isHpcModeEnabled to false, enables via FEATURE_FLAG_HPC_MODE or VITE_FEATURE_FLAG_HPC_MODE, and wires config.ts and docs-editor-mount.tsx", async () => {
+    const defaultFlags = await importFlagsFresh({});
+    assert.strictEqual(defaultFlags.isHpcModeEnabled, false);
+
+    const hpcEnabled = await importFlagsFresh({ FEATURE_FLAG_HPC_MODE: "true" });
+    assert.strictEqual(hpcEnabled.isHpcModeEnabled, true);
+
+    const viteHpcEnabled = await importFlagsFresh({ VITE_FEATURE_FLAG_HPC_MODE: "true" });
+    assert.strictEqual(viteHpcEnabled.isHpcModeEnabled, true);
+
+    const configSrc = fs.readFileSync(VITEPRESS_CONFIG_PATH, "utf8");
+    assert.match(configSrc, /__FEATURE_FLAG_HPC_MODE__/);
+
+    const mountSrc = fs.readFileSync(DOCS_EDITOR_MOUNT_PATH, "utf8");
+    assert.match(mountSrc, /hpcModeEnabled=\{isHpcModeEnabled\}/);
+  });
+
+  it("hides the /enterprise page behind FEATURE_FLAG_ENTERPRISE / VITE_FEATURE_FLAG_ENTERPRISE by default", async () => {
+    const defaultFlags = await importFlagsFresh({});
+    assert.strictEqual(defaultFlags.isEnterpriseEnabled, false);
+
+    const enabledViaFlag = await importFlagsFresh({ FEATURE_FLAG_ENTERPRISE: "true" });
+    assert.strictEqual(enabledViaFlag.isEnterpriseEnabled, true);
+
+    const enabledViaViteFlag = await importFlagsFresh({ VITE_FEATURE_FLAG_ENTERPRISE: "1" });
+    assert.strictEqual(enabledViaViteFlag.isEnterpriseEnabled, true);
+
+    const configSrc = fs.readFileSync(VITEPRESS_CONFIG_PATH, "utf8");
+    assert.match(configSrc, /__FEATURE_FLAG_ENTERPRISE__/);
+    assert.match(configSrc, /\.\.\.\(isEnterpriseEnabled \? \[\] : \["enterprise\.md"\]\)/);
+
+    const themeIndexSrc = fs.readFileSync(path.join(THEME_DIR, "index.ts"), "utf8");
+    assert.match(themeIndexSrc, /if \(__FEATURE_FLAG_ENTERPRISE__\)/);
+
+    for (const comp of [
+      "PlatformMegaMenu.vue",
+      "HomeEnterpriseTeaser.vue",
+      "HomePhysicalAi.vue",
+      "BlogIndex.vue",
+      "PostFooter.vue",
+    ]) {
+      const compSrc = fs.readFileSync(path.join(THEME_DIR, "components", comp), "utf8");
+      assert.match(compSrc, /isEnterpriseEnabled/, `${comp} should gate /enterprise links with isEnterpriseEnabled`);
+    }
   });
 });

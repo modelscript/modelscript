@@ -1,9 +1,9 @@
 ---
-title: "CPLEX LP / LINDO (.lp)"
+title: "CPLEX LP / LINDO-Compatible Optimization (.lp)"
 description: "Algebraic LP/MILP/QP optimization & simplex/B&B solver"
 ---
 
-# CPLEX LP / LINDO (`.lp`)
+# CPLEX LP / LINDO-Compatible Optimization (`.lp`)
 
 **Package:** `@modelscript/cplex-lp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.lp`
 

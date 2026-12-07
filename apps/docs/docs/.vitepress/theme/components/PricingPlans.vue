@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { ref } from "vue";
+import { METRICS } from "../data/metrics";
 import WaitlistCapture from "./WaitlistCapture.vue";
 
 interface Plan {
@@ -24,12 +25,12 @@ const plans: Plan[] = [
     priceLabel: "$0",
     priceNote: "free forever · AGPL-3.0",
     summary:
-      "Clean-room compilers, 93 built-in standard libraries, 22-oracle verification, RLVR gyms, and dataset tools in your browser or terminal.",
+      `Clean-room compilers, ${METRICS.cleanroomStdlibs} built-in standard libraries, ${METRICS.theoryOracles}-oracle verification, RLVR gyms, and dataset tools in your browser or terminal.`,
     features: [
       "Unlimited in-browser WebAssembly compilation & simulation",
-      "93 built-in clean-room standard libraries (zero vendor dongles)",
+      `${METRICS.cleanroomStdlibs} built-in clean-room standard libraries (zero vendor dongles)`,
       "Local CLI (msx), VS Code extension, and MCP agent server",
-      "RLVR SDK (modelscript-rlvr), msx dataset compiler & WebGPU SLMs",
+      "RLVR SDK (modelscript-rlvr), msx ml-dataset compiler & WebGPU SLMs",
       "Early preview access to ModelScript Commons datasets & benchmarks",
       "Self-hostable Community Edition & GitHub community support",
     ],
@@ -39,7 +40,7 @@ const plans: Plan[] = [
   {
     id: "enterprise",
     name: "Enterprise Appliance",
-    audience: "Corporate R&D, utilities, aerospace, defense primes, and government laboratories",
+    audience: "Corporate R&D, utilities, aerospace, and government laboratories",
     priceLabel: "Custom",
     priceNote: "annual license · contact us",
     summary:
@@ -78,7 +79,10 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "Modeling, Simulation & HPC",
     rows: [
-      { feature: "Polyglot compilers, 93 clean-room stdlibs & 22 theory oracles", values: ["Yes", "Yes"] },
+      {
+        feature: `Polyglot compilers, ${METRICS.cleanroomStdlibs} clean-room stdlibs & ${METRICS.theoryOracles} theory oracles`,
+        values: ["Yes", "Yes"],
+      },
       { feature: "On-premise Slurm HPC & K8s Indexed Job orchestration", values: ["—", "Yes"] },
       { feature: "Digital twins & TimescaleDB/MQTT historian", values: ["—", "Yes"] },
     ],
@@ -86,7 +90,7 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "Physical AI, RLVR & Certified Datasets",
     rows: [
-      { feature: "Local RLVR SDK (modelscript-rlvr), msx dataset & WebGPU SLMs", values: ["Yes", "Yes"] },
+      { feature: "Local RLVR SDK (modelscript-rlvr), msx ml-dataset & WebGPU SLMs", values: ["Yes", "Yes"] },
       { feature: "ModelScript Commons encyclopedia & open datasets (preview)", values: ["Yes", "Offline Mirror"] },
       { feature: "Air-gapped Slurm RLVR worker clusters & sovereign vault training", values: ["—", "Yes"] },
       { feature: "Tenant AI governance (allowPretrain / allowPosttrain) & audit lineage", values: ["—", "Yes"] },

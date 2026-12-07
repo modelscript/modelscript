@@ -1047,8 +1047,7 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
       if (g) {
         return autoLayoutDiagramAsync(g);
       } else if (typeof window !== "undefined") {
-        const targetOrigin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "*";
-        window.postMessage({ type: "autoLayout" }, targetOrigin);
+        window.dispatchEvent(new CustomEvent("modelscript:autoLayout"));
         return true;
       }
       return false;

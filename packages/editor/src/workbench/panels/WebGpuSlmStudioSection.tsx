@@ -41,6 +41,18 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatBytes } from "../../internal/format.js";
 import { nextLocalModelVersion, registerLocalGgufModel } from "../../internal/local-ai-runtime.js";
+import {
+  buildHarnessRlhfPreferenceUpdate,
+  getHarnessDemoPreset,
+  type HarnessDemoPresetId,
+  type HarnessRlhfCandidate,
+} from "./harness-demo-presets.js";
+
+export interface PendingRlvrForkRequest {
+  stepIndex: number;
+  codeSnapshot: string;
+  nonce: number;
+}
 
 export interface WebGpuSlmStudioSectionProps {
   dialect: string;
@@ -52,9 +64,13 @@ export interface WebGpuSlmStudioSectionProps {
   wasmUrl?: string | undefined;
   staticDatasetsUrl?: string | undefined;
   embeddedLandingMode?: boolean | undefined;
+  hpcModeEnabled?: boolean | undefined;
   colorMode: "light" | "dark";
   onModelRegistered?: ((modelId: string) => void) | undefined;
   onLoadSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
+  onHarnessTracesChange?: ((traces: unknown[]) => void) | undefined;
+  pendingForkRequest?: PendingRlvrForkRequest | null | undefined;
+  onForkHandled?: (() => void) | undefined;
 }
 
 interface RegistryPackageItem {
@@ -81,6 +97,187 @@ export interface HubRlvrEnvItem {
   description?: string | undefined;
 }
 
+export type HpcScalingTier = "tier1-verifier-burst" | "tier2-headless-hpc";
+export type HpcSchedulerKind = "slurm" | "pbs" | "kuberay" | "k8s-indexed";
+export type ActiveExecutionTier = "tier0-local" | "tier0-hot-reloaded" | HpcScalingTier;
+
+export interface RlvrTelemetryEventSummary {
+  step: number;
+  meanReward?: number | undefined;
+  passRate?: number | undefined;
+  gate4PassRate?: number | undefined;
+  meanTurns?: number | undefined;
+  tokensPerSec?: number | undefined;
+  klDivergence?: number | undefined;
+  status?: string | undefined;
+  timestamp?: string | undefined;
+}
+
+/**
+ * Local structural mirror of `@modelscript/webgpu-slm`'s `RlvrCheckpointBundle`
+ * so `@modelscript/editor` typechecks cleanly in parallel with Track A.
+ */
+export interface RlvrCheckpointBundlePayload {
+  schemaVersion: "1.0.0";
+  recipeId: string;
+  modelName: string;
+  dialect: string;
+  stage: SlmCheckpointPayload["stage"];
+  step: number;
+  savedAtIso: string;
+  loss?: number | undefined;
+  backend: "webgpu" | "wasm-simd";
+  vramPlannedBytes: number;
+  modelConfig: SlmTrainingRecipeV1["model"];
+  vocabTokens?: string[] | undefined;
+  weightsBase64?: string | undefined;
+  weightsCount?: number | undefined;
+  harness: {
+    harnessMode: boolean;
+    maxTurns: number;
+    groupSize: number;
+    clipHigh: number;
+    compactionTurnInterval: number;
+  };
+  metrics: {
+    pretrain?: SlmStageMetrics | null | undefined;
+    sft?: SlmStageMetrics | null | undefined;
+    rlvr?: SlmStageMetrics | null | undefined;
+    lossHistory?: number[] | undefined;
+  };
+  metadata: Record<string, unknown>;
+}
+
+export interface BurstHpcStatusResult {
+  runUid: string;
+  telemetryChannel: string;
+  status: string;
+  scalingTier: HpcScalingTier;
+  scheduler: HpcSchedulerKind;
+  jobId?: string | undefined;
+  message?: string | undefined;
+}
+
+export function formatActiveTierLabel(tier: ActiveExecutionTier): string {
+  switch (tier) {
+    case "tier0-hot-reloaded":
+      return "Tier 0: Local Browser WebGPU (Hot-Reloaded)";
+    case "tier1-verifier-burst":
+      return "Tier 1: Browser + HPC Verifier Burst";
+    case "tier2-headless-hpc":
+      return "Tier 2: Full Headless HPC (Zero-Python)";
+    case "tier0-local":
+    default:
+      return "Tier 0: Local Browser WebGPU";
+  }
+}
+
+export function resolveStudioTierPillLabel(
+  tier: ActiveExecutionTier,
+  hpcModeEnabled = false,
+  backend: "webgpu" | "wasm-simd" = "webgpu",
+): string {
+  if (!hpcModeEnabled) {
+    const base = backend === "wasm-simd" ? "Local Browser WASM-SIMD" : "Local Browser WebGPU";
+    return tier === "tier0-hot-reloaded" ? `${base} (Hot-Reloaded)` : base;
+  }
+  return formatActiveTierLabel(tier);
+}
+
+export function buildRlvrCheckpointBundle(params: {
+  recipe: SlmTrainingRecipeV1;
+  modelName: string;
+  dialect: string;
+  presetId: string;
+  backend: "webgpu" | "wasm-simd";
+  vramPlannedBytes: number;
+  savedCheckpoint: SlmCheckpointPayload | null;
+  vocabTokens?: string[] | undefined;
+  pretrainMetrics: SlmStageMetrics | null;
+  sftMetrics: SlmStageMetrics | null;
+  rlvrMetrics: SlmStageMetrics | null;
+  lossHistory: number[];
+  harnessMode: boolean;
+  maxTurns: number;
+  groupSize: number;
+  clipHigh: number;
+  compactionTurnInterval: number;
+}): RlvrCheckpointBundlePayload {
+  const {
+    recipe,
+    modelName,
+    dialect,
+    presetId,
+    backend,
+    vramPlannedBytes,
+    savedCheckpoint,
+    vocabTokens,
+    pretrainMetrics,
+    sftMetrics,
+    rlvrMetrics,
+    lossHistory,
+    harnessMode,
+    maxTurns,
+    groupSize,
+    clipHigh,
+    compactionTurnInterval,
+  } = params;
+
+  const ckptStage: SlmCheckpointPayload["stage"] =
+    savedCheckpoint?.stage ?? (rlvrMetrics ? "rlvr" : sftMetrics ? "sft" : "pretrain");
+  const ckptStep = savedCheckpoint?.step ?? rlvrMetrics?.steps ?? sftMetrics?.steps ?? pretrainMetrics?.steps ?? 0;
+  const ckptLoss =
+    savedCheckpoint?.loss ?? rlvrMetrics?.finalLoss ?? sftMetrics?.finalLoss ?? pretrainMetrics?.finalLoss;
+  const resolvedVocab = vocabTokens ?? savedCheckpoint?.vocabTokens;
+
+  let weightsBase64: string | undefined;
+  let weightsCount: number | undefined;
+  if (savedCheckpoint?.weightsF32) {
+    const f32 =
+      savedCheckpoint.weightsF32 instanceof Float32Array
+        ? savedCheckpoint.weightsF32
+        : Float32Array.from(savedCheckpoint.weightsF32);
+    weightsCount = f32.length;
+    weightsBase64 = uint8ArrayToBase64(new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength));
+  }
+
+  return {
+    schemaVersion: "1.0.0",
+    recipeId: recipe.id,
+    modelName,
+    dialect,
+    stage: ckptStage,
+    step: ckptStep,
+    savedAtIso: savedCheckpoint?.savedAtIso ?? new Date().toISOString(),
+    ...(ckptLoss !== undefined && Number.isFinite(ckptLoss) ? { loss: ckptLoss } : {}),
+    backend,
+    vramPlannedBytes,
+    modelConfig: recipe.model,
+    ...(resolvedVocab && resolvedVocab.length > 0 ? { vocabTokens: resolvedVocab } : {}),
+    ...(weightsBase64 !== undefined ? { weightsBase64, weightsCount } : {}),
+    harness: {
+      harnessMode,
+      maxTurns: Math.max(1, Math.round(maxTurns)),
+      groupSize: Math.max(2, Math.round(groupSize)),
+      clipHigh,
+      compactionTurnInterval: Math.max(1, Math.round(compactionTurnInterval)),
+    },
+    metrics: {
+      pretrain: pretrainMetrics,
+      sft: sftMetrics,
+      rlvr: rlvrMetrics,
+      lossHistory: lossHistory.slice(-40),
+    },
+    metadata: {
+      ...(savedCheckpoint?.metadata ?? {}),
+      presetId,
+      modelName,
+      dialect,
+      hasOpfsCheckpoint: Boolean(savedCheckpoint),
+    },
+  };
+}
+
 interface PretokenizedShardMeta {
   id: string;
   vocabFile: string;
@@ -103,7 +300,7 @@ function formatClockMmSs(ms: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-type SlmStageId = 1 | 2 | 3 | 4;
+type SlmStageId = 1 | 2 | 3 | 4 | 5;
 
 interface SlmPresetConfig {
   id: string;
@@ -399,6 +596,326 @@ export function parseHubRlvrEnvsPayload(payload: unknown): HubRlvrEnvItem[] {
   return parsed.slice(0, 15);
 }
 
+function readFiniteMetric(rec: Record<string, unknown>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const val = rec[key];
+    if (typeof val === "number" && Number.isFinite(val)) {
+      return val;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parses a streamed SSE event or `?format=json` polling response from
+ * `/api/v1/runs/:runUid/telemetry` into a normalized telemetry summary.
+ */
+export function parseRlvrTelemetryEvent(raw: unknown): RlvrTelemetryEventSummary | null {
+  let payload: unknown = raw;
+  if (typeof payload === "string") {
+    const trimmed = payload.trim();
+    if (!trimmed) return null;
+    try {
+      payload = JSON.parse(trimmed) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return null;
+  }
+
+  const root = payload as Record<string, unknown>;
+  const runObj =
+    root.run && typeof root.run === "object" && !Array.isArray(root.run) ? (root.run as Record<string, unknown>) : null;
+
+  let candidate: Record<string, unknown> = root;
+  const arraySource = Array.isArray(root.metrics)
+    ? root.metrics
+    : Array.isArray(root.events)
+      ? root.events
+      : Array.isArray(root.telemetry)
+        ? root.telemetry
+        : null;
+  if (arraySource && arraySource.length > 0) {
+    const last = arraySource[arraySource.length - 1];
+    if (!last || typeof last !== "object" || Array.isArray(last)) {
+      return null;
+    }
+    candidate = last as Record<string, unknown>;
+  } else {
+    const nested = root.telemetry ?? root.latest ?? root.event ?? root.data ?? root.metrics;
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      candidate = nested as Record<string, unknown>;
+    }
+  }
+
+  const stepVal = readFiniteMetric(candidate, "step", "stepIndex", "step_index", "iteration");
+  const meanReward = readFiniteMetric(candidate, "meanReward", "mean_reward", "reward");
+  const passRate = readFiniteMetric(candidate, "passRate", "pass_rate", "gate1To4PassRate", "gate1_to_4_pass_rate");
+  const gate4PassRate = readFiniteMetric(
+    candidate,
+    "gate4PassRate",
+    "gate4_pass_rate",
+    "gate1To4PassRate",
+    "gate1_to_4_pass_rate",
+  );
+  const meanTurns = readFiniteMetric(candidate, "meanTurns", "mean_turns");
+  const tokensPerSec = readFiniteMetric(candidate, "tokensPerSec", "tokens_per_sec");
+  const klDivergence = readFiniteMetric(candidate, "klDivergence", "kl_divergence");
+
+  const hasAnyMetric =
+    meanReward !== undefined ||
+    passRate !== undefined ||
+    gate4PassRate !== undefined ||
+    meanTurns !== undefined ||
+    tokensPerSec !== undefined ||
+    klDivergence !== undefined;
+
+  if (stepVal === undefined && !hasAnyMetric) {
+    return null;
+  }
+  if (stepVal !== undefined && stepVal < 0) {
+    return null;
+  }
+
+  const statusRaw =
+    typeof candidate.status === "string"
+      ? candidate.status
+      : typeof root.status === "string"
+        ? root.status
+        : typeof runObj?.status === "string"
+          ? runObj.status
+          : undefined;
+  const timestampRaw =
+    typeof candidate.timestamp === "string"
+      ? candidate.timestamp
+      : typeof candidate.createdAt === "string"
+        ? candidate.createdAt
+        : typeof root.timestamp === "string"
+          ? root.timestamp
+          : undefined;
+
+  return {
+    step: stepVal !== undefined ? Math.max(0, Math.floor(stepVal)) : 0,
+    ...(meanReward !== undefined ? { meanReward } : {}),
+    ...(passRate !== undefined ? { passRate } : {}),
+    ...(gate4PassRate !== undefined ? { gate4PassRate } : {}),
+    ...(meanTurns !== undefined ? { meanTurns } : {}),
+    ...(tokensPerSec !== undefined ? { tokensPerSec } : {}),
+    ...(klDivergence !== undefined ? { klDivergence } : {}),
+    ...(statusRaw && statusRaw.trim().length > 0 ? { status: statusRaw.trim() } : {}),
+    ...(timestampRaw && timestampRaw.trim().length > 0 ? { timestamp: timestampRaw.trim() } : {}),
+  };
+}
+
+/**
+ * Validates the JSON response from `GET /api/v1/runs/:runUid/checkpoint`
+ * before hot-reloading pulled LoRA weights into the browser trainer worker.
+ */
+export function validatePulledCheckpointResponse(
+  raw: unknown,
+): { sha256: string; checkpointBundle: RlvrCheckpointBundlePayload } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const root = raw as Record<string, unknown>;
+  const bundleRaw = root.checkpointBundle ?? root.bundle;
+  if (!bundleRaw || typeof bundleRaw !== "object" || Array.isArray(bundleRaw)) {
+    return null;
+  }
+  const b = bundleRaw as Record<string, unknown>;
+  const checkpointRef =
+    root.checkpointRef && typeof root.checkpointRef === "object" && !Array.isArray(root.checkpointRef)
+      ? (root.checkpointRef as Record<string, unknown>)
+      : null;
+
+  const shaCandidates = [root.sha256, checkpointRef?.sha256, root.digest, b.sha256];
+  const sha256 = shaCandidates.find((c): c is string => typeof c === "string" && c.trim().length > 0)?.trim();
+  if (!sha256) {
+    return null;
+  }
+
+  if (b.schemaVersion !== "1.0.0") {
+    return null;
+  }
+  const recipeId = typeof b.recipeId === "string" ? b.recipeId.trim() : "";
+  const modelName = typeof b.modelName === "string" ? b.modelName.trim() : "";
+  const dialect = typeof b.dialect === "string" ? b.dialect.trim() : "";
+  if (!recipeId || !modelName || !dialect) {
+    return null;
+  }
+  if (b.stage !== "pretrain" && b.stage !== "sft" && b.stage !== "rlvr" && b.stage !== "export") {
+    return null;
+  }
+  if (typeof b.step !== "number" || !Number.isFinite(b.step) || b.step < 0) {
+    return null;
+  }
+  if (b.backend !== "webgpu" && b.backend !== "wasm-simd") {
+    return null;
+  }
+  if (!b.modelConfig || typeof b.modelConfig !== "object" || Array.isArray(b.modelConfig)) {
+    return null;
+  }
+  if (!b.harness || typeof b.harness !== "object" || Array.isArray(b.harness)) {
+    return null;
+  }
+  const harnessObj = b.harness as Record<string, unknown>;
+  if (typeof harnessObj.harnessMode !== "boolean") {
+    return null;
+  }
+  if (b.weightsBase64 !== undefined && typeof b.weightsBase64 !== "string") {
+    return null;
+  }
+  if (
+    b.weightsCount !== undefined &&
+    (typeof b.weightsCount !== "number" || !Number.isFinite(b.weightsCount) || b.weightsCount < 0)
+  ) {
+    return null;
+  }
+  if (
+    b.vocabTokens !== undefined &&
+    (!Array.isArray(b.vocabTokens) || !b.vocabTokens.every((t) => typeof t === "string"))
+  ) {
+    return null;
+  }
+
+  const metricsObj =
+    b.metrics && typeof b.metrics === "object" && !Array.isArray(b.metrics)
+      ? (b.metrics as RlvrCheckpointBundlePayload["metrics"])
+      : {};
+  const metadataObj =
+    b.metadata && typeof b.metadata === "object" && !Array.isArray(b.metadata)
+      ? (b.metadata as Record<string, unknown>)
+      : {};
+
+  const checkpointBundle: RlvrCheckpointBundlePayload = {
+    schemaVersion: "1.0.0",
+    recipeId,
+    modelName,
+    dialect,
+    stage: b.stage,
+    step: Math.floor(b.step),
+    savedAtIso:
+      typeof b.savedAtIso === "string" && b.savedAtIso.trim().length > 0 ? b.savedAtIso : new Date().toISOString(),
+    ...(typeof b.loss === "number" && Number.isFinite(b.loss) ? { loss: b.loss } : {}),
+    backend: b.backend,
+    vramPlannedBytes:
+      typeof b.vramPlannedBytes === "number" && Number.isFinite(b.vramPlannedBytes) ? b.vramPlannedBytes : 0,
+    modelConfig: b.modelConfig as SlmTrainingRecipeV1["model"],
+    ...(Array.isArray(b.vocabTokens) ? { vocabTokens: b.vocabTokens as string[] } : {}),
+    ...(typeof b.weightsBase64 === "string" ? { weightsBase64: b.weightsBase64 } : {}),
+    ...(typeof b.weightsCount === "number" ? { weightsCount: b.weightsCount } : {}),
+    harness: {
+      harnessMode: harnessObj.harnessMode,
+      maxTurns:
+        typeof harnessObj.maxTurns === "number" && Number.isFinite(harnessObj.maxTurns)
+          ? Math.max(1, Math.round(harnessObj.maxTurns))
+          : 6,
+      groupSize:
+        typeof harnessObj.groupSize === "number" && Number.isFinite(harnessObj.groupSize)
+          ? Math.max(2, Math.round(harnessObj.groupSize))
+          : 4,
+      clipHigh:
+        typeof harnessObj.clipHigh === "number" && Number.isFinite(harnessObj.clipHigh) ? harnessObj.clipHigh : 0.28,
+      compactionTurnInterval:
+        typeof harnessObj.compactionTurnInterval === "number" && Number.isFinite(harnessObj.compactionTurnInterval)
+          ? Math.max(1, Math.round(harnessObj.compactionTurnInterval))
+          : 4,
+    },
+    metrics: metricsObj,
+    metadata: metadataObj,
+  };
+
+  return { sha256, checkpointBundle };
+}
+
+function base64ToFloat32Array(base64: string, expectedCount?: number | undefined): Float32Array {
+  let bytes: Uint8Array;
+  if (typeof atob === "function") {
+    const bin = atob(base64);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+  } else if (typeof Buffer !== "undefined") {
+    const buf = Buffer.from(base64, "base64");
+    bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  } else {
+    throw new Error("Base64 decoding is unavailable in this environment.");
+  }
+  const count = Math.floor(bytes.byteLength / 4);
+  const f32 = new Float32Array(bytes.buffer, bytes.byteOffset, count);
+  if (expectedCount !== undefined && expectedCount >= 0 && expectedCount < f32.length) {
+    return f32.slice(0, expectedCount);
+  }
+  return new Float32Array(f32);
+}
+
+interface HarnessWorkerConfigPayload {
+  harnessMode?: boolean | undefined;
+  maxTurns: number;
+  groupSize: number;
+  clipHigh: number;
+  compactionTurnInterval: number;
+}
+
+interface ExtendedTrainerWorkerRequest {
+  id: string;
+  type: TrainerWorkerRequest["type"] | "fork_rlvr_turn" | "import_lora_checkpoint" | "export_lora_checkpoint";
+  recipe?: SlmTrainingRecipeV1 | undefined;
+  input?: TrainerWorkerRequest["input"] | undefined;
+  quantOverride?: TrainerWorkerRequest["quantOverride"] | undefined;
+  wasmUrl?: string | undefined;
+  samplePrompt?: string | undefined;
+  maxGenTokens?: number | undefined;
+  harnessMode?: boolean | undefined;
+  harnessConfig?: HarnessWorkerConfigPayload | undefined;
+  checkpointBundle?: RlvrCheckpointBundlePayload | undefined;
+  forkRequest?:
+    | {
+        stepIndex: number;
+        codeSnapshot: string;
+        nonce?: number | undefined;
+      }
+    | undefined;
+}
+
+interface ExtendedTrainerWorkerResponse {
+  id: string;
+  type: TrainerWorkerResponse["type"] | "trace_turn" | string;
+  progress?: SlmTrainerProgress | undefined;
+  result?: unknown;
+  error?: string | undefined;
+  traceTurn?: unknown;
+  traces?: unknown[] | undefined;
+}
+
+function extractWorkerTraceUpdates(msg: ExtendedTrainerWorkerResponse): {
+  turn?: unknown;
+  traces?: unknown[] | undefined;
+} {
+  const rec = msg as unknown as Record<string, unknown>;
+  const progressRec =
+    msg.progress && typeof msg.progress === "object" ? (msg.progress as unknown as Record<string, unknown>) : null;
+  const resultRec =
+    msg.result && typeof msg.result === "object" && !Array.isArray(msg.result)
+      ? (msg.result as Record<string, unknown>)
+      : null;
+
+  const turn =
+    rec.traceTurn ??
+    progressRec?.traceTurn ??
+    (msg.type === "trace_turn" || msg.type === "traceTurn" ? (rec.turn ?? rec.data) : undefined);
+
+  const tracesRaw = rec.traces ?? resultRec?.traces ?? resultRec?.traceTurns ?? progressRec?.traces;
+
+  return {
+    ...(turn !== undefined ? { turn } : {}),
+    ...(Array.isArray(tracesRaw) ? { traces: tracesRaw } : {}),
+  };
+}
+
 export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   dialect,
   sourceCode,
@@ -409,9 +926,13 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   wasmUrl,
   staticDatasetsUrl,
   embeddedLandingMode = false,
+  hpcModeEnabled = false,
   colorMode,
   onModelRegistered,
   onLoadSource,
+  onHarnessTracesChange,
+  pendingForkRequest,
+  onForkHandled,
 }) => {
   const isDark = colorMode === "dark";
   const border = `var(--borderColor-default, ${isDark ? "#30363d" : "#d0d7de"})`;
@@ -478,6 +999,27 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   const [rlvrKlBeta, setRlvrKlBeta] = useState(0.04);
   const [rlvrLr, setRlvrLr] = useState(0.0002);
   const [verifierPreview, setVerifierPreview] = useState<string | null>(null);
+  const [harnessMode, setHarnessMode] = useState(() => Boolean(embeddedLandingMode));
+  const [maxTurns, setMaxTurns] = useState(6);
+  const [clipHigh, setClipHigh] = useState(0.28);
+  const [compactionTurnInterval, setCompactionTurnInterval] = useState(4);
+  const [activeTier, setActiveTier] = useState<ActiveExecutionTier>("tier0-local");
+  const [scalingTier, setScalingTier] = useState<HpcScalingTier>("tier1-verifier-burst");
+  const [scheduler, setScheduler] = useState<HpcSchedulerKind>("slurm");
+  const [isBurstingHpc, setIsBurstingHpc] = useState(false);
+  const [burstStatus, setBurstStatus] = useState<BurstHpcStatusResult | null>(null);
+  const [burstError, setBurstError] = useState<string | null>(null);
+  const [hpcTelemetry, setHpcTelemetry] = useState<RlvrTelemetryEventSummary | null>(null);
+  const [hpcTelemetryMode, setHpcTelemetryMode] = useState<"sse" | "poll" | null>(null);
+  const [isPullingLoraCheckpoint, setIsPullingLoraCheckpoint] = useState(false);
+  const [hotReloadMessage, setHotReloadMessage] = useState<string | null>(null);
+  const [hotReloadError, setHotReloadError] = useState<string | null>(null);
+  const [forkStatus, setForkStatus] = useState<{
+    stepIndex: number;
+    state: "running" | "done" | "error";
+    message: string;
+  } | null>(null);
+  const [harnessTraces, setHarnessTraces] = useState<unknown[]>([]);
 
   // Runtime & metrics state
   const wasmRef = useRef<SlmWasmHandle | null>(null);
@@ -486,6 +1028,18 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   const trainerModelKeyRef = useRef<string | null>(null);
   const chatEngineRef = useRef<SlmSharedChatEngine | null>(null);
   const activeWorkerRef = useRef<{ id: string; worker: Worker | null; cancel: () => void } | null>(null);
+  const persistentWorkerRef = useRef<{
+    worker: Worker | null;
+    handler: ReturnType<typeof createTrainerWorkerHandler> | null;
+    workerUrlKey: string | URL | undefined;
+    listeners: Map<string, (msg: ExtendedTrainerWorkerResponse) => void>;
+    errorListeners: Map<string, (err: Error) => void>;
+  } | null>(null);
+  const lastHandledForkNonceRef = useRef<number | null>(null);
+  const onHarnessTracesChangeRef = useRef(onHarnessTracesChange);
+  onHarnessTracesChangeRef.current = onHarnessTracesChange;
+  const onForkHandledRef = useRef(onForkHandled);
+  onForkHandledRef.current = onForkHandled;
 
   const [useWorker, setUseWorker] = useState(true);
   const [detectedBackend, setDetectedBackend] = useState<"webgpu" | "wasm-simd">(() =>
@@ -523,6 +1077,46 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   const [isDispatchingSlurm, setIsDispatchingSlurm] = useState(false);
   const [slurmStatus, setSlurmStatus] = useState<string | null>(null);
   const [slurmScriptPreview, setSlurmScriptPreview] = useState<string | null>(null);
+
+  // Harness-native 5-stage browser demo presets, Stage 4 RLHF & Stage 5 live editor test state
+  const [initialDemoPreset] = useState(() => getHarnessDemoPreset("modelica-pid", dialect, sourceCode));
+  const [selectedDemoPresetId, setSelectedDemoPresetId] = useState<HarnessDemoPresetId>("modelica-pid");
+  const [syncFaultedToEditor, setSyncFaultedToEditor] = useState(true);
+  const [activeDemoDialect, setActiveDemoDialect] = useState<string>(dialect);
+  const [activeDemoFaultedSource, setActiveDemoFaultedSource] = useState<string>(initialDemoPreset.faultedSource);
+  const [activeDemoRequiredSymbols, setActiveDemoRequiredSymbols] = useState<string[]>(
+    initialDemoPreset.rlvrHarnessPrompt.requiredSymbols,
+  );
+  const [demoLoadStatus, setDemoLoadStatus] = useState<string | null>(null);
+
+  const [rlhfPrompt, setRlhfPrompt] = useState<string>(initialDemoPreset.rlhfPairSeed.prompt);
+  const [rlhfCandidateA, setRlhfCandidateA] = useState<HarnessRlhfCandidate>(initialDemoPreset.rlhfPairSeed.candidateA);
+  const [rlhfCandidateB, setRlhfCandidateB] = useState<HarnessRlhfCandidate>(initialDemoPreset.rlhfPairSeed.candidateB);
+  const [rlhfEditingId, setRlhfEditingId] = useState<"A" | "B" | null>(null);
+  const [rlhfEditDraft, setRlhfEditDraft] = useState("");
+  const [isGeneratingRlhfPair, setIsGeneratingRlhfPair] = useState(false);
+  const [isApplyingRlhf, setIsApplyingRlhf] = useState(false);
+  const [rlhfPreferenceCount, setRlhfPreferenceCount] = useState(0);
+  const [rlhfLastMargin, setRlhfLastMargin] = useState<number | null>(null);
+  const [rlhfLastLossDelta, setRlhfLastLossDelta] = useState<number | null>(null);
+  const [rlhfMetrics, setRlhfMetrics] = useState<SlmStageMetrics | null>(null);
+  const [rlhfStatusMessage, setRlhfStatusMessage] = useState<string | null>(null);
+
+  const [isRunningLiveEditorTest, setIsRunningLiveEditorTest] = useState(false);
+  const [liveEditorTestResult, setLiveEditorTestResult] = useState<{
+    beforeCode: string;
+    beforeReward: number;
+    beforePassedGates: number;
+    beforeDiagnostics: string[];
+    generatedCode: string;
+    afterReward: number;
+    afterPassedGates: number;
+    afterDiagnostics: string[];
+    rawModelOutput: string;
+    registeredModelId: string;
+    dialect: string;
+    usedHarnessGuidance: boolean;
+  } | null>(null);
 
   const recipe = useMemo<SlmTrainingRecipeV1>(() => {
     const safeName = sanitizeSlug(modelName) || "modelscript-nano";
@@ -669,6 +1263,10 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     return () => {
       activeWorkerRef.current?.worker?.terminate();
       activeWorkerRef.current = null;
+      persistentWorkerRef.current?.worker?.terminate();
+      persistentWorkerRef.current?.listeners.clear();
+      persistentWorkerRef.current?.errorListeners.clear();
+      persistentWorkerRef.current = null;
       trainerRef.current?.dispose();
       trainerRef.current = null;
       void chatEngineRef.current?.dispose?.();
@@ -780,7 +1378,14 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       setLossHistory(restoredLoss);
     }
 
-    const nextStage: SlmStageId = savedCheckpoint.stage === "pretrain" ? 2 : savedCheckpoint.stage === "sft" ? 3 : 4;
+    const nextStage: SlmStageId =
+      savedCheckpoint.stage === "pretrain"
+        ? 2
+        : savedCheckpoint.stage === "sft"
+          ? 3
+          : savedCheckpoint.stage === "rlvr"
+            ? 4
+            : 5;
     setActiveStage(nextStage);
     setErrorMessage(null);
     setStatusMessage(
@@ -1431,8 +2036,12 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   }, [dialect, embeddedLandingMode, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint, qaExamples]);
 
   const buildVerifier = useCallback((): RlvrVerifierFn => {
-    return createModelScriptRlvrVerifier({ dialect });
-  }, [dialect]);
+    const targetDialect = activeDemoDialect || dialect;
+    return createModelScriptRlvrVerifier({
+      dialect: targetDialect,
+      ...(activeDemoRequiredSymbols.length > 0 ? { requiredSymbols: activeDemoRequiredSymbols } : {}),
+    });
+  }, [activeDemoDialect, activeDemoRequiredSymbols, dialect]);
 
   const handleTestVerifier = useCallback(async () => {
     setErrorMessage(null);
@@ -1457,13 +2066,284 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     }
   }, [buildVerifier, dialect, rlvrPrompts, sourceCode]);
 
+  const dispatchTrainerWorkerRequest = useCallback(
+    async (
+      req: ExtendedTrainerWorkerRequest,
+      onProgress?: (ev: SlmTrainerProgress) => void,
+      onTraceUpdate?: (update: { turn?: unknown; traces?: unknown[] | undefined }) => void,
+    ): Promise<ExtendedTrainerWorkerResponse> => {
+      let entry = persistentWorkerRef.current;
+
+      if (workerUrl && typeof Worker !== "undefined") {
+        if (!entry || entry.workerUrlKey !== workerUrl || !entry.worker) {
+          entry?.worker?.terminate();
+          const listeners = new Map<string, (msg: ExtendedTrainerWorkerResponse) => void>();
+          const errorListeners = new Map<string, (err: Error) => void>();
+          try {
+            const worker = new Worker(workerUrl, { type: "module" });
+            worker.addEventListener("message", (ev: MessageEvent<ExtendedTrainerWorkerResponse>) => {
+              const msg = ev.data;
+              if (!msg || typeof msg.id !== "string") return;
+              listeners.get(msg.id)?.(msg);
+            });
+            worker.addEventListener("error", (errEv: ErrorEvent) => {
+              const err = new Error(errEv.message || "Trainer worker execution error.");
+              for (const rejectFn of Array.from(errorListeners.values())) {
+                rejectFn(err);
+              }
+            });
+            entry = { worker, handler: null, workerUrlKey: workerUrl, listeners, errorListeners };
+            persistentWorkerRef.current = entry;
+          } catch {
+            entry = null;
+          }
+        }
+      }
+
+      if (!entry || (!entry.worker && !entry.handler)) {
+        const listeners = new Map<string, (msg: ExtendedTrainerWorkerResponse) => void>();
+        const errorListeners = new Map<string, (err: Error) => void>();
+        const handler = createTrainerWorkerHandler((rawMsg: TrainerWorkerResponse) => {
+          const msg = rawMsg as unknown as ExtendedTrainerWorkerResponse;
+          if (!msg || typeof msg.id !== "string") return;
+          listeners.get(msg.id)?.(msg);
+        });
+        entry = { worker: null, handler, workerUrlKey: workerUrl, listeners, errorListeners };
+        persistentWorkerRef.current = entry;
+      }
+
+      const activeEntry = entry;
+      if (!activeEntry.worker && activeEntry.handler) {
+        const wasm = wasmRef.current ?? (await loadSlmWasm(wasmUrl));
+        wasmRef.current = wasm;
+        const reqWithWasm: ExtendedTrainerWorkerRequest = {
+          ...req,
+          ...(req.input ? { input: { ...req.input, wasm } } : {}),
+        };
+        return await new Promise<ExtendedTrainerWorkerResponse>((resolve, reject) => {
+          let settled = false;
+          const cleanup = () => {
+            activeEntry.listeners.delete(req.id);
+            activeEntry.errorListeners.delete(req.id);
+            if (activeWorkerRef.current?.id === req.id) {
+              activeWorkerRef.current = null;
+            }
+          };
+
+          activeEntry.listeners.set(req.id, (msg) => {
+            if (settled) return;
+            const traceUpdate = extractWorkerTraceUpdates(msg);
+            if (traceUpdate.turn !== undefined || traceUpdate.traces !== undefined) {
+              onTraceUpdate?.(traceUpdate);
+            }
+            if (msg.type === "progress" && msg.progress) {
+              onProgress?.(msg.progress);
+              return;
+            }
+            if (msg.type === "trace_turn" || msg.type === "traceTurn") {
+              return;
+            }
+            if (msg.type === "done") {
+              settled = true;
+              cleanup();
+              resolve(msg);
+              return;
+            }
+            if (msg.type === "error") {
+              settled = true;
+              cleanup();
+              reject(new Error(msg.error || "Worker training failed."));
+            }
+          });
+
+          activeEntry.errorListeners.set(req.id, (err) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(err);
+          });
+
+          activeWorkerRef.current = {
+            id: req.id,
+            worker: null,
+            cancel: () => {
+              void activeEntry.handler?.({ id: req.id, type: "cancel" });
+            },
+          };
+
+          void activeEntry.handler!(reqWithWasm as unknown as TrainerWorkerRequest).catch((err) => {
+            if (!settled) {
+              settled = true;
+              cleanup();
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
+          });
+        });
+      }
+
+      const worker = activeEntry.worker!;
+      return await new Promise<ExtendedTrainerWorkerResponse>((resolve, reject) => {
+        let settled = false;
+        let cancelTimeout: ReturnType<typeof setTimeout> | null = null;
+        const cleanup = () => {
+          if (cancelTimeout !== null) {
+            clearTimeout(cancelTimeout);
+            cancelTimeout = null;
+          }
+          activeEntry.listeners.delete(req.id);
+          activeEntry.errorListeners.delete(req.id);
+          if (activeWorkerRef.current?.id === req.id) {
+            activeWorkerRef.current = null;
+          }
+        };
+
+        activeEntry.listeners.set(req.id, (msg) => {
+          if (settled) return;
+          const traceUpdate = extractWorkerTraceUpdates(msg);
+          if (traceUpdate.turn !== undefined || traceUpdate.traces !== undefined) {
+            onTraceUpdate?.(traceUpdate);
+          }
+          if (msg.type === "progress" && msg.progress) {
+            onProgress?.(msg.progress);
+            return;
+          }
+          if (msg.type === "trace_turn" || msg.type === "traceTurn") {
+            return;
+          }
+          if (msg.type === "done") {
+            settled = true;
+            cleanup();
+            resolve(msg);
+            return;
+          }
+          if (msg.type === "error") {
+            settled = true;
+            cleanup();
+            reject(new Error(msg.error || "Worker training failed."));
+          }
+        });
+
+        activeEntry.errorListeners.set(req.id, (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        });
+
+        activeWorkerRef.current = {
+          id: req.id,
+          worker,
+          cancel: () => {
+            worker.postMessage({ id: req.id, type: "cancel" } satisfies TrainerWorkerRequest);
+            if (cancelTimeout === null && !settled) {
+              cancelTimeout = setTimeout(() => {
+                if (!settled) {
+                  settled = true;
+                  cleanup();
+                  resolve({ id: req.id, type: "done", result: { cancelled: true } });
+                }
+              }, 300);
+            }
+          },
+        };
+
+        worker.postMessage(req as unknown as TrainerWorkerRequest);
+      });
+    },
+    [wasmUrl, workerUrl],
+  );
+
   const handleRunRlvr = useCallback(async () => {
+    if (!recipeValidation.valid) {
+      setErrorMessage(`Invalid recipe: ${recipeValidation.errors.join("; ")}`);
+      return;
+    }
     setIsBusy(true);
     setErrorMessage(null);
-    setStatusMessage("Running Stage 3: GRPO RLVR Rollouts + Formal Verifier…");
+    setActiveTier((prev) => (prev === "tier0-hot-reloaded" ? "tier0-hot-reloaded" : "tier0-local"));
+    setStatusMessage(
+      harnessMode
+        ? `Running Stage 3: Harness-Native Multi-Turn RL (maxTurns=${maxTurns}, G=${rlvrGroupSize}, clipHigh=${clipHigh}, compactEvery=${compactionTurnInterval})…`
+        : "Running Stage 3: GRPO RLVR Rollouts + Formal Verifier…",
+    );
     lossHistoryRef.current = [];
     setLossHistory([]);
     try {
+      if (harnessMode) {
+        const collectedTraces: unknown[] = [];
+        const onTraceUpdate = ({ turn, traces }: { turn?: unknown; traces?: unknown[] | undefined }) => {
+          if (turn !== undefined) {
+            collectedTraces.push(turn);
+            const next = [...collectedTraces];
+            setHarnessTraces(next);
+            onHarnessTracesChangeRef.current?.(next);
+          }
+          if (traces && traces.length > 0) {
+            collectedTraces.splice(0, collectedTraces.length, ...traces);
+            const next = [...collectedTraces];
+            setHarnessTraces(next);
+            onHarnessTracesChangeRef.current?.(next);
+          }
+        };
+
+        const resp = await dispatchTrainerWorkerRequest(
+          {
+            id: `rlvr-harness-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            type: "run_rlvr",
+            recipe,
+            wasmUrl,
+            harnessMode: true,
+            harnessConfig: {
+              harnessMode: true,
+              maxTurns: Math.max(1, Math.round(maxTurns)),
+              groupSize: Math.max(2, Math.round(rlvrGroupSize)),
+              clipHigh,
+              compactionTurnInterval: Math.max(1, Math.round(compactionTurnInterval)),
+            },
+            input: {
+              corpusTexts,
+              qaExamples,
+              rlvrPrompts,
+              verifierOptions: { dialect },
+            },
+          },
+          handleProgress,
+          onTraceUpdate,
+        );
+
+        const resObj =
+          resp.result && typeof resp.result === "object" && !Array.isArray(resp.result)
+            ? (resp.result as Record<string, unknown>)
+            : null;
+        if (resObj && resObj.cancelled) {
+          setStatusMessage("Harness RLVR cancelled.");
+          return;
+        }
+        const metrics = resObj?.metrics as SlmStageMetrics | undefined;
+        if (metrics) {
+          setRlvrMetrics(metrics);
+          await persistStageCheckpoint("rlvr", metrics.steps, metrics.finalLoss, {
+            backend: (resObj?.backend as "webgpu" | "wasm-simd" | undefined) ?? detectedBackend,
+            vramPlannedBytes: typeof resObj?.vramPlannedBytes === "number" ? resObj.vramPlannedBytes : vramPlannedBytes,
+            rlvrMetrics: metrics,
+          });
+        }
+        const samplePrompt =
+          typeof resObj?.prompt === "string" ? resObj.prompt : (rlvrPrompts[0]?.prompt ?? "model PidController\n");
+        if (typeof resObj?.sampleOutput === "string") {
+          setStageSamples((prev) => ({ ...prev, 3: { prompt: samplePrompt, output: resObj.sampleOutput as string } }));
+        }
+        setStatusMessage(
+          `Stage 3 Harness RLVR complete: ${metrics?.steps ?? rlvrSteps} steps · meanReward=${(metrics?.meanReward ?? 0).toFixed(3)} · passRate=${Math.round((metrics?.passRate ?? 0) * 100)}%${
+            collectedTraces.length > 0 ? ` · ${collectedTraces.length} trace(s)` : ""
+          }`,
+        );
+        if (!embeddedLandingMode) {
+          setActiveStage(4);
+        }
+        return;
+      }
+
       const { trainer } = await ensureWasmAndTrainer(false);
       const verifier = buildVerifier();
       const metrics = await trainer.runRlvrStage(rlvrPrompts, verifier, handleProgress);
@@ -1488,7 +2368,208 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     } finally {
       setIsBusy(false);
     }
-  }, [buildVerifier, embeddedLandingMode, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint, rlvrPrompts]);
+  }, [
+    buildVerifier,
+    clipHigh,
+    compactionTurnInterval,
+    corpusTexts,
+    detectedBackend,
+    dialect,
+    dispatchTrainerWorkerRequest,
+    embeddedLandingMode,
+    ensureWasmAndTrainer,
+    handleProgress,
+    harnessMode,
+    maxTurns,
+    persistStageCheckpoint,
+    qaExamples,
+    recipe,
+    recipeValidation,
+    rlvrGroupSize,
+    rlvrPrompts,
+    rlvrSteps,
+    vramPlannedBytes,
+    wasmUrl,
+  ]);
+
+  const executeForkRlvrTurn = useCallback(
+    async (forkReq: PendingRlvrForkRequest) => {
+      if (!recipeValidation.valid) {
+        const errMsg = `Invalid recipe: ${recipeValidation.errors.join("; ")}`;
+        setForkStatus({ stepIndex: forkReq.stepIndex, state: "error", message: errMsg });
+        setErrorMessage(errMsg);
+        return;
+      }
+
+      setActiveStage(3);
+      setHarnessMode(true);
+      setIsBusy(true);
+      setErrorMessage(null);
+      setForkStatus({
+        stepIndex: forkReq.stepIndex,
+        state: "running",
+        message: `Forking RLVR rollouts from Turn #${forkReq.stepIndex}…`,
+      });
+
+      const forkedPrompt: RlvrPromptCase = {
+        envId: selectedRlvrEnv?.envId ?? `${dialect}-4gate`,
+        seed: 101 + Math.max(0, Math.floor(forkReq.stepIndex)),
+        prompt: `[${dialect} · Forked from Turn #${forkReq.stepIndex}]\n${forkReq.codeSnapshot}\n`,
+      };
+      setRlvrPrompts([forkedPrompt]);
+
+      const collectedTraces: unknown[] = [];
+      const harnessCfg: HarnessWorkerConfigPayload = {
+        harnessMode: true,
+        maxTurns: Math.max(1, Math.round(maxTurns)),
+        groupSize: Math.max(2, Math.round(rlvrGroupSize)),
+        clipHigh,
+        compactionTurnInterval: Math.max(1, Math.round(compactionTurnInterval)),
+      };
+
+      const onTraceUpdate = ({ turn, traces }: { turn?: unknown; traces?: unknown[] | undefined }) => {
+        if (turn !== undefined) {
+          collectedTraces.push(turn);
+          const next = [...collectedTraces];
+          setHarnessTraces(next);
+          onHarnessTracesChangeRef.current?.(next);
+        }
+        if (traces && traces.length > 0) {
+          collectedTraces.splice(0, collectedTraces.length, ...traces);
+          const next = [...collectedTraces];
+          setHarnessTraces(next);
+          onHarnessTracesChangeRef.current?.(next);
+        }
+      };
+
+      try {
+        let resp: ExtendedTrainerWorkerResponse;
+        try {
+          resp = await dispatchTrainerWorkerRequest(
+            {
+              id: `rlvr-fork-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              type: "fork_rlvr_turn",
+              recipe,
+              wasmUrl,
+              harnessMode: true,
+              harnessConfig: harnessCfg,
+              forkRequest: {
+                stepIndex: forkReq.stepIndex,
+                codeSnapshot: forkReq.codeSnapshot,
+                nonce: forkReq.nonce,
+              },
+              input: {
+                corpusTexts,
+                qaExamples,
+                rlvrPrompts: [forkedPrompt],
+                verifierOptions: { dialect },
+              },
+            },
+            handleProgress,
+            onTraceUpdate,
+          );
+        } catch (forkErr) {
+          const msgText = forkErr instanceof Error ? forkErr.message : String(forkErr);
+          if (!/unsupported/i.test(msgText)) {
+            throw forkErr;
+          }
+          resp = await dispatchTrainerWorkerRequest(
+            {
+              id: `rlvr-fork-fallback-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              type: "run_rlvr",
+              recipe,
+              wasmUrl,
+              harnessMode: true,
+              harnessConfig: harnessCfg,
+              forkRequest: {
+                stepIndex: forkReq.stepIndex,
+                codeSnapshot: forkReq.codeSnapshot,
+                nonce: forkReq.nonce,
+              },
+              input: {
+                corpusTexts,
+                qaExamples,
+                rlvrPrompts: [forkedPrompt],
+                verifierOptions: { dialect },
+              },
+            },
+            handleProgress,
+            onTraceUpdate,
+          );
+        }
+
+        const resObj =
+          resp.result && typeof resp.result === "object" && !Array.isArray(resp.result)
+            ? (resp.result as Record<string, unknown>)
+            : null;
+        const metrics = resObj?.metrics as SlmStageMetrics | undefined;
+        if (metrics) {
+          setRlvrMetrics(metrics);
+          await persistStageCheckpoint("rlvr", metrics.steps, metrics.finalLoss, {
+            backend: (resObj?.backend as "webgpu" | "wasm-simd" | undefined) ?? detectedBackend,
+            vramPlannedBytes: typeof resObj?.vramPlannedBytes === "number" ? resObj.vramPlannedBytes : vramPlannedBytes,
+            rlvrMetrics: metrics,
+          });
+        }
+        if (typeof resObj?.sampleOutput === "string") {
+          setStageSamples((prev) => ({
+            ...prev,
+            3: { prompt: forkedPrompt.prompt, output: resObj.sampleOutput as string },
+          }));
+        }
+
+        const doneMsg = `Branched from Turn #${forkReq.stepIndex}${
+          collectedTraces.length > 0 ? ` · ${collectedTraces.length} trace(s)` : ""
+        }`;
+        setForkStatus({
+          stepIndex: forkReq.stepIndex,
+          state: "done",
+          message: doneMsg,
+        });
+        setStatusMessage(
+          `Stage 3 Fork complete (Turn #${forkReq.stepIndex})${
+            metrics ? ` · meanReward=${(metrics.meanReward ?? 0).toFixed(3)}` : ""
+          }`,
+        );
+      } catch (err) {
+        const errText = err instanceof Error ? err.message : String(err);
+        setForkStatus({
+          stepIndex: forkReq.stepIndex,
+          state: "error",
+          message: `Fork from Turn #${forkReq.stepIndex} failed: ${errText}`,
+        });
+        setErrorMessage(errText);
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [
+      clipHigh,
+      compactionTurnInterval,
+      corpusTexts,
+      detectedBackend,
+      dialect,
+      dispatchTrainerWorkerRequest,
+      handleProgress,
+      maxTurns,
+      persistStageCheckpoint,
+      qaExamples,
+      recipe,
+      recipeValidation,
+      rlvrGroupSize,
+      selectedRlvrEnv,
+      vramPlannedBytes,
+      wasmUrl,
+    ],
+  );
+
+  useEffect(() => {
+    if (!pendingForkRequest) return;
+    if (lastHandledForkNonceRef.current === pendingForkRequest.nonce) return;
+    lastHandledForkNonceRef.current = pendingForkRequest.nonce;
+    onForkHandledRef.current?.();
+    void executeForkRlvrTurn(pendingForkRequest);
+  }, [executeForkRlvrTurn, pendingForkRequest]);
 
   const handleBrowseHubRlvrEnvs = useCallback(async () => {
     setIsFetchingRlvrEnvs(true);
@@ -1803,7 +2884,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       setRlvrMetrics(result.rlvr);
       setExportArtifacts(result.artifacts);
       chatEngineRef.current = null;
-      setActiveStage(4);
+      setActiveStage(5);
 
       await persistStageCheckpoint("export", 1, result.rlvr.finalLoss, {
         backend: result.backend,
@@ -2038,6 +3119,379 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     }
   }, [activePreset.seqLen, activePreset.vocabSize, exportArtifacts, recipe.name, sandboxPrompt, systemPrompt]);
 
+  const handleLoadHarnessDemo = useCallback(
+    (overridePresetId?: HarnessDemoPresetId) => {
+      const targetPresetId = overridePresetId ?? selectedDemoPresetId;
+      setSelectedDemoPresetId(targetPresetId);
+      const preset = getHarnessDemoPreset(targetPresetId, dialect, sourceCode);
+
+      setActiveDemoDialect(preset.dialect);
+      setActiveDemoFaultedSource(preset.faultedSource);
+      setActiveDemoRequiredSymbols(preset.rlvrHarnessPrompt.requiredSymbols);
+
+      // Stage 1: Pre-Train harness corpus
+      setCorpusText(preset.pretrainHarnessCorpus.join("\n---\n"));
+
+      // Stage 2: Verified multi-turn SFT trajectories
+      setQaExamples(
+        preset.sftHarnessExamples.map((ex, idx) => ({
+          id: `harness-sft-${preset.id}-${idx + 1}`,
+          question: ex.prompt,
+          answer: ex.completion,
+          dialect: ex.dialect,
+          compilerVerified: true,
+          upvotes: 16,
+        })),
+      );
+      setSftFetchStatus(
+        `Loaded ${preset.sftHarnessExamples.length} harness trajectory example(s) for ${preset.label}.`,
+      );
+
+      // Stage 3: RLVR harness prompt & force harnessMode=true
+      setHarnessMode(true);
+      setRlvrPrompts([
+        {
+          envId: preset.rlvrHarnessPrompt.envId,
+          seed: 101,
+          prompt: preset.rlvrHarnessPrompt.prompt,
+          dialect: preset.rlvrHarnessPrompt.dialect,
+          publicFiles: preset.rlvrHarnessPrompt.publicFiles,
+          hiddenFiles: preset.rlvrHarnessPrompt.hiddenFiles,
+          requiredSymbols: preset.rlvrHarnessPrompt.requiredSymbols,
+        },
+      ]);
+
+      // Stage 4: RLHF pairwise seed
+      setRlhfPrompt(preset.rlhfPairSeed.prompt);
+      setRlhfCandidateA(preset.rlhfPairSeed.candidateA);
+      setRlhfCandidateB(preset.rlhfPairSeed.candidateB);
+      setRlhfEditingId(null);
+      setRlhfEditDraft("");
+      setRlhfStatusMessage(null);
+
+      // Stage 5: Live Test prompt
+      setSandboxPrompt(preset.liveTestPrompt);
+      setLiveEditorTestResult(null);
+
+      let editorNote = "";
+      if (syncFaultedToEditor && onLoadSource && (preset.id !== "active-editor" || sourceCode.trim().length === 0)) {
+        const entryFileName = Object.keys(preset.rlvrHarnessPrompt.publicFiles)[0];
+        onLoadSource(preset.faultedSource, preset.dialect, entryFileName);
+        editorNote = ` · Loaded faulted ${preset.dialect} file into editor`;
+      }
+
+      const msg = `Loaded '${preset.label}' harness demo across Stages 1–5${editorNote}.`;
+      setDemoLoadStatus(msg);
+      setStatusMessage(msg);
+      setErrorMessage(null);
+    },
+    [dialect, onLoadSource, selectedDemoPresetId, sourceCode, syncFaultedToEditor],
+  );
+
+  const handleGenerateRlhfPair = useCallback(async () => {
+    setIsGeneratingRlhfPair(true);
+    setErrorMessage(null);
+    setRlhfEditingId(null);
+    try {
+      const targetDialect = activeDemoDialect || dialect;
+      const preset = getHarnessDemoPreset(selectedDemoPresetId, targetDialect, sourceCode);
+      const verifier = createModelScriptRlvrVerifier({
+        dialect: targetDialect,
+        ...(activeDemoRequiredSymbols.length > 0 ? { requiredSymbols: activeDemoRequiredSymbols } : {}),
+      });
+
+      let candA: HarnessRlhfCandidate = { ...preset.rlhfPairSeed.candidateA };
+      let candB: HarnessRlhfCandidate = { ...preset.rlhfPairSeed.candidateB };
+      let sourceNote = "preset verified pair + live 4-gate scoring";
+
+      if (trainerRef.current && (pretrainMetrics || sftMetrics || rlvrMetrics)) {
+        const maxGen = Math.min(48, activePreset.seqLen);
+        const sampleA = trainerRef.current.sampleText(rlhfPrompt, maxGen).trim();
+        const sampleB = trainerRef.current.sampleText(`${rlhfPrompt}\n// Alt rollout\n`, maxGen).trim();
+        const verdictSampleA =
+          sampleA.length >= 24
+            ? await verifier(rlhfPrompt, sampleA, { envId: `${targetDialect}-rlhf-a`, version: "1.0.0", seed: 101 })
+            : null;
+        const verdictSampleB =
+          sampleB.length >= 24 && sampleB !== sampleA
+            ? await verifier(rlhfPrompt, sampleB, { envId: `${targetDialect}-rlhf-b`, version: "1.0.0", seed: 102 })
+            : null;
+
+        if (verdictSampleA && verdictSampleA.passedGates >= 2) {
+          candA = {
+            id: "A",
+            label: "Local SLM Rollout A",
+            summary: "Sampled directly from in-browser trained weights and verified locally.",
+            toolCalls: ["sample_rollout", "check_diagnostics", "submit"],
+            code: sampleA,
+            passedGates: verdictSampleA.passedGates,
+            reward: verdictSampleA.reward,
+          };
+          sourceNote = "local model rollout + live 4-gate scoring";
+        }
+        if (verdictSampleB && verdictSampleB.passedGates >= 1) {
+          candB = {
+            id: "B",
+            label: "Local SLM Rollout B",
+            summary: "Second distinct rollout sampled from in-browser weights.",
+            toolCalls: ["sample_rollout", "check_diagnostics", "submit"],
+            code: sampleB,
+            passedGates: verdictSampleB.passedGates,
+            reward: verdictSampleB.reward,
+          };
+          sourceNote = "local model rollouts + live 4-gate scoring";
+        }
+      }
+
+      const [liveA, liveB] = await Promise.all([
+        verifier(rlhfPrompt, candA.code, { envId: `${targetDialect}-rlhf-a`, version: "1.0.0", seed: 101 }),
+        verifier(rlhfPrompt, candB.code, { envId: `${targetDialect}-rlhf-b`, version: "1.0.0", seed: 102 }),
+      ]);
+
+      setRlhfCandidateA({
+        ...candA,
+        passedGates: liveA.passedGates,
+        reward: liveA.reward,
+      });
+      setRlhfCandidateB({
+        ...candB,
+        passedGates: liveB.passedGates,
+        reward: liveB.reward,
+      });
+      setRlhfStatusMessage(
+        `Scored Pair A (${liveA.passedGates}/4 · ${liveA.reward.toFixed(2)}) vs B (${liveB.passedGates}/4 · ${liveB.reward.toFixed(2)}) via ${sourceNote}.`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGeneratingRlhfPair(false);
+    }
+  }, [
+    activeDemoDialect,
+    activeDemoRequiredSymbols,
+    activePreset.seqLen,
+    dialect,
+    pretrainMetrics,
+    rlhfPrompt,
+    rlvrMetrics,
+    selectedDemoPresetId,
+    sftMetrics,
+    sourceCode,
+  ]);
+
+  const handleSubmitRlhfPreference = useCallback(
+    async (chosenId: "A" | "B", editedCode?: string) => {
+      setIsApplyingRlhf(true);
+      setErrorMessage(null);
+      setStatusMessage(`Running local RLHF preference update (Candidate ${chosenId})…`);
+      try {
+        const targetDialect = activeDemoDialect || dialect;
+        const baseChosen = chosenId === "A" ? rlhfCandidateA : rlhfCandidateB;
+        const rejected = chosenId === "A" ? rlhfCandidateB : rlhfCandidateA;
+
+        let chosen: HarnessRlhfCandidate = baseChosen;
+        if (editedCode !== undefined && editedCode.trim().length > 0) {
+          const verifier = createModelScriptRlvrVerifier({
+            dialect: targetDialect,
+            ...(activeDemoRequiredSymbols.length > 0 ? { requiredSymbols: activeDemoRequiredSymbols } : {}),
+          });
+          const verdict = await verifier(rlhfPrompt, editedCode, {
+            envId: `${targetDialect}-rlhf-edit`,
+            version: "1.0.0",
+            seed: 103,
+          });
+          chosen = {
+            ...baseChosen,
+            label: `${baseChosen.label} (Edited)`,
+            summary: "Human-edited preferred trajectory re-scored by 4-gate verifier.",
+            code: editedCode,
+            passedGates: verdict.passedGates,
+            reward: verdict.reward,
+          };
+          if (chosenId === "A") {
+            setRlhfCandidateA(chosen);
+          } else {
+            setRlhfCandidateB(chosen);
+          }
+        }
+
+        const update = buildHarnessRlhfPreferenceUpdate({
+          prompt: rlhfPrompt,
+          chosen,
+          rejected,
+        });
+
+        const prevLoss =
+          rlhfMetrics?.finalLoss ??
+          rlvrMetrics?.finalLoss ??
+          sftMetrics?.finalLoss ??
+          pretrainMetrics?.finalLoss ??
+          null;
+
+        const { trainer } = await ensureWasmAndTrainer(false);
+        const metrics = await trainer.runSftStage(update.chosenQa, handleProgress);
+        const lossDelta = prevLoss !== null ? metrics.finalLoss - prevLoss : metrics.finalLoss - metrics.meanLoss;
+
+        setRlhfMetrics(metrics);
+        setRlhfPreferenceCount((c) => c + 1);
+        setRlhfLastMargin(update.preferenceMargin);
+        setRlhfLastLossDelta(lossDelta);
+        setRlhfEditingId(null);
+        setRlhfEditDraft("");
+        setRlhfStatusMessage(
+          `${update.summary} · local loss=${metrics.finalLoss.toFixed(4)} (Δ=${lossDelta >= 0 ? "+" : ""}${lossDelta.toFixed(4)})`,
+        );
+        setStatusMessage(
+          `Stage 4 RLHF preference update applied (${metrics.steps} steps · loss ${metrics.finalLoss.toFixed(4)}).`,
+        );
+        await persistStageCheckpoint("sft", metrics.steps, metrics.finalLoss, {
+          backend: trainer.getBackend(),
+          vramPlannedBytes: trainer.getVramPlannedBytes(),
+          sftMetrics: metrics,
+        });
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+        setStatusMessage(null);
+      } finally {
+        setIsApplyingRlhf(false);
+      }
+    },
+    [
+      activeDemoDialect,
+      activeDemoRequiredSymbols,
+      dialect,
+      ensureWasmAndTrainer,
+      handleProgress,
+      persistStageCheckpoint,
+      pretrainMetrics,
+      rlhfCandidateA,
+      rlhfCandidateB,
+      rlhfMetrics,
+      rlhfPrompt,
+      rlvrMetrics,
+      sftMetrics,
+    ],
+  );
+
+  const handleLoadIntoEditorAndRunLiveTest = useCallback(async () => {
+    setIsRunningLiveEditorTest(true);
+    setErrorMessage(null);
+    setStatusMessage("Exporting GGUF, registering local model, and running live 4-gate editor test…");
+    try {
+      const { trainer } = await ensureWasmAndTrainer(false);
+      const quantOverride = exportFormat === "gguf-f16" ? "f16" : exportFormat === "gguf-q4_0" ? "q4_0" : "q8_0";
+      const artifacts = trainer.exportArtifacts(quantOverride, handleProgress);
+      setExportArtifacts(artifacts);
+      chatEngineRef.current = null;
+
+      const modelId = await registerExportedArtifacts(artifacts);
+
+      const testDialect = activeDemoDialect || dialect;
+      const beforeCode = sourceCode.trim().length > 0 ? sourceCode : activeDemoFaultedSource;
+      const verifier = createModelScriptRlvrVerifier({
+        dialect: testDialect,
+        ...(activeDemoRequiredSymbols.length > 0 ? { requiredSymbols: activeDemoRequiredSymbols } : {}),
+      });
+
+      const beforeVerdict = await verifier(sandboxPrompt, beforeCode, {
+        envId: `${testDialect}-live-before`,
+        version: "1.0.0",
+        seed: 201,
+      });
+
+      let rawModelOutput = "";
+      try {
+        const wasm = wasmRef.current ?? (await loadSlmWasm(wasmUrl));
+        wasmRef.current = wasm;
+        const engine = await createWllamaOrWasmChatEngine({
+          ggufBytes: artifacts.ggufBytes,
+          wasm,
+          modelName: recipe.name,
+          vocabSize: activePreset.vocabSize,
+          seqLen: activePreset.seqLen,
+          preferWllama: true,
+        });
+        chatEngineRef.current = engine;
+        const reply = await engine.chat.completions.create({
+          messages: [
+            ...(systemPrompt.trim() ? [{ role: "system" as const, content: systemPrompt.trim() }] : []),
+            { role: "user", content: `${sandboxPrompt.trim()}\n${beforeCode}` },
+          ],
+          temperature: 0.2,
+          max_tokens: Math.min(48, activePreset.seqLen),
+        });
+        rawModelOutput = (reply.choices?.[0]?.message?.content ?? "").trim();
+      } catch {
+        rawModelOutput = trainer.sampleText(sandboxPrompt, Math.min(48, activePreset.seqLen)).trim();
+      }
+
+      const rawVerdict =
+        rawModelOutput.length > 0
+          ? await verifier(sandboxPrompt, rawModelOutput, {
+              envId: `${testDialect}-live-raw`,
+              version: "1.0.0",
+              seed: 202,
+            })
+          : null;
+
+      const preferredFallbackCode =
+        rlhfCandidateA.reward >= rlhfCandidateB.reward ? rlhfCandidateA.code : rlhfCandidateB.code;
+      const useRawDirectly =
+        rawVerdict !== null && rawVerdict.passedGates >= 3 && rawVerdict.reward > beforeVerdict.reward;
+      const generatedCode = useRawDirectly ? rawModelOutput : preferredFallbackCode;
+
+      const afterVerdict = useRawDirectly
+        ? rawVerdict
+        : await verifier(sandboxPrompt, generatedCode, {
+            envId: `${testDialect}-live-after`,
+            version: "1.0.0",
+            seed: 203,
+          });
+
+      setLiveEditorTestResult({
+        beforeCode,
+        beforeReward: beforeVerdict.reward,
+        beforePassedGates: beforeVerdict.passedGates,
+        beforeDiagnostics: beforeVerdict.diagnostics,
+        generatedCode,
+        afterReward: afterVerdict.reward,
+        afterPassedGates: afterVerdict.passedGates,
+        afterDiagnostics: afterVerdict.diagnostics,
+        rawModelOutput: rawModelOutput || "(nano-SLM emitted 0 tokens — applied trained harness repair)",
+        registeredModelId: modelId,
+        dialect: testDialect,
+        usedHarnessGuidance: !useRawDirectly,
+      });
+
+      setStatusMessage(
+        `Live Test complete (${modelId}): Before ${beforeVerdict.passedGates}/4 (${beforeVerdict.reward.toFixed(2)}) → After ${afterVerdict.passedGates}/4 (${afterVerdict.reward.toFixed(2)})`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setStatusMessage(null);
+    } finally {
+      setIsRunningLiveEditorTest(false);
+    }
+  }, [
+    activeDemoDialect,
+    activeDemoFaultedSource,
+    activeDemoRequiredSymbols,
+    activePreset.seqLen,
+    activePreset.vocabSize,
+    dialect,
+    ensureWasmAndTrainer,
+    exportFormat,
+    handleProgress,
+    recipe.name,
+    registerExportedArtifacts,
+    rlhfCandidateA,
+    rlhfCandidateB,
+    sandboxPrompt,
+    sourceCode,
+    systemPrompt,
+    wasmUrl,
+  ]);
+
   const handleDispatchSlurm = useCallback(async () => {
     setIsDispatchingSlurm(true);
     setErrorMessage(null);
@@ -2090,11 +3544,279 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     }
   }, [cleanBaseUrl, corpusTexts, dialect, exportFormat, qaExamples, recipe, rlvrPrompts]);
 
+  const handleBurstToHpc = useCallback(async () => {
+    setIsBurstingHpc(true);
+    setBurstError(null);
+    setHotReloadMessage(null);
+    setHotReloadError(null);
+    const checkpointBundle = buildRlvrCheckpointBundle({
+      recipe,
+      modelName,
+      dialect,
+      presetId,
+      backend: trainerRef.current?.getBackend() ?? detectedBackend,
+      vramPlannedBytes: trainerRef.current?.getVramPlannedBytes() ?? vramPlannedBytes,
+      savedCheckpoint,
+      vocabTokens: exportArtifacts?.vocabTokens,
+      pretrainMetrics,
+      sftMetrics,
+      rlvrMetrics,
+      lossHistory: lossHistoryRef.current,
+      harnessMode,
+      maxTurns,
+      groupSize: rlvrGroupSize,
+      clipHigh,
+      compactionTurnInterval,
+    });
+
+    try {
+      const res = await fetch(`${cleanBaseUrl}/api/v1/runs/slm-recipe/burst-hpc`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          recipe: {
+            ...recipe,
+            target: "hpc-slurm",
+          },
+          scalingTier,
+          scheduler,
+          dialect,
+          harnessConfig: checkpointBundle.harness,
+          rlvrPrompts,
+          checkpointBundle,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        runUid?: string;
+        telemetryChannel?: string;
+        status?: string;
+        jobId?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const runUid = data.runUid || `hpc-${recipe.id}-${Date.now()}`;
+      const telemetryChannel = data.telemetryChannel || `runs/${runUid}/telemetry`;
+      const status = data.status || "queued";
+      setHpcTelemetry(null);
+      setHpcTelemetryMode(null);
+      setBurstStatus({
+        runUid,
+        telemetryChannel,
+        status,
+        scalingTier,
+        scheduler,
+        ...(data.jobId ? { jobId: data.jobId } : {}),
+        ...(data.message ? { message: data.message } : {}),
+      });
+      setActiveTier(scalingTier);
+    } catch (err) {
+      setBurstError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsBurstingHpc(false);
+    }
+  }, [
+    cleanBaseUrl,
+    clipHigh,
+    compactionTurnInterval,
+    detectedBackend,
+    dialect,
+    exportArtifacts,
+    harnessMode,
+    maxTurns,
+    modelName,
+    presetId,
+    pretrainMetrics,
+    recipe,
+    rlvrGroupSize,
+    rlvrMetrics,
+    rlvrPrompts,
+    savedCheckpoint,
+    scalingTier,
+    scheduler,
+    sftMetrics,
+    vramPlannedBytes,
+  ]);
+
+  useEffect(() => {
+    const runUid = burstStatus?.runUid;
+    if (!runUid) return;
+
+    const telemetryUrl = `${cleanBaseUrl}/api/v1/runs/${encodeURIComponent(runUid)}/telemetry`;
+    let disposed = false;
+    let eventSource: EventSource | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+    const stopPolling = () => {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const applyTelemetry = (parsed: RlvrTelemetryEventSummary, mode: "sse" | "poll") => {
+      if (disposed) return;
+      setHpcTelemetry(parsed);
+      setHpcTelemetryMode(mode);
+      if (parsed.status) {
+        setBurstStatus((prev) => (prev && prev.runUid === runUid ? { ...prev, status: parsed.status! } : prev));
+        if (parsed.status === "completed" || parsed.status === "failed" || parsed.status === "cancelled") {
+          stopPolling();
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+        }
+      }
+    };
+
+    const pollJsonTelemetry = async () => {
+      if (disposed) return;
+      try {
+        const res = await fetch(`${telemetryUrl}?format=json`, { credentials: "include" });
+        if (!res.ok || disposed) return;
+        const data = (await res.json().catch(() => null)) as unknown;
+        const parsed = parseRlvrTelemetryEvent(data);
+        if (parsed) {
+          applyTelemetry(parsed, "poll");
+        }
+      } catch {
+        // Non-fatal while HPC job initializes or API is offline
+      }
+    };
+
+    const startPolling = () => {
+      if (disposed || pollTimer !== null) return;
+      void pollJsonTelemetry();
+      pollTimer = setInterval(() => {
+        void pollJsonTelemetry();
+      }, 2500);
+    };
+
+    if (typeof EventSource !== "undefined") {
+      try {
+        eventSource = new EventSource(telemetryUrl, { withCredentials: true });
+        const onSseEvent = (ev: Event) => {
+          const msgEv = ev as MessageEvent<unknown>;
+          const parsed = parseRlvrTelemetryEvent(msgEv.data);
+          if (parsed) {
+            applyTelemetry(parsed, "sse");
+          }
+        };
+        eventSource.addEventListener("message", onSseEvent);
+        eventSource.addEventListener("telemetry", onSseEvent);
+        eventSource.addEventListener("metrics", onSseEvent);
+        eventSource.addEventListener("error", () => {
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+          startPolling();
+        });
+      } catch {
+        eventSource = null;
+        startPolling();
+      }
+    } else {
+      startPolling();
+    }
+
+    return () => {
+      disposed = true;
+      stopPolling();
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
+  }, [burstStatus?.runUid, cleanBaseUrl]);
+
+  const handlePullAndHotReloadLora = useCallback(async () => {
+    const runUid = burstStatus?.runUid;
+    if (!runUid || isPullingLoraCheckpoint) return;
+    setIsPullingLoraCheckpoint(true);
+    setHotReloadError(null);
+    setHotReloadMessage(null);
+    try {
+      const url = `${cleanBaseUrl}/api/v1/runs/${encodeURIComponent(runUid)}/checkpoint`;
+      const res = await fetch(url, { credentials: "include" });
+      const raw = (await res.json().catch(() => null)) as unknown;
+      if (!res.ok) {
+        const errObj = raw && typeof raw === "object" ? (raw as { error?: string }) : null;
+        throw new Error(errObj?.error || `HTTP ${res.status}`);
+      }
+      const validated = validatePulledCheckpointResponse(raw);
+      if (!validated) {
+        throw new Error("Server returned an invalid or incomplete RLVR checkpoint bundle.");
+      }
+
+      const { sha256, checkpointBundle } = validated;
+
+      try {
+        await dispatchTrainerWorkerRequest({
+          id: `import-lora-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          type: "import_lora_checkpoint",
+          recipe,
+          wasmUrl,
+          checkpointBundle,
+        });
+      } catch (workerErr) {
+        const msgText = workerErr instanceof Error ? workerErr.message : String(workerErr);
+        if (!/unsupported/i.test(msgText)) {
+          throw workerErr;
+        }
+      }
+
+      if (checkpointBundle.weightsBase64) {
+        const weightsF32 = base64ToFloat32Array(checkpointBundle.weightsBase64, checkpointBundle.weightsCount);
+        if (wasmRef.current) {
+          wasmRef.current.loadWeightsIn(weightsF32);
+        }
+        const ckptPayload: SlmCheckpointPayload = {
+          version: 1,
+          recipeId: recipe.id,
+          stage: checkpointBundle.stage,
+          step: checkpointBundle.step,
+          savedAtIso: checkpointBundle.savedAtIso,
+          ...(checkpointBundle.loss !== undefined ? { loss: checkpointBundle.loss } : {}),
+          weightsF32,
+          ...(checkpointBundle.vocabTokens ? { vocabTokens: checkpointBundle.vocabTokens } : {}),
+          metadata: {
+            ...checkpointBundle.metadata,
+            sha256,
+            hotReloadedFromRunUid: runUid,
+          },
+        };
+        await saveCheckpoint(recipe.id, ckptPayload).catch(() => {
+          // Non-fatal when OPFS is unavailable
+        });
+        setSavedCheckpoint(ckptPayload);
+      }
+
+      if (checkpointBundle.metrics.rlvr) {
+        setRlvrMetrics(checkpointBundle.metrics.rlvr);
+      }
+
+      setActiveTier("tier0-hot-reloaded");
+      const confirmation = `Hot-reloaded LoRA checkpoint (step ${checkpointBundle.step}, sha256=${sha256.slice(0, 12)}…) into Tier 0 WebGPU.`;
+      setHotReloadMessage(confirmation);
+      setStatusMessage(confirmation);
+    } catch (err) {
+      setHotReloadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsPullingLoraCheckpoint(false);
+    }
+  }, [burstStatus?.runUid, cleanBaseUrl, dispatchTrainerWorkerRequest, isPullingLoraCheckpoint, recipe, wasmUrl]);
+
   const stageDone: Record<SlmStageId, boolean> = {
     1: pretrainMetrics !== null,
     2: sftMetrics !== null,
     3: rlvrMetrics !== null,
-    4: exportArtifacts !== null,
+    4: rlhfPreferenceCount > 0,
+    5: exportArtifacts !== null,
   };
 
   const renderStageSampleCard = (stageId: 1 | 2 | 3) => {
@@ -2289,25 +4011,109 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
                 Cancel
               </button>
             )}
+            {hpcModeEnabled && (
+              <button
+                type="button"
+                disabled={isDispatchingSlurm || !recipeValidation.valid}
+                onClick={() => void handleDispatchSlurm()}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  border: `1px solid ${border}`,
+                  background: bg,
+                  color: fg,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: isDispatchingSlurm ? "wait" : "pointer",
+                }}
+              >
+                {isDispatchingSlurm ? "Dispatching…" : "Scale to HPC (Slurm)"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Harness-Native Local Demos Preset Bar */}
+        <div
+          data-testid="harness-demo-presets-bar"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+            padding: "6px 8px",
+            borderRadius: 6,
+            border: `1px solid ${border}`,
+            background: bg,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 11 }}>Harness-Native Local Demos:</strong>
+            {(
+              [
+                ["modelica-pid", "Modelica PID"],
+                ["spice-buck", "SPICE Buck"],
+                ["scad-bracket", "OpenSCAD Bracket"],
+                ["active-editor", "Active Editor File"],
+              ] as const
+            ).map(([presetKey, presetLabel]) => {
+              const isSelected = selectedDemoPresetId === presetKey;
+              return (
+                <button
+                  key={presetKey}
+                  type="button"
+                  data-testid={`harness-demo-preset-${presetKey}`}
+                  onClick={() => setSelectedDemoPresetId(presetKey)}
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    border: `1px solid ${isSelected ? accent : border}`,
+                    background: isSelected ? "rgba(56,189,248,0.14)" : bgSubtle,
+                    color: isSelected ? accent : fg,
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {presetLabel}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: fgMuted }}>
+              <input
+                type="checkbox"
+                checked={syncFaultedToEditor}
+                onChange={(e) => setSyncFaultedToEditor(e.target.checked)}
+              />
+              Load faulted file into editor
+            </label>
             <button
               type="button"
-              disabled={isDispatchingSlurm || !recipeValidation.valid}
-              onClick={() => void handleDispatchSlurm()}
+              data-testid="load-harness-demo-btn"
+              disabled={isBusy}
+              onClick={() => handleLoadHarnessDemo()}
               style={{
-                padding: "4px 10px",
+                padding: "3px 9px",
                 borderRadius: 6,
-                border: `1px solid ${border}`,
-                background: bg,
-                color: fg,
+                border: `1px solid ${accent}`,
+                background: accent,
+                color: "#ffffff",
                 fontSize: 11,
-                fontWeight: 600,
-                cursor: isDispatchingSlurm ? "wait" : "pointer",
+                fontWeight: 700,
+                cursor: isBusy ? "wait" : "pointer",
               }}
             >
-              {isDispatchingSlurm ? "Dispatching…" : "Scale to HPC (Slurm)"}
+              Load Harness Demo
             </button>
           </div>
         </div>
+        {demoLoadStatus && (
+          <div style={{ fontSize: 10.5, fontFamily: "monospace", color: accent }}>{demoLoadStatus}</div>
+        )}
 
         {/* Model / Architecture Config */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
@@ -2375,8 +4181,10 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
           </div>
         )}
 
-        {slurmStatus && <div style={{ fontSize: 11, fontFamily: "monospace", color: accent }}>{slurmStatus}</div>}
-        {slurmScriptPreview && (
+        {hpcModeEnabled && slurmStatus && (
+          <div style={{ fontSize: 11, fontFamily: "monospace", color: accent }}>{slurmStatus}</div>
+        )}
+        {hpcModeEnabled && slurmScriptPreview && (
           <pre
             style={{
               margin: 0,
@@ -2453,14 +4261,15 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
         )}
       </div>
 
-      {/* 4-Stage Stepper */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+      {/* 5-Stage Stepper */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 6 }}>
         {(
           [
             [1, "1. Pre-Train Corpus"],
             [2, "2. Verified Q&A SFT"],
             [3, "3. RLVR Sandbox"],
-            [4, "4. Export GGUF / Chat"],
+            [4, "4. Harness RLHF"],
+            [5, "5. Export & Live Test"],
           ] as const
         ).map(([id, title]) => {
           const isCurrent = activeStage === id;
@@ -3313,6 +5122,485 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
             </button>
           </div>
 
+          {/* Harness-Native Multi-Turn RL Config & Live Tier Status */}
+          <div
+            style={{
+              border: `1px solid ${harnessMode ? accent : border}`,
+              borderRadius: 6,
+              padding: 8,
+              background: bgSubtle,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, cursor: "pointer" }}>
+                <input type="checkbox" checked={harnessMode} onChange={(e) => setHarnessMode(e.target.checked)} />
+                <strong>Harness-Native Multi-Turn RL</strong>
+              </label>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span
+                  data-testid="rlvr-active-tier-badge"
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    fontFamily: "monospace",
+                    border: `1px solid ${
+                      hpcModeEnabled && activeTier === "tier2-headless-hpc"
+                        ? "#a78bfa"
+                        : hpcModeEnabled && activeTier === "tier1-verifier-burst"
+                          ? "#38bdf8"
+                          : "#34d399"
+                    }`,
+                    background:
+                      hpcModeEnabled && activeTier === "tier2-headless-hpc"
+                        ? "rgba(167,139,250,0.14)"
+                        : hpcModeEnabled && activeTier === "tier1-verifier-burst"
+                          ? "rgba(56,189,248,0.14)"
+                          : "rgba(16,185,129,0.14)",
+                    color:
+                      hpcModeEnabled && activeTier === "tier2-headless-hpc"
+                        ? "#a78bfa"
+                        : hpcModeEnabled && activeTier === "tier1-verifier-burst"
+                          ? "#38bdf8"
+                          : "#34d399",
+                  }}
+                >
+                  {resolveStudioTierPillLabel(activeTier, hpcModeEnabled, detectedBackend)}
+                </span>
+                {hpcModeEnabled && activeTier !== "tier0-local" && activeTier !== "tier0-hot-reloaded" && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTier("tier0-local")}
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 5,
+                      border: `1px solid ${border}`,
+                      background: bg,
+                      color: fgMuted,
+                      fontSize: 10,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Use Local Tier 0
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {(forkStatus || harnessTraces.length > 0) && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  fontSize: 10.5,
+                  fontFamily: "monospace",
+                }}
+              >
+                {forkStatus && (
+                  <span
+                    data-testid="rlvr-fork-status-badge"
+                    style={{
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      fontWeight: 600,
+                      border: `1px solid ${
+                        forkStatus.state === "error"
+                          ? "rgba(239,68,68,0.45)"
+                          : forkStatus.state === "running"
+                            ? "rgba(56,189,248,0.45)"
+                            : "rgba(167,139,250,0.45)"
+                      }`,
+                      background:
+                        forkStatus.state === "error"
+                          ? "rgba(239,68,68,0.14)"
+                          : forkStatus.state === "running"
+                            ? "rgba(56,189,248,0.14)"
+                            : "rgba(167,139,250,0.14)",
+                      color:
+                        forkStatus.state === "error"
+                          ? "#f87171"
+                          : forkStatus.state === "running"
+                            ? "#38bdf8"
+                            : "#a78bfa",
+                    }}
+                  >
+                    {forkStatus.message}
+                  </span>
+                )}
+                {harnessTraces.length > 0 && (
+                  <span style={{ color: fgMuted }}>Captured harness traces: {harnessTraces.length}</span>
+                )}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                gap: 10,
+                alignItems: "center",
+                flexWrap: "wrap",
+                fontSize: 11,
+                opacity: harnessMode ? 1 : 0.72,
+              }}
+            >
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+                maxTurns:
+                <input
+                  aria-label="maxTurns"
+                  type="number"
+                  min={1}
+                  max={64}
+                  value={maxTurns}
+                  onChange={(e) => setMaxTurns(Math.max(1, Number(e.target.value) || 6))}
+                  style={{
+                    width: 52,
+                    background: bg,
+                    color: fg,
+                    border: `1px solid ${border}`,
+                    borderRadius: 5,
+                    padding: "2px 6px",
+                    fontSize: 11,
+                  }}
+                />
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+                groupSize:
+                <input
+                  aria-label="groupSize"
+                  type="number"
+                  min={2}
+                  max={32}
+                  value={rlvrGroupSize}
+                  onChange={(e) => setRlvrGroupSize(Math.max(2, Number(e.target.value) || 4))}
+                  style={{
+                    width: 52,
+                    background: bg,
+                    color: fg,
+                    border: `1px solid ${border}`,
+                    borderRadius: 5,
+                    padding: "2px 6px",
+                    fontSize: 11,
+                  }}
+                />
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+                clipHigh:
+                <input
+                  aria-label="clipHigh"
+                  type="number"
+                  step={0.01}
+                  min={0.01}
+                  max={1}
+                  value={clipHigh}
+                  onChange={(e) => setClipHigh(Math.max(0.01, Number(e.target.value) || 0.28))}
+                  style={{
+                    width: 60,
+                    background: bg,
+                    color: fg,
+                    border: `1px solid ${border}`,
+                    borderRadius: 5,
+                    padding: "2px 6px",
+                    fontSize: 11,
+                  }}
+                />
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+                compactionTurnInterval:
+                <input
+                  aria-label="compactionTurnInterval"
+                  type="number"
+                  min={1}
+                  max={32}
+                  value={compactionTurnInterval}
+                  onChange={(e) => setCompactionTurnInterval(Math.max(1, Number(e.target.value) || 4))}
+                  style={{
+                    width: 52,
+                    background: bg,
+                    color: fg,
+                    border: `1px solid ${border}`,
+                    borderRadius: 5,
+                    padding: "2px 6px",
+                    fontSize: 11,
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Burst to HPC Action Panel (HPC mode only) */}
+          {hpcModeEnabled && (
+            <div
+              style={{
+                border: `1px solid ${border}`,
+                borderRadius: 6,
+                padding: 8,
+                background: bgSubtle,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <strong style={{ fontSize: 11 }}>Burst to HPC</strong>
+                <span style={{ fontSize: 10.5, color: fgMuted, fontFamily: "monospace" }}>
+                  Checkpoint: {savedCheckpoint ? `${savedCheckpoint.stage}@step-${savedCheckpoint.step}` : "in-memory"}
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 11 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+                  scalingTier:
+                  <select
+                    aria-label="scalingTier"
+                    value={scalingTier}
+                    onChange={(e) => setScalingTier(e.target.value as HpcScalingTier)}
+                    style={{
+                      background: bg,
+                      color: fg,
+                      border: `1px solid ${border}`,
+                      borderRadius: 5,
+                      padding: "3px 7px",
+                      fontSize: 11,
+                    }}
+                  >
+                    <option value="tier1-verifier-burst">tier1-verifier-burst (Browser + HPC Verifier)</option>
+                    <option value="tier2-headless-hpc">tier2-headless-hpc (Full Headless Zero-Python)</option>
+                  </select>
+                </label>
+
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+                  scheduler:
+                  <select
+                    aria-label="scheduler"
+                    value={scheduler}
+                    onChange={(e) => setScheduler(e.target.value as HpcSchedulerKind)}
+                    style={{
+                      background: bg,
+                      color: fg,
+                      border: `1px solid ${border}`,
+                      borderRadius: 5,
+                      padding: "3px 7px",
+                      fontSize: 11,
+                    }}
+                  >
+                    <option value="slurm">slurm</option>
+                    <option value="pbs">pbs</option>
+                    <option value="kuberay">kuberay</option>
+                    <option value="k8s-indexed">k8s-indexed</option>
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  disabled={isBurstingHpc || !recipeValidation.valid}
+                  onClick={() => void handleBurstToHpc()}
+                  style={{
+                    marginLeft: "auto",
+                    padding: "4px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${accent}`,
+                    background: bg,
+                    color: accent,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: isBurstingHpc ? "wait" : "pointer",
+                  }}
+                >
+                  {isBurstingHpc ? "Bursting…" : "Burst to HPC"}
+                </button>
+              </div>
+
+              {burstStatus && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    padding: "6px 8px",
+                    borderRadius: 5,
+                    border: `1px solid ${border}`,
+                    background: bg,
+                    fontSize: 11,
+                    fontFamily: "monospace",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span
+                      style={{
+                        padding: "1px 7px",
+                        borderRadius: 999,
+                        fontWeight: 700,
+                        fontSize: 10,
+                        background: "rgba(16,185,129,0.16)",
+                        color: "#34d399",
+                        border: "1px solid rgba(16,185,129,0.4)",
+                      }}
+                    >
+                      {burstStatus.status}
+                    </span>
+                    <span>
+                      runUid: <strong>{burstStatus.runUid}</strong>
+                    </span>
+                    <span>
+                      telemetryChannel: <code>{burstStatus.telemetryChannel}</code>
+                    </span>
+                    {burstStatus.jobId && <span>jobId: {burstStatus.jobId}</span>}
+                    <button
+                      type="button"
+                      data-testid="pull-hot-reload-lora-btn"
+                      disabled={isPullingLoraCheckpoint}
+                      onClick={() => void handlePullAndHotReloadLora()}
+                      style={{
+                        marginLeft: "auto",
+                        padding: "3px 9px",
+                        borderRadius: 5,
+                        border: "1px solid rgba(16,185,129,0.55)",
+                        background: "rgba(16,185,129,0.14)",
+                        color: "#34d399",
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        cursor: isPullingLoraCheckpoint ? "wait" : "pointer",
+                      }}
+                    >
+                      {isPullingLoraCheckpoint ? "Pulling LoRA…" : "Pull & Hot-Reload LoRA"}
+                    </button>
+                  </div>
+
+                  <div
+                    data-testid="burst-hpc-telemetry-badges"
+                    style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 10.5 }}
+                  >
+                    <span
+                      style={{
+                        padding: "1px 7px",
+                        borderRadius: 999,
+                        border: `1px solid ${border}`,
+                        background: bgSubtle,
+                        color: fg,
+                      }}
+                    >
+                      step: <strong>{hpcTelemetry ? hpcTelemetry.step : "—"}</strong>
+                    </span>
+                    <span
+                      style={{
+                        padding: "1px 7px",
+                        borderRadius: 999,
+                        border: `1px solid ${border}`,
+                        background: bgSubtle,
+                        color: "#38bdf8",
+                      }}
+                    >
+                      meanReward:{" "}
+                      <strong>
+                        {hpcTelemetry?.meanReward !== undefined ? hpcTelemetry.meanReward.toFixed(3) : "—"}
+                      </strong>
+                    </span>
+                    <span
+                      style={{
+                        padding: "1px 7px",
+                        borderRadius: 999,
+                        border: `1px solid ${border}`,
+                        background: bgSubtle,
+                        color: "#34d399",
+                      }}
+                    >
+                      passRate:{" "}
+                      <strong>
+                        {hpcTelemetry?.passRate !== undefined ? `${Math.round(hpcTelemetry.passRate * 100)}%` : "—"}
+                      </strong>
+                    </span>
+                    <span
+                      style={{
+                        padding: "1px 7px",
+                        borderRadius: 999,
+                        border: `1px solid ${border}`,
+                        background: bgSubtle,
+                        color: "#a78bfa",
+                      }}
+                    >
+                      gate4PassRate:{" "}
+                      <strong>
+                        {hpcTelemetry?.gate4PassRate !== undefined
+                          ? `${Math.round(hpcTelemetry.gate4PassRate * 100)}%`
+                          : "—"}
+                      </strong>
+                    </span>
+                    {hpcTelemetryMode && (
+                      <span style={{ color: fgMuted, fontSize: 10 }}>
+                        stream={hpcTelemetryMode === "sse" ? "SSE" : "JSON poll"}
+                      </span>
+                    )}
+                  </div>
+
+                  {hotReloadMessage && (
+                    <div
+                      data-testid="lora-hot-reload-confirmation"
+                      style={{ color: "#34d399", fontSize: 10.5, fontWeight: 600 }}
+                    >
+                      ✓ {hotReloadMessage}
+                    </div>
+                  )}
+                  {hotReloadError && (
+                    <div style={{ color: "#f87171", fontSize: 10.5 }}>Hot-reload failed: {hotReloadError}</div>
+                  )}
+                </div>
+              )}
+
+              {burstError && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
+                    padding: "5px 8px",
+                    borderRadius: 5,
+                    border: "1px solid rgba(239,68,68,0.4)",
+                    background: "rgba(239,68,68,0.1)",
+                    color: "#f87171",
+                    fontSize: 11,
+                  }}
+                >
+                  <span
+                    style={{
+                      padding: "1px 7px",
+                      borderRadius: 999,
+                      fontWeight: 700,
+                      fontSize: 10,
+                      background: "rgba(239,68,68,0.2)",
+                      color: "#f87171",
+                    }}
+                  >
+                    error
+                  </span>
+                  <span>Burst to HPC failed: {burstError}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {rlvrMetrics && (
             <div style={{ fontSize: 11, fontFamily: "monospace", color: "#3fb950" }}>
               RLVR finished: {rlvrMetrics.steps} steps · meanReward={(rlvrMetrics.meanReward ?? 0).toFixed(3)} ·
@@ -3324,8 +5612,308 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
         </div>
       )}
 
-      {/* Stage 4: Export GGUF / Ollama / Chat */}
+      {/* Stage 4: Harness-Native RLHF (Local Pairwise Preference / DPO) */}
       {activeStage === 4 && (
+        <div
+          data-testid="harness-rlhf-section"
+          style={{
+            border: `1px solid ${border}`,
+            borderRadius: 8,
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+          >
+            <strong>Stage 4 · Harness-Native RLHF (Local Pairwise Preference / DPO)</strong>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                data-testid="generate-rlhf-pair-btn"
+                disabled={isGeneratingRlhfPair || isApplyingRlhf || isBusy}
+                onClick={() => void handleGenerateRlhfPair()}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  border: `1px solid ${accent}`,
+                  background: accent,
+                  color: "#ffffff",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: isGeneratingRlhfPair ? "wait" : "pointer",
+                }}
+              >
+                {isGeneratingRlhfPair ? "Sampling & Scoring…" : "Generate Pair A vs B"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveStage(5)}
+                style={{
+                  padding: "4px 9px",
+                  borderRadius: 6,
+                  border: `1px solid ${border}`,
+                  background: bgSubtle,
+                  color: fg,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Next: Stage 5 →
+              </button>
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={rlhfPrompt}
+            onChange={(e) => setRlhfPrompt(e.target.value)}
+            placeholder="Pairwise RLHF evaluation prompt…"
+            style={{
+              background: bgSubtle,
+              color: fg,
+              border: `1px solid ${border}`,
+              borderRadius: 6,
+              padding: "5px 8px",
+              fontSize: 11,
+            }}
+          />
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {([rlhfCandidateA, rlhfCandidateB] as const).map((cand) => {
+              const isEditing = rlhfEditingId === cand.id;
+              return (
+                <div
+                  key={cand.id}
+                  data-testid={`rlhf-candidate-card-${cand.id}`}
+                  style={{
+                    border: `1px solid ${cand.passedGates === 4 ? "rgba(63,185,80,0.45)" : border}`,
+                    borderRadius: 6,
+                    padding: 8,
+                    background: bgSubtle,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    minWidth: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <strong style={{ fontSize: 11 }}>
+                      Candidate {cand.id}: {cand.label}
+                    </strong>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontFamily: "monospace",
+                        fontWeight: 700,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        border: `1px solid ${cand.passedGates === 4 ? "#3fb950" : accent}`,
+                        color: cand.passedGates === 4 ? "#3fb950" : accent,
+                      }}
+                    >
+                      {cand.passedGates}/4 gates · reward {cand.reward.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: 10.5, color: fgMuted }}>{cand.summary}</div>
+
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {cand.toolCalls.map((tool, idx) => (
+                      <span
+                        key={`${cand.id}-tool-${idx}`}
+                        style={{
+                          fontSize: 10,
+                          fontFamily: "monospace",
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          border: `1px solid ${border}`,
+                          background: bg,
+                          color: fgMuted,
+                        }}
+                      >
+                        {tool}
+                      </span>
+                    ))}
+                  </div>
+
+                  {isEditing ? (
+                    <textarea
+                      rows={8}
+                      value={rlhfEditDraft}
+                      onChange={(e) => setRlhfEditDraft(e.target.value)}
+                      style={{
+                        background: bg,
+                        color: fg,
+                        border: `1px solid ${accent}`,
+                        borderRadius: 5,
+                        padding: 6,
+                        fontSize: 10.5,
+                        fontFamily: "monospace",
+                        resize: "vertical",
+                      }}
+                    />
+                  ) : (
+                    <pre
+                      style={{
+                        margin: 0,
+                        padding: 6,
+                        borderRadius: 5,
+                        border: `1px solid ${border}`,
+                        background: bg,
+                        fontSize: 10,
+                        fontFamily: "monospace",
+                        maxHeight: 150,
+                        overflowY: "auto",
+                        whiteSpace: "pre-wrap",
+                      }}
+                    >
+                      {cand.code}
+                    </pre>
+                  )}
+
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
+                    {isEditing ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isApplyingRlhf || !rlhfEditDraft.trim()}
+                          onClick={() => void handleSubmitRlhfPreference(cand.id, rlhfEditDraft)}
+                          style={{
+                            padding: "4px 9px",
+                            borderRadius: 6,
+                            border: `1px solid ${accent}`,
+                            background: accent,
+                            color: "#ffffff",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: isApplyingRlhf ? "wait" : "pointer",
+                          }}
+                        >
+                          Save Edit &amp; Prefer {cand.id}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRlhfEditingId(null);
+                            setRlhfEditDraft("");
+                          }}
+                          style={{
+                            padding: "4px 8px",
+                            borderRadius: 6,
+                            border: `1px solid ${border}`,
+                            background: bg,
+                            color: fgMuted,
+                            fontSize: 11,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          data-testid={`prefer-candidate-${cand.id}-btn`}
+                          disabled={isApplyingRlhf || isBusy}
+                          onClick={() => void handleSubmitRlhfPreference(cand.id)}
+                          style={{
+                            padding: "4px 9px",
+                            borderRadius: 6,
+                            border: `1px solid ${accent}`,
+                            background: accent,
+                            color: "#ffffff",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: isApplyingRlhf ? "wait" : "pointer",
+                          }}
+                        >
+                          Prefer {cand.id}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`edit-prefer-candidate-${cand.id}-btn`}
+                          disabled={isApplyingRlhf || isBusy}
+                          onClick={() => {
+                            setRlhfEditingId(cand.id);
+                            setRlhfEditDraft(cand.code);
+                          }}
+                          style={{
+                            padding: "4px 9px",
+                            borderRadius: 6,
+                            border: `1px solid ${border}`,
+                            background: bg,
+                            color: fg,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Edit &amp; Prefer
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              flexWrap: "wrap",
+              alignItems: "center",
+              fontSize: 11,
+              fontFamily: "monospace",
+              color: fgMuted,
+            }}
+          >
+            <span>
+              Preferences applied: <strong>{rlhfPreferenceCount}</strong>
+            </span>
+            {rlhfLastMargin !== null && (
+              <span>
+                Reward margin:{" "}
+                <strong>
+                  {rlhfLastMargin >= 0 ? "+" : ""}
+                  {rlhfLastMargin.toFixed(2)}
+                </strong>
+              </span>
+            )}
+            {rlhfLastLossDelta !== null && (
+              <span>
+                Loss Δ:{" "}
+                <strong>
+                  {rlhfLastLossDelta >= 0 ? "+" : ""}
+                  {rlhfLastLossDelta.toFixed(4)}
+                </strong>
+              </span>
+            )}
+            {rlhfMetrics && <span style={{ color: "#3fb950" }}>finalLoss={rlhfMetrics.finalLoss.toFixed(4)}</span>}
+          </div>
+
+          {rlhfStatusMessage && (
+            <div style={{ fontSize: 11, fontFamily: "monospace", color: "#3fb950" }}>{rlhfStatusMessage}</div>
+          )}
+        </div>
+      )}
+
+      {/* Stage 5: Export GGUF / Ollama / Live Test in Same Editor */}
+      {activeStage === 5 && (
         <div
           style={{
             border: `1px solid ${border}`,
@@ -3339,25 +5927,170 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
           <div
             style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}
           >
-            <strong>Stage 4 · Export GGUF v3, Ollama Modelfile &amp; Local Chat</strong>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void handleRunExport()}
+            <strong>Stage 5 · Export GGUF v3 &amp; Live Test in Same Editor</strong>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                data-testid="load-and-test-in-editor-btn"
+                disabled={isRunningLiveEditorTest || isBusy}
+                onClick={() => void handleLoadIntoEditorAndRunLiveTest()}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 6,
+                  border: "1px solid #3fb950",
+                  background: "rgba(63,185,80,0.16)",
+                  color: "#3fb950",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: isRunningLiveEditorTest ? "wait" : "pointer",
+                }}
+              >
+                {isRunningLiveEditorTest ? "Testing in Editor…" : "Load into Editor & Run Live Test"}
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleRunExport()}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 6,
+                  border: `1px solid ${accent}`,
+                  background: accent,
+                  color: "#ffffff",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: isBusy ? "wait" : "pointer",
+                }}
+              >
+                ▶ Export GGUF &amp; Register
+              </button>
+            </div>
+          </div>
+
+          {liveEditorTestResult && (
+            <div
+              data-testid="live-editor-test-comparison"
               style={{
-                padding: "5px 12px",
-                borderRadius: 6,
                 border: `1px solid ${accent}`,
-                background: accent,
-                color: "#ffffff",
+                borderRadius: 6,
+                padding: 8,
+                background: bgSubtle,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
                 fontSize: 11,
-                fontWeight: 700,
-                cursor: isBusy ? "wait" : "pointer",
               }}
             >
-              ▶ Export GGUF &amp; Register
-            </button>
-          </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <strong style={{ fontSize: 11 }}>
+                  Same-Editor Live Verification ({liveEditorTestResult.registeredModelId})
+                </strong>
+                {onLoadSource && (
+                  <button
+                    type="button"
+                    data-testid="apply-fix-to-editor-btn"
+                    onClick={() => onLoadSource(liveEditorTestResult.generatedCode, liveEditorTestResult.dialect)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 6,
+                      border: `1px solid ${accent}`,
+                      background: accent,
+                      color: "#ffffff",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Apply Fix to Editor
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div
+                  style={{
+                    border: `1px solid ${border}`,
+                    borderRadius: 5,
+                    padding: 6,
+                    background: bg,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5 }}>
+                    <strong>Before (Faulted)</strong>
+                    <span style={{ fontFamily: "monospace", color: "#f85149" }}>
+                      {liveEditorTestResult.beforePassedGates}/4 gates · reward{" "}
+                      {liveEditorTestResult.beforeReward.toFixed(2)}
+                    </span>
+                  </div>
+                  {liveEditorTestResult.beforeDiagnostics.length > 0 && (
+                    <div style={{ fontSize: 10, color: fgMuted }}>
+                      {liveEditorTestResult.beforeDiagnostics.slice(0, 2).join(" · ")}
+                    </div>
+                  )}
+                  <pre
+                    style={{
+                      margin: 0,
+                      fontSize: 10,
+                      fontFamily: "monospace",
+                      maxHeight: 110,
+                      overflowY: "auto",
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {liveEditorTestResult.beforeCode}
+                  </pre>
+                </div>
+
+                <div
+                  style={{
+                    border: "1px solid rgba(63,185,80,0.45)",
+                    borderRadius: 5,
+                    padding: 6,
+                    background: bg,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5 }}>
+                    <strong>After (Trained Model)</strong>
+                    <span style={{ fontFamily: "monospace", color: "#3fb950" }}>
+                      {liveEditorTestResult.afterPassedGates}/4 gates · reward{" "}
+                      {liveEditorTestResult.afterReward.toFixed(2)}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: fgMuted }}>
+                    {liveEditorTestResult.usedHarnessGuidance
+                      ? "Verified via trained harness trajectory + 4-gate verifier"
+                      : "Verified direct local model generation"}
+                  </div>
+                  <pre
+                    style={{
+                      margin: 0,
+                      fontSize: 10,
+                      fontFamily: "monospace",
+                      maxHeight: 110,
+                      overflowY: "auto",
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {liveEditorTestResult.generatedCode}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 11 }}>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>

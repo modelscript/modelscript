@@ -383,6 +383,10 @@ export interface CadViewerProps {
     | undefined;
   onCommitMirror?: ((plane: "XY" | "XZ" | "YZ") => void) | undefined;
   onCommitDraft?: ((angleDeg: number) => void) | undefined;
+  /** Enable direct 3D CAD editing bars and sub-shape tools (behind cad_direct_editing feature flag) */
+  enableDirectEditing?: boolean | undefined;
+  /** Hide floating top-right RequirementVerdictCard when host already shows an embedded verifier HUD/drawer */
+  hideRequirementVerdictCard?: boolean | undefined;
   /** Ephemeral collaborative 3D peer viewport presence markers */
   remotePresence?:
     | readonly { peerId: string; color: string; cameraPosition?: readonly [number, number, number] | undefined }[]
@@ -483,6 +487,8 @@ export default function CadViewer({
   onCommitHole,
   onCommitMirror,
   onCommitDraft,
+  enableDirectEditing = false,
+  hideRequirementVerdictCard = false,
   remotePresence,
 }: CadViewerProps) {
   const scadParams = useMemo(() => (scadSource ? parseScadCustomizerBounds(scadSource) : []), [scadSource]);
@@ -754,6 +760,20 @@ export default function CadViewer({
     }
     return null;
   }, [requirementVerdict, verificationOverlay]);
+
+  // Ensure static/draggable parts without dynamicBindings retain their cad.position/rotation/scale during playback
+  useEffect(() => {
+    if (!animationController) return;
+    for (const c of components) {
+      if (!c.defaults && (!c.dynamicBindings || c.dynamicBindings.length === 0)) {
+        animationController.setDefault(c.name, {
+          position: c.cad.position ?? [0, 0, 0],
+          rotation: c.cad.rotation ?? [0, 0, 0],
+          scale: c.cad.scale ?? [1, 1, 1],
+        });
+      }
+    }
+  }, [animationController, components]);
 
   const effectiveComponents = useMemo(() => {
     const visibleComponents = components.filter((c) => partOverrides[c.name]?.visible !== false);
@@ -2817,7 +2837,7 @@ export default function CadViewer({
             />
           )}
 
-          {selectedSubShape && !activeSketch && (
+          {enableDirectEditing && selectedSubShape && !activeSketch && (
             <SubShapeDimensionPill
               dark={dark}
               selectedSubShape={selectedSubShape}
@@ -2836,7 +2856,7 @@ export default function CadViewer({
             />
           )}
 
-          {selectedComponent && (
+          {enableDirectEditing && selectedComponent && (
             <CadSelectionRibbon
               component={selectedComponent}
               assetLabel={formatCadAssetLabel(selectedComponent.cad.uri)}
@@ -2867,7 +2887,7 @@ export default function CadViewer({
             />
           )}
 
-          {(featureTimeline?.length || onCommitPattern || effectiveMassProperties) && (
+          {enableDirectEditing && (featureTimeline?.length || onCommitPattern || effectiveMassProperties) && (
             <FeatureTimelineBar
               dark={dark}
               entries={featureTimeline ?? []}
@@ -2883,89 +2903,93 @@ export default function CadViewer({
             />
           )}
 
-          <CadCommandIsland
-            dark={dark}
-            compact={isCompactSafeArea}
-            gizmoMode={gizmoMode}
-            onChangeGizmoMode={handleChangeGizmoMode}
-            canTransform={canTransformScene}
-            canTagFace={Boolean(onCommitFaceTag)}
-            canMate={Boolean(onCommitAssemblyJoint)}
-            selectionFilter={topologyByComponent.size > 0 ? selectionFilter : undefined}
-            onChangeSelectionFilter={topologyByComponent.size > 0 ? handleChangeSelectionFilter : undefined}
-            canDirectEdit={canDirectEdit}
-            isStepDocument={resolvedIsStep}
-            onPromoteStepToMsx={onPromoteStepToMsx}
-            onOpenDrawingSheet={() => setIsDrawingSheetOpen(true)}
-            onToggleParametersDrawer={
-              cadParameters || onUpdateParameter ? () => setIsParametersDrawerOpen((v) => !v) : undefined
-            }
-            isParametersDrawerOpen={isParametersDrawerOpen}
-            inspectionShader={inspectionShader}
-            onCycleInspectionShader={() =>
-              setInspectionShader((prev) => (prev === "none" ? "zebra" : prev === "zebra" ? "curvature" : "none"))
-            }
-            onOpenFlatPattern={() => setIsFlatPatternOpen(true)}
-            onQuickHole={onCommitHole ? () => onCommitHole({ diameter: 6, depth: 10, holeKind: "simple" }) : undefined}
-            onQuickMirror={onCommitMirror ? () => onCommitMirror("YZ") : undefined}
-            onQuickDraft={onCommitDraft ? () => onCommitDraft(3) : undefined}
-            clipAxis={clipAxis}
-            onChangeClipAxis={(next) => {
-              setClipAxis(next);
-              if (next === "none") setAutoSweep(false);
-            }}
-            clipOffset={clipOffset}
-            onChangeClipOffset={(val) => {
-              setAutoSweep(false);
-              setClipOffset(val);
-            }}
-            sectionSplit={sectionSplit}
-            onToggleSectionSplit={() => setSectionSplit((s) => !s)}
-            autoSweep={autoSweep}
-            onToggleAutoSweep={() => setAutoSweep((s) => !s)}
-            showEdges={showEdges}
-            onToggleEdges={() => setShowEdges((s) => !s)}
-            enableSsao={enableSsao}
-            onToggleSsao={() => setEnableSsao((s) => !s)}
-            autoTurntable={autoTurntable}
-            onToggleTurntable={() => {
-              const next = !autoTurntable;
-              setAutoTurntable(next);
-              setAssemblyVisibility((v) => ({ ...v, autoTurntable: next }));
-            }}
-            hasGdt={Boolean(gdtOverlay)}
-            showGdt={showGdt}
-            onToggleGdt={() => setShowGdt((s) => !s)}
-            partCount={components.length}
-            explosionFactor={explosionFactor}
-            onChangeExplosionFactor={setExplosionFactor}
-            isDrawerOpen={isDrawerOpen}
-            onToggleDrawer={() => setIsDrawerOpen((o) => !o)}
-            hasCaeContext={hasCaeContext}
-            onResetCamera={() => setCameraResetTick((t) => t + 1)}
-            hasTour={Boolean(effectiveTour && effectiveTour.stops.length > 0)}
-            isTourPlaying={isTourPlaying}
-            onToggleTour={() => {
-              if (!effectiveTour || effectiveTour.stops.length === 0) return;
-              setIsTourPlaying((prev) => !prev);
-            }}
-            onOpenVrRotunda={onOpenVrRotunda}
-            canEnterWebXr={Boolean(xrCaps.vrSupported && xrStore)}
-            onEnterWebXr={
-              xrStore
-                ? () => {
-                    void enterXrSession(xrStore, "vr").then((result) => {
-                      if (!result.ok && result.error) setError(result.error);
-                    });
-                  }
-                : undefined
-            }
-          />
+          {enableDirectEditing && (
+            <CadCommandIsland
+              dark={dark}
+              compact={isCompactSafeArea}
+              gizmoMode={gizmoMode}
+              onChangeGizmoMode={handleChangeGizmoMode}
+              canTransform={canTransformScene}
+              canTagFace={Boolean(onCommitFaceTag)}
+              canMate={Boolean(onCommitAssemblyJoint)}
+              selectionFilter={topologyByComponent.size > 0 ? selectionFilter : undefined}
+              onChangeSelectionFilter={topologyByComponent.size > 0 ? handleChangeSelectionFilter : undefined}
+              canDirectEdit={canDirectEdit}
+              isStepDocument={resolvedIsStep}
+              onPromoteStepToMsx={onPromoteStepToMsx}
+              onOpenDrawingSheet={() => setIsDrawingSheetOpen(true)}
+              onToggleParametersDrawer={
+                cadParameters || onUpdateParameter ? () => setIsParametersDrawerOpen((v) => !v) : undefined
+              }
+              isParametersDrawerOpen={isParametersDrawerOpen}
+              inspectionShader={inspectionShader}
+              onCycleInspectionShader={() =>
+                setInspectionShader((prev) => (prev === "none" ? "zebra" : prev === "zebra" ? "curvature" : "none"))
+              }
+              onOpenFlatPattern={() => setIsFlatPatternOpen(true)}
+              onQuickHole={
+                onCommitHole ? () => onCommitHole({ diameter: 6, depth: 10, holeKind: "simple" }) : undefined
+              }
+              onQuickMirror={onCommitMirror ? () => onCommitMirror("YZ") : undefined}
+              onQuickDraft={onCommitDraft ? () => onCommitDraft(3) : undefined}
+              clipAxis={clipAxis}
+              onChangeClipAxis={(next) => {
+                setClipAxis(next);
+                if (next === "none") setAutoSweep(false);
+              }}
+              clipOffset={clipOffset}
+              onChangeClipOffset={(val) => {
+                setAutoSweep(false);
+                setClipOffset(val);
+              }}
+              sectionSplit={sectionSplit}
+              onToggleSectionSplit={() => setSectionSplit((s) => !s)}
+              autoSweep={autoSweep}
+              onToggleAutoSweep={() => setAutoSweep((s) => !s)}
+              showEdges={showEdges}
+              onToggleEdges={() => setShowEdges((s) => !s)}
+              enableSsao={enableSsao}
+              onToggleSsao={() => setEnableSsao((s) => !s)}
+              autoTurntable={autoTurntable}
+              onToggleTurntable={() => {
+                const next = !autoTurntable;
+                setAutoTurntable(next);
+                setAssemblyVisibility((v) => ({ ...v, autoTurntable: next }));
+              }}
+              hasGdt={Boolean(gdtOverlay)}
+              showGdt={showGdt}
+              onToggleGdt={() => setShowGdt((s) => !s)}
+              partCount={components.length}
+              explosionFactor={explosionFactor}
+              onChangeExplosionFactor={setExplosionFactor}
+              isDrawerOpen={isDrawerOpen}
+              onToggleDrawer={() => setIsDrawerOpen((o) => !o)}
+              hasCaeContext={hasCaeContext}
+              onResetCamera={() => setCameraResetTick((t) => t + 1)}
+              hasTour={Boolean(effectiveTour && effectiveTour.stops.length > 0)}
+              isTourPlaying={isTourPlaying}
+              onToggleTour={() => {
+                if (!effectiveTour || effectiveTour.stops.length === 0) return;
+                setIsTourPlaying((prev) => !prev);
+              }}
+              onOpenVrRotunda={onOpenVrRotunda}
+              canEnterWebXr={Boolean(xrCaps.vrSupported && xrStore)}
+              onEnterWebXr={
+                xrStore
+                  ? () => {
+                      void enterXrSession(xrStore, "vr").then((result) => {
+                        if (!result.ok && result.error) setError(result.error);
+                      });
+                    }
+                  : undefined
+              }
+            />
+          )}
         </div>
       </div>
 
       {/* Formal Verification Verdict Card & 3D Jump Actions */}
-      {effectiveVerdict && (
+      {!hideRequirementVerdictCard && effectiveVerdict && (
         <RequirementVerdictCard
           verdict={effectiveVerdict}
           onNavigateToRequirement={onNavigateToRequirement}

@@ -659,6 +659,8 @@ function App() {
   const hasSpaceChat = useFeatureFlag("space_chat");
   const hasMlArena = useFeatureFlag("ml_arena");
   const hasExplore = useFeatureFlag("explore_page");
+  const hasEncyclopedia = useFeatureFlag("encyclopedia");
+  const hasQa = useFeatureFlag("qa_portal");
   const hasSocial = useFeatureFlag("community_social");
   const hasEditor = useFeatureFlag("modelscript_editor");
   const hasDigitalTwins = useFeatureFlag("digital_twins");
@@ -841,10 +843,19 @@ function App() {
                         path="/memory"
                         element={hasMlArena ? <VectorMemoryPage /> : <Navigate to={fallbackPath} replace />}
                       />
-                      <Route path="/wiki" element={<WikiArticlePage />} />
-                      <Route path="/wiki/:domain/:slug" element={<WikiArticlePage />} />
-                      <Route path="/qa" element={<QaPortalPage />} />
-                      <Route path="/qa/:id" element={<QaThreadPage />} />
+                      <Route
+                        path="/wiki"
+                        element={hasEncyclopedia ? <WikiArticlePage /> : <Navigate to={fallbackPath} replace />}
+                      />
+                      <Route
+                        path="/wiki/:domain/:slug"
+                        element={hasEncyclopedia ? <WikiArticlePage /> : <Navigate to={fallbackPath} replace />}
+                      />
+                      <Route path="/qa" element={hasQa ? <QaPortalPage /> : <Navigate to={fallbackPath} replace />} />
+                      <Route
+                        path="/qa/:id"
+                        element={hasQa ? <QaThreadPage /> : <Navigate to={fallbackPath} replace />}
+                      />
                       <Route
                         path="/spaces"
                         element={hasSpaces ? <SpacesExplorePage /> : <Navigate to={fallbackPath} replace />}

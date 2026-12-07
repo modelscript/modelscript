@@ -21,6 +21,7 @@ import {
 import { createHandler } from "graphql-http/lib/use/express";
 import type { LibraryDatabase } from "../database.js";
 import type { AuthUser } from "../middleware/auth-middleware.js";
+import { expensiveReadLimiter } from "../middleware/rate-limiter.js";
 import type { SysML2OmgService } from "../services/sysml2-omg-service.js";
 
 const MAX_PAGE_LIMIT = 5000;
@@ -75,9 +76,29 @@ function resolveSpaceForProjectId(projectId: string, database?: LibraryDatabase)
   return database.getSpaceByNamespaceAndSlug(ns, slug) ?? database.getSpaceByNamespaceAndSlug(`@${ns}`, slug);
 }
 
-function assertProjectReadAuthorized(ctx: Sysml2GraphQLContext, projectId: string): void {
+function canReadProject(ctx: Sysml2GraphQLContext, omgService: SysML2OmgService, projectId: string): boolean {
   if (ctx.scopedSpaceProjectId && projectId !== ctx.scopedSpaceProjectId) {
-    throw new GraphQLError("Forbidden: projectId does not match the scoped space", {
+    return false;
+  }
+  if (ctx.isAdmin) {
+    return true;
+  }
+  const space = resolveSpaceForProjectId(projectId, ctx.database);
+  if (space && ctx.database && !ctx.database.canUserViewSpace(space, ctx.user?.id, ctx.isAdmin)) {
+    return false;
+  }
+  if (process.env["NODE_ENV"] === "production") {
+    const ownerId = omgService.getProjectOwner(projectId);
+    if (ownerId !== undefined && (!ctx.user?.id || ctx.user.id !== ownerId)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function assertProjectReadAuthorized(ctx: Sysml2GraphQLContext, omgService: SysML2OmgService, projectId: string): void {
+  if (!canReadProject(ctx, omgService, projectId)) {
+    throw new GraphQLError("Forbidden: access to project denied", {
       extensions: { code: "FORBIDDEN" },
     });
   }
@@ -267,11 +288,11 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
         resolve: (_root, _args, context: Sysml2GraphQLContext | undefined) => {
           const ctx = getContextOrDefault(context);
           if (ctx.scopedSpaceProjectId) {
-            assertProjectReadAuthorized(ctx, ctx.scopedSpaceProjectId);
+            assertProjectReadAuthorized(ctx, omgService, ctx.scopedSpaceProjectId);
             const scoped = omgService.getProject(ctx.scopedSpaceProjectId);
             return scoped ? [scoped] : [];
           }
-          return omgService.listProjects();
+          return omgService.listProjects().filter((p) => canReadProject(ctx, omgService, p["@id"]));
         },
       },
       project: {
@@ -281,7 +302,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
         },
         resolve: (_root, args: { id: string }, context: Sysml2GraphQLContext | undefined) => {
           const ctx = getContextOrDefault(context);
-          assertProjectReadAuthorized(ctx, args.id);
+          assertProjectReadAuthorized(ctx, omgService, args.id);
           return omgService.getProject(args.id);
         },
       },
@@ -292,7 +313,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
         },
         resolve: (_root, args: { projectId: string }, context: Sysml2GraphQLContext | undefined) => {
           const ctx = getContextOrDefault(context);
-          assertProjectReadAuthorized(ctx, args.projectId);
+          assertProjectReadAuthorized(ctx, omgService, args.projectId);
           return omgService.listCommits(args.projectId);
         },
       },
@@ -304,7 +325,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
         },
         resolve: (_root, args: { projectId: string; commitId: string }, context: Sysml2GraphQLContext | undefined) => {
           const ctx = getContextOrDefault(context);
-          assertProjectReadAuthorized(ctx, args.projectId);
+          assertProjectReadAuthorized(ctx, omgService, args.projectId);
           return omgService.getCommit(args.projectId, args.commitId);
         },
       },
@@ -321,7 +342,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           context: Sysml2GraphQLContext | undefined,
         ) => {
           const ctx = getContextOrDefault(context);
-          assertProjectReadAuthorized(ctx, args.projectId);
+          assertProjectReadAuthorized(ctx, omgService, args.projectId);
           return omgService.getElementById(args.projectId, args.commitId, args.elementId);
         },
       },
@@ -338,7 +359,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           context: Sysml2GraphQLContext | undefined,
         ) => {
           const ctx = getContextOrDefault(context);
-          assertProjectReadAuthorized(ctx, args.projectId);
+          assertProjectReadAuthorized(ctx, omgService, args.projectId);
           return omgService.diffCommits(args.projectId, args.baseCommitId, args.targetCommitId);
         },
       },
@@ -526,6 +547,8 @@ export function sysml2GraphQLRouter(
   const MAX_DEPTH = 12;
   const MAX_ALIASES = 30;
   const MAX_SELECTIONS = 250;
+
+  router.use("/", expensiveReadLimiter);
 
   router.use("/", (req, res, next) => {
     const rawQuery =

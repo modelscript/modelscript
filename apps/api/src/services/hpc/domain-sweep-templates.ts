@@ -147,6 +147,27 @@ export const DOMAIN_SWEEP_TEMPLATES: DomainSweepTemplate[] = [
     description:
       "Scenario-parallel MILP/NLP unit commitment and capacity expansion sweep across price and demand realizations.",
   },
+  {
+    id: "rlvr-harness-train",
+    domain: "Harness-Native RLVR Policy Training & Verifier Burst (Zero-Python)",
+    tier: "1B",
+    languages: ["modelica", "spice", "scad", "sysml2", "mjcf"],
+    defaultStrategy: "random",
+    maxSamples: 50_000,
+    defaultShardSize: 64,
+    recommendedProfile: "high-memory",
+    parameters: [
+      { name: "groupSize", min: 2, max: 32, nominal: 8 },
+      { name: "clipHigh", min: 0.1, max: 0.5, nominal: 0.28 },
+      { name: "klBeta", min: 0.001, max: 0.1, nominal: 0.02 },
+      { name: "maxTurns", min: 1, max: 16, nominal: 6 },
+      { name: "seed", min: 0, max: 100_000, nominal: 42 },
+    ],
+    metrics: ["meanReward", "passRate", "gate4PassRate", "meanTurns", "tokensPerSec", "klDivergence"],
+    complianceStandards: ["ModelScript RLVR v1", "Zero-Python WASM/WebGPU"],
+    description:
+      "Zero-Python harness-native GRPO/RLVR multi-turn rollout, 4-gate formal verification, and policy burst sweep.",
+  },
 
   // --- Tier 2A: Electronics, EDA & Telecom ---
   {

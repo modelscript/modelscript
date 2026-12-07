@@ -33,11 +33,40 @@ export function formatProfileTitle(tab?: string | null, userLabel?: string | nul
   return cleanUser ? `${canonicalTab} by ${cleanUser}` : canonicalTab;
 }
 
+function syncCanonicalAndOgUrl(targetUrl?: string): void {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  const rawUrl = targetUrl || window.location.href;
+  let canonicalHref = rawUrl;
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    canonicalHref = `${parsed.origin}${parsed.pathname}${parsed.search}`;
+  } catch {
+    canonicalHref = rawUrl;
+  }
+
+  let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  if (!canonical) {
+    canonical = document.createElement("link");
+    canonical.rel = "canonical";
+    document.head.appendChild(canonical);
+  }
+  canonical.href = canonicalHref;
+
+  let ogUrl = document.querySelector('meta[property="og:url"]') as HTMLMetaElement | null;
+  if (!ogUrl) {
+    ogUrl = document.createElement("meta");
+    ogUrl.setAttribute("property", "og:url");
+    document.head.appendChild(ogUrl);
+  }
+  ogUrl.content = canonicalHref;
+}
+
 export function usePageTitle(title: string, options?: { includeBrand?: boolean }) {
   const includeBrand = options?.includeBrand ?? true;
   useEffect(() => {
     const prevTitle = document.title;
     document.title = includeBrand ? formatPageTitle(title) : title;
+    syncCanonicalAndOgUrl();
     return () => {
       document.title = prevTitle;
     };
@@ -68,14 +97,7 @@ export function useOembedDiscovery(targetUrl?: string, title?: string) {
     link.href = oembedHref;
     link.title = title || `${activeBrandName} oEmbed`;
 
-    // Synchronize canonical OpenGraph URL
-    let ogUrl = document.querySelector('meta[property="og:url"]') as HTMLMetaElement | null;
-    if (!ogUrl) {
-      ogUrl = document.createElement("meta");
-      ogUrl.setAttribute("property", "og:url");
-      document.head.appendChild(ogUrl);
-    }
-    ogUrl.content = url;
+    syncCanonicalAndOgUrl(url);
 
     return () => {
       if (created && link?.parentNode) {

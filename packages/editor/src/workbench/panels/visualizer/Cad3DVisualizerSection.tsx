@@ -271,12 +271,12 @@ export interface Cad3DVisualizerSectionProps {
   onToggleSplit?: (() => void) | undefined;
   vrQuickEditOpen?: boolean | undefined;
   onToggleVrQuickEdit?: (() => void) | undefined;
-  rotundaDocument: React.ComponentProps<typeof EngineeringRotundaPanel>["document"];
+  rotundaDocument?: React.ComponentProps<typeof EngineeringRotundaPanel>["document"];
   rotundaModels: RotundaModelEntry[];
   rotundaTitle: string;
   rotundaParameters?: Array<{ name: string; value: string | number; unit?: string }> | undefined;
   handleModifyRotundaParameter: (name: string, value: string) => void;
-  rotundaLibraryCatalog: React.ComponentProps<typeof EngineeringRotundaPanel>["libraryCatalog"];
+  rotundaLibraryCatalog?: React.ComponentProps<typeof EngineeringRotundaPanel>["libraryCatalog"];
   rotundaLibraryProvider?: React.ComponentProps<typeof EngineeringRotundaPanel>["libraryProvider"];
   diagnostics?:
     | readonly {
@@ -300,6 +300,8 @@ export interface Cad3DVisualizerSectionProps {
   onSelectEnsembleTime?: ((time: number) => void) | undefined;
   verificationOverlay?: React.ComponentProps<typeof CadViewerPanel>["verificationOverlay"];
   ghostPoseSamples?: React.ComponentProps<typeof CadViewerPanel>["ghostPoseSamples"];
+  externalAnimationController?: AnimationController | null | undefined;
+  enableCadDirectEditing?: boolean | undefined;
 }
 
 export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
@@ -421,8 +423,12 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onSelectEnsembleTime,
   verificationOverlay,
   ghostPoseSamples,
+  externalAnimationController,
+  enableCadDirectEditing,
 }) => {
   const hasCadVariableBindings = useEditorFeatureFlag("cad_variable_bindings");
+  const hasCadDirectEditing = useEditorFeatureFlag("cad_direct_editing");
+  const effectiveDirectEditing = enableCadDirectEditing ?? hasCadDirectEditing;
   const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
   const [animatedUsdComponents, setAnimatedUsdComponents] = useState<CadComponent[] | null>(null);
   const [pcbVrEditComponents, setPcbVrEditComponents] = useState<CadComponent[] | null>(null);
@@ -585,42 +591,49 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                 setSelectedComponent(name || null);
               }}
               dark={colorMode === "dark"}
-              animationController={animationControllerRef.current}
+              animationController={externalAnimationController ?? animationControllerRef.current}
               availableVariables={simulationVariables}
               onSaveBindings={hasCadVariableBindings ? handleSaveCadBindings : undefined}
+              enableDirectEditing={Boolean(effectiveDirectEditing)}
               onCommitGizmoDelta={handleCommitCadGizmoDelta}
-              onCommitDimensionDelta={handleCommitCadDimensionDelta}
-              onCommitFaceTag={handleCommitCadFaceTag}
-              onCommitAssemblyJoint={handleCommitCadAssemblyJoint}
-              onCommitPushPull={handleCommitCadPushPull}
-              onCommitEdgeBlend={handleCommitCadEdgeBlend}
-              onCommitShell={handleCommitCadShell}
-              onCommitDeleteFace={handleCommitCadDeleteFace}
-              onPromoteStepToMsx={handlePromoteStepToMsx}
-              onCommitSketch={handleCommitCadSketch}
-              onCommitPattern={handleCommitCadPattern}
-              onToggleSuppressFeature={handleToggleSuppressCadFeature}
+              onCommitDimensionDelta={effectiveDirectEditing ? handleCommitCadDimensionDelta : undefined}
+              onCommitFaceTag={effectiveDirectEditing ? handleCommitCadFaceTag : undefined}
+              onCommitAssemblyJoint={effectiveDirectEditing ? handleCommitCadAssemblyJoint : undefined}
+              onCommitPushPull={effectiveDirectEditing ? handleCommitCadPushPull : undefined}
+              onCommitEdgeBlend={effectiveDirectEditing ? handleCommitCadEdgeBlend : undefined}
+              onCommitShell={effectiveDirectEditing ? handleCommitCadShell : undefined}
+              onCommitDeleteFace={effectiveDirectEditing ? handleCommitCadDeleteFace : undefined}
+              onPromoteStepToMsx={effectiveDirectEditing ? handlePromoteStepToMsx : undefined}
+              onCommitSketch={effectiveDirectEditing ? handleCommitCadSketch : undefined}
+              onCommitPattern={effectiveDirectEditing ? handleCommitCadPattern : undefined}
+              onToggleSuppressFeature={effectiveDirectEditing ? handleToggleSuppressCadFeature : undefined}
               onEditFeature={
-                handleEditCadFeature ??
-                ((featureId) => {
-                  const hit = mappedFeatureTimeline?.find((f) => f.id === featureId);
-                  if (hit) onRevealLine?.(hit.line, hit.name);
-                })
+                effectiveDirectEditing
+                  ? (handleEditCadFeature ??
+                    ((featureId) => {
+                      const hit = mappedFeatureTimeline?.find((f) => f.id === featureId);
+                      if (hit) onRevealLine?.(hit.line, hit.name);
+                    }))
+                  : undefined
               }
-              cadParameters={cadParameters}
-              onUpdateParameter={handleUpdateCadParameter}
-              onCommitMate={handleCommitCadMate}
-              onCommitHole={handleCommitCadHole}
-              onCommitMirror={handleCommitCadMirror}
-              onCommitDraft={handleCommitCadDraft}
-              featureTimeline={mappedFeatureTimeline}
+              cadParameters={effectiveDirectEditing ? cadParameters : undefined}
+              onUpdateParameter={effectiveDirectEditing ? handleUpdateCadParameter : undefined}
+              onCommitMate={effectiveDirectEditing ? handleCommitCadMate : undefined}
+              onCommitHole={effectiveDirectEditing ? handleCommitCadHole : undefined}
+              onCommitMirror={effectiveDirectEditing ? handleCommitCadMirror : undefined}
+              onCommitDraft={effectiveDirectEditing ? handleCommitCadDraft : undefined}
+              featureTimeline={effectiveDirectEditing ? mappedFeatureTimeline : undefined}
               rollbackIndex={cadRollbackIndex}
               onChangeRollbackIndex={setCadRollbackIndex}
-              onSyncMassToModelica={(snippet) => {
-                if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-                  void navigator.clipboard.writeText(snippet).catch(() => {});
-                }
-              }}
+              onSyncMassToModelica={
+                effectiveDirectEditing
+                  ? (snippet) => {
+                      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(snippet).catch(() => {});
+                      }
+                    }
+                  : undefined
+              }
               isStepDocument={Boolean(activeFileName && /\.(step|stp)$/i.test(activeFileName))}
               sourceCode={editorValue}
               activeFileName={activeFileName}
@@ -685,6 +698,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               showGhostPoses={showGhostPoses || Boolean(ghostPoseSamples && ghostPoseSamples.length > 0)}
               onSelectEnsembleTime={onSelectEnsembleTime}
               verificationOverlay={verificationOverlay}
+              hideRequirementVerdictCard={Boolean(embed)}
               renderPartIcon={(comp, { dark }) => (
                 <CadPartIcon
                   partName={comp.name}
@@ -1152,121 +1166,135 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     </div>
                   }
                 >
-                  <EngineeringRotundaPanel
-                    document={rotundaDocument}
-                    models={effectiveRotundaModels}
-                    mode="spatial-3d"
-                    title={rotundaTitle}
-                    languageId={dialect || "modelica"}
-                    diagramType={diagramType}
-                    sourceCode={editorValue}
-                    initialActiveView={activeVrView}
-                    activeView={activeVrView}
-                    onActiveViewChange={(nextView) => {
-                      if (onSelectView) {
-                        onSelectView(nextView);
-                      } else if (nextView === "diagram") {
-                        setShowResultsView(false);
-                        setShowCadView(false);
-                        setShowAnalysisView(false);
-                      } else if (nextView === "3d") {
-                        setShowResultsView(false);
-                        setShowCadView(true);
-                        setShowAnalysisView(false);
-                      } else if (nextView === "simulation") {
-                        setShowResultsView(true);
-                        setShowCadView(false);
-                        setShowAnalysisView(false);
-                      } else if (nextView === "inspector") {
-                        setShowResultsView(false);
-                        setShowCadView(false);
-                        setShowAnalysisView(true);
-                      }
-                    }}
-                    initialCodeOverlayOpen={isVrSplitOpen || activeVrView === "code"}
-                    splitCodeOpen={isVrSplitOpen}
-                    onSplitCodeChange={(open) => {
-                      if (open !== isVrSplitOpen) {
-                        onToggleSplit?.();
-                      }
-                    }}
-                    hostedInWorkbench={isHostedWorkbench}
-                    vrQuickEditOpen={vrQuickEditOpen}
-                    onToggleVrQuickEdit={onToggleVrQuickEdit}
-                    availableViews={vrAvailableViews}
-                    initialPodiumVisible={!isHostedWorkbench}
-                    workspaceFiles={Object.keys(projectFiles ?? {})
-                      .filter((p) => !p.endsWith(".layout"))
-                      .map((p) => {
-                        const lang = resolveWorkspaceFileLanguage(p, dialect);
-                        const name = p.split("/").pop() ?? p;
-                        return { path: p, name, languageId: lang };
-                      })}
-                    activeFilePath={activeFileName}
-                    onSelectWorkspaceFile={onSelectProjectFile}
-                    inspectorData={{
-                      selectedComponent,
-                      parameters: rotundaParameters?.map((p) => {
-                        const rawParam = selectedComponentProperties?.parameters?.find((sp) => sp?.name === p.name);
-                        return {
-                          name: p.name,
-                          value: String(p.value),
-                          unit: p.unit,
-                          isBoolean: rawParam?.isBoolean,
-                        };
-                      }),
-                      diagnostics,
-                      onModifyParameter: handleModifyRotundaParameter,
-                      onRenameComponent: (oldName, newName) => {
-                        enqueueDiagramAction({ type: "updateName", oldName, newName });
-                      },
-                      onUpdateProperty: (key, value) => {
-                        if (!selectedComponent) return;
-                        enqueueDiagramAction({ type: "updateProperty", name: selectedComponent, key, value });
-                      },
-                    }}
-                    libraryCatalog={rotundaLibraryCatalog}
-                    libraryProvider={rotundaLibraryProvider}
-                    selectedNodeId={selectedComponent}
-                    onSelectNode={(nodeId) => handleSelectComponent(nodeId)}
-                    onUndo={handleUndo}
-                    onRedo={handleRedo}
-                    onDrillDown={onNodeDoubleClick}
-                    onRevealSource={(nodeId) => {
-                      const ed = editorRef?.current ?? editor;
-                      const model = ed?.getModel?.();
-                      if (!ed || !model) return;
-                      const matches = model.findMatches?.(nodeId, false, false, true, null, false);
-                      const first = matches?.[0];
-                      if (first?.range) {
-                        ed.revealRangeInCenter(first.range);
-                        ed.setSelection(first.range);
-                      }
-                    }}
-                    availableDiagramViews={diagramData?.availableViews}
-                    onSelectDiagramType={setDiagramType}
-                    onAutoLayout={onAutoLayout}
-                    simulationData={{
-                      onRunSimulation: onSimulate,
-                      status: simulationStatus,
-                      variables: simulationVariables,
-                      selectedVariables: selectedSimulationVariables,
-                      onToggleVariable: onToggleSimulationVariable,
-                      rows: localSimulationData,
-                    }}
-                    onDiagramEdit={(actions) => {
-                      for (const action of actions) {
-                        enqueueDiagramAction(action as unknown as Record<string, unknown>);
-                      }
-                    }}
-                    animationController={animationControllerRef.current}
-                    cameraTour={cadCameraTour}
-                    initialTourPlaying={is3dTourPlaying}
-                    spatialAuthoringHost={rotundaSpatialAuthoringHost}
-                    onSpatialAuthoringDiff={handleUniversalVrDiffCommitted}
-                    topOverlayInset={isModelScriptEditorRoute || isFloatingLayout ? 72 : 12}
-                    onExitTo2D={() => setShowVrRotunda(false)}
-                  />
+                  {rotundaDocument && rotundaLibraryCatalog ? (
+                    <EngineeringRotundaPanel
+                      document={rotundaDocument}
+                      models={effectiveRotundaModels}
+                      mode="spatial-3d"
+                      title={rotundaTitle}
+                      languageId={dialect || "modelica"}
+                      diagramType={diagramType}
+                      sourceCode={editorValue}
+                      initialActiveView={activeVrView}
+                      activeView={activeVrView}
+                      onActiveViewChange={(nextView) => {
+                        if (onSelectView) {
+                          onSelectView(nextView);
+                        } else if (nextView === "diagram") {
+                          setShowResultsView(false);
+                          setShowCadView(false);
+                          setShowAnalysisView(false);
+                        } else if (nextView === "3d") {
+                          setShowResultsView(false);
+                          setShowCadView(true);
+                          setShowAnalysisView(false);
+                        } else if (nextView === "simulation") {
+                          setShowResultsView(true);
+                          setShowCadView(false);
+                          setShowAnalysisView(false);
+                        } else if (nextView === "inspector") {
+                          setShowResultsView(false);
+                          setShowCadView(false);
+                          setShowAnalysisView(true);
+                        }
+                      }}
+                      initialCodeOverlayOpen={isVrSplitOpen || activeVrView === "code"}
+                      splitCodeOpen={isVrSplitOpen}
+                      onSplitCodeChange={(open) => {
+                        if (open !== isVrSplitOpen) {
+                          onToggleSplit?.();
+                        }
+                      }}
+                      hostedInWorkbench={isHostedWorkbench}
+                      vrQuickEditOpen={vrQuickEditOpen}
+                      onToggleVrQuickEdit={onToggleVrQuickEdit}
+                      availableViews={vrAvailableViews}
+                      initialPodiumVisible={!isHostedWorkbench}
+                      workspaceFiles={Object.keys(projectFiles ?? {})
+                        .filter((p) => !p.endsWith(".layout"))
+                        .map((p) => {
+                          const lang = resolveWorkspaceFileLanguage(p, dialect);
+                          const name = p.split("/").pop() ?? p;
+                          return { path: p, name, languageId: lang };
+                        })}
+                      activeFilePath={activeFileName}
+                      onSelectWorkspaceFile={onSelectProjectFile}
+                      inspectorData={{
+                        selectedComponent,
+                        parameters: rotundaParameters?.map((p) => {
+                          const rawParam = selectedComponentProperties?.parameters?.find((sp) => sp?.name === p.name);
+                          return {
+                            name: p.name,
+                            value: String(p.value),
+                            unit: p.unit,
+                            isBoolean: rawParam?.isBoolean,
+                          };
+                        }),
+                        diagnostics,
+                        onModifyParameter: handleModifyRotundaParameter,
+                        onRenameComponent: (oldName, newName) => {
+                          enqueueDiagramAction({ type: "updateName", oldName, newName });
+                        },
+                        onUpdateProperty: (key, value) => {
+                          if (!selectedComponent) return;
+                          enqueueDiagramAction({ type: "updateProperty", name: selectedComponent, key, value });
+                        },
+                      }}
+                      libraryCatalog={rotundaLibraryCatalog}
+                      libraryProvider={rotundaLibraryProvider}
+                      selectedNodeId={selectedComponent}
+                      onSelectNode={(nodeId) => handleSelectComponent(nodeId)}
+                      onUndo={handleUndo}
+                      onRedo={handleRedo}
+                      onDrillDown={onNodeDoubleClick}
+                      onRevealSource={(nodeId) => {
+                        const ed = editorRef?.current ?? editor;
+                        const model = ed?.getModel?.();
+                        if (!ed || !model) return;
+                        const matches = model.findMatches?.(nodeId, false, false, true, null, false);
+                        const first = matches?.[0];
+                        if (first?.range) {
+                          ed.revealRangeInCenter(first.range);
+                          ed.setSelection(first.range);
+                        }
+                      }}
+                      availableDiagramViews={diagramData?.availableViews}
+                      onSelectDiagramType={setDiagramType}
+                      onAutoLayout={onAutoLayout}
+                      simulationData={{
+                        onRunSimulation: onSimulate,
+                        status: simulationStatus,
+                        variables: simulationVariables,
+                        selectedVariables: selectedSimulationVariables,
+                        onToggleVariable: onToggleSimulationVariable,
+                        rows: localSimulationData,
+                      }}
+                      onDiagramEdit={(actions) => {
+                        for (const action of actions) {
+                          enqueueDiagramAction(action as unknown as Record<string, unknown>);
+                        }
+                      }}
+                      animationController={animationControllerRef.current}
+                      cameraTour={cadCameraTour}
+                      initialTourPlaying={is3dTourPlaying}
+                      spatialAuthoringHost={rotundaSpatialAuthoringHost}
+                      onSpatialAuthoringDiff={handleUniversalVrDiffCommitted}
+                      topOverlayInset={isModelScriptEditorRoute || isFloatingLayout ? 72 : 12}
+                      onExitTo2D={() => setShowVrRotunda(false)}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        flex: 1,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: "var(--ms-bg-canvas, #050914)",
+                      }}
+                    >
+                      <Spinner />
+                    </div>
+                  )}
                 </Suspense>
               </VrRotundaErrorBoundary>
               {isKiCadPcbSource ? (

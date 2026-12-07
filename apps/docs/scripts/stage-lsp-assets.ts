@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { stageAnatomyAtlasAssets } from "../../../scripts/fetch-anatomy-atlas.js";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { buildSemanticCodePreviewLines, type SemanticPreviewStats } from "./semantic-code-preview.js";
 import { stageSlmDatasets } from "./stage-slm-datasets.js";
 
 const LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = {
@@ -306,19 +307,16 @@ const examplesOutDir = stageToDist
   ? path.join(docsRoot, "docs", ".vitepress", "dist", "data", "examples")
   : publicExamplesDir;
 
-function escapePreviewHtml(str: string): string {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 if (fs.existsSync(examplesJsonPath)) {
   const srcStat = fs.statSync(examplesJsonPath);
   const stampPath = path.join(examplesOutDir, ".stamp");
-  const expectedStamp = `v3:${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
+  const expectedStamp = `v4:${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
   const currentStamp = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf-8").trim() : "";
   if (currentStamp !== expectedStamp) {
     fs.mkdirSync(examplesOutDir, { recursive: true });
     const examples = JSON.parse(fs.readFileSync(examplesJsonPath, "utf-8")) as Array<Record<string, unknown>>;
     const codePreviews: Record<string, { filename: string; lines: string[] }> = {};
+    const semStats: SemanticPreviewStats = { wasmEnhanced: 0, shikiFallback: 0 };
     for (const ex of examples) {
       if (!ex?.slug || typeof ex.slug !== "string") continue;
       fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.json`), JSON.stringify(ex), "utf-8");
@@ -345,22 +343,20 @@ if (fs.existsSync(examplesJsonPath)) {
       }
 
       const filename = typeof ex.filename === "string" ? ex.filename : "";
-      let previewLines: string[];
-      if (Array.isArray(ex.highlightedLines) && ex.highlightedLines.length > 0) {
-        previewLines = ex.highlightedLines.slice(0, 7).map((l) => String(l));
-      } else {
-        const rawCode = typeof ex.code === "string" ? ex.code : "";
-        previewLines = rawCode
-          .split(/\r?\n/)
-          .slice(0, 7)
-          .map((l) => `<span>${escapePreviewHtml(l)}</span>`);
-      }
+      const rawCode = typeof ex.code === "string" ? ex.code : "";
+      const previewLines = await buildSemanticCodePreviewLines(
+        repoRoot,
+        ex.slug,
+        rawCode,
+        ex.highlightedLines,
+        semStats,
+      );
       codePreviews[ex.slug] = { filename, lines: previewLines };
     }
     fs.writeFileSync(path.join(examplesOutDir, "code-previews.json"), JSON.stringify(codePreviews), "utf-8");
     fs.writeFileSync(stampPath, expectedStamp, "utf-8");
     console.log(
-      `[stage-lsp-assets] Staged ${examples.length} per-slug language examples in ${path.relative(repoRoot, examplesOutDir)}`,
+      `[stage-lsp-assets] Staged ${examples.length} per-slug language examples in ${path.relative(repoRoot, examplesOutDir)} (${semStats.wasmEnhanced} WASM semantic, ${semStats.shikiFallback} Shiki fallback)`,
     );
   }
 }
@@ -375,3 +371,16 @@ const anatomyStage = await stageAnatomyAtlasAssets({
 console.log(
   `[stage-lsp-assets] Staged anatomy GLB atlas in ${path.relative(repoRoot, anatomyStage.outDir)} (${anatomyStage.stagedGlbs} fetched, ${anatomyStage.cachedGlbs} cached)`,
 );
+
+if (stageToDist) {
+  const publicMujocoDir = path.join(docsRoot, "docs", "public", "wasm", "mujoco");
+  const distMujocoDir = path.join(docsRoot, "docs", ".vitepress", "dist", "wasm", "mujoco");
+  const mjJs = path.join(publicMujocoDir, "mujoco.js");
+  const mjWasm = path.join(publicMujocoDir, "mujoco.wasm");
+  if (fs.existsSync(mjJs) && fs.existsSync(mjWasm)) {
+    fs.mkdirSync(distMujocoDir, { recursive: true });
+    fs.copyFileSync(mjJs, path.join(distMujocoDir, "mujoco.js"));
+    fs.copyFileSync(mjWasm, path.join(distMujocoDir, "mujoco.wasm"));
+    console.log(`[stage-lsp-assets] Staged MuJoCo WASM assets in ${path.relative(repoRoot, distMujocoDir)}`);
+  }
+}

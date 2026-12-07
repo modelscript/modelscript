@@ -37,6 +37,8 @@ export interface SysML2SeasonalSpec {
   solverParts: SysML2SeasonalSolverPart[];
   variants: SysML2SeasonalVariantSpec[];
   globalRequirements: RequirementBlockSpec[];
+  /** Default scalar attributes resolved from `part def` + `subject <var> : <PartDef>` bindings. */
+  subjectDefaults?: Record<string, string | number | boolean> | undefined;
 }
 
 export interface SeasonalVariantExecutionInput {
@@ -211,6 +213,37 @@ function extractRequirementsFromBody(body: string): RequirementBlockSpec[] {
 }
 
 /**
+ * Parses a SysML v2 `busIdMap` attribute string (either JSON object or `"compBus:baseBus,..."`)
+ * into a comparator-to-baseline bus ID map for `comparePowerFlowSnapshots`.
+ */
+export function parseBusIdMapAttribute(raw: unknown): Record<string, string> | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === "string" || typeof v === "number") out[k] = String(v);
+      }
+      return Object.keys(out).length > 0 ? out : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const pair of trimmed.split(",")) {
+    const sep = pair.indexOf(":");
+    if (sep <= 0) continue;
+    const k = pair.slice(0, sep).trim();
+    const v = pair.slice(sep + 1).trim();
+    if (k && v) out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * Extracts solver parts, `variation` / `variant` seasonal scenarios, and `requirement def` blocks
  * from a SysML v2 source document.
  */
@@ -220,12 +253,14 @@ export function extractSysML2SeasonalSpec(sysmlSource: string): SysML2SeasonalSp
   const packageName = pkgMatch?.[1];
 
   const solverParts: SysML2SeasonalSolverPart[] = [];
+  const partAttrsByName = new Map<string, Record<string, string | number | boolean>>();
   const partBlocks = extractTopLevelBlocks(
     clean,
-    /\bpart\s+(?:def\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_.:]+)?\s*\{/,
+    /\bpart\s+(?:def\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s*:>?\s*[A-Za-z0-9_.:,\s]+)?\s*\{/,
   );
   for (const pb of partBlocks) {
     const attrs = parseAttributesInBody(pb.inner);
+    partAttrsByName.set(pb.name, attrs);
     if (typeof attrs["solver"] === "string" || typeof attrs["source"] === "string") {
       solverParts.push({
         name: pb.name,
@@ -234,6 +269,21 @@ export function extractSysML2SeasonalSpec(sysmlSource: string): SysML2SeasonalSp
         dyrSource: typeof attrs["dyrSource"] === "string" ? attrs["dyrSource"] : undefined,
         attributes: attrs,
       });
+    }
+  }
+
+  // Bind `subject <var> : <PartDef>;` attributes so part-subject requirements evaluate cleanly
+  const subjectDefaults: Record<string, string | number | boolean> = {};
+  const subjectRe = /\bsubject\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*;/g;
+  let subjMatch: RegExpExecArray | null;
+  while ((subjMatch = subjectRe.exec(clean)) !== null) {
+    const varName = subjMatch[1]!;
+    const partDefName = subjMatch[2]!;
+    const partAttrs = partAttrsByName.get(partDefName);
+    if (partAttrs) {
+      for (const [k, v] of Object.entries(partAttrs)) {
+        subjectDefaults[`${varName}.${k}`] = v;
+      }
     }
   }
 
@@ -248,12 +298,29 @@ export function extractSysML2SeasonalSpec(sysmlSource: string): SysML2SeasonalSp
       vb.inner,
       /\bvariant\s+(?:part\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[A-Za-z0-9_.:]+)?\s*\{/,
     );
+    const seenVariantNames = new Set<string>();
     for (const v of variantBlocks) {
+      seenVariantNames.add(v.name);
       variants.push({
         name: v.name,
         variationName: vb.name,
         attributes: parseAttributesInBody(v.inner),
         requirements: extractRequirementsFromBody(v.inner),
+      });
+    }
+    // Also support typed semicolon-terminated variants: `variant part summerPeak : SummerOperatingScenario;`
+    const typedVariantRe = /\bvariant\s+(?:part\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*;/g;
+    let tvMatch: RegExpExecArray | null;
+    while ((tvMatch = typedVariantRe.exec(vb.inner)) !== null) {
+      const vName = tvMatch[1]!;
+      const typeName = tvMatch[2]!;
+      if (seenVariantNames.has(vName)) continue;
+      seenVariantNames.add(vName);
+      variants.push({
+        name: vName,
+        variationName: vb.name,
+        attributes: { ...(partAttrsByName.get(typeName) ?? {}) },
+        requirements: [],
       });
     }
   }
@@ -280,6 +347,7 @@ export function extractSysML2SeasonalSpec(sysmlSource: string): SysML2SeasonalSp
     solverParts,
     variants,
     globalRequirements,
+    subjectDefaults,
   };
 }
 
@@ -307,6 +375,7 @@ export async function runSysML2SeasonalVerificationSweep(
     }
 
     const metrics: Record<string, number | boolean | string> = {
+      ...(spec.subjectDefaults ?? {}),
       ...variant.attributes,
       season: typeof variant.attributes["season"] === "string" ? variant.attributes["season"] : variant.name,
       variantName: variant.name,
@@ -326,8 +395,18 @@ export async function runSysML2SeasonalVerificationSweep(
       }
     }
 
-    // Derive IEEE 738 seasonal thermal rating factor when ambientTempC is provided (relative to 25°C, 75°C conductor max)
-    if (typeof metrics["ambientTempC"] === "number" && metrics["dlrRatingFactor"] === undefined) {
+    // Derive IEEE 738 seasonal thermal rating factor only when power-grid context is present
+    const hasPowerGridContext =
+      Boolean(pfReport) ||
+      typeof metrics["convergedPowerFlow"] === "boolean" ||
+      typeof metrics["minVmPu"] === "number" ||
+      typeof variant.attributes["rawFile"] === "string" ||
+      typeof variant.attributes["pscxFile"] === "string";
+    if (
+      hasPowerGridContext &&
+      typeof metrics["ambientTempC"] === "number" &&
+      metrics["dlrRatingFactor"] === undefined
+    ) {
       const tAmb = metrics["ambientTempC"] as number;
       const windMs = typeof metrics["windSpeedMs"] === "number" ? (metrics["windSpeedMs"] as number) : 0.61;
       const tMax = typeof metrics["conductorMaxTempC"] === "number" ? (metrics["conductorMaxTempC"] as number) : 75.0;

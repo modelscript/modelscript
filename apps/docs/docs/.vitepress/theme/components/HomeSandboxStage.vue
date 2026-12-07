@@ -169,8 +169,8 @@ onBeforeUnmount(() => {
           </span>
           <h2 class="sbs-poster-title">A full modeling workbench, no install</h2>
           <p class="sbs-poster-text">
-            Diagrams, code, simulation and 3D for {{ METRICS.languages }} engineering formats. The live workbench is
-            built for larger screens.
+            Diagrams, code, verification, and simulation across {{ METRICS.engineeringLanguages }} engineering formats.
+            The live workbench is built for larger screens.
           </p>
           <div class="sbs-poster-actions">
             <a class="ms-btn ms-btn-brand sbs-poster-btn" :href="editorUrl" target="_blank" rel="noopener noreferrer">

@@ -1,9 +1,9 @@
 ---
-title: "SEL Relay Protection Settings (.rdb, .rcf, .sel, .txt)"
-description: "The @modelscript/sel language package provides native support for Schweitzer Engineering Laboratories relay settings, SELogic boolean algebra, IEEE C37.112 TOC curves, and DAE lowering."
+title: "SEL-Compatible Relay Protection Settings (.rdb, .rcf, .sel, .txt)"
+description: "The @modelscript/sel language package provides native support for SEL-compatible relay settings, SELogic boolean algebra, IEEE C37.112 TOC curves, and DAE lowering."
 ---
 
-# SEL Relay Protection Settings (`.rdb`, `.rcf`, `.sel`, `.txt`)
+# SEL-Compatible Relay Protection Settings (`.rdb`, `.rcf`, `.sel`, `.txt`)
 
 The `@modelscript/sel` package (`languages/sel`) provides native support for **Schweitzer Engineering Laboratories (SEL)** protective relay settings across the SEL-300, SEL-400, SEL-700, and modern Axion series (`.rdb`, `.rcf`, `.sel`, `.txt`). SEL relays are the dominant numerical protection platform across North American and global utility substations, generation plants, and industrial switchgear.
 

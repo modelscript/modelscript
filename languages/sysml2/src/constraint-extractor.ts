@@ -103,13 +103,24 @@ interface SubjectScopeInfo {
   subjectTypeName?: string | undefined;
 }
 
-function getConstraintKindRole(_db: QueryDB, entry: SymbolEntry, rawText: string): "assume" | "require" | "assert" {
+function getConstraintKindRole(db: QueryDB, entry: SymbolEntry, rawText: string): "assume" | "require" | "assert" {
   const metaKind = entry.metadata?.["constraintKind"];
   if (metaKind === "assume") return "assume";
   if (metaKind === "require") return "require";
   const trimmed = rawText.trimStart().toLowerCase();
-  if (trimmed.startsWith("assume ") || trimmed.startsWith("assume{")) return "assume";
-  if (trimmed.startsWith("require ") || trimmed.startsWith("require{")) return "require";
+  if (/^assume\b/.test(trimmed)) return "assume";
+  if (/^require\b/.test(trimmed)) return "require";
+  if (entry.parentId != null) {
+    const parent = db.symbol(entry.parentId);
+    const parentKind = parent?.metadata?.["constraintKind"];
+    if (parentKind === "assume") return "assume";
+    if (parentKind === "require") return "require";
+    if (parent) {
+      const pText = (db.cstText(parent.startOffset, parent.endOffset, parent) ?? "").trimStart().toLowerCase();
+      if (/^assume\b/.test(pText)) return "assume";
+      if (/^require\b/.test(pText)) return "require";
+    }
+  }
   return "assert";
 }
 

@@ -8,6 +8,7 @@ import tls from "node:tls";
 import { brokerSendMail, isBrokerEnabled } from "../broker/client.js";
 import { escapeHtml } from "../util/escape.js";
 import { logger } from "../util/logger.js";
+import { isAllowedIntranetHost, isAllowedIntranetIp, isPrivateIp } from "../util/ssrf.js";
 
 export type MailerDriver = "console" | "smtp" | "sendgrid" | "resend";
 export type MailerDriverPreference = "auto" | MailerDriver;
@@ -771,12 +772,43 @@ export class MailerService {
     }
 
     // SMTP Diagnostics
+    const configuredHost = (this.runtimeConfig.smtpHost || process.env["SMTP_HOST"] || "").trim();
+    const configuredPort = Number(this.runtimeConfig.smtpPort || process.env["SMTP_PORT"] || 587);
     const host = (merged.smtpHost || process.env["SMTP_HOST"] || "").trim();
     const port = Number(merged.smtpPort || process.env["SMTP_PORT"] || 587);
+    const hostOverridden = Boolean(
+      overrideConfig?.smtpHost && overrideConfig.smtpHost.trim().toLowerCase() !== configuredHost.toLowerCase(),
+    );
+    const portOverridden = Boolean(
+      overrideConfig?.smtpPort !== undefined && Number(overrideConfig.smtpPort) !== configuredPort,
+    );
     const tlsMode: SmtpTlsMode =
       merged.smtpTlsMode || (port === 465 || process.env["SMTP_SECURE"] === "true" ? "implicit" : "starttls");
     const smtpUser = (merged.smtpUser || process.env["SMTP_USER"] || "").trim();
-    const smtpPass = merged.smtpPass || process.env["SMTP_PASS"] || "";
+    const smtpPass =
+      hostOverridden || portOverridden
+        ? overrideConfig?.smtpPass || ""
+        : merged.smtpPass || process.env["SMTP_PASS"] || "";
+
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      steps.push({
+        step: "tcp",
+        label: "SMTP Port Validation",
+        status: "error",
+        latencyMs: 1,
+        detail: "Invalid SMTP port (must be an integer between 1 and 65535).",
+      });
+      return {
+        success: false,
+        driver: "smtp",
+        host,
+        port,
+        tlsMode,
+        totalLatencyMs: Math.max(1, Date.now() - startedAt),
+        steps,
+        testedAt: new Date().toISOString(),
+      };
+    }
 
     if (!host) {
       steps.push({
@@ -859,10 +891,35 @@ export class MailerService {
       };
     }
 
-    // Step 1: DNS Resolution
+    // Step 1: DNS Resolution & SSRF Check
     const dnsStart = Date.now();
     try {
       const resolved = await dns.promises.lookup(host);
+      const allowLocalTest = process.env["NODE_ENV"] === "test" && (host === "127.0.0.1" || host === "localhost");
+      const allowPrivate =
+        process.env["SMTP_ALLOW_PRIVATE_IP"] === "true" ||
+        allowLocalTest ||
+        isAllowedIntranetHost(host) ||
+        isAllowedIntranetIp(resolved.address);
+      if (isPrivateIp(resolved.address) && !allowPrivate) {
+        steps.push({
+          step: "dns",
+          label: "DNS Hostname Resolution",
+          status: "error",
+          latencyMs: Math.max(1, Date.now() - dnsStart),
+          detail: `Blocked private, loopback, or reserved IP address for SMTP host '${host}'.`,
+        });
+        return {
+          success: false,
+          driver: "smtp",
+          host,
+          port,
+          tlsMode,
+          totalLatencyMs: Math.max(1, Date.now() - startedAt),
+          steps,
+          testedAt: new Date().toISOString(),
+        };
+      }
       steps.push({
         step: "dns",
         label: "DNS Hostname Resolution",

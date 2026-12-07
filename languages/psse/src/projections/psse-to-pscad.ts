@@ -9,6 +9,7 @@
  */
 
 import { reduceNetworkEquivalent, type WardEquivalentResult } from "../netlist/ward-equivalencer.js";
+import type { PowerFlowSolution } from "../solver/ac-powerflow.js";
 import type { PsseCase, PsseDyrCase } from "../types.js";
 
 export interface PsseEmtBus {
@@ -39,6 +40,7 @@ export interface PsseEmtTransformer {
   primaryKv: number;
   secondaryKv: number;
   leakageReactancePu: number;
+  resistancePu?: number;
   noLoadLossesPu?: number;
   tapRatio?: number;
   phaseShiftDeg?: number;
@@ -96,6 +98,8 @@ export interface PsseEmtNetlist {
 export interface PsseToEmtOptions {
   /** Optional parsed `.dyr` dynamic data for machine/exciter/governor/IBR projection. */
   dyrCase?: PsseDyrCase | undefined;
+  /** Optional solved AC power-flow solution for exact Thévenin source & constant-Z load initialization. */
+  powerFlow?: PowerFlowSolution | undefined;
   /** Target EMT time step in seconds for Bergeron travel-time selection (default: 50e-6 s). */
   dtEmtSec?: number | undefined;
   /** Automatically promote lines with travel time tau >= dtEmtSec to Bergeron model (default: true). */
@@ -133,6 +137,21 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     });
   }
 
+  const pfBusByNum = new Map<number, PowerFlowSolution["buses"][number]>();
+  if (options?.powerFlow) {
+    for (const b of options.powerFlow.buses) {
+      pfBusByNum.set(b.busNumber, b);
+    }
+  }
+
+  // Sum active generator MBASE per bus so multi-unit buses split solved P/Q injection proportionally
+  const busGenMbaseSum = new Map<number, number>();
+  for (const gen of psseCase.generators) {
+    if (gen.stat === 0) continue;
+    const mb = gen.mbase > 0 ? gen.mbase : sbase;
+    busGenMbaseSum.set(gen.i, (busGenMbaseSum.get(gen.i) ?? 0) + mb);
+  }
+
   // 2. Generators -> EMT Sources
   let genIdx = 0;
   for (const gen of psseCase.generators) {
@@ -140,9 +159,9 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     genIdx++;
     const busId = String(gen.i);
     const bus = psseCase.buses.get(gen.i);
+    const pfBus = pfBusByNum.get(gen.i);
     const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
     const vNomKv = (baseKv * Math.SQRT2) / Math.sqrt(3); // Peak phase-to-ground kV
-    const vPeakKv = gen.vs > 0 ? gen.vs * vNomKv : vNomKv;
     const mbase = gen.mbase > 0 ? gen.mbase : sbase;
 
     // Subtransient or internal impedance
@@ -151,7 +170,30 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     const xOhm = gen.zx > 0 ? gen.zx * zBase : 0.15 * zBase;
     const lHenry = xOhm / omega;
 
-    const phaseRad = ((bus?.va ?? 0) * Math.PI) / 180;
+    let vPeakKv = gen.vs > 0 ? gen.vs * vNomKv : vNomKv;
+    let phaseRad = ((bus?.va ?? 0) * Math.PI) / 180;
+
+    if (pfBus && pfBus.vm > 1e-4) {
+      // Back-calculate exact Thévenin internal EMF: E = V_bus + I_gen * Z_src
+      const share = mbase / Math.max(1e-6, busGenMbaseSum.get(gen.i) ?? mbase);
+      const pgPu = (pfBus.pgMw * share) / sbase;
+      const qgPu = (pfBus.qgMvar * share) / sbase;
+      const vaRad = (pfBus.va * Math.PI) / 180;
+      const vRe = pfBus.vm * Math.cos(vaRad);
+      const vIm = pfBus.vm * Math.sin(vaRad);
+      const vMagSq = vRe * vRe + vIm * vIm;
+      // I = conj(S / V) = (P*vRe + Q*vIm)/|V|^2 + j*(P*vIm - Q*vRe)/|V|^2
+      const iRe = (pgPu * vRe + qgPu * vIm) / vMagSq;
+      const iIm = (pgPu * vIm - qgPu * vRe) / vMagSq;
+      const zBaseSys = (baseKv * baseKv) / sbase;
+      const rSrcPu = rOhm / zBaseSys;
+      const xSrcPu = xOhm / zBaseSys;
+      const eRe = vRe + (iRe * rSrcPu - iIm * xSrcPu);
+      const eIm = vIm + (iRe * xSrcPu + iIm * rSrcPu);
+      vPeakKv = Math.hypot(eRe, eIm) * vNomKv;
+      phaseRad = Math.atan2(eIm, eRe);
+    }
+
     sources.push({
       id: `SRC_${gen.i}_${gen.id.trim() || genIdx}`,
       name: `Generator ${gen.i} [${gen.id.trim()}]`,
@@ -165,7 +207,7 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     });
   }
 
-  // 3. Branches -> Transmission Lines & Pi-Model Branches
+  // 3. Branches -> Transmission Lines & Pi-Model Branches (or 2-winding Transformer if baseKv differs)
   let branchIdx = 0;
   for (const br of psseCase.branches) {
     if (br.st === 0) continue;
@@ -174,7 +216,32 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     const fromBusId = String(br.i);
     const toBusId = String(toBusNum);
     const fromBus = psseCase.buses.get(br.i);
+    const toBus = psseCase.buses.get(toBusNum);
     const baseKv = fromBus && fromBus.baseKv > 0 ? fromBus.baseKv : 138.0;
+    const toBaseKv = toBus && toBus.baseKv > 0 ? toBus.baseKv : baseKv;
+    const branchId = `BR_${br.i}_${toBusNum}_${br.ckt.trim() || branchIdx}`;
+
+    // In PSS/E per-unit, a branch connecting two different baseKv levels acts as an ideal nominal-ratio transformer
+    if (Math.abs(baseKv - toBaseKv) / Math.max(baseKv, toBaseKv) > 1e-3) {
+      transformers.push({
+        id: branchId,
+        fromBus: fromBusId,
+        toBus: toBusId,
+        mvaRating: sbase,
+        primaryKv: baseKv,
+        secondaryKv: toBaseKv,
+        leakageReactancePu: Math.max(1e-4, br.x),
+        resistancePu: Math.max(0, br.r),
+        noLoadLossesPu: 0,
+        tapRatio: 1.0,
+        phaseShiftDeg: 0.0,
+        windingConnection: "Yg-Yg",
+      });
+      buses.get(fromBusId)?.connectedBranchIds.push(branchId);
+      buses.get(toBusId)?.connectedBranchIds.push(branchId);
+      continue;
+    }
+
     const zBase = (baseKv * baseKv) / sbase;
 
     const rOhm = Math.max(1e-4, br.r * zBase);
@@ -182,7 +249,6 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     const lHenry = xOhm / omega;
     const bSiemens = br.b / zBase;
     const cFarad = bSiemens / omega;
-    const branchId = `BR_${br.i}_${toBusNum}_${br.ckt.trim() || branchIdx}`;
 
     const lengthKm = br.len > 0 ? br.len : 10.0;
     const travelTimeSec = cFarad > 1e-12 && lHenry > 1e-12 ? Math.sqrt(lHenry * cFarad) : 0.0;
@@ -244,6 +310,7 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
       primaryKv: baseKv1,
       secondaryKv: baseKv2,
       leakageReactancePu: xfmr.x12,
+      resistancePu: Math.max(0, xfmr.r12 ?? 0),
       noLoadLossesPu: xfmr.mag1,
       tapRatio,
       phaseShiftDeg,
@@ -342,7 +409,9 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     loadIdx++;
     const busId = String(load.i);
     const bus = psseCase.buses.get(load.i);
+    const pfBus = pfBusByNum.get(load.i);
     const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
+    const vEffKv = pfBus && pfBus.vm > 1e-4 ? pfBus.vm * baseKv : baseKv;
     const loadTag = `LOAD_${load.i}_${load.id.trim() || loadIdx}`;
 
     if (load.pl > 0.001) {
@@ -351,14 +420,14 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
         kind: "rlc",
         fromBus: busId,
         toBus: "GND",
-        resistanceOhm: (baseKv * baseKv) / load.pl,
+        resistanceOhm: (vEffKv * vEffKv) / load.pl,
         inductanceH: 0,
         capacitanceF: 0,
         status: "closed",
       });
     }
     if (load.ql > 0.001) {
-      const xOhm = (baseKv * baseKv) / load.ql;
+      const xOhm = (vEffKv * vEffKv) / load.ql;
       loads.push({
         id: `${loadTag}_L`,
         kind: "rlc",
@@ -370,7 +439,7 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
         status: "closed",
       });
     } else if (load.ql < -0.001) {
-      const xcOhm = (baseKv * baseKv) / Math.abs(load.ql);
+      const xcOhm = (vEffKv * vEffKv) / Math.abs(load.ql);
       loads.push({
         id: `${loadTag}_C`,
         kind: "rlc",

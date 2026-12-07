@@ -88,7 +88,6 @@ const props = defineProps<{
 
 const el = ref<HTMLAnchorElement>();
 const isGitHub = computed(() => props.icon === "github");
-const isSocialGroupStart = computed(() => props.icon === "x");
 const repoSlug = computed(() => (isGitHub.value ? getRepoSlug(props.link) : null));
 const starCount = ref<number | null>(null);
 
@@ -177,7 +176,6 @@ onMounted(async () => {
     v-else
     ref="el"
     class="VPSocialLink no-icon"
-    :class="{ 'ms-social-group-start': isSocialGroupStart }"
     :href="link"
     :aria-label="resolvedAriaLabel"
     target="_blank"
@@ -206,23 +204,6 @@ onMounted(async () => {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
-}
-
-.VPSocialLink.ms-social-group-start:not(:first-child) {
-  position: relative;
-  margin-left: 15px;
-}
-
-.VPSocialLink.ms-social-group-start:not(:first-child)::before {
-  content: "";
-  position: absolute;
-  left: -9px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1px;
-  height: 16px;
-  background-color: var(--vp-c-border);
-  pointer-events: none;
 }
 
 .VPSocialLink > :deep(svg),

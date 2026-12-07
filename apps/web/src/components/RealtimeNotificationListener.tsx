@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { getNotifications } from "../api";
 import { getCachedNotificationPreferences, getNotificationSettings } from "../api/account";
+import { getNotifications } from "../api/social";
 import { useAuth } from "../AuthContext";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { groupNotifications, type NotificationItem } from "../pages/notifications/types";

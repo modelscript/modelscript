@@ -1,6 +1,6 @@
 # Cleanroom Standard Libraries
 
-ModelScript ships **93 built-in cleanroom standard libraries** so users can parse, lint, visualize, lower to `DAEBuilder`, and simulate engineering artifacts from proprietary tools **without requiring the original vendor software or proprietary library files on disk**.
+ModelScript ships **{{metrics.cleanroomStdlibs}} built-in cleanroom standard libraries** so users can parse, lint, visualize, lower to `DAEBuilder`, and simulate engineering artifacts from proprietary tools **without requiring the original vendor software or proprietary library files on disk**.
 
 ## Architecture
 
@@ -12,36 +12,36 @@ Every cleanroom standard library follows a uniform, browser- and Node.js-isomorp
 4. **Zero-GC AssemblyScript WASM Kernel (`dist/runtime.wasm`)** — Compiled cleanroom mathematical models using a 2048-byte aligned linear-memory slot ABI, with shared core physics kernels in `packages/runtime/assembly/physics/` (`ieee-wecc-dynamics.ts`, `protection-tcc.ts`, `thermo-eos.ts`).
 5. **Cleanroom IP Provenance** — Every component schema carries a `provenance` citation referencing published open standards (IEEE, IEC, WECC, NERC, IAPWS-IF97, ISO 20765, ASTM, OMG, NIST WebBook, FDA) or open peer-reviewed literature.
 
-## Built-In Cleanroom Standard Libraries (93)
+## Built-In Cleanroom Standard Libraries ({{metrics.cleanroomStdlibs}})
 
 ### Electrical Power Grids, Protection & EMT (11)
 
-| Language       | Package                             | Cleanroom Coverage                                                                                                  |
-| -------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `pscad`        | `@modelscript/pscad-master-lib`     | EMT Master Library (sources, RLC, Bergeron/FD lines, transformers, machines, converters, controls)                  |
-| `psse`         | `@modelscript/psse-std-lib`         | 366 IEEE/WECC dynamic models (`GENROU`, `SEXS`, `ESAC1A`, `TGOV1`, `REGCA1`, `CMPLDW`, etc.)                        |
-| `pslf`         | `@modelscript/pslf-std-lib`         | 94 GE PSLF / WECC dynamic models (`genrou`, `exst1`, `hygov`, `pss2a`, `regc_a`, `reec_a`, `cmpldw`, `lshd1`, etc.) |
-| `powerworld`   | `@modelscript/powerworld-std-lib`   | 43 PowerWorld `.aux` transient stability & dynamic models                                                           |
-| `powerfactory` | `@modelscript/powerfactory-std-lib` | 66 DIgSILENT Global Library cable/line/transformer types, IEEE/IEC DSL frames, and protection relays                |
-| `rtds`         | `@modelscript/rtds-std-lib`         | 30 RSCAD EMT components (50 µs Dommel RLC, Bergeron, VSC/MMC, SRF-PLL, Park `abc ↔ dq0`, relays)                    |
-| `cyme`         | `@modelscript/cyme-std-lib`         | 25 distribution equipment models (Carson conductors, 32-step regulators, fuses, IEEE 1547-2018 DER)                 |
-| `oneliner`     | `@modelscript/oneliner-std-lib`     | 28 relay & sequence equipment models (IEEE C37.112 / IEC 60255 overcurrent, Mho/Quad 21, Diff 87, Dir 67)           |
-| `sel`          | `@modelscript/sel-std-lib`          | 29 SEL relay elements (U1–U5 / C1–C5 TCC curves, 50/51/21/67/87/79/81/50BF, `SV_TIMER`, SELogic)                    |
-| `plscadd`      | `@modelscript/plscadd-std-lib`      | 22 ASTM/IEC `.wir` conductors, hyperbolic catenary sag-tension, ruling-span state-change, NESC C2 / IEEE 738        |
-| `atp`          | `@modelscript/atp-std-lib`          | 26 EMTP-ATP cards (Dommel RLC, Bergeron/JMarti/Semlyen, Type 92 MOV, Type 15 impulse, TACS)                         |
+| Language       | Package                             | Cleanroom Coverage                                                                                                                     |
+| -------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `pscad`        | `@modelscript/pscad-master-lib`     | Clean-room PSCAD-compatible EMT library (sources, RLC, Bergeron/FD lines, transformers, machines, converters, controls)                |
+| `psse`         | `@modelscript/psse-std-lib`         | 366 clean-room IEEE/WECC PSS/E-compatible dynamic models (`GENROU`, `SEXS`, `ESAC1A`, `TGOV1`, `REGCA1`, `CMPLDW`, etc.)               |
+| `pslf`         | `@modelscript/pslf-std-lib`         | 94 clean-room PSLF-compatible / WECC dynamic models (`genrou`, `exst1`, `hygov`, `pss2a`, `regc_a`, `reec_a`, `cmpldw`, `lshd1`, etc.) |
+| `powerworld`   | `@modelscript/powerworld-std-lib`   | 43 clean-room PowerWorld-compatible `.aux` transient stability & dynamic models                                                        |
+| `powerfactory` | `@modelscript/powerfactory-std-lib` | 66 clean-room PowerFactory-compatible cable/line/transformer types, IEEE/IEC DSL frames, and protection relays                         |
+| `rtds`         | `@modelscript/rtds-std-lib`         | 30 clean-room RSCAD-compatible EMT components (50 µs Dommel RLC, Bergeron, VSC/MMC, SRF-PLL, Park `abc ↔ dq0`, relays)                 |
+| `cyme`         | `@modelscript/cyme-std-lib`         | 25 distribution equipment models (Carson conductors, 32-step regulators, fuses, IEEE 1547-2018 DER)                                    |
+| `oneliner`     | `@modelscript/oneliner-std-lib`     | 28 relay & sequence equipment models (IEEE C37.112 / IEC 60255 overcurrent, Mho/Quad 21, Diff 87, Dir 67)                              |
+| `sel`          | `@modelscript/sel-std-lib`          | 29 clean-room SEL-compatible relay elements (U1–U5 / C1–C5 TCC curves, 50/51/21/67/87/79/81/50BF, `SV_TIMER`, SELogic)                 |
+| `plscadd`      | `@modelscript/plscadd-std-lib`      | 22 ASTM/IEC `.wir` conductors, hyperbolic catenary sag-tension, ruling-span state-change, NESC C2 / IEEE 738                           |
+| `atp`          | `@modelscript/atp-std-lib`          | 26 EMTP-ATP cards (Dommel RLC, Bergeron/JMarti/Semlyen, Type 92 MOV, Type 15 impulse, TACS)                                            |
 
 ### Controls, Aerospace, Multibody & Marine (8)
 
-| Language   | Package                         | Cleanroom Coverage                                                                                                          |
-| ---------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `simulink` | `@modelscript/simulink-std-lib` | 90 standard Simulink & Simscape blocks (Continuous, Discrete, Math, Discontinuities, Logic, Routing, Lookup, Sources/Sinks) |
-| `easy5`    | `@modelscript/easy5-std-lib`    | 47 components across `gp`, `hc`, `gd`, `ec`, `ae`, and `vc` libraries + US Standard Atmosphere 1976                         |
-| `rocets`   | `@modelscript/rocets-std-lib`   | 30 rocket propulsion modules (turbopumps, choked nozzles, combustors, valves, NIST cryo fluids)                             |
-| `adams`    | `@modelscript/adams-std-lib`    | 40 runtime functions (`STEP`, `STEP5`, `IMPACT`, `BISTOP`), joints, 6-DOF bushings, and Pacejka `PAC2002_TIRE`              |
-| `simpack`  | `@modelscript/simpack-std-lib`  | 26 force elements (`$F_*`), joints (`$J_*`), Polach/Kalker wheel-rail contact, and Pacejka MF tires                         |
-| `gtsuite`  | `@modelscript/gtsuite-std-lib`  | 24 1D gas-dynamics & powertrain templates (Wiebe combustion, Woschni heat transfer, turbomachinery, battery)                |
-| `gensys`   | `@modelscript/gensys-std-lib`   | 29 rail multibody couplings (`k_s`, `c_s`, `k_air`, `wr_coupl_pe3`), Hertz contact, S1002/UIC60 profiles                    |
-| `sima`     | `@modelscript/sima-std-lib`     | 20 offshore SIMO/RIFLEX hydrodynamic, catenary mooring, JONSWAP/NPD metocean, fender & thruster elements                    |
+| Language   | Package                         | Cleanroom Coverage                                                                                                                     |
+| ---------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulink` | `@modelscript/simulink-std-lib` | 90 clean-room Simulink/Simscape-compatible blocks (Continuous, Discrete, Math, Discontinuities, Logic, Routing, Lookup, Sources/Sinks) |
+| `easy5`    | `@modelscript/easy5-std-lib`    | 47 components across `gp`, `hc`, `gd`, `ec`, `ae`, and `vc` libraries + US Standard Atmosphere 1976                                    |
+| `rocets`   | `@modelscript/rocets-std-lib`   | 30 rocket propulsion modules (turbopumps, choked nozzles, combustors, valves, NIST cryo fluids)                                        |
+| `adams`    | `@modelscript/adams-std-lib`    | 40 runtime functions (`STEP`, `STEP5`, `IMPACT`, `BISTOP`), joints, 6-DOF bushings, and Pacejka `PAC2002_TIRE`                         |
+| `simpack`  | `@modelscript/simpack-std-lib`  | 26 force elements (`$F_*`), joints (`$J_*`), Polach/Kalker wheel-rail contact, and Pacejka MF tires                                    |
+| `gtsuite`  | `@modelscript/gtsuite-std-lib`  | 24 1D gas-dynamics & powertrain templates (Wiebe combustion, Woschni heat transfer, turbomachinery, battery)                           |
+| `gensys`   | `@modelscript/gensys-std-lib`   | 29 rail multibody couplings (`k_s`, `c_s`, `k_air`, `wr_coupl_pe3`), Hertz contact, S1002/UIC60 profiles                               |
+| `sima`     | `@modelscript/sima-std-lib`     | 20 offshore SIMO/RIFLEX hydrodynamic, catenary mooring, JONSWAP/NPD metocean, fender & thruster elements                               |
 
 ### Process, Oil & Gas, Subsurface & Nuclear (7)
 
@@ -57,25 +57,25 @@ Every cleanroom standard library follows a uniform, browser- and Node.js-isomorp
 
 ### Pharmacometrics & Hybrid Ecosystems (6)
 
-| Language    | Package                          | Cleanroom Coverage                                                                                                            |
-| ----------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `nmtran`    | `@modelscript/nmtran-std-lib`    | 25 NONMEM PREDPP subroutines (`ADVAN1`–`ADVAN13`, `TRANS1`–`TRANS6`, Hill `PRED_EMAX`, TMDD, residual error)                  |
-| `mlxtran`   | `@modelscript/mlxtran-std-lib`   | 24 Monolix PK/PD/TMDD/TGI models (`bolus_1cpt_VCl`, `oral1_1cpt_kaVCl`, PK macros, Simeoni TGI)                               |
-| `magicdraw` | `@modelscript/magicdraw-std-lib` | 33 MagicDraw/Cameo SysML customization, SI/QUDV ValueType conversions, and CST rollup/constraint evaluators                   |
-| `fea`       | `@modelscript/fea-std-lib`       | 26 Abaqus/NASTRAN element & material cards (`MAT1`, `MAT8`/`PCOMP`, `ABQ_PLASTIC_J2`, Neo-Hookean, Norton creep)              |
-| `spice`     | `@modelscript/spice-std-lib`     | 28 discrete semiconductors (Shockley, Ebers-Moll, Shichman-Hodges) + LTspice/PSpice behavioral primitives                     |
-| `ampl`      | `@modelscript/ampl-std-lib`      | 33 built-in math, statistical (`ampl_Normal`, Lanczos `ampl_Gamma`), piecewise-linear (`ampl_pwl`), and aggregation functions |
+| Language    | Package                          | Cleanroom Coverage                                                                                                                     |
+| ----------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `nmtran`    | `@modelscript/nmtran-std-lib`    | 25 clean-room NONMEM/PREDPP-compatible subroutines (`ADVAN1`–`ADVAN13`, `TRANS1`–`TRANS6`, Hill `PRED_EMAX`, TMDD, residual error)     |
+| `mlxtran`   | `@modelscript/mlxtran-std-lib`   | 24 clean-room Monolix-compatible PK/PD/TMDD/TGI models (`bolus_1cpt_VCl`, `oral1_1cpt_kaVCl`, PK macros, Simeoni TGI)                  |
+| `magicdraw` | `@modelscript/magicdraw-std-lib` | 33 clean-room MagicDraw/Cameo-compatible SysML profiles, SI/QUDV ValueType conversions, and CST rollup/constraint evaluators           |
+| `fea`       | `@modelscript/fea-std-lib`       | 26 clean-room Abaqus/NASTRAN-compatible element & material cards (`MAT1`, `MAT8`/`PCOMP`, `ABQ_PLASTIC_J2`, Neo-Hookean, Norton creep) |
+| `spice`     | `@modelscript/spice-std-lib`     | 28 discrete semiconductors (Shockley, Ebers-Moll, Shichman-Hodges) + LTspice/PSpice-compatible behavioral primitives                   |
+| `ampl`      | `@modelscript/ampl-std-lib`      | 33 built-in math, statistical (`ampl_Normal`, Lanczos `ampl_Gamma`), piecewise-linear (`ampl_pwl`), and aggregation functions          |
 
-### Additional Domain Cleanroom Libraries (61)
+### Additional Domain Cleanroom Libraries (62)
 
-In addition to the 32 highlighted flagship catalogs above, ModelScript bundles 61 domain-specific cleanroom standard libraries under `languages/<lang>/assets/<lang>-std-lib`:
+In addition to the 32 highlighted flagship catalogs above, ModelScript bundles 62 domain-specific cleanroom standard libraries under `languages/<lang>/src/{catalog,stdlib}/<lang>-std-lib-data.ts`:
 
 - **Aerospace, Flight & Embedded Control (12):** `acsl`, `arinc429`, `csmp`, `datcom`, `dynamo`, `esl`, `esterel`, `irig106`, `lustre`, `nmea0183`, `sdl`, `slam`
 - **Power Grids, Telemetry & Manufacturing (5):** `asn1`, `gerber`, `ieee-cdf`, `ihex`, `srec`
-- **CAD, ECAD, Meshes, Geometry & Geospatial (11):** `apdl`, `apt`, `dxf`, `edif`, `gcode`, `gdsii`, `iges`, `obj`, `plot3d`, `stl`, `usgs-dem`
+- **CAD, ECAD, FEA, Meshes, Geometry & Geospatial (12):** `apdl`, `apt`, `dxf`, `edif`, `gcode`, `gdsii`, `iges`, `lsdyna`, `obj`, `plot3d`, `stl`, `usgs-dem`
 - **Chemistry, Thermodynamics, Combustion, Materials & Nuclear (11):** `cea`, `chemkin`, `cif`, `endf6`, `gaussian`, `iucr-cif`, `jcamp-dx`, `jedec`, `mcnp`, `melcor`, `molfile`
-- **Earth, Weather, Hydrology, Buildings & Discrete-Event Simulation (20):** `bufr`, `doe2`, `fits`, `gams`, `gpss`, `grib`, `hdf4`, `hec1`, `hec2`, `nasa-cdf`, `nec2`, `netcdf`, `rinex`, `scale`, `segy`, `simscript`, `sinda`, `trasys`, `trnsys`
-- **Digital Hardware & HDL (2):** `verilog`, `vhdl`
+- **Earth, Weather, Hydrology, Buildings & Discrete-Event Simulation (19):** `bufr`, `doe2`, `fits`, `gams`, `gpss`, `grib`, `hdf4`, `hec1`, `hec2`, `nasa-cdf`, `nec2`, `netcdf`, `rinex`, `scale`, `segy`, `simscript`, `sinda`, `trasys`, `trnsys`
+- **Systems Programming & Digital Hardware / HDL (3):** `c`, `verilog`, `vhdl`
 
 ## Extending with Custom User Models (AssemblyScript WASM & FMI 2.0/3.0)
 

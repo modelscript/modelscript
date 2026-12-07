@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import api, { getTotalAdminBadgeCount, type AdminOverviewCounts } from "./api";
-import { setAdminSudoToken } from "./api/client";
+import { getTotalAdminBadgeCount, type AdminOverviewCounts } from "./api/admin";
+import { api, setAdminSudoToken } from "./api/client";
 import { isModelScriptOrgHost } from "./util/host-mode";
 import { clearOfflineCache } from "./util/offline-storage";
 

@@ -466,17 +466,45 @@ async function handleSubmit(): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: stretch;
+  align-items: center;
 }
 
 .ms-waitlist-inline .ms-input {
   flex: 1 1 210px;
   min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  line-height: 1.4;
 }
 
 .ms-waitlist-inline .ms-select-inline {
   flex: 1 1 190px;
   min-width: 0;
+  height: 42px;
+  display: flex;
+  align-items: stretch;
+}
+
+.ms-waitlist-inline .ms-select-inline :deep(.ms-primer-select) {
+  height: 100%;
+  display: flex;
+}
+
+.ms-waitlist-inline .ms-select-inline :deep(.ms-primer-select__trigger) {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 12px;
+}
+
+.ms-waitlist-inline .ms-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 18px;
+  line-height: 1;
 }
 
 .ms-waitlist-form {

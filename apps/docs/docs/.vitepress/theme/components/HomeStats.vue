@@ -22,21 +22,21 @@ interface StatItem {
 // High-value, verified claims grounded in compiler architecture and real benchmarks
 const stats = computed<StatItem[]>(() => [
   {
-    value: String(METRICS.languages),
-    badge: "93 Stdlibs",
+    value: String(METRICS.engineeringLanguages),
+    badge: `${METRICS.cleanroomStdlibs} Stdlibs`,
     label: "Clean-Room Formats",
-    description: "Run Modelica, SysML v2, PSS/E, STEP, Simulink, SPICE & Aspen in WASM without vendor dongles.",
+    description: "Parse, verify, and simulate Modelica, SysML v2, PSS/E, STEP, Simulink, SPICE & Aspen in WASM without vendor dongles.",
     icon: "layers",
     link: "/languages/overview",
     actionText: "Catalog",
     accent: "emerald",
-    tags: [".mo", ".sysml", ".raw", ".step", `+${METRICS.languages - 4}`],
+    tags: [".sysml", ".mo", ".step", ".kicad_pcb", `+${METRICS.engineeringLanguages - 4}`],
   },
   {
-    value: "22 Oracles",
+    value: `${METRICS.theoryOracles} Oracles`,
     badge: "Formal",
     label: "Multi-Theory Verifier",
-    description: `${METRICS.lintRulesFormatted} lint rules, TGG sync, Nelson-Oppen SMT & Relational Zonotope proofs.`,
+    description: `${METRICS.lintRulesFormatted} lint rules across ${METRICS.lintedLanguages} formats, TGG sync, Nelson-Oppen SMT & Relational Zonotope proofs.`,
     icon: "shield",
     link: "/architecture/theory-coordinator",
     actionText: "Oracles",

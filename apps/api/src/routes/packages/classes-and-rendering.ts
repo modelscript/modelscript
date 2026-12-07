@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { getStdlibById, getStdlibCatalog } from "@modelscript/exchange";
 import type { LibraryDatabase } from "../../database.js";
+import { expensiveReadLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { LibraryStorage } from "../../storage.js";
 import { inspectClassSource } from "../../util/class-source-inspector.js";
@@ -15,7 +16,7 @@ import { getLanguageIconSvg } from "../../util/language-icons.js";
 import { logger } from "../../util/logger.js";
 import { renderPolyglotClassDiagramSvg } from "../../util/polyglot-doc-indexer.js";
 import { extractPkgAndVersion, isScopeInvalid } from "../packages-compliance.js";
-import { injectPackageLabelIfBare } from "./package-helpers.js";
+import { createPackageAccessGuard, injectPackageLabelIfBare } from "./package-helpers.js";
 
 function resolveClassIcon(
   storage: LibraryStorage,
@@ -77,6 +78,7 @@ const skipInvalidScope: RequestHandler = (req, _res, next) => {
 
 export function createClassesAndRenderingRouter(storage: LibraryStorage, database: LibraryDatabase): Router {
   const router = createRouter();
+  const packageAccessGuard = createPackageAccessGuard(database);
 
   /**
    * GET /api/v1/libraries/:name/:version/classes
@@ -93,7 +95,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
       path: ["/:name/:version/classes", "/:scope/:name/:version/classes"],
       summary: "List all classes for a library version",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -167,7 +169,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
       path: ["/:name/:version/classes/:className", "/:scope/:name/:version/classes/:className"],
       summary: "Get detailed metadata, components, source, and equations for a class",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -268,6 +270,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
    */
   router.get(
     ["/:name/:version/classes/:className/icon.svg", "/:scope/:name/:version/classes/:className/icon.svg"],
+    packageAccessGuard,
     (req: Request, res: Response, next: NextFunction): void => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -287,9 +290,22 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
       if (svg && svg.includes("modelica://")) {
         const extracted = storage.getExtractedPath(name, version);
         if (extracted && fs.existsSync(extracted)) {
+          const realExtracted = fs.realpathSync(extracted);
+          const ALLOWED_ICON_MIME: Record<string, string> = {
+            svg: "image/svg+xml",
+            png: "image/png",
+            jpg: "image/jpeg",
+            jpeg: "image/jpeg",
+            gif: "image/gif",
+            webp: "image/webp",
+          };
+          const MAX_INLINE_ICON_BYTES = 5 * 1024 * 1024;
           svg = svg.replace(
             /(?:href|xlink:href)=["']modelica:\/\/([^/]+)\/([^"']+)["']/gi,
             (match, libName, relPath) => {
+              if (relPath.includes("\0") || libName.includes("\0") || libName === ".." || libName === ".") {
+                return match;
+              }
               const candidatePaths = [
                 path.join(extracted, relPath),
                 path.join(extracted, libName, relPath),
@@ -297,16 +313,19 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
                 path.join(extracted, "Resources", "images", path.basename(relPath)),
               ];
               for (const cand of candidatePaths) {
-                if (fs.existsSync(cand)) {
-                  try {
-                    const ext = path.extname(cand).slice(1).toLowerCase();
-                    const mime =
-                      ext === "svg" ? "image/svg+xml" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/png";
-                    const b64 = fs.readFileSync(cand).toString("base64");
-                    return `href="data:${mime};base64,${b64}"`;
-                  } catch (err) {
-                    logger.warn("[Packages] Failed to inline icon asset", { candidate: cand, error: err });
-                  }
+                try {
+                  if (!fs.existsSync(cand)) continue;
+                  const stat = fs.lstatSync(cand);
+                  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_INLINE_ICON_BYTES) continue;
+                  const realCand = fs.realpathSync(cand);
+                  if (!realCand.startsWith(realExtracted + path.sep)) continue;
+                  const ext = path.extname(realCand).slice(1).toLowerCase();
+                  const mime = ALLOWED_ICON_MIME[ext];
+                  if (!mime) continue;
+                  const b64 = fs.readFileSync(realCand).toString("base64");
+                  return `href="data:${mime};base64,${b64}"`;
+                } catch (err) {
+                  logger.warn("[Packages] Failed to inline icon asset", { candidate: cand, error: err });
                 }
               }
               return match;
@@ -466,7 +485,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
       path: ["/:name/:version/icons", "/:scope/:name/:version/icons"],
       summary: "Get all class icon SVGs as a JSON map",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -521,6 +540,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
    */
   router.get(
     ["/:name/:version/classes/:className/diagram.svg", "/:scope/:name/:version/classes/:className/diagram.svg"],
+    packageAccessGuard,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -605,6 +625,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
    */
   router.get(
     ["/:name/:version/resources/{*path}", "/:scope/:name/:version/resources/{*path}"],
+    packageAccessGuard,
     (req: Request, res: Response, next: NextFunction): void => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -651,6 +672,8 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
    */
   router.get(
     ["/:name/:version/cad-mesh/{*path}", "/:scope/:name/:version/cad-mesh/{*path}"],
+    packageAccessGuard,
+    expensiveReadLimiter,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);

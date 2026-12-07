@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import DOMPurify from "dompurify";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/browser";
 import { isSupportedModelFile } from "./utils/file-utils.js";
@@ -20,7 +21,16 @@ export interface GitExtensionExports {
 
 export function wrapVisualDiffHtml(bodyHtml: string): string {
   const nonce = getNonce();
-  const sanitizedBody = bodyHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<script\b[^>]*>/gi, "");
+  const sanitizedBody =
+    typeof DOMPurify.sanitize === "function"
+      ? DOMPurify.sanitize(bodyHtml, {
+          FORBID_TAGS: ["script", "iframe", "object", "embed", "meta"],
+          FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover", "onfocus", "onblur"],
+        })
+      : bodyHtml
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+          .replace(/<script\b[^>]*>/gi, "")
+          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"></head><body>${sanitizedBody}</body></html>`;
 }
 
@@ -175,7 +185,11 @@ export function registerScmIntegration(context: vscode.ExtensionContext, client:
               });
 
               if (res && res.html) {
-                panel.webview.html = res.html.includes("Content-Security-Policy") ? res.html : wrapCsp(res.html);
+                const hasHeadCsp =
+                  /^<!DOCTYPE\s+html>[\s\S]*?<head\b[^>]*>[\s\S]*?<meta\s+http-equiv=["']Content-Security-Policy["']/i.test(
+                    res.html.trim(),
+                  );
+                panel.webview.html = hasHeadCsp ? res.html : wrapCsp(res.html);
               } else {
                 panel.webview.html = wrapCsp("<h3>Could not generate visual diff for this model revision.</h3>");
               }

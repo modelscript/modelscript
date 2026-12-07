@@ -55,7 +55,10 @@ import {
 } from "./util/lsp-bridge";
 import { startLsp } from "./util/lsp-worker";
 
-import type { CadParameterItem, CadPartOverride } from "@modelscript/cad-viewer";
+import type { Verification3DOverlayPayload } from "@modelscript/cad";
+import type { CadComponent, CadParameterItem, CadPartOverride } from "@modelscript/cad-viewer";
+import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import type { GizmoCommitPayload } from "@modelscript/cad-viewer/cad-viewer-helpers";
 import {
   applyScadOperationOverrides,
   EMPTY_SCAD_FEATURE_OVERRIDES,
@@ -63,6 +66,7 @@ import {
   type ScadFeatureOverrides,
 } from "@modelscript/cad-viewer/scad-feature-tree";
 import type { ApiHypergraphOverride, LinearConstraintSpec } from "@modelscript/cad-viewer/zonotope-workbench-state";
+import type { GhostPoseSample } from "@modelscript/simulate";
 import {
   useEditorHost,
   useEditorModelingPreferences,
@@ -205,6 +209,13 @@ export interface ModelScriptEditorProps {
         className: string;
       }
     | undefined;
+  externalCadComponents?: CadComponent[] | undefined;
+  externalVerificationOverlay?: Verification3DOverlayPayload | null | undefined;
+  externalGhostPoseSamples?: GhostPoseSample[] | undefined;
+  externalAnimationController?: AnimationController | null | undefined;
+  enableCadDirectEditing?: boolean | undefined;
+  onCadPartSelect?: ((partName: string) => void) | undefined;
+  onExternalCadGizmoCommit?: ((payload: GizmoCommitPayload) => void) | undefined;
 }
 
 const isSplit = (v: View) => v === View.SPLIT_COLUMNS || v === View.SPLIT_ROWS;
@@ -3344,7 +3355,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     Boolean(props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView;
   const showEmbedCodeToolbar = Boolean(props.embed && !props.hideCenterFloatingToolbar && view === View.CODE);
   const embedLangInfo = getLanguageInfo(dialect);
-  const embedSupports3d = Boolean(embedLangInfo.supports3d || cadComponents.length > 0 || vtkBuffer);
+  const embedSupports3d = Boolean(
+    embedLangInfo.supports3d || cadComponents.length > 0 || (props.externalCadComponents?.length ?? 0) > 0 || vtkBuffer,
+  );
   const embedCodeTabs: Array<{
     id: "diagram" | "simulation" | "3d" | "inspector" | "code";
     label: string;
@@ -3604,7 +3617,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                     cadComponents,
                     partOverrides: cadPartOverrides,
                     selectedPartName: selectedComponent,
-                    onSelectPart: (name) => setSelectedComponent(name),
+                    onSelectPart: (name) => {
+                      setSelectedComponent(name);
+                      if (name) props.onCadPartSelect?.(name);
+                    },
                     onUpdatePartOverride: (name, patch) => {
                       setCadPartOverrides((prev) => ({
                         ...prev,
@@ -3722,6 +3738,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       showCadView={showCadView}
                       setShowCadView={setShowCadView}
                       cadComponents={cadComponents}
+                      externalCadComponents={props.externalCadComponents}
+                      externalVerificationOverlay={props.externalVerificationOverlay}
+                      externalGhostPoseSamples={props.externalGhostPoseSamples}
                       isCadLoading={isCadLoading}
                       cadCameraTour={cadCameraTour}
                       cadCallouts={cadCallouts}
@@ -3739,13 +3758,18 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       gdtOverlay={gdtOverlay}
                       animationMode={animationMode}
                       animationControllerRef={animationControllerRef}
+                      externalAnimationController={props.externalAnimationController}
+                      enableCadDirectEditing={props.enableCadDirectEditing}
                       diagramEditorRef={diagramEditorRef}
                       diagramData={diagramData}
                       psseDiagramOptions={psseDiagramOptions}
                       onPsseDiagramOptionsChange={setPsseDiagramOptions}
                       selectedTreeClassName={selectedTreeClassName}
                       selectedComponent={selectedComponent}
-                      setSelectedComponent={setSelectedComponent}
+                      setSelectedComponent={(name) => {
+                        setSelectedComponent(name);
+                        if (name) props.onCadPartSelect?.(name);
+                      }}
                       isDiagramLoading={isDiagramLoading}
                       setIsDiagramLoading={setIsDiagramLoading}
                       handleSelectComponent={handleSelectComponent}
@@ -3767,7 +3791,13 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       diagnosticsBottomOffset={diagnosticsBottomOffset}
                       expectedComponentNameRef={expectedComponentNameRef}
                       handleSaveCadBindings={handleSaveCadBindings}
-                      handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
+                      handleCommitCadGizmoDelta={(payload) => {
+                        if (props.externalCadComponents && props.onExternalCadGizmoCommit) {
+                          props.onExternalCadGizmoCommit(payload);
+                        } else {
+                          handleCommitCadGizmoDelta(payload);
+                        }
+                      }}
                       handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
                       handleCommitCadFaceTag={handleCommitCadFaceTag}
                       handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}

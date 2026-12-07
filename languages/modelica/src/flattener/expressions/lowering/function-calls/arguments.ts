@@ -7,6 +7,7 @@ import { getElementDiagRange } from "../../../support/range-utils.js";
 import { getFlatteningState } from "../../../support/state.js";
 import type { ComponentInstanceData, LoweringContext } from "../../../types.js";
 import { cstContainsNodeType, extractBindingExprFromDeclCst, stripLeadingDots } from "../../cst-utils.js";
+import { ensureCstRealConstantsResolved } from "../../eval.js";
 import {
   getSymbolQualifiedName,
   hasMatchingInnerFunction,
@@ -168,6 +169,9 @@ export function collectFunctionCallArgs(
   }
   if (fnName === "Clock") {
     state.isInsideClock = true;
+  }
+  if (db) {
+    ensureCstRealConstantsResolved(argsNode, db, flattener?.currentClassId, flattener?.currentRootClassId);
   }
   try {
     collectArgs(argsNode);
@@ -377,25 +381,62 @@ export function validatePreBuiltinCall(
     }
 
     if (calledFnSym) {
-      const fnChildren = db.childrenOf(calledFnSym.id);
-      const inputParams = (fnChildren || []).filter((c) => {
-        if (c.kind !== "Component") return false;
-        const ci = db.query<ComponentInstanceData>("componentInstance", c.id);
-        return ci?.causality === "input";
-      });
+      interface SpecialParamMeta {
+        index: number;
+        param: SymbolEntry;
+        paramTarget: SymbolEntry;
+        isParamFunction: boolean;
+        isParamExtObj: boolean;
+      }
+      const dbMeta = db as unknown as { _validateSpecialParamsCache?: Map<SymbolId, SpecialParamMeta[]> };
+      let specialCache = dbMeta._validateSpecialParamsCache;
+      if (!specialCache) {
+        specialCache = new Map();
+        dbMeta._validateSpecialParamsCache = specialCache;
+      }
+      let specialParams = specialCache.get(calledFnSym.id);
+      if (!specialParams) {
+        specialParams = [];
+        const fnChildren = db.childrenOf(calledFnSym.id) || [];
+        let inputIdx = 0;
+        for (const c of fnChildren) {
+          if (c.kind !== "Component") continue;
+          const ci = db.query<ComponentInstanceData>("componentInstance", c.id);
+          if (ci?.causality !== "input") continue;
+          const i = inputIdx++;
+          const paramTypeName = ci?.typeSpecifier;
+          if (
+            paramTypeName &&
+            paramTypeName !== "Real" &&
+            paramTypeName !== "Integer" &&
+            paramTypeName !== "Boolean" &&
+            paramTypeName !== "String"
+          ) {
+            const leafType = paramTypeName.includes(".") ? paramTypeName.split(".").pop()! : paramTypeName;
+            const paramTarget =
+              db.query<NameResolver | null>("resolveName", calledFnSym.id)?.(paramTypeName) ??
+              db
+                .byName(leafType)
+                .find((e) => (e.kind === "Class" || e.kind === "Function") && flattener.isFunctionSym?.(e)) ??
+              db.byName(leafType).find((e) => e.kind === "Class");
+            if (paramTarget) {
+              const isParamFunction = Boolean(flattener.isFunctionSym?.(paramTarget));
+              const isParamExtObj = Boolean(
+                !isParamFunction &&
+                db.childrenOf(paramTarget.id)?.some((ch) => ch.kind === "Extends" && ch.name === "ExternalObject"),
+              );
+              if (isParamFunction || isParamExtObj) {
+                specialParams.push({ index: i, param: c, paramTarget, isParamFunction, isParamExtObj });
+              }
+            }
+          }
+        }
+        specialCache.set(calledFnSym.id, specialParams);
+      }
 
-      for (let i = 0; i < inputParams.length && i < argNodes.length; i++) {
-        const param = inputParams[i]!;
-        const paramCi = db.query<ComponentInstanceData>("componentInstance", param.id);
-        const paramTypeName = paramCi?.typeSpecifier;
-        if (paramTypeName) {
-          const paramTarget =
-            db.query<NameResolver | null>("resolveName", calledFnSym.id)?.(paramTypeName) ??
-            db
-              .byName(paramTypeName.split(".").pop()!)
-              .find((e) => (e.kind === "Class" || e.kind === "Function") && flattener.isFunctionSym?.(e)) ??
-            db.byName(paramTypeName.split(".").pop()!).find((e) => e.kind === "Class");
-          const isParamFunction = paramTarget && flattener.isFunctionSym?.(paramTarget);
+      for (const { index: i, param, paramTarget, isParamFunction, isParamExtObj } of specialParams) {
+        if (i >= argNodes.length) break;
+        {
           if (isParamFunction) {
             const argNode = argNodes[i];
             let passedFnName = "";
@@ -617,9 +658,6 @@ export function validatePreBuiltinCall(
             }
           }
 
-          const isParamExtObj =
-            paramTarget &&
-            db.childrenOf(paramTarget.id)?.some((c) => c.kind === "Extends" && c.name === "ExternalObject");
           if (isParamExtObj) {
             const argNode = argNodes[i];
             const argText = argNode?.text?.trim() ?? "";

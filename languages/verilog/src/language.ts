@@ -39,10 +39,10 @@ export const verilogLanguage = language({
 
   conflicts: ($) => [[$["_OptionalElse"]!], [$["_OptionalTernary"]!, $["BinaryOp"]!]],
 
-  extras: () => [/\s+/],
+  extras: ($) => [/\s+/, $["Comment"]!],
 
   rules: {
-    SourceFile: ($) => repeat(choice($["ModuleDeclaration"]!, $["Comment"]!)),
+    SourceFile: ($) => repeat($["ModuleDeclaration"]!),
 
     ModuleDeclaration: ($) =>
       seq(
@@ -92,7 +92,6 @@ export const verilogLanguage = language({
         $["InitialBlock"]!,
         $["GateInstantiation"]!,
         $["ModuleInstantiation"]!,
-        $["Comment"]!,
       ),
 
     PortDeclaration: ($) =>
@@ -250,7 +249,10 @@ export const verilogLanguage = language({
 
     UnaryExpr: ($) =>
       choice(
-        seq(semanticToken("operator", choice("~", "!", "-", "+", "&", "|", "^")), $["PrimaryExpr"]!),
+        seq(
+          semanticToken("operator", choice("~&", "~|", "~^", "^~", "~", "!", "-", "+", "&", "|", "^")),
+          $["UnaryExpr"]!,
+        ),
         $["PrimaryExpr"]!,
       ),
 

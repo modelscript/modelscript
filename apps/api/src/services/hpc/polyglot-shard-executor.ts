@@ -46,6 +46,8 @@ export interface ShardRunnerContext {
   manifest: Record<string, unknown>;
   metrics: string[];
   signal: AbortSignal;
+  outputDir?: string | undefined;
+  shardDir?: string | undefined;
 }
 
 export type ShardRunnerFn = (ctx: ShardRunnerContext) => Promise<ShardExecutionResult>;
@@ -95,6 +97,7 @@ const TEMPLATE_PER_SAMPLE_SECONDS: Readonly<Record<string, number>> = {
   "modelica-uq": 0.5,
   "ssp-cosim-uq": 0.8,
   "ampl-scenario-opt": 0.6,
+  "rlvr-harness-train": 0.4,
   "spice-pvt": 0.2,
   "kicad-tolerance": 0.15,
   "telecom-rf-siting": 0.4,

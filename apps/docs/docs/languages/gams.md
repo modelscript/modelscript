@@ -1,9 +1,9 @@
 ---
-title: "GAMS (.gms)"
+title: "GAMS-Compatible Optimization (.gms)"
 description: "General Algebraic Modeling System LP/MILP/NLP optimization"
 ---
 
-# GAMS (`.gms`)
+# GAMS-Compatible Optimization (`.gms`)
 
 **Package:** `@modelscript/gams` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gms`
 

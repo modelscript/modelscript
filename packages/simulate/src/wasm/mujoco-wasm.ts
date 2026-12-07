@@ -28,10 +28,18 @@ export interface MujocoWasmFs {
   unlink?(path: string): void;
 }
 
+export interface MujocoDoubleBuffer {
+  GetElementCount(): number;
+  GetPointer(): number;
+  GetView(): Float64Array;
+  delete(): void;
+}
+
 export interface MujocoWasmModel {
   nq: number;
   nv: number;
   nu: number;
+  na?: number | undefined;
   nbody: number;
   njnt: number;
   ngeom: number;
@@ -81,16 +89,84 @@ export interface MujocoWasmData {
 export interface MujocoWasmModule {
   FS: MujocoWasmFs;
   MjModel: {
-    loadFromXML(path: string): MujocoWasmModel;
+    loadFromXML?(path: string): MujocoWasmModel;
+    mj_loadXML?(path: string): MujocoWasmModel;
   };
   MjData: new (model: MujocoWasmModel) => MujocoWasmData;
+  DoubleBuffer?: {
+    new (elementCount: number): MujocoDoubleBuffer;
+    FromArray(array: ArrayLike<number>): MujocoDoubleBuffer;
+  };
   mj_step(model: MujocoWasmModel, data: MujocoWasmData): void;
   mj_forward(model: MujocoWasmModel, data: MujocoWasmData): void;
   mj_resetData(model: MujocoWasmModel, data: MujocoWasmData): void;
   mj_stateSize?(model: MujocoWasmModel, sig: number): number;
-  mj_getState(model: MujocoWasmModel, data: MujocoWasmData, state: Float64Array, sig: number): void;
-  mj_setState(model: MujocoWasmModel, data: MujocoWasmData, state: Float64Array, sig: number): void;
+  mj_getState(model: MujocoWasmModel, data: MujocoWasmData, state: Float64Array | MujocoDoubleBuffer, sig: number): void;
+  mj_setState(model: MujocoWasmModel, data: MujocoWasmData, state: Float64Array | MujocoDoubleBuffer, sig: number): void;
+  mj_id2name?(model: MujocoWasmModel, objtype: number, id: number): string;
+  mj_name2id?(model: MujocoWasmModel, objtype: number, name: string): number;
+  mjd_transitionFD?(
+    model: MujocoWasmModel,
+    data: MujocoWasmData,
+    eps: number,
+    flgCentered: boolean,
+    A: unknown,
+    B: unknown,
+    C: unknown,
+    D: unknown,
+  ): void;
+  rolloutTrajectory?(
+    model: MujocoWasmModel,
+    data: MujocoWasmData,
+    ctrlSeq: unknown,
+    nSteps: number,
+    outQpos: unknown,
+    outQvel: unknown,
+    outXpos: unknown,
+  ): void;
+  rolloutMlpPolicy?(
+    model: MujocoWasmModel,
+    data: MujocoWasmData,
+    weights: unknown,
+    biases: unknown,
+    layerDims: unknown,
+    layerActivations: unknown,
+    obsFlags: number,
+    extraObs: unknown,
+    obsMean: unknown,
+    obsInvStd: unknown,
+    actionScale: unknown,
+    actionOffset: unknown,
+    ctrlMin: unknown,
+    ctrlMax: unknown,
+    delaySteps: number,
+    nSteps: number,
+    substeps: number,
+    outQpos: unknown,
+    outQvel: unknown,
+    outCtrl: unknown,
+    outXpos: unknown,
+  ): void;
+  linearizeTrajectoryFD?(
+    model: MujocoWasmModel,
+    data: MujocoWasmData,
+    qposSeq: unknown,
+    qvelSeq: unknown,
+    ctrlSeq: unknown,
+    nSteps: number,
+    eps: number,
+    flgCentered: boolean,
+    outA: unknown,
+    outB: unknown,
+  ): void;
   mjtState?: { mjSTATE_FULLPHYSICS?: number | { value: number } } | undefined;
+  mjtObj?:
+    | {
+        mjOBJ_BODY?: number | { value: number };
+        mjOBJ_JOINT?: number | { value: number };
+        mjOBJ_SITE?: number | { value: number };
+      }
+    | undefined;
 }
 
 let registeredWasmLoader: (() => Promise<MujocoWasmModule>) | null = null;
@@ -671,6 +747,13 @@ export class MujocoWasmSession {
   readonly jointNames: string[];
   readonly bodyNames: string[];
   readonly actuatorNames: string[];
+  readonly jointQposOffset: number;
+  readonly jointQvelOffset: number;
+  readonly nq: number;
+  readonly nv: number;
+  readonly nu: number;
+  readonly na: number;
+  readonly nsensordata: number;
 
   private readonly parsed: ParsedMjcf;
   private readonly keepOutZones: readonly SpaceKeepOutZone[] | undefined;
@@ -729,9 +812,19 @@ export class MujocoWasmSession {
 
     if (opts.backendUsed === "wasm" && opts.wasmModel) {
       const m = opts.wasmModel;
+      const bodyObjType =
+        typeof opts.wasmMod?.mjtObj?.mjOBJ_BODY === "number"
+          ? opts.wasmMod.mjtObj.mjOBJ_BODY
+          : (opts.wasmMod?.mjtObj?.mjOBJ_BODY?.value ?? 1);
+      const jntObjType =
+        typeof opts.wasmMod?.mjtObj?.mjOBJ_JOINT === "number"
+          ? opts.wasmMod.mjtObj.mjOBJ_JOINT
+          : (opts.wasmMod?.mjtObj?.mjOBJ_JOINT?.value ?? 3);
+
       this.bodyNames = [];
       for (let i = 0; i < m.nbody; i++) {
-        const name = readCString(m.names, m.name_bodyadr?.[i]);
+        const name =
+          readCString(m.names, m.name_bodyadr?.[i]) || opts.wasmMod?.mj_id2name?.(m, bodyObjType, i) || "";
         this.bodyNames.push(name || `body_${i}`);
       }
       this.jointNames = [];
@@ -739,9 +832,18 @@ export class MujocoWasmSession {
         if (m.jnt_type && m.jnt_type[i] === 0) {
           continue; // skip freejoint (mjJNT_FREE = 0)
         }
-        const name = readCString(m.names, m.name_jntadr?.[i]);
+        const name =
+          readCString(m.names, m.name_jntadr?.[i]) || opts.wasmMod?.mj_id2name?.(m, jntObjType, i) || "";
         this.jointNames.push(name || `joint_${i}`);
       }
+      const rootIsFree = m.jnt_type ? m.jnt_type[0] === 0 : false;
+      this.jointQposOffset = rootIsFree ? 7 : 0;
+      this.jointQvelOffset = rootIsFree ? 6 : 0;
+      this.nq = m.nq;
+      this.nv = m.nv;
+      this.nu = m.nu;
+      this.na = m.na ?? 0;
+      this.nsensordata = (m as { nsensordata?: number }).nsensordata ?? 0;
       this.actuatorNames = opts.parsed.actuatorNames.length > 0 ? [...opts.parsed.actuatorNames] : this.jointNames;
       this.baseMassOrig = new Float64Array(m.body_mass);
       if (m.geom_friction) this.baseFrictionOrig = new Float64Array(m.geom_friction);
@@ -754,6 +856,14 @@ export class MujocoWasmSession {
       this.bodyNames = opts.parsed.bodies.map((b) => b.name);
       this.jointNames = opts.parsed.joints.map((j) => j.name);
       this.actuatorNames = [...opts.parsed.actuatorNames];
+      const hasFree = opts.parsed.bodies.some((b) => b.hasFreeJoint);
+      this.jointQposOffset = hasFree ? 7 : 0;
+      this.jointQvelOffset = hasFree ? 6 : 0;
+      this.nq = this.jointQposOffset + this.jointNames.length;
+      this.nv = this.jointQvelOffset + this.jointNames.length;
+      this.nu = this.actuatorNames.length || this.jointNames.length;
+      this.na = 0;
+      this.nsensordata = 0;
       const rootBody = opts.parsed.bodies[0];
       this.initBasePos = rootBody ? [...rootBody.localPos] : [0, 0, 0.3];
       this.jPos = new Float64Array(opts.parsed.joints.length);
@@ -839,9 +949,30 @@ export class MujocoWasmSession {
         wasmMod.FS.writeFile(modelPath, effectiveXml);
         mountedPaths.push(modelPath);
 
-        const model = wasmMod.MjModel.loadFromXML(modelPath);
-        const data = new wasmMod.MjData(model);
-        wasmMod.mj_forward(model, data);
+        let model: MujocoWasmModel | undefined;
+        let data: MujocoWasmData | undefined;
+        try {
+          if (typeof wasmMod.MjModel.mj_loadXML === "function") {
+            model = wasmMod.MjModel.mj_loadXML(modelPath);
+          } else if (typeof wasmMod.MjModel.loadFromXML === "function") {
+            model = wasmMod.MjModel.loadFromXML(modelPath);
+          } else {
+            throw new Error("MuJoCo WASM module does not expose MjModel.mj_loadXML or MjModel.loadFromXML.");
+          }
+          data = new wasmMod.MjData(model);
+          wasmMod.mj_forward(model, data);
+        } catch (err) {
+          data?.delete?.();
+          model?.delete?.();
+          for (const p of mountedPaths) {
+            try {
+              wasmMod.FS.unlink?.(p);
+            } catch {
+              // ignore cleanup failure
+            }
+          }
+          throw err;
+        }
         return new MujocoWasmSession({
           parsed,
           keepOutZones,
@@ -971,11 +1102,24 @@ export class MujocoWasmSession {
       const sz = this.wasmMod.mj_stateSize ? this.wasmMod.mj_stateSize(this.wasmModel, sig) : this.wasmModel.nq + this.wasmModel.nv + 1;
       let rawWasmState: number[] | undefined;
       if (typeof this.wasmMod.mj_getState === "function") {
-        const buf = new Float64Array(sz);
-        this.wasmMod.mj_getState(this.wasmModel, this.wasmData, buf, sig);
-        // mujoco-js@0.0.7 Embind leaves JS Float64Array zeroed; preserve rawWasmState only when populated
-        if (buf.some((v) => v !== 0)) {
-          rawWasmState = Array.from(buf);
+        if (this.wasmMod.DoubleBuffer) {
+          const dbuf = new this.wasmMod.DoubleBuffer(sz);
+          try {
+            this.wasmMod.mj_getState(this.wasmModel, this.wasmData, dbuf, sig);
+            const view = dbuf.GetView();
+            if (view.some((v) => v !== 0)) {
+              rawWasmState = Array.from(view);
+            }
+          } finally {
+            dbuf.delete();
+          }
+        } else {
+          const buf = new Float64Array(sz);
+          this.wasmMod.mj_getState(this.wasmModel, this.wasmData, buf, sig);
+          // mujoco-js@0.0.7 Embind leaves JS Float64Array zeroed; preserve rawWasmState only when populated
+          if (buf.some((v) => v !== 0)) {
+            rawWasmState = Array.from(buf);
+          }
         }
       }
       return {
@@ -984,6 +1128,15 @@ export class MujocoWasmSession {
         qpos: Array.from(this.wasmData.qpos),
         qvel: Array.from(this.wasmData.qvel),
         ...(rawWasmState ? { rawWasmState } : {}),
+      };
+    }
+
+    if (this.jointQposOffset === 0) {
+      return {
+        backend: "analytic",
+        time: this.time,
+        qpos: Array.from(this.jPos),
+        qvel: Array.from(this.jVel),
       };
     }
 
@@ -1002,7 +1155,17 @@ export class MujocoWasmSession {
       const rawSig = this.wasmMod.mjtState?.mjSTATE_FULLPHYSICS;
       const sig = typeof rawSig === "number" ? rawSig : (rawSig?.value ?? 2);
       if (snapshot.rawWasmState && snapshot.rawWasmState.some((v) => v !== 0)) {
-        this.wasmMod.mj_setState(this.wasmModel, this.wasmData, new Float64Array(snapshot.rawWasmState), sig);
+        const isOfficialWasm = typeof this.wasmMod.MjModel.mj_loadXML === "function";
+        if (isOfficialWasm && this.wasmMod.DoubleBuffer) {
+          const dbuf = this.wasmMod.DoubleBuffer.FromArray(snapshot.rawWasmState);
+          try {
+            this.wasmMod.mj_setState(this.wasmModel, this.wasmData, dbuf, sig);
+          } finally {
+            dbuf.delete();
+          }
+        } else {
+          this.wasmMod.mj_setState(this.wasmModel, this.wasmData, snapshot.rawWasmState as unknown as Float64Array, sig);
+        }
       } else {
         this.wasmMod.mj_resetData(this.wasmModel, this.wasmData);
         this.wasmData.time = snapshot.time;
@@ -1014,6 +1177,13 @@ export class MujocoWasmSession {
     }
 
     this.time = snapshot.time;
+    if (this.jointQposOffset === 0) {
+      for (let i = 0; i < this.jPos.length; i++) {
+        this.jPos[i] = snapshot.qpos[i] ?? 0;
+        this.jVel[i] = snapshot.qvel[i] ?? 0;
+      }
+      return;
+    }
     this.basePos = [snapshot.qpos[0] ?? 0, snapshot.qpos[1] ?? 0, snapshot.qpos[2] ?? 0.3];
     // Reconstruct approximate roll/pitch/yaw from quaternion [w, x, y, z]
     const qw = snapshot.qpos[3] ?? 1;
@@ -1316,8 +1486,14 @@ export class MujocoWasmSession {
 
     bodyPoses = this.computeAnalyticBodyPoses();
     const baseQ = eulerToQuatWxyz(this.baseEuler[0], this.baseEuler[1], this.baseEuler[2]);
-    const qpos = new Float64Array([...this.basePos, ...baseQ, ...Array.from(this.jPos)]);
-    const qvel = new Float64Array([...this.baseVel, ...this.baseAngVel, ...Array.from(this.jVel)]);
+    const qpos =
+      this.jointQposOffset === 0
+        ? new Float64Array(this.jPos)
+        : new Float64Array([...this.basePos, ...baseQ, ...Array.from(this.jPos)]);
+    const qvel =
+      this.jointQvelOffset === 0
+        ? new Float64Array(this.jVel)
+        : new Float64Array([...this.baseVel, ...this.baseAngVel, ...Array.from(this.jVel)]);
     const ko = evaluateKeepOutClearance(this.time, bodyPoses, this.keepOutZones);
 
     return {
@@ -1331,6 +1507,339 @@ export class MujocoWasmSession {
       minKeepOutDistanceM: ko.minDistance,
       closestKeepOut: ko.closest,
     };
+  }
+
+  /**
+   * Executes `nSteps` open-loop steps with a flattened control sequence `ctrlSeq` (`nSteps * nu`),
+   * using the C++ `rolloutTrajectory` WASM kernel when available.
+   */
+  rolloutOpenLoopBatch(
+    ctrlSeq: ArrayLike<number>,
+    nSteps: number,
+  ): { qposSeq: Float64Array; qvelSeq: Float64Array; xposSeq: Float64Array } {
+    this.assertAlive();
+    const nq = this.nq;
+    const nv = this.nv;
+    const nu = this.nu;
+    const nb3 = 3 * this.bodyNames.length;
+    if (
+      this.backendUsed === "wasm" &&
+      this.wasmMod?.rolloutTrajectory &&
+      this.wasmMod.DoubleBuffer &&
+      this.wasmModel &&
+      this.wasmData
+    ) {
+      const ctrlBuf = this.wasmMod.DoubleBuffer.FromArray(ctrlSeq);
+      const qposBuf = new this.wasmMod.DoubleBuffer(nSteps * nq);
+      const qvelBuf = new this.wasmMod.DoubleBuffer(nSteps * nv);
+      const xposBuf = new this.wasmMod.DoubleBuffer(nSteps * nb3);
+      try {
+        this.wasmMod.rolloutTrajectory(this.wasmModel, this.wasmData, ctrlBuf, nSteps, qposBuf, qvelBuf, xposBuf);
+        return {
+          qposSeq: new Float64Array(qposBuf.GetView()),
+          qvelSeq: new Float64Array(qvelBuf.GetView()),
+          xposSeq: new Float64Array(xposBuf.GetView()),
+        };
+      } finally {
+        ctrlBuf.delete();
+        qposBuf.delete();
+        qvelBuf.delete();
+        xposBuf.delete();
+      }
+    }
+
+    const qposSeq = new Float64Array(nSteps * nq);
+    const qvelSeq = new Float64Array(nSteps * nv);
+    const xposSeq = new Float64Array(nSteps * nb3);
+    for (let k = 0; k < nSteps; k++) {
+      const ctrlSlice = new Array<number>(nu);
+      for (let j = 0; j < nu; j++) ctrlSlice[j] = ctrlSeq[k * nu + j] ?? 0;
+      const out = this.step(ctrlSlice, 1);
+      qposSeq.set(out.qpos.subarray(0, nq), k * nq);
+      qvelSeq.set(out.qvel.subarray(0, nv), k * nv);
+      for (let b = 0; b < out.bodyPoses.length; b++) {
+        const p = out.bodyPoses[b]!.pos;
+        xposSeq[k * nb3 + b * 3 + 0] = p[0];
+        xposSeq[k * nb3 + b * 3 + 1] = p[1];
+        xposSeq[k * nb3 + b * 3 + 2] = p[2];
+      }
+    }
+    return { qposSeq, qvelSeq, xposSeq };
+  }
+
+  /**
+   * Returns true when the generic native C++ `rolloutMlpPolicy` WASM binding is loaded and usable.
+   */
+  hasMlpPolicyRollout(): boolean {
+    return Boolean(
+      this.backendUsed === "wasm" &&
+        this.wasmMod?.rolloutMlpPolicy &&
+        this.wasmMod.DoubleBuffer &&
+        this.wasmModel &&
+        this.wasmData &&
+        this.hasPositionActuators,
+    );
+  }
+
+  /**
+   * Runs `nSteps` closed-loop control ticks (`substeps` physics substeps each) completely inside
+   * the generic `rolloutMlpPolicy` WASM kernel without per-step JS<->WASM boundary crossings.
+   */
+  rolloutMlpPolicyFast(params: {
+    weights: ArrayLike<number>;
+    biases: ArrayLike<number>;
+    layerDims: ArrayLike<number>;
+    layerActivations?: ArrayLike<number> | undefined;
+    obsFlags?: number | undefined;
+    extraObs?: ArrayLike<number> | undefined;
+    obsMean?: ArrayLike<number> | undefined;
+    obsInvStd?: ArrayLike<number> | undefined;
+    actionScale?: ArrayLike<number> | undefined;
+    actionOffset?: ArrayLike<number> | undefined;
+    ctrlMin?: ArrayLike<number> | undefined;
+    ctrlMax?: ArrayLike<number> | undefined;
+    delaySteps?: number | undefined;
+    nSteps: number;
+    substeps?: number | undefined;
+  }): { qposSeq: Float64Array; qvelSeq: Float64Array; ctrlSeq: Float64Array } {
+    this.assertAlive();
+    if (!this.wasmMod?.rolloutMlpPolicy || !this.wasmMod.DoubleBuffer || !this.wasmModel || !this.wasmData) {
+      throw new Error("Native rolloutMlpPolicy WASM binding is unavailable on this session.");
+    }
+    const nSteps = Math.max(1, params.nSteps);
+    const substeps = Math.max(1, params.substeps ?? 1);
+    const delaySteps = Math.max(0, params.delaySteps ?? 0);
+    const obsFlags = params.obsFlags ?? 1 | 2;
+    const nq = this.nq;
+    const nv = this.nv;
+    const nu = this.nu;
+
+    const wBuf = this.wasmMod.DoubleBuffer.FromArray(params.weights);
+    const bBuf = this.wasmMod.DoubleBuffer.FromArray(params.biases);
+    const dBuf = this.wasmMod.DoubleBuffer.FromArray(params.layerDims);
+    const actBuf = params.layerActivations ? this.wasmMod.DoubleBuffer.FromArray(params.layerActivations) : null;
+    const extraBuf = params.extraObs ? this.wasmMod.DoubleBuffer.FromArray(params.extraObs) : null;
+    const meanBuf = params.obsMean ? this.wasmMod.DoubleBuffer.FromArray(params.obsMean) : null;
+    const invStdBuf = params.obsInvStd ? this.wasmMod.DoubleBuffer.FromArray(params.obsInvStd) : null;
+    const scaleBuf = params.actionScale ? this.wasmMod.DoubleBuffer.FromArray(params.actionScale) : null;
+    const offsetBuf = params.actionOffset ? this.wasmMod.DoubleBuffer.FromArray(params.actionOffset) : null;
+    const minBuf = params.ctrlMin ? this.wasmMod.DoubleBuffer.FromArray(params.ctrlMin) : null;
+    const maxBuf = params.ctrlMax ? this.wasmMod.DoubleBuffer.FromArray(params.ctrlMax) : null;
+    const outQpos = new this.wasmMod.DoubleBuffer(nSteps * nq);
+    const outQvel = new this.wasmMod.DoubleBuffer(nSteps * nv);
+    const outCtrl = new this.wasmMod.DoubleBuffer(nSteps * nu);
+    try {
+      this.wasmMod.rolloutMlpPolicy(
+        this.wasmModel,
+        this.wasmData,
+        wBuf,
+        bBuf,
+        dBuf,
+        actBuf,
+        obsFlags,
+        extraBuf,
+        meanBuf,
+        invStdBuf,
+        scaleBuf,
+        offsetBuf,
+        minBuf,
+        maxBuf,
+        delaySteps,
+        nSteps,
+        substeps,
+        outQpos,
+        outQvel,
+        outCtrl,
+        null,
+      );
+      return {
+        qposSeq: new Float64Array(outQpos.GetView()),
+        qvelSeq: new Float64Array(outQvel.GetView()),
+        ctrlSeq: new Float64Array(outCtrl.GetView()),
+      };
+    } finally {
+      wBuf.delete();
+      bBuf.delete();
+      dBuf.delete();
+      actBuf?.delete();
+      extraBuf?.delete();
+      meanBuf?.delete();
+      invStdBuf?.delete();
+      scaleBuf?.delete();
+      offsetBuf?.delete();
+      minBuf?.delete();
+      maxBuf?.delete();
+      outQpos.delete();
+      outQvel.delete();
+      outCtrl.delete();
+    }
+  }
+
+  /**
+   * Linearizes discrete-time dynamics `x_{k+1} = A_k x_k + B_k u_k` along a trajectory
+   * using MuJoCo's `linearizeTrajectoryFD` / `mjd_transitionFD` when on WASM, or finite differences otherwise.
+   */
+  linearizeTrajectory(params: {
+    qposSeq: number[][];
+    qvelSeq: number[][];
+    ctrlSeq: number[][];
+    eps?: number | undefined;
+    centered?: boolean | undefined;
+  }): { A: number[][][]; B: number[][][]; stateDim: number; ctrlDim: number } {
+    this.assertAlive();
+    const nSteps = Math.min(params.qposSeq.length, params.qvelSeq.length, params.ctrlSeq.length);
+    const nx = 2 * this.nv + this.na;
+    const nu = this.nu;
+    const eps = params.eps ?? 1e-6;
+    const centered = params.centered ?? false;
+
+    if (nSteps === 0) {
+      return { A: [], B: [], stateDim: nx, ctrlDim: nu };
+    }
+
+    const reshapeFlatMat = (flat: Float64Array, offset: number, rows: number, cols: number): number[][] => {
+      const mat: number[][] = [];
+      for (let r = 0; r < rows; r++) {
+        const row: number[] = [];
+        for (let c = 0; c < cols; c++) {
+          row.push(flat[offset + r * cols + c] ?? 0);
+        }
+        mat.push(row);
+      }
+      return mat;
+    };
+
+    if (this.backendUsed === "wasm" && this.wasmMod && this.wasmModel && this.wasmData && this.wasmMod.DoubleBuffer) {
+      const nq = this.nq;
+      const nv = this.nv;
+      if (this.wasmMod.linearizeTrajectoryFD) {
+        const flatQpos = new Float64Array(nSteps * nq);
+        const flatQvel = new Float64Array(nSteps * nv);
+        const flatCtrl = new Float64Array(nSteps * nu);
+        for (let k = 0; k < nSteps; k++) {
+          for (let i = 0; i < nq; i++) flatQpos[k * nq + i] = params.qposSeq[k]![i] ?? 0;
+          for (let i = 0; i < nv; i++) flatQvel[k * nv + i] = params.qvelSeq[k]![i] ?? 0;
+          for (let i = 0; i < nu; i++) flatCtrl[k * nu + i] = params.ctrlSeq[k]![i] ?? 0;
+        }
+        const qposBuf = this.wasmMod.DoubleBuffer.FromArray(flatQpos);
+        const qvelBuf = this.wasmMod.DoubleBuffer.FromArray(flatQvel);
+        const ctrlBuf = this.wasmMod.DoubleBuffer.FromArray(flatCtrl);
+        const outA = new this.wasmMod.DoubleBuffer(nSteps * nx * nx);
+        const outB = new this.wasmMod.DoubleBuffer(nSteps * nx * nu);
+        try {
+          this.wasmMod.linearizeTrajectoryFD(
+            this.wasmModel,
+            this.wasmData,
+            qposBuf,
+            qvelBuf,
+            ctrlBuf,
+            nSteps,
+            eps,
+            centered,
+            outA,
+            outB,
+          );
+          const aView = outA.GetView();
+          const bView = outB.GetView();
+          const A: number[][][] = [];
+          const B: number[][][] = [];
+          for (let k = 0; k < nSteps; k++) {
+            A.push(reshapeFlatMat(aView, k * nx * nx, nx, nx));
+            B.push(reshapeFlatMat(bView, k * nx * nu, nx, nu));
+          }
+          return { A, B, stateDim: nx, ctrlDim: nu };
+        } finally {
+          qposBuf.delete();
+          qvelBuf.delete();
+          ctrlBuf.delete();
+          outA.delete();
+          outB.delete();
+        }
+      }
+
+      if (this.wasmMod.mjd_transitionFD) {
+        const aBuf = new this.wasmMod.DoubleBuffer(nx * nx);
+        const bBuf = new this.wasmMod.DoubleBuffer(nx * nu);
+        try {
+          const A: number[][][] = [];
+          const B: number[][][] = [];
+          for (let k = 0; k < nSteps; k++) {
+            this.wasmData.qpos.set(params.qposSeq[k]!.slice(0, nq));
+            this.wasmData.qvel.set(params.qvelSeq[k]!.slice(0, nv));
+            this.wasmData.ctrl.set(params.ctrlSeq[k]!.slice(0, nu));
+            this.wasmMod.mj_forward(this.wasmModel, this.wasmData);
+            this.wasmMod.mjd_transitionFD(this.wasmModel, this.wasmData, eps, centered, aBuf, bBuf, null, null);
+            A.push(reshapeFlatMat(aBuf.GetView(), 0, nx, nx));
+            B.push(reshapeFlatMat(bBuf.GetView(), 0, nx, nu));
+          }
+          return { A, B, stateDim: nx, ctrlDim: nu };
+        } finally {
+          aBuf.delete();
+          bBuf.delete();
+        }
+      }
+    }
+
+    // Analytic finite-difference fallback along trajectory
+    const A: number[][][] = [];
+    const B: number[][][] = [];
+    const saved = this.getState();
+    try {
+      for (let k = 0; k < nSteps; k++) {
+        const qp = params.qposSeq[k]!;
+        const qv = params.qvelSeq[k]!;
+        const u0 = params.ctrlSeq[k]!;
+        const Ak = Array.from({ length: nx }, () => new Array<number>(nx).fill(0));
+        const Bk = Array.from({ length: nx }, () => new Array<number>(nu).fill(0));
+
+        this.setState({ backend: this.backendUsed, time: k * this.dt, qpos: [...qp], qvel: [...qv] });
+        const nom = this.step(u0, 1);
+        const nomState = [
+          ...nom.qpos.slice(this.jointQposOffset, this.jointQposOffset + this.jointNames.length),
+          ...nom.qvel.slice(this.jointQvelOffset, this.jointQvelOffset + this.jointNames.length),
+        ];
+
+        for (let j = 0; j < Math.min(nx, nomState.length); j++) {
+          const qpP = [...qp];
+          const qvP = [...qv];
+          if (j < this.jointNames.length) {
+            qpP[this.jointQposOffset + j] = (qpP[this.jointQposOffset + j] ?? 0) + eps;
+          } else {
+            const vIdx = j - this.jointNames.length;
+            qvP[this.jointQvelOffset + vIdx] = (qvP[this.jointQvelOffset + vIdx] ?? 0) + eps;
+          }
+          this.setState({ backend: this.backendUsed, time: k * this.dt, qpos: qpP, qvel: qvP });
+          const pOut = this.step(u0, 1);
+          const pState = [
+            ...pOut.qpos.slice(this.jointQposOffset, this.jointQposOffset + this.jointNames.length),
+            ...pOut.qvel.slice(this.jointQvelOffset, this.jointQvelOffset + this.jointNames.length),
+          ];
+          for (let i = 0; i < Math.min(nx, pState.length); i++) {
+            Ak[i]![j] = ((pState[i] ?? 0) - (nomState[i] ?? 0)) / eps;
+          }
+        }
+
+        for (let j = 0; j < nu; j++) {
+          const uP = [...u0];
+          uP[j] = (uP[j] ?? 0) + eps;
+          this.setState({ backend: this.backendUsed, time: k * this.dt, qpos: [...qp], qvel: [...qv] });
+          const pOut = this.step(uP, 1);
+          const pState = [
+            ...pOut.qpos.slice(this.jointQposOffset, this.jointQposOffset + this.jointNames.length),
+            ...pOut.qvel.slice(this.jointQvelOffset, this.jointQvelOffset + this.jointNames.length),
+          ];
+          for (let i = 0; i < Math.min(nx, pState.length); i++) {
+            Bk[i]![j] = ((pState[i] ?? 0) - (nomState[i] ?? 0)) / eps;
+          }
+        }
+
+        A.push(Ak);
+        B.push(Bk);
+      }
+    } finally {
+      this.setState(saved);
+    }
+    return { A, B, stateDim: nx, ctrlDim: nu };
   }
 
   dispose(): void {
@@ -1478,8 +1987,8 @@ export async function runMujocoRollout(config: MujocoRolloutConfig): Promise<Muj
           if (session.backendUsed === "wasm" && session.hasPositionActuators) {
             return target;
           }
-          const q = snapBefore.qpos[7 + idx] ?? 0;
-          const qd = snapBefore.qvel[6 + idx] ?? 0;
+          const q = snapBefore.qpos[session.jointQposOffset + idx] ?? 0;
+          const qd = snapBefore.qvel[session.jointQvelOffset + idx] ?? 0;
           const raw = kp * (target - q) - kd * qd;
           return Math.max(-limit, Math.min(limit, raw));
         });
@@ -1493,8 +2002,8 @@ export async function runMujocoRollout(config: MujocoRolloutConfig): Promise<Muj
           if (session.backendUsed === "wasm" && session.hasPositionActuators) {
             return target;
           }
-          const q = snapBefore.qpos[7 + idx] ?? 0;
-          const qd = snapBefore.qvel[6 + idx] ?? 0;
+          const q = snapBefore.qpos[session.jointQposOffset + idx] ?? 0;
+          const qd = snapBefore.qvel[session.jointQvelOffset + idx] ?? 0;
           const raw = pd.kp * (target - q) - pd.kd * qd;
           return Math.max(-limit, Math.min(limit, raw));
         });
@@ -1520,32 +2029,41 @@ export async function runMujocoRollout(config: MujocoRolloutConfig): Promise<Muj
 
       for (let j = 0; j < jointNames.length; j++) {
         const tau = ctrl[j] ?? 0;
-        const qd = out.qvel[6 + j] ?? 0;
+        const qd = out.qvel[session.jointQvelOffset + j] ?? 0;
         totalEnergyJ += Math.abs(tau * qd) * stepDt;
       }
 
+      const basePosOut =
+        session.jointQposOffset >= 7
+          ? [out.qpos[0] ?? 0, out.qpos[1] ?? 0, out.qpos[2] ?? 0]
+          : (out.bodyPoses[0]?.pos ?? [0, 0, 0]);
+      const baseVelOut =
+        session.jointQvelOffset >= 6 ? [out.qvel[0] ?? 0, out.qvel[1] ?? 0, out.qvel[2] ?? 0] : [0, 0, 0];
       const row: number[] = [
-        out.qpos[0] ?? 0,
-        out.qpos[1] ?? 0,
-        out.qpos[2] ?? 0,
-        out.qvel[0] ?? 0,
-        out.qvel[1] ?? 0,
-        out.qvel[2] ?? 0,
+        basePosOut[0] ?? 0,
+        basePosOut[1] ?? 0,
+        basePosOut[2] ?? 0,
+        baseVelOut[0] ?? 0,
+        baseVelOut[1] ?? 0,
+        baseVelOut[2] ?? 0,
         out.peakContactForceN,
         Number.isFinite(out.minKeepOutDistanceM) ? out.minKeepOutDistanceM : 999,
       ];
-      for (let j = 0; j < jointNames.length; j++) row.push(out.qpos[7 + j] ?? 0);
-      for (let j = 0; j < jointNames.length; j++) row.push(out.qvel[6 + j] ?? 0);
+      for (let j = 0; j < jointNames.length; j++) row.push(out.qpos[session.jointQposOffset + j] ?? 0);
+      for (let j = 0; j < jointNames.length; j++) row.push(out.qvel[session.jointQvelOffset + j] ?? 0);
       for (let j = 0; j < jointNames.length; j++) row.push(ctrl[j] ?? 0);
       y.push(row);
     }
 
     const finalStateSnapshot = session.getState();
-    const finalBasePos: [number, number, number] = [
-      finalStateSnapshot.qpos[0] ?? 0,
-      finalStateSnapshot.qpos[1] ?? 0,
-      finalStateSnapshot.qpos[2] ?? 0,
-    ];
+    const finalBasePos: [number, number, number] =
+      session.jointQposOffset >= 7
+        ? [
+            finalStateSnapshot.qpos[0] ?? 0,
+            finalStateSnapshot.qpos[1] ?? 0,
+            finalStateSnapshot.qpos[2] ?? 0,
+          ]
+        : (lastStepOut?.bodyPoses[0]?.pos ?? [0, 0, 0]);
 
     return {
       t,
@@ -1563,6 +2081,50 @@ export async function runMujocoRollout(config: MujocoRolloutConfig): Promise<Muj
       totalEnergyJ,
       finalBasePos,
       finalStateSnapshot,
+    };
+  } finally {
+    session.dispose();
+  }
+}
+
+export interface MujocoLinearizationResult {
+  A: number[][][];
+  B: number[][][];
+  stateDim: number;
+  ctrlDim: number;
+  backendUsed: "wasm" | "analytic";
+}
+
+export async function linearizeMujocoTrajectory(config: {
+  mjcfXml: string;
+  assets?: Record<string, string | Uint8Array> | undefined;
+  spaceAnchor?: SpaceAnchorManifest | undefined;
+  backend?: "auto" | "wasm" | "analytic" | undefined;
+  dt?: number | undefined;
+  qposSeq: number[][];
+  qvelSeq: number[][];
+  ctrlSeq: number[][];
+  eps?: number | undefined;
+  centered?: boolean | undefined;
+}): Promise<MujocoLinearizationResult> {
+  const session = await MujocoWasmSession.create({
+    mjcfXml: config.mjcfXml,
+    assets: config.assets,
+    spaceAnchor: config.spaceAnchor,
+    backend: config.backend,
+    dt: config.dt,
+  });
+  try {
+    const lin = session.linearizeTrajectory({
+      qposSeq: config.qposSeq,
+      qvelSeq: config.qvelSeq,
+      ctrlSeq: config.ctrlSeq,
+      eps: config.eps,
+      centered: config.centered,
+    });
+    return {
+      ...lin,
+      backendUsed: session.backendUsed,
     };
   } finally {
     session.dispose();

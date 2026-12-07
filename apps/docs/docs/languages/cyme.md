@@ -1,9 +1,9 @@
 ---
-title: "CYME Distribution Network Models (.sxst, .cyme)"
-description: "The @modelscript/cyme package provides native parsing, static diagnostics, DAE lowering, OpenDSS projection, and TGG synchronization for Eaton CYME (.sxst, .cyme) distribution feeder models."
+title: "CYME-Compatible Distribution Network Models (.sxst, .cyme)"
+description: "The @modelscript/cyme package provides native parsing, static diagnostics, DAE lowering, OpenDSS projection, and TGG synchronization for CYME-compatible (.sxst, .cyme) distribution feeder models."
 ---
 
-# CYME Distribution Network Models (`.sxst`, `.cyme`)
+# CYME-Compatible Distribution Network Models (`.sxst`, `.cyme`)
 
 The `@modelscript/cyme` package (`languages/cyme`) provides native support for **Eaton CYME** distribution power network files (`.sxst`, `.cyme`). It enables multi-phase distribution feeder parsing, pre-flight topological linting, linear-memory `DAEBuilder` lowering, and projection to **OpenDSS (`.dss`)**.
 

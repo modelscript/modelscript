@@ -14,5 +14,5 @@ export function ensureMemoryEnd(neededBytes: usize): void {
   if (neededBytes <= curBytes) return;
   const delta = neededBytes - curBytes;
   const pages = <i32>((delta + 65535) >> 16);
-  memory.grow(pages);
+  if (memory.grow(pages) < 0) unreachable();
 }

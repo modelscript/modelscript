@@ -36,6 +36,11 @@ const props = withDefaults(
     cardClass?: string;
     simulateTriggerCount?: number;
     revealRange?: { startLine: number; endLine: number; seq: number };
+    externalCadComponents?: unknown[];
+    externalVerificationOverlay?: unknown | null;
+    externalGhostPoseSamples?: unknown[];
+    externalAnimationController?: unknown | null;
+    enableCadDirectEditing?: boolean;
     previewSvgDark?: string;
     previewSvgLight?: string;
     previewViewLabel?: string;
@@ -63,6 +68,8 @@ const emit = defineEmits<{
   (e: "loadSource", source: string, dialect: string, uri?: string): void;
   (e: "modelRegistered", modelId: string): void;
   (e: "leftSidebarVisibleChange", visible: boolean): void;
+  (e: "cadPartSelect", partName: string): void;
+  (e: "cadGizmoCommit", payload: { componentName: string; delta: [number, number, number]; newPosition: [number, number, number] }): void;
   (e: "editorMounted"): void;
   (e: "editorReady"): void;
 }>();
@@ -218,6 +225,17 @@ function buildMountProps(): DocsEditorMountProps {
     editorKey: props.editorKey,
     simulateTriggerCount: props.simulateTriggerCount,
     revealRange: props.revealRange,
+    externalCadComponents: props.externalCadComponents,
+    externalVerificationOverlay: props.externalVerificationOverlay,
+    externalGhostPoseSamples: props.externalGhostPoseSamples,
+    externalAnimationController: props.externalAnimationController,
+    enableCadDirectEditing: props.enableCadDirectEditing,
+    onCadPartSelect: (partName: string) => {
+      emit("cadPartSelect", partName);
+    },
+    onExternalCadGizmoCommit: (payload) => {
+      emit("cadGizmoCommit", payload);
+    },
     onCodeChange: (nextCode: string) => {
       lastEmittedCode = nextCode;
       liveCode.value = nextCode;
@@ -365,6 +383,20 @@ watch(
     }
     lastMountMetaKey = metaKey;
     lastEmittedCode = null;
+    mountHandle.update(buildMountProps());
+  },
+);
+
+watch(
+  [
+    () => props.externalCadComponents,
+    () => props.externalVerificationOverlay,
+    () => props.externalGhostPoseSamples,
+    () => props.externalAnimationController,
+    () => props.enableCadDirectEditing,
+  ],
+  () => {
+    if (!mountHandle) return;
     mountHandle.update(buildMountProps());
   },
 );

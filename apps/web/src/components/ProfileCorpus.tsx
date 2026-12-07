@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 import { api } from "../api/client";
+import { useFeatureFlag } from "../FeatureFlagContext";
 
 interface ProfileCorpusProps {
   username: string;
@@ -172,6 +173,8 @@ function statusLabelVariant(status: string): "success" | "accent" | "attention" 
 }
 
 const ProfileCorpus: React.FC<ProfileCorpusProps> = ({ username, isOwnProfile }) => {
+  const hasEncyclopedia = useFeatureFlag("encyclopedia");
+  const hasQa = useFeatureFlag("qa_portal");
   const [data, setData] = useState<ContributorCorpusData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -234,10 +237,12 @@ const ProfileCorpus: React.FC<ProfileCorpusProps> = ({ username, isOwnProfile })
   return (
     <Box p={3}>
       <QuickLinksRow>
-        <QuickLink to="/wiki">
-          <BookIcon size={14} />
-          Browse Engineering Wiki
-        </QuickLink>
+        {hasEncyclopedia && (
+          <QuickLink to="/wiki">
+            <BookIcon size={14} />
+            Browse Engineering Wiki
+          </QuickLink>
+        )}
         <QuickLink to="/datasets">
           <DatabaseIcon size={14} />
           Explore Corpus Datasets
@@ -253,46 +258,48 @@ const ProfileCorpus: React.FC<ProfileCorpusProps> = ({ username, isOwnProfile })
         ))}
       </StatsGrid>
 
-      <Box>
-        <Heading
-          as="h3"
-          style={{ fontSize: "16px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}
-        >
-          <CommentDiscussionIcon size={16} />
-          Recent Q&amp;A Threads
-        </Heading>
-
-        {data.recentQaThreads.length === 0 ? (
-          <Box
-            p={4}
-            textAlign="center"
-            style={{
-              border: "1px solid var(--color-border-default)",
-              borderRadius: "8px",
-            }}
+      {hasQa && (
+        <Box>
+          <Heading
+            as="h3"
+            style={{ fontSize: "16px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}
           >
-            <Text color="var(--color-fg-muted)">
-              {isOwnProfile
-                ? "You have not authored any Q&A threads yet."
-                : `@${username} has not authored any Q&A threads yet.`}
-            </Text>
-          </Box>
-        ) : (
-          <ThreadList>
-            {data.recentQaThreads.map((thread) => (
-              <ThreadCard key={thread.id}>
-                <ThreadTitle to={`/qa/${encodeURIComponent(thread.id)}`}>{thread.title}</ThreadTitle>
-                <ThreadMeta>
-                  <Label variant={statusLabelVariant(thread.status)}>{thread.status}</Label>
-                  <span>{thread.domain}</span>
-                  <span>·</span>
-                  <span>{thread.upvotes} upvotes</span>
-                </ThreadMeta>
-              </ThreadCard>
-            ))}
-          </ThreadList>
-        )}
-      </Box>
+            <CommentDiscussionIcon size={16} />
+            Recent Q&amp;A Threads
+          </Heading>
+
+          {data.recentQaThreads.length === 0 ? (
+            <Box
+              p={4}
+              textAlign="center"
+              style={{
+                border: "1px solid var(--color-border-default)",
+                borderRadius: "8px",
+              }}
+            >
+              <Text color="var(--color-fg-muted)">
+                {isOwnProfile
+                  ? "You have not authored any Q&A threads yet."
+                  : `@${username} has not authored any Q&A threads yet.`}
+              </Text>
+            </Box>
+          ) : (
+            <ThreadList>
+              {data.recentQaThreads.map((thread) => (
+                <ThreadCard key={thread.id}>
+                  <ThreadTitle to={`/qa/${encodeURIComponent(thread.id)}`}>{thread.title}</ThreadTitle>
+                  <ThreadMeta>
+                    <Label variant={statusLabelVariant(thread.status)}>{thread.status}</Label>
+                    <span>{thread.domain}</span>
+                    <span>·</span>
+                    <span>{thread.upvotes} upvotes</span>
+                  </ThreadMeta>
+                </ThreadCard>
+              ))}
+            </ThreadList>
+          )}
+        </Box>
+      )}
     </Box>
   );
 };

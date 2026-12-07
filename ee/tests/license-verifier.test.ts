@@ -2,6 +2,9 @@
 
 import type { Request, Response } from "express";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { verifyAdminOrAuditorUser } from "../src/license/middleware.js";
 import {
@@ -225,5 +228,105 @@ describe("Enterprise Ed25519 Offline License Verifier", () => {
     assert.equal(verifyAdminOrAuditorUser(makeReq({ id: 1, role: "admin" }, ["admin"]), r4.res), true);
     const r5 = makeRes();
     assert.equal(verifyAdminOrAuditorUser(makeReq({ id: 1, role: "admin" }, ["*"]), r5.res), true);
+  });
+
+  it("supports external CRL files (MSX_LICENSE_CRL_PATH / options.crlPath) with mtime reload and options.revokedJtis", () => {
+    const prevCrlPath = process.env["MSX_LICENSE_CRL_PATH"];
+    delete process.env["MSX_LICENSE_CRL_PATH"];
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ee-crl-test-"));
+    const objectCrlPath = path.join(tmpDir, "crl-object.json");
+    const arrayCrlPath = path.join(tmpDir, "crl-array.json");
+
+    try {
+      const tokenA = signEnterpriseLicense(
+        {
+          jti: "lic_ext_revoked_a",
+          sub: "acme-a",
+          org: "Acme A",
+          tier: "appliance",
+          seats: 5,
+          features: ["airgap_compliance"],
+          exp: nowSec + 86400,
+        },
+        privateKeyPem,
+      );
+      const tokenB = signEnterpriseLicense(
+        {
+          jti: "lic_ext_revoked_b",
+          sub: "acme-b",
+          org: "Acme B",
+          tier: "appliance",
+          seats: 5,
+          features: ["airgap_compliance"],
+          exp: nowSec + 86400,
+        },
+        privateKeyPem,
+      );
+
+      // 1. options.revokedJtis (array and Set)
+      assert.equal(verifyEnterpriseLicense(tokenA, { publicKeyPem, nowSeconds: nowSec }).valid, true);
+      const optArrayRevoked = verifyEnterpriseLicense(tokenA, {
+        publicKeyPem,
+        nowSeconds: nowSec,
+        revokedJtis: ["lic_ext_revoked_a"],
+      });
+      assert.equal(optArrayRevoked.valid, false);
+      assert.equal(optArrayRevoked.mode, "invalid");
+      assert.match(optArrayRevoked.reason ?? "", /revoked/i);
+
+      const optSetRevoked = verifyEnterpriseLicense(tokenB, {
+        publicKeyPem,
+        nowSeconds: nowSec,
+        revokedJtis: new Set(["lic_ext_revoked_b"]),
+      });
+      assert.equal(optSetRevoked.valid, false);
+      assert.match(optSetRevoked.reason ?? "", /revoked/i);
+
+      // 2. options.crlPath with { "revokedJtis": [...] } format
+      fs.writeFileSync(objectCrlPath, JSON.stringify({ revokedJtis: ["lic_ext_revoked_a"] }), "utf-8");
+      const crlObjResA = verifyEnterpriseLicense(tokenA, {
+        publicKeyPem,
+        nowSeconds: nowSec,
+        crlPath: objectCrlPath,
+      });
+      assert.equal(crlObjResA.valid, false);
+      assert.match(crlObjResA.reason ?? "", /lic_ext_revoked_a.*revoked/i);
+
+      const crlObjResB = verifyEnterpriseLicense(tokenB, {
+        publicKeyPem,
+        nowSeconds: nowSec,
+        crlPath: objectCrlPath,
+      });
+      assert.equal(crlObjResB.valid, true);
+
+      // 3. MSX_LICENSE_CRL_PATH with plain string array format and mtime-invalidated reload
+      fs.writeFileSync(arrayCrlPath, JSON.stringify([]), "utf-8");
+      process.env["MSX_LICENSE_CRL_PATH"] = arrayCrlPath;
+      assert.equal(verifyEnterpriseLicense(tokenB, { publicKeyPem, nowSeconds: nowSec }).valid, true);
+
+      // Ops updates CRL file on disk -> mtime/size changes -> next verification rejects tokenB
+      fs.writeFileSync(arrayCrlPath, JSON.stringify(["lic_ext_revoked_b"]), "utf-8");
+      const futureMtime = new Date(Date.now() + 2000);
+      fs.utimesSync(arrayCrlPath, futureMtime, futureMtime);
+
+      const afterUpdateRes = verifyEnterpriseLicense(tokenB, { publicKeyPem, nowSeconds: nowSec });
+      assert.equal(afterUpdateRes.valid, false);
+      assert.equal(afterUpdateRes.mode, "invalid");
+      assert.match(afterUpdateRes.reason ?? "", /lic_ext_revoked_b.*revoked/i);
+
+      // 4. Missing or malformed CRL fails closed
+      const missingRes = verifyEnterpriseLicense(tokenA, {
+        publicKeyPem,
+        nowSeconds: nowSec,
+        crlPath: path.join(tmpDir, "does-not-exist.json"),
+      });
+      assert.equal(missingRes.valid, false);
+      assert.equal(missingRes.mode, "invalid");
+    } finally {
+      if (prevCrlPath === undefined) delete process.env["MSX_LICENSE_CRL_PATH"];
+      else process.env["MSX_LICENSE_CRL_PATH"] = prevCrlPath;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

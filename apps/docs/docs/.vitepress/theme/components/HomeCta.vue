@@ -71,7 +71,7 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
       <div class="ms-cta-waitlist">
         <div class="ms-cta-waitlist-copy">
           <h3>Get early access to ModelScript Network &amp; release updates</h3>
-          <p>Drop your work or academic email and a non-confidential summary of your primary domain — we send invite codes to modelscript.net continuously (<a href="/privacy">Privacy Policy</a>).</p>
+          <p>Drop your work or academic email — we send invite codes to modelscript.net continuously (<a href="/privacy">Privacy Policy</a>).</p>
         </div>
         <WaitlistCapture
           mode="inline"

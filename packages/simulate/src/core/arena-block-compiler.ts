@@ -1855,6 +1855,9 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
             const nextVarIdx = arena.lookupVariable(nextNid);
             if (nextVarIdx < 0 || host.stateVars.has(nextVarIdx)) break;
             const eqTmp = addEq.call(arena, EqKind.Simple, addNameIdExpr(curNid), prevBlk.exprId);
+            const hostArena = arena as unknown as { _compilerSyntheticEqs?: Set<number> };
+            if (!hostArena._compilerSyntheticEqs) hostArena._compilerSyntheticEqs = new Set<number>();
+            hostArena._compilerSyntheticEqs.add(eqTmp);
             const isoExpr = isolateSymbolicallyArena(arena, eqTmp, nextVarIdx);
             if (typeof markRemoved === "function") markRemoved.call(arena, eqTmp);
             if (isoExpr < 0) break;
@@ -1965,11 +1968,37 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
       }
       if (kclIdx < 0 || depRow < 0) continue;
 
+      // Pre-validate [kclIdx .. terminalSysIdx] before mutating the arena so an aborted merge
+      // never leaks orphaned duplicate equations into `arena.eqs` (which would corrupt InitBLT).
+      let expectedVarCount = 0;
+      let expectedEqCount = 1; // +1 for donatedEqIdx
+      let hasNonMergeable = false;
+      for (let idx = kclIdx; idx <= terminalSysIdx; idx++) {
+        if (consumed.has(idx)) continue;
+        const b = blocks[idx]!;
+        if (b.type === "single") {
+          expectedVarCount += 1;
+          expectedEqCount += 1;
+        } else if (b.type === "system") {
+          expectedVarCount += b.vars.length;
+          expectedEqCount += idx === kclIdx ? b.eqIdxs.length - 1 : b.eqIdxs.length;
+        } else {
+          hasNonMergeable = true;
+          break;
+        }
+      }
+      if (hasNonMergeable || expectedVarCount !== expectedEqCount) continue;
+
+      const markCompilerSyntheticEq = (eqIdx: number): void => {
+        const hostArena = arena as unknown as { _compilerSyntheticEqs?: Set<number> };
+        if (!hostArena._compilerSyntheticEqs) hostArena._compilerSyntheticEqs = new Set<number>();
+        hostArena._compilerSyntheticEqs.add(eqIdx);
+      };
+
       // Merge [kclIdx .. terminalSysIdx] minus consumed blocks and minus depRow, plus donatedEqIdx
       const mergedVars: number[] = [];
       const mergedEqs: number[] = [];
       const mergedVarNids = new Set<number>();
-      let hasNonMergeable = false;
       for (let idx = kclIdx; idx <= terminalSysIdx; idx++) {
         if (consumed.has(idx)) continue;
         const b = blocks[idx]!;
@@ -1977,6 +2006,7 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
           mergedVars.push(b.varIdx);
           mergedVarNids.add(arena.getVarNameId(b.varIdx));
           const synEq = addEq.call(arena, EqKind.Simple, addNameIdExpr(arena.getVarNameId(b.varIdx)), b.exprId);
+          markCompilerSyntheticEq(synEq);
           mergedEqs.push(synEq);
         } else if (b.type === "system") {
           for (const v of b.vars) {
@@ -1987,14 +2017,9 @@ function repairInvertedWhenAndSingularKclBlocks(host: ArenaBlockCompilerHost): v
             if (idx === kclIdx && ei === depRow) continue;
             mergedEqs.push(b.eqIdxs[ei]!);
           }
-        } else {
-          hasNonMergeable = true;
-          break;
         }
       }
-      if (hasNonMergeable) continue;
       mergedEqs.push(donatedEqIdx);
-      if (mergedVars.length !== mergedEqs.length) continue;
 
       // Pull any non-consumed single blocks between kclIdx and maxConsumed that forwardChain needs
       const neededNids = new Set<number>();
@@ -2787,18 +2812,21 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
         }
 
         let inline1x1Line: string | null = null;
-        if (m <= 256) {
+        if (m <= 4096) {
           // Detect whether the system is purely linear (affine) wrt block unknowns
           // and whether its Jacobian depends only on parameters/discrete variables between events.
           const blockVarIdSet = new Set<number>();
+          const varIdToCol = new Map<number, number>();
           for (let k = 0; k < m; k++) {
-            blockVarIdSet.add(varIds[k] as number);
+            const nid = varIds[k] as number;
+            blockVarIdSet.add(nid);
+            varIdToCol.set(nid, k);
           }
           let isLinearSystem = true;
           let isJacInvariant = !hasContinuousSideEffects;
 
           const resEnvIds: Array<Set<number> | null> = new Array(m);
-          const resLines: string[] = ["let maxR = 0, v = 0, ar = 0;"];
+          const resBodyLines: string[] = [];
           let firstResJs = "";
           for (let i = 0; i < m; i++) {
             const resId = resIds[i] as number;
@@ -2820,96 +2848,301 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
               }
               resEnvIds[i] = refSet;
             }
-            resLines.push(
+            resBodyLines.push(
               `v = ${resJs}; if (Number.isFinite(v)) { R[${i}] = v; ar = Math.abs(v); if (ar > maxR) maxR = ar; } else { R[${i}] = 1e10; maxR = Infinity; }`,
             );
           }
-          resLines.push("return maxR;");
-          const rawResFn = createDynamicFunction("env", "x", "R", "helpers", resLines.join("\n")) as (
-            env: Float64Array,
-            x: Float64Array,
-            R: Float64Array,
-            h: typeof helpers,
-          ) => number;
-          sysBlock._compiledResiduals = (env: Float64Array, x: Float64Array, R: Float64Array) =>
-            rawResFn(env, x, R, helpers);
+          const SYS_CHUNK_SIZE = 256;
+          if (resBodyLines.length <= SYS_CHUNK_SIZE) {
+            const rawResFn = createDynamicFunction(
+              "env",
+              "x",
+              "R",
+              "helpers",
+              `let maxR = 0, v = 0, ar = 0;\n${resBodyLines.join("\n")}\nreturn maxR;`,
+            ) as (env: Float64Array, x: Float64Array, R: Float64Array, h: typeof helpers) => number;
+            sysBlock._compiledResiduals = (env: Float64Array, x: Float64Array, R: Float64Array) =>
+              rawResFn(env, x, R, helpers);
+          } else {
+            const resChunks: Array<(env: Float64Array, x: Float64Array, R: Float64Array, h: typeof helpers) => number> =
+              [];
+            for (let start = 0; start < resBodyLines.length; start += SYS_CHUNK_SIZE) {
+              const slice = resBodyLines.slice(start, start + SYS_CHUNK_SIZE);
+              resChunks.push(
+                createDynamicFunction(
+                  "env",
+                  "x",
+                  "R",
+                  "helpers",
+                  `let maxR = 0, v = 0, ar = 0;\n${slice.join("\n")}\nreturn maxR;`,
+                ) as (env: Float64Array, x: Float64Array, R: Float64Array, h: typeof helpers) => number,
+              );
+            }
+            sysBlock._compiledResiduals = (env: Float64Array, x: Float64Array, R: Float64Array) => {
+              let maxR = 0;
+              for (let c = 0; c < resChunks.length; c++) {
+                const cr = resChunks[c]!(env, x, R, helpers);
+                if (cr > maxR) maxR = cr;
+              }
+              return maxR;
+            };
+          }
 
           const numericLiteralRe = /^\(?-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\)?$/;
-          const jacLines: string[] = [`J.fill(0.0, 0, ${m * m}); let d = 0;`];
-          let firstDualJs: string | null = null;
-          for (let j = 0; j < m; j++) {
-            const nid = varIds[j] as number;
+          if (m >= 64) {
+            // Direct sparse CSC Jacobian compilation: partitions structural nonzeros into
+            // constant numeric/parameter entries (e.g. Y-bus admittances & KCL ±1s) and
+            // dynamic entries (nonlinear loads, machine sin/cos, fault branches) so only
+            // dynamic nonzeros are re-evaluated during Newton/KLU refactors.
+            const colRows: number[][] = Array.from({ length: m }, () => []);
+            let allResAnalyzed = true;
             for (let i = 0; i < m; i++) {
               const refSet = resEnvIds[i];
-              if (refSet !== null && refSet !== undefined && !refSet.has(nid)) {
-                continue;
+              if (refSet === null || refSet === undefined) {
+                allResAnalyzed = false;
+                break;
               }
-              const resId = resIds[i] as number;
-              const dJs = dualToJs(resId, nid);
-              if (i === 0 && j === 0) firstDualJs = dJs;
-              if (dJs === "0") {
-                continue;
-              }
-              const idx = i * m + j;
-              if (dJs !== null) {
-                if (numericLiteralRe.test(dJs)) {
-                  jacLines.push(`J[${idx}] = ${dJs};`);
-                  continue;
+              for (const nid of refSet) {
+                const col = varIdToCol.get(nid);
+                if (col !== undefined) {
+                  colRows[col]!.push(i);
                 }
-                if (dJs.includes("helpers.")) {
-                  isJacInvariant = false;
-                }
-                if (isLinearSystem || isJacInvariant) {
-                  envTokenRe.lastIndex = 0;
-                  let match: RegExpExecArray | null;
-                  while ((match = envTokenRe.exec(dJs)) !== null) {
-                    const refId = Number(match[1]);
-                    if (blockVarIdSet.has(refId)) {
-                      isLinearSystem = false;
-                      isJacInvariant = false;
-                      break;
-                    }
-                    if (continuousChangingIds.has(refId)) {
-                      isJacInvariant = false;
-                    }
-                  }
-                }
-                jacLines.push(
-                  `d = ${dJs}; J[${idx}] = Number.isFinite(d) ? d : helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`,
-                );
-              } else {
-                isLinearSystem = false;
-                isJacInvariant = false;
-                jacLines.push(`J[${idx}] = helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`);
               }
             }
-          }
-          if (jacLines.length <= 3000) {
-            const rawJacFn = createDynamicFunction("env", "x", "R", "J", "helpers", jacLines.join("\n")) as (
-              env: Float64Array,
-              x: Float64Array,
-              R: Float64Array,
-              J: Float64Array,
-              h: typeof helpers,
-            ) => void;
-            sysBlock._compiledJacobian = (env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) =>
-              rawJacFn(env, x, R, J, helpers);
-          }
-          sysBlock._isLinearSystem = isLinearSystem;
-          sysBlock._isJacInvariantBetweenEvents = isLinearSystem && isJacInvariant;
+            if (allResAnalyzed) {
+              const colPtr = new Int32Array(m + 1);
+              const rowIdxList: number[] = [];
+              const constValsList: number[] = [];
+              const constLines: string[] = ["let d = 0;"];
+              const dynLines: string[] = ["let d = 0;"];
+              let dynamicCount = 0;
+              for (let j = 0; j < m; j++) {
+                const nid = varIds[j] as number;
+                const rows = colRows[j]!;
+                for (let ri = 0; ri < rows.length; ri++) {
+                  const i = rows[ri]!;
+                  const resId = resIds[i] as number;
+                  const dJs = dualToJs(resId, nid);
+                  if (dJs === "0") continue;
+                  const p = rowIdxList.length;
+                  rowIdxList.push(i);
+                  if (dJs !== null && numericLiteralRe.test(dJs)) {
+                    const numVal = Number(dJs.startsWith("(") && dJs.endsWith(")") ? dJs.slice(1, -1) : dJs);
+                    constValsList.push(Number.isFinite(numVal) ? numVal : 0);
+                    continue;
+                  }
+                  constValsList.push(0);
+                  if (dJs !== null) {
+                    let entryDependsOnContOrVar = dJs.includes("helpers.");
+                    if (!entryDependsOnContOrVar) {
+                      envTokenRe.lastIndex = 0;
+                      let match: RegExpExecArray | null;
+                      while ((match = envTokenRe.exec(dJs)) !== null) {
+                        const refId = Number(match[1]);
+                        if (blockVarIdSet.has(refId)) {
+                          isLinearSystem = false;
+                          isJacInvariant = false;
+                          entryDependsOnContOrVar = true;
+                          break;
+                        }
+                        if (continuousChangingIds.has(refId)) {
+                          isJacInvariant = false;
+                          entryDependsOnContOrVar = true;
+                        }
+                      }
+                    } else {
+                      isJacInvariant = false;
+                    }
+                    if (!entryDependsOnContOrVar) {
+                      constLines.push(`d = ${dJs}; V[${p}] = Number.isFinite(d) ? d : 0;`);
+                    } else {
+                      dynamicCount++;
+                      dynLines.push(
+                        `d = ${dJs}; V[${p}] = Number.isFinite(d) ? d : helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`,
+                      );
+                    }
+                  } else {
+                    isLinearSystem = false;
+                    isJacInvariant = false;
+                    dynamicCount++;
+                    dynLines.push(`V[${p}] = helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`);
+                  }
+                }
+                colPtr[j + 1] = rowIdxList.length;
+              }
+              const constBodyLines = constLines.slice(1);
+              let evalConstFn: ((env: Float64Array, values: Float64Array) => void) | undefined;
+              if (constBodyLines.length > 0) {
+                if (constBodyLines.length <= SYS_CHUNK_SIZE) {
+                  evalConstFn = createDynamicFunction("env", "V", `let d = 0;\n${constBodyLines.join("\n")}`) as (
+                    env: Float64Array,
+                    values: Float64Array,
+                  ) => void;
+                } else {
+                  const constChunks: Array<(env: Float64Array, values: Float64Array) => void> = [];
+                  for (let start = 0; start < constBodyLines.length; start += SYS_CHUNK_SIZE) {
+                    constChunks.push(
+                      createDynamicFunction(
+                        "env",
+                        "V",
+                        `let d = 0;\n${constBodyLines.slice(start, start + SYS_CHUNK_SIZE).join("\n")}`,
+                      ) as (env: Float64Array, values: Float64Array) => void,
+                    );
+                  }
+                  evalConstFn = (env: Float64Array, values: Float64Array) => {
+                    for (let c = 0; c < constChunks.length; c++) constChunks[c]!(env, values);
+                  };
+                }
+              }
 
-          if (
-            m === 1 &&
-            isLinearSystem &&
-            arena.getVarType(block.vars[0] as number) === VarType.Real &&
-            firstDualJs !== null &&
-            firstDualJs !== "0" &&
-            !firstDualJs.includes("helpers.") &&
-            !firstResJs.includes("helpers.")
-          ) {
-            const nid0 = varIds[0] as number;
-            const sysIdxPreview = systemBlocks.length;
-            inline1x1Line = `{ const _d = ${firstDualJs}; if (_d !== 0 && Number.isFinite(_d)) { if (!Number.isFinite(env[${nid0}])) env[${nid0}] = 0; const _r = ${firstResJs}; if (Number.isFinite(_r)) env[${nid0}] -= _r / _d; } else { helpers.solveSystem(${sysIdxPreview}, env); } }`;
+              const dynBodyLines = dynLines.slice(1);
+              let evalDynFn: (
+                env: Float64Array,
+                x: Float64Array,
+                R: Float64Array,
+                values: Float64Array,
+              ) => void = () => {};
+              if (dynBodyLines.length > 0) {
+                if (dynBodyLines.length <= SYS_CHUNK_SIZE) {
+                  const rawDynFn = createDynamicFunction(
+                    "env",
+                    "x",
+                    "R",
+                    "V",
+                    "helpers",
+                    `let d = 0;\n${dynBodyLines.join("\n")}`,
+                  ) as (
+                    env: Float64Array,
+                    x: Float64Array,
+                    R: Float64Array,
+                    values: Float64Array,
+                    h: typeof helpers,
+                  ) => void;
+                  evalDynFn = (env: Float64Array, x: Float64Array, R: Float64Array, values: Float64Array) =>
+                    rawDynFn(env, x, R, values, helpers);
+                } else {
+                  const dynChunks: Array<
+                    (
+                      env: Float64Array,
+                      x: Float64Array,
+                      R: Float64Array,
+                      values: Float64Array,
+                      h: typeof helpers,
+                    ) => void
+                  > = [];
+                  for (let start = 0; start < dynBodyLines.length; start += SYS_CHUNK_SIZE) {
+                    dynChunks.push(
+                      createDynamicFunction(
+                        "env",
+                        "x",
+                        "R",
+                        "V",
+                        "helpers",
+                        `let d = 0;\n${dynBodyLines.slice(start, start + SYS_CHUNK_SIZE).join("\n")}`,
+                      ) as (
+                        env: Float64Array,
+                        x: Float64Array,
+                        R: Float64Array,
+                        values: Float64Array,
+                        h: typeof helpers,
+                      ) => void,
+                    );
+                  }
+                  evalDynFn = (env: Float64Array, x: Float64Array, R: Float64Array, values: Float64Array) => {
+                    for (let c = 0; c < dynChunks.length; c++) dynChunks[c]!(env, x, R, values, helpers);
+                  };
+                }
+              }
+
+              sysBlock._compiledSparseJacobian = {
+                m,
+                colPtr,
+                rowIndices: new Int32Array(rowIdxList),
+                constValues: new Float64Array(constValsList),
+                dynamicCount,
+                evalConst: evalConstFn,
+                evalDynamic: evalDynFn,
+              };
+            }
+            sysBlock._isLinearSystem = isLinearSystem;
+            sysBlock._isJacInvariantBetweenEvents = isLinearSystem && isJacInvariant;
+          } else {
+            const jacLines: string[] = [`J.fill(0.0, 0, ${m * m}); let d = 0;`];
+            let firstDualJs: string | null = null;
+            for (let j = 0; j < m; j++) {
+              const nid = varIds[j] as number;
+              for (let i = 0; i < m; i++) {
+                const refSet = resEnvIds[i];
+                if (refSet !== null && refSet !== undefined && !refSet.has(nid)) {
+                  continue;
+                }
+                const resId = resIds[i] as number;
+                const dJs = dualToJs(resId, nid);
+                if (i === 0 && j === 0) firstDualJs = dJs;
+                if (dJs === "0") {
+                  continue;
+                }
+                const idx = i * m + j;
+                if (dJs !== null) {
+                  if (numericLiteralRe.test(dJs)) {
+                    jacLines.push(`J[${idx}] = ${dJs};`);
+                    continue;
+                  }
+                  if (dJs.includes("helpers.")) {
+                    isJacInvariant = false;
+                  }
+                  if (isLinearSystem || isJacInvariant) {
+                    envTokenRe.lastIndex = 0;
+                    let match: RegExpExecArray | null;
+                    while ((match = envTokenRe.exec(dJs)) !== null) {
+                      const refId = Number(match[1]);
+                      if (blockVarIdSet.has(refId)) {
+                        isLinearSystem = false;
+                        isJacInvariant = false;
+                        break;
+                      }
+                      if (continuousChangingIds.has(refId)) {
+                        isJacInvariant = false;
+                      }
+                    }
+                  }
+                  jacLines.push(
+                    `d = ${dJs}; J[${idx}] = Number.isFinite(d) ? d : helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`,
+                  );
+                } else {
+                  isLinearSystem = false;
+                  isJacInvariant = false;
+                  jacLines.push(`J[${idx}] = helpers.evalDual(${resId}, ${nid}, env, x, R, ${i}, ${j});`);
+                }
+              }
+            }
+            if (jacLines.length <= 3000) {
+              const rawJacFn = createDynamicFunction("env", "x", "R", "J", "helpers", jacLines.join("\n")) as (
+                env: Float64Array,
+                x: Float64Array,
+                R: Float64Array,
+                J: Float64Array,
+                h: typeof helpers,
+              ) => void;
+              sysBlock._compiledJacobian = (env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) =>
+                rawJacFn(env, x, R, J, helpers);
+            }
+            sysBlock._isLinearSystem = isLinearSystem;
+            sysBlock._isJacInvariantBetweenEvents = isLinearSystem && isJacInvariant;
+
+            if (
+              m === 1 &&
+              isLinearSystem &&
+              arena.getVarType(block.vars[0] as number) === VarType.Real &&
+              firstDualJs !== null &&
+              firstDualJs !== "0" &&
+              !firstDualJs.includes("helpers.") &&
+              !firstResJs.includes("helpers.")
+            ) {
+              const nid0 = varIds[0] as number;
+              const sysIdxPreview = systemBlocks.length;
+              inline1x1Line = `{ const _d = ${firstDualJs}; if (_d !== 0 && Number.isFinite(_d)) { if (!Number.isFinite(env[${nid0}])) env[${nid0}] = 0; const _r = ${firstResJs}; if (Number.isFinite(_r)) env[${nid0}] -= _r / _d; } else { helpers.solveSystem(${sysIdxPreview}, env); } }`;
+            }
           }
         }
 

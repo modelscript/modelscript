@@ -33,7 +33,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 const EXAMPLES_JSON = path.join(REPO_ROOT, "apps/docs/docs/.vitepress/theme/data/language-examples.generated.json");
 
-const KNOWN_SYNC_HANG_SLUGS = new Set<string>(["verilog"]);
+const KNOWN_SYNC_HANG_SLUGS = new Set<string>();
 
 interface CompanionFileEntry {
   filename: string;

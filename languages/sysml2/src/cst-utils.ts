@@ -1044,13 +1044,92 @@ const EXPR_WRAP_PREFIX = "attribute __e = (\n";
 const EXPR_WRAP_SUFFIX = "\n);";
 
 /**
- * Tokenizes a SysML v2 expression string using the native WASM GLR parser (zero regexes).
+ * Deterministic fallback scanner used only when the SysML v2 WASM parser is not
+ * initialized on the current thread (e.g. browser main thread while LSP runs in a worker).
+ */
+function scanFallbackExprLeaves(exprText: string): CstLeaf[] {
+  const leaves: CstLeaf[] = [];
+  let i = 0;
+  const n = exprText.length;
+  while (i < n) {
+    const ch = exprText[i]!;
+    if (ch <= " ") {
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const start = i++;
+      while (i < n && exprText[i] !== ch) {
+        if (exprText[i] === "\\" && i + 1 < n) i++;
+        i++;
+      }
+      if (i < n) i++;
+      leaves.push({
+        type: ch === '"' ? "STRING_VALUE" : "UNRESTRICTED_NAME",
+        text: exprText.slice(start, i),
+        start,
+        end: i,
+      });
+      continue;
+    }
+    if (ch >= "0" && ch <= "9") {
+      const start = i;
+      while (i < n && exprText[i]! >= "0" && exprText[i]! <= "9") i++;
+      if (i < n && (exprText[i] === "e" || exprText[i] === "E")) {
+        i++;
+        if (i < n && (exprText[i] === "+" || exprText[i] === "-")) i++;
+        while (i < n && exprText[i]! >= "0" && exprText[i]! <= "9") i++;
+      }
+      leaves.push({ type: "DECIMAL_VALUE", text: exprText.slice(start, i), start, end: i });
+      continue;
+    }
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_") {
+      const start = i++;
+      while (i < n && /[A-Za-z0-9_]/.test(exprText[i]!)) i++;
+      leaves.push({ type: "ID", text: exprText.slice(start, i), start, end: i });
+      continue;
+    }
+    const three = exprText.slice(i, i + 3);
+    if (three === "===" || three === "!==") {
+      leaves.push({ type: three, text: three, start: i, end: i + 3 });
+      i += 3;
+      continue;
+    }
+    const two = exprText.slice(i, i + 2);
+    if (
+      two === "==" ||
+      two === "!=" ||
+      two === "<=" ||
+      two === ">=" ||
+      two === "&&" ||
+      two === "||" ||
+      two === "=>" ||
+      two === "->" ||
+      two === "**" ||
+      two === "::" ||
+      two === "<>" ||
+      two === "@@" ||
+      two === "??"
+    ) {
+      leaves.push({ type: two, text: two, start: i, end: i + 2 });
+      i += 2;
+      continue;
+    }
+    leaves.push({ type: ch, text: ch, start: i, end: i + 1 });
+    i++;
+  }
+  return leaves;
+}
+
+/**
+ * Tokenizes a SysML v2 expression string using the native WASM GLR parser (with
+ * a deterministic fallback scanner when WASM is not loaded on the current thread).
  */
 export function tokenizeSysmlExpressionCst(exprText: string, kermlMode = false): SysmlExprToken[] {
   const wrapped = `${EXPR_WRAP_PREFIX}${exprText}${EXPR_WRAP_SUFFIX}`;
   const root = parseSysmlSource(wrapped);
   if (!root) {
-    return [{ type: "eof", text: "" }];
+    return cstLeavesToExprTokens(scanFallbackExprLeaves(exprText), kermlMode);
   }
   const minOffset = EXPR_WRAP_PREFIX.length;
   const maxOffset = minOffset + exprText.length;

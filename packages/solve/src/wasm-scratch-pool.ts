@@ -57,6 +57,7 @@ export class WasmScratchPool {
   private capacityBytes = 0;
   private offset = 0;
   private readonly backingAllocations: Array<{ ptr: number; kind: "as" | "c" | "em" | "chunk" | "arena" }> = [];
+  private activeScopeDepth = 0;
   private disposed = false;
 
   constructor(host: WasmMemoryHost, initialCapacityBytes = 65536) {
@@ -166,19 +167,22 @@ export class WasmScratchPool {
 
   /** Creates a nested scope that rewinds the bump offset on `dispose()`. */
   public scope(): WasmScratchScope {
+    this.activeScopeDepth++;
     return new WasmScratchScope(this, this.basePtr, this.offset);
   }
 
   /** @internal */
   public _restore(savedBase: number, savedOffset: number): void {
+    this.activeScopeDepth = Math.max(0, this.activeScopeDepth - 1);
+    if (this.disposed) return;
     if (this.basePtr === savedBase) {
       this.offset = savedOffset;
     } else {
       // A slab growth occurred inside the scope; reset to start of the newest slab
       this.offset = 0;
     }
-    // When rewound to the top-level offset 0, release any superseded slabs so long sessions don't retain them
-    if (this.offset === 0 && this.backingAllocations.length > 1) {
+    // Only release superseded slabs when all nested scopes have unwound to depth 0 at offset 0
+    if (this.activeScopeDepth === 0 && this.offset === 0 && this.backingAllocations.length > 1) {
       const latest = this.backingAllocations[this.backingAllocations.length - 1]!;
       for (let i = 0; i < this.backingAllocations.length - 1; i++) {
         this.freeRaw(this.backingAllocations[i]!);
@@ -192,6 +196,7 @@ export class WasmScratchPool {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.activeScopeDepth = 0;
     for (const entry of this.backingAllocations) {
       this.freeRaw(entry);
     }

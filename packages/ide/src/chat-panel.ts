@@ -842,12 +842,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const ollamaEndpoint = (cfg.get<string>("llm.endpoint") || "http://localhost:11434").replace(/\/+$/, "");
     const ollamaModel = cfg.get<string>("llm.model") || "qwen2.5-coder:latest";
 
+    let ollamaOrigin = "http://localhost:11434";
+    try {
+      ollamaOrigin = new URL(ollamaEndpoint).origin;
+    } catch {
+      // Keep default loopback origin
+    }
     const csp = [
       "default-src 'none'",
       `style-src 'unsafe-inline'`,
       `script-src ${webview.cspSource} 'nonce-${nonce}' 'wasm-unsafe-eval'`,
       `img-src ${webview.cspSource}`,
-      `connect-src http: https:`,
+      `connect-src ${webview.cspSource} https: ${ollamaOrigin} http://localhost:* http://127.0.0.1:*`,
     ].join(";");
 
     return `<!DOCTYPE html>

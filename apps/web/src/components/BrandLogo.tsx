@@ -47,7 +47,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ size = 36, logoUrl, alt = 
         height: `${size}px`,
         minWidth: `${size}px`,
         minHeight: `${size}px`,
-        borderRadius: `${Math.round(size * 0.2)}px`,
+        borderRadius: `${Math.round(size * 0.12)}px`,
       }}
     >
       <img

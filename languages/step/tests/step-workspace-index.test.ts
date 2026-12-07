@@ -310,4 +310,59 @@ END-ISO-10303-21;`;
     assert.ok(fbIdx.byName.has("DroneChassis"));
     assert.ok(fbIdx.byName.has("CentralBody"));
   });
+
+  it("synthesizes valid 3D meshes via modelscript/getStepMeshes for all analytic STEP examples", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const examplesDir = path.resolve(__dirname, "../examples");
+    const exampleFiles = [
+      "01-aluminum-spacer-block/spacer_block.step",
+      "02-flanged-shaft-coupling/flanged_coupling.step",
+      "03-countersunk-l-bracket/l_bracket.step",
+      "04-robotic-wrist-assembly/robotic_wrist.step",
+      "05-drone-motor-mount-mbd/motor_mount.step",
+    ];
+
+    const handler = (stepLanguage as any)?.lsp?.handlers?.["modelscript/getStepMeshes"];
+    assert.strictEqual(typeof handler, "function");
+
+    for (const relPath of exampleFiles) {
+      const fullPath = path.join(examplesDir, relPath);
+      const stepText = fs.readFileSync(fullPath, "utf8");
+      const uri = `file:///${relPath}`;
+      const ws = new UnifiedWorkspace(stepLanguage);
+      ws.setDocument(uri, stepText);
+
+      const meshes = await handler(
+        {
+          workspaceManager: { unifiedWorkspace: ws },
+          documentManager: { documentTrees: new Map([[uri, { text: stepText }]]) },
+        },
+        { uri, documentText: stepText },
+      );
+
+      assert.ok(Array.isArray(meshes) && meshes.length >= 1, `Expected >= 1 mesh for ${relPath}`);
+      for (const m of meshes) {
+        assert.ok(m.vertices.length >= 9, `Expected >= 9 vertex coords in ${relPath} (${m.name})`);
+        assert.strictEqual(m.normals.length, m.vertices.length, `Normals length mismatch in ${relPath} (${m.name})`);
+        assert.ok(m.indices.length >= 3, `Expected >= 3 indices in ${relPath} (${m.name})`);
+        const maxV = m.vertices.length / 3;
+        for (const v of m.vertices) assert.ok(Number.isFinite(v), `Non-finite vertex in ${relPath}`);
+        for (const n of m.normals) assert.ok(Number.isFinite(n), `Non-finite normal in ${relPath}`);
+        for (const idx of m.indices) {
+          assert.ok(Number.isInteger(idx) && idx >= 0 && idx < maxV, `Out-of-bounds index ${idx} in ${relPath}`);
+        }
+      }
+
+      if (relPath.includes("robotic_wrist.step")) {
+        const names = meshes.map((m: { name: string }) => m.name);
+        assert.ok(names.includes("HousingOD"), `Expected HousingOD in ${names.join(", ")}`);
+        assert.ok(names.includes("FlangeOD"), `Expected FlangeOD in ${names.join(", ")}`);
+        assert.ok(names.includes("ToolPlateOD"), `Expected ToolPlateOD in ${names.join(", ")}`);
+      }
+    }
+  });
 });

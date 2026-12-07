@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  extractObjMtllibNames,
   extractQifGdtOverlay,
   extractStepGdtOverlay,
   formatFeatureControlFrameText,
   parseColladaMesh,
   parseObjMesh,
+  parseObjMeshGroups,
 } from "../src/index.js";
 
 describe("CAD URDF Mesh Loaders (OBJ / COLLADA) & STEP AP242 B-Rep GD&T Anchors", () => {
@@ -317,5 +319,70 @@ END-ISO-10303-21;`;
     assert.deepStrictEqual(pos.anchor, [34, 0, 9]);
     assert.deepStrictEqual(pos.datums, [{ label: "A" }, { label: "B", modifier: "MMC" }]);
     assert.strictEqual(formatFeatureControlFrameText(pos), "[⌖ | ⌀0.04 Ⓜ | A | BⓂ]");
+  });
+
+  it("parseObjMeshGroups parses single-object OBJ with computed normals", () => {
+    const obj = `
+o upper_arm
+v 0 0 0
+v 1 0 0
+v 0 1 0
+f 1 2 3
+`;
+    const groups = parseObjMeshGroups(obj, { defaultName: "fallback" });
+    assert.strictEqual(groups.length, 1);
+    assert.strictEqual(groups[0]!.name, "upper_arm");
+    assert.strictEqual(groups[0]!.indices.length, 3);
+    assert.strictEqual(groups[0]!.normals[0], 0);
+    assert.strictEqual(groups[0]!.normals[1], 0);
+    assert.strictEqual(groups[0]!.normals[2], 1);
+  });
+
+  it("parseObjMeshGroups splits multi-object OBJ sharing global 1-based vertex indices", () => {
+    const obj = `
+o part_a
+v 0 0 0
+v 1 0 0
+v 0 1 0
+f 1 2 3
+o part_b
+v 0 0 2
+v 1 0 2
+v 0 1 2
+f 4 5 6
+`;
+    const groups = parseObjMeshGroups(obj);
+    assert.strictEqual(groups.length, 2);
+    assert.strictEqual(groups[0]!.name, "part_a");
+    assert.strictEqual(groups[0]!.vertices[2], 0);
+    assert.strictEqual(groups[1]!.name, "part_b");
+    assert.strictEqual(groups[1]!.vertices[2], 2);
+  });
+
+  it("parseObjMeshGroups resolves companion MTL diffuse color and alpha", () => {
+    const obj = `
+mtllib materials.mtl
+o link_housing
+usemtl anodized_blue
+v 0 0 0
+v 1 0 0
+v 0 1 0
+f 1 2 3
+`;
+    const mtl = `
+newmtl anodized_blue
+Kd 0.1 0.4 0.9
+d 0.8
+`;
+    assert.deepStrictEqual(extractObjMtllibNames(obj), ["materials.mtl"]);
+    const groups = parseObjMeshGroups(obj, { mtlText: mtl });
+    assert.strictEqual(groups.length, 1);
+    assert.strictEqual(groups[0]!.materialName, "anodized_blue");
+    assert.deepStrictEqual(groups[0]!.color, [0.1, 0.4, 0.9, 0.8]);
+  });
+
+  it("parseObjMeshGroups returns empty array for empty or MTL-only input", () => {
+    assert.deepStrictEqual(parseObjMeshGroups(""), []);
+    assert.deepStrictEqual(parseObjMeshGroups("newmtl steel\nKd 0.5 0.5 0.5\n"), []);
   });
 });

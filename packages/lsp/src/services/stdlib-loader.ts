@@ -28,6 +28,7 @@ import {
 } from "../vfs/browser-file-system.js";
 import { findCuratedPackageFallback } from "../vfs/curated-package-fallbacks.js";
 import {
+  extractDeclaredDependenciesFromSource,
   loadDependencyFromRegistry,
   LoaderContext,
   loadMSL,
@@ -914,6 +915,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
 }
 
 const inflightLibrarySyncByUri = new Set<string>();
+const lastSyncedDepsSigByUri = new Map<string, string>();
 
 export async function syncDocumentLibraryVersionsImpl(
   host: StdlibLoaderHost,
@@ -921,12 +923,20 @@ export async function syncDocumentLibraryVersionsImpl(
   text: string,
 ): Promise<void> {
   if (inflightLibrarySyncByUri.has(uri)) return;
+  const declared = extractDeclaredDependenciesFromSource(text, uri);
+  const mountedSig = Array.from(mountedLibraryMetadata.entries())
+    .map(([k, v]) => `${k}@${v.version}`)
+    .sort()
+    .join(",");
+  const sig = `${declared.map((d) => `${d.name}@${d.version}`).join(",")}|${mountedSig}`;
+  if (lastSyncedDepsSigByUri.get(uri) === sig) return;
   const loaderCtx = getOrCreateLoaderContextImpl(host);
   const serverDistBase = host.getServerDistBase();
   if (!loaderCtx || !serverDistBase) return;
   inflightLibrarySyncByUri.add(uri);
   try {
     const resolved = await resolveWorkspaceLibraryVersions(text, loaderCtx, uri, serverDistBase);
+    lastSyncedDepsSigByUri.set(uri, sig);
     const swapped = resolved.filter((r) => r.swapped);
     if (swapped.length > 0) {
       const deps = host.getProjectDependenciesRef();

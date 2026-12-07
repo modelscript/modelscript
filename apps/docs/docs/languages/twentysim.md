@@ -1,9 +1,9 @@
 ---
-title: "20-sim (.emx, .emxz, .sid)"
-description: "Pre-Alpha support for Controllab 20-sim multi-domain Bond Graph and SIDOPS models with SCAP causality linting, RK4 simulation, and Modelica TGG."
+title: "20-sim-Compatible Bond Graphs (.emx, .emxz, .sid)"
+description: "Pre-Alpha support for 20-sim-compatible multi-domain Bond Graph and SIDOPS models with SCAP causality linting, RK4 simulation, and Modelica TGG."
 ---
 
-# 20-sim (`.emx`, `.emxz`, `.sid`)
+# 20-sim-Compatible Bond Graphs (`.emx`, `.emxz`, `.sid`)
 
 ModelScript provides **Pre-Alpha**-tier native support for Controllab **20-sim** multi-domain Bond Graph and SIDOPS / SIDOPS+ simulation models via `@modelscript/twentysim`.
 

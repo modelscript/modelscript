@@ -1,9 +1,9 @@
 ---
-title: "PowerWorld Simulator AUX & IEEE CDF (.aux, .cdf)"
-description: "The @modelscript/powerworld package provides native parsing for PowerWorld .aux and IEEE Common Data Format (.cdf) power-flow cases, clean-room dynamic model catalogs, PSS/E RAW projection, and DAE lowering."
+title: "PowerWorld-Compatible AUX & IEEE CDF (.aux, .cdf)"
+description: "The @modelscript/powerworld package provides native parsing for PowerWorld-compatible .aux and IEEE Common Data Format (.cdf) power-flow cases, clean-room dynamic model catalogs, PSS/E RAW projection, and DAE lowering."
 ---
 
-# PowerWorld Simulator AUX & IEEE CDF (`.aux`, `.cdf`)
+# PowerWorld-Compatible AUX & IEEE CDF (`.aux`, `.cdf`)
 
 The `@modelscript/powerworld` package (`languages/powerworld`) provides native support for **PowerWorld Simulator** Auxiliary (`.aux`) files and **IEEE Common Data Format (CDF)** (`.cdf`) power-flow cases. It combines a native grammar parser, clean-room standard dynamic model schemas with WASM execution loaders, static electrical diagnostics, **PSS/E `.raw`** projection, and linear-memory `DAEBuilder` lowering.
 

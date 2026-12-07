@@ -301,6 +301,7 @@ function renderStaticWorkbench(): string {
     configurationDefaults: {
       "editor.codeLens": true,
       "editor.semanticHighlighting.enabled": true,
+      "workbench.iconTheme": "modelscript-file-icons",
       "security.workspace.trust.enabled": false,
       "security.workspace.trust.startupPrompt": "never",
       "security.workspace.trust.banner": "never",
@@ -373,6 +374,7 @@ function renderStaticWorkbench(): string {
   ];
   config.configurationDefaults = config.configurationDefaults || {};
   config.configurationDefaults["editor.codeLens"] = true;
+  config.configurationDefaults["workbench.iconTheme"] = "modelscript-file-icons";
   config.configurationDefaults["files.associations"] = ${JSON.stringify(DEFAULT_FILES_ASSOCIATIONS)};
   var requestedTheme = null;
   try {

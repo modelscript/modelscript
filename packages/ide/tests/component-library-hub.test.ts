@@ -24,7 +24,7 @@ describe("VS Code Component & Library Hub", () => {
     assert.ok(html.includes('data-mode="import"'), "Should include Import segmented tab");
     assert.ok(html.includes("Modelica.Electrical.Analog.Basic.Resistor"), "Should serialize Resistor component");
     assert.ok(html.includes("PlanarMechanics.Joints.Revolute"), "Should serialize Revolute component");
-    assert.equal(HUB_DOMAIN_FILTERS.length, 8, "Should define 8 crisp monochrome domain filters");
+    assert.equal(HUB_DOMAIN_FILTERS.length, 9, "Should define 9 crisp monochrome domain filters");
     assert.ok(HUB_GALLERY_COMPONENTS.length >= 28, "Should include 28+ curated schematic components");
 
     // Must not contain CSP-violating inline HTML event attributes

@@ -148,16 +148,20 @@ msx fmu BouncingBall BouncingBall.mo --fmi-version 3 --type cs --wasm --output B
 
 ## Step 5: Closed-Loop Calibration with an AI Agent (`@modelscript/mcp`)
 
-Suppose experimental drop-test telemetry shows a lower rebound height than `e = 0.7` predicts. With `@modelscript/mcp` connected to your AI assistant (see [AI Agents & MCP Workflows](./ai-agents.md)), the agent can invoke **`modelica_diff_calibrate`** or **`modelscript_closed_loop_synthesize`** to automatically fit `e` against your CSV data and re-verify `BouncingBallReq.sysml`:
+Suppose experimental drop-test telemetry shows a lower rebound height than `e = 0.7` predicts. With `@modelscript/mcp` connected to your AI assistant (see [AI Agents & MCP Workflows](./ai-agents.md)), the agent can load the library with **`modelica_load`** and invoke **`modelica_diff_calibrate`** or **`modelscript_closed_loop_synthesize`** to automatically fit `e` against your measurement series and re-verify `BouncingBallReq.sysml`:
 
 ```json
 {
   "tool": "modelica_diff_calibrate",
   "arguments": {
-    "modelName": "BouncingBall",
-    "sourceCode": "model BouncingBall ... end BouncingBall;",
-    "parameters": [{ "name": "e", "initial": 0.7, "min": 0.1, "max": 0.99 }],
-    "optimizer": "lbfgs",
+    "name": "BouncingBall",
+    "parameters": ["e"],
+    "parameterBounds": { "e": { "min": 0.1, "max": 0.99 } },
+    "initialGuess": { "e": 0.7 },
+    "measurements": {
+      "h": { "t": [0.0, 0.5, 1.0], "y": [1.0, 0.2, 0.45] }
+    },
+    "stopTime": 3.0,
     "maxIterations": 40
   }
 }

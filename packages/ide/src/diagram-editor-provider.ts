@@ -1026,6 +1026,8 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
       overflow: hidden;
       width: 100vw;
       height: 100vh;
+      background: var(--vscode-editor-background, #0d1117);
+      color: var(--vscode-foreground, #e6edf3);
     }
     #container {
       width: 100%;
@@ -1364,7 +1366,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
-      z-index: 500;
+      z-index: 1100;
       font-family: var(--vscode-font-family, sans-serif);
       font-size: 13px;
     }
@@ -1833,65 +1835,140 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
       color: #38bdf8;
     }
 
-    /* Always-visible floating Diagram Action Toolbar (Minimap, Flip, Rotate, Pin, 3D/VR Stage) */
-    #diagram-action-bar {
+    /* Landing-Page Parity: Viewport HUD (Bottom-Right) */
+    .diagram-glass-pill {
       position: absolute;
-      bottom: 14px;
-      left: 14px;
       z-index: 200;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 3px;
-      background: var(--vscode-editorWidget-background, rgba(30, 30, 34, 0.92));
+      gap: 2px;
+      height: 36px;
+      padding: 0 6px;
+      border-radius: 12px;
+      background: var(--vscode-editorWidget-background, rgba(22, 27, 34, 0.88));
       border: 1px solid var(--vscode-widget-border, rgba(255, 255, 255, 0.14));
-      border-radius: 10px;
-      padding: 4px 7px;
-      backdrop-filter: blur(12px);
-      box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.28);
       font-family: var(--vscode-font-family, sans-serif);
       font-size: 11px;
       user-select: none;
     }
-    .action-bar-btn {
+    #diagram-viewport-hud {
+      bottom: 16px;
+      right: 16px;
+      transition: right 0.2s ease-in-out;
+    }
+    #diagram-viewport-hud.panel-open {
+      right: 356px;
+    }
+    .vhud-btn {
       background: transparent;
-      color: var(--vscode-foreground, #cbd5e1);
-      border: 1px solid transparent;
-      border-radius: 6px;
-      padding: 4px 7px;
+      color: var(--vscode-descriptionForeground, #94a3b8);
+      border: none;
+      border-radius: 7px;
+      height: 26px;
+      padding: 0 6px;
       font-size: 11px;
       font-weight: 500;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 0.12s ease, color 0.12s ease;
     }
-    .action-bar-btn:hover:not(:disabled) {
-      background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
+    .vhud-icon-btn {
+      width: 26px;
+      padding: 0;
+    }
+    .vhud-pct-btn {
+      min-width: 48px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--vscode-foreground, #e2e8f0);
+    }
+    .vhud-btn:hover {
+      background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.08));
       color: var(--vscode-foreground, #ffffff);
     }
-    .action-bar-btn.active {
-      background: var(--vscode-button-background, #0284c7);
-      color: var(--vscode-button-foreground, #ffffff);
+    .vhud-btn.active {
+      background: rgba(8, 145, 178, 0.2);
+      color: #22d3ee;
     }
-    .action-bar-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-    .action-bar-btn-stage {
-      background: rgba(56, 189, 248, 0.14);
-      border-color: rgba(56, 189, 248, 0.35);
-      color: #38bdf8;
-    }
-    .action-bar-btn-stage:hover:not(:disabled) {
-      background: rgba(56, 189, 248, 0.28);
-      color: #7dd3fc;
-    }
-    .action-bar-divider {
+    .hud-pill-divider {
       width: 1px;
-      height: 16px;
+      height: 14px;
       background: var(--vscode-widget-border, rgba(148, 163, 184, 0.28));
-      margin: 0 2px;
+      margin: 0 3px;
+      flex-shrink: 0;
+    }
+    .vhud-menu-anchor {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .vhud-dropdown {
+      position: absolute;
+      bottom: calc(100% + 8px);
+      right: 0;
+      min-width: 170px;
+      background: var(--vscode-menu-background, #1e293b);
+      color: var(--vscode-menu-foreground, #e2e8f0);
+      border: 1px solid var(--vscode-menu-border, rgba(255, 255, 255, 0.14));
+      border-radius: 8px;
+      padding: 4px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+      display: none;
+      flex-direction: column;
+      gap: 1px;
+      z-index: 300;
+    }
+    .vhud-dropdown.open {
+      display: flex;
+    }
+    .vhud-dropdown-heading {
+      padding: 4px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--vscode-descriptionForeground, #94a3b8);
+    }
+    .vhud-dropdown-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      color: var(--vscode-menu-foreground, #e2e8f0);
+      cursor: pointer;
+    }
+    .vhud-dropdown-item:hover {
+      background: var(--vscode-menu-selectionBackground, #0284c7);
+      color: var(--vscode-menu-selectionForeground, #ffffff);
+    }
+    .vhud-dropdown-item.selected::before {
+      content: "✓";
+      margin-right: 4px;
+      font-size: 10px;
+    }
+    .vhud-dropdown-trailing {
+      font-size: 10px;
+      opacity: 0.65;
+      font-family: var(--vscode-editor-font-family, monospace);
+    }
+    .vhud-dropdown-divider {
+      height: 1px;
+      background: var(--vscode-menu-separatorBackground, rgba(148, 163, 184, 0.22));
+      margin: 3px 0;
     }
   </style>
 </head>
@@ -1915,17 +1992,36 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
   </div>
   <div id="wire-probe-tooltip"></div>
   <div id="pinned-scopes-container"></div>
-  <div id="diagram-action-bar" role="toolbar" aria-label="Diagram tools">
-    <button id="action-minimap" class="action-bar-btn" type="button" title="Toggle Minimap (M)">🗺 Minimap</button>
-    <div class="action-bar-divider"></div>
-    <button id="action-flip-h" class="action-bar-btn" type="button" title="Flip Selected Horizontal (H)" disabled>⇄ Flip H</button>
-    <button id="action-flip-v" class="action-bar-btn" type="button" title="Flip Selected Vertical (V)" disabled>⇅ Flip V</button>
-    <button id="action-rotate" class="action-bar-btn" type="button" title="Rotate Selected 90° (R)" disabled>↻ Rotate</button>
-    <div class="action-bar-divider"></div>
-    <button id="action-pin-plot" class="action-bar-btn" type="button" title="Pin Multi-Type Plot Widget for Selected" disabled>📈 Plot</button>
-    <button id="action-pin-sticky" class="action-bar-btn" type="button" title="Pin Live Sticky Value for Selected" disabled>📌 Value</button>
-    <div class="action-bar-divider"></div>
-    <button id="action-spatial-3d" class="action-bar-btn action-bar-btn-stage" type="button" title="Open 3D / VR Spatial Diagram Stage">🧊 3D / VR Stage</button>
+  <div id="diagram-viewport-hud" class="diagram-glass-pill" role="toolbar" aria-label="Viewport controls">
+    <button id="vhud-zoom-out" class="vhud-btn vhud-icon-btn" type="button" aria-label="Zoom Out" title="Zoom Out (Ctrl+-)">−</button>
+    <div class="vhud-menu-anchor">
+      <button id="vhud-zoom-pct" class="vhud-btn vhud-pct-btn" type="button" aria-label="Zoom level" title="Zoom presets / Reset to 100% (Ctrl+0)">100%</button>
+      <div id="vhud-zoom-menu" class="vhud-dropdown" role="menu">
+        <button class="vhud-dropdown-item" type="button" data-zoom="0.5">50%</button>
+        <button class="vhud-dropdown-item" type="button" data-zoom="0.75">75%</button>
+        <button class="vhud-dropdown-item" type="button" data-zoom="1">100% <span class="vhud-dropdown-trailing">Ctrl+0</span></button>
+        <button class="vhud-dropdown-item" type="button" data-zoom="1.5">150%</button>
+        <button class="vhud-dropdown-item" type="button" data-zoom="2">200%</button>
+        <div class="vhud-dropdown-divider"></div>
+        <button class="vhud-dropdown-item" type="button" data-zoom="fit">Zoom to Fit <span class="vhud-dropdown-trailing">Shift+1</span></button>
+      </div>
+    </div>
+    <button id="vhud-zoom-in" class="vhud-btn vhud-icon-btn" type="button" aria-label="Zoom In" title="Zoom In (Ctrl+=)">+</button>
+    <button id="vhud-zoom-fit" class="vhud-btn vhud-icon-btn" type="button" aria-label="Zoom to Fit" title="Zoom to Fit (Shift+1)">⛶</button>
+    <div class="hud-pill-divider"></div>
+    <div class="vhud-menu-anchor">
+      <button id="vhud-grid-btn" class="vhud-btn vhud-icon-btn" type="button" aria-label="Grid & Snapping Options" title="Grid & Snapping Options">⊞</button>
+      <div id="vhud-grid-menu" class="vhud-dropdown" role="menu">
+        <div class="vhud-dropdown-heading">Canvas Grid Style</div>
+        <button class="vhud-dropdown-item selected" type="button" data-grid-mode="doubleMesh">Double Mesh (CAD)</button>
+        <button class="vhud-dropdown-item" type="button" data-grid-mode="dot">Dot Matrix</button>
+        <button class="vhud-dropdown-item" type="button" data-grid-mode="mesh">Fine Mesh</button>
+        <button class="vhud-dropdown-item" type="button" data-grid-mode="none">Blank (No Grid)</button>
+        <div class="vhud-dropdown-divider"></div>
+        <button id="vhud-snap-toggle" class="vhud-dropdown-item selected" type="button">Snap to Grid <span class="vhud-dropdown-trailing" id="vhud-snap-state">ON</span></button>
+      </div>
+    </div>
+    <button id="vhud-minimap-btn" class="vhud-btn vhud-icon-btn" type="button" aria-label="Toggle Minimap" aria-pressed="false" title="Toggle Minimap (M)">🗺</button>
   </div>
   <div id="toolbar" style="display: none;">
     <span>Diagram View:</span>

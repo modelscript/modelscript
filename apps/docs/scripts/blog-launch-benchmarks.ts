@@ -8,7 +8,7 @@
  * on the current ModelScript build, writes JSON provenance + results to:
  *   apps/docs/.cache/blog-bench/launch-benchmarks.json
  * and emits self-contained SVG plots to:
- *   apps/docs/docs/public/blog/assets/2026-12-04-introducing-modelscript/
+ *   apps/docs/docs/public/blog/assets/2026-12-07-introducing-modelscript/
  *
  * Usage (from apps/docs):
  *   pnpm run blog:bench                    # Full suite (including OMC + MSL compat runs)
@@ -50,7 +50,7 @@ const __dirname = path.dirname(__filename);
 const docsRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(docsRoot, "../..");
 
-const POST_SLUG = "2026-12-04-introducing-modelscript";
+const POST_SLUG = "2026-12-07-introducing-modelscript";
 const benchCacheDir = path.join(docsRoot, ".cache", "blog-bench");
 const outJsonPath = path.join(benchCacheDir, "launch-benchmarks.json");
 const robotZonotopeOutPath = path.join(

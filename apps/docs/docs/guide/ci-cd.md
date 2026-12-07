@@ -70,22 +70,20 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install @modelscript/cli and start warm compiler daemon
-        run: |
-          npm install -g @modelscript/cli
-          msx daemon start
+      - name: Pull @modelscript/cli container image
+        run: docker pull ghcr.io/modelscript/cli-ce:latest
 
       - name: 1. Polyglot Static Linting
         run: |
-          msx lint ./models ./architecture --daemon
+          docker run --rm -v "$PWD:/work" -w /work ghcr.io/modelscript/cli-ce:latest lint ./models ./architecture
 
       - name: 2. Verify Cross-Language Digital Thread Links
         run: |
-          msx polyglot verify . --daemon
+          docker run --rm -v "$PWD:/work" -w /work ghcr.io/modelscript/cli-ce:latest polyglot verify .
 
       - name: 3. Formal Contract Verification (SARIF + JUnit)
         run: |
-          msx verify BrakingController models/BrakingController.mo \
+          docker run --rm -v "$PWD:/work" -w /work ghcr.io/modelscript/cli-ce:latest verify BrakingController models/BrakingController.mo \
             --format sarif \
             --report results.sarif \
             --daemon

@@ -462,6 +462,7 @@ const DOCS_ROUTE_PREFIXES = [
   // to the SPA `index.html` fallback and binary/JSON consumers receive HTML (`<!doctype …`).
   "/data",
   "/og",
+  "/wasm/mujoco",
 ];
 
 const DOCS_EXACT_PATHS = new Set([
@@ -469,8 +470,6 @@ const DOCS_EXACT_PATHS = new Set([
   "/docs",
   "/docs/",
   "/vp-icons.css",
-  "/llms.txt",
-  "/llms-full.txt",
   "/sitemap.xml",
   "/hashmap.json",
   "/modelscript-reference-manual.pdf",
@@ -506,6 +505,8 @@ function getMimeTypeForDocFile(filePath: string): string {
       return "font/woff";
     case ".woff2":
       return "font/woff2";
+    case ".wasm":
+      return "application/wasm";
     default:
       return "application/octet-stream";
   }
@@ -575,8 +576,6 @@ function unifiedDocsPlugin(): Plugin {
             !norm.includes("/public/blog/og/") &&
             !norm.includes("/public/data/") &&
             !norm.includes("/public/assets/slm-datasets/") &&
-            !norm.endsWith("/public/llms.txt") &&
-            !norm.endsWith("/public/llms-full.txt") &&
             !norm.endsWith("/public/modelscript-reference-manual.pdf") &&
             !norm.includes("/public/blog/rss.xml") &&
             !norm.includes("/public/blog/atom.xml") &&
@@ -655,7 +654,12 @@ function unifiedDocsPlugin(): Plugin {
           }
         }
 
-        if (rawUrl.startsWith("/assets/docs-editor/") || rawUrl.startsWith("/lsp/") || rawUrl.startsWith("/data/")) {
+        if (
+          rawUrl.startsWith("/assets/docs-editor/") ||
+          rawUrl.startsWith("/lsp/") ||
+          rawUrl.startsWith("/data/") ||
+          rawUrl.startsWith("/wasm/mujoco/")
+        ) {
           res.statusCode = 404;
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
           res.end("Not found");
@@ -970,6 +974,15 @@ export default defineConfig({
         {
           src: "../../packages/simulate/src/wasm/sundials.wasm",
           dest: "wasm",
+        },
+        // MuJoCo WASM runtime and ES module glue for 6-DOF Physical AI browser rollouts
+        {
+          src: "../docs/docs/public/wasm/mujoco/mujoco.js",
+          dest: "wasm/mujoco",
+        },
+        {
+          src: "../docs/docs/public/wasm/mujoco/mujoco.wasm",
+          dest: "wasm/mujoco",
         },
       ].filter((t) => {
         if (t.content !== undefined) return true;

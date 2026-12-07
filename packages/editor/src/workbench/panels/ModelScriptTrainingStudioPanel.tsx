@@ -43,7 +43,7 @@ import {
 } from "./ModelScriptLifecycleStudioSections";
 import { RecipeComposerDagView } from "./RecipeComposerDagView";
 import { RlvrRolloutReplaySection, type RlvrRolloutReplaySectionProps } from "./RlvrRolloutReplaySection";
-import { WebGpuSlmStudioSection } from "./WebGpuSlmStudioSection";
+import { WebGpuSlmStudioSection, type PendingRlvrForkRequest } from "./WebGpuSlmStudioSection";
 
 export type ComputeDialPreset = "fast-m0" | "auto-escalate" | "certified-m32";
 
@@ -358,6 +358,10 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
   const [evalBeforeText, setEvalBeforeText] = useState("");
   const [evalAfterText, setEvalAfterText] = useState("");
   const [selectedFlippedCaseId, setSelectedFlippedCaseId] = useState<string | null>(null);
+
+  // Live Harness RLVR traces & Turn Fork handoff state
+  const [pendingForkRequest, setPendingForkRequest] = useState<PendingRlvrForkRequest | null>(null);
+  const [liveHarnessTraces, setLiveHarnessTraces] = useState<unknown[]>([]);
 
   const defaultProseSpec = useMemo(
     () => buildDefaultEngineeringSpec(sourceCode, dialect, documentUri, effectiveHypergraph),
@@ -858,6 +862,10 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
             apiBaseUrl={apiBaseUrl}
             colorMode={colorMode}
             onModelRegistered={onModelRegistered}
+            onLoadSource={onLoadExampleSource}
+            onHarnessTracesChange={setLiveHarnessTraces}
+            pendingForkRequest={pendingForkRequest}
+            onForkHandled={() => setPendingForkRequest(null)}
           />
         )}
 
@@ -1131,8 +1139,14 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
               dialect={dialect}
               documentUri={documentUri}
               onLoadExampleSource={onLoadExampleSource}
+              onForkFromTurn={(turn, editedCode) => {
+                onLoadExampleSource?.(editedCode, dialect, documentUri);
+                setPendingForkRequest({ stepIndex: turn.stepIndex, codeSnapshot: editedCode, nonce: Date.now() });
+                setActiveTab("slm");
+              }}
               onPreview3dRollout={onPreview3dRollout}
               rewards={rewards}
+              liveHarnessTraces={liveHarnessTraces}
               palette={{ border, bg, bgSubtle, fg, fgMuted, accent, isDark }}
             />
           </>

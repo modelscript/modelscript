@@ -40,6 +40,20 @@ export interface RlvrPromptCase {
   envId: string;
   seed: number;
   prompt: string;
+  dialect?: string | undefined;
+  publicFiles?: Record<string, string> | undefined;
+  hiddenFiles?: Record<string, string> | undefined;
+  corners?:
+    | readonly {
+        cornerId: string;
+        seedOffset?: number | undefined;
+        paramOverrides?: Record<string, number> | undefined;
+        weight?: number | undefined;
+      }[]
+    | undefined;
+  skills?: Record<string, string> | undefined;
+  requiredSymbols?: readonly string[] | undefined;
+  editablePaths?: readonly string[] | undefined;
 }
 
 export interface RlvrVerifierResult {

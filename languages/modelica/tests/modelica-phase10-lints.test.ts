@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Context } from "../src/context.js";
 import { getModelicaErrorCodeDef, ModelicaErrorCode } from "../src/errors.js";
+import { checkStructuralDaeSingularity } from "../src/lsp-formal-validator.js";
 import { NodeFileSystem } from "./node-filesystem.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -124,6 +125,65 @@ end MixedClkMsg;
     }
     for (const canonicalCode of [4047, 4000, 4037, 4036, 4005]) {
       assert.ok(getModelicaErrorCodeDef(canonicalCode), `Expected canonical M${canonicalCode} registered`);
+    }
+  });
+
+  it("suppresses cascading M4154 and M7102 when an equation references an undeclared variable, while keeping genuine M7102", async () => {
+    const undeclaredSrc = `
+model Test
+  Real x;
+equation
+  x = 10;
+  y = 10;
+end Test;
+`;
+    const ctx1 = makeContext(undeclaredSrc, "undeclared_balance.mo");
+    const lints1 = await ctx1.queryEngine.runAllLintsAsync();
+    const m4154_1 = lints1.filter((d) => d.code === 4154);
+    assert.equal(
+      m4154_1.length,
+      0,
+      `M4154 should be suppressed when undeclared variable 'y' accounts for the equation deficit: ${JSON.stringify(m4154_1)}`,
+    );
+
+    const arena1 = ctx1.flattenArena("Test");
+    try {
+      const sing1 = checkStructuralDaeSingularity(arena1, "Test");
+      assert.equal(
+        sing1,
+        null,
+        `M7102 should be suppressed when unmatched equation references undeclared 'y': ${JSON.stringify(sing1)}`,
+      );
+    } finally {
+      arena1.free?.();
+    }
+
+    const overDetSrc = `
+model OverDet
+  Real x;
+equation
+  x = 10;
+  x = 20;
+end OverDet;
+`;
+    const ctx2 = makeContext(overDetSrc, "over_det.mo");
+    const lints2 = await ctx2.queryEngine.runAllLintsAsync();
+    const m4154_2 = lints2.filter((d) => d.code === 4154);
+    assert.equal(m4154_2.length, 1, `Genuine over-determined model must still emit M4154: ${JSON.stringify(m4154_2)}`);
+
+    const arena2 = ctx2.flattenArena("OverDet");
+    try {
+      const sing2 = checkStructuralDaeSingularity(arena2, "OverDet");
+      assert.ok(
+        sing2 && sing2.code === "M7102",
+        `Genuine over-determined model must emit M7102: ${JSON.stringify(sing2)}`,
+      );
+      assert.ok(
+        Array.isArray(sing2.unmatchedEqIdxs) && sing2.unmatchedEqIdxs.length >= 1,
+        `Expected unmatchedEqIdxs on M7102 result: ${JSON.stringify(sing2)}`,
+      );
+    } finally {
+      arena2.free?.();
     }
   });
 });

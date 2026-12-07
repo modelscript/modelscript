@@ -257,6 +257,7 @@ export {
   type MateOverlay3DProps,
 } from "./MateOverlay3D";
 export {
+  buildArm6DofCadComponents,
   buildMujocoAnimationBindings,
   buildMujocoGhostSamples,
   buildSpaceKeepOutBarrierShells,
@@ -268,12 +269,19 @@ export {
   type ThreeMujocoPose,
 } from "./mujoco-animator";
 export {
+  disposeMujocoWorker,
   forkMujocoRolloutWithWrench,
+  pokeArm6DofWrenchAsync,
   runMujocoRolloutAsync,
+  trainMujocoPolicyAsync,
+  verifyMujocoPolicyAsync,
+  type MujocoArm6DofPolicySpec,
   type MujocoRolloutBundleResult,
   type MujocoWrenchForkOptions,
   type MujocoWrenchForkResult,
+  type VerifyMujocoPolicyBundle,
 } from "./mujoco-local-runner";
+export type { MujocoWasmLoadStatus } from "./mujoco.worker";
 export {
   oddTubeToReachabilitySegments,
   type OddReachabilityAdapterOptions,

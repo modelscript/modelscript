@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { RequestHandler } from "express";
 import fs from "node:fs";
 import path from "node:path";
 
 import type { LibraryDatabase } from "../../database.js";
 import type { JobQueue } from "../../jobs.js";
+import { canUserAccessPackage, optionalAuth } from "../../middleware/auth-middleware.js";
 import type { LibraryStorage } from "../../storage.js";
 import { isSafeFederatedNodeHost } from "../../util/federated-package.js";
 import { safePublicFetch } from "../../util/ssrf.js";
+import { extractPkgAndVersion, isScopeInvalid } from "../packages-compliance.js";
 
 export const PERSONA_DOMAIN_AFFINITY: Record<string, string[]> = {
   physical_systems: [
@@ -228,4 +231,30 @@ export function injectPackageLabelIfBare(svg: string, className: string): string
   const textElement = `<g class="package-label"><text x="${centerX}" y="${centerY}" font-family="'Open Sans', 'Helvetica Neue', Arial, sans-serif" font-size="${fontSize}" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="#333333">${escaped}</text></g>`;
 
   return svg.replace(/<\/svg\s*>/i, `${textElement}</svg>`);
+}
+
+/**
+ * Middleware enforcing package ACL, Space visibility, and quarantine controls
+ * across package-scoped REST routes.
+ */
+export function createPackageAccessGuard(database: LibraryDatabase): RequestHandler {
+  return (req, res, next) => {
+    if (isScopeInvalid(req)) {
+      next("route");
+      return;
+    }
+    req.database = req.database ?? database;
+    const { name, version } = extractPkgAndVersion(req);
+    if (!name) {
+      next();
+      return;
+    }
+    optionalAuth(req, res, () => {
+      if (!canUserAccessPackage(database, name, req.user, version || undefined)) {
+        res.status(404).json({ error: `Package "${name}${version ? `@${version}` : ""}" not found` });
+        return;
+      }
+      next();
+    });
+  };
 }

@@ -1,9 +1,9 @@
 ---
-title: "RTDS RSCAD Real-Time Digital Simulator Drafts (.dft, .rtds)"
-description: "The @modelscript/rtds package provides native parsing, clean-room EMT component catalogs, static diagnostics, DAE lowering, ATP-EMTP projection, and TGG synchronization for RTDS RSCAD (.dft, .rtds) drafts."
+title: "RTDS / RSCAD-Compatible Real-Time Simulator Drafts (.dft, .rtds)"
+description: "The @modelscript/rtds package provides native parsing, clean-room EMT component catalogs, static diagnostics, DAE lowering, ATP-EMTP projection, and TGG synchronization for RTDS RSCAD-compatible (.dft, .rtds) drafts."
 ---
 
-# RTDS RSCAD Real-Time Digital Simulator Drafts (`.dft`, `.rtds`)
+# RTDS / RSCAD-Compatible Real-Time Simulator Drafts (`.dft`, `.rtds`)
 
 The `@modelscript/rtds` package (`languages/rtds`) provides native support for **RTDS Technologies RSCAD** real-time electromagnetic transient (EMT) hardware-in-the-loop draft files (`.dft`, `.rtds`). It parses subsystem components, control blocks, and time-step settings, lowers circuits into `DAEBuilder`, and projects drafts to **ATP-EMTP (`.atp`)**.
 

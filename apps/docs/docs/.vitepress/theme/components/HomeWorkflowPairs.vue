@@ -80,7 +80,7 @@ requirement REQ_BRAKE_01 : REQ_BRAKE_01_Def;`,
     icon: "workflow",
     title: "Proprietary Block Diagrams to Open DAEs",
     description:
-      "Liberate vendor-locked MathWorks Simulink block diagrams into open, portable Modelica equations. Retain discrete states, continuous transfer functions, and bus routing without runtime license servers.",
+      "Translate Simulink-compatible (.slx / .mdl) block diagrams into open, portable Modelica equations. Retain discrete states, continuous transfer functions, and bus routing without desktop runtime dependencies.",
     command: "msx simulink to-modelica SuspensionControl.slx --out=Suspension.mo",
     sourceFileName: "SuspensionControl.slx (blockDiagram.xml)",
     sourceLang: "xml",

@@ -1,6 +1,6 @@
 # @modelscript/runtime
 
-Core runtime engine, linear-memory WebAssembly DAE arena, Salsa incremental query engine, structural analysis kernels, 19-oracle Nelson-Oppen theory coordinator, and formal verification framework for ModelScript.
+Core runtime engine, linear-memory WebAssembly DAE arena, Salsa incremental query engine, structural analysis kernels, 26-oracle Nelson-Oppen theory coordinator, and formal verification framework for ModelScript.
 
 ---
 
@@ -43,9 +43,9 @@ Located under `src/analysis/` and `src/dae/`:
 
 ---
 
-## 4. 19-Oracle Nelson-Oppen `SemanticTheoryCoordinator`
+## 4. 26-Oracle Nelson-Oppen `SemanticTheoryCoordinator`
 
-Located at `src/formal/theory_coordinator.ts` and `src/formal/oracles/`, cross-domain verification is orchestrated by a generalized **Nelson-Oppen multi-solver** that exchanges shared variable equalities (`SharedEquality`), tightened numeric intervals, congruence closures, and learned conflict clauses (`ConflictClause`) across **19 domain theory oracles**:
+Located at `src/formal/theory_coordinator.ts` and `src/formal/oracles/`, cross-domain verification is orchestrated by a generalized **Nelson-Oppen multi-solver** that exchanges shared variable equalities (`SharedEquality`), tightened numeric intervals, congruence closures, and learned conflict clauses (`ConflictClause`) across **26 domain theory oracles**:
 
 | Oracle                      | Domain              | Responsibility                                                                                                                        |
 | --------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

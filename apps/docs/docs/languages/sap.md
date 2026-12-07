@@ -1,9 +1,9 @@
 ---
-title: "SAP IV / SAP2000 (.sap)"
+title: "SAP IV / SAP2000-Compatible Structural FEA (.sap)"
 description: "Structural Analysis Program frame/shell finite-element decks"
 ---
 
-# SAP IV / SAP2000 (`.sap`)
+# SAP IV / SAP2000-Compatible Structural FEA (`.sap`)
 
 **Package:** `@modelscript/sap` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sap`
 

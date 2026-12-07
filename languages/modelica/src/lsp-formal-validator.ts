@@ -16,6 +16,7 @@ import {
   type ArenaBltResult,
   ArenaDAEPrinter,
   type DAEBuilder,
+  ExprKind,
   initBltWasm,
   type ModelicaThreadBinding,
   type NumericalInterval,
@@ -57,6 +58,8 @@ export type ModelicaDaeVerificationIssue = (
 ) & {
   eqIdx?: number | undefined;
   eqText?: string | undefined;
+  unmatchedEqIdxs?: number[] | undefined;
+  unmatchedEqTexts?: string[] | undefined;
   interval?: unknown;
   standardClause?: string | undefined;
   margin?: number | undefined;
@@ -69,6 +72,99 @@ export interface StructuralDaeSingularityResult {
   message: string;
   eqIdx: number;
   eqText: string;
+  unmatchedEqIdxs?: number[] | undefined;
+  unmatchedEqTexts?: string[] | undefined;
+}
+
+function isBuiltinOrEnumName(name: string): boolean {
+  return (
+    name === "time" ||
+    name.startsWith("StateSelect.") ||
+    name.startsWith("AssertionLevel.") ||
+    name.startsWith("Modelica.") ||
+    name.startsWith("$OMC$")
+  );
+}
+
+/**
+ * Returns true if the given equation references an identifier (`ExprKind.Name`)
+ * that is absent from `arena`'s variable/parameter table (e.g., an undeclared
+ * variable already diagnosed by `M2002`).
+ */
+export function equationHasUndeclaredName(arena: DAEBuilder, eqIdx: number): boolean {
+  const stack: number[] = [arena.getEqLhs(eqIdx), arena.getEqRhs(eqIdx)];
+  const visited = new Set<number>();
+  while (stack.length > 0) {
+    const exprId = stack.pop()!;
+    if (exprId < 0 || visited.has(exprId)) continue;
+    visited.add(exprId);
+    const kind = arena.getExprKind(exprId);
+    switch (kind) {
+      case ExprKind.Name: {
+        const nameId = arena.getExprData1(exprId);
+        if (arena.lookupVariable(nameId) >= 0) break;
+        const resolved = arena.interner?.resolve(nameId);
+        if (!resolved) break;
+        if (arena.getVarIdxByName(resolved) >= 0) break;
+        if (!isBuiltinOrEnumName(resolved)) return true;
+        break;
+      }
+      case ExprKind.Der:
+      case ExprKind.Pre:
+        stack.push(arena.getExprData1(exprId));
+        break;
+      case ExprKind.Binary:
+      case ExprKind.TensorMatMul:
+      case ExprKind.Delay:
+        stack.push(arena.getExprLeft(exprId), arena.getExprRight(exprId));
+        break;
+      case ExprKind.Unary:
+      case ExprKind.Negate:
+      case ExprKind.TensorBroadcast:
+      case ExprKind.TensorReduce:
+      case ExprKind.TensorMap: {
+        const left = arena.getExprLeft(exprId);
+        stack.push(left >= 0 ? left : arena.getExprData1(exprId));
+        break;
+      }
+      case ExprKind.IfElse:
+      case ExprKind.Range:
+        stack.push(arena.getExprData1(exprId), arena.getExprLeft(exprId), arena.getExprRight(exprId));
+        break;
+      case ExprKind.Call:
+      case ExprKind.ArrayCtor:
+      case ExprKind.Tuple: {
+        const rightVal = arena.getExprRight(exprId);
+        const data1Val = arena.getExprData1(exprId);
+        const count = kind === ExprKind.Call ? rightVal : rightVal > 0 ? rightVal : data1Val;
+        const first = arena.getExprLeft(exprId);
+        if (count > 0 && first >= 0) {
+          stack.push(first);
+          for (let j = 1; j < count; j++) {
+            const slotIdx = exprId + j;
+            if (slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple) {
+              stack.push(arena.getExprLeft(slotIdx));
+            }
+          }
+        }
+        break;
+      }
+      case ExprKind.Subscript: {
+        stack.push(arena.getExprData1(exprId));
+        const subCount = Math.max(1, arena.getExprRight(exprId));
+        const firstSub = arena.getExprLeft(exprId);
+        for (let i = 0; i < subCount && exprId + i < arena.exprCount; i++) {
+          const subExpr = i === 0 ? firstSub : arena.getExprLeft(exprId + i);
+          if (subExpr >= 0 && subExpr !== 0xffffffff) stack.push(subExpr);
+        }
+        break;
+      }
+      case ExprKind.TensorSlice:
+        stack.push(arena.getExprData1(exprId), arena.getExprLeft(exprId));
+        break;
+    }
+  }
+  return false;
 }
 
 function printArenaExprForDiag(arena: DAEBuilder, exprId: number): string {
@@ -101,16 +197,16 @@ export function checkStructuralDaeSingularity(
     const indexAnalysis = analyzeStructuralDaeIndex(arena, stateVars && stateVars.size > 0 ? stateVars : undefined);
     const sig = indexAnalysis.signatureMatrix;
     if (sig.matchingSkipped) return null;
-    const unmatchedEqs = sig.eqIdxs.filter((_, row) => sig.rowMatch[row] === -1);
+    const rawUnmatchedEqs = sig.eqIdxs.filter((_, row) => sig.rowMatch[row] === -1);
+    const unmatchedEqs = rawUnmatchedEqs.filter((eqIdx) => !equationHasUndeclaredName(arena, eqIdx));
     if (unmatchedEqs.length === 0) return null;
 
     const unmatchedVars = sig.varIdxs.filter((_, col) => sig.colMatch[col] === -1);
     const firstEq = unmatchedEqs[0]!;
-    const eqText = printArenaEqForDiag(arena, firstEq);
-    const eqPreview = unmatchedEqs
-      .slice(0, 3)
-      .map((e) => printArenaEqForDiag(arena, e))
-      .join("; ");
+    const unmatchedEqIdxs = unmatchedEqs.slice(0, 5);
+    const unmatchedEqTexts = unmatchedEqIdxs.map((e) => printArenaEqForDiag(arena, e));
+    const eqText = unmatchedEqTexts[0]!;
+    const eqPreview = unmatchedEqTexts.slice(0, 3).join("; ");
 
     if (unmatchedVars.length > 0) {
       const varPreview = unmatchedVars
@@ -123,6 +219,8 @@ export function checkStructuralDaeSingularity(
         message: ModelicaErrorCode.FORMAL_STRUCTURALLY_SINGULAR.message(className, detail),
         eqIdx: firstEq,
         eqText,
+        unmatchedEqIdxs,
+        unmatchedEqTexts,
       };
     }
 
@@ -131,6 +229,8 @@ export function checkStructuralDaeSingularity(
       message: ModelicaErrorCode.FORMAL_OVER_DETERMINED_SUBSYSTEM.message(className, eqPreview),
       eqIdx: firstEq,
       eqText,
+      unmatchedEqIdxs,
+      unmatchedEqTexts,
     };
   } catch {
     return null;
@@ -162,6 +262,79 @@ function findCstNodesByType(
   };
   visit(root);
   return out;
+}
+
+/**
+ * Finds the CST `class_definition` node matching `className` (or spanning `[startOffset, endOffset]`).
+ */
+export function findClassCstNode(
+  rootCst: FormalValidatorCstNode | null | undefined,
+  className?: string | null,
+  startOffset?: number,
+  endOffset?: number,
+): FormalValidatorCstNode | null {
+  if (!rootCst) return null;
+  const classNodes = findCstNodesByType(rootCst, "class_definition");
+  for (const cNode of classNodes) {
+    if (className) {
+      const idNode = findCstNodesByType(cNode, "identifier")[0];
+      if (idNode?.text === className) return cNode;
+    }
+    if (
+      startOffset !== undefined &&
+      endOffset !== undefined &&
+      cNode.startIndex !== undefined &&
+      cNode.endIndex !== undefined &&
+      cNode.startIndex <= startOffset &&
+      cNode.endIndex >= endOffset
+    ) {
+      return cNode;
+    }
+  }
+  return null;
+}
+
+function collectClassEquationNodes(classCst: FormalValidatorCstNode): FormalValidatorCstNode[] {
+  const eqNodes: FormalValidatorCstNode[] = [];
+  const visit = (n: FormalValidatorCstNode | null | undefined) => {
+    if (!n) return;
+    if (n !== classCst && n.type === "class_definition") return;
+    if (n.type === "equation_section") {
+      if ((n.text ?? "").trimStart().startsWith("initial")) return;
+      for (const c of n.children ?? []) {
+        if (
+          c.type &&
+          c.type !== "equation_section" &&
+          c.type !== "annotation_clause" &&
+          c.type !== ";" &&
+          c.type !== "equation"
+        ) {
+          eqNodes.push(c);
+        }
+      }
+      return;
+    }
+    for (const c of n.children ?? []) visit(c);
+  };
+  visit(classCst);
+  return eqNodes;
+}
+
+/**
+ * Resolves the byte/character span of the `eqIdx`-th non-initial equation in `classCst`.
+ */
+export function findEquationSpanFromCst(
+  classCst: FormalValidatorCstNode | null | undefined,
+  eqIdx: number,
+): { startOffset: number; endOffset: number } | null {
+  if (!classCst || eqIdx < 0) return null;
+  const eqNodes = collectClassEquationNodes(classCst);
+  if (eqIdx >= eqNodes.length) return null;
+  const targetEq = eqNodes[eqIdx]!;
+  if (targetEq.startIndex === undefined) return null;
+  const startOffset = targetEq.startIndex;
+  const endOffset = Math.max(startOffset + 1, targetEq.endIndex ?? startOffset + 1);
+  return { startOffset, endOffset };
 }
 
 export interface ModelicaLspDiagnostic {
@@ -690,6 +863,8 @@ export async function validateModelicaDaeReachability(
                   severity: "definite",
                   eqIdx: structuralSingularity.eqIdx,
                   eqText: structuralSingularity.eqText,
+                  unmatchedEqIdxs: structuralSingularity.unmatchedEqIdxs,
+                  unmatchedEqTexts: structuralSingularity.unmatchedEqTexts,
                   message: structuralSingularity.message,
                 },
               ]
@@ -856,23 +1031,7 @@ export async function validateModelicaDaeReachability(
       const rawClassEnd = cls.endOffset;
       const classEnd = rawClassEnd > classStart ? rawClassEnd : text.length;
       const body = text.slice(classStart, classEnd);
-      let classCst: FormalValidatorCstNode | null = null;
-      if (rootCst && findCstNodesByType) {
-        const classNodes = findCstNodesByType(rootCst, "class_definition");
-        for (const cNode of classNodes) {
-          const idNode = findCstNodesByType(cNode, "identifier")[0];
-          if (
-            idNode?.text === cls.name ||
-            (cNode.startIndex !== undefined &&
-              cNode.endIndex !== undefined &&
-              cNode.startIndex <= classStart &&
-              cNode.endIndex >= classEnd)
-          ) {
-            classCst = cNode;
-            break;
-          }
-        }
-      }
+      const classCst = findClassCstNode(rootCst, cls.name, classStart, classEnd);
 
       for (const issue of record.issues) {
         let issueOffset = classStart;
@@ -885,18 +1044,29 @@ export async function validateModelicaDaeReachability(
             issueOffset = classStart + eqPos;
             issueLength = issue.eqText.length;
             foundLoc = true;
-          } else {
-            const lhsPart = issue.eqText.split("=")[0]?.trim();
-            if (lhsPart) {
-              const eqSectionStart = body.indexOf("equation");
-              const searchStart = eqSectionStart >= 0 ? eqSectionStart : 0;
-              const lhsPos = body.indexOf(lhsPart, searchStart);
-              if (lhsPos !== -1) {
-                const semiPos = body.indexOf(";", lhsPos);
-                issueOffset = classStart + lhsPos;
-                issueLength = semiPos !== -1 ? semiPos - lhsPos + 1 : lhsPart.length;
-                foundLoc = true;
-              }
+          }
+        }
+
+        if (!foundLoc && classCst && typeof issue.eqIdx === "number" && issue.eqIdx >= 0) {
+          const cstSpan = findEquationSpanFromCst(classCst, issue.eqIdx);
+          if (cstSpan) {
+            issueOffset = cstSpan.startOffset;
+            issueLength = cstSpan.endOffset - cstSpan.startOffset;
+            foundLoc = true;
+          }
+        }
+
+        if (!foundLoc && issue.eqText) {
+          const lhsPart = issue.eqText.split("=")[0]?.trim();
+          if (lhsPart) {
+            const eqSectionStart = body.indexOf("equation");
+            const searchStart = eqSectionStart >= 0 ? eqSectionStart : 0;
+            const lhsPos = body.indexOf(lhsPart, searchStart);
+            if (lhsPos !== -1) {
+              const semiPos = body.indexOf(";", lhsPos);
+              issueOffset = classStart + lhsPos;
+              issueLength = semiPos !== -1 ? semiPos - lhsPos + 1 : lhsPart.length;
+              foundLoc = true;
             }
           }
         }
@@ -1002,7 +1172,33 @@ export async function validateModelicaDaeReachability(
           issueKind === "unused_variable";
         const isStructuralCode = issueKind === "M7101" || issueKind === "M7102";
         let relatedInformation: ModelicaLspDiagnostic["relatedInformation"];
-        if (issue.varName && issue.eqText && classCst && findCstNodesByType) {
+        if (isStructuralCode) {
+          const rels: NonNullable<ModelicaLspDiagnostic["relatedInformation"]> = [];
+          const otherIdxs = issue.unmatchedEqIdxs ?? [];
+          const otherTexts = issue.unmatchedEqTexts ?? [];
+          for (let i = 0; i < otherIdxs.length; i++) {
+            const eqIdx = otherIdxs[i]!;
+            if (eqIdx === issue.eqIdx) continue;
+            const span = findEquationSpanFromCst(classCst, eqIdx);
+            if (span) {
+              rels.push({
+                message: `Conflicting unmatched equation '${otherTexts[i] ?? `#${eqIdx + 1}`}'.`,
+                uri: effectiveUri,
+                startOffset: span.startOffset,
+                endOffset: span.endOffset,
+              });
+            }
+          }
+          if (rels.length === 0 && classStart >= 0) {
+            rels.push({
+              message: `Structural balance checked on class '${cls.name}'.`,
+              uri: effectiveUri,
+              startOffset: classStart,
+              endOffset: Math.min(classEnd, classStart + Math.max(1, cls.name.length + 6)),
+            });
+          }
+          if (rels.length > 0) relatedInformation = rels;
+        } else if (issue.varName && issue.eqText && classCst && findCstNodesByType) {
           const cleanVar = unwrapDerName(issue.varName);
           const targetName = cleanVar.includes(".") ? cleanVar.split(".")[0]! : cleanVar;
           for (const cd of findCstNodesByType(classCst, "component_declaration")) {

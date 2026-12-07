@@ -393,7 +393,7 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
         <a href="/architecture/overview">Architecture overview <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
         <a href="/algorithms/overview">Algorithms catalog <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
         <a href="/modelscript-reference-manual.pdf" target="_blank" rel="noopener">
-          PDF reference manual <MsIcon name="download" :size="14" :stroke="2" />
+          PDF reference manual (39 MB) <MsIcon name="download" :size="14" :stroke="2" />
         </a>
       </div>
     </div>

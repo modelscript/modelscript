@@ -22,7 +22,7 @@ Start free with the open-source **Community Edition** (`AGPL-3.0-or-later`), or 
 
 ### Public, University & Open-Source Research Labs
 
-University principal investigators, graduate labs, and open-weights Physical AI groups can run the full compiler, 93 clean-room standard libraries, 22-oracle formal verifier, `msx dataset` compiler, `@modelscript/webgpu-slm`, and `modelscript-rlvr` (`veRL` / `TRL` / `GRPO`) on campus workstations and Slurm clusters at **$0** under `AGPL-3.0-or-later`. To request early academic preview access to **ModelScript Commons** certified pre-train/post-train datasets and `sealed_test` RLVR benchmark suites, email [contact@modelscript.org](mailto:contact@modelscript.org?subject=%5BAcademic%20Preview%5D%20ModelScript%20Commons).
+University principal investigators, graduate labs, and open-weights Physical AI groups can run the full compiler, {{metrics.cleanroomStdlibs}} clean-room standard libraries, {{metrics.theoryOracles}}-oracle formal verifier, `msx ml-dataset` compiler, `@modelscript/webgpu-slm`, and `modelscript-rlvr` (`veRL` / `TRL` / `GRPO`) on campus workstations and Slurm clusters at **$0** under `AGPL-3.0-or-later`. To request early academic preview access to **ModelScript Commons** certified pre-train/post-train datasets and `sealed_test` RLVR benchmark suites, email [contact@modelscript.org](mailto:contact@modelscript.org?subject=%5BAcademic%20Preview%5D%20ModelScript%20Commons).
 
 ---
 
@@ -32,7 +32,7 @@ Evaluate the Enterprise Edition against your own engineering repositories, regul
 
 ### Track 1: Air-Gapped CI/CD & Compliance Gatekeeper Pilot (Enterprise Appliance)
 
-Designed for regulated utilities, defense primes, automotive OEMs, and medical device teams operating inside isolated enclaves (`AIRGAP_ENFORCED=true`):
+Designed for regulated utilities, aerospace teams, automotive OEMs, and medical device teams operating inside isolated enclaves (`AIRGAP_ENFORCED=true`):
 
 - **Week 1 — Zero-Egress Appliance Deployment:** Deploy the self-contained `ghcr.io/modelscript/appliance` bundle via Docker Compose or Kubernetes (`ee/deploy/`) with your offline Ed25519 evaluation license key and internal OIDC/SAML identity provider.
 - **Week 2 — Scoped CI Workload Tokens:** Mint repository-restricted HMAC-SHA256 CI service tokens (`POST /api/v1/ee/ci-tokens/mint`) with `ci:gate`, `airgap:verify`, and `dossier:read` scopes for your internal GitLab CI or GitHub Enterprise runners.
@@ -54,11 +54,11 @@ See the [HPC Batch Sweeps](/guide/hpc-batch-sweeps) guide for sweep templates, s
 
 ### Track 3: Sovereign Physical AI Dataset & RLVR Factory Pilot (Enterprise Appliance + Slurm/GPU)
 
-Designed for national laboratories, defense R&D centers, utilities, semiconductor fabs, and OEM AI teams turning proprietary or classified archives into internal foundation models and domain SLMs (`AIRGAP_ENFORCED=true`):
+Designed for national laboratories, utilities, semiconductor fabs, and OEM AI teams turning proprietary or classified archives into internal foundation models and domain SLMs (`AIRGAP_ENFORCED=true`):
 
 - **Week 1 — Zero-Egress Enclave & Clean-Room Bundle:** Deploy `modelscript-appliance` and isolated `hpc-worker` nodes inside your air-gapped Kubernetes or Docker perimeter alongside a SHA-256 verified `msx ci airgap-bundle --preset stdlib-core` volume.
-- **Week 2 — 4-Gate Vault Compilation & Decontamination:** Run `msx dataset compile` and `msx dataset audit` across legacy internal `.mo`, `.sysml`, `.raw`, `.pscx`, `.step`, `.slx`, and `.cir` repositories—filtering syntax/unit/SMT errors, quarantining evaluation leaks, and emitting MLCommons Croissant lineage manifests with tenant `allowPretrain` / `allowPosttrain` policies.
-- **Week 3 — Multi-Worker Anti-Hack RLVR Loop:** Launch headless `msx rlvr-serve` pools across internal Slurm/GPU nodes connected to your PyTorch `veRL`, `TRL`, `GRPO`, or `modelscript-trainer` Dynamic-$m$ Zonotope pipeline—scoring candidate edits with 22 Nelson-Oppen theory oracles and hidden-corner Zonotope safety gates.
+- **Week 2 — 4-Gate Vault Compilation & Decontamination:** Run `msx ml-dataset compile` and `msx ml-dataset audit` across legacy internal `.mo`, `.sysml`, `.raw`, `.pscx`, `.step`, `.slx`, and `.cir` repositories—filtering syntax/unit/SMT errors, quarantining evaluation leaks, and emitting MLCommons Croissant lineage manifests with tenant `allowPretrain` / `allowPosttrain` policies.
+- **Week 3 — Multi-Worker Anti-Hack RLVR Loop:** Launch headless `msx rlvr-serve` pools across internal Slurm/GPU nodes connected to your PyTorch `veRL`, `TRL`, `GRPO`, or `modelscript-trainer` Dynamic-$m$ Zonotope pipeline—scoring candidate edits with {{metrics.theoryOracles}} Nelson-Oppen theory oracles and hidden-corner Zonotope safety gates.
 - **Week 4 — Benchmark Promotion & Regulatory Sign-Off:** Evaluate checkpoints against sealed internal holdouts and export Ed25519-signed SARIF 2.1, NIST OSCAL, FERC CEII, or ITAR/EAR governance dossiers confirming zero bytes exited the enclave.
 
 See [RLVR, Datasets & Compact SLMs](/guide/rlvr-and-slm), [Air-Gapped Enterprise Appliance](/guide/air-gapped-appliance), and [InfoSec, Compliance & Procurement](/guide/security-and-procurement) for architecture details.

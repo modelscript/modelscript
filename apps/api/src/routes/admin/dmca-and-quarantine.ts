@@ -8,7 +8,16 @@ import { publicErrorMessage } from "../../util/http-error.js";
 import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { moderatorAuth, type AdminRouteContext } from "./admin-helpers.js";
+import {
+  isFullAdminRequest,
+  isValidHttpUrl,
+  moderatorAuth,
+  parsePositiveIntId,
+  type AdminRouteContext,
+} from "./admin-helpers.js";
+
+const VALID_DMCA_RESOURCE_TYPES = new Set(["post", "package", "library", "user", "repository", "other"]);
+const DMCA_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DMCA_NOTICE_SCHEMA = {
   type: "object",
@@ -118,24 +127,42 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
         return;
       }
 
+      if (!DMCA_EMAIL_REGEX.test(String(claimantEmail).trim())) {
+        res.status(400).json({ error: "Invalid claimantEmail format" });
+        return;
+      }
+      if (!isValidHttpUrl(String(infringingUrl).trim())) {
+        res.status(400).json({ error: "infringingUrl must use http: or https: protocol" });
+        return;
+      }
+      const normalizedResourceType = resourceType !== undefined ? String(resourceType).trim().toLowerCase() : undefined;
+      if (
+        normalizedResourceType !== undefined &&
+        normalizedResourceType !== "" &&
+        !VALID_DMCA_RESOURCE_TYPES.has(normalizedResourceType)
+      ) {
+        res.status(400).json({ error: "Invalid resourceType" });
+        return;
+      }
+
       try {
         const notice = database.createDmcaNotice({
           claimantName: String(claimantName).slice(0, 256),
-          claimantEmail: String(claimantEmail).slice(0, 256),
+          claimantEmail: String(claimantEmail).trim().slice(0, 256),
           copyrightOwner: String(copyrightOwner).slice(0, 256),
           workDescription: String(workDescription).slice(0, 10000),
-          infringingUrl: String(infringingUrl).slice(0, 2048),
-          resourceType: resourceType ? String(resourceType).slice(0, 64) : undefined,
+          infringingUrl: String(infringingUrl).trim().slice(0, 2048),
+          resourceType: normalizedResourceType || undefined,
           resourceId: resourceId ? String(resourceId).slice(0, 256) : undefined,
         });
 
         database.logAudit({
           actorId: null,
           action: "dmca_notice_filed",
-          resourceType: resourceType || "package",
-          resourceId: resourceId || null,
+          resourceType: normalizedResourceType || "package",
+          resourceId: resourceId ? String(resourceId).slice(0, 256) : null,
           ipAddress: getClientIp(req),
-          details: { noticeId: notice.id, infringingUrl },
+          details: { noticeId: notice.id, infringingUrl: String(infringingUrl).trim().slice(0, 2048) },
         });
 
         send(201, {
@@ -167,6 +194,8 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
         type: "object",
         properties: {
           status: { type: "string" },
+          limit: { type: "string" },
+          offset: { type: "string" },
         },
       } as const,
       responses: {
@@ -185,7 +214,12 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
     ({ query, res, send }) => {
       try {
         const status = typeof query.status === "string" ? query.status : undefined;
-        const notices = database.listDmcaNotices(status);
+        const rawLimit = Number(query.limit);
+        const rawOffset = Number(query.offset);
+        const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 200;
+        const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+        const allNotices = database.listDmcaNotices(status);
+        const notices = allNotices.slice(offset, offset + limit);
         send(200, { notices, count: notices.length });
       } catch (err: unknown) {
         logger.error("[AdminRouter] GET /admin/dmca/notices error", { error: err });
@@ -249,8 +283,16 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
       },
     },
     ({ req, params, body, res, send }) => {
-      const id = Number(params.id);
+      const id = parsePositiveIntId(params.id);
+      if (!id) {
+        res.status(400).json({ error: "Invalid DMCA notice ID" });
+        return;
+      }
       const { actionTaken, status: rawStatus, quarantineResource, resourceType, resourceId } = body ?? {};
+      if (rawStatus !== undefined && rawStatus !== "resolved" && rawStatus !== "rejected") {
+        res.status(400).json({ error: "Status must be 'resolved' or 'rejected'" });
+        return;
+      }
       const status: "resolved" | "rejected" = rawStatus === "rejected" ? "rejected" : "resolved";
 
       if (!actionTaken || typeof actionTaken !== "string") {
@@ -264,6 +306,10 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
           res.status(404).json({ error: "DMCA notice not found" });
           return;
         }
+        if (notice.status !== "pending") {
+          res.status(409).json({ error: `DMCA notice has already been ${notice.status}` });
+          return;
+        }
 
         let quarantinedRecord: { id: number; resourceType: string; resourceId: string } | null = null;
         if (quarantineResource && status === "resolved") {
@@ -272,9 +318,10 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
           const resId =
             (typeof resourceId === "string" && resourceId.trim()) || notice.resource_id || notice.infringing_url;
           if (resType === "post" && resId) {
-            const postId = Number(resId);
-            if (Number.isFinite(postId)) {
-              database.deletePost(postId);
+            const postId = parsePositiveIntId(resId);
+            if (postId) {
+              // Silence rather than permanently delete so statutory § 512(g) counter-notice restoration can succeed
+              database.silencePost(postId, true);
             }
           }
           quarantinedRecord = database.quarantineResource({
@@ -356,15 +403,32 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
       },
     },
     ({ req, params, body, res, send }) => {
-      const id = Number(params.id);
+      const id = parsePositiveIntId(params.id);
+      if (!id) {
+        res.status(400).json({ error: "Invalid DMCA notice ID" });
+        return;
+      }
       const counterNoticeText = typeof body?.counterNoticeText === "string" ? body.counterNoticeText.trim() : "";
 
       if (!counterNoticeText) {
         res.status(400).json({ error: "counterNoticeText is required" });
         return;
       }
+      if (counterNoticeText.length > 10000) {
+        res.status(400).json({ error: "counterNoticeText must not exceed 10000 characters" });
+        return;
+      }
 
       try {
+        const notice = database.getDmcaNotice(id);
+        if (!notice) {
+          res.status(404).json({ error: "DMCA notice not found" });
+          return;
+        }
+        if (notice.status !== "resolved") {
+          res.status(409).json({ error: "Counter-notices can only be filed against resolved DMCA notices" });
+          return;
+        }
         const result = database.fileDmcaCounterNotice(id, counterNoticeText);
         if (!result.success) {
           res.status(404).json({ error: "DMCA notice not found" });
@@ -411,6 +475,8 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
         type: "object",
         properties: {
           status: { type: "string" },
+          limit: { type: "string" },
+          offset: { type: "string" },
         },
       } as const,
       responses: {
@@ -430,7 +496,12 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
     ({ query, res, send }) => {
       try {
         const status = typeof query.status === "string" ? query.status : undefined;
-        const items = database.listQuarantinedResources(status);
+        const rawLimit = Number(query.limit);
+        const rawOffset = Number(query.offset);
+        const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 200;
+        const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+        const allItems = database.listQuarantinedResources(status);
+        const items = allItems.slice(offset, offset + limit);
         send(200, { items, resources: items, count: items.length });
       } catch (err: unknown) {
         logger.error("[AdminRouter] GET /admin/quarantine error", { error: err });
@@ -483,10 +554,32 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
       }
 
       try {
+        if (!isFullAdminRequest(req)) {
+          const quarantinedEntry = database
+            .listQuarantinedResources("quarantined")
+            .find((q) => q.resource_type === resourceType && q.resource_id === resourceId);
+          if (quarantinedEntry?.restore_after) {
+            const restoreAt = Date.parse(quarantinedEntry.restore_after);
+            if (!Number.isNaN(restoreAt) && restoreAt > Date.now()) {
+              res.status(409).json({
+                error:
+                  "Statutory 14-day counter-notice waiting period has not elapsed yet; administrator override required.",
+                restoreAfter: quarantinedEntry.restore_after,
+              });
+              return;
+            }
+          }
+        }
         const restored = database.restoreQuarantinedResource(resourceType, resourceId);
         if (!restored) {
           res.status(404).json({ error: "Quarantined resource not found" });
           return;
+        }
+        if (resourceType === "post") {
+          const postId = parsePositiveIntId(resourceId);
+          if (postId) {
+            database.silencePost(postId, false);
+          }
         }
 
         database.logAudit({

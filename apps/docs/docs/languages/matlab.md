@@ -1,9 +1,9 @@
 ---
-title: "MATLAB / Octave (.m)"
+title: "MATLAB / Octave-Compatible Scripts (.m)"
 description: "Matrix-oriented numerical computing, control & signal scripts"
 ---
 
-# MATLAB / Octave (`.m`)
+# MATLAB / Octave-Compatible Scripts (`.m`)
 
 **Package:** `@modelscript/matlab` · **Maturity:** `Pre-Alpha` · **Extensions:** `.m`
 

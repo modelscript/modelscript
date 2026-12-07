@@ -24,8 +24,8 @@ In VS Code (v1.99+), register `@modelscript/mcp` in `.vscode/mcp.json` using the
   "servers": {
     "modelscript": {
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "@modelscript/mcp"]
+      "command": "pnpm",
+      "args": ["--dir", "/path/to/modelscript", "--filter", "@modelscript/mcp", "run", "start"]
     }
   }
 }
@@ -34,17 +34,17 @@ In VS Code (v1.99+), register `@modelscript/mcp` in `.vscode/mcp.json` using the
 Or add it directly from your terminal via the VS Code CLI:
 
 ```bash
-code --add-mcp '{"name":"modelscript","command":"npx","args":["-y","@modelscript/mcp"]}'
+code --add-mcp '{"name":"modelscript","command":"pnpm","args":["--dir","/path/to/modelscript","--filter","@modelscript/mcp","run","start"]}'
 ```
 
-Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all {{metrics.mcpTools}} tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
+Using **[ModelScript Studio](https://modelscript.net/studio)** or installing the CI `.vsix` build (`code --install-extension modelscript-*.vsix`) also registers all {{metrics.mcpTools}} tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
 
 ### Claude Code (`stdio`)
 
 Register the MCP server directly in your project or user scope:
 
 ```bash
-claude mcp add modelscript -- npx -y @modelscript/mcp
+claude mcp add modelscript -- pnpm --dir /path/to/modelscript --filter @modelscript/mcp run start
 ```
 
 ### Cursor, Windsurf & Claude Desktop (`stdio`)
@@ -55,8 +55,8 @@ Add `@modelscript/mcp` to `.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.js
 {
   "mcpServers": {
     "modelscript": {
-      "command": "npx",
-      "args": ["-y", "@modelscript/mcp"],
+      "command": "pnpm",
+      "args": ["--dir", "/path/to/modelscript", "--filter", "@modelscript/mcp", "run", "start"],
       "env": {
         "MODELSCRIPT_API_URL": "http://localhost:3001"
       }
@@ -82,10 +82,6 @@ For cloud agents, CI review bots, and multi-tenant teams running **Enterprise Ed
 }
 ```
 
-### Grounding Context Windows with `/llms.txt`
-
-When prompting an LLM outside of MCP (or seeding system prompts for custom agents), point the model at **`https://modelscript.org/llms.txt`**. It is generated directly from the compiler's CLI definitions, language registry, and linter catalogs during every documentation build.
-
 ---
 
 ## 2. Core Agentic Engineering Workflows
@@ -95,7 +91,7 @@ sequenceDiagram
     participant Agent as AI Agent (Claude / Cursor)
     participant MCP as @modelscript/mcp ({{metrics.mcpTools}} Tools)
     participant Core as WASM GLR + Salsa + DAE Arena
-    participant Verify as 22 Theory Oracles & Solvers
+    participant Verify as {{metrics.theoryOracles}} Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
     MCP->>Core: Parse CST & evaluate {{metrics.lintRules}} static lint rules
@@ -139,20 +135,29 @@ Rather than writing a Modelica controller in one shot and hoping it stabilizes t
 
 ### Workflow B: Differentiable Parameter Calibration Against Test Data
 
-When you have experimental bench data or field telemetry in CSV format, the agent can call **`modelica_diff_calibrate`** to fit unknown physical parameters (such as friction coefficients, thermal resistances, or battery internal impedances) using forward-mode Automatic Differentiation (`DualNumber`) paired with **L-BFGS** or **Adam**:
+When you have experimental bench data or field telemetry time-series, after loading your model library with **`modelica_load`**, the agent can call **`modelica_diff_calibrate`** to fit unknown physical parameters (such as friction coefficients, thermal resistances, or battery internal impedances) using continuous DAE adjoint sensitivity paired with **L-BFGS-B** optimization:
 
 ```json
 {
   "name": "modelica_diff_calibrate",
   "arguments": {
-    "modelName": "LithiumIonCell",
-    "sourceCode": "model LithiumIonCell ... end LithiumIonCell;",
-    "targetCsv": "time,v_terminal\n0.0,4.18\n10.0,4.09\n20.0,4.02\n...",
-    "parameters": [
-      { "name": "R_internal", "initial": 0.05, "min": 0.005, "max": 0.25 },
-      { "name": "C_dl", "initial": 1200.0, "min": 100.0, "max": 5000.0 }
-    ],
-    "optimizer": "lbfgs",
+    "name": "LithiumIonCell",
+    "parameters": ["R_internal", "C_dl"],
+    "parameterBounds": {
+      "R_internal": { "min": 0.005, "max": 0.25 },
+      "C_dl": { "min": 100.0, "max": 5000.0 }
+    },
+    "initialGuess": {
+      "R_internal": 0.05,
+      "C_dl": 1200.0
+    },
+    "measurements": {
+      "v_terminal": {
+        "t": [0.0, 10.0, 20.0],
+        "y": [4.18, 4.09, 4.02]
+      }
+    },
+    "stopTime": 20.0,
     "maxIterations": 60,
     "tolerance": 1e-5
   }
@@ -167,7 +172,7 @@ After calibration converges, ask the agent to invoke **`modelica_sensitivity`** 
 
 When a systems engineer adds a port or updates a mass budget in `.sysml` while a controls engineer edits equations in `.mo`, the digital thread can diverge. AI agents resolve cross-domain drift deterministically using three TGG & Theory Coordinator tools:
 
-1. **`validate_system_consistency`**: Cross-checks `.sysml` and `.mo` models (or runs the 22 Nelson-Oppen Domain Theory Oracles) to detect port topology mismatches, unit conflicts, and divergent shared parameter slots.
+1. **`validate_system_consistency`**: Cross-checks `.sysml` and `.mo` models (or runs the {{metrics.theoryOracles}} Nelson-Oppen Domain Theory Oracles) to detect port topology mismatches, unit conflicts, and divergent shared parameter slots.
 2. **`tgg_diagnose_conflict`**: Runs static Critical Pair Analysis (CPA) and inspects concurrent edits on Triple Graph Grammar correspondence nodes.
 3. **`tgg_reconcile_slot`**: Applies a formal resolution policy (`source-wins`, `target-wins`, `physics-simplex`, or `interval_intersection`) and rewrites both ASTs losslessly.
 

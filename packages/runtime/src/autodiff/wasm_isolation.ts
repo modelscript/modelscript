@@ -778,9 +778,13 @@ export function tryOptimizeLoopWithGroebner(
         const pExprId = polynomialToArenaExpr(arena, p);
         const zeroId = arena.addRealLiteral(0);
         const eqIdx = arena.addEquation(EqKind.Simple, pExprId, zeroId);
+        const synthHost = arena as unknown as { _compilerSyntheticEqs?: Set<number> };
+        if (!synthHost._compilerSyntheticEqs) synthHost._compilerSyntheticEqs = new Set<number>();
+        synthHost._compilerSyntheticEqs.add(eqIdx);
 
         const isolatedExprId = isolateSymbolicallyArena(arena, eqIdx, targetVarIdx);
         if (isolatedExprId !== -1) {
+          arena.markEqRemoved(eqIdx);
           blocks.push({ type: "single", varIdx: targetVarIdx, exprId: isolatedExprId });
         } else {
           blocks.push({ type: "system", eqIdxs: [eqIdx], vars: [targetVarIdx] });
@@ -801,6 +805,9 @@ export function tryOptimizeLoopWithGroebner(
         const pExprId = polynomialToArenaExpr(arena, p);
         const zeroId = arena.addRealLiteral(0);
         const eqIdx = arena.addEquation(EqKind.Simple, pExprId, zeroId);
+        const synthHost = arena as unknown as { _compilerSyntheticEqs?: Set<number> };
+        if (!synthHost._compilerSyntheticEqs) synthHost._compilerSyntheticEqs = new Set<number>();
+        synthHost._compilerSyntheticEqs.add(eqIdx);
         eqIdxs.push(eqIdx);
       }
 

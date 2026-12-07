@@ -24,3 +24,17 @@ msx sysml-run packages/examples/emt-screening-pack/src/system.sysml \
   --bundle reports/emt-screening.ddp.zip \
   --sign-key path/to/ed25519-pkcs8.pem
 ```
+
+## Seasonal Multi-Tool Powerflow Comparison (`src/seasonal.sysml`)
+
+Run the seasonal variation sweep (`SummerPeak` / `WinterPeak`), comparing PSS/E power flow against PSCAD steady-state EMT and verifying IEEE 738 ambient-dependent thermal/voltage envelopes:
+
+```bash
+msx sysml-run packages/examples/emt-screening-pack/src/seasonal.sysml --seasonal --json
+```
+
+Filter to a single seasonal variant:
+
+```bash
+msx sysml-run packages/examples/emt-screening-pack/src/seasonal.sysml --variant SummerPeak
+```

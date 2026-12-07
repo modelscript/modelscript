@@ -58,14 +58,23 @@ export function clearArtifactRegistry(): void {
   packageRegistry.clear();
 }
 
-export function sanitizeModelicaIdentifier(name?: string, fallback = "ArtifactModel"): string {
+export function extractStudioLanguageId(artifactId: string | number | undefined): string | null {
+  if (artifactId === undefined || artifactId === null) return null;
+  const raw = String(artifactId).trim();
+  const bare = raw.startsWith("artifact-") ? raw.slice("artifact-".length) : raw;
+  if (!bare.startsWith("studio-")) return null;
+  const lang = bare.slice("studio-".length).trim().toLowerCase();
+  return lang || null;
+}
+
+export function sanitizeModelicaIdentifier(name?: string, fallback = "Main"): string {
   const raw = name || fallback;
   let cleaned = raw
     .replace(/[^a-zA-Z0-9_]/g, "_")
     .replace(/^_+/, "")
     .replace(/_+$/, "");
   if (!cleaned || /^[0-9]/.test(cleaned)) {
-    cleaned = "M_" + (cleaned || "ArtifactModel");
+    cleaned = "M_" + (cleaned || "Main");
   }
   return cleaned;
 }
@@ -596,10 +605,13 @@ export function generateArtifactWorkspaceFiles(descriptor: ArtifactWorkspaceDesc
     (typeof config["svg"] === "string" ? config["svg"] : "") ||
     (typeof config["text"] === "string" ? config["text"] : "");
 
+  const inferredStudioLang = extractStudioLanguageId(descriptor.artifactId);
   const dialect =
     (typeof config["dialect"] === "string" ? config["dialect"] : "") ||
     (typeof config["language"] === "string" ? config["language"] : "") ||
-    viewType;
+    viewType ||
+    inferredStudioLang ||
+    "";
 
   if (explicitFilename) {
     const primaryFile = explicitFilename;
@@ -614,7 +626,7 @@ export function generateArtifactWorkspaceFiles(descriptor: ArtifactWorkspaceDesc
 
   // 7. Single-file code present without explicit filename
   if (rawCode) {
-    const ext = inferExtensionForArtifact(viewType, dialect);
+    const ext = inferExtensionForArtifact(viewType, dialect || inferredStudioLang || "");
     let modelName = "";
     if (ext === ".mo") {
       const match = rawCode.match(/(?:model|class|block|connector|package)\s+([A-Za-z0-9_]+)/);
@@ -627,7 +639,7 @@ export function generateArtifactWorkspaceFiles(descriptor: ArtifactWorkspaceDesc
       if (match?.[1]) modelName = match[1];
     }
     if (!modelName) {
-      modelName = sanitizeModelicaIdentifier(descriptor.title, `Artifact_${descriptor.artifactId}`);
+      modelName = sanitizeModelicaIdentifier(descriptor.title, "Main");
     }
     const primaryFile = `${modelName}${ext}`;
     const files: Record<string, string> = {
@@ -637,8 +649,8 @@ export function generateArtifactWorkspaceFiles(descriptor: ArtifactWorkspaceDesc
   }
 
   // 8. Generic Default Artifact Fallback (stub when no code or files exist)
-  const ext = inferExtensionForArtifact(viewType, dialect);
-  const modelName = sanitizeModelicaIdentifier(descriptor.title, `ArtifactModel_${descriptor.artifactId}`);
+  const ext = inferExtensionForArtifact(viewType, dialect || inferredStudioLang || "");
+  const modelName = sanitizeModelicaIdentifier(descriptor.title, "Main");
   const primaryFile = `${modelName}${ext}`;
   let content = "";
   if (ext === ".sysml") {
@@ -842,6 +854,7 @@ export function mountArtifactToMemFs(
             !files[staleName] &&
             (staleName.startsWith("ArtifactModel") ||
               staleName.startsWith("ScratchModel") ||
+              staleName.startsWith("Main.") ||
               staleName === "HelloWorld.mo" ||
               staleName === "README.md")
           ) {

@@ -96,6 +96,8 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(guestRes.body.feeds_page, false);
     assert.strictEqual(guestRes.body.spaces_hub, false);
     assert.strictEqual(guestRes.body.space_chat, false);
+    assert.strictEqual(guestRes.body.encyclopedia, false);
+    assert.strictEqual(guestRes.body.qa_portal, false);
 
     // Regular user evaluation
     const userRes = await request(app).get("/api/v1/flags").set("Authorization", `Bearer ${regularToken}`).expect(200);
@@ -107,6 +109,8 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(userRes.body.feeds_page, false);
     assert.strictEqual(userRes.body.spaces_hub, false);
     assert.strictEqual(userRes.body.space_chat, false);
+    assert.strictEqual(userRes.body.encyclopedia, false);
+    assert.strictEqual(userRes.body.qa_portal, false);
 
     // Admin user evaluation (default-disabled flags must be false for everyone including admin)
     const adminRes = await request(app).get("/api/v1/flags").set("Authorization", `Bearer ${adminToken}`).expect(200);
@@ -117,6 +121,8 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(adminRes.body.feeds_page, false);
     assert.strictEqual(adminRes.body.spaces_hub, false);
     assert.strictEqual(adminRes.body.space_chat, false);
+    assert.strictEqual(adminRes.body.encyclopedia, false);
+    assert.strictEqual(adminRes.body.qa_portal, false);
   });
 
   await t.test("Gated endpoints return 404 when disabled (including for admin)", async () => {
@@ -147,6 +153,12 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     // RSS feeds endpoint
     await request(app).get("/api/v1/social/feeds").set("Authorization", `Bearer ${regularToken}`).expect(404);
     await request(app).get("/api/v1/social/feeds").set("Authorization", `Bearer ${adminToken}`).expect(404);
+
+    // Encyclopedia (/wiki) & Q&A (/qa) endpoints disabled by default
+    await request(app).get("/api/v1/wiki").set("Authorization", `Bearer ${regularToken}`).expect(404);
+    await request(app).get("/api/v1/wiki").set("Authorization", `Bearer ${adminToken}`).expect(404);
+    await request(app).get("/api/v1/qa").set("Authorization", `Bearer ${regularToken}`).expect(404);
+    await request(app).get("/api/v1/qa").set("Authorization", `Bearer ${adminToken}`).expect(404);
 
     // AI & ML Arena endpoints disabled by default
     await request(app).get("/api/v1/ai/providers").set("Authorization", `Bearer ${regularToken}`).expect(404);

@@ -26,6 +26,7 @@ import {
   rotateSelectedNodes,
   setDiagramGrid,
   setDiagramOptions,
+  setDiagramSnap,
   toggleMinimap,
   updateMinimapHud,
   updateParameterText,
@@ -146,10 +147,15 @@ const snapToGrid = (val: number, step?: number) => {
   return Math.round(val / s) * s;
 };
 
+function setPropertiesPanelOpen(open: boolean) {
+  document.getElementById("properties-panel")?.classList.toggle("open", open);
+  document.getElementById("diagram-viewport-hud")?.classList.toggle("panel-open", open);
+}
+
 // Add global binding for close button
 function initPropertiesClose() {
   document.getElementById("properties-close")?.addEventListener("click", () => {
-    document.getElementById("properties-panel")?.classList.remove("open");
+    setPropertiesPanelOpen(false);
   });
 }
 if (document.readyState === "loading") {
@@ -418,12 +424,12 @@ function initDiagramBridge() {
     onAction: enqueueDiagramAction,
     onSelect: (id: string | null) => {
       if (!id) {
-        document.getElementById("properties-panel")?.classList.remove("open");
+        setPropertiesPanelOpen(false);
       }
     },
     onShowProperties: (nodeId: string, cachedProps?: ComponentPropertyData, isLoading?: boolean) => {
       if (typeof nodeId === "string" && (nodeId === "__diagram_background__" || nodeId === "__diagram_axes__")) {
-        document.getElementById("properties-panel")?.classList.remove("open");
+        setPropertiesPanelOpen(false);
         return;
       }
       showProperties({ id: nodeId, properties: cachedProps, isLoading });
@@ -531,6 +537,7 @@ function initDiagramBridge() {
       }
       requestAnimationFrame(() => {
         syncMinimapToggleButton();
+        syncViewportZoomLabel();
       });
     } else if (e.data.type === "pinPlotWidget" && e.data.spec) {
       const spec = e.data.spec as {
@@ -727,11 +734,28 @@ let currentBreadcrumbs: DiagramBreadcrumbEntry[] = [];
 
 function syncMinimapToggleButton() {
   const container = document.getElementById("container");
-  const btn = document.getElementById("action-minimap");
+  const btn = document.getElementById("vhud-minimap-btn");
   if (!btn) return;
   const open = isMinimapVisible(container);
   btn.classList.toggle("active", open);
   btn.setAttribute("aria-pressed", open ? "true" : "false");
+}
+
+function syncViewportZoomLabel() {
+  const g = getGraph();
+  const pctBtn = document.getElementById("vhud-zoom-pct");
+  if (!g || !pctBtn) return;
+  const scale = typeof g.zoom === "function" ? g.zoom() : 1;
+  const pct = Math.round(scale * 100);
+  pctBtn.textContent = `${pct}%`;
+  pctBtn.setAttribute("aria-label", `Zoom level: ${pct}%`);
+  const menu = document.getElementById("vhud-zoom-menu");
+  if (menu) {
+    for (const item of menu.querySelectorAll<HTMLElement>("[data-zoom]")) {
+      const z = Number(item.dataset.zoom);
+      item.classList.toggle("selected", Number.isFinite(z) && Math.abs(scale - z) < 0.02);
+    }
+  }
 }
 
 function toggleMinimapOverlay(): boolean {
@@ -762,15 +786,7 @@ function toggleMinimapOverlay(): boolean {
 }
 
 function syncActionBarSelectionState() {
-  const g = getGraph();
-  const selectedNodes = g
-    ? (g.getSelectedCells() as DiagramNodeCell[]).filter((c) => typeof c.isNode === "function" && c.isNode())
-    : [];
-  const hasNodeSelection = selectedNodes.length > 0;
-  for (const id of ["action-flip-h", "action-flip-v", "action-rotate", "action-pin-plot", "action-pin-sticky"]) {
-    const btn = document.getElementById(id) as HTMLButtonElement | null;
-    if (btn) btn.disabled = !hasNodeSelection;
-  }
+  // Contextual selection actions are provided by @modelscript/diagram's built-in floating toolbar.
 }
 
 function renderBreadcrumbsBar(breadcrumbs: DiagramBreadcrumbEntry[]) {
@@ -835,65 +851,121 @@ function renderBreadcrumbsBar(breadcrumbs: DiagramBreadcrumbEntry[]) {
 }
 
 function initDiagramActionBar() {
-  const minimapBtn = document.getElementById("action-minimap");
-  const flipHBtn = document.getElementById("action-flip-h");
-  const flipVBtn = document.getElementById("action-flip-v");
-  const rotateBtn = document.getElementById("action-rotate");
-  const pinPlotBtn = document.getElementById("action-pin-plot");
-  const pinStickyBtn = document.getElementById("action-pin-sticky");
-  const spatial3DBtn = document.getElementById("action-spatial-3d");
+  let isSnapEnabled = true;
+  const zoomOutBtn = document.getElementById("vhud-zoom-out");
+  const zoomInBtn = document.getElementById("vhud-zoom-in");
+  const zoomFitBtn = document.getElementById("vhud-zoom-fit");
+  const zoomPctBtn = document.getElementById("vhud-zoom-pct");
+  const zoomMenu = document.getElementById("vhud-zoom-menu");
+  const gridBtn = document.getElementById("vhud-grid-btn");
+  const gridMenu = document.getElementById("vhud-grid-menu");
+  const snapToggleBtn = document.getElementById("vhud-snap-toggle");
+  const snapStateEl = document.getElementById("vhud-snap-state");
+  const minimapBtn = document.getElementById("vhud-minimap-btn");
+
+  const closeMenus = () => {
+    zoomMenu?.classList.remove("open");
+    gridMenu?.classList.remove("open");
+  };
+
+  const applyZoom = (scale: number) => {
+    const g = getGraph();
+    if (!g) return;
+    const clamped = Math.max(0.1, Math.min(3, Math.round(scale * 100) / 100));
+    if (typeof g.zoomTo === "function") g.zoomTo(clamped);
+    else g.zoom(clamped, { absolute: true });
+    syncViewportZoomLabel();
+  };
+
+  zoomOutBtn?.addEventListener("click", () => {
+    const g = getGraph();
+    if (g) applyZoom(g.zoom() - 0.15);
+  });
+
+  zoomInBtn?.addEventListener("click", () => {
+    const g = getGraph();
+    if (g) applyZoom(g.zoom() + 0.15);
+  });
+
+  zoomFitBtn?.addEventListener("click", () => {
+    const g = getGraph();
+    if (!g) return;
+    g.zoomToFit({ padding: 30, maxScale: 1.5 });
+    syncViewportZoomLabel();
+  });
+
+  zoomPctBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const wasOpen = zoomMenu?.classList.contains("open");
+    closeMenus();
+    if (!wasOpen) {
+      syncViewportZoomLabel();
+      zoomMenu?.classList.add("open");
+    }
+  });
+
+  zoomMenu?.addEventListener("click", (e) => {
+    const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-zoom]");
+    if (!item) return;
+    const val = item.dataset.zoom;
+    const g = getGraph();
+    if (g) {
+      if (val === "fit") {
+        g.zoomToFit({ padding: 30, maxScale: 1.5 });
+        syncViewportZoomLabel();
+      } else {
+        const scale = Number(val);
+        if (Number.isFinite(scale)) applyZoom(scale);
+      }
+    }
+    closeMenus();
+  });
+
+  gridBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const wasOpen = gridMenu?.classList.contains("open");
+    closeMenus();
+    if (!wasOpen) gridMenu?.classList.add("open");
+  });
+
+  gridMenu?.addEventListener("click", (e) => {
+    const modeItem = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-grid-mode]");
+    if (!modeItem) return;
+    const mode = modeItem.dataset.gridMode as DiagramGridMode | undefined;
+    const g = getGraph();
+    if (mode && g) {
+      const idx = GRID_MODES.indexOf(mode);
+      if (idx >= 0) currentGridModeIdx = idx;
+      setDiagramGrid(mode, g);
+      for (const el of gridMenu.querySelectorAll<HTMLElement>("[data-grid-mode]")) {
+        el.classList.toggle("selected", el.dataset.gridMode === mode);
+      }
+    }
+    closeMenus();
+  });
+
+  snapToggleBtn?.addEventListener("click", () => {
+    isSnapEnabled = !isSnapEnabled;
+    const g = getGraph();
+    if (g) setDiagramSnap(isSnapEnabled, g);
+    snapToggleBtn.classList.toggle("selected", isSnapEnabled);
+    if (snapStateEl) snapStateEl.textContent = isSnapEnabled ? "ON" : "OFF";
+    closeMenus();
+  });
 
   minimapBtn?.addEventListener("click", () => {
     toggleMinimapOverlay();
   });
 
-  flipHBtn?.addEventListener("click", () => {
-    const g = getGraph();
-    if (g) flipSelectedNodes("x", g);
-  });
-
-  flipVBtn?.addEventListener("click", () => {
-    const g = getGraph();
-    if (g) flipSelectedNodes("y", g);
-  });
-
-  rotateBtn?.addEventListener("click", () => {
-    const g = getGraph();
-    if (g) rotateSelectedNodes(90, g);
-  });
-
-  pinPlotBtn?.addEventListener("click", () => {
-    const g = getGraph();
-    if (!g) return;
-    const selectedNodes = (g.getSelectedCells() as DiagramNodeCell[]).filter(
-      (c) => typeof c.isNode === "function" && c.isNode(),
-    );
-    const first = selectedNodes[0];
-    if (first) {
-      pinSparklineScope(first.id, first.getData()?.name || first.id, "timeseries");
+  document.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest("#diagram-viewport-hud")) {
+      closeMenus();
     }
-  });
-
-  pinStickyBtn?.addEventListener("click", () => {
-    const g = getGraph();
-    if (!g) return;
-    const selectedNodes = (g.getSelectedCells() as DiagramNodeCell[]).filter(
-      (c) => typeof c.isNode === "function" && c.isNode(),
-    );
-    const first = selectedNodes[0];
-    if (first) {
-      pinStickyValueWidget({
-        id: first.id,
-        label: first.getData()?.name || first.id,
-      });
-    }
-  });
-
-  spatial3DBtn?.addEventListener("click", () => {
-    vscode.postMessage({ type: "openSpatialDiagram3D" });
   });
 
   syncMinimapToggleButton();
+  syncViewportZoomLabel();
   syncActionBarSelectionState();
 }
 
@@ -2106,6 +2178,10 @@ function initContextMenu() {
         showBulkProperties(selectedNodes);
       }
     });
+
+    g.on("scale", () => {
+      syncViewportZoomLabel();
+    });
   };
 
   bindGraphEvents();
@@ -2436,7 +2512,7 @@ function showBulkProperties(selectedNodes: DiagramNodeCell[]) {
   const summary = mergeMultiSelectPropertyData(propItems);
 
   title.textContent = `${selectedNodes.length} COMPONENTS SELECTED`;
-  panel.classList.add("open");
+  setPropertiesPanelOpen(true);
   content.innerHTML = "";
 
   const header = document.createElement("div");
@@ -2501,7 +2577,7 @@ function showProperties(nodeData: DiagramShowPropertiesInput) {
   const expectedTitle = props?.className ? props.className.split(".").pop()?.toUpperCase() : "PROPERTIES";
 
   title.textContent = (expectedTitle ?? "PROPERTIES") as string;
-  panel.classList.add("open");
+  setPropertiesPanelOpen(true);
 
   if (!props) {
     if (isLoading) {
@@ -2616,7 +2692,7 @@ function showProperties(nodeData: DiagramShowPropertiesInput) {
         showProperties(nodeData);
       },
       onClose: () => {
-        panel.classList.remove("open");
+        setPropertiesPanelOpen(false);
       },
       sanitize: (html: string) => DOMPurify.sanitize(html),
     },

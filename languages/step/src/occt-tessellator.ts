@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { synthesizeAnalyticStepMeshes } from "./analytic-fallback.js";
 import { scanStepEntities, type StepEntity } from "./schema.js";
 import {
   computeMeshBoundingBox,
@@ -501,13 +502,14 @@ export async function tessellateStepWithOcct(
 ): Promise<StepSolidMesh> {
   const text = typeof stepTextOrBuffer === "string" ? stepTextOrBuffer : new TextDecoder().decode(stepTextOrBuffer);
   const buffer = typeof stepTextOrBuffer === "string" ? new TextEncoder().encode(stepTextOrBuffer) : stepTextOrBuffer;
+  const segs = Math.max(4, options?.segments ?? 16);
   const occt = await getOcct(options?.serverDistBase ?? null);
   if (!occt) {
-    return emptySolidMesh();
+    const fallbackMeshes = synthesizeAnalyticStepMeshes(text, segs);
+    return fallbackMeshes.length > 0 ? occtMeshesToStepSolidMesh(fallbackMeshes, text) : emptySolidMesh();
   }
 
   const isMeterUnit = /\bSI_UNIT\s*\(\s*\$\s*,\s*\.METRE\.\s*\)/i.test(text);
-  const segs = Math.max(4, options?.segments ?? 16);
   const angularDeflection = Math.min(0.5, Math.max(0.08, (2 * Math.PI) / segs));
 
   const occtParams = {
@@ -518,10 +520,14 @@ export async function tessellateStepWithOcct(
   };
 
   const result = occt.ReadStepFile(buffer, occtParams);
-  const meshes = result?.meshes ?? [];
-  assignOcctNodeNames(result?.root, meshes);
-  for (const m of meshes) {
-    if (m) m.fromOcct = true;
+  let meshes = result?.meshes ?? [];
+  if (meshes.length > 0) {
+    assignOcctNodeNames(result?.root, meshes);
+    for (const m of meshes) {
+      if (m) m.fromOcct = true;
+    }
+  } else {
+    meshes = synthesizeAnalyticStepMeshes(text, segs);
   }
   return occtMeshesToStepSolidMesh(meshes, text);
 }

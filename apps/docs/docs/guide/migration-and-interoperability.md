@@ -7,7 +7,7 @@ description: Day-1 coexistence playbooks to keep PSS/E, PSCAD, MagicDraw/Cameo, 
 
 Engineering organizations rarely replace incumbent desktop authoring tools overnight. ModelScript is designed for **Day-1 Coexistence**: keep your existing GUI tools for interactive model authoring while adding ModelScript in Git CI/CD and HPC clusters for automated linting, regulatory compliance gating, cross-domain verification, and large-scale parameter sweeps.
 
-Because ModelScript ships **93 built-in cleanroom standard libraries** ([Cleanroom Standard Libraries](/guide/cleanroom-standard-libraries)) and native WASM GLR parsers, your CI runners do **not** require vendor desktop installations or floating GUI licenses to parse, lint, flatten, or simulate committed artifacts.
+Because ModelScript ships **{{metrics.cleanroomStdlibs}} built-in cleanroom standard libraries** ([Cleanroom Standard Libraries](/guide/cleanroom-standard-libraries)) and native WASM GLR parsers, your CI runners do **not** require vendor desktop installations or floating GUI licenses to parse, lint, flatten, or simulate committed artifacts.
 
 ```mermaid
 flowchart LR
@@ -20,9 +20,9 @@ flowchart LR
 
 ---
 
-## 1. PSS®E / PSCAD + ModelScript ISO Gatekeeper & N-1 Sweeps
+## 1. PSS/E / PSCAD + ModelScript ISO Gatekeeper & N-1 Sweeps
 
-**Keep PSS®E and PSCAD** for utility planner case building and EMT schematic capture. Add ModelScript to automate NERC MOD-032 / PRC-024 / IEEE Std 2800-2022 screening on every submission, run sharded $N-1$ contingency and SCR/LVRT sweeps, and optionally project cases to Modelica/SSP for open co-simulation.
+**Keep PSS/E and PSCAD** for utility planner case building and EMT schematic capture. Add ModelScript to automate NERC MOD-032 / PRC-024 / IEEE Std 2800-2022 screening on every submission, run sharded $N-1$ contingency and SCR/LVRT sweeps, and optionally project cases to Modelica/SSP for open co-simulation.
 
 ### Day-1 Coexistence Workflow
 
@@ -48,7 +48,7 @@ msx sweep run ./grid --template psse-n1 --samples 1000 --shard-size 100 --max-pa
 
 ### Progressive Migration Path (Optional)
 
-When you are ready to unify RMS and EMT studies in open standards, project PSS®E and PSCAD models into OpenIPSL Modelica or SSP 1.0 containers:
+When you are ready to unify RMS and EMT studies in open standards, project PSS/E and PSCAD models into OpenIPSL Modelica or SSP 1.0 containers:
 
 ```bash
 msx psse to-modelica grid/BaseCase.raw --out models/GridBase.mo
@@ -173,7 +173,7 @@ msx kicad to-ipc2581 hardware/PowerStage.kicad_pcb --out dist/PowerStage.xml
 
 | Incumbent Tooling     | Committed Artifacts                       | Day-1 CI Gate Command                                         | Day-1 HPC Sweep Template       | Optional Migration Command                     |
 | :-------------------- | :---------------------------------------- | :------------------------------------------------------------ | :----------------------------- | :--------------------------------------------- |
-| **PSS®E & PSCAD**     | `.raw`, `.dyr`, `.pscx`                   | `msx ci gate --preset power-grid` & `msx gatekeeper evaluate` | `psse-n1`, `pscad-scr-lvrt`    | `msx psse to-modelica`, `msx pscad export-ssp` |
+| **PSS/E & PSCAD**     | `.raw`, `.dyr`, `.pscx`                   | `msx ci gate --preset power-grid` & `msx gatekeeper evaluate` | `psse-n1`, `pscad-scr-lvrt`    | `msx psse to-modelica`, `msx pscad export-ssp` |
 | **MagicDraw / Cameo** | `.mdzip`, `.mdxml`, `.reqif`              | `msx ci gate --preset mbse` & `msx magicdraw lint`            | `modelica-uq`                  | `msx magicdraw to-sysml`, `msx reqif to-sysml` |
 | **Dymola / Simulink** | `.mo`, `.slx`, `.mdl`, `.ssp`, `.fmu`     | `msx verify --format sarif` & `msx pr-diff --breaking-only`   | `modelica-uq`, `ssp-cosim-uq`  | `msx simulink to-modelica`, `msx fmu`          |
 | **KiCad / LTspice**   | `.kicad_sch`, `.kicad_pcb`, `.cir`, `.sp` | `msx ci gate --preset pcb` & `msx kicad drc`                  | `spice-pvt`, `kicad-tolerance` | `msx kicad to-spice`, `msx spice to-modelica`  |

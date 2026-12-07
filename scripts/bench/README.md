@@ -9,7 +9,7 @@ flowchart LR
     CAT["packages/exchange/src/catalog/\nbenchmarks.catalog.json"] --> FETCH["fetch-benchmarks.ts\n(.cache/benchmarks/)"]
     FETCH --> LANG["benchmark-languages.ts\n(104+ languages: parse/lint/lower/solve)"]
     LANG -- "--record" --> BASE["testsuite/benchmarks/\npolyglot-baseline.json"]
-    BASE --> DOCS["apps/docs/\n(benchmarks.generated.json, llms.txt)"]
+    BASE --> DOCS["apps/docs/\n(benchmarks.generated.json)"]
 
     RT["@modelscript/runtime\n(DAEBuilder + BLT WASM)"] --> DAE["benchmark-dae-scale.ts\n(1k–1M DAEs)"]
     RT --> TS["benchmark-triplestore.ts\n(8-tier WASM ontology + B+Tree)"]
@@ -55,7 +55,7 @@ flowchart LR
   - **Scorecard:** Combines `auditLanguage(slug)` (from `scripts/lint/audit-language-maturity.ts`) and `@modelscript/exchange/catalog` metadata with git/hardware provenance.
 - **CLI flags:**
   - `--lang=<slug1,slug2>`: Filter to specific languages.
-  - `--record`: Merge/write `testsuite/benchmarks/polyglot-baseline.json` and regenerate `@modelscript/docs` benchmark & `llms.txt` data.
+  - `--record`: Merge/write `testsuite/benchmarks/polyglot-baseline.json` and regenerate `@modelscript/docs` benchmark data.
   - `--json=<path>`: Write full JSON report to a custom path.
   - `--ctrf=<path>`: Write CTRF JSON test report.
   - `--iterations=<n>`: Timed iterations per stage (default `10`).

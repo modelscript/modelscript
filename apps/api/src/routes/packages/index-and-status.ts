@@ -16,7 +16,7 @@ import { scanPackageArchive } from "../../util/package-scanner.js";
 import { safePublicFetch } from "../../util/ssrf.js";
 import { isValidPackageName } from "../packages-admin.js";
 import { extractPkgAndVersion, isScopeInvalid } from "../packages-compliance.js";
-import { safePackageFileBase, safeUpstreamUrl } from "./package-helpers.js";
+import { createPackageAccessGuard, safePackageFileBase, safeUpstreamUrl } from "./package-helpers.js";
 
 const skipInvalidScope: RequestHandler = (req, _res, next) => {
   if (isScopeInvalid(req)) {
@@ -66,6 +66,7 @@ export function createIndexAndStatusRouter(
   database: LibraryDatabase,
 ): Router {
   const router = createRouter();
+  const packageAccessGuard = createPackageAccessGuard(database);
 
   /**
    * GET /api/v1/libraries/:name/:version/lsp-bundle
@@ -76,6 +77,7 @@ export function createIndexAndStatusRouter(
    */
   router.get(
     ["/:name/:version/lsp-bundle", "/:scope/:name/:version/lsp-bundle"],
+    packageAccessGuard,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -162,6 +164,7 @@ export function createIndexAndStatusRouter(
    */
   router.get(
     ["/:name/:version/salsa-index.db", "/:scope/:name/:version/salsa-index.db"],
+    packageAccessGuard,
     (req: Request, res: Response, next: NextFunction): void => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -199,6 +202,7 @@ export function createIndexAndStatusRouter(
    */
   router.get(
     ["/:name/:version/index.msidx", "/:scope/:name/:version/index.msidx"],
+    packageAccessGuard,
     (req: Request, res: Response, next: NextFunction): void => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
@@ -280,7 +284,7 @@ export function createIndexAndStatusRouter(
       path: ["/:name/:version/memos", "/:scope/:name/:version/memos"],
       summary: "Query memoized keys from a package's pre-computed Salsa index",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -380,7 +384,7 @@ export function createIndexAndStatusRouter(
       path: ["/:name/:version/status", "/:scope/:name/:version/status"],
       summary: "Get package processing job status",
       tags: ["packages"],
-      middleware: [skipInvalidScope],
+      middleware: [skipInvalidScope, packageAccessGuard],
       params: {
         type: "object",
         properties: {
@@ -437,6 +441,7 @@ export function createIndexAndStatusRouter(
    */
   router.get(
     ["/:name/:version/logs/stream", "/:scope/:name/:version/logs/stream"],
+    packageAccessGuard,
     (req: Request, res: Response, next: NextFunction): void => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);

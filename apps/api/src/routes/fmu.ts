@@ -14,6 +14,7 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { requireAuth } from "../middleware/auth-middleware.js";
+import { publishRateLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 
 const DEFAULT_FMU_STORAGE_DIR = process.env["FMU_STORAGE_DIR"] || path.resolve(process.cwd(), "data", "fmus");
@@ -69,43 +70,48 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
   }
 
   // POST /api/v1/fmus — Upload an FMU archive
-  router.post("/", express.raw({ type: "application/octet-stream", limit: "100mb" }), (req, res) => {
-    const rawFilename = req.headers["x-filename"];
-    const filename =
-      (typeof rawFilename === "string" ? rawFilename : Array.isArray(rawFilename) ? rawFilename[0] : undefined) ??
-      "upload.fmu";
-    const id = filename.replace(/\.fmu$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") + "_" + Date.now();
+  router.post(
+    "/",
+    publishRateLimiter,
+    express.raw({ type: "application/octet-stream", limit: "100mb" }),
+    (req, res) => {
+      const rawFilename = req.headers["x-filename"];
+      const filename =
+        (typeof rawFilename === "string" ? rawFilename : Array.isArray(rawFilename) ? rawFilename[0] : undefined) ??
+        "upload.fmu";
+      const id = filename.replace(/\.fmu$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") + "_" + Date.now();
 
-    if (
-      typeof req.body === "string" ||
-      Array.isArray(req.body) ||
-      !Buffer.isBuffer(req.body) ||
-      req.body.length === 0
-    ) {
-      return res.status(400).json({ error: "Empty request body. Send the FMU file as raw binary." });
-    }
+      if (
+        typeof req.body === "string" ||
+        Array.isArray(req.body) ||
+        !Buffer.isBuffer(req.body) ||
+        req.body.length === 0
+      ) {
+        return res.status(400).json({ error: "Empty request body. Send the FMU file as raw binary." });
+      }
 
-    try {
-      const stored = fmuStorage.store(id, filename, req.body);
-      persistFmuOwnerId(stored.id, req.user!.id);
-      res.status(201).json({
-        id: stored.id,
-        filename: stored.filename,
-        modelName: stored.modelDescription.modelName,
-        guid: stored.modelDescription.guid,
-        supportsCoSimulation: stored.modelDescription.supportsCoSimulation,
-        supportsModelExchange: stored.modelDescription.supportsModelExchange,
-        variableCount: stored.modelDescription.variables.length,
-        sizeBytes: stored.sizeBytes,
-        uploadedAt: stored.uploadedAt,
-      });
-    } catch (err) {
-      res.status(422).json({
-        error: err instanceof Error ? err.message : "Failed to process FMU archive",
-      });
-    }
-    return;
-  });
+      try {
+        const stored = fmuStorage.store(id, filename, req.body);
+        persistFmuOwnerId(stored.id, req.user!.id);
+        res.status(201).json({
+          id: stored.id,
+          filename: stored.filename,
+          modelName: stored.modelDescription.modelName,
+          guid: stored.modelDescription.guid,
+          supportsCoSimulation: stored.modelDescription.supportsCoSimulation,
+          supportsModelExchange: stored.modelDescription.supportsModelExchange,
+          variableCount: stored.modelDescription.variables.length,
+          sizeBytes: stored.sizeBytes,
+          uploadedAt: stored.uploadedAt,
+        });
+      } catch (err) {
+        res.status(422).json({
+          error: err instanceof Error ? err.message : "Failed to process FMU archive",
+        });
+      }
+      return;
+    },
+  );
 
   // GET /api/v1/fmus — List all uploaded FMUs
   registerTypedRoute(

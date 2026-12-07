@@ -1215,6 +1215,7 @@ export async function loadDependencyFromRegistry(
 export const SYSML_VERSION_KEY = "SysML-v2-Release-2026-03";
 
 const inflightMslLoads = new Map<string, Promise<void>>();
+const unavailableOfflineMslVersions = new Set<string>();
 
 export async function loadMSL(
   serverDistBase: string,
@@ -1224,6 +1225,9 @@ export async function loadMSL(
 ): Promise<void> {
   const existingMeta = mountedLibraryMetadata.get("Modelica");
   if (existingMeta && existingMeta.version === version) {
+    return;
+  }
+  if (ctx.disableRemoteLookups && unavailableOfflineMslVersions.has(version)) {
     return;
   }
   const inflight = inflightMslLoads.get(version);
@@ -1258,13 +1262,16 @@ export async function loadMSL(
       });
 
       if (!zipData) {
-        if (!options?.skipRegistryRetry && (ctx.registryUrl || version !== "4.1.0")) {
+        if (!ctx.disableRemoteLookups && !options?.skipRegistryRetry && (ctx.registryUrl || version !== "4.1.0")) {
           try {
             await loadDependencyFromRegistry({ name: "Modelica", version }, ctx);
             return;
           } catch {
             // Fall through to warning
           }
+        }
+        if (ctx.disableRemoteLookups) {
+          unavailableOfflineMslVersions.add(version);
         }
         loadingLibraryState.delete("Modelica");
         ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});

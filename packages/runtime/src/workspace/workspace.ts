@@ -2284,6 +2284,7 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
     // Step 2: Snapshot prior symbols for this URI so stable declarations can reuse their SymbolIds,
     // and temporarily detach old entries from parent-child and byName lookup tables before re-walking.
     if (existingIds) {
+      const existingSet = new Set(existingIds);
       for (const id of existingIds) {
         const entry = this.unifiedIndex.symbols.get(id);
         if (entry) {
@@ -2293,7 +2294,16 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
           oldEntriesByKey.set(key, entry);
           oldSymbolsToDelete.add(id);
         }
-        this.unifiedIndex.childrenOf.delete(id);
+        // Preserve children declared in other files (e.g., sibling .mo files inside a package.mo).
+        const existingChildren = this.unifiedIndex.childrenOf.get(id);
+        if (existingChildren) {
+          const externalChildren = existingChildren.filter((cid) => !existingSet.has(cid));
+          if (externalChildren.length > 0) {
+            this.unifiedIndex.childrenOf.set(id, externalChildren);
+          } else {
+            this.unifiedIndex.childrenOf.delete(id);
+          }
+        }
         if (entry) {
           const parentIdKey = entry.parentId ?? 0;
           const parentChildren = this.unifiedIndex.childrenOf.get(parentIdKey);
@@ -2334,7 +2344,6 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
       }
       const rootChildren = this.unifiedIndex.childrenOf.get(0);
       if (rootChildren) {
-        const existingSet = new Set(existingIds);
         this.unifiedIndex.childrenOf.set(
           0,
           rootChildren.filter((id) => !existingSet.has(id)),

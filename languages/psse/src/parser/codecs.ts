@@ -96,7 +96,7 @@ let cachedSavCodecModule: WebAssembly.Module | undefined;
 export function createPsseSavWasmCodec() {
   const g = globalThis as Record<string, unknown>;
   let shared = g["__msKernelCoreExports"] as PsseSavSoaWasmExports | undefined;
-  if (!shared) {
+  if (!shared && typeof process !== "undefined") {
     const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
     const fs = proc.getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
     const path = proc.getBuiltinModule?.("node:path") as typeof import("node:path") | undefined;

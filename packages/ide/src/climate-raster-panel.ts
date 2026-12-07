@@ -68,6 +68,7 @@ export class ClimateRasterPanel extends BaseWebviewPanel {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
+        localResourceRoots: [extensionUri],
       },
     );
 

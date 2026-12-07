@@ -54,6 +54,7 @@ import {
 import { getFlatteningState, getNamedArrayShape, setNamedArrayShape } from "../../support/state.js";
 import { type ComponentInstanceData, type FlattenerCstNode } from "../../types.js";
 import { findBindingExprFromCst, isComponentHidden, parseStandaloneExpressionCst } from "./cst-helpers.js";
+import { collectExtendsMods } from "./modifications.js";
 import {
   asExtDae,
   getCstNode,
@@ -72,8 +73,234 @@ import {
   type ModArgData,
   type ParentModData,
   type ResolvedComponentContext,
+  type ResolveNameFn,
+  type ResolveSimpleNameFn,
 } from "./types.js";
 import { validateFunctionComponentDeclaration } from "./validation.js";
+
+function resolveSiblingFieldInDb(
+  flattener: ComponentFlattener,
+  scopeId: SymbolId | null | undefined,
+  dottedPath: string,
+  depth = 0,
+): {
+  bindingText: string | null;
+  rawDims: ArrayDimRawEntry[] | null;
+  ownerScopeId: SymbolId;
+  activeArgs: ModArgData[];
+} | null {
+  if (!scopeId || depth > 8 || !dottedPath.includes(".")) return null;
+  const parts = dottedPath.split(".").map((p) => p.replace(/\[[^\]]*\]/g, "").trim());
+  if (parts.some((p) => !p)) return null;
+  let curClassId: SymbolId | null | undefined = scopeId;
+  let activeArgs: ModArgData[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!curClassId) return null;
+    const seg = parts[i]!;
+    const matchingArg = activeArgs
+      .slice()
+      .reverse()
+      .find((a) => !a.isBreak && a.name === seg);
+    const elems: SymbolId[] = flattener.db.query<SymbolId[]>("instantiate", curClassId) ?? [];
+    const compSymId = elems.find((eid: SymbolId) => flattener.db.symbol(eid)?.name === seg);
+    const compSym: SymbolEntry | undefined =
+      compSymId !== undefined
+        ? flattener.db.symbol(compSymId)
+        : flattener.db.childrenOf(curClassId).find((c) => c.kind === "Component" && c.name === seg);
+    const compInst: ComponentInstanceInfo | null | undefined = compSym
+      ? flattener.db.query<ComponentInstanceInfo>("componentInstance", compSym.id)
+      : null;
+    const rawBind = matchingArg?.value?.text ?? compInst?.modification?.bindingExpression?.text ?? null;
+    const cleanBind = rawBind ? stripLeadingEquals(rawBind).trim() : null;
+    if (i === parts.length - 1) {
+      if (cleanBind && isDottedIdentifierChain(cleanBind) && cleanBind.includes(".")) {
+        const chained = resolveSiblingFieldInDb(flattener, scopeId, cleanBind, depth + 1);
+        if (chained) return chained;
+      }
+      const rawDims = compSym ? flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", compSym.id) : null;
+      return { bindingText: cleanBind, rawDims, ownerScopeId: curClassId, activeArgs };
+    }
+    if (cleanBind && isDottedIdentifierChain(cleanBind)) {
+      const targetPath = `${cleanBind}.${parts.slice(i + 1).join(".")}`;
+      const chained = resolveSiblingFieldInDb(flattener, scopeId, targetPath, depth + 1);
+      if (chained) return chained;
+    }
+    const nextClassId: SymbolId | null = compSym
+      ? (flattener.db.query<SymbolId | null>("classInstance", compSym.id) ??
+        (compInst?.typeSpecifier
+          ? ((compInst.typeSpecifier.includes(".")
+              ? flattener.db.query<ResolveNameFn | undefined>("resolveName", curClassId)?.(compInst.typeSpecifier)
+              : flattener.db.query<ResolveSimpleNameFn | undefined>(
+                  "resolveSimpleName",
+                  curClassId,
+                )?.(compInst.typeSpecifier)
+            )?.id ?? null)
+          : null))
+      : null;
+    if (!nextClassId) return null;
+    const extMods = collectExtendsMods(flattener, nextClassId);
+    activeArgs = [
+      ...extMods,
+      ...(compInst?.modification?.args ?? []),
+      ...(matchingArg?.nestedArgs ?? matchingArg?.args ?? []),
+    ];
+    curClassId = nextClassId;
+  }
+  return null;
+}
+
+function splitTopLevelIfExpr(expr: string): { cond: string; thenExpr: string; elseExpr: string } | null {
+  const trimmed = expr.trim();
+  if (!/^if\b/.test(trimmed)) return null;
+  const findKw = (kw: string, from: number): number => {
+    let paren = 0;
+    let bracket = 0;
+    let brace = 0;
+    let inStr = false;
+    for (let i = from; i < trimmed.length; i++) {
+      const ch = trimmed[i]!;
+      if (ch === '"' && (i === 0 || trimmed[i - 1] !== "\\")) {
+        inStr = !inStr;
+        continue;
+      }
+      if (inStr) continue;
+      if (ch === "(") paren++;
+      else if (ch === ")") paren--;
+      else if (ch === "[") bracket++;
+      else if (ch === "]") bracket--;
+      else if (ch === "{") brace++;
+      else if (ch === "}") brace--;
+      else if (paren === 0 && bracket === 0 && brace === 0 && trimmed.startsWith(kw, i)) {
+        const before = i > 0 ? trimmed[i - 1]! : " ";
+        const after = i + kw.length < trimmed.length ? trimmed[i + kw.length]! : " ";
+        if (!/[A-Za-z0-9_]/.test(before) && !/[A-Za-z0-9_]/.test(after)) {
+          return i;
+        }
+      }
+    }
+    return -1;
+  };
+  const thenIdx = findKw("then", 2);
+  if (thenIdx < 0) return null;
+  const elseIdx = findKw("else", thenIdx + 4);
+  if (elseIdx < 0) return null;
+  return {
+    cond: trimmed.slice(2, thenIdx).trim(),
+    thenExpr: trimmed.slice(thenIdx + 4, elseIdx).trim(),
+    elseExpr: trimmed.slice(elseIdx + 4).trim(),
+  };
+}
+
+function deduceShapeFromTextOrSibling(
+  flattener: ComponentFlattener,
+  scopeId: SymbolId | null | undefined,
+  exprText: string,
+  recordPrefix: string,
+  activeArgs: ModArgData[],
+  depth: number,
+): number[] | null {
+  if (depth > 8) return null;
+  const b = exprText.trim();
+  if (!b) return null;
+  if (isArrayLiteral(b) && !containsWholeWordOutsideStrings(b, "for")) {
+    const dims: number[] = [];
+    let cur = b;
+    while (cur.startsWith("{") && cur.endsWith("}")) {
+      const elems = parseArrayLiteralElements(cur);
+      if (elems.length === 0) break;
+      dims.push(elems.length);
+      cur = elems[0]!.trim();
+    }
+    if (dims.length > 0) return dims;
+  }
+  if (b.startsWith("[") && b.endsWith("]")) {
+    const rows = splitTopLevel(b.slice(1, -1), ";");
+    const cols = rows.length > 0 ? splitTopLevel(rows[0]!, ",") : [];
+    if (rows.length > 0 && cols.length > 0) {
+      return [rows.length, cols.length];
+    }
+  }
+  const ifParts = splitTopLevelIfExpr(b);
+  if (ifParts) {
+    const evalCondBool = (condStr: string): boolean | null => {
+      const c = condStr.trim();
+      if (c === "true") return true;
+      if (c === "false") return false;
+      if (c.startsWith("not ") || c.startsWith("not(")) {
+        const inner = evalCondBool(c.slice(3));
+        return inner === null ? null : !inner;
+      }
+      if (c.startsWith("(") && c.endsWith(")")) {
+        return evalCondBool(c.slice(1, -1));
+      }
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(c)) {
+        const argVal = activeArgs
+          .slice()
+          .reverse()
+          .find((a) => !a.isBreak && a.name === c)?.value?.text;
+        const raw = argVal ? stripLeadingEquals(argVal).trim() : null;
+        if (raw === "true") return true;
+        if (raw === "false") return false;
+        if (recordPrefix) {
+          const sib = resolveSiblingFieldInDb(flattener, scopeId, `${recordPrefix}.${c}`, depth + 1);
+          if (sib?.bindingText === "true") return true;
+          if (sib?.bindingText === "false") return false;
+        }
+      }
+      return null;
+    };
+    const condVal = evalCondBool(ifParts.cond);
+    if (condVal !== null) {
+      const chosen = condVal ? ifParts.thenExpr : ifParts.elseExpr;
+      return deduceShapeFromTextOrSibling(flattener, scopeId, chosen, recordPrefix, activeArgs, depth + 1);
+    }
+  }
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(b)) {
+    const argVal = activeArgs
+      .slice()
+      .reverse()
+      .find((a) => !a.isBreak && a.name === b)?.value?.text;
+    if (argVal) {
+      const cleanArg = stripLeadingEquals(argVal).trim();
+      const argShape = deduceShapeFromTextOrSibling(flattener, scopeId, cleanArg, recordPrefix, activeArgs, depth + 1);
+      if (argShape) return argShape;
+    }
+    if (recordPrefix) {
+      return deduceShapeFromSiblingField(flattener, scopeId, `${recordPrefix}.${b}`, depth + 1);
+    }
+  } else if (isDottedIdentifierChain(b) && b.includes(".")) {
+    return deduceShapeFromSiblingField(flattener, scopeId, b, depth + 1);
+  }
+  return null;
+}
+
+function deduceShapeFromSiblingField(
+  flattener: ComponentFlattener,
+  scopeId: SymbolId | null | undefined,
+  dottedPath: string,
+  depth = 0,
+): number[] | null {
+  if (depth > 8) return null;
+  const info = resolveSiblingFieldInDb(flattener, scopeId, dottedPath, depth);
+  if (!info) return null;
+  const recordPrefix = dottedPath.includes(".") ? dottedPath.slice(0, dottedPath.lastIndexOf(".")) : "";
+  if (info.bindingText) {
+    const shape = deduceShapeFromTextOrSibling(
+      flattener,
+      scopeId,
+      info.bindingText,
+      recordPrefix,
+      info.activeArgs,
+      depth + 1,
+    );
+    if (shape) return shape;
+  }
+  if (info.rawDims && info.rawDims.length > 0) {
+    const dims = info.rawDims.map((d) => (d?.kind === "literal" && typeof d.value === "number" ? d.value : -1));
+    if (dims.every((d) => d > 0)) return dims;
+  }
+  return null;
+}
 
 export interface ArrayEmissionInput {
   flattener: ComponentFlattener;
@@ -264,7 +491,7 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
 
   if (effectiveBinding?.text && !isFunctionInputWithColon) {
     const bText = effectiveBinding.text.trim();
-    if (isArrayLiteral(bText)) {
+    if (isArrayLiteral(bText) && !containsWholeWordOutsideStrings(bText, "for")) {
       arrayDimsRef.current = arrayDims;
       if (arrayDims && arrayDims.length > 0) {
         let currentLit = bText;
@@ -391,9 +618,44 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
           let evalVal: unknown = null;
           if (varIdx >= 0) {
             const exprId = dae.getVarExpression(varIdx);
-            if (exprId !== undefined) evalVal = evalDaeExpr(exprId, dae);
+            if (exprId !== undefined) {
+              if (exprId >= 0 && dae.getExprKind(exprId) === ExprKind.Name) {
+                const refName = dae.interner.resolve(dae.getExprData1(exprId));
+                if (refName && refName.includes(".") && dae.lookupVariable(refName) < 0) {
+                  const sibInfo = resolveSiblingFieldInDb(
+                    flattener,
+                    flattener.currentRootClassId ?? flattener.currentClassId,
+                    refName,
+                  );
+                  if (sibInfo?.bindingText) {
+                    const sibNum = Number(sibInfo.bindingText);
+                    if (!isNaN(sibNum) && sibNum >= 0) {
+                      evalVal = sibNum;
+                    }
+                  }
+                }
+              }
+              if (typeof evalVal !== "number" || evalVal < 0) {
+                evalVal = evalDaeExpr(exprId, dae);
+              }
+            }
           }
-          if (typeof evalVal !== "number" || evalVal < 0) {
+          const hasFlexibleFnDimDep = (() => {
+            if (dae.classKind !== "function" && !_isEnclosingFunction) return false;
+            const sizeCall = parseSizeCallIdentDim(dimName);
+            if (sizeCall) {
+              const tIdx = dae.getVarIdxByName(sizeCall.target);
+              if (tIdx >= 0) {
+                const tShape = dae.getVarShape(tIdx);
+                const dimSize = tShape[sizeCall.dim - 1];
+                if (dimSize === undefined || dimSize <= 0) return true;
+              } else {
+                return true;
+              }
+            }
+            return false;
+          })();
+          if ((typeof evalVal !== "number" || evalVal < 0) && !hasFlexibleFnDimDep) {
             if (arg?.value) {
               if (arg.value.kind === "literal" && typeof arg.value.value === "number") {
                 evalVal = arg.value.value;
@@ -727,7 +989,7 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
         }
         if (resolvedDims[i]! <= 0 && effectiveBinding?.text && !isFunctionInputWithColon) {
           const bRef = effectiveBinding.text.trim();
-          if (isArrayLiteral(bRef)) {
+          if (isArrayLiteral(bRef) && !containsWholeWordOutsideStrings(bRef, "for")) {
             let currentLit = bRef;
             let valid = true;
             for (let d = 0; d < i; d++) {
@@ -912,6 +1174,26 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
             }
             if (maxDimVal > 0) {
               resolvedDims[i] = maxDimVal;
+            } else {
+              const namedShape =
+                getNamedArrayShape(dae, resolvedRef) ??
+                (resolvedRef !== cleanRef ? getNamedArrayShape(dae, cleanRef) : undefined);
+              if (namedShape && i < namedShape.length && namedShape[i]! > 0) {
+                resolvedDims[i] = namedShape[i]!;
+              } else if (cleanRef.includes(".")) {
+                const sibShape =
+                  deduceShapeFromSiblingField(
+                    flattener,
+                    flattener.currentRootClassId ?? flattener.currentClassId,
+                    cleanRef,
+                  ) ??
+                  (flattener.currentClassId && flattener.currentClassId !== flattener.currentRootClassId
+                    ? deduceShapeFromSiblingField(flattener, flattener.currentClassId, cleanRef)
+                    : null);
+                if (sibShape && i < sibShape.length && sibShape[i]! > 0) {
+                  resolvedDims[i] = sibShape[i]!;
+                }
+              }
             }
           }
         }

@@ -186,8 +186,8 @@ describe("Factory Twin Studio Panel", () => {
     });
 
     assert.ok(
-      html.includes("content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';\""),
-      "Must allow inline script execution under CSP",
+      /content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-[^']+';"/.test(html),
+      "Must enforce nonce-based script execution under CSP",
     );
     assert.ok(html.includes('id="btn-view-3d"') && html.includes(">3D Viewport<"), "Must render 3D Viewport tab");
     assert.ok(html.includes('id="btn-view-2d"') && html.includes(">2D Floorplan<"), "Must render 2D Floorplan tab");

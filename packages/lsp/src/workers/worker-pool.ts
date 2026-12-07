@@ -152,8 +152,17 @@ export class LspWorkerPool {
         const batchIndex = nextIndex++;
         const batch = batches[batchIndex]!;
 
-        // Process the batch via the user-supplied worker handler
-        const result = await workerHandler(batch, batchIndex);
+        // Process the batch via the user-supplied worker handler with per-batch error isolation
+        let result: IndexBatchResult;
+        try {
+          result = await workerHandler(batch, batchIndex);
+        } catch (err: unknown) {
+          result = {
+            batchId: batchIndex,
+            stubs: [],
+            error: err instanceof Error ? err : new Error(String(err)),
+          };
+        }
 
         // Store result in its original batch index position to maintain deterministic order
         results[batchIndex] = result;

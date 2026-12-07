@@ -59,6 +59,7 @@ export const DynamicClearanceVector: React.FC<DynamicClearanceVectorProps> = ({
       p2,
       isViolation: currentEntry.isViolation,
       distance: currentEntry.distance,
+      unit: currentEntry.unit ?? "mm",
       partA: currentEntry.partA,
       partB: currentEntry.partB,
     };
@@ -96,24 +97,25 @@ export const DynamicClearanceVector: React.FC<DynamicClearanceVectorProps> = ({
       </mesh>
 
       {/* 3D Billboarded distance tag */}
-      <Html position={segment.mid} center distanceFactor={15}>
+      <Html position={segment.mid} center zIndexRange={[10, 0]}>
         <div
           style={{
             background: segment.isViolation ? "rgba(185, 28, 28, 0.9)" : "rgba(15, 23, 42, 0.85)",
             backdropFilter: "blur(6px)",
             border: `1px solid ${color}`,
             borderRadius: "4px",
-            padding: "2px 6px",
+            padding: "1px 5px",
             color: "#f8fafc",
-            fontSize: "11px",
+            fontSize: "10px",
             fontFamily: "monospace",
             fontWeight: 600,
             whiteSpace: "nowrap",
             boxShadow: "0 2px 8px rgba(0,0,0,0.4)",
             pointerEvents: "none",
+            userSelect: "none",
           }}
         >
-          {segment.distance.toFixed(2)} mm
+          {segment.distance.toFixed(segment.unit === "m" ? 3 : 2)} {segment.unit}
         </div>
       </Html>
     </group>

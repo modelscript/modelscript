@@ -16,10 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker as NodeWorkerThread } from "node:worker_threads";
 import * as vscode from "vscode";
-import { BioChemStudioPanel } from "./biochem-studio-panel.js";
 
 interface SharedClientModule {
-  activate(context: vscode.ExtensionContext): Promise<void> | void;
+  activate(context: vscode.ExtensionContext): Promise<unknown> | unknown;
   deactivate?(): Promise<void> | void;
 }
 
@@ -101,7 +100,7 @@ function bootstrapNativeAddon(extensionPath: string): void {
  * VS Code Desktop's Node.js Extension Host (with `file://` fetch and native
  * addon acceleration).
  */
-const WORKER_BOOTSTRAP_CODE = `
+export const WORKER_BOOTSTRAP_CODE = `
 const fs = require("node:fs");
 const path = require("node:path");
 const { createRequire } = require("node:module");
@@ -143,12 +142,24 @@ parentPort.on("message", (data) => {
   }
 });
 
-// Shim file:// support on global fetch() for loading bundled .wasm / .zip assets
+// Shim file:// and vscode-file:// support on global fetch() for loading bundled .wasm / .zip assets
 const nativeFetch = globalThis.fetch;
+function resolveLocalAssetPath(urlStr) {
+  if (urlStr.startsWith("file://")) {
+    return fileURLToPath(urlStr);
+  }
+  if (urlStr.startsWith("vscode-file://")) {
+    const parsed = new URL(urlStr);
+    const decoded = decodeURIComponent(parsed.pathname);
+    return decoded.replace(/^\\/([a-zA-Z]:\\/)/, "$1");
+  }
+  return null;
+}
+
 globalThis.fetch = async (input, init) => {
   const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : String(input?.url ?? input);
-  if (urlStr.startsWith("file://")) {
-    const filePath = fileURLToPath(urlStr);
+  const filePath = resolveLocalAssetPath(urlStr);
+  if (filePath !== null) {
     try {
       const data = await fs.promises.readFile(filePath);
       const contentType = filePath.endsWith(".wasm")
@@ -160,7 +171,7 @@ globalThis.fetch = async (input, init) => {
             : "application/octet-stream";
       return new Response(data, { status: 200, headers: { "content-type": contentType } });
     } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+      if (err && err.code === "ENOENT") {
         return new Response(null, { status: 404, statusText: "Not Found" });
       }
       throw err;
@@ -280,21 +291,12 @@ function installDesktopWorkerPolyfill(): void {
   }
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export async function activate(context: vscode.ExtensionContext): Promise<unknown> {
   bootstrapNativeAddon(context.extensionPath);
   installDesktopWorkerPolyfill();
   const req = createRequire(__filename);
   loadedSharedClient = req("./browserClientMain.js") as SharedClientModule;
-  await loadedSharedClient.activate(context);
-  try {
-    context.subscriptions.push(
-      vscode.commands.registerCommand("modelscript.openBioChemStudio", (uri?: string) => {
-        BioChemStudioPanel.createOrShow(context.extensionUri, undefined, uri);
-      }),
-    );
-  } catch {
-    // Already registered by shared browserClientMain activation
-  }
+  return await loadedSharedClient.activate(context);
 }
 
 export async function deactivate(): Promise<void> {

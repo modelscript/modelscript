@@ -260,7 +260,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     tier: "alpha",
   },
 
-  // ── Aerospace & defense ─────────────────────────────────────────────────
+  // ── Aerospace & aviation ────────────────────────────────────────────────
   {
     slug: "jsbsim",
     name: "JSBSim",
@@ -319,8 +319,8 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   },
   {
     slug: "simulink",
-    name: "MATLAB Simulink",
-    sidebar: "MATLAB Simulink",
+    name: "Simulink",
+    sidebar: "Simulink (.slx/.mdl)",
     ext: ".slx",
     role: "Block diagrams & control systems",
     group: "automotive",
@@ -440,8 +440,8 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   },
   {
     slug: "powerfactory",
-    name: "DIgSILENT PowerFactory",
-    sidebar: "DIgSILENT PowerFactory",
+    name: "PowerFactory",
+    sidebar: "PowerFactory (.dz/.pfd)",
     ext: ".dz, .pfd, .dsl",
     role: "Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT",
     group: "power",
@@ -449,8 +449,8 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   },
   {
     slug: "pslf",
-    name: "GE Vernova PSLF",
-    sidebar: "GE PSLF WECC Grid",
+    name: "PSLF",
+    sidebar: "PSLF WECC Grid",
     ext: ".epc, .dyd",
     role: "WECC bulk transmission power flow & dynamic models",
     group: "power",
@@ -548,8 +548,8 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   },
   {
     slug: "oneliner",
-    name: "ASPEN OneLiner / CAPE",
-    sidebar: "ASPEN OneLiner Protection",
+    name: "OneLiner / CAPE",
+    sidebar: "OneLiner Protection",
     ext: ".olx, .dxt",
     role: "Short-circuit fault currents & TOC protection coordination",
     group: "power",
@@ -575,8 +575,8 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   },
   {
     slug: "cyme",
-    name: "Eaton CYME",
-    sidebar: "Eaton CYME Distribution",
+    name: "CYME",
+    sidebar: "CYME Distribution",
     ext: ".sxst, .cyme",
     role: "Distribution network load flow, hosting capacity & protection",
     group: "power",
@@ -819,8 +819,8 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   },
   {
     slug: "adams",
-    name: "MSC Adams",
-    sidebar: "MSC Adams MBD",
+    name: "Adams",
+    sidebar: "Adams Multibody",
     ext: ".adm",
     role: "Mechanical system dynamics",
     group: "robotics",
@@ -1280,7 +1280,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
   { slug: "gcode", name: "G-code / RS-274", sidebar: "G-code / RS-274 CNC", ext: ".gcode", role: "ISO 6983 CNC toolpath kinematics, canned cycles & cycle time", group: "geometry", tier: "pre-alpha" },
   { slug: "apt", name: "APT (ISO 4342)", sidebar: "APT CNC Language", ext: ".apt", role: "Automatically Programmed Tools analytic CLDATA toolpath solver", group: "geometry", tier: "pre-alpha" },
   { slug: "lsdyna", name: "LS-DYNA / DYNA3D", sidebar: "LS-DYNA Explicit FEA", ext: ".k", role: "Explicit dynamics finite-element keyword deck & CFL solver", group: "geometry", tier: "pre-alpha" },
-  { slug: "apdl", name: "ANSYS APDL", sidebar: "ANSYS APDL FEA", ext: ".apdl", role: "Parametric Design Language macro expander & static/modal FEA", group: "geometry", tier: "pre-alpha" },
+  { slug: "apdl", name: "APDL", sidebar: "APDL Parametric FEA", ext: ".apdl", role: "Parametric Design Language macro expander & static/modal FEA", group: "geometry", tier: "pre-alpha" },
   { slug: "plot3d", name: "NASA PLOT3D", sidebar: "NASA PLOT3D CFD", ext: ".xyz", role: "Multi-block structured CFD grid & conservative solution format", group: "geometry", tier: "pre-alpha" },
   { slug: "trnsys", name: "TRNSYS", sidebar: "TRNSYS Solar/Thermal", ext: ".dck", role: "Transient solar, thermal storage & building component decks", group: "buildings", tier: "pre-alpha" },
   { slug: "doe2", name: "DOE-2 BDL", sidebar: "DOE-2 BDL Buildings", ext: ".bdl", role: "LBNL Building Description Language envelope & HVAC load solver", group: "buildings", tier: "pre-alpha" },
@@ -1386,6 +1386,52 @@ export const ALL_POLYGLOT_LANGUAGES: LanguageInfo[] = ALL_LANGUAGES;
 export const LANGUAGES: LanguageInfo[] = isModelScriptLangVisible
   ? ALL_LANGUAGES
   : ALL_LANGUAGES.filter((l) => l.slug !== "modelscript");
+
+/**
+ * Digital Humanities, cultural heritage, symbolic music, linguistics, and genealogy
+ * formats documented in the full catalog (`/languages/overview`) but kept separate
+ * from the engineering-focused homepage catalog and format count.
+ */
+export const DIGITAL_HUMANITIES_SLUGS: ReadonlySet<string> = new Set([
+  "cidoc-crm",
+  "conllu",
+  "tei",
+  "mei",
+  "abc",
+  "humdrum",
+  "lilypond",
+  "musicxml",
+  "annisql",
+  "cqp",
+  "cldf",
+  "elan",
+  "textgrid",
+  "ontolex",
+  "lmnl",
+  "tagml",
+  "cts",
+  "bibtex",
+  "ris",
+  "mods",
+  "eac-cpf",
+  "ead3",
+  "edtf",
+  "fountain",
+  "gedcom",
+  "harris-matrix",
+  "iiif",
+  "lpf",
+]);
+
+export const ENGINEERING_LANGUAGES: LanguageInfo[] = LANGUAGES.filter((l) => !DIGITAL_HUMANITIES_SLUGS.has(l.slug));
+
+export const ENGINEERING_LANGUAGE_COUNT = ENGINEERING_LANGUAGES.length;
+
+export const ENGINEERING_TIER_COUNTS: Record<LanguageMaturityTier, number> = {
+  beta: ENGINEERING_LANGUAGES.filter((l) => l.tier === "beta").length,
+  alpha: ENGINEERING_LANGUAGES.filter((l) => l.tier === "alpha").length,
+  "pre-alpha": ENGINEERING_LANGUAGES.filter((l) => l.tier === "pre-alpha").length,
+};
 
 export const LANGUAGE_BY_SLUG: Record<string, LanguageInfo> = Object.fromEntries(
   ALL_LANGUAGES.map((l) => [l.slug, l]),

@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { requireAuth } from "../middleware/auth-middleware.js";
+import { publishRateLimiter } from "../middleware/rate-limiter.js";
 import {
   pregenerateServerSvgThumbnail,
   type PreprocessOptions,
@@ -432,6 +433,7 @@ export function storageRouter(): Router {
   router.post(
     "/upload",
     requireAuth,
+    publishRateLimiter,
     (req: Request, res: Response, next) => {
       uploadSingleFile(req, res, (err: unknown) => {
         if (err) {
@@ -653,13 +655,13 @@ export function storageRouter(): Router {
         metadata?: Record<string, unknown>;
         viewConfigAdditions?: Record<string, unknown>;
       } = {};
-      if (safeFilePath.startsWith(uploadDir + path.sep)) {
+      if (safeFilePath.startsWith(resolvedUploadDir + path.sep)) {
         try {
           preprocessed = await pregenerateServerSvgThumbnail(
             safeFilePath,
             viewType,
             req.file.originalname,
-            uploadDir,
+            resolvedUploadDir,
             preprocessOptionsFromBody(req.body),
           );
         } catch (err) {

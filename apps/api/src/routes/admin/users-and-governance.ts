@@ -7,6 +7,7 @@ import { JWT_SECRET, SESSION_JWT_AUDIENCE, SESSION_JWT_ISSUER } from "../../midd
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
+import { isIpInAllowlist, isValidIpOrCidr } from "../../util/cidr-matcher.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { signEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
@@ -14,7 +15,7 @@ import { logger } from "../../util/logger.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { verifyAndConsumeBackupCode, verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { adminAuth, moderatorAuth, type AdminRouteContext } from "./admin-helpers.js";
+import { adminAuth, moderatorAuth, parsePositiveIntId, type AdminRouteContext } from "./admin-helpers.js";
 
 const ADMIN_USER_SUMMARY_SCHEMA = {
   type: "object",
@@ -250,7 +251,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         const emailVerified = body?.emailVerified !== undefined ? Boolean(body.emailVerified) : true;
         const initialCredits =
           body?.initialCredits !== undefined && Number.isFinite(Number(body.initialCredits))
-            ? Math.max(0, Number(body.initialCredits))
+            ? Math.min(100_000, Math.max(0, Number(body.initialCredits)))
             : 100.0;
 
         if (!rawUsername || !/^[a-zA-Z0-9_-]{3,32}$/.test(rawUsername)) {
@@ -335,11 +336,15 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           password_hash: _pw,
           github_token: _gh,
           gitlab_token: _gl,
+          totp_secret: _ts,
+          backup_codes: _bc,
           ...safeUser
         } = user as typeof user & {
           password_hash?: unknown;
           github_token?: unknown;
           gitlab_token?: unknown;
+          totp_secret?: unknown;
+          backup_codes?: unknown;
         };
 
         send(201, {
@@ -347,6 +352,11 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           user: safeUser,
         });
       } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.includes("UNIQUE constraint")) {
+          res.status(409).json({ error: "An account with this email or username already exists." });
+          return;
+        }
         logger.error("[AdminUsers] POST /admin/users error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to create user account") });
       }
@@ -407,7 +417,11 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       },
     },
     ({ req, params, body, res, send }) => {
-      const userId = Number(params.id);
+      const userId = parsePositiveIntId(params.id);
+      if (!userId) {
+        res.status(400).json({ error: "Invalid user ID" });
+        return;
+      }
       const { status, role, revokeSessions, purgePosts, reason, emailVerified, reset2FA } = body ?? {};
 
       if (status !== undefined && !["active", "frozen", "suspended", "pending_verification"].includes(status)) {
@@ -424,9 +438,13 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         (status === "suspended" ||
           status === "frozen" ||
           status === "pending_verification" ||
+          reset2FA === true ||
+          emailVerified === false ||
           (role !== undefined && role !== "admin"))
       ) {
-        res.status(400).json({ error: "Admins cannot suspend, freeze, or demote their own account" });
+        res
+          .status(400)
+          .json({ error: "Admins cannot suspend, freeze, unverify, reset 2FA, or demote their own account" });
         return;
       }
 
@@ -435,6 +453,20 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         if (!targetUser) {
           res.status(404).json({ error: "User not found" });
           return;
+        }
+
+        const removesAdminAccess =
+          targetUser.account_type === "admin" &&
+          (status === "suspended" ||
+            status === "frozen" ||
+            status === "pending_verification" ||
+            (role !== undefined && role !== "admin"));
+        if (removesAdminAccess) {
+          const activeAdmins = database.listUsersForAdmin({ role: "admin", status: "active", limit: 10, offset: 0 });
+          if (activeAdmins.users.length <= 1 && activeAdmins.users.some((u) => u.id === userId)) {
+            res.status(400).json({ error: "Cannot demote or suspend the last active administrator account" });
+            return;
+          }
         }
 
         const result = database.moderateUserAccount(userId, {
@@ -508,14 +540,20 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           }
         }
 
-        const auditAction = reset2FA
-          ? "admin.user.reset_2fa"
-          : emailVerificationUpdated
-            ? "admin.user.verify_email"
-            : status
-              ? `user_status_${status}`
-              : role
-                ? `user_role_${role}`
+        const actionsPerformed: string[] = [];
+        if (role) actionsPerformed.push(`user_role_${role}`);
+        if (status) actionsPerformed.push(`user_status_${status}`);
+        if (twoFactorReset) actionsPerformed.push("admin.user.reset_2fa");
+        if (emailVerificationUpdated) actionsPerformed.push("admin.user.verify_email");
+
+        const auditAction = role
+          ? `user_role_${role}`
+          : status
+            ? `user_status_${status}`
+            : twoFactorReset
+              ? "admin.user.reset_2fa"
+              : emailVerificationUpdated
+                ? "admin.user.verify_email"
                 : "user_moderated";
 
         database.logAudit({
@@ -525,6 +563,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           resourceId: String(userId),
           ipAddress: getClientIp(req),
           details: {
+            actions: actionsPerformed,
             status,
             role,
             ...(emailVerificationUpdated ? { emailVerified } : {}),
@@ -579,7 +618,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       summary: "Adjust compute credits for a user account",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       params: {
         type: "object",
         properties: {
@@ -614,8 +653,8 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       },
     },
     ({ req, params, body, res, send }) => {
-      const userId = Number(params.id);
-      if (!Number.isInteger(userId) || userId <= 0) {
+      const userId = parsePositiveIntId(params.id);
+      if (!userId) {
         res.status(400).json({ error: "Invalid user ID" });
         return;
       }
@@ -849,8 +888,8 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
     },
     ({ params, res, send }) => {
       try {
-        const userId = Number(params.id);
-        if (!Number.isFinite(userId)) {
+        const userId = parsePositiveIntId(params.id);
+        if (!userId) {
           res.status(400).json({ error: "Invalid user ID" });
           return;
         }
@@ -897,8 +936,12 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         },
       },
     },
-    ({ params, send }) => {
-      const userId = Number(params.id);
+    ({ params, res, send }) => {
+      const userId = parsePositiveIntId(params.id);
+      if (!userId) {
+        res.status(400).json({ error: "Invalid user ID" });
+        return;
+      }
       send(200, { warnings: database.listAccountWarnings(userId) });
     },
   );
@@ -942,26 +985,68 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       },
     },
     ({ req, params, body, res, send }) => {
-      const targetUserId = Number(params.id);
+      const targetUserId = parsePositiveIntId(params.id);
+      if (!targetUserId) {
+        res.status(400).json({ error: "Invalid user ID" });
+        return;
+      }
       const { action, text, reportId, ruleIds, rule_ids } = body ?? {};
-      if (!text || typeof text !== "string") {
+      if (!text || typeof text !== "string" || !text.trim()) {
         res.status(400).json({ error: "Warning text is required" });
         return;
       }
       const validActions = ["none", "sensitive", "delete_posts", "freeze", "suspend"] as const;
+      if (action !== undefined && !validActions.includes(action)) {
+        res.status(400).json({ error: "Invalid warning action" });
+        return;
+      }
       const resolvedAction = action && validActions.includes(action) ? action : "none";
+      const dbActionMap: Record<
+        (typeof validActions)[number],
+        "none" | "mark_statuses_sensitive" | "delete_statuses" | "silence" | "suspend"
+      > = {
+        none: "none",
+        sensitive: "mark_statuses_sensitive",
+        delete_posts: "delete_statuses",
+        freeze: "silence",
+        suspend: "suspend",
+      };
+      const dbAction = dbActionMap[resolvedAction];
       const rawRuleIds = Array.isArray(ruleIds) ? ruleIds : Array.isArray(rule_ids) ? rule_ids : [];
 
       try {
+        const targetUser = database.getUserById(targetUserId);
+        if (!targetUser) {
+          res.status(404).json({ error: "Target user not found" });
+          return;
+        }
+        const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
+        if (!callerIsAdmin) {
+          if (targetUserId === req.user?.id) {
+            res.status(403).json({ error: "Moderators cannot issue warnings against themselves" });
+            return;
+          }
+          if (targetUser.account_type === "admin" || targetUser.account_type === "moderator") {
+            res.status(403).json({ error: "Moderators cannot issue warnings against administrators or moderators" });
+            return;
+          }
+        }
+
         const warning = database.createAccountWarning({
           targetUserId,
           actorId: req.user?.id ?? null,
           moderatorId: req.user?.id ?? null,
-          action: resolvedAction,
+          action: dbAction,
           text: text.trim(),
           reportId: typeof reportId === "number" ? reportId : null,
           ruleIds: rawRuleIds.map(Number).filter(Number.isFinite),
         });
+
+        if (resolvedAction === "freeze") {
+          database.moderateUserAccount(targetUserId, { status: "frozen" });
+        } else if (resolvedAction === "suspend") {
+          database.moderateUserAccount(targetUserId, { status: "suspended" });
+        }
 
         database.logAudit({
           actorId: req.user?.id || null,
@@ -969,12 +1054,13 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           resourceType: "user",
           resourceId: String(targetUserId),
           ipAddress: getClientIp(req),
-          details: { warningId: warning.id, action: resolvedAction, text: warning.text },
+          details: { warningId: warning.id, action: resolvedAction, dbAction, text: warning.text },
         });
 
         send(201, { warning });
       } catch (err: unknown) {
-        res.status(400).json({ error: err instanceof Error ? err.message : "Failed to create account warning" });
+        logger.error("[AdminUsers] POST /admin/users/:id/warnings error", { error: err });
+        res.status(400).json({ error: publicErrorMessage(err, "Failed to create account warning") });
       }
     },
   );
@@ -1053,16 +1139,12 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         const state2FA = database.getUser2FAState(userId);
         const hasTotp = Boolean(state2FA && state2FA.totp_enabled === 1 && state2FA.totp_secret);
         const hasPassword = Boolean(userRecord?.password_hash && userRecord.password_hash.startsWith("$2"));
-        const instanceSettings = database.getInstanceSettings();
-        const enforceAdmin2FAEnrollment =
-          instanceSettings.requireAdmin2FA &&
-          (process.env["NODE_ENV"] !== "test" || req.headers["x-enforce-admin-2fa"] === "true");
 
-        if (enforceAdmin2FAEnrollment && !hasTotp) {
+        if (!hasPassword && !hasTotp) {
           res.status(403).json({
             error:
-              "Two-factor authentication must be enabled on your administrator account before using sudo mode (requireAdmin2FA policy is active).",
-            code: "ADMIN_2FA_ENROLLMENT_REQUIRED",
+              "Local password sudo verification is unavailable for SSO/OIDC-only administrator accounts without a local password.",
+            code: "SUDO_SSO_REAUTH_REQUIRED",
           });
           return;
         }
@@ -1180,6 +1262,13 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       tags: ["admin"],
       security: AUTH_SECURITY,
       middleware: [adminAuth],
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string" },
+          offset: { type: "string" },
+        },
+      } as const,
       responses: {
         200: {
           description: "IP block rules",
@@ -1192,8 +1281,14 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         },
       },
     },
-    ({ send }) => {
-      send(200, { ipBlocks: database.listIpBlocks() });
+    ({ query, send }) => {
+      const allBlocks = database.listIpBlocks();
+      const rawLimit = Number(query.limit);
+      const rawOffset = Number(query.offset);
+      const hasPagination = query.limit !== undefined || query.offset !== undefined;
+      const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 500;
+      const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+      send(200, { ipBlocks: hasPagination ? allBlocks.slice(offset, offset + limit) : allBlocks.slice(0, 500) });
     },
   );
 
@@ -1206,7 +1301,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       summary: "Create an IP/CIDR block rule",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -1215,7 +1310,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           ip: { type: "string" },
           severity: {
             type: "string",
-            enum: ["sign_up_requires_approval", "no_sign_up", "no_access"] as const,
+            enum: ["sign_up_requires_approval", "no_sign_up", "sign_up_block", "no_access"] as const,
           },
           comment: { type: "string", nullable: true },
           expiresAt: { type: "string", nullable: true },
@@ -1235,14 +1330,39 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
     },
     ({ req, body, res, send }) => {
       const ipCidr = String(body?.ipCidr || body?.ip_cidr || body?.ip || "").trim();
-      const severity = (body?.severity || "no_sign_up") as "sign_up_requires_approval" | "no_sign_up" | "no_access";
-      const comment = typeof body?.comment === "string" ? body.comment.trim() : null;
-      const expiresAt = typeof body?.expiresAt === "string" ? body.expiresAt : null;
-
-      if (!ipCidr) {
-        res.status(400).json({ error: "ipCidr is required" });
+      const rawSeverity = body?.severity || "no_sign_up";
+      const severity = (rawSeverity === "sign_up_block" ? "no_sign_up" : rawSeverity) as
+        "sign_up_requires_approval" | "no_sign_up" | "no_access";
+      if (!["sign_up_requires_approval", "no_sign_up", "no_access"].includes(severity)) {
+        res.status(400).json({ error: "Invalid IP block severity" });
         return;
       }
+      const comment = typeof body?.comment === "string" ? body.comment.trim() : null;
+      const expiresAt = typeof body?.expiresAt === "string" && body.expiresAt.trim() ? body.expiresAt.trim() : null;
+
+      if (!ipCidr || !isValidIpOrCidr(ipCidr)) {
+        res.status(400).json({ error: "A valid IP address or CIDR range is required" });
+        return;
+      }
+      if (expiresAt !== null && Number.isNaN(Date.parse(expiresAt))) {
+        res.status(400).json({ error: "expiresAt must be a valid ISO-8601 date string" });
+        return;
+      }
+      if (severity === "no_access") {
+        const callerIp = getClientIp(req);
+        if (
+          ipCidr === "*" ||
+          ipCidr === "0.0.0.0/0" ||
+          ipCidr === "::/0" ||
+          (callerIp && isIpInAllowlist(callerIp, [ipCidr]))
+        ) {
+          res.status(400).json({
+            error: "Cannot create a 'no_access' IP block covering all addresses or your current administrator IP",
+          });
+          return;
+        }
+      }
+
       const block = database.createIpBlock(ipCidr, severity, comment, expiresAt, req.user?.id ?? null);
       database.logAudit({
         actorId: req.user?.id || null,
@@ -1265,7 +1385,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       summary: "Delete an IP/CIDR block rule",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth],
+      middleware: [adminAuth, verifyAdminSudo],
       params: {
         type: "object",
         properties: {
@@ -1284,12 +1404,24 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         },
       },
     },
-    ({ params, res, send }) => {
-      const deleted = database.deleteIpBlock(Number(params.id));
+    ({ req, params, res, send }) => {
+      const blockId = parsePositiveIntId(params.id);
+      if (!blockId) {
+        res.status(400).json({ error: "Invalid IP block ID" });
+        return;
+      }
+      const deleted = database.deleteIpBlock(blockId);
       if (!deleted) {
         res.status(404).json({ error: "IP block not found" });
         return;
       }
+      database.logAudit({
+        actorId: req.user?.id || null,
+        action: "ip_block_deleted",
+        resourceType: "ip_block",
+        resourceId: String(blockId),
+        ipAddress: getClientIp(req),
+      });
       send(200, { success: true });
     },
   );
@@ -1304,6 +1436,13 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
       tags: ["admin"],
       security: AUTH_SECURITY,
       middleware: [adminAuth],
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string" },
+          offset: { type: "string" },
+        },
+      } as const,
       responses: {
         200: {
           description: "Canonical email block rules",
@@ -1316,8 +1455,14 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         },
       },
     },
-    ({ send }) => {
-      send(200, { emailBlocks: database.listCanonicalEmailBlocks() });
+    ({ query, send }) => {
+      const allBlocks = database.listCanonicalEmailBlocks();
+      const rawLimit = Number(query.limit);
+      const rawOffset = Number(query.offset);
+      const hasPagination = query.limit !== undefined || query.offset !== undefined;
+      const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 500;
+      const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+      send(200, { emailBlocks: hasPagination ? allBlocks.slice(offset, offset + limit) : allBlocks.slice(0, 500) });
     },
   );
 
@@ -1353,8 +1498,9 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
     ({ req, body, res, send }) => {
       const email = String(body?.email || "").trim();
       const reason = typeof body?.reason === "string" ? body.reason.trim() : null;
-      if (!email || !email.includes("@")) {
-        res.status(400).json({ error: "Valid email address is required" });
+      const isSha256 = /^[a-fA-F0-9]{64}$/.test(email);
+      if (!email || (!email.includes("@") && !isSha256)) {
+        res.status(400).json({ error: "Valid email address or 64-character SHA-256 hash is required" });
         return;
       }
       const block = database.createCanonicalEmailBlock(email, reason, req.user?.id ?? null);
@@ -1398,12 +1544,24 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         },
       },
     },
-    ({ params, res, send }) => {
-      const deleted = database.deleteCanonicalEmailBlock(Number(params.id));
+    ({ req, params, res, send }) => {
+      const blockId = parsePositiveIntId(params.id);
+      if (!blockId) {
+        res.status(400).json({ error: "Invalid email block ID" });
+        return;
+      }
+      const deleted = database.deleteCanonicalEmailBlock(blockId);
       if (!deleted) {
         res.status(404).json({ error: "Email block not found" });
         return;
       }
+      database.logAudit({
+        actorId: req.user?.id || null,
+        action: "canonical_email_block_deleted",
+        resourceType: "canonical_email_block",
+        resourceId: String(blockId),
+        ipAddress: getClientIp(req),
+      });
       send(200, { success: true });
     },
   );

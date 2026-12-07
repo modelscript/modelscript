@@ -140,6 +140,56 @@ describe("@modelscript/solve — WasmScratchPool", () => {
     pool.dispose();
     assert.equal(freed.length, 1);
   });
+
+  it("retains outer-scope backing slab when inner scope triggers growSlab() and frees it only when outer scope disposes", () => {
+    const memory = new WebAssembly.Memory({ initial: 4 });
+    let nextAddr = 1024;
+    const allocated: number[] = [];
+    const freed: number[] = [];
+    const pool = new WasmScratchPool(
+      {
+        memory,
+        malloc: (bytes) => {
+          const ptr = nextAddr;
+          nextAddr += bytes;
+          allocated.push(ptr);
+          return ptr;
+        },
+        free: (ptr) => freed.push(ptr),
+      },
+      256,
+    );
+
+    assert.equal(allocated.length, 1);
+    const initialSlabPtr = allocated[0]!;
+
+    const outer = pool.scope();
+    const outerSlice = outer.allocF64(8);
+    outerSlice.view().set([1, 2, 3, 4, 5, 6, 7, 8]);
+
+    {
+      const inner = pool.scope();
+      const innerSlice = inner.allocF64(10000); // 80,000 bytes > 65,536 min slab -> triggers growSlab()
+      innerSlice.view()[0] = 42;
+      assert.equal(allocated.length, 2, "inner scope allocation should trigger slab growth");
+
+      inner.dispose();
+      inner.dispose(); // verify idempotency
+      assert.equal(freed.length, 0, "outer-scope backing slab must NOT be freed when inner scope disposes");
+      assert.deepEqual(
+        Array.from(outerSlice.view()),
+        [1, 2, 3, 4, 5, 6, 7, 8],
+        "outer-scope data must remain intact after inner scope dispose",
+      );
+    }
+
+    outer.dispose();
+    outer.dispose(); // verify idempotency
+    assert.deepEqual(freed, [initialSlabPtr], "superseded outer-scope slab must be freed once outer scope disposes");
+
+    pool.dispose();
+    assert.equal(freed.length, 2, "remaining slab must be freed when pool disposes");
+  });
 });
 
 describe("@modelscript/solve — Unified Problem, remake & solve() dispatch", () => {

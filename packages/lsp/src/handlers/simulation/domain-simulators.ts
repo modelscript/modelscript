@@ -333,13 +333,23 @@ async function tryRunPscadSimulation(
     }
   }
   registerPscadSource(params.uri, effectiveText);
+  const pscxDurMatch = /<param\s+name="time_duration"\s+value="([^"]+)"/i.exec(effectiveText);
+  const pscxDeclDur = pscxDurMatch ? Number.parseFloat(pscxDurMatch[1]!) : undefined;
+  const resolvedDur =
+    typeof params.stopTime === "number" &&
+    params.stopTime > 0 &&
+    !(pscxDeclDur && pscxDeclDur > 0 && params.stopTime === 10)
+      ? params.stopTime
+      : pscxDeclDur && pscxDeclDur > 0
+        ? pscxDeclDur
+        : undefined;
   const estDt = typeof params.interval === "number" && params.interval > 0 ? params.interval : 50e-6;
-  const estDur = typeof params.stopTime === "number" && params.stopTime > 0 ? params.stopTime : 0.2;
+  const estDur = resolvedDur ?? 0.2;
   const streamStride = Math.max(1, Math.floor(estDur / estDt / 40));
   const result = runPscadSimulationPipeline({
     documentText: effectiveText,
     runSimulation: true,
-    durationSec: typeof params.stopTime === "number" && params.stopTime > 0 ? params.stopTime : undefined,
+    durationSec: resolvedDur,
     timeStepSec: typeof params.interval === "number" && params.interval > 0 ? params.interval : undefined,
     exportComtrade: true,
     exportOut: true,

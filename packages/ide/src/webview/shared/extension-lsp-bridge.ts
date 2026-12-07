@@ -90,6 +90,55 @@ function resolveBaseUri(document?: vscode.TextDocument): vscode.Uri | undefined 
 }
 
 /**
+ * Resolves `relativePath` beneath `baseUri`, rejecting absolute paths, NUL bytes,
+ * backslashes, and `..` traversal segments that escape `baseUri`.
+ */
+export function resolveContainedUri(baseUri: vscode.Uri, relativePath: string): vscode.Uri | null {
+  if (typeof relativePath !== "string") return null;
+  const trimmed = relativePath.trim();
+  if (!trimmed || trimmed.includes("\0") || trimmed.includes("\\")) return null;
+  if (trimmed.startsWith("/") || /^[a-zA-Z]:/.test(trimmed)) return null;
+
+  const segments = trimmed.split("/");
+  const cleanSegments: string[] = [];
+  for (const seg of segments) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (cleanSegments.length === 0) return null;
+      cleanSegments.pop();
+    } else {
+      cleanSegments.push(seg);
+    }
+  }
+  if (cleanSegments.length === 0) return null;
+
+  const targetUri = vscode.Uri.joinPath(baseUri, ...cleanSegments);
+  const normalizedBase = baseUri.path.replace(/\/+$/, "");
+  const normalizedTarget = targetUri.path;
+  if (
+    normalizedBase.length > 0 &&
+    normalizedTarget !== normalizedBase &&
+    !normalizedTarget.startsWith(normalizedBase + "/")
+  ) {
+    return null;
+  }
+  return targetUri;
+}
+
+export function isAllowedExternalUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = vscode.Uri.parse(trimmed, true);
+    const scheme = parsed.scheme.toLowerCase();
+    return scheme === "https" || scheme === "http";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Attaches the standard ModelScript extension-host RPC bridge to any VS Code webview.
  *
  * Handles:
@@ -193,7 +242,8 @@ export function attachExtensionWebviewBridge(
         if (typeof msg.relativePath !== "string" || typeof msg.content !== "string") return;
         const baseUri = resolveBaseUri(document);
         if (!baseUri) return;
-        const targetUri = vscode.Uri.joinPath(baseUri, msg.relativePath);
+        const targetUri = resolveContainedUri(baseUri, msg.relativePath);
+        if (!targetUri) return;
         await vscode.workspace.fs.writeFile(targetUri, new TextEncoder().encode(msg.content));
         return;
       }
@@ -206,7 +256,11 @@ export function attachExtensionWebviewBridge(
             void webview.postMessage({ type: "bridgeResponse", requestId: msg.requestId, result: null });
             return;
           }
-          const targetUri = vscode.Uri.joinPath(baseUri, msg.relativePath);
+          const targetUri = resolveContainedUri(baseUri, msg.relativePath);
+          if (!targetUri) {
+            void webview.postMessage({ type: "bridgeResponse", requestId: msg.requestId, result: null });
+            return;
+          }
           const raw = await vscode.workspace.fs.readFile(targetUri);
           void webview.postMessage({
             type: "bridgeResponse",
@@ -227,15 +281,22 @@ export function attachExtensionWebviewBridge(
             void webview.postMessage({ type: "bridgeResponse", requestId: msg.requestId, result: [] });
             return;
           }
-          const dirUri =
-            typeof msg.relativeDir === "string" && msg.relativeDir.length > 0
-              ? vscode.Uri.joinPath(baseUri, msg.relativeDir)
-              : baseUri;
+          let dirUri = baseUri;
+          let prefix = "";
+          if (
+            typeof msg.relativeDir === "string" &&
+            msg.relativeDir.trim().length > 0 &&
+            msg.relativeDir.trim() !== "."
+          ) {
+            const contained = resolveContainedUri(baseUri, msg.relativeDir);
+            if (!contained) {
+              void webview.postMessage({ type: "bridgeResponse", requestId: msg.requestId, result: [] });
+              return;
+            }
+            dirUri = contained;
+            prefix = `${msg.relativeDir.replace(/\/+$/, "")}/`;
+          }
           const entries = await vscode.workspace.fs.readDirectory(dirUri);
-          const prefix =
-            typeof msg.relativeDir === "string" && msg.relativeDir.length > 0
-              ? `${msg.relativeDir.replace(/\/+$/, "")}/`
-              : "";
           const result = entries.map(([name, fileType]) => ({
             name,
             relativePath: `${prefix}${name}`,
@@ -305,8 +366,8 @@ export function attachExtensionWebviewBridge(
       }
 
       case "openExternal": {
-        if (typeof msg.url === "string") {
-          await vscode.env.openExternal(vscode.Uri.parse(msg.url));
+        if (typeof msg.url === "string" && isAllowedExternalUrl(msg.url)) {
+          await vscode.env.openExternal(vscode.Uri.parse(msg.url, true));
         }
         return;
       }

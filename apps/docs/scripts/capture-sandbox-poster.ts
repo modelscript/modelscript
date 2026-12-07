@@ -154,11 +154,12 @@ async function captureTheme(browser: Browser, baseUrl: string, slug: string, the
     await card.waitFor({ state: "visible", timeout: 60_000 });
     await page.waitForSelector("#polyglot-sandbox .sb-toolbar", { timeout: 60_000 });
 
+    await page.evaluate(() => {
+      const tryCta = document.querySelector<HTMLElement>(".sbs-try-cta");
+      if (tryCta) tryCta.style.display = "none";
+    });
+
     if (slug) {
-      await page.evaluate(() => {
-        const tryCta = document.querySelector<HTMLElement>(".sbs-try-cta");
-        if (tryCta) tryCta.style.display = "none";
-      });
       const langTrigger = page.locator("#polyglot-sandbox .sb-primer-trigger").first();
       await langTrigger.waitFor({ state: "visible", timeout: 30_000 });
       await langTrigger.click();

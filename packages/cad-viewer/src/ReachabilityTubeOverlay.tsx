@@ -114,53 +114,161 @@ export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = (
     [segments, oddTube],
   );
 
-  // Legacy uniform-radius geometry path (when `ensembleTube` is not supplied)
-  const legacyGeometry = useMemo(() => {
-    if (!visible || ensembleTube || !resolvedSegments || resolvedSegments.length < 2) return null;
-
-    const points = resolvedSegments.map((s) => new THREE.Vector3(s.center[0], s.center[1], s.center[2]));
-    const curve = new THREE.CatmullRomCurve3(points);
-
-    let avgRadius = 0.01;
-    if (baseRadius !== undefined) {
-      avgRadius = baseRadius;
-    } else {
-      let sum = 0;
-      for (const s of resolvedSegments) {
-        sum += (s.radii[0] + s.radii[1] + s.radii[2]) / 3;
-      }
-      avgRadius = Math.max(0.005, sum / resolvedSegments.length);
+  // Parallel-transport variable-radius Fresnel tube for segment-based reachability flowpipes
+  const { legacyGeometry, legacyCenterline, legacyMaterial } = useMemo(() => {
+    if (!visible || ensembleTube || !resolvedSegments || resolvedSegments.length < 2) {
+      return { legacyGeometry: null, legacyCenterline: null, legacyMaterial: null };
     }
 
-    const tubularSegments = Math.max(32, resolvedSegments.length * 4);
-    const radialSegments = 12;
-    const geo = new THREE.TubeGeometry(curve, tubularSegments, avgRadius, radialSegments, false);
-
-    const pos = geo.attributes["position"];
-    if (pos) {
-      const colors = new Float32Array(pos.count * 3);
-      const safeColor = new THREE.Color("#10b981");
-      const warnColor = new THREE.Color("#f59e0b");
-      const violColor = new THREE.Color("#ef4444");
-
-      for (let i = 0; i < pos.count; i++) {
-        const u = Math.min(1.0, Math.max(0.0, i / pos.count));
-        const segIdx = Math.min(resolvedSegments.length - 1, Math.floor(u * resolvedSegments.length));
-        const rho = resolvedSegments[segIdx]?.robustness ?? 1.0;
-
-        let col = safeColor;
-        if (rho < 0) col = violColor;
-        else if (rho < 0.2) col = warnColor;
-
-        colors[i * 3] = col.r;
-        colors[i * 3 + 1] = col.g;
-        colors[i * 3 + 2] = col.b;
+    // Deduplicate clustered hover points so Frenet/parallel-transport frames never fold or crumple
+    const filtered: ReachabilityTubeSegment[] = [resolvedSegments[0]!];
+    for (let i = 1; i < resolvedSegments.length; i++) {
+      const prev = filtered[filtered.length - 1]!;
+      const cur = resolvedSegments[i]!;
+      const dist = Math.hypot(
+        cur.center[0] - prev.center[0],
+        cur.center[1] - prev.center[1],
+        cur.center[2] - prev.center[2],
+      );
+      if (dist >= 0.008) {
+        filtered.push(cur);
+      } else if (i === resolvedSegments.length - 1 && dist >= 0.002) {
+        filtered.push(cur);
+      } else {
+        // Preserve worst-case radius & robustness across clustered hover frames
+        filtered[filtered.length - 1] = {
+          ...prev,
+          radii: [
+            Math.max(prev.radii[0], cur.radii[0]),
+            Math.max(prev.radii[1], cur.radii[1]),
+            Math.max(prev.radii[2], cur.radii[2]),
+          ],
+          robustness: Math.min(prev.robustness ?? 1.0, cur.robustness ?? 1.0),
+        };
       }
-      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     }
 
-    return geo;
-  }, [resolvedSegments, ensembleTube, visible, baseRadius]);
+    if (filtered.length < 2) {
+      return { legacyGeometry: null, legacyCenterline: null, legacyMaterial: null };
+    }
+
+    const nSlices = filtered.length;
+    const radialSegments = 16;
+    const vertCount = nSlices * radialSegments;
+    const positions = new Float32Array(vertCount * 3);
+    const normals = new Float32Array(vertCount * 3);
+    const colors = new Float32Array(vertCount * 3);
+    const indices = new Uint32Array((nSlices - 1) * radialSegments * 6);
+    const centerPositions = new Float32Array(nSlices * 3);
+
+    const safeColor = new THREE.Color("#22d3ee");
+    const warnColor = new THREE.Color("#f59e0b");
+    const violColor = new THREE.Color("#ef4444");
+
+    const tangents: THREE.Vector3[] = [];
+    for (let i = 0; i < nSlices; i++) {
+      const pPrev = filtered[Math.max(0, i - 1)]!.center;
+      const pNext = filtered[Math.min(nSlices - 1, i + 1)]!.center;
+      const t = new THREE.Vector3(pNext[0] - pPrev[0], pNext[1] - pPrev[1], pNext[2] - pPrev[2]);
+      if (t.lengthSq() < 1e-10) t.set(0, 1, 0);
+      else t.normalize();
+      tangents.push(t);
+    }
+
+    // Parallel-transport frame initialization
+    const t0 = tangents[0]!;
+    const refUp = Math.abs(t0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    let normalVec = new THREE.Vector3().crossVectors(t0, refUp).normalize();
+    let binormalVec = new THREE.Vector3().crossVectors(t0, normalVec).normalize();
+
+    for (let i = 0; i < nSlices; i++) {
+      const seg = filtered[i]!;
+      const ti = tangents[i]!;
+      if (i > 0) {
+        const tPrev = tangents[i - 1]!;
+        const rotAxis = new THREE.Vector3().crossVectors(tPrev, ti);
+        const sinA = rotAxis.length();
+        if (sinA > 1e-6) {
+          rotAxis.divideScalar(sinA);
+          const cosA = THREE.MathUtils.clamp(tPrev.dot(ti), -1, 1);
+          const angle = Math.atan2(sinA, cosA);
+          normalVec = normalVec.clone().applyAxisAngle(rotAxis, angle).normalize();
+        }
+        normalVec.addScaledVector(ti, -normalVec.dot(ti)).normalize();
+        binormalVec = new THREE.Vector3().crossVectors(ti, normalVec).normalize();
+      }
+
+      centerPositions[i * 3] = seg.center[0];
+      centerPositions[i * 3 + 1] = seg.center[1];
+      centerPositions[i * 3 + 2] = seg.center[2];
+
+      const rRaw = (seg.radii[0] + seg.radii[1] + seg.radii[2]) / 3;
+      const radius = baseRadius !== undefined ? Math.max(baseRadius, rRaw) : Math.max(0.004, Math.min(0.08, rRaw));
+      const rho = seg.robustness ?? 1.0;
+      const col = rho < 0 ? violColor : rho < 0.012 ? warnColor : safeColor;
+
+      for (let j = 0; j < radialSegments; j++) {
+        const theta = (j / radialSegments) * Math.PI * 2;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        const nx = normalVec.x * cosT + binormalVec.x * sinT;
+        const ny = normalVec.y * cosT + binormalVec.y * sinT;
+        const nz = normalVec.z * cosT + binormalVec.z * sinT;
+        const vIdx = (i * radialSegments + j) * 3;
+        positions[vIdx] = seg.center[0] + nx * radius;
+        positions[vIdx + 1] = seg.center[1] + ny * radius;
+        positions[vIdx + 2] = seg.center[2] + nz * radius;
+        normals[vIdx] = nx;
+        normals[vIdx + 1] = ny;
+        normals[vIdx + 2] = nz;
+        colors[vIdx] = col.r;
+        colors[vIdx + 1] = col.g;
+        colors[vIdx + 2] = col.b;
+      }
+    }
+
+    let idxPtr = 0;
+    for (let i = 0; i < nSlices - 1; i++) {
+      const rowA = i * radialSegments;
+      const rowB = (i + 1) * radialSegments;
+      for (let j = 0; j < radialSegments; j++) {
+        const jNext = (j + 1) % radialSegments;
+        const a = rowA + j;
+        const b = rowA + jNext;
+        const c = rowB + jNext;
+        const d = rowB + j;
+        indices[idxPtr++] = a;
+        indices[idxPtr++] = b;
+        indices[idxPtr++] = c;
+        indices[idxPtr++] = a;
+        indices[idxPtr++] = c;
+        indices[idxPtr++] = d;
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.computeBoundingSphere();
+
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.BufferAttribute(centerPositions, 3));
+    const hasViolation = filtered.some((s) => (s.robustness ?? 1.0) < 0);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: color ?? (hasViolation ? "#f87171" : "#38bdf8"),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const lineObj = new THREE.Line(lineGeo, lineMat);
+    lineObj.renderOrder = 12;
+
+    const fresnelMat = createFresnelMaterial(Math.min(0.14, opacity * 0.32), 0.46, color);
+
+    return { legacyGeometry: geo, legacyCenterline: lineObj, legacyMaterial: fresnelMat };
+  }, [resolvedSegments, ensembleTube, visible, baseRadius, color, opacity]);
 
   // Ensemble anisotropic outer tube or 1D swept ribbon
   const ensembleOuterGeometry = useMemo(() => {
@@ -237,8 +345,11 @@ export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = (
   useEffect(() => {
     return () => {
       legacyGeometry?.dispose();
+      legacyCenterline?.geometry.dispose();
+      (legacyCenterline?.material as THREE.Material | undefined)?.dispose();
+      legacyMaterial?.dispose();
     };
-  }, [legacyGeometry]);
+  }, [legacyGeometry, legacyCenterline, legacyMaterial]);
 
   useEffect(() => {
     return () => {
@@ -322,20 +433,12 @@ export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = (
     );
   }
 
-  if (!legacyGeometry) return null;
+  if (!legacyGeometry || !legacyMaterial) return null;
 
   return (
-    <mesh geometry={legacyGeometry} renderOrder={10}>
-      <meshStandardMaterial
-        {...(color ? { color: new THREE.Color(color) } : {})}
-        vertexColors={!color}
-        transparent
-        opacity={opacity}
-        roughness={0.3}
-        metalness={0.1}
-        side={THREE.DoubleSide}
-        depthWrite={false}
-      />
-    </mesh>
+    <group name="reachability-flowpipe">
+      <mesh geometry={legacyGeometry} material={legacyMaterial} renderOrder={10} />
+      {legacyCenterline && <primitive object={legacyCenterline} />}
+    </group>
   );
 };

@@ -24,6 +24,8 @@ import {
   getNthExpr,
   getRecordFields,
   isArrayOfLength,
+  isComplexExpression,
+  isComplexRecordCall,
   isRecordConstructorCall,
 } from "./wasm_scalarize_helpers.js";
 import { countArenaStatementSlots } from "./wasm_statement_executor.js";
@@ -49,6 +51,8 @@ import { countArenaStatementSlots } from "./wasm_statement_executor.js";
  * @returns A newly allocated `DAEBuilder` containing scalarized variables and equations.
  */
 export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): DAEBuilder {
+  const isFlattenPostPass = Boolean((dae as DAEBuilder & DAEBuilderFoldExtensions).flattener);
+  const expandComplexRecords = expandArrayEquations || !isFlattenPostPass;
   // --- Step 1: Clone Model Metadata & Index Array Variable Shapes ---
   const out = dae.exports
     ? new DAEBuilder(dae.exports, dae.name || "Model", dae.description || "", dae.interner)
@@ -119,6 +123,212 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
       arrayShapes.set(dae.getVarName(i), shape);
     }
   }
+
+  const isComplexPair = (fields: string[] | null | undefined): boolean =>
+    Boolean(fields && fields.length === 2 && fields[0] === "re" && fields[1] === "im");
+
+  const fnUsesComplex = (fn: DAEBuilder): boolean => {
+    for (let e = 0; e < fn.exprCount; e++) {
+      if (fn.getExprKind(e) === ExprKind.Call) {
+        const n = fn.interner.resolve(fn.getExprData1(e)) || "";
+        if (
+          n === "Complex" ||
+          n.startsWith("Complex.") ||
+          n.startsWith("Modelica.ComplexMath.") ||
+          n.startsWith("ComplexMath.")
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const lowerComplexCall = (
+    srcDae: DAEBuilder,
+    funcName: string,
+    rawArgs: number[],
+    cloneSrcArg: (id: number, sfx?: string, shp?: number[] | null) => number,
+    srcExprId = -1,
+  ): number | null => {
+    const argCount = rawArgs.length;
+    const getSrcField = (argId: number, field: string) =>
+      getFieldExpr(srcDae, out, argId, field, (id, sfx, shp) => cloneSrcArg(id, sfx, shp), true);
+    const makeAbs = (argId: number) => {
+      const re = getSrcField(argId, "re");
+      const im = getSrcField(argId, "im");
+      return out.addCallExpr("sqrt", [
+        out.addBinaryExpr(BinOp.Add, out.addBinaryExpr(BinOp.Mul, re, re), out.addBinaryExpr(BinOp.Mul, im, im)),
+      ]);
+    };
+    const makeArg = (argId: number, phi0Expr?: number) => {
+      const re = getSrcField(argId, "re");
+      const im = getSrcField(argId, "im");
+      return phi0Expr === undefined
+        ? out.addCallExpr("atan2", [im, re])
+        : out.addCallExpr("Modelica.Math.atan3", [im, re, phi0Expr]);
+    };
+    if (argCount === 1) {
+      const rawArg0 = rawArgs[0]!;
+      if (funcName === "Modelica.ComplexMath.real" || funcName === "ComplexMath.real" || funcName === "real") {
+        const elems = getArrayElements(srcDae, rawArg0);
+        if (elems && elems.length > 0) {
+          return out.addArrayCtorExpr(elems.map((el) => getSrcField(el, "re")));
+        }
+        return getSrcField(rawArg0, "re");
+      }
+      if (funcName === "Modelica.ComplexMath.imag" || funcName === "ComplexMath.imag" || funcName === "imag") {
+        const elems = getArrayElements(srcDae, rawArg0);
+        if (elems && elems.length > 0) {
+          return out.addArrayCtorExpr(elems.map((el) => getSrcField(el, "im")));
+        }
+        return getSrcField(rawArg0, "im");
+      }
+      if (funcName === "Modelica.ComplexMath.abs" || funcName === "ComplexMath.abs") {
+        const elems = getArrayElements(srcDae, rawArg0);
+        if (elems && elems.length > 0) {
+          return out.addArrayCtorExpr(elems.map((el) => makeAbs(el)));
+        }
+        return makeAbs(rawArg0);
+      }
+      if (funcName === "Modelica.ComplexMath.sum" || funcName === "ComplexMath.sum") {
+        let sumDae = srcDae;
+        let elems = getArrayElements(srcDae, rawArg0);
+        let cloneSumElem = (id: number) => cloneSrcArg(id);
+        let getSumField = getSrcField;
+        if (
+          !elems &&
+          (srcDae.getExprKind(rawArg0) === ExprKind.Call || srcDae.getExprKind(rawArg0) === ExprKind.Comprehension)
+        ) {
+          const clonedArg = cloneSrcArg(rawArg0);
+          const outElems = getArrayElements(out, clonedArg);
+          if (outElems && outElems.length > 0) {
+            sumDae = out;
+            elems = outElems;
+            cloneSumElem = (id: number) => id;
+            getSumField = (argId: number, field: string) => getFieldExpr(out, out, argId, field, (id) => id, true);
+          }
+        }
+        if (elems && elems.length > 0) {
+          const anyComplex = elems.some((el) => isComplexExpression(sumDae, el));
+          if (!anyComplex) {
+            let acc = cloneSumElem(elems[0]!);
+            for (let k = 1; k < elems.length; k++) {
+              acc = out.addBinaryExpr(BinOp.Add, acc, cloneSumElem(elems[k]!));
+            }
+            return acc;
+          }
+          let reAcc = getSumField(elems[0]!, "re");
+          let imAcc = getSumField(elems[0]!, "im");
+          for (let k = 1; k < elems.length; k++) {
+            reAcc = out.addBinaryExpr(BinOp.Add, reAcc, getSumField(elems[k]!, "re"));
+            imAcc = out.addBinaryExpr(BinOp.Add, imAcc, getSumField(elems[k]!, "im"));
+          }
+          return out.addCallExpr("Complex.'constructor'.fromReal", [reAcc, imAcc]);
+        }
+      }
+      if (
+        funcName === "Modelica.Electrical.QuasiStatic.Polyphase.Functions.quasiRMS" ||
+        funcName === "QuasiStatic.Polyphase.Functions.quasiRMS"
+      ) {
+        const uElems = getArrayElements(srcDae, rawArg0);
+        if (uElems && uElems.length > 0) {
+          let acc = makeAbs(uElems[0]!);
+          for (let k = 1; k < uElems.length; k++) {
+            acc = out.addBinaryExpr(BinOp.Add, acc, makeAbs(uElems[k]!));
+          }
+          return out.addBinaryExpr(BinOp.Div, acc, out.addRealLiteral(uElems.length));
+        }
+      }
+      if (
+        funcName === "Modelica.Electrical.Polyphase.Functions.quasiRMS" ||
+        funcName === "Polyphase.Functions.quasiRMS"
+      ) {
+        const xElems = getArrayElements(srcDae, rawArg0);
+        if (xElems && xElems.length > 0) {
+          let acc = -1;
+          for (let k = 0; k < xElems.length; k++) {
+            const xk = cloneSrcArg(xElems[k]!);
+            const sq = out.addBinaryExpr(BinOp.Mul, xk, xk);
+            acc = acc < 0 ? sq : out.addBinaryExpr(BinOp.Add, acc, sq);
+          }
+          return out.addCallExpr("sqrt", [out.addBinaryExpr(BinOp.Div, acc, out.addRealLiteral(xElems.length))]);
+        }
+      }
+      if (funcName === "Complex" || funcName === "Complex.'constructor'.fromReal") {
+        return out.addCallExpr("Complex.'constructor'.fromReal", [cloneSrcArg(rawArg0), out.addRealLiteral(0.0)]);
+      }
+    }
+    if (
+      argCount === 2 &&
+      (funcName === "Modelica.Electrical.QuasiStatic.Polyphase.Functions.activePower" ||
+        funcName === "QuasiStatic.Polyphase.Functions.activePower" ||
+        funcName === "Modelica.Electrical.Polyphase.Functions.activePower" ||
+        funcName === "Polyphase.Functions.activePower")
+    ) {
+      const vElems = getArrayElements(srcDae, rawArgs[0]!);
+      const iElems = getArrayElements(srcDae, rawArgs[1]!);
+      if (vElems && iElems && vElems.length > 0 && vElems.length === iElems.length) {
+        const isQS = funcName.includes("QuasiStatic") || vElems.some((el) => isComplexExpression(srcDae, el));
+        let acc = -1;
+        for (let k = 0; k < vElems.length; k++) {
+          const term = isQS
+            ? out.addBinaryExpr(
+                BinOp.Add,
+                out.addBinaryExpr(BinOp.Mul, getSrcField(vElems[k]!, "re"), getSrcField(iElems[k]!, "re")),
+                out.addBinaryExpr(BinOp.Mul, getSrcField(vElems[k]!, "im"), getSrcField(iElems[k]!, "im")),
+              )
+            : out.addBinaryExpr(BinOp.Mul, cloneSrcArg(vElems[k]!), cloneSrcArg(iElems[k]!));
+          acc = acc < 0 ? term : out.addBinaryExpr(BinOp.Add, acc, term);
+        }
+        return acc;
+      }
+    }
+    if (
+      (funcName === "Modelica.ComplexMath.arg" || funcName === "ComplexMath.arg") &&
+      (argCount === 1 || argCount === 2)
+    ) {
+      const rawArg0 = rawArgs[0]!;
+      const phi0 = argCount === 2 ? cloneSrcArg(rawArgs[1]!) : undefined;
+      const elems = getArrayElements(srcDae, rawArg0);
+      if (elems && elems.length > 0) {
+        return out.addArrayCtorExpr(elems.map((el) => makeArg(el, phi0)));
+      }
+      return makeArg(rawArg0, phi0);
+    }
+    if (argCount === 2 && (funcName === "Complex.'=='.equal" || funcName === "Complex.'=='")) {
+      const rawArg0 = rawArgs[0]!;
+      const rawArg1 = rawArgs[1]!;
+      const reEq = out.addBinaryExpr(BinOp.Eq, getSrcField(rawArg0, "re"), getSrcField(rawArg1, "re"));
+      const imEq = out.addBinaryExpr(BinOp.Eq, getSrcField(rawArg0, "im"), getSrcField(rawArg1, "im"));
+      return out.addBinaryExpr(BinOp.And, reEq, imEq);
+    }
+    if (funcName !== "Complex" && funcName !== "Complex.'constructor'.fromReal") {
+      const targetExpr = srcExprId >= 0 ? srcExprId : srcDae === out ? out.addCallExpr(funcName, rawArgs) : -1;
+      if (targetExpr >= 0 && isComplexRecordCall(srcDae, targetExpr)) {
+        const re = getFieldExpr(
+          srcDae,
+          out,
+          targetExpr,
+          "re",
+          srcDae === out ? undefined : (id, sfx, shp) => cloneSrcArg(id, sfx, shp),
+          true,
+        );
+        const im = getFieldExpr(
+          srcDae,
+          out,
+          targetExpr,
+          "im",
+          srcDae === out ? undefined : (id, sfx, shp) => cloneSrcArg(id, sfx, shp),
+          true,
+        );
+        if (re !== targetExpr && im !== targetExpr) {
+          return out.addCallExpr("Complex.'constructor'.fromReal", [re, im]);
+        }
+      }
+    }
+    return null;
+  };
 
   // --- Step 2: Expression Cloner with Loop-Index Substitution & Array Element Projection ---
   const cloneExpr = (
@@ -257,46 +467,19 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
         const funcNameId = dae.getExprData1(exprId);
         const argCount = dae.getExprRight(exprId);
         const funcName = dae.interner.resolve(funcNameId) || "";
-        if (expandArrayEquations) {
-          if (argCount === 1) {
-            const rawArg0 = dae.getExprLeft(exprId);
-            if (funcName === "Modelica.ComplexMath.real" || funcName === "ComplexMath.real" || funcName === "real") {
-              return getFieldExpr(dae, out, rawArg0, "re", cloneExpr, true);
-            }
-            if (funcName === "Modelica.ComplexMath.imag" || funcName === "ComplexMath.imag" || funcName === "imag") {
-              return getFieldExpr(dae, out, rawArg0, "im", cloneExpr, true);
-            }
-            if (funcName === "Modelica.ComplexMath.abs" || funcName === "ComplexMath.abs") {
-              const re = getFieldExpr(dae, out, rawArg0, "re", cloneExpr, true);
-              const im = getFieldExpr(dae, out, rawArg0, "im", cloneExpr, true);
-              return out.addCallExpr("sqrt", [
-                out.addBinaryExpr(
-                  BinOp.Add,
-                  out.addBinaryExpr(BinOp.Mul, re, re),
-                  out.addBinaryExpr(BinOp.Mul, im, im),
-                ),
-              ]);
-            }
-            if (funcName === "Modelica.ComplexMath.arg" || funcName === "ComplexMath.arg") {
-              const re = getFieldExpr(dae, out, rawArg0, "re", cloneExpr, true);
-              const im = getFieldExpr(dae, out, rawArg0, "im", cloneExpr, true);
-              return out.addCallExpr("atan2", [im, re]);
-            }
-          } else if (argCount === 2 && funcName === "Complex.'=='.equal") {
-            const rawArg0 = dae.getExprLeft(exprId);
-            const rawArg1 = dae.getExprLeft(exprId + 1);
-            const reEq = out.addBinaryExpr(
-              BinOp.Eq,
-              getFieldExpr(dae, out, rawArg0, "re", cloneExpr, true),
-              getFieldExpr(dae, out, rawArg1, "re", cloneExpr, true),
-            );
-            const imEq = out.addBinaryExpr(
-              BinOp.Eq,
-              getFieldExpr(dae, out, rawArg0, "im", cloneExpr, true),
-              getFieldExpr(dae, out, rawArg1, "im", cloneExpr, true),
-            );
-            return out.addBinaryExpr(BinOp.And, reEq, imEq);
+        if (expandComplexRecords) {
+          const rawArgs: number[] = [];
+          for (let i = 0; i < argCount; i++) {
+            rawArgs.push(i === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + i));
           }
+          const loweredComplex = lowerComplexCall(
+            dae,
+            funcName,
+            rawArgs,
+            (id, sfx, shp) => cloneExpr(id, sfx || indexSuffix, shp ?? currentShape),
+            exprId,
+          );
+          if (loweredComplex !== null) return loweredComplex;
         }
         const expandCallArg = !funcName.includes(".");
         const args: number[] = [];
@@ -336,7 +519,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
             }
           }
         }
-        if (expandArrayEquations) {
+        if (expandArrayEquations || expandComplexRecords) {
           const inlined = tryInlineSingleAssignCall(funcName, args, 0);
           if (inlined !== null) return inlined;
         }
@@ -440,9 +623,19 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
   };
 
   function tryInlineSingleAssignCall(funcName: string, args: number[], depth: number): number | null {
-    if (!expandArrayEquations || depth > 16 || !funcName) return null;
+    if ((!expandArrayEquations && !expandComplexRecords) || depth > 16 || !funcName) return null;
     const fn = lookupRecordFunctionInDae(dae, funcName);
     if (!fn || fn.externalDecl) return null;
+    if (!expandArrayEquations) {
+      const isComplexFn =
+        funcName === "Complex" ||
+        funcName.startsWith("Complex.") ||
+        funcName.startsWith("Modelica.ComplexMath.") ||
+        funcName.startsWith("ComplexMath.") ||
+        args.some((a) => isComplexExpression(out, a)) ||
+        fnUsesComplex(fn);
+      if (!isComplexFn) return null;
+    }
     if (fn.description && fn.description.startsWith("Automatically generated record constructor")) return null;
     if ((fn as DAEBuilder & DAEBuilderFoldExtensions).isOperatorRecord || fn.extensionMetadata?.isOperatorRecord)
       return null;
@@ -490,7 +683,22 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
             const restField = name.slice(dotIdx + 1);
             if (paramMap.has(rootParam)) {
               const paramExprInOut = paramMap.get(rootParam)!;
-              return getFieldExpr(out, out, paramExprInOut, restField, (id) => id);
+              return getFieldExpr(out, out, paramExprInOut, restField, (id) => id, expandComplexRecords);
+            }
+            const bracketMatch = /^([^[\]]+)\[([^\]]+)\]$/.exec(rootParam);
+            if (bracketMatch && paramMap.has(bracketMatch[1]!)) {
+              const baseExprInOut = paramMap.get(bracketMatch[1]!)!;
+              const idxs = bracketMatch[2]!.split(",").map((s) => Number(s.trim()));
+              if (idxs.length > 0 && idxs.every((n) => Number.isFinite(n) && n >= 1)) {
+                let elemExpr = getArrayCtorElement(out, baseExprInOut, idxs);
+                if (elemExpr < 0 && idxs.length === 1) {
+                  const elems = getArrayElements(out, baseExprInOut);
+                  if (elems && idxs[0]! - 1 < elems.length) elemExpr = elems[idxs[0]! - 1]!;
+                }
+                if (elemExpr >= 0) {
+                  return getFieldExpr(out, out, elemExpr, restField, (id) => id, expandComplexRecords);
+                }
+              }
             }
           }
           const vIdx = fn.getVarIdxByName(name);
@@ -594,6 +802,10 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
             const aId = i === 0 ? fn.getExprLeft(fnExprId) : fn.getExprLeft(fnExprId + i);
             subArgs.push(cloneFnExpr(aId, paramMap, d + 1));
             if (failed) return -1;
+          }
+          if (expandComplexRecords) {
+            const loweredSub = lowerComplexCall(out, subFnName, subArgs, (id) => id);
+            if (loweredSub !== null) return loweredSub;
           }
           const inlinedSub = tryInlineSingleAssignCall(subFnName, subArgs, depth + 1);
           if (inlinedSub !== null) return inlinedSub;
@@ -1213,13 +1425,14 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
       for (let k = 0; k < N; k++) {
         const lk_raw = lhsElements[k]!;
         const rk_raw = rhsElements && rhsElements.length === N ? rhsElements[k]! : getNthExpr(dae, rhsId, k, N);
-        if (
-          expandArrayEquations &&
-          !getArrayElements(dae, lk_raw) &&
-          (getRecordFields(dae, lk_raw, true, recordIndex) || getRecordFields(dae, rk_raw, true, recordIndex))
-        ) {
-          emitEquation(rawKind, lk_raw, rk_raw, eqFlags, targetList, origEqIdx);
-          continue;
+        if (!getArrayElements(dae, lk_raw)) {
+          const elRec =
+            getRecordFields(dae, lk_raw, expandComplexRecords, recordIndex) ||
+            getRecordFields(dae, rk_raw, expandComplexRecords, recordIndex);
+          if ((expandArrayEquations && elRec) || (expandComplexRecords && isComplexPair(elRec))) {
+            emitEquation(rawKind, lk_raw, rk_raw, eqFlags, targetList, origEqIdx);
+            continue;
+          }
         }
         const newLhs = cloneExpr(lk_raw, "", null);
         let newRhs = cloneExpr(rk_raw, "", null);
@@ -1244,15 +1457,15 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
       return;
     }
 
-    const lhsRec = getRecordFields(dae, lhsId, expandArrayEquations, recordIndex);
-    const rhsRec = getRecordFields(dae, rhsId, expandArrayEquations, recordIndex);
+    const lhsRec = getRecordFields(dae, lhsId, expandComplexRecords, recordIndex);
+    const rhsRec = getRecordFields(dae, rhsId, expandComplexRecords, recordIndex);
 
     if (rhsElements && rhsElements.length > 0) {
       const N = rhsElements.length;
       for (let k = 0; k < N; k++) {
         const rk_raw = rhsElements[k]!;
         if (lhsRec && lhsRec.length === N) {
-          const newLhs = getFieldExpr(dae, out, lhsId, lhsRec[k]!, cloneExpr, expandArrayEquations);
+          const newLhs = getFieldExpr(dae, out, lhsId, lhsRec[k]!, cloneExpr, expandComplexRecords);
           let newRhs = cloneExpr(rk_raw, "", null);
           if (isRealType(dae, newLhs) && dae.getExprKind(rk_raw) === ExprKind.IntLiteral) {
             newRhs = out.addRealLiteral(dae.getExprData1(rk_raw));
@@ -1265,14 +1478,14 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
           }
         } else {
           const lk_raw = getNthExpr(dae, lhsId, k, N);
-          if (
-            expandArrayEquations &&
-            !getArrayElements(dae, lk_raw) &&
-            !getArrayElements(dae, rk_raw) &&
-            (getRecordFields(dae, lk_raw, true, recordIndex) || getRecordFields(dae, rk_raw, true, recordIndex))
-          ) {
-            emitEquation(rawKind, lk_raw, rk_raw, eqFlags, targetList, origEqIdx);
-            continue;
+          if (!getArrayElements(dae, lk_raw) && !getArrayElements(dae, rk_raw)) {
+            const elRec =
+              getRecordFields(dae, lk_raw, expandComplexRecords, recordIndex) ||
+              getRecordFields(dae, rk_raw, expandComplexRecords, recordIndex);
+            if ((expandArrayEquations && elRec) || (expandComplexRecords && isComplexPair(elRec))) {
+              emitEquation(rawKind, lk_raw, rk_raw, eqFlags, targetList, origEqIdx);
+              continue;
+            }
           }
           let newRhs = cloneExpr(rk_raw, "", null);
           let newLhs = cloneExpr(lk_raw, "", null);
@@ -1310,8 +1523,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     const isRhsUnary = dae.getExprKind(rhsId) === ExprKind.Unary || dae.getExprKind(rhsId) === ExprKind.Negate;
 
     const recFields = lhsRec || rhsRec;
-    const isComplexRec =
-      expandArrayEquations && recFields?.length === 2 && recFields[0] === "re" && recFields[1] === "im";
+    const isComplexRec = expandComplexRecords && isComplexPair(recFields);
 
     // If LHS is a record, and RHS is a function call, comprehension, or binary/unary operation returning a record (but NOT an auto-generated record constructor):
     // preserve the whole-record equation!
@@ -1426,8 +1638,8 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
 
       const commonFields = (lhsRec ?? []).filter((f) => rhsSet.has(f));
       for (const field of commonFields) {
-        const newLhs = getFieldExpr(dae, out, lhsId, field, cloneExpr, expandArrayEquations);
-        const newRhs = getFieldExpr(dae, out, rhsId, field, cloneExpr, expandArrayEquations);
+        const newLhs = getFieldExpr(dae, out, lhsId, field, cloneExpr, expandComplexRecords);
+        const newRhs = getFieldExpr(dae, out, rhsId, field, cloneExpr, expandComplexRecords);
         if (targetList) {
           targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
         } else {
@@ -1440,13 +1652,11 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
 
     if (recFields && recFields.length > 0) {
       const isWholeComplexRec =
-        !expandArrayEquations &&
+        !expandComplexRecords &&
         kind !== EqKind.Connect &&
         Boolean(dae.extensionMetadata?.["omcCompatibility"]) &&
         !dae.extensionMetadata?.["isOldFrontend"] &&
-        recFields.length === 2 &&
-        recFields[0] === "re" &&
-        recFields[1] === "im";
+        isComplexPair(recFields);
       const isRefExpr = (id: number) => {
         const k = dae.getExprKind(id);
         return k === ExprKind.Name || k === ExprKind.Subscript;
@@ -1474,8 +1684,8 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
         return;
       }
       for (const field of recFields) {
-        const newLhs = getFieldExpr(dae, out, lhsId, field, cloneExpr, expandArrayEquations);
-        const newRhs = getFieldExpr(dae, out, rhsId, field, cloneExpr, expandArrayEquations);
+        const newLhs = getFieldExpr(dae, out, lhsId, field, cloneExpr, expandComplexRecords);
+        const newRhs = getFieldExpr(dae, out, rhsId, field, cloneExpr, expandComplexRecords);
         if (targetList) {
           targetList.push({ kind, lhsExprId: newLhs, rhsExprId: newRhs });
         } else {
@@ -2079,6 +2289,28 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     })),
   });
   out.stateMachines = dae.stateMachines.map(cloneStateMachine);
+
+  if (expandComplexRecords && !isFlattenPostPass && out.functions.size > 0) {
+    const remainingCalls = new Set<string>();
+    for (let e = 0; e < out.exprCount; e++) {
+      if (out.getExprKind(e) === ExprKind.Call) {
+        const fn = out.interner.resolve(out.getExprData1(e));
+        if (fn) remainingCalls.add(fn);
+      }
+    }
+    for (const k of Array.from(out.functions.keys())) {
+      if (
+        typeof k === "string" &&
+        (k === "Complex" ||
+          k.startsWith("Complex.") ||
+          k.startsWith("Modelica.ComplexMath.") ||
+          k.startsWith("ComplexMath.")) &&
+        !remainingCalls.has(k)
+      ) {
+        out.functions.delete(k);
+      }
+    }
+  }
 
   out.syncWasmStringPool();
   return out;

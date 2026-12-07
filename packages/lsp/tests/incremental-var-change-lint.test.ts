@@ -114,7 +114,7 @@ end HelloWorld;`;
   const wasmLspDiags = validationService.convertWasmLintDiagnostics(wasmLintDiags, doc, plugin as any, code2);
   const fastDiags = deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags]);
   assert.strictEqual(fastDiags.length, 1, "Expected 1 fast diagnostic for x1");
-  assert.strictEqual(fastDiags[0].code, 2002);
+  assert.strictEqual(fastDiags[0].code, "M2002");
   assert.strictEqual(fastDiags[0].message, "Variable 'x1' not found in scope.");
   assert.strictEqual(fastDiags[0].range.start.line, 4);
 
@@ -126,7 +126,7 @@ end HelloWorld;`;
   const finalDiags = sentDiagnostics[sentDiagnostics.length - 1];
   assert(finalDiags, "Expected diagnostics to be sent");
   const varDiag = finalDiags.diagnostics.find(
-    (d: any) => d.code === 2002 || (typeof d.message === "string" && d.message.includes("'x1'")),
+    (d: any) => d.code === "M2002" || d.code === 2002 || (typeof d.message === "string" && d.message.includes("'x1'")),
   );
   assert(
     varDiag,

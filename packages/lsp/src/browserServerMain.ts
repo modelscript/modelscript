@@ -422,7 +422,7 @@ registerDocumentLifecycleHandlers({
   diagramService,
   cadMetricsService,
   timers: lifecycleTimers,
-  debounceMs: 250,
+  debounceMs: 80,
 });
 
 // Custom request: get CAD components for the webview

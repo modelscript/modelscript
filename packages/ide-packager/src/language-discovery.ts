@@ -102,6 +102,7 @@ export interface DiscoveredLanguageManifestEntry {
   fileExtensions: string[];
   primaryExtension: string;
   wasm?: string | undefined;
+  tables?: string | undefined;
   syntaxNames?: string[] | undefined;
   fieldNames?: Record<string, number> | undefined;
   semanticLegend?: SemanticLegendSpec | undefined;
@@ -217,7 +218,13 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
   const lang = normalized!;
   const wasmAssets: DiscoveredLanguageAsset[] = [];
 
-  // 3. Discover native GLR parser.wasm
+  // 3. Discover native GLR parser.tables.bin (shared modelscript-core.wasm) or legacy parser.wasm
+  const tablesCandidates = [
+    path.join(absLangDir, "dist", "parser.tables.bin"),
+    path.join(absLangDir, "parser.tables.bin"),
+    path.join(absLangDir, ".cache", "parser.tables.bin"),
+    path.join(absLangDir, "build", "parser.tables.bin"),
+  ];
   const wasmCandidates = [
     path.join(absLangDir, "dist", "parser.wasm"),
     path.join(absLangDir, "parser.wasm"),
@@ -226,8 +233,17 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
   ];
 
   let wasmFileName: string | undefined;
-  const foundWasm = wasmCandidates.find(fs.existsSync);
-  if (foundWasm) {
+  let tablesFileName: string | undefined;
+  const foundTables = tablesCandidates.find(fs.existsSync);
+  const foundWasm = foundTables ? undefined : wasmCandidates.find(fs.existsSync);
+  if (foundTables) {
+    wasmFileName = "modelscript-core.wasm";
+    tablesFileName = `${lang.id}.tables.bin`;
+    wasmAssets.push({
+      src: foundTables,
+      dest: `server/dist/${tablesFileName}`,
+    });
+  } else if (foundWasm) {
     wasmFileName = `${lang.id}.wasm`;
     wasmAssets.push({
       src: foundWasm,
@@ -443,6 +459,7 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
     fileExtensions: lang.fileExtensions,
     primaryExtension: lang.primaryExtension,
     wasm: wasmFileName,
+    ...(tablesFileName ? { tables: tablesFileName } : {}),
     syntaxNames,
     fieldNames,
     ...(semanticLegend ? { semanticLegend } : {}),

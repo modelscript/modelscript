@@ -33,10 +33,13 @@ function onKey(e: KeyboardEvent): void {
     <div class="ms-container">
       <header class="ms-section-head explore-head">
         <span class="ms-eyebrow">Your formats, your industry</span>
-        <h2 id="home-explore-title" class="ms-h2">Reads, checks, and simulates {{ METRICS.languages }} engineering formats</h2>
+        <h2 id="home-explore-title" class="ms-h2">
+          Parses, verifies, and simulates across {{ METRICS.engineeringLanguages }} engineering formats
+        </h2>
         <p class="ms-lead">
-          From Modelica and SysML v2 to PSS/E, STEP, SPICE, and KiCad, across {{ METRICS.industries }} industries. Search
-          for your file extension or browse by domain.
+          From Modelica and SysML v2 to PSS/E, STEP, SPICE, and KiCad, across {{ METRICS.industries }} industries
+          ({{ METRICS.daeLanguages }} DAE-lowered, {{ METRICS.simulatedLanguages }} simulated). Search by file extension
+          or browse by domain.
         </p>
         <div class="explore-tabs" role="tablist" aria-label="Browse the catalog">
           <button

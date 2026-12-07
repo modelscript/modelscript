@@ -170,6 +170,11 @@ const maturity = computed(() => {
         </span>
       </div>
     </div>
+
+    <p class="lang-trademark-note">
+      Clean-room format compatibility. Third-party product and format names are trademarks of their respective owners;
+      see our <a href="/trademark">Trademark Policy</a>.
+    </p>
   </div>
 </template>
 
@@ -374,6 +379,25 @@ const maturity = computed(() => {
 
 .cap-cell.is-active .cap-status {
   color: var(--vp-c-text-1);
+}
+
+.lang-trademark-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--vp-c-text-3);
+}
+
+.lang-trademark-note a {
+  color: var(--vp-c-text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lang-trademark-note a:hover {
+  color: var(--vp-c-brand-1);
 }
 
 @media (max-width: 840px) {

@@ -18,6 +18,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { api, getCsrfHeaders } from "../api/client";
 import { useToast } from "../components/ToastContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { usePageTitle } from "../util/title";
 
 type QaStatus = "open" | "answered" | "verified" | "graduated";
@@ -422,6 +423,7 @@ const FormGrid = styled.div`
 
 export const QaPortalPage: React.FC = () => {
   usePageTitle("Engineering Q&A Portal");
+  const hasEncyclopedia = useFeatureFlag("encyclopedia");
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -544,12 +546,14 @@ export const QaPortalPage: React.FC = () => {
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <Link to="/wiki" style={{ textDecoration: "none" }}>
-            <SecondaryButton type="button">
-              <BookIcon size={14} />
-              Encyclopedia
-            </SecondaryButton>
-          </Link>
+          {hasEncyclopedia && (
+            <Link to="/wiki" style={{ textDecoration: "none" }}>
+              <SecondaryButton type="button">
+                <BookIcon size={14} />
+                Encyclopedia
+              </SecondaryButton>
+            </Link>
+          )}
           <PrimaryButton type="button" onClick={() => setAskOpen(true)}>
             <PlusIcon size={14} />
             Ask Question
@@ -707,7 +711,7 @@ export const QaPortalPage: React.FC = () => {
                       <CodeIcon size={11} />
                       {t.dialect}
                     </Pill>
-                    {t.wikiSlug && (
+                    {hasEncyclopedia && t.wikiSlug && (
                       <WikiConceptPill to={`/wiki/${t.domain}/${t.wikiSlug}`}>
                         <BookIcon size={11} />
                         wiki/{t.wikiSlug}

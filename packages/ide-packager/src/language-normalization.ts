@@ -237,8 +237,9 @@ export interface ExtensionOptions {
   vscodeEngine?: string | undefined;
   /** Output mode: "web" (pure browser) | "node" (desktop) | "universal" (both) */
   target?: "web" | "node" | "universal" | undefined;
-  /** VS Code Marketplace platform target for native desktop VSIX packaging */
-  platformTarget?: "web" | "darwin-arm64" | "darwin-x64" | "win32-x64" | "linux-x64" | "linux-arm64" | undefined;
+  /** VS Code Marketplace platform target for native desktop / universal VSIX packaging */
+  platformTarget?:
+    "web" | "universal" | "darwin-arm64" | "darwin-x64" | "win32-x64" | "linux-x64" | "linux-arm64" | undefined;
   /** Explicit path to compiled modelscript_native.node addon to bundle into desktop VSIX */
   nativeAddonPath?: string | undefined;
   /**

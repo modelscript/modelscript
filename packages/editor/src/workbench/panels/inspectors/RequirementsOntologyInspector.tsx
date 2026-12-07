@@ -8,8 +8,10 @@ import {
   pssePowerFlowToSnapshot,
   solvePowerFlowAsync,
 } from "@modelscript/psse";
+import { evaluateGenericDigitalThread, type GenericWorkspaceFile } from "@modelscript/runtime";
 import {
   extractSysML2SeasonalSpec,
+  parseBusIdMapAttribute,
   runSysML2SeasonalVerificationSweep,
   type SeasonalVerificationMatrix,
 } from "@modelscript/sysml2";
@@ -17,11 +19,15 @@ import React, { useMemo, useState } from "react";
 import { InspectorTabs } from "./InspectorTabs.js";
 import { collectComparatorPowerFlowSnapshots } from "./powerflow-adapters.js";
 
+const POWER_GRID_LANGS = new Set(["psse", "pscad", "opendss", "pslf", "matpower", "powerfactory", "cgmes"]);
+
 export interface RequirementsOntologyInspectorProps {
   code: string;
   lines: string[];
   colorMode: "dark" | "light";
   projectFiles?: Record<string, string> | undefined;
+  defaultSubView?: "matrix" | "seasonal" | "owl" | "compliance" | undefined;
+  variantsOnly?: boolean | undefined;
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
 }
 
@@ -316,10 +322,14 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   lines,
   colorMode,
   projectFiles,
+  defaultSubView,
+  variantsOnly = false,
   onRevealLine,
 }) => {
   const isDark = colorMode === "dark";
   const [subView, setSubView] = useState<"matrix" | "seasonal" | "owl" | "compliance">(() => {
+    if (variantsOnly) return "seasonal";
+    if (defaultSubView) return defaultSubView;
     if (typeof window !== "undefined") {
       const q = new URLSearchParams(window.location.search).get("subTab");
       if (q === "seasonal") return "seasonal";
@@ -329,6 +339,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   const [sweepRunning, setSweepRunning] = useState(false);
   const [sweepError, setSweepError] = useState<string | null>(null);
   const [sweepMatrix, setSweepMatrix] = useState<SeasonalVerificationMatrix | null>(null);
+  const [expandedVariant, setExpandedVariant] = useState<string | null>(null);
 
   const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
@@ -341,29 +352,134 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   const { requirements, owl, oscal } = useMemo(() => analyzeRequirementsOntology(code, lines), [code, lines]);
   const seasonalSpec = useMemo(() => extractSysML2SeasonalSpec(code), [code]);
 
+  // Discover connected polyglot artifacts & domains via the actual TGG / @thread digital thread graph
+  const digitalThreadDiscovery = useMemo(() => {
+    const files = projectFiles ?? {};
+    const wsFiles: GenericWorkspaceFile[] = Object.entries(files).map(([fileName, content]) => ({
+      fileName,
+      content,
+    }));
+    if (!wsFiles.some((f) => f.content === code)) {
+      wsFiles.unshift({ fileName: "ActiveModel.sysml", content: code, lang: "sysml2" });
+    }
+    if (wsFiles.length <= 1) {
+      return {
+        wsFiles,
+        linkedFiles: new Set<string>(),
+        linkedLangs: [] as string[],
+        linkCount: 0,
+        hasLinkedPowerGrid: false,
+      };
+    }
+    try {
+      const res = evaluateGenericDigitalThread(wsFiles);
+      const linkedFiles = new Set<string>();
+      const linkedDomains = new Set<string>();
+      const linkedLangs = new Set<string>();
+      for (const link of res.variableLinks) {
+        if (link.sourceDomain) linkedDomains.add(link.sourceDomain.toLowerCase());
+        for (const td of link.targetDomains) linkedDomains.add(td.toLowerCase());
+        for (const db of link.domainBindings) {
+          if (db.domainLabel) linkedDomains.add(db.domainLabel.toLowerCase());
+        }
+      }
+      for (const dir of res.directiveLinks) {
+        if (dir.fileName) linkedFiles.add(dir.fileName);
+        const prefix = dir.targetExpr.split("::")[0]?.trim().toLowerCase();
+        if (prefix) linkedDomains.add(prefix);
+      }
+      for (const art of res.artifacts) {
+        const lang = art.lang.toLowerCase();
+        if (lang === "sysml2" || lang === "sysml") continue;
+        const dom = art.domain.toLowerCase();
+        if (linkedFiles.has(art.fileName) || linkedDomains.has(lang) || linkedDomains.has(dom)) {
+          linkedFiles.add(art.fileName);
+          linkedLangs.add(lang);
+        }
+      }
+      const hasLinkedPowerGrid = Array.from(linkedLangs).some((l) => POWER_GRID_LANGS.has(l));
+      return {
+        wsFiles,
+        linkedFiles,
+        linkedLangs: Array.from(linkedLangs),
+        linkCount: res.variableLinks.length + res.directiveLinks.length,
+        hasLinkedPowerGrid,
+      };
+    } catch {
+      return {
+        wsFiles,
+        linkedFiles: new Set<string>(),
+        linkedLangs: [] as string[],
+        linkCount: 0,
+        hasLinkedPowerGrid: false,
+      };
+    }
+  }, [projectFiles, code]);
+
   const runSeasonalSweep = async () => {
     setSweepRunning(true);
     setSweepError(null);
     try {
-      await ensurePsseWasmParser();
       const files = projectFiles ?? {};
       const matrix = await runSysML2SeasonalVerificationSweep(code, async (variant) => {
+        const metrics: Record<string, number | boolean | string> = {};
+
+        // 1. Always evaluate the generic TGG / @thread digital thread for this variant
+        if (digitalThreadDiscovery.wsFiles.length > 1) {
+          try {
+            const threadRes = evaluateGenericDigitalThread(digitalThreadDiscovery.wsFiles, {
+              variant: variant.name,
+            });
+            metrics["threadStatus"] = threadRes.status;
+            metrics["threadLinks"] = threadRes.variableLinks.length + threadRes.directiveLinks.length;
+            metrics["threadConflicts"] = threadRes.conflicts.length;
+          } catch {
+            // Keep sweep resilient if a sibling file fails thread evaluation
+          }
+        }
+
+        // 2. Only invoke power-grid solvers when TGG/@thread links a power-grid artifact OR the variant explicitly names one
+        const explicitRaw =
+          typeof variant.attributes["rawFile"] === "string" ? variant.attributes["rawFile"] : undefined;
+        const explicitDyr =
+          typeof variant.attributes["dyrFile"] === "string" ? variant.attributes["dyrFile"] : undefined;
+        const shouldRunPowerGrid = digitalThreadDiscovery.hasLinkedPowerGrid || Boolean(explicitRaw);
+
+        if (!shouldRunPowerGrid) {
+          return { metrics };
+        }
+
+        await ensurePsseWasmParser();
+        const linkedKeys = Array.from(digitalThreadDiscovery.linkedFiles);
         const rawKey =
-          (typeof variant.attributes["rawFile"] === "string" && variant.attributes["rawFile"]) ||
+          (explicitRaw && files[explicitRaw] ? explicitRaw : undefined) ??
+          linkedKeys.find((k) => k.toLowerCase().endsWith(".raw") && files[k]) ??
           Object.keys(files).find((k) => k.toLowerCase().endsWith(".raw"));
         const dyrKey =
-          (typeof variant.attributes["dyrFile"] === "string" && variant.attributes["dyrFile"]) ||
+          (explicitDyr && files[explicitDyr] ? explicitDyr : undefined) ??
+          linkedKeys.find((k) => k.toLowerCase().endsWith(".dyr") && files[k]) ??
           Object.keys(files).find((k) => k.toLowerCase().endsWith(".dyr"));
 
         let baseline: PowerFlowSnapshot | undefined;
         let psseCase;
-        const metrics: Record<string, number | boolean | string> = {};
+        let pfResult;
+        const busIdMap = parseBusIdMapAttribute(variant.attributes["busIdMap"]);
+        const loadScale =
+          typeof variant.attributes["loadScale"] === "number" && variant.attributes["loadScale"] > 0
+            ? variant.attributes["loadScale"]
+            : 1.0;
 
         if (rawKey && files[rawKey]) {
           psseCase = parseRaw(files[rawKey]!);
           if (dyrKey && files[dyrKey]) psseCase.dyr = parseDyr(files[dyrKey]!);
-          const pf = await solvePowerFlowAsync(psseCase);
-          baseline = pssePowerFlowToSnapshot(psseCase, pf, variant.name);
+          if (loadScale !== 1.0) {
+            for (const ld of psseCase.loads) {
+              ld.pl *= loadScale;
+              ld.ql *= loadScale;
+            }
+          }
+          pfResult = await solvePowerFlowAsync(psseCase);
+          baseline = pssePowerFlowToSnapshot(psseCase, pfResult, variant.name);
 
           let minVmPu = Infinity;
           let maxVmPu = -Infinity;
@@ -373,7 +489,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
           }
           if (Number.isFinite(minVmPu)) metrics["minVmPu"] = minVmPu;
           if (Number.isFinite(maxVmPu)) metrics["maxVmPu"] = maxVmPu;
-          metrics["convergedPowerFlow"] = pf.converged;
+          metrics["convergedPowerFlow"] = pfResult.converged;
         }
 
         const comparators = await collectComparatorPowerFlowSnapshots(
@@ -381,12 +497,13 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
           psseCase,
           baseline?.frequencyHz ?? 60,
           baseline?.sbaseMva ?? 100,
+          pfResult,
         );
 
         return {
           baseline,
           comparators,
-          comparisonOptions: { vmTolerancePu: 0.01, vaToleranceDeg: 3.0 },
+          comparisonOptions: { vmTolerancePu: 0.01, vaToleranceDeg: 3.0, ...(busIdMap ? { busIdMap } : {}) },
           metrics,
         };
       });
@@ -403,17 +520,19 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
-      <InspectorTabs
-        ariaLabel="Requirements & ontology inspector views"
-        value={subView}
-        onChange={(id) => setSubView(id as typeof subView)}
-        tabs={[
-          { id: "matrix", label: `Traceability Matrix (${requirements.length} reqs)` },
-          { id: "seasonal", label: `Seasonal & Cross-Tool (${seasonalSpec.variants.length} variants)` },
-          { id: "owl", label: `OWL2 Description Logic (${owl.classes.length} classes)` },
-          { id: "compliance", label: `OSCAL Controls (${oscal.controls.length})` },
-        ]}
-      />
+      {!variantsOnly && (
+        <InspectorTabs
+          ariaLabel="Requirements & ontology inspector views"
+          value={subView}
+          onChange={(id) => setSubView(id as typeof subView)}
+          tabs={[
+            { id: "matrix", label: `Traceability Matrix (${requirements.length} reqs)` },
+            { id: "seasonal", label: `Variants (${seasonalSpec.variants.length})` },
+            { id: "owl", label: `OWL2 Description Logic (${owl.classes.length} classes)` },
+            { id: "compliance", label: `OSCAL Controls (${oscal.controls.length})` },
+          ]}
+        />
+      )}
 
       {subView === "matrix" && (
         <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
@@ -633,13 +752,19 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
             style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}
           >
             <div>
-              <div style={{ fontWeight: 700, fontSize: 12 }}>
-                SysML v2 Seasonal Variants & Cross-Tool Powerflow Sweep
-              </div>
+              <div style={{ fontWeight: 700, fontSize: 12 }}>SysML v2 Variant Verification Sweep</div>
               <div style={{ fontSize: 12, color: textMuted }}>
                 {seasonalSpec.variants.length > 0
                   ? `Detected ${seasonalSpec.variants.length} variant(s): ${seasonalSpec.variants.map((v) => v.name).join(", ")}`
-                  : "No `variation`/`variant` blocks detected; sweep will run against default scenario."}
+                  : "No `variation`/`variant` blocks detected; sweep will run against default configuration."}
+                {digitalThreadDiscovery.linkedLangs.length > 0 && (
+                  <span>
+                    {" "}
+                    · Digital Thread:{" "}
+                    <strong>{digitalThreadDiscovery.linkedLangs.map((l) => l.toUpperCase()).join(" + ")}</strong> (
+                    {digitalThreadDiscovery.linkCount} links)
+                  </span>
+                )}
               </div>
             </div>
             <button
@@ -657,62 +782,228 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
                 cursor: sweepRunning ? "wait" : "pointer",
               }}
             >
-              {sweepRunning ? "Running Sweep..." : "Run Seasonal & Cross-Tool Sweep"}
+              {sweepRunning ? "Running Sweep..." : "Run Variant Sweep"}
             </button>
           </div>
           {sweepError && (
             <div style={{ fontSize: 12, color: statusFailFg, marginBottom: 8 }}>Sweep error: {sweepError}</div>
           )}
-          {sweepMatrix && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: sweepMatrix.overallPassed ? statusPassFg : statusFailFg,
-                }}
-              >
-                Overall: {sweepMatrix.overallPassed ? "PASS" : "FAIL"} ({sweepMatrix.passedVariants}/
-                {sweepMatrix.totalVariants} variants satisfied)
-              </div>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
-                  <thead>
-                    <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
-                      <th style={{ padding: "5px 6px" }}>Variant / Season</th>
-                      <th style={{ padding: "5px 6px" }}>Powerflow Parity</th>
-                      <th style={{ padding: "5px 6px" }}>Max |ΔV| (pu)</th>
-                      <th style={{ padding: "5px 6px" }}>Requirements</th>
-                      <th style={{ padding: "5px 6px" }}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sweepMatrix.variants.map((v) => (
-                      <tr key={v.name} style={{ borderBottom: `1px solid ${borderCol}` }}>
-                        <td style={{ padding: "5px 6px", fontWeight: 600 }}>{v.name}</td>
-                        <td style={{ padding: "5px 6px" }}>{v.powerFlowComparison?.overallStatus ?? "N/A"}</td>
-                        <td style={{ padding: "5px 6px" }}>
-                          {v.powerFlowComparison ? v.powerFlowComparison.maxDeltaVmPu.toFixed(4) : "—"}
-                        </td>
-                        <td style={{ padding: "5px 6px" }}>
-                          {v.verification.results.filter((r) => r.satisfied).length}/{v.verification.results.length}
-                        </td>
-                        <td
-                          style={{
-                            padding: "5px 6px",
-                            color: v.allSatisfied ? statusPassFg : statusFailFg,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {v.allSatisfied ? "PASS" : "FAIL"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          {sweepMatrix &&
+            (() => {
+              const hasPowerFlow = sweepMatrix.variants.some((v) => Boolean(v.powerFlowComparison));
+              const hasDlr = sweepMatrix.variants.some((v) => typeof v.metrics["dlrRatingFactor"] === "number");
+              const hasThread = sweepMatrix.variants.some((v) => typeof v.metrics["threadStatus"] === "string");
+              const colCount = 3 + (hasThread ? 1 : 0) + (hasPowerFlow ? 3 : 0) + (hasDlr ? 1 : 0);
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: sweepMatrix.overallPassed ? statusPassFg : statusFailFg,
+                    }}
+                  >
+                    Overall: {sweepMatrix.overallPassed ? "PASS" : "FAIL"} ({sweepMatrix.passedVariants}/
+                    {sweepMatrix.totalVariants} variants satisfied)
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
+                      <thead>
+                        <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
+                          <th style={{ padding: "5px 6px" }}>Variant</th>
+                          {hasThread && <th style={{ padding: "5px 6px" }}>Digital Thread</th>}
+                          {hasPowerFlow && <th style={{ padding: "5px 6px" }}>Cross-Tool Parity</th>}
+                          {hasPowerFlow && <th style={{ padding: "5px 6px" }}>Max |ΔV| (pu)</th>}
+                          {hasPowerFlow && <th style={{ padding: "5px 6px" }}>Max |Δθ| (°)</th>}
+                          {hasDlr && <th style={{ padding: "5px 6px" }}>DLR Factor</th>}
+                          <th style={{ padding: "5px 6px" }}>Requirements</th>
+                          <th style={{ padding: "5px 6px" }}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sweepMatrix.variants.map((v) => {
+                          const isExpanded = expandedVariant === v.name;
+                          const dlr =
+                            typeof v.metrics["dlrRatingFactor"] === "number" ? v.metrics["dlrRatingFactor"] : null;
+                          const threadStatus =
+                            typeof v.metrics["threadStatus"] === "string" ? v.metrics["threadStatus"] : null;
+                          const firstPair = v.powerFlowComparison?.pairs?.[0];
+                          return (
+                            <React.Fragment key={v.name}>
+                              <tr
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setExpandedVariant(isExpanded ? null : v.name)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setExpandedVariant(isExpanded ? null : v.name);
+                                  }
+                                }}
+                                style={{ borderBottom: `1px solid ${borderCol}`, cursor: "pointer" }}
+                              >
+                                <td style={{ padding: "5px 6px", fontWeight: 600 }}>
+                                  {isExpanded ? "▾ " : "▸ "}
+                                  {v.name}
+                                </td>
+                                {hasThread && (
+                                  <td
+                                    style={{
+                                      padding: "5px 6px",
+                                      color: threadStatus === "SAT" ? statusPassFg : statusWarnFg,
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {threadStatus ?? "—"}
+                                  </td>
+                                )}
+                                {hasPowerFlow && (
+                                  <td style={{ padding: "5px 6px" }}>
+                                    {v.powerFlowComparison?.overallStatus ?? "N/A"}
+                                  </td>
+                                )}
+                                {hasPowerFlow && (
+                                  <td style={{ padding: "5px 6px" }}>
+                                    {v.powerFlowComparison ? v.powerFlowComparison.maxDeltaVmPu.toFixed(4) : "—"}
+                                  </td>
+                                )}
+                                {hasPowerFlow && (
+                                  <td style={{ padding: "5px 6px" }}>
+                                    {v.powerFlowComparison ? `${v.powerFlowComparison.maxDeltaVaDeg.toFixed(2)}°` : "—"}
+                                  </td>
+                                )}
+                                {hasDlr && (
+                                  <td style={{ padding: "5px 6px" }}>{dlr !== null ? dlr.toFixed(2) : "—"}</td>
+                                )}
+                                <td style={{ padding: "5px 6px" }}>
+                                  {v.verification.results.filter((r) => r.satisfied).length}/
+                                  {v.verification.results.length}
+                                </td>
+                                <td
+                                  style={{
+                                    padding: "5px 6px",
+                                    color: v.allSatisfied ? statusPassFg : statusFailFg,
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {v.allSatisfied ? "PASS" : "FAIL"}
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr style={{ borderBottom: `1px solid ${borderCol}` }}>
+                                  <td
+                                    colSpan={colCount}
+                                    style={{
+                                      padding: "8px 10px",
+                                      background: isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)",
+                                    }}
+                                  >
+                                    {firstPair && firstPair.busDeltas.length > 0 && (
+                                      <div style={{ marginBottom: 8 }}>
+                                        <div
+                                          style={{ fontWeight: 600, fontSize: 11, color: textMuted, marginBottom: 4 }}
+                                        >
+                                          Per-Bus Comparison ({firstPair.baselineSolver} vs {firstPair.comparatorSolver}{" "}
+                                          · {firstPair.matchedBuses} buses)
+                                        </div>
+                                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                                          <thead>
+                                            <tr
+                                              style={{
+                                                borderBottom: `1px solid ${borderCol}`,
+                                                color: textMuted,
+                                                textAlign: "left",
+                                              }}
+                                            >
+                                              <th style={{ padding: "3px 5px" }}>Bus</th>
+                                              <th style={{ padding: "3px 5px" }}>Base kV</th>
+                                              <th style={{ padding: "3px 5px" }}>Base |V|</th>
+                                              <th style={{ padding: "3px 5px" }}>Comp |V|</th>
+                                              <th style={{ padding: "3px 5px" }}>|ΔV| (pu)</th>
+                                              <th style={{ padding: "3px 5px" }}>|Δθ| (°)</th>
+                                              <th style={{ padding: "3px 5px" }}>Tol</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {firstPair.busDeltas.slice(0, 12).map((bd) => (
+                                              <tr key={bd.busId} style={{ borderBottom: `1px solid ${borderCol}` }}>
+                                                <td style={{ padding: "3px 5px" }}>{bd.busId}</td>
+                                                <td style={{ padding: "3px 5px" }}>{bd.baseKv ?? "—"}</td>
+                                                <td style={{ padding: "3px 5px" }}>{bd.baselineVmPu.toFixed(4)}</td>
+                                                <td style={{ padding: "3px 5px" }}>{bd.comparatorVmPu.toFixed(4)}</td>
+                                                <td style={{ padding: "3px 5px" }}>{bd.deltaVmPu.toFixed(4)}</td>
+                                                <td style={{ padding: "3px 5px" }}>{bd.deltaVaDeg.toFixed(2)}°</td>
+                                                <td
+                                                  style={{
+                                                    padding: "3px 5px",
+                                                    color: bd.withinTolerance ? statusPassFg : statusWarnFg,
+                                                    fontWeight: 600,
+                                                  }}
+                                                >
+                                                  {bd.withinTolerance ? "OK" : "WARN"}
+                                                </td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    )}
+                                    {!firstPair && Object.keys(v.attributes).length > 0 && (
+                                      <div style={{ marginBottom: 8 }}>
+                                        <div
+                                          style={{ fontWeight: 600, fontSize: 11, color: textMuted, marginBottom: 4 }}
+                                        >
+                                          Variant Parameters
+                                        </div>
+                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                          {Object.entries(v.attributes).map(([k, val]) => (
+                                            <span
+                                              key={k}
+                                              style={{
+                                                padding: "2px 6px",
+                                                borderRadius: 4,
+                                                fontSize: 11,
+                                                border: `1px solid ${borderCol}`,
+                                                color: textMuted,
+                                              }}
+                                            >
+                                              {k} = {String(val)}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                    <div style={{ fontWeight: 600, fontSize: 11, color: textMuted, marginBottom: 4 }}>
+                                      Requirement Evaluations
+                                    </div>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                      {v.verification.results.map((r) => (
+                                        <span
+                                          key={r.name}
+                                          style={{
+                                            padding: "2px 6px",
+                                            borderRadius: 4,
+                                            fontSize: 11,
+                                            border: `1px solid ${borderCol}`,
+                                            color: r.satisfied ? statusPassFg : statusFailFg,
+                                          }}
+                                        >
+                                          {r.name}: {r.vacuous ? "VACUOUS" : r.satisfied ? "PASS" : "FAIL"}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
         </div>
       )}
     </div>

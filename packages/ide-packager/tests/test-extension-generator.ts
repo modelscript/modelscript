@@ -142,7 +142,10 @@ async function main() {
   );
   assert.ok(openSourceMenu, "Expected modelscript.openDiagramSource in editor/title menus");
   assert.ok(!pkg.activationEvents.includes("*"), "Expected '*' to be excluded from activationEvents");
-  assert.ok(pkg.activationEvents.includes("onStartupFinished"), "Expected 'onStartupFinished' in activationEvents");
+  assert.ok(
+    !pkg.activationEvents.includes("onStartupFinished"),
+    "Expected 'onStartupFinished' to be excluded from activationEvents",
+  );
   assert.ok(pkg.activationEvents.includes("onUri"), "Expected 'onUri' in activationEvents");
   assert.strictEqual(pkg.engines.vscode, "^1.90.0");
   assert.strictEqual(pkg.capabilities?.virtualWorkspaces, true);
@@ -159,7 +162,7 @@ async function main() {
   );
   assert.strictEqual(allConfigProps["modelscript.llm.apiKey"]?.scope, "application");
   assert.strictEqual(allConfigProps["modelscript.cloud.apiKey"]?.scope, "application");
-  assert.strictEqual(allConfigProps["modelscript.home.showOnStartup"]?.default, "emptyWorkspace");
+  assert.strictEqual(allConfigProps["modelscript.home.showOnStartup"]?.default, "never");
   assert.ok(Array.isArray(pkg.contributes.iconThemes) && pkg.contributes.iconThemes.length > 0);
   assert.strictEqual(pkg.contributes.iconThemes[0].id, "modelscript-file-icons");
   assert.strictEqual(pkg.contributes.iconThemes[0].path, "./file-icons/theme.json");

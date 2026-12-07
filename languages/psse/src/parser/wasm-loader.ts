@@ -28,7 +28,20 @@ export function getPsseWasmPath(): string {
  * Instantiates the native WebAssembly GLR parser asynchronously and registers it globally.
  */
 export async function createPsseWasmParser(wasmUrlOrBytes?: string | Uint8Array | ArrayBuffer) {
-  const target = wasmUrlOrBytes ?? getPsseWasmPath();
+  let target = wasmUrlOrBytes ?? getPsseWasmPath();
+  if (
+    !isNodeRuntime() &&
+    typeof target === "string" &&
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target) &&
+    typeof location !== "undefined" &&
+    typeof location.href === "string"
+  ) {
+    try {
+      target = new URL(target, location.href).href;
+    } catch {
+      // Keep original target if URL resolution fails
+    }
+  }
   const res = await createWasmParser(target as Parameters<typeof createWasmParser>[0]);
   cachedPsseParser = res.parser;
   registerPreloadedWasmParser("psse", res.parser as never, res.facade as never);

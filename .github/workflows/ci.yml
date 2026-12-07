@@ -29,7 +29,6 @@ env:
 jobs:
   changes:
     name: Detect Change Scope
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -73,7 +72,6 @@ jobs:
   lint:
     name: Lint & Manifest Checks
     needs: [changes]
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -151,7 +149,7 @@ jobs:
   build_prereqs:
     name: Build Prerequisites & Plan Shards
     needs: [changes]
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true'"
+    if: "needs.changes.outputs.docs_only != 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -243,7 +241,7 @@ jobs:
   build_shards:
     name: Build Packages (Shard ${{ matrix.shard }}/${{ needs.build_prereqs.outputs.build_shards_count }})
     needs: [build_prereqs]
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):') && needs.build_prereqs.outputs.build_shards_count != '0'"
+    if: "needs.build_prereqs.outputs.build_shards_count != '0'"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -306,7 +304,7 @@ jobs:
   test:
     name: Tests (Shard ${{ matrix.shard }}/${{ needs.build_prereqs.outputs.test_shards_count }})
     needs: [build_prereqs, build_shards]
-    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') && needs.build_prereqs.outputs.test_shards_count != '0'"
+    if: "!cancelled() && needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') && needs.build_prereqs.outputs.test_shards_count != '0'"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -451,7 +449,7 @@ jobs:
   modelica_testsuite:
     name: Modelica OMC Testsuite (JS)
     needs: [changes, build_prereqs]
-    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -556,7 +554,6 @@ jobs:
     needs: [build_prereqs, build_shards]
     if: >-
       !cancelled() &&
-      !startsWith(github.event.head_commit.message, 'chore(release):') &&
       needs.build_prereqs.result == 'success' &&
       (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') &&
       (github.event_name == 'workflow_dispatch' ||
@@ -620,7 +617,7 @@ jobs:
     name: Publish CI Reports
     needs: [changes, test, modelica_testsuite]
     runs-on: ubuntu-latest
-    if: always() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true'
+    if: always() && needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 10
     permissions:
       contents: read
@@ -697,7 +694,7 @@ jobs:
   build:
     name: Build Packages & Apps
     needs: [build_prereqs, build_shards]
-    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped')"
+    if: "!cancelled() && needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped')"
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -777,6 +774,16 @@ jobs:
           npm run audit:export-compliance
           npm run audit:pqc-compliance
           npm run check:api-types
+      - name: Cache Custom MuJoCo WASM (modelscript/mujoco)
+        id: cache-mujoco-wasm
+        if: needs.build_prereqs.outputs.run_docs == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/docs/docs/public/wasm/mujoco
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+      - name: Build Custom MuJoCo WASM (modelscript/mujoco)
+        if: needs.build_prereqs.outputs.run_docs == 'true' && steps.cache-mujoco-wasm.outputs.cache-hit != 'true'
+        run: pnpm run build:mujoco-wasm
       - name: Check Docs Generated Data & Links
         if: needs.build_prereqs.outputs.run_docs == 'true'
         run: |
@@ -795,6 +802,8 @@ jobs:
           else
             pnpm --filter @modelscript/docs run build
           fi
+          test -f apps/docs/docs/.vitepress/dist/wasm/mujoco/mujoco.js
+          test -f apps/docs/docs/.vitepress/dist/wasm/mujoco/mujoco.wasm
       - name: Save Top-Level App Build Cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'nektos/act'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -878,7 +887,7 @@ jobs:
   e2e_smoke:
     name: E2E & CLI Roundtrip Smoke Tests
     needs: [changes, build_prereqs]
-    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -906,7 +915,7 @@ jobs:
             if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
               BASE_REF="HEAD~1"
             fi
-            E2E_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(apps/cli/|apps/api/|apps/web/|packages/canvas/|packages/dsl/|packages/editor/|packages/embed/|packages/runtime/|packages/exchange/|package\.json$|pnpm-lock\.yaml$)' || true)
+            E2E_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(apps/cli/|apps/api/|apps/web/|apps/docs/|packages/cad-viewer/|packages/canvas/|packages/dsl/|packages/editor/|packages/embed/|packages/runtime/|packages/exchange/|packages/simulate/|scripts/build/build-mujoco-wasm\.ts$|package\.json$|pnpm-lock\.yaml$)' || true)
             if [ -n "$E2E_CHANGED" ]; then
               echo "E2E-relevant files changed: $E2E_CHANGED"
               echo "run_e2e=true" >> "$GITHUB_OUTPUT"
@@ -956,6 +965,24 @@ jobs:
           else
             pnpm --filter @modelscript/api exec playwright install --with-deps chromium
           fi
+      - name: Restore Custom MuJoCo WASM for Docs E2E
+        if: steps.check-e2e.outputs.run_e2e == 'true'
+        id: cache-e2e-mujoco-wasm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/docs/docs/public/wasm/mujoco
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+      - name: Build Missing Custom MuJoCo WASM for Docs E2E
+        if: steps.check-e2e.outputs.run_e2e == 'true' && steps.cache-e2e-mujoco-wasm.outputs.cache-hit != 'true'
+        run: pnpm run build:mujoco-wasm
+      - name: Build Docs Site for Physical AI E2E
+        if: steps.check-e2e.outputs.run_e2e == 'true'
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: pnpm --filter @modelscript/docs run build
+      - name: Run Chromium 6-DOF Physical AI Landing Sandbox E2E
+        if: steps.check-e2e.outputs.run_e2e == 'true'
+        run: pnpm --filter @modelscript/docs exec tsx --test tests/arm6dof-physical-ai-sandbox.test.ts
       - name: Run Chromium Unified Canvas E2E Smoke Test
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx tsx --test packages/canvas/tests/chromium-canvas-e2e.test.ts
@@ -966,7 +993,7 @@ jobs:
   rlvr_ci:
     name: RLVR Verification & SDK Suite
     needs: [changes, build_prereqs]
-    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -1084,8 +1111,6 @@ jobs:
     steps:
       - name: Verify All Required Jobs Succeeded
         env:
-          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          IS_TRUSTED_RELEASE_ACTOR: ${{ github.actor == 'github-actions[bot]' || github.actor == github.repository_owner }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           BUILD_SHARDS_COUNT: ${{ needs.build_prereqs.outputs.build_shards_count }}
           TEST_SHARDS_COUNT: ${{ needs.build_prereqs.outputs.test_shards_count }}
@@ -1103,21 +1128,15 @@ jobs:
           echo "  rlvr_ci: ${{ needs.rlvr_ci.result }}"
           echo "  polyglot_benchmarks: ${{ needs.polyglot_benchmarks.result }}"
           echo "  publish_reports: ${{ needs.publish_reports.result }}"
-          IS_RELEASE_COMMIT=false
-          if [ "$IS_TRUSTED_RELEASE_ACTOR" = "true" ]; then
-            case "$HEAD_COMMIT_MESSAGE" in
-              "chore(release):"*) IS_RELEASE_COMMIT=true ;;
-            esac
-          fi
           ALLOW_SKIP_BUILD_TESTS=false
-          if [ "$IS_RELEASE_COMMIT" = "true" ] || [ "$DOCS_ONLY" = "true" ]; then
+          if [ "$DOCS_ONLY" = "true" ]; then
             ALLOW_SKIP_BUILD_TESTS=true
           fi
-          if [ "${{ needs.changes.result }}" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "${{ needs.changes.result }}" != "skipped" ]; }; then
+          if [ "${{ needs.changes.result }}" != "success" ]; then
             echo "Error: Required job changes finished with status '${{ needs.changes.result }}'"
             exit 1
           fi
-          if [ "${{ needs.lint.result }}" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "${{ needs.lint.result }}" != "skipped" ]; }; then
+          if [ "${{ needs.lint.result }}" != "success" ]; then
             echo "Error: Required job lint finished with status '${{ needs.lint.result }}'"
             exit 1
           fi
@@ -1149,7 +1168,6 @@ jobs:
     if: >-
       !cancelled() &&
       needs.ci_status_gate.result == 'success' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):') &&
       github.actor != 'nektos/act' &&
       github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/_build-native.yml

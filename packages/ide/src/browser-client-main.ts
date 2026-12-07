@@ -195,7 +195,6 @@ export async function activate(context: vscode.ExtensionContext) {
         notebookController.client = lspManager.client;
         treeController.libraryTreeProvider.refresh();
         treeController.experimentsTreeProvider?.refresh();
-        vscode.window.showInformationMessage("ModelScript language server restarted successfully.");
       } catch (err: unknown) {
         vscode.window.showErrorMessage(
           `Failed to restart language server: ${err instanceof Error ? err.message : String(err)}`,

@@ -999,8 +999,14 @@ export function setupMonacoLspAdapter(
     monaco.languages.registerDocumentSemanticTokensProvider(languageSelector, {
       onDidChange: semanticTokensEmitter.event,
       getLegend: () => SEMANTIC_LEGEND,
-      provideDocumentSemanticTokens: async (model) => {
+      provideDocumentSemanticTokens: async (model, _lastResultId, token) => {
         const uri = model.uri.toString();
+        // Defer re-tokenizing an already-highlighted file slightly after edits so Tier 3 live lints
+        // run first on the single-threaded LSP worker instead of queueing behind full-file semantic tokens.
+        if (lastSemanticTokensCache.has(uri)) {
+          await new Promise((resolve) => setTimeout(resolve, 140));
+          if (token?.isCancellationRequested) return null;
+        }
         try {
           const result = await connection.sendRequest<LspSemanticTokensResult | null>(
             "textDocument/semanticTokens/full",

@@ -54,7 +54,7 @@ pnpm run build
 | `pnpm run verify:dist`            | Verify `package.json#exports` and `.wasm` asset parity in `dist/`           |
 | `pnpm run verify:pack`            | Verify `npm pack` tarball completeness and isolated ESM consumer imports    |
 | `pnpm run bench:languages`        | Run unified parse/conformance benchmarks across all 174 languages           |
-| `pnpm run bench:languages:record` | Record benchmark baseline and automatically update docs & `llms-full.txt`   |
+| `pnpm run bench:languages:record` | Record benchmark baseline and automatically update docs benchmark data      |
 | `pnpm run version:bump`           | Bump and synchronize all 210+ workspace manifests, Tauri, and source pins   |
 | `pnpm run release:dry-run`        | Preview the Smart Hybrid release version, changelog, and tag plan locally   |
 | `pnpm run clean:scratch`          | Remove untracked `scratch*` directories and ephemeral debug logs            |
@@ -184,7 +184,7 @@ The unified polyglot benchmark runner ([`scripts/bench/benchmark-languages.ts`](
 pnpm run bench:languages
 pnpm run bench:languages -- --lang=epanet,sbml
 
-# Record baseline, update docs benchmark data, and refresh llms-full.txt in one command
+# Record baseline and update docs benchmark data in one command
 pnpm run bench:languages:record
 pnpm run bench:languages:record -- --lang=epanet,sbml
 

@@ -297,6 +297,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const hasReferences = useFeatureFlag("references");
   const hasSocial = useFeatureFlag("community_social");
   const hasExplore = useFeatureFlag("explore_page");
+  const hasEncyclopedia = useFeatureFlag("encyclopedia");
+  const hasQa = useFeatureFlag("qa_portal");
   const hasEditor = useFeatureFlag("modelscript_editor");
   const hasPackages = useFeatureFlag("package_browser");
   const hasSignup = useFeatureFlag("user_signup");
@@ -343,8 +345,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
           users: hasSocial ? res.users || [] : [],
           packages: hasPackages ? res.packages || [] : [],
           repositories: hasRepos ? res.repositories || [] : [],
-          wikiArticles: res.wikiArticles || [],
-          qaThreads: res.qaThreads || [],
+          wikiArticles: hasEncyclopedia ? res.wikiArticles || [] : [],
+          qaThreads: hasQa ? res.qaThreads || [] : [],
         });
         setActiveIndex(0);
       } catch {
@@ -353,7 +355,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [query, hasRepos, hasSocial, hasPackages]);
+  }, [query, hasRepos, hasSocial, hasPackages, hasEncyclopedia, hasQa]);
 
   // Build items list
   const allItems: CommandItem[] = useMemo(() => {
@@ -410,28 +412,36 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             },
           ]
         : []),
-      {
-        id: "nav-wiki",
-        category: "Navigation" as const,
-        title: "Encyclopedia",
-        subtitle: "Federated engineering articles & transcluded knowledge",
-        icon: <BookIcon size={16} />,
-        action: () => {
-          navigate("/wiki");
-          onClose();
-        },
-      },
-      {
-        id: "nav-qa",
-        category: "Navigation" as const,
-        title: "Q&A Portal",
-        subtitle: "Branched Stack Overflow engineering Q&A",
-        icon: <CommentDiscussionIcon size={16} />,
-        action: () => {
-          navigate("/qa");
-          onClose();
-        },
-      },
+      ...(hasEncyclopedia
+        ? [
+            {
+              id: "nav-wiki",
+              category: "Navigation" as const,
+              title: "Encyclopedia",
+              subtitle: "Federated engineering articles & transcluded knowledge",
+              icon: <BookIcon size={16} />,
+              action: () => {
+                navigate("/wiki");
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(hasQa
+        ? [
+            {
+              id: "nav-qa",
+              category: "Navigation" as const,
+              title: "Q&A Portal",
+              subtitle: "Branched Stack Overflow engineering Q&A",
+              icon: <CommentDiscussionIcon size={16} />,
+              action: () => {
+                navigate("/qa");
+                onClose();
+              },
+            },
+          ]
+        : []),
       ...(hasEditor
         ? [
             {
@@ -923,29 +933,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     );
 
     // Entity completions
-    const wikiItems: CommandItem[] = (completions.wikiArticles || []).map((w) => ({
-      id: `wiki-${w.slug}`,
-      category: "Encyclopedia",
-      title: w.title,
-      subtitle: `${w.domain} · ${w.tier}`,
-      icon: <BookIcon size={16} />,
-      action: () => {
-        navigate(`/wiki/${w.slug}`);
-        onClose();
-      },
-    }));
+    const wikiItems: CommandItem[] = hasEncyclopedia
+      ? (completions.wikiArticles || []).map((w) => ({
+          id: `wiki-${w.slug}`,
+          category: "Encyclopedia",
+          title: w.title,
+          subtitle: `${w.domain} · ${w.tier}`,
+          icon: <BookIcon size={16} />,
+          action: () => {
+            navigate(`/wiki/${w.slug}`);
+            onClose();
+          },
+        }))
+      : [];
 
-    const qaItems: CommandItem[] = (completions.qaThreads || []).map((q) => ({
-      id: `qa-${q.id}`,
-      category: "Q&A",
-      title: q.title,
-      subtitle: `${q.domain} · ${q.status} · ${q.upvotes} votes`,
-      icon: <CommentDiscussionIcon size={16} />,
-      action: () => {
-        navigate(`/qa/${q.id}`);
-        onClose();
-      },
-    }));
+    const qaItems: CommandItem[] = hasQa
+      ? (completions.qaThreads || []).map((q) => ({
+          id: `qa-${q.id}`,
+          category: "Q&A",
+          title: q.title,
+          subtitle: `${q.domain} · ${q.status} · ${q.upvotes} votes`,
+          icon: <CommentDiscussionIcon size={16} />,
+          action: () => {
+            navigate(`/qa/${q.id}`);
+            onClose();
+          },
+        }))
+      : [];
 
     const userItems: CommandItem[] = hasSocial
       ? (completions.users || []).map((u) => ({
@@ -1006,6 +1020,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     hasReferences,
     hasSocial,
     hasExplore,
+    hasEncyclopedia,
+    hasQa,
     hasEditor,
     hasPackages,
     hasSignup,

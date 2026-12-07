@@ -5,6 +5,7 @@ import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
+import SiteFooter from "./components/SiteFooter.vue";
 import { isModelScriptPlatformUrl, useNetworkOrigin, useWorkbenchUrls, withThemeParam } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
@@ -67,19 +68,6 @@ const isBlogPost = computed(
 function syncLocalOriginLinks(): void {
   if (!inBrowser) return;
   const theme = isDark.value ? "dark" : "light";
-  const heroLinks = document.querySelectorAll<HTMLAnchorElement>(".VPHero .actions a");
-  heroLinks.forEach((a) => {
-    const href = a.getAttribute("href") || "";
-    if (href.endsWith("/editor") || href.endsWith("/modelscript")) {
-      a.href = editorUrl.value;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-    } else if (href.endsWith("/studio") || href.includes("/vscode/workbench")) {
-      a.href = studioUrl.value;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-    }
-  });
 
   const allLinks = document.querySelectorAll<HTMLAnchorElement>("a[href]");
   allLinks.forEach((a) => {
@@ -120,6 +108,9 @@ watch(
     </template>
     <template #not-found>
       <NotFound />
+    </template>
+    <template #layout-bottom>
+      <SiteFooter />
     </template>
   </Layout>
 </template>

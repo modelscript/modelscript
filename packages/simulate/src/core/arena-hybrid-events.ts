@@ -1119,10 +1119,59 @@ function executeStandaloneAlgoRange(
   }
 }
 
-function executeStandaloneAlgoSections(arena: DAEBuilder, valuesByStringId: Float64Array, pre: Float64Array): void {
+export function executeStandaloneAlgoSections(
+  arena: DAEBuilder,
+  valuesByStringId: Float64Array,
+  pre: Float64Array,
+): void {
   for (const sec of arena.algorithmSections) {
     if (sec.count > 0) {
       executeStandaloneAlgoRange(arena, sec.start, sec.count, valuesByStringId, pre);
+    }
+  }
+}
+
+/**
+ * Checks whether any standalone algorithm section contains a `ComplexAssignment` statement.
+ */
+export function hasComplexAssignmentInAlgorithmSections(arena: DAEBuilder): boolean {
+  for (const sec of arena.algorithmSections) {
+    if (sec.count <= 0) continue;
+    const end = sec.start + sec.count;
+    for (let i = sec.start; i < end; i++) {
+      if (arena.getStmtKind(i) === StmtKind.ComplexAssignment) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Restores start values of variables assigned by `ComplexAssignment` target slots
+ * (e.g. `TimeTable.last` which has `start = 1` and gets zeroed if unsupported digital runtime ran).
+ */
+export function restoreComplexAssignmentTargetsStartValues(arena: DAEBuilder, valuesByStringId: Float64Array): void {
+  const targetNameIds = new Set<number>();
+  for (const sec of arena.algorithmSections) {
+    if (sec.count <= 0) continue;
+    const end = sec.start + sec.count;
+    for (let i = sec.start; i < end; i++) {
+      if (arena.getStmtKind(i) === StmtKind.ComplexAssignment) {
+        const nTargets = Math.max(0, arena.getStmtData1(i));
+        for (let k = 1; k <= nTargets && i + k < end; k++) {
+          const tExpr = arena.getStmtData1(i + k);
+          if (tExpr >= 0 && arena.getExprKind(tExpr) === ExprKind.Name) {
+            targetNameIds.add(arena.getExprData1(tExpr));
+          }
+        }
+        i += nTargets;
+      }
+    }
+  }
+  if (targetNameIds.size === 0) return;
+  for (let v = 0; v < arena.varCount; v++) {
+    const nameId = arena.getVarNameId(v);
+    if (targetNameIds.has(nameId)) {
+      valuesByStringId[nameId] = arena.getVarStartValue(v);
     }
   }
 }
@@ -1699,6 +1748,10 @@ export function runInitialArenaEventIteration(
   const discreteVarIds = collectDiscreteEventVarIds(host.arena);
   const runStandaloneAlgo =
     !host.digitalRuntime && !host.clockedRuntime?.hasClocks && host.arena.algorithmSections.length > 0;
+  const skipRedundantDigitalAlgo =
+    runStandaloneAlgo &&
+    (host.stateMachineRuntimes?.length ?? 0) === 0 &&
+    hasComplexAssignmentInAlgorithmSections(host.arena);
 
   setHostSampleSuppressed(host, false);
   setInitialPhase(true);
@@ -1712,7 +1765,9 @@ export function runInitialArenaEventIteration(
         executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
       }
       host.evaluateDerivativeEquations(valuesByStringId);
-      host.executeStateMachines(valuesByStringId);
+      if (!skipRedundantDigitalAlgo) {
+        host.executeStateMachines(valuesByStringId);
+      }
 
       let anyInitWhenFired = false;
       const firedGroups = new Set<number>();
@@ -1952,6 +2007,66 @@ export function invalidateArenaEnvSyncCache(host: ArenaHybridEventsHost): void {
   }
 }
 
+interface HalfPeriodModParts {
+  condExprId: number;
+  inElseBranch: boolean;
+  argExprId: number;
+  periodExprId: number;
+  halfExprId: number;
+  negated: boolean;
+}
+
+function matchHalfPeriodModExpr(
+  arena: DAEBuilder,
+  exprId: number,
+): Omit<HalfPeriodModParts, "condExprId" | "inElseBranch"> | null {
+  if (exprId < 0 || arena.getExprKind(exprId) !== ExprKind.Binary) return null;
+  if (arena.getExprData1(exprId) !== BinOp.Sub) return null;
+  const l = arena.getExprLeft(exprId);
+  const r = arena.getExprRight(exprId);
+  const isModCall = (id: number): boolean =>
+    id >= 0 &&
+    arena.getExprKind(id) === ExprKind.Call &&
+    stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(id))) === "mod" &&
+    arena.getExprRight(id) >= 2;
+  if (isModCall(l)) {
+    return {
+      argExprId: arena.getExprLeft(l),
+      periodExprId: arena.getExprLeft(l + 1),
+      halfExprId: r,
+      negated: false,
+    };
+  }
+  if (isModCall(r)) {
+    return {
+      argExprId: arena.getExprLeft(r),
+      periodExprId: arena.getExprLeft(r + 1),
+      halfExprId: l,
+      negated: true,
+    };
+  }
+  return null;
+}
+
+function extractHalfPeriodModParts(arena: DAEBuilder, exprId: number): HalfPeriodModParts | null {
+  const direct = matchHalfPeriodModExpr(arena, exprId);
+  if (direct) {
+    return { ...direct, condExprId: -1, inElseBranch: false };
+  }
+  if (exprId >= 0 && arena.getExprKind(exprId) === ExprKind.IfElse) {
+    const condExprId = arena.getExprData1(exprId);
+    const thenMatch = matchHalfPeriodModExpr(arena, arena.getExprLeft(exprId));
+    if (thenMatch) {
+      return { ...thenMatch, condExprId, inElseBranch: false };
+    }
+    const elseMatch = matchHalfPeriodModExpr(arena, arena.getExprRight(exprId));
+    if (elseMatch) {
+      return { ...elseMatch, condExprId, inElseBranch: true };
+    }
+  }
+  return null;
+}
+
 export function buildArenaEventFunctions(
   host: ArenaHybridEventsHost,
   valuesByStringId: Float64Array,
@@ -2009,6 +2124,7 @@ export function buildArenaEventFunctions(
     const sampleStartExprId = isSampleCall ? host.arena.getExprLeft(ei.exprId) : -1;
     const sampleIntervalExprId = isSampleCall ? host.arena.getExprLeft(ei.exprId + 1) : -1;
     const meta = indicatorMetaMap.get(ei);
+    const halfPeriodMod = isSampleCall ? null : extractHalfPeriodModParts(host.arena, ei.exprId);
 
     return (t: number, y: number[]): number => {
       syncEnv(t, y);
@@ -2031,7 +2147,48 @@ export function buildArenaEventFunctions(
         if (sampleVal >= 0) pendingCrossDir[eiIdx] = 1;
         return sampleVal;
       }
-      const raw = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId, host.preValuesByStringId);
+      let raw: number;
+      let usedSmoothMod = false;
+      if (halfPeriodMod) {
+        const branchActive =
+          halfPeriodMod.condExprId < 0 ||
+          (evaluateArenaRuntime(host.arena, halfPeriodMod.condExprId, valuesByStringId, host.preValuesByStringId) !==
+            0) !==
+            halfPeriodMod.inElseBranch;
+        if (branchActive) {
+          const periodVal = evaluateArenaRuntime(
+            host.arena,
+            halfPeriodMod.periodExprId,
+            valuesByStringId,
+            host.preValuesByStringId,
+          );
+          const halfVal = evaluateArenaRuntime(
+            host.arena,
+            halfPeriodMod.halfExprId,
+            valuesByStringId,
+            host.preValuesByStringId,
+          );
+          if (periodVal > 0 && Math.abs(halfVal - 0.5 * periodVal) <= 1e-6 * periodVal) {
+            const argVal = evaluateArenaRuntime(
+              host.arena,
+              halfPeriodMod.argExprId,
+              valuesByStringId,
+              host.preValuesByStringId,
+            );
+            raw = (halfPeriodMod.negated ? 1 : -1) * Math.sin((2 * Math.PI * argVal) / periodVal);
+            usedSmoothMod = true;
+          } else {
+            raw = NaN;
+          }
+        } else {
+          raw = NaN;
+        }
+      } else {
+        raw = NaN;
+      }
+      if (!usedSmoothMod) {
+        raw = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId, host.preValuesByStringId);
+      }
       if (!Number.isFinite(raw)) return raw;
       let sign = latchedSigns[eiIdx] ?? 0;
       if (sign === 0) {
@@ -2612,6 +2769,10 @@ export function buildArenaEventCallback(
     });
     const runStandaloneAlgo =
       !host.digitalRuntime && !host.clockedRuntime?.hasClocks && host.arena.algorithmSections.length > 0;
+    const skipRedundantDigitalAlgo =
+      runStandaloneAlgo &&
+      (host.stateMachineRuntimes?.length ?? 0) === 0 &&
+      hasComplexAssignmentInAlgorithmSections(host.arena);
     const isClockedOnly =
       Boolean(host.clockedRuntime?.hasClocks) &&
       host.clockedRuntime!.eventClockPartitions.length === 0 &&
@@ -2636,7 +2797,9 @@ export function buildArenaEventCallback(
           executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
         }
         host.evaluateDerivativeEquations(valuesByStringId);
-        host.executeStateMachines(valuesByStringId);
+        if (!skipRedundantDigitalAlgo) {
+          host.executeStateMachines(valuesByStringId);
+        }
         if (evIter === 0 && (host.stateMachineRuntimes?.length ?? 0) > 0) {
           host.bumpDiscreteEventEpoch();
         }

@@ -1,9 +1,9 @@
 ---
-title: "CHEMKIN (.ck)"
+title: "CHEMKIN-Compatible Chemical Kinetics (.ck)"
 description: "Sandia gas-phase chemical kinetics & NASA-7 combustion solver"
 ---
 
-# CHEMKIN (`.ck`)
+# CHEMKIN-Compatible Chemical Kinetics (`.ck`)
 
 **Package:** `@modelscript/chemkin` · **Maturity:** `Pre-Alpha` · **Extensions:** `.ck`
 

@@ -1465,43 +1465,35 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 24,
-  TitleRecord = 25,
-  VersionRecord = 26,
-  DataTypeRecord = 27,
-  OriginRecord = 28,
-  OwnerRecord = 29,
-  XUnitsRecord = 30,
-  YUnitsRecord = 31,
-  FirstXRecord = 32,
-  LastXRecord = 33,
-  NPointsRecord = 34,
-  XFactorRecord = 35,
-  YFactorRecord = 36,
-  XyDataRecord = 37,
-  PeakTableRecord = 38,
-  GenericLdrRecord = 39,
-  DataLine = 40,
-  NumberToken = 41,
-  START = 42,
-  _START = 42,
-  EndRecord = 45,
-  LdrHeader = 48,
-  AsdfToken = 49,
-  LdrText = 50,
-  Comment = 51,
+  Document = 23,
+  DataLine = 24,
+  NumberToken = 25,
+  START = 26,
+  _START = 26,
+  TitleRecord = 29,
+  VersionRecord = 30,
+  DataTypeRecord = 31,
+  OriginRecord = 32,
+  OwnerRecord = 33,
+  XUnitsRecord = 34,
+  YUnitsRecord = 35,
+  FirstXRecord = 36,
+  LastXRecord = 37,
+  NPointsRecord = 38,
+  XFactorRecord = 39,
+  YFactorRecord = 40,
+  XyDataRecord = 41,
+  PeakTableRecord = 42,
+  EndRecord = 43,
+  GenericLdrRecord = 44,
+  AsdfToken = 47,
+  Comment = 48,
   EOF = 1023,
 }
 
 export declare enum FieldId {
-  Value = 1,
-  value = 1,
-  Format = 2,
-  format = 2,
-  Label = 3,
-  label = 3,
-  X = 4,
-  x = 4,
+  X = 1,
+  x = 1,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1513,6 +1505,14 @@ export interface DocumentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Document;
 }
 export declare function isDocument(node: SyntaxNode | null | undefined): node is DocumentNode;
+export interface DataLineNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataLine;
+}
+export declare function isDataLine(node: SyntaxNode | null | undefined): node is DataLineNode;
+export interface NumberTokenNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NumberToken;
+}
+export declare function isNumberToken(node: SyntaxNode | null | undefined): node is NumberTokenNode;
 export interface TitleRecordNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TitleRecord;
 }
@@ -1569,34 +1569,18 @@ export interface PeakTableRecordNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PeakTableRecord;
 }
 export declare function isPeakTableRecord(node: SyntaxNode | null | undefined): node is PeakTableRecordNode;
-export interface GenericLdrRecordNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.GenericLdrRecord;
-}
-export declare function isGenericLdrRecord(node: SyntaxNode | null | undefined): node is GenericLdrRecordNode;
-export interface DataLineNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DataLine;
-}
-export declare function isDataLine(node: SyntaxNode | null | undefined): node is DataLineNode;
-export interface NumberTokenNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.NumberToken;
-}
-export declare function isNumberToken(node: SyntaxNode | null | undefined): node is NumberTokenNode;
 export interface EndRecordNode extends SyntaxNode {
   readonly typeId: SyntaxKind.EndRecord;
 }
 export declare function isEndRecord(node: SyntaxNode | null | undefined): node is EndRecordNode;
-export interface LdrHeaderNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.LdrHeader;
+export interface GenericLdrRecordNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.GenericLdrRecord;
 }
-export declare function isLdrHeader(node: SyntaxNode | null | undefined): node is LdrHeaderNode;
+export declare function isGenericLdrRecord(node: SyntaxNode | null | undefined): node is GenericLdrRecordNode;
 export interface AsdfTokenNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AsdfToken;
 }
 export declare function isAsdfToken(node: SyntaxNode | null | undefined): node is AsdfTokenNode;
-export interface LdrTextNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.LdrText;
-}
-export declare function isLdrText(node: SyntaxNode | null | undefined): node is LdrTextNode;
 export interface CommentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Comment;
 }
@@ -1608,113 +1592,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DocumentNode;
-  };
-  export const TitleRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TitleRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const VersionRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is VersionRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const DataTypeRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DataTypeRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const OriginRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is OriginRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const OwnerRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is OwnerRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const XUnitsRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is XUnitsRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const YUnitsRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is YUnitsRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const FirstXRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is FirstXRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const LastXRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is LastXRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const NPointsRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is NPointsRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const XFactorRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is XFactorRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const YFactorRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is YFactorRecordNode;
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const XyDataRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is XyDataRecordNode;
-    format(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    formatList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const PeakTableRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is PeakTableRecordNode;
-    format(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    formatList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const GenericLdrRecord: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is GenericLdrRecordNode;
-    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const DataLine: {
     readonly typeId: number;
@@ -1728,25 +1605,90 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is NumberTokenNode;
   };
+  export const TitleRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TitleRecordNode;
+  };
+  export const VersionRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is VersionRecordNode;
+  };
+  export const DataTypeRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataTypeRecordNode;
+  };
+  export const OriginRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is OriginRecordNode;
+  };
+  export const OwnerRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is OwnerRecordNode;
+  };
+  export const XUnitsRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is XUnitsRecordNode;
+  };
+  export const YUnitsRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is YUnitsRecordNode;
+  };
+  export const FirstXRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FirstXRecordNode;
+  };
+  export const LastXRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LastXRecordNode;
+  };
+  export const NPointsRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NPointsRecordNode;
+  };
+  export const XFactorRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is XFactorRecordNode;
+  };
+  export const YFactorRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is YFactorRecordNode;
+  };
+  export const XyDataRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is XyDataRecordNode;
+  };
+  export const PeakTableRecord: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PeakTableRecordNode;
+  };
   export const EndRecord: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is EndRecordNode;
   };
-  export const LdrHeader: {
+  export const GenericLdrRecord: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is LdrHeaderNode;
+    is(node: SyntaxNode | null | undefined): node is GenericLdrRecordNode;
   };
   export const AsdfToken: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is AsdfTokenNode;
-  };
-  export const LdrText: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is LdrTextNode;
   };
   export const Comment: {
     readonly typeId: number;

@@ -45,7 +45,12 @@ export const igesLanguage = language({
       ),
 
     StartRecord: ($) =>
-      seq(field("marker", semanticToken("keyword", $["StartMarker"]!)), field("seq", $["SequenceNumber"]!)),
+      choice(
+        $["StartCard"]!,
+        seq(field("marker", semanticToken("keyword", $["StartMarker"]!)), field("seq", $["SequenceNumber"]!)),
+      ),
+
+    StartCard: () => semanticToken("comment", /[^\r\n]*S {4,6}\d+/),
 
     GlobalRecord: ($) =>
       seq(
@@ -117,7 +122,7 @@ export const igesLanguage = language({
       ),
 
     TerminateSummary: () => semanticToken("macro", /S\d{1,7}G\d{1,7}D\d{1,7}P\d{1,7}/),
-    HollerithString: () => semanticToken("string", /\d+H[^,;\r\n]*/),
+    HollerithString: () => semanticToken("string", choice("1H,", "1H;", /\d+H[^,;\r\n]*/)),
     StartMarker: () => semanticToken("keyword", "S"),
     GlobalMarker: () => semanticToken("keyword", "G"),
     DirectoryMarker: () => semanticToken("keyword", "D"),

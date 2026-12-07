@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express, { type Request, type Response, type Router } from "express";
+import crypto from "node:crypto";
+import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
@@ -8,7 +10,67 @@ import { logger } from "../../util/logger.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { adminAuth, moderatorAuth, type AdminRouteContext } from "./admin-helpers.js";
+import {
+  adminAuth,
+  isValidHttpUrl,
+  moderatorAuth,
+  parsePositiveIntId,
+  type AdminRouteContext,
+} from "./admin-helpers.js";
+
+function isValidDomainHost(domain: string): boolean {
+  const clean = domain.trim().toLowerCase();
+  if (!clean || clean.length > 253 || /[\s,;/\\@]/.test(clean)) return false;
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(clean);
+}
+
+function parseCsvFields(line: string): string[] {
+  const fields: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      fields.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur.trim());
+  return fields;
+}
+
+function resolveSafeBaseUrl(req: Request): string {
+  const envPublicUrl = process.env["PUBLIC_URL"]?.trim();
+  if (envPublicUrl) return envPublicUrl.replace(/\/+$/, "");
+  const host = (req.get("host") || "").trim();
+  if (/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(host)) {
+    const proto = req.protocol === "https" ? "https" : "http";
+    return `${proto}://${host}`;
+  }
+  return "https://modelscript.net";
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 const FEDERATION_DOMAIN_SCHEMA = {
   type: "object",
@@ -47,7 +109,7 @@ const FEDERATION_RELAY_SCHEMA = {
   },
 } as const;
 
-export function createFederationAndRelaysRouter({ database }: AdminRouteContext): Router {
+export function createFederationAndRelaysRouter({ database, verifyAdminSudo }: AdminRouteContext): Router {
   const router = express.Router();
 
   // ── Federation Domain Tiering & Delivery Queue ──
@@ -129,7 +191,6 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       try {
         const format: "csv" | "json" = query.format === "csv" ? "csv" : "json";
         const content = database.exportFederationDomains(format);
-        const domains = database.listFederationDomains();
         if (query.download === "true") {
           res.setHeader(
             "Content-Type",
@@ -139,7 +200,11 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           res.send(content);
           return;
         }
-        send(200, { format, count: domains.length, content });
+        const count =
+          format === "json"
+            ? (JSON.parse(content) as unknown[]).length
+            : content.split(/\r?\n/).filter((l) => l && !l.startsWith("#")).length;
+        send(200, { format, count, content });
       } catch (err: unknown) {
         logger.error("[AdminRouter] GET /admin/federation/domains/export error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export federation domains") });
@@ -160,7 +225,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       summary: "Bulk import federation domain rules",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -200,19 +265,29 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
     ({ req, body, res, send }) => {
       try {
         const mode: "merge" | "replace" = body?.mode === "replace" ? "replace" : "merge";
-        const entries: { domain: string; tier: "allow" | "silence" | "suspend"; reason?: string | undefined }[] = [];
+        const entries: {
+          domain: string;
+          tier: "allow" | "silence" | "suspend";
+          reason?: string | undefined;
+          rejectMedia?: boolean | undefined;
+          rejectReports?: boolean | undefined;
+          obfuscate?: boolean | undefined;
+        }[] = [];
+        let skipped = 0;
 
         const rawTextContent =
           typeof body?.content === "string" ? body.content : typeof body?.csv === "string" ? body.csv : null;
 
         if (Array.isArray(body?.domains)) {
           for (const item of body.domains) {
-            if (item && typeof item.domain === "string") {
+            if (item && typeof item.domain === "string" && isValidDomainHost(item.domain)) {
               entries.push({
-                domain: item.domain,
+                domain: item.domain.trim().toLowerCase(),
                 tier: item.tier === "allow" || item.tier === "silence" ? item.tier : "suspend",
                 reason: typeof item.reason === "string" ? item.reason : undefined,
               });
+            } else {
+              skipped++;
             }
           }
         } else if (rawTextContent !== null) {
@@ -222,12 +297,12 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
             if (Array.isArray(parsed)) {
               for (const rawItem of parsed) {
                 const item = rawItem as Record<string, unknown>;
-                if (item && typeof item["domain"] === "string") {
+                if (item && typeof item["domain"] === "string" && isValidDomainHost(item["domain"])) {
                   const tierVal = item["tier"];
                   const sevVal = item["severity"];
                   const reasonVal = item["reason"] ?? item["public_comment"];
                   entries.push({
-                    domain: item["domain"],
+                    domain: item["domain"].trim().toLowerCase(),
                     tier:
                       tierVal === "allow" || sevVal === "allow"
                         ? "allow"
@@ -236,6 +311,8 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
                           : "suspend",
                     reason: typeof reasonVal === "string" ? reasonVal : undefined,
                   });
+                } else {
+                  skipped++;
                 }
               }
             }
@@ -244,22 +321,47 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
             for (const line of lines) {
               const trimmed = line.trim();
               if (!trimmed || trimmed.startsWith("#")) continue;
-              const parts = trimmed.split(",");
-              const domain = (parts[0] || "").replace(/^"|"$/g, "").trim();
-              const rawSeverity = (parts[1] || "suspend").replace(/^"|"$/g, "").trim().toLowerCase();
-              const comment = parts.slice(2).join(",").replace(/^"|"$/g, "").replace(/""/g, '"').trim();
-              if (!domain || domain === "domain") continue;
+              const parts = parseCsvFields(trimmed);
+              const rawDomain = (parts[0] || "").replace(/^'/, "").trim().toLowerCase();
+              if (!rawDomain || rawDomain === "domain" || !isValidDomainHost(rawDomain)) {
+                if (rawDomain && rawDomain !== "domain") skipped++;
+                continue;
+              }
+              const rawSeverity = (parts[1] || "suspend").toLowerCase();
               const tier: "allow" | "silence" | "suspend" =
                 rawSeverity === "allow"
                   ? "allow"
                   : rawSeverity === "silence" || rawSeverity === "limit"
                     ? "silence"
                     : "suspend";
-              entries.push({ domain, tier, reason: comment || undefined });
+              // Detect 6-column export format (#domain,#severity,#reject_media,#reject_reports,#public_comment,#obfuscate) vs 3-column
+              const isSixCol =
+                parts.length >= 5 &&
+                (parts[2] === "true" || parts[2] === "false") &&
+                (parts[3] === "true" || parts[3] === "false");
+              const comment = isSixCol
+                ? (parts[4] || "").replace(/^'/, "")
+                : parts.slice(2).join(",").replace(/^'/, "");
+              entries.push({
+                domain: rawDomain,
+                tier,
+                reason: comment || undefined,
+                ...(isSixCol
+                  ? {
+                      rejectMedia: parts[2] === "true",
+                      rejectReports: parts[3] === "true",
+                      obfuscate: parts[5] === "true",
+                    }
+                  : {}),
+              });
             }
           }
         }
 
+        if (entries.length > 5000) {
+          res.status(400).json({ error: "Import payload cannot exceed 5000 domains per request" });
+          return;
+        }
         if (entries.length === 0) {
           res.status(400).json({ error: "No valid federation domain entries found to import" });
           return;
@@ -272,18 +374,19 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           resourceType: "domain",
           resourceId: `bulk(${result.importedCount})`,
           ipAddress: getClientIp(req),
-          details: { importedCount: result.importedCount, mode },
+          details: { importedCount: result.importedCount, skipped, mode },
         });
 
         send(200, {
           success: true,
           importedCount: result.importedCount,
           imported: result.importedCount,
-          skipped: 0,
+          skipped,
           mode,
         });
       } catch (err: unknown) {
-        res.status(400).json({ error: err instanceof Error ? err.message : "Failed to import federation domains" });
+        logger.error("[AdminRouter] POST /admin/federation/domains/import error", { error: err });
+        res.status(400).json({ error: publicErrorMessage(err, "Failed to import federation domains") });
       }
     },
   );
@@ -383,8 +486,21 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       tags: ["admin"],
       security: AUTH_SECURITY,
       middleware: [
+        authRateLimiter,
         (req: Request, res: Response, next: express.NextFunction) => {
-          if (!database.isInstanceInitialized() && !req.headers.authorization) {
+          const setupTokenEnv = (process.env["MSX_SETUP_TOKEN"] || "").trim();
+          const providedSetupToken = String(
+            req.headers["x-setup-token"] || req.headers["x-msx-setup-token"] || "",
+          ).trim();
+          const hasValidSetupToken = Boolean(
+            setupTokenEnv && providedSetupToken && timingSafeEqualStr(setupTokenEnv, providedSetupToken),
+          );
+          if (
+            !database.isInstanceInitialized() &&
+            !req.headers.authorization &&
+            process.env["NODE_ENV"] !== "production" &&
+            (!setupTokenEnv || hasValidSetupToken)
+          ) {
             next();
             return;
           }
@@ -485,7 +601,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           } catch (probeErr: unknown) {
             probeReachable = false;
             latencyMs = Date.now() - startTime;
-            statusDetails = probeErr instanceof Error ? probeErr.message : "Failed to connect to public endpoint";
+            statusDetails = publicErrorMessage(probeErr, "Failed to connect to public endpoint");
           }
         }
 
@@ -576,8 +692,8 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         private_comment,
       } = body ?? {};
 
-      if (!domain || typeof domain !== "string") {
-        res.status(400).json({ error: "Valid domain is required" });
+      if (!domain || typeof domain !== "string" || !isValidDomainHost(domain)) {
+        res.status(400).json({ error: "Valid domain hostname is required" });
         return;
       }
 
@@ -844,7 +960,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       summary: "Purge entries from the federation delivery queue",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth],
+      middleware: [adminAuth, verifyAdminSudo],
       query: {
         type: "object",
         properties: {
@@ -971,7 +1087,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       summary: "Trip circuit breaker for a peer federation domain",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [moderatorAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -998,8 +1114,8 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
     ({ req, body, res, send }) => {
       try {
         const domain = typeof body?.domain === "string" ? body.domain.trim() : "";
-        if (!domain) {
-          res.status(400).json({ error: "domain is required" });
+        if (!domain || !isValidDomainHost(domain)) {
+          res.status(400).json({ error: "Valid domain hostname is required" });
           return;
         }
         const tier: "silence" | "suspend" = body?.tier === "silence" ? "silence" : "suspend";
@@ -1021,9 +1137,8 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           ...result,
         });
       } catch (err: unknown) {
-        res
-          .status(400)
-          .json({ error: err instanceof Error ? err.message : "Failed to trip federation circuit breaker" });
+        logger.error("[AdminRouter] POST /admin/federation/circuit-break error", { error: err });
+        res.status(400).json({ error: publicErrorMessage(err, "Failed to trip federation circuit breaker") });
       }
     },
   );
@@ -1041,7 +1156,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       summary: "Broadcast an ActivityPub Move activity for domain migration",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -1080,8 +1195,20 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         res.status(400).json({ error: "sourceActorUri and targetActorUri are required" });
         return;
       }
+      if (!isValidHttpUrl(sourceActorUri) || !isValidHttpUrl(targetActorUri)) {
+        res.status(400).json({ error: "sourceActorUri and targetActorUri must be valid http: or https: URLs" });
+        return;
+      }
+      if (alsoKnownAs && alsoKnownAs.some((u) => !isValidHttpUrl(u))) {
+        res.status(400).json({ error: "All alsoKnownAs entries must be valid http: or https: URLs" });
+        return;
+      }
 
       try {
+        if (isFederationDisabled(database.getInstanceSettings())) {
+          res.status(403).json({ error: "Federation is disabled on this node" });
+          return;
+        }
         const migration = database.recordActivityPubMigration({
           sourceActorUri,
           targetActorUri,
@@ -1197,7 +1324,8 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
 
       try {
         const parsedInbox = assertSafePublicUrl(inboxUrl);
-        const baseUrl = process.env["PUBLIC_URL"] || `${req.protocol}://${req.get("host") || "modelscript.net"}`;
+        assertSafePublicUrl(actorUrl);
+        const baseUrl = resolveSafeBaseUrl(req);
         const followActivityId = `${baseUrl}/relays/follow-${Date.now()}`;
         const relay = database.addFederationRelay(inboxUrl, actorUrl, followActivityId, initialState);
 
@@ -1229,7 +1357,8 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
 
         send(201, { success: true, relay });
       } catch (err: unknown) {
-        res.status(400).json({ error: err instanceof Error ? err.message : "Failed to add federation relay" });
+        logger.error("[AdminRouter] POST /admin/federation/relays error", { error: err });
+        res.status(400).json({ error: publicErrorMessage(err, "Failed to add federation relay") });
       }
     },
   );
@@ -1274,21 +1403,38 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         },
       },
     },
-    ({ params, body, res, send }) => {
-      const relayId = Number(params.id);
-      const state = body?.state;
-      if (!state || !["pending", "accepted", "rejected", "paused"].includes(state)) {
-        res.status(400).json({ error: "state must be 'pending', 'accepted', 'rejected', or 'paused'" });
-        return;
-      }
+    ({ req, params, body, res, send }) => {
+      try {
+        const relayId = parsePositiveIntId(params.id);
+        if (!relayId) {
+          res.status(400).json({ error: "Invalid relay ID" });
+          return;
+        }
+        const state = body?.state;
+        if (!state || !["pending", "accepted", "rejected", "paused"].includes(state)) {
+          res.status(400).json({ error: "state must be 'pending', 'accepted', 'rejected', or 'paused'" });
+          return;
+        }
 
-      const updated = database.updateFederationRelayState(relayId, state, body?.lastError);
-      if (!updated) {
-        res.status(404).json({ error: "Relay not found" });
-        return;
+        const updated = database.updateFederationRelayState(relayId, state, body?.lastError);
+        if (!updated) {
+          res.status(404).json({ error: "Relay not found" });
+          return;
+        }
+        const relay = database.getFederationRelayById(relayId);
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "federation_relay_updated",
+          resourceType: "federation_relay",
+          resourceId: String(relayId),
+          ipAddress: getClientIp(req),
+          details: { state },
+        });
+        send(200, { success: true, relay });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] PATCH /admin/federation/relays/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to update federation relay") });
       }
-      const relay = database.getFederationRelayById(relayId);
-      send(200, { success: true, relay });
     },
   );
 
@@ -1325,48 +1471,57 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       },
     },
     ({ req, params, res, send }) => {
-      const relayId = Number(params.id);
-      const relay = database.getFederationRelayById(relayId);
-      if (!relay) {
-        res.status(404).json({ error: "Relay not found" });
-        return;
-      }
-
-      database.deleteFederationRelay(relayId);
-
       try {
-        if (!isFederationDisabled(database.getInstanceSettings())) {
-          const parsedInbox = new URL(relay.inbox_url);
-          const baseUrl = process.env["PUBLIC_URL"] || `${req.protocol}://${req.get("host") || "modelscript.net"}`;
-          const undoId = `${baseUrl}/relays/undo-follow-${Date.now()}`;
-          const undoActivity = {
-            "@context": "https://www.w3.org/ns/activitystreams",
-            id: undoId,
-            type: "Undo",
-            actor: `${baseUrl}/actor`,
-            object: {
-              id: relay.follow_activity_id || `${baseUrl}/relays/follow-${relay.id}`,
-              type: "Follow",
-              actor: `${baseUrl}/actor`,
-              object: "https://www.w3.org/ns/activitystreams#Public",
-            },
-          };
-          database.enqueueFederationDelivery("Undo", undoId, undoActivity, relay.inbox_url, parsedInbox.hostname);
+        const relayId = parsePositiveIntId(params.id);
+        if (!relayId) {
+          res.status(400).json({ error: "Invalid relay ID" });
+          return;
         }
-      } catch {
-        // Non-fatal: relay is already removed locally; ignore malformed inbox URLs when enqueueing Undo
+        const relay = database.getFederationRelayById(relayId);
+        if (!relay) {
+          res.status(404).json({ error: "Relay not found" });
+          return;
+        }
+
+        database.deleteFederationRelay(relayId);
+
+        try {
+          if (!isFederationDisabled(database.getInstanceSettings())) {
+            const parsedInbox = new URL(relay.inbox_url);
+            const baseUrl = resolveSafeBaseUrl(req);
+            const undoId = `${baseUrl}/relays/undo-follow-${Date.now()}`;
+            const undoActivity = {
+              "@context": "https://www.w3.org/ns/activitystreams",
+              id: undoId,
+              type: "Undo",
+              actor: `${baseUrl}/actor`,
+              object: {
+                id: relay.follow_activity_id || `${baseUrl}/relays/follow-${relay.id}`,
+                type: "Follow",
+                actor: `${baseUrl}/actor`,
+                object: "https://www.w3.org/ns/activitystreams#Public",
+              },
+            };
+            database.enqueueFederationDelivery("Undo", undoId, undoActivity, relay.inbox_url, parsedInbox.hostname);
+          }
+        } catch {
+          // Non-fatal: relay is already removed locally; ignore malformed inbox URLs when enqueueing Undo
+        }
+
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "federation_relay_removed",
+          resourceType: "federation_relay",
+          resourceId: String(relayId),
+          ipAddress: getClientIp(req),
+          details: { inboxUrl: relay.inbox_url },
+        });
+
+        send(200, { success: true });
+      } catch (err: unknown) {
+        logger.error("[AdminRouter] DELETE /admin/federation/relays/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to delete federation relay") });
       }
-
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "federation_relay_removed",
-        resourceType: "federation_relay",
-        resourceId: String(relayId),
-        ipAddress: getClientIp(req),
-        details: { inboxUrl: relay.inbox_url },
-      });
-
-      send(200, { success: true });
     },
   );
 
@@ -1383,7 +1538,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       summary: "Prune cached remote federation content, media, and accounts",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -1416,6 +1571,18 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         const mediaDays =
           body?.mediaCacheDays !== undefined ? Number(body.mediaCacheDays) : settings.remoteMediaCacheRetentionDays;
         const accountDays = body?.remoteAccountDays !== undefined ? Number(body.remoteAccountDays) : 90;
+
+        if (
+          !Number.isFinite(contentDays) ||
+          contentDays < 0 ||
+          !Number.isFinite(mediaDays) ||
+          mediaDays < 0 ||
+          !Number.isFinite(accountDays) ||
+          accountDays < 0
+        ) {
+          res.status(400).json({ error: "Prune retention days must be finite non-negative numbers" });
+          return;
+        }
 
         const contentResult = database.pruneRemoteContent(contentDays);
         const mediaResult = database.pruneRemoteMediaCache(mediaDays);

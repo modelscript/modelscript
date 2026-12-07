@@ -10,6 +10,7 @@ import {
 import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
 import modelicaLangFallback from "@modelscript/modelica/language";
 import type { Range } from "vscode-languageserver";
+import { getModelicaQuickFixes } from "../services/modelica-code-actions.js";
 import type { WorkspaceManager } from "../services/workspace-manager.js";
 import type { PluginFormatContext, PluginFormattingOptions } from "./LanguageRegistry.js";
 import {
@@ -61,6 +62,7 @@ export function registerModelicaCorePlugin(options: CorePluginsOptions): void {
       languageDef: modelicaLanguage,
       handlers: modelicaLanguage.lsp?.handlers,
       customHandlers: {
+        codeActions: (doc, range, diagnostics) => getModelicaQuickFixes(doc, range, diagnostics),
         codeLens: (doc, ctx) =>
           getModelicaCodeLenses(
             doc as Parameters<typeof getModelicaCodeLenses>[0],

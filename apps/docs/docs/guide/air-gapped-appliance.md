@@ -5,7 +5,7 @@ description: Deploy ModelScript Enterprise Edition in zero-egress networks with 
 
 # Air-Gapped Enterprise Appliance
 
-The **ModelScript Air-Gapped Enterprise Appliance** packages the Enterprise Hub control plane (`modelscript-appliance`) and optional isolated compute workers (`modelscript-hpc-worker`) for zero-egress intranets, classified cleanrooms, defense enclaves, and regulated utility networks. All compilation, verification, parameter sweeps, and web UI assets execute locally with outbound federation, telemetry, and external CDNs disabled at startup.
+The **ModelScript Air-Gapped Enterprise Appliance** packages the Enterprise Hub control plane (`modelscript-appliance`) and optional isolated compute workers (`modelscript-hpc-worker`) for zero-egress intranets, classified cleanrooms, sovereign enclaves, and regulated utility networks. All compilation, verification, parameter sweeps, and web UI assets execute locally with outbound federation, telemetry, and external CDNs disabled at startup.
 
 > [!IMPORTANT]
 > **Fail-Closed Posture & Offline Licensing**:
@@ -70,10 +70,10 @@ Generate or verify an offline Ed25519 license key (`msx_lic_<PAYLOAD>.<SIGNATURE
 
 ```bash
 # 1. (Optional) Generate an internal Ed25519 signing keypair in .keys/
-npm run ee:keygen -- --out-dir=.keys
+pnpm run ee:keygen -- --out-dir=.keys
 
 # 2. Mint a signed offline appliance license token
-npm run ee:sign-license -- \
+pnpm run ee:sign-license -- \
   --private-key=.keys/msx-license-private.pem \
   --org="Acme Grid Operations" \
   --tier=appliance \
@@ -82,7 +82,7 @@ npm run ee:sign-license -- \
   --out=.keys/acme-appliance.license.json
 
 # 3. Verify the signed token offline before moving it to the enclave
-npm run ee:verify-license -- msx_lic_<PAYLOAD>.<SIGNATURE>
+pnpm run ee:verify-license -- msx_lic_<PAYLOAD>.<SIGNATURE>
 ```
 
 ### Step 3: Deploy with Docker Compose or Kubernetes

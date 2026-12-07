@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./analytic-fallback.js";
 export * from "./assembly-extractor.js";
 export * from "./cae-mesher.js";
 export * from "./diagram.js";

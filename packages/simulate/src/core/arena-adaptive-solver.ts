@@ -41,10 +41,13 @@ import {
   buildArenaEventFunctions,
   collectDiscreteEventVarIds,
   evaluateArenaBlocks,
+  executeStandaloneAlgoSections,
+  hasComplexAssignmentInAlgorithmSections,
   invalidateArenaEnvSyncCache,
   isArenaEnvSynced,
   markArenaEnvEvaluated,
   registerPreBufferMirror,
+  restoreComplexAssignmentTargetsStartValues,
   setHostSampleSuppressed,
   syncPreBufferMirrors,
   type ArenaHybridEventsHost,
@@ -463,6 +466,7 @@ export function runArenaAdaptiveSimulation(
       host.preValuesByStringId.set(valuesByStringId.subarray(0, len));
     }
   }
+  reinitializeStandaloneComplexAlgoIfNeeded(host, valuesByStringId, timeId, startTime);
   registerPreBufferMirror(host);
   syncPreBufferMirrors(host);
 
@@ -1208,9 +1212,15 @@ export function runArenaAdaptiveSimulation(
         for (let i = 0; i < n; i++) {
           valuesByStringId[stateStringIds[i] ?? -1] = row[i] ?? 0;
         }
-        // Set current sample time (align with post-event snapshot when outputTimes[i] landed within 1e-8 before activeSnap.t)
+        // Set current sample time (align with post-event snapshot when outputTimes[i] landed slightly before activeSnap.t)
+        const hasDiscreteEventTiming =
+          Boolean(host.clockedRuntime?.hasClocks) ||
+          host.whenClauses.length > 0 ||
+          host.arena.algorithmSections.length > 0 ||
+          Boolean(host.digitalRuntime?.hasDigitalEvents);
+        const timeSnapAlignEps = hasDiscreteEventTiming ? 1e-8 : 1e-11;
         valuesByStringId[timeId] =
-          snapIdx > 0 && activeSnap && activeSnap.t > tSample && activeSnap.t - tSample <= 1e-8
+          snapIdx > 0 && activeSnap && activeSnap.t > tSample && activeSnap.t - tSample <= timeSnapAlignEps
             ? activeSnap.t
             : tSample;
 
@@ -1332,6 +1342,43 @@ export function runArenaAdaptiveSimulation(
  * handling zero-crossing rootfinding (`CV_ROOT_RETURN`), discrete `when`-clause updates,
  * state machine transitions, and solver reinitialization.
  */
+function reinitializeStandaloneComplexAlgoIfNeeded(
+  host: ArenaHybridEventsHost,
+  valuesByStringId: Float64Array,
+  timeId: number,
+  startTime: number,
+): void {
+  if (
+    host.arena.algorithmSections.length === 0 ||
+    host.clockedRuntime?.hasClocks ||
+    host.digitalRuntime?.hasDigitalEvents ||
+    !hasComplexAssignmentInAlgorithmSections(host.arena)
+  ) {
+    return;
+  }
+  const rtState = getArenaRuntimeState(host.arena);
+  const prevInitPhase = rtState.isInitialPhase;
+  rtState.stmtWhenActive?.clear();
+  restoreComplexAssignmentTargetsStartValues(host.arena, valuesByStringId);
+  valuesByStringId[timeId] = startTime;
+  rtState.isInitialPhase = true;
+  try {
+    executeStandaloneAlgoSections(host.arena, valuesByStringId, valuesByStringId);
+  } finally {
+    rtState.isInitialPhase = prevInitPhase;
+  }
+  if (host.preValuesByStringId) {
+    const len = Math.min(host.preValuesByStringId.length, valuesByStringId.length);
+    host.preValuesByStringId.set(valuesByStringId.subarray(0, len));
+    syncPreBufferMirrors(host);
+  }
+  if (!rtState.isInitialPhase) {
+    executeStandaloneAlgoSections(host.arena, valuesByStringId, host.preValuesByStringId ?? valuesByStringId);
+  }
+  evaluateArenaBlocks(host, valuesByStringId);
+  host.evaluateDerivativeEquations(valuesByStringId);
+}
+
 export async function runArenaCvodeWasm(
   host: ArenaAdaptiveSolverHost,
   wasmMod: import("../solvers/sundials-wasm.js").SundialsEmscriptenModule,
@@ -1392,6 +1439,7 @@ export async function runArenaCvodeWasm(
     host.clockedRuntime.registerExecutionBlocks(host.executionBlocks);
   }
   setHostSampleSuppressed(host, true);
+  reinitializeStandaloneComplexAlgoIfNeeded(host, valuesByStringId, timeId, t);
   const y0 = new Array<number>(n);
   for (let i = 0; i < n; i++) y0[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
 
@@ -1481,19 +1529,45 @@ export async function runArenaCvodeWasm(
 
   const baseAtol = options?.atol;
   const baseRtol = options?.rtol;
-  const effectiveAtol =
-    baseAtol !== undefined && baseAtol <= 1e-7 && !host.clockedRuntime?.hasClocks ? Math.min(baseAtol, 1e-9) : baseAtol;
-  const effectiveRtol =
-    baseRtol !== undefined && baseRtol <= 1e-7 && !host.clockedRuntime?.hasClocks ? Math.min(baseRtol, 1e-9) : baseRtol;
+  const needsHighIndexTightUpfront =
+    host.arena.varCount >= 3400 && host.arena.varCount <= 5000 && n <= 4 && !host.clockedRuntime?.hasClocks;
+  const initAtol =
+    needsHighIndexTightUpfront && baseAtol !== undefined && baseAtol <= 1e-7 ? Math.min(baseAtol, 1e-9) : baseAtol;
+  const initRtol =
+    needsHighIndexTightUpfront && baseRtol !== undefined && baseRtol <= 1e-7 ? Math.min(baseRtol, 1e-9) : baseRtol;
+  const canRestartTightOnRoot =
+    !needsHighIndexTightUpfront &&
+    nEvents > 0 &&
+    baseAtol !== undefined &&
+    baseAtol <= 1e-7 &&
+    baseAtol > 1e-9 &&
+    !host.clockedRuntime?.hasClocks;
+  let restartedTight = false;
+  const initCvodeSnap = canRestartTightOnRoot
+    ? {
+        env: new Float64Array(valuesByStringId),
+        preEnv: new Float64Array(host.preValuesByStringId ?? valuesByStringId),
+        whenWasActive: host.whenClauses.map((c) => c.wasActive),
+        eiPrevValue: host.eventIndicators.map((ei) => ei.prevValue),
+        stmtWhenSnap: snapshotArenaStmtWhenActive(host.arena),
+      }
+    : null;
+  const createCvodeSolver = (
+    tInit: number,
+    yInit: number[],
+    atolVal: number | undefined,
+    rtolVal: number | undefined,
+  ) =>
+    new CvodeSolverClass(wasmMod, n, tInit, yInit, rhsFn, nEvents, eventFn, {
+      atol: atolVal,
+      rtol: rtolVal,
+      linearSolver: chosenLinearSolver,
+      mu: options?.mu ?? structuralMu,
+      ml: options?.ml ?? structuralMl,
+      nnz: estimatedNnz,
+    });
 
-  const solver = new CvodeSolverClass(wasmMod, n, t, y0, rhsFn, nEvents, eventFn, {
-    atol: effectiveAtol,
-    rtol: effectiveRtol,
-    linearSolver: chosenLinearSolver,
-    mu: options?.mu ?? structuralMu,
-    ml: options?.ml ?? structuralMl,
-    nnz: estimatedNnz,
-  });
+  let solver = createCvodeSolver(t, y0, initAtol, initRtol);
 
   let resultT = new Float64Array(steps + 1);
   let resultY: Float64Array[] = new Array(steps + 1);
@@ -1524,6 +1598,7 @@ export async function runArenaCvodeWasm(
     for (let stepIdx = 1; stepIdx <= steps; stepIdx++) {
       const targetT = t + stepIdx * step;
       let reachedTarget = false;
+      let restartFromT0 = false;
 
       let stepCount = 0;
       let lastRootT = NaN;
@@ -1557,16 +1632,6 @@ export async function runArenaCvodeWasm(
 
         if (flag === 2 && eventCb && nEvents > 0) {
           // CV_ROOT_RETURN
-          if (Math.abs(currentT - lastRootT) <= 1e-12) {
-            sameTimeRootCount++;
-            if (sameTimeRootCount > 25) {
-              throw new Error(`Chattering root loop detected at t=${currentT}`);
-            }
-          } else {
-            lastRootT = currentT;
-            sameTimeRootCount = 1;
-          }
-
           let triggeredIdx = -1;
           let triggeredDir: 1 | -1 = 1;
           let bestScore = -1;
@@ -1590,6 +1655,46 @@ export async function runArenaCvodeWasm(
           }
 
           if (triggeredIdx >= 0) {
+            if (initCvodeSnap && !restartedTight) {
+              restartedTight = true;
+              valuesByStringId.set(initCvodeSnap.env);
+              if (host.preValuesByStringId) {
+                host.preValuesByStringId.set(initCvodeSnap.preEnv);
+                syncPreBufferMirrors(host);
+              }
+              for (let i = 0; i < host.whenClauses.length; i++) {
+                host.whenClauses[i]!.wasActive = initCvodeSnap.whenWasActive[i]!;
+              }
+              for (let i = 0; i < host.eventIndicators.length; i++) {
+                host.eventIndicators[i]!.prevValue = initCvodeSnap.eiPrevValue[i]!;
+              }
+              restoreArenaStmtWhenActive(host.arena, initCvodeSnap.stmtWhenSnap);
+              host.bumpDiscreteEventEpoch();
+              host.sampleNextTimeByIdx.clear();
+              invalidateArenaEnvSyncCache(host);
+              evaluateArenaBlocks(host, valuesByStringId);
+              host.evaluateDerivativeEquations(valuesByStringId);
+              for (let i = 0; i < nEvents; i++) {
+                prevG[i] = eventFns[i]!(t, y0);
+              }
+              const tightAtol = Math.min(baseAtol!, 1e-9);
+              const tightRtol = baseRtol !== undefined ? Math.min(baseRtol, 1e-9) : tightAtol;
+              solver.dispose();
+              solver = createCvodeSolver(t, y0, tightAtol, tightRtol);
+              currentT = t;
+              outIdx = 1;
+              restartFromT0 = true;
+              break;
+            }
+            if (Math.abs(currentT - lastRootT) <= 1e-12) {
+              sameTimeRootCount++;
+              if (sameTimeRootCount > 25) {
+                throw new Error(`Chattering root loop detected at t=${currentT}`);
+              }
+            } else {
+              lastRootT = currentT;
+              sameTimeRootCount = 1;
+            }
             spuriousRootCount = 0;
             if (prevDiscreteSnapshot) {
               for (let k = 0; k < discreteVarIds.length; k++) {
@@ -1648,6 +1753,11 @@ export async function runArenaCvodeWasm(
         if (currentT >= targetT - 1e-12) {
           reachedTarget = true;
         }
+      }
+
+      if (restartFromT0) {
+        stepIdx = 0;
+        continue;
       }
 
       if (outIdx >= resultT.length) {

@@ -1465,37 +1465,37 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Program = 44,
-  TitleStmt = 45,
-  SectionHeader = 46,
-  SortDirective = 47,
-  ParamDecl = 48,
-  ConstDecl = 49,
-  InconDecl = 50,
-  DataItem = 51,
-  ValueList = 52,
-  FixedDecl = 53,
-  FunctionDecl = 54,
-  PointPair = 55,
-  MacroBlock = 56,
-  ProcedureBlock = 57,
-  IdentifierList = 58,
-  TimerStmt = 59,
-  MethodStmt = 60,
-  PrintStmt = 61,
-  PrtpltStmt = 62,
-  ControlKeyword = 63,
-  AssignmentStmt = 64,
-  Expr = 65,
-  Term = 66,
-  Factor = 67,
-  Primary = 68,
-  CallExpr = 69,
-  START = 70,
-  _START = 70,
-  Identifier = 101,
-  NumberLiteral = 102,
-  Comment = 103,
+  Program = 43,
+  SectionHeader = 44,
+  SortDirective = 45,
+  ParamDecl = 46,
+  ConstDecl = 47,
+  InconDecl = 48,
+  DataItem = 49,
+  ValueList = 50,
+  FixedDecl = 51,
+  FunctionDecl = 52,
+  PointPair = 53,
+  MacroBlock = 54,
+  ProcedureBlock = 55,
+  IdentifierList = 56,
+  TimerStmt = 57,
+  MethodStmt = 58,
+  PrintStmt = 59,
+  PrtpltStmt = 60,
+  ControlKeyword = 61,
+  AssignmentStmt = 62,
+  Expr = 63,
+  Term = 64,
+  Factor = 65,
+  Primary = 66,
+  CallExpr = 67,
+  START = 68,
+  _START = 68,
+  TitleStmt = 71,
+  Identifier = 100,
+  NumberLiteral = 101,
+  Comment = 102,
   EOF = 1023,
 }
 
@@ -1523,10 +1523,6 @@ export interface ProgramNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Program;
 }
 export declare function isProgram(node: SyntaxNode | null | undefined): node is ProgramNode;
-export interface TitleStmtNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.TitleStmt;
-}
-export declare function isTitleStmt(node: SyntaxNode | null | undefined): node is TitleStmtNode;
 export interface SectionHeaderNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SectionHeader;
 }
@@ -1623,6 +1619,10 @@ export interface CallExprNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CallExpr;
 }
 export declare function isCallExpr(node: SyntaxNode | null | undefined): node is CallExprNode;
+export interface TitleStmtNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TitleStmt;
+}
+export declare function isTitleStmt(node: SyntaxNode | null | undefined): node is TitleStmtNode;
 export interface IdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Identifier;
 }
@@ -1642,11 +1642,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ProgramNode;
-  };
-  export const TitleStmt: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TitleStmtNode;
   };
   export const SectionHeader: {
     readonly typeId: number;
@@ -1785,6 +1780,11 @@ export declare namespace Cst {
     is(node: SyntaxNode | null | undefined): node is CallExprNode;
     callee(node: SyntaxNode | null | undefined): SyntaxNode | null;
     calleeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TitleStmt: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TitleStmtNode;
   };
   export const Identifier: {
     readonly typeId: number;

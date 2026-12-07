@@ -55,7 +55,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [EASY5](#easy5)                           | `@modelscript/easy5`         |    12 | `msx lint`              |
 | [20-sim](#twentysim)                      | `@modelscript/twentysim`     |     8 | `msx twentysim lint`    |
 | [AUTOSAR](#autosar)                       | `@modelscript/autosar`       |    15 | `msx autosar lint`      |
-| [MATLAB Simulink](#simulink)              | `@modelscript/simulink`      |    10 | `msx simulink lint`     |
+| [Simulink](#simulink)                     | `@modelscript/simulink`      |    10 | `msx simulink lint`     |
 | [GT-SUITE](#gtsuite)                      | `@modelscript/gtsuite`       |    15 | `msx lint`              |
 | [ASAM OpenDRIVE](#opendrive)              | `@modelscript/opendrive`     |    11 | `msx opendrive lint`    |
 | [ASAM OpenSCENARIO](#openscenario)        | `@modelscript/openscenario`  |    13 | `msx openscenario lint` |
@@ -68,8 +68,8 @@ The **CLI** column below shows which command reports each language's rules.
 | [SIMPACK](#simpack)                       | `@modelscript/simpack`       |    10 | `msx simpack lint`      |
 | [PSCAD / EMTDC](#pscad)                   | `@modelscript/pscad`         |    55 | `msx lint`              |
 | [PSS/E](#psse)                            | `@modelscript/psse`          |    90 | `msx lint`              |
-| [DIgSILENT PowerFactory](#powerfactory)   | `@modelscript/powerfactory`  |     6 | `msx powerfactory`      |
-| [GE Vernova PSLF](#pslf)                  | `@modelscript/pslf`          |    10 | `msx pslf lint`         |
+| [PowerFactory](#powerfactory)             | `@modelscript/powerfactory`  |     6 | `msx powerfactory`      |
+| [PSLF](#pslf)                             | `@modelscript/pslf`          |    10 | `msx pslf lint`         |
 | [CIM / CGMES](#cgmes)                     | `@modelscript/cgmes`         |    10 | `msx cgmes lint`        |
 | [OpenDSS](#opendss)                       | `@modelscript/opendss`       |    13 | `msx opendss lint`      |
 | [OCPP](#ocpp)                             | `@modelscript/ocpp`          |     5 | `msx lint`              |
@@ -80,10 +80,10 @@ The **CLI** column below shows which command reports each language's rules.
 | [IEC 61850 SCL](#scl)                     | `@modelscript/scl`           |     6 | `msx scl lint`          |
 | [ATP-EMTP](#atp)                          | `@modelscript/atp`           |     4 | `msx atp lint`          |
 | [IEEE 1815 / DNP3](#dnp3)                 | `@modelscript/dnp3`          |     4 | `msx dnp3 lint`         |
-| [ASPEN OneLiner / CAPE](#oneliner)        | `@modelscript/oneliner`      |     4 | `msx oneliner lint`     |
+| [OneLiner / CAPE](#oneliner)              | `@modelscript/oneliner`      |     4 | `msx oneliner lint`     |
 | [SEL Relay Settings](#sel)                | `@modelscript/sel`           |     4 | `msx sel lint`          |
 | [IEEE C37.118 Synchrophasor](#c37118)     | `@modelscript/c37118`        |     6 | Language server / API   |
-| [Eaton CYME](#cyme)                       | `@modelscript/cyme`          |     6 | Language server / API   |
+| [CYME](#cyme)                             | `@modelscript/cyme`          |     6 | Language server / API   |
 | [GridLAB-D](#gridlabd)                    | `@modelscript/gridlabd`      |    10 | Language server / API   |
 | [IEC 60870-5-104](#iec104)                | `@modelscript/iec104`        |     7 | Language server / API   |
 | [PLS-CADD](#plscadd)                      | `@modelscript/plscadd`       |     6 | Language server / API   |
@@ -109,7 +109,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [URDF / Xacro](#urdf)                     | `@modelscript/urdf`          |    14 | `msx lint`              |
 | [PLCopen / IEC 61131-3](#plcopen)         | `@modelscript/plcopen`       |    13 | `msx plcopen lint`      |
 | [AutomationML (IEC 62714)](#automationml) | `@modelscript/automationml`  |    12 | `msx aml lint`          |
-| [MSC Adams](#adams)                       | `@modelscript/adams`         |     9 | `msx adams lint`        |
+| [Adams](#adams)                           | `@modelscript/adams`         |     9 | `msx adams lint`        |
 | [EnergyPlus](#energyplus)                 | `@modelscript/energyplus`    |     8 | `msx energyplus lint`   |
 | [EPANET](#epanet)                         | `@modelscript/epanet`        |     8 | `msx epanet lint`       |
 | [EPA SWMM](#swmm)                         | `@modelscript/swmm`          |    13 | `msx swmm lint`         |
@@ -188,7 +188,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [G-code / RS-274](#gcode)                 | `@modelscript/gcode`         |    12 | Language server / API   |
 | [APT (ISO 4342)](#apt)                    | `@modelscript/apt`           |    14 | Language server / API   |
 | [LS-DYNA / DYNA3D](#lsdyna)               | `@modelscript/lsdyna`        |    23 | Language server / API   |
-| [ANSYS APDL](#apdl)                       | `@modelscript/apdl`          |    18 | Language server / API   |
+| [APDL](#apdl)                             | `@modelscript/apdl`          |    18 | Language server / API   |
 | [NASA PLOT3D](#plot3d)                    | `@modelscript/plot3d`        |    14 | Language server / API   |
 | [TRNSYS](#trnsys)                         | `@modelscript/trnsys`        |    13 | Language server / API   |
 | [DOE-2 BDL](#doe2)                        | `@modelscript/doe2`          |    15 | Language server / API   |
@@ -1318,7 +1318,7 @@ Classic & Adaptive software architecture. **15 rules** · `@modelscript/autosar`
 | <span id="autosar-m7414"></span>`M7414` | `missing-software-address-method`       | <Badge type="warning" text="warning" /> | Variable data prototype '<code>&lt;variable&gt;</code>' lacks a declared SwAddrMethod memory section mapping.                                                                                                                          |
 | <span id="autosar-m7415"></span>`M7415` | `incompatible-port-interface-direction` | <Badge type="danger" text="error" />    | Port '<code>&lt;portName&gt;</code>' interface direction violation: <code>&lt;reason&gt;</code>.                                                                                                                                       |
 
-## MATLAB Simulink {#simulink}
+## Simulink {#simulink}
 
 Block diagrams & control systems. **10 rules** · `@modelscript/simulink` · Source: `languages/simulink/src/lints/rules.ts` · [Language guide](../languages/simulink.md)
 
@@ -1670,7 +1670,7 @@ Transmission power flow & transient stability. **90 rules** · `@modelscript/pss
 | <span id="psse-p8022"></span>`P8022` | `transient-dae-sos-cct-barrier`                   | <Badge type="warning" text="warning" /> | Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound <code>&lt;value&gt;</code> ms &lt; clearing time <code>&lt;value&gt;</code> ms for '<code>&lt;genKey&gt;</code>'.                                                                     |
 | <span id="psse-p8023"></span>`P8023` | `relay-coordination-ic3-stl-selectivity`          | <Badge type="danger" text="error" />    | Relay coordination IC3/STL selectivity proof failed for <code>&lt;relayDesc&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                                                                          |
 
-## DIgSILENT PowerFactory {#powerfactory}
+## PowerFactory {#powerfactory}
 
 Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT. **6 rules** · `@modelscript/powerfactory` · Source: `languages/powerfactory/src/lints/index.ts` · [Language guide](../languages/powerfactory.md)
 
@@ -1683,7 +1683,7 @@ Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT. **6 rules** · `@mod
 | <span id="powerfactory-pf1005"></span>`PF1005` | `generator-power-exceeds-mbase`     | <Badge type="warning" text="warning" /> | Generator '<code>&lt;genName&gt;</code>' scheduled active power exceeds rated apparent power MVA.                    |
 | <span id="powerfactory-pf1008"></span>`PF1008` | `unresolved-terminal-reference`     | <Badge type="danger" text="error" />    | Element '<code>&lt;elementName&gt;</code>' references unknown terminal '<code>&lt;terminalId&gt;</code>'.            |
 
-## GE Vernova PSLF {#pslf}
+## PSLF {#pslf}
 
 WECC bulk transmission power flow & dynamic models. **10 rules** · `@modelscript/pslf` · Source: `languages/pslf/src/lints/index.ts` · [Language guide](../languages/pslf.md)
 
@@ -1836,7 +1836,7 @@ Utility digital twin & SCADA deadband telemetry. **4 rules** · `@modelscript/dn
 | <span id="dnp3-dnp3001"></span>`DNP3001` | `invalid-scaling-deadband` | <Badge type="danger" text="error" /> | Analog input '<code>&lt;pointName&gt;</code>' &#91;index <code>&lt;index&gt;</code>&#93; has invalid deadband (<code>&lt;deadband&gt;</code>) or zero scaling multiplier.            |
 | <span id="dnp3-dnp4001"></span>`DNP4001` | `inverted-limits`          | <Badge type="danger" text="error" /> | Analog input '<code>&lt;pointName&gt;</code>' &#91;index <code>&lt;index&gt;</code>&#93; has minVal (<code>&lt;minVal&gt;</code>) greater than maxVal (<code>&lt;maxVal&gt;</code>). |
 
-## ASPEN OneLiner / CAPE {#oneliner}
+## OneLiner / CAPE {#oneliner}
 
 Short-circuit fault currents & TOC protection coordination. **4 rules** · `@modelscript/oneliner` · Source: `languages/oneliner/src/errors.ts` · [Language guide](../languages/oneliner.md)
 
@@ -1871,7 +1871,7 @@ Synchrophasor PMU streaming telemetry & wide-area monitoring. **6 rules** · `@m
 | <span id="c37118-c37_2002"></span>`C37_2002` | `non-positive-scale-factor` | <Badge type="danger" text="error" />    | Phasor channel '<code>&lt;channelName&gt;</code>' has non-positive scaleFactor (<code>&lt;scaleFactor&gt;</code>).                           |
 | <span id="c37118-c37_3002"></span>`C37_3002` | `rocof-threshold-exceeded`  | <Badge type="warning" text="warning" /> | Frame '<code>&lt;timestamp&gt;</code>' ROCOF (<code>&lt;rocofHzPerSec&gt;</code> Hz/s) exceeds ±10 Hz/s threshold.                           |
 
-## Eaton CYME {#cyme}
+## CYME {#cyme}
 
 Distribution network load flow, hosting capacity & protection. **6 rules** · `@modelscript/cyme` · Source: `languages/cyme/src/errors.ts` · [Language guide](../languages/cyme.md)
 
@@ -2301,7 +2301,7 @@ CAEX mechatronic plant hierarchy & virtual commissioning. **12 rules** · `@mode
 | <span id="automationml-m8311"></span>`M8311` | `aml-duplicate-caex-id`            | <Badge type="danger" text="error" />    | Duplicate CAEX ID '<code>&lt;id&gt;</code>' declared on '<code>&lt;elementName&gt;</code>'.                                                                          |
 | <span id="automationml-m8312"></span>`M8312` | `aml-empty-system-unit-family`     | <Badge type="warning" text="warning" /> | SystemUnitClassLib '<code>&lt;libName&gt;</code>' contains empty SystemUnitFamily with no child elements.                                                            |
 
-## MSC Adams {#adams}
+## Adams {#adams}
 
 Mechanical system dynamics. **9 rules** · `@modelscript/adams` · Source: `languages/adams/src/errors.ts` · [Language guide](../languages/adams.md)
 
@@ -3779,7 +3779,7 @@ Explicit dynamics finite-element keyword deck & CFL solver. **23 rules** · `@mo
 | <span id="lsdyna-lsd5005"></span>`LSD5005` | `unconstrained-rigid-body`      | <Badge type="warning" text="warning" /> | Deck has no '&#42;BOUNDARY&#95;SPC' constraints; unconstrained rigid-body drift may occur.                                           |
 | <span id="lsdyna-lsd5006"></span>`LSD5006` | `invalid-plasticity-parameters` | <Badge type="danger" text="error" />    | Material '<code>&lt;mid&gt;</code>' has invalid plasticity parameters: <code>&lt;detail&gt;</code>.                                  |
 
-## ANSYS APDL {#apdl}
+## APDL {#apdl}
 
 Parametric Design Language macro expander & static/modal FEA. **18 rules** · `@modelscript/apdl` · Source: `languages/apdl/src/errors.ts` · [Language guide](../languages/apdl.md)
 

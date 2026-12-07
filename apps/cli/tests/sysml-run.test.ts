@@ -279,4 +279,102 @@ describe("SysML v2 Multi-Engine Host & Chained `sysml-run` CLI", () => {
       ["BaselineModelAudit", "GridStrengthGate", "EmtSsciAndLvrtCheck"],
     );
   });
+
+  it("auto-detects and executes seasonal.sysml PSS/E vs PSCAD powerflow verification sweep with --json", async () => {
+    const seasonalPath = path.join(emtExampleDir, "src/seasonal.sysml");
+
+    const runSeasonal = async (extra: Record<string, unknown>) => {
+      const lines: string[] = [];
+      const origLog = console.log;
+      console.log = (...parts: unknown[]) => {
+        lines.push(parts.map(String).join(" "));
+      };
+      try {
+        await SysmlRunCommand.handler({
+          file: seasonalPath,
+          json: true,
+          _: ["sysml-run"],
+          $0: "msx",
+          ...extra,
+        } as never);
+      } finally {
+        console.log = origLog;
+        process.exitCode = undefined;
+      }
+      return JSON.parse(lines.join("\n")) as {
+        packageName: string;
+        overallPassed: boolean;
+        totalVariants: number;
+        passedVariants: number;
+        variants: Array<{
+          name: string;
+          allSatisfied: boolean;
+          powerFlowComparison?: {
+            overallStatus: string;
+            maxDeltaVmPu: number;
+            maxDeltaVaDeg: number;
+          };
+        }>;
+      };
+    };
+
+    // Auto-detected without --seasonal flag (and BigInt-safe JSON serialization)
+    const autoJson = await runSeasonal({});
+    assert.equal(autoJson.packageName, "EmtSeasonalPowerFlowComparison");
+    assert.equal(autoJson.overallPassed, true);
+    assert.equal(autoJson.totalVariants, 2);
+    assert.equal(autoJson.passedVariants, 2);
+    for (const v of autoJson.variants) {
+      assert.equal(v.allSatisfied, true);
+      assert.equal(v.powerFlowComparison?.overallStatus, "PASS");
+      assert.ok((v.powerFlowComparison?.maxDeltaVmPu ?? 1) < 0.01);
+      assert.ok((v.powerFlowComparison?.maxDeltaVaDeg ?? 90) < 1.0);
+    }
+
+    // Filtered to a single variant via --variant
+    const summerOnly = await runSeasonal({ variant: "SummerPeak" });
+    assert.equal(summerOnly.overallPassed, true);
+    assert.equal(summerOnly.totalVariants, 1);
+    assert.equal(summerOnly.variants[0]?.name, "SummerPeak");
+  });
+
+  it("executes REGFMA1Light Modelica MOD-026 step-response validation against COMTRADE field data", async () => {
+    const regfmaPackDir = path.join(repoRoot, "packages/examples/regfma1-mod026-validation");
+    const packCopy = path.join(scratchDir, "regfma1-e2e");
+    fs.cpSync(regfmaPackDir, packCopy, { recursive: true });
+    const sysmlPath = path.join(packCopy, "src/system.sysml");
+
+    const lines: string[] = [];
+    const origLog = console.log;
+    console.log = (...parts: unknown[]) => {
+      lines.push(parts.map(String).join(" "));
+    };
+    try {
+      await SysmlRunCommand.handler({
+        file: sysmlPath,
+        json: true,
+        _: ["sysml-run"],
+        $0: "msx",
+      } as never);
+    } finally {
+      console.log = origLog;
+      process.exitCode = undefined;
+    }
+
+    const out = JSON.parse(lines.join("\n")) as {
+      packageName: string;
+      ok: boolean;
+      results: Array<{
+        definition: string;
+        result: { ok: boolean; parameters?: Record<string, number | string | boolean> };
+      }>;
+    };
+    assert.equal(out.packageName, "Regfma1Mod026Validation");
+    assert.equal(out.ok, true);
+    const mod026 = out.results.find((r) => r.definition === "Mod026StepValidation")!;
+    assert.equal(mod026.result.ok, true);
+    assert.ok(Number(mod026.result.parameters?.["vRmsePu"]) < 0.01);
+    assert.ok(Number(mod026.result.parameters?.["qRmsePu"]) < 0.05);
+    assert.ok(fs.existsSync(path.join(packCopy, "reports/mod026-validation.json")));
+  });
 });

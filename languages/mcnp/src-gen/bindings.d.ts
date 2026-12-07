@@ -1465,36 +1465,33 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Deck = 86,
-  CellCard = 87,
-  CsgExpr = 88,
-  CsgTerm = 89,
-  CellParam = 90,
-  SurfaceCard = 91,
-  SurfaceMnemonic = 92,
-  DataCard = 93,
-  ModeCard = 94,
-  MaterialCard = 95,
-  ThermalCard = 96,
-  SdefCard = 97,
-  SdefParam = 98,
-  KcodeCard = 99,
-  KsrcCard = 100,
-  TallyCard = 101,
-  NpsCard = 102,
-  PhysCard = 103,
-  START = 104,
-  _START = 104,
-  MaterialId = 139,
-  ThermalId = 140,
-  TallyId = 141,
-  Zaid = 142,
-  SignedSurfaceId = 143,
-  PositiveInt = 144,
-  NonNegInt = 145,
-  NumberLiteral = 146,
-  Identifier = 147,
-  Comment = 148,
+  Deck = 83,
+  CellCard = 84,
+  CsgExpr = 85,
+  CsgTerm = 86,
+  CellParam = 87,
+  SurfaceCard = 88,
+  SurfaceMnemonic = 89,
+  DataCard = 90,
+  ModeCard = 91,
+  MaterialCard = 92,
+  ThermalCard = 93,
+  SdefCard = 94,
+  SdefParam = 95,
+  KcodeCard = 96,
+  KsrcCard = 97,
+  TallyCard = 98,
+  NpsCard = 99,
+  PhysCard = 100,
+  START = 101,
+  _START = 101,
+  MaterialId = 136,
+  ThermalId = 137,
+  TallyId = 138,
+  Zaid = 139,
+  NumberLiteral = 140,
+  Identifier = 141,
+  Comment = 142,
   EOF = 1023,
 }
 
@@ -1616,18 +1613,6 @@ export interface ZaidNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Zaid;
 }
 export declare function isZaid(node: SyntaxNode | null | undefined): node is ZaidNode;
-export interface SignedSurfaceIdNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.SignedSurfaceId;
-}
-export declare function isSignedSurfaceId(node: SyntaxNode | null | undefined): node is SignedSurfaceIdNode;
-export interface PositiveIntNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.PositiveInt;
-}
-export declare function isPositiveInt(node: SyntaxNode | null | undefined): node is PositiveIntNode;
-export interface NonNegIntNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.NonNegInt;
-}
-export declare function isNonNegInt(node: SyntaxNode | null | undefined): node is NonNegIntNode;
 export interface NumberLiteralNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NumberLiteral;
 }
@@ -1782,21 +1767,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ZaidNode;
-  };
-  export const SignedSurfaceId: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is SignedSurfaceIdNode;
-  };
-  export const PositiveInt: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is PositiveIntNode;
-  };
-  export const NonNegInt: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is NonNegIntNode;
   };
   export const NumberLiteral: {
     readonly typeId: number;

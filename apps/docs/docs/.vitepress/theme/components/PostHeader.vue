@@ -90,7 +90,13 @@ onBeforeUnmount(() => {
 
     <div class="ms-post-byline">
       <div class="ms-author-wrap">
-        <span class="ms-author-avatar" aria-hidden="true">{{ authorInitials }}</span>
+        <img
+          v-if="author.avatar"
+          :src="withBase(author.avatar)"
+          :alt="author.name"
+          class="ms-author-avatar ms-author-avatar--img"
+        />
+        <span v-else class="ms-author-avatar" aria-hidden="true">{{ authorInitials }}</span>
         <div class="ms-author-block">
           <div class="ms-author-name-row">
             <span class="ms-author-primary">{{ author.name }}</span>
@@ -229,6 +235,11 @@ onBeforeUnmount(() => {
   color: var(--vp-c-brand-1);
   border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 30%, transparent);
   flex-shrink: 0;
+}
+
+.ms-author-avatar--img {
+  object-fit: cover;
+  display: block;
 }
 
 .ms-author-block {

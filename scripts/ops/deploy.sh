@@ -95,13 +95,18 @@ fi
 
 # Step 1: Detect and record currently running immutable image IDs for automated rollback
 PREV_API_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q api 2>/dev/null | head -n1 || true)"
+PREV_BROKER_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q broker 2>/dev/null | head -n1 || true)"
 PREV_WEB_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q web 2>/dev/null | head -n1 || true)"
 PREV_SIM_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q sim-runner 2>/dev/null | head -n1 || true)"
 PREV_API_IMAGE_ID=""
+PREV_BROKER_IMAGE_ID=""
 PREV_WEB_IMAGE_ID=""
 PREV_SIM_IMAGE_ID=""
 if [ -n "${PREV_API_CID}" ]; then
   PREV_API_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_API_CID}" 2>/dev/null || true)"
+fi
+if [ -n "${PREV_BROKER_CID}" ]; then
+  PREV_BROKER_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_BROKER_CID}" 2>/dev/null || true)"
 fi
 if [ -n "${PREV_WEB_CID}" ]; then
   PREV_WEB_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_WEB_CID}" 2>/dev/null || true)"
@@ -293,6 +298,9 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
   ROLLED_BACK_IMAGES=false
   if [ -n "${PREV_SIM_IMAGE_ID}" ]; then
     docker tag "${PREV_SIM_IMAGE_ID}" "ghcr.io/modelscript/sim-runner:${ROLLBACK_TAG}" 2>/dev/null || true
+  fi
+  if [ -n "${PREV_BROKER_IMAGE_ID}" ]; then
+    docker tag "${PREV_BROKER_IMAGE_ID}" "ghcr.io/modelscript/broker:${ROLLBACK_TAG}" 2>/dev/null || true
   fi
   if [ -n "${PREV_API_IMAGE_ID}" ] && [ -n "${PREV_WEB_IMAGE_ID}" ]; then
     echo "==> Rolling back containers to previous immutable image IDs (${PREV_API_IMAGE_ID}, ${PREV_WEB_IMAGE_ID})..."

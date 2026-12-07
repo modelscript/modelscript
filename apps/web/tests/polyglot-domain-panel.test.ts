@@ -501,7 +501,7 @@ end BadUnitsAndPendulum;
     assert.ok(html.includes("Gen_1"), "Missing Gen_1 synchronous machine");
   });
 
-  it("exposes Cross-Tool Power Flow Comparison in PowerGridInspector and Seasonal & Cross-Tool tab in RequirementsOntologyInspector", () => {
+  it("exposes Cross-Tool Power Flow Comparison in PowerGridInspector and Variants tab in RequirementsOntologyInspector", () => {
     const rawCode = `0, 100.00, 33, 0, 1, 60.00
 TEST
 CASE
@@ -538,8 +538,8 @@ Q`;
       }),
     );
     assert.ok(
-      reqHtml.includes("Seasonal &amp; Cross-Tool (2 variants)"),
-      "RequirementsOntologyInspector should expose Seasonal & Cross-Tool tab with detected variant count",
+      reqHtml.includes("Variants (2)"),
+      "RequirementsOntologyInspector should expose Variants tab with detected variant count",
     );
   });
 });

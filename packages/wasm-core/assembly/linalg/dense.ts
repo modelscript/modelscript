@@ -80,23 +80,23 @@ export function luFactorize(matPtr: usize, luPtr: usize, pivPtr: usize, n: i32):
 
   for (let i: i32 = 0; i < n; i++) {
     let maxRow: i32 = i;
-    let maxVal: f64 = Math.abs(load<f64>(luPtr + (<usize>(i * n + i) << 3)));
+    let maxVal: f64 = Math.abs(load<f64>(luPtr + ((<usize>i * <usize>n + <usize>i) << 3)));
 
     for (let k: i32 = i + 1; k < n; k++) {
-      const val = Math.abs(load<f64>(luPtr + (<usize>(k * n + i) << 3)));
+      const val = Math.abs(load<f64>(luPtr + ((<usize>k * <usize>n + <usize>i) << 3)));
       if (val > maxVal) {
         maxVal = val;
         maxRow = k;
       }
     }
 
-    if (maxVal < 1e-15) {
+    if (maxVal < 1e-15 || isNaN(maxVal)) {
       return false;
     }
 
     if (maxRow != i) {
-      const rowI = luPtr + (<usize>(i * n) << 3);
-      const rowM = luPtr + (<usize>(maxRow * n) << 3);
+      const rowI = luPtr + ((<usize>i * <usize>n) << 3);
+      const rowM = luPtr + ((<usize>maxRow * <usize>n) << 3);
       for (let c: i32 = 0; c < n; c++) {
         const off = <usize>c << 3;
         const tmp = load<f64>(rowI + off);
@@ -109,10 +109,10 @@ export function luFactorize(matPtr: usize, luPtr: usize, pivPtr: usize, n: i32):
       store<i32>(pivPtr + (<usize>maxRow << 2), pI);
     }
 
-    const rowI = luPtr + (<usize>(i * n) << 3);
+    const rowI = luPtr + ((<usize>i * <usize>n) << 3);
     const pivot = load<f64>(rowI + (<usize>i << 3));
     for (let r: i32 = i + 1; r < n; r++) {
-      const rowR = luPtr + (<usize>(r * n) << 3);
+      const rowR = luPtr + ((<usize>r * <usize>n) << 3);
       const factor = load<f64>(rowR + (<usize>i << 3)) / pivot;
       store<f64>(rowR + (<usize>i << 3), factor);
       for (let c: i32 = i + 1; c < n; c++) {
@@ -138,7 +138,7 @@ export function luSolve(luPtr: usize, pivPtr: usize, n: i32, bPtr: usize, outXPt
 
   for (let i: i32 = 0; i < n; i++) {
     let sum = load<f64>(outXPtr + (<usize>i << 3));
-    const rowI = luPtr + (<usize>(i * n) << 3);
+    const rowI = luPtr + ((<usize>i * <usize>n) << 3);
     for (let j: i32 = 0; j < i; j++) {
       sum -= load<f64>(rowI + (<usize>j << 3)) * load<f64>(outXPtr + (<usize>j << 3));
     }
@@ -147,11 +147,15 @@ export function luSolve(luPtr: usize, pivPtr: usize, n: i32, bPtr: usize, outXPt
 
   for (let i: i32 = n - 1; i >= 0; i--) {
     let sum = load<f64>(outXPtr + (<usize>i << 3));
-    const rowI = luPtr + (<usize>(i * n) << 3);
+    const rowI = luPtr + ((<usize>i * <usize>n) << 3);
     for (let j: i32 = i + 1; j < n; j++) {
       sum -= load<f64>(rowI + (<usize>j << 3)) * load<f64>(outXPtr + (<usize>j << 3));
     }
     const diag = load<f64>(rowI + (<usize>i << 3));
+    if (Math.abs(diag) < 1e-15 || isNaN(diag)) {
+      store<f64>(outXPtr + (<usize>i << 3), NaN);
+      continue;
+    }
     store<f64>(outXPtr + (<usize>i << 3), sum / diag);
   }
 }

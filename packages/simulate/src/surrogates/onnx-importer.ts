@@ -619,3 +619,141 @@ export function importONNXToArenaNeuralBlock(
     initialWeights: packedWeights,
   });
 }
+
+/**
+ * Encodes an `OnnxGraphExport` into a standard binary ONNX `ModelProto` wire buffer
+ * (`ir_version = 8`, opset 17, float32 `raw_data` tensors) compatible with ONNX Runtime
+ * and `decodeBinaryOnnxModelProto`.
+ */
+export function encodeBinaryOnnxModelProto(onnx: OnnxGraphExport): Uint8Array {
+  const textEncoder = new TextEncoder();
+  const chunks: number[] = [];
+
+  const pushVarint = (out: number[], value: number): void => {
+    let v = Math.floor(value);
+    if (v < 0) v = v >>> 0;
+    while (v >= 0x80) {
+      out.push((v & 0x7f) | 0x80);
+      v = Math.floor(v / 128);
+    }
+    out.push(v & 0x7f);
+  };
+
+  const pushTag = (out: number[], fieldNo: number, wireType: number): void => {
+    pushVarint(out, fieldNo * 8 + wireType);
+  };
+
+  const pushBytesField = (out: number[], fieldNo: number, payload: ArrayLike<number>): void => {
+    pushTag(out, fieldNo, 2);
+    pushVarint(out, payload.length);
+    for (let i = 0; i < payload.length; i++) {
+      out.push(payload[i]!);
+    }
+  };
+
+  const pushStringField = (out: number[], fieldNo: number, text: string): void => {
+    pushBytesField(out, fieldNo, textEncoder.encode(text));
+  };
+
+  const encodeValueInfo = (vi: { name: string; dims: (number | string)[] }): number[] => {
+    const out: number[] = [];
+    pushStringField(out, 1, vi.name);
+    // TypeProto { 1: Tensor { 1: elem_type = 1 (FLOAT), 2: shape { 1: Dimension[] } } }
+    const shapeMsg: number[] = [];
+    for (const d of vi.dims) {
+      const dimMsg: number[] = [];
+      if (typeof d === "number" && Number.isFinite(d)) {
+        pushTag(dimMsg, 1, 0);
+        pushVarint(dimMsg, d);
+      } else {
+        pushStringField(dimMsg, 2, String(d));
+      }
+      pushBytesField(shapeMsg, 1, dimMsg);
+    }
+    const tensorTypeMsg: number[] = [];
+    pushTag(tensorTypeMsg, 1, 0);
+    pushVarint(tensorTypeMsg, 1); // FLOAT
+    pushBytesField(tensorTypeMsg, 2, shapeMsg);
+    const typeMsg: number[] = [];
+    pushBytesField(typeMsg, 1, tensorTypeMsg);
+    pushBytesField(out, 2, typeMsg);
+    return out;
+  };
+
+  const encodeIntAttr = (name: string, val: number): number[] => {
+    const out: number[] = [];
+    pushStringField(out, 1, name);
+    pushTag(out, 4, 0);
+    pushVarint(out, val);
+    pushTag(out, 20, 0);
+    pushVarint(out, 2); // INT
+    return out;
+  };
+
+  const encodeTensor = (t: OnnxTensorProto): number[] => {
+    const out: number[] = [];
+    for (const dim of t.dims) {
+      pushTag(out, 1, 0);
+      pushVarint(out, dim);
+    }
+    // Emit standard FLOAT (1) with packed little-endian float32 raw_data
+    pushTag(out, 2, 0);
+    pushVarint(out, 1);
+    pushStringField(out, 8, t.name);
+    const raw = new Uint8Array(t.data.length * 4);
+    const view = new DataView(raw.buffer);
+    for (let i = 0; i < t.data.length; i++) {
+      view.setFloat32(i * 4, t.data[i] ?? 0, true);
+    }
+    pushBytesField(out, 9, raw);
+    return out;
+  };
+
+  const graphBytes: number[] = [];
+  for (const node of onnx.graph.nodes) {
+    const nMsg: number[] = [];
+    for (const inp of node.inputs) pushStringField(nMsg, 1, inp);
+    for (const outp of node.outputs) pushStringField(nMsg, 2, outp);
+    if (node.name) pushStringField(nMsg, 3, node.name);
+    pushStringField(nMsg, 4, node.opType);
+    if (node.opType === "Gemm") {
+      // Standard ONNX Gemm with weight [fanOut, fanIn] uses transB = 1
+      pushBytesField(nMsg, 5, encodeIntAttr("transB", 1));
+    }
+    pushBytesField(graphBytes, 1, nMsg);
+  }
+  pushStringField(graphBytes, 2, onnx.graph.name || "graph");
+  for (const init of onnx.graph.initializers) {
+    pushBytesField(graphBytes, 5, encodeTensor(init));
+  }
+  for (const inp of onnx.graph.inputs) {
+    pushBytesField(graphBytes, 11, encodeValueInfo(inp));
+  }
+  for (const outp of onnx.graph.outputs) {
+    pushBytesField(graphBytes, 12, encodeValueInfo(outp));
+  }
+
+  // ModelProto
+  pushTag(chunks, 1, 0);
+  pushVarint(chunks, 8); // ir_version = 8
+  pushStringField(chunks, 2, onnx.producerName || "ModelScript");
+  pushBytesField(chunks, 7, graphBytes);
+
+  // opset_import: { domain: "", version: 17 }
+  const opsetMsg: number[] = [];
+  pushStringField(opsetMsg, 1, "");
+  pushTag(opsetMsg, 2, 0);
+  pushVarint(opsetMsg, 17);
+  pushBytesField(chunks, 8, opsetMsg);
+
+  if (onnx.metadataProps) {
+    for (const [k, v] of Object.entries(onnx.metadataProps)) {
+      const mMsg: number[] = [];
+      pushStringField(mMsg, 1, k);
+      pushStringField(mMsg, 2, v);
+      pushBytesField(chunks, 14, mMsg);
+    }
+  }
+
+  return new Uint8Array(chunks);
+}

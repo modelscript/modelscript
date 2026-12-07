@@ -63,10 +63,10 @@ For Markdown documents, Notion, or environments where custom scripts are restric
 
 ## 3. Programmatic JavaScript SDK (`@modelscript/embed`)
 
-For full programmatic control in React, Vue, Svelte, or vanilla TypeScript applications, install the client package:
+For full programmatic control in React, Vue, Svelte, or vanilla TypeScript applications, build or link `@modelscript/embed` from the monorepo (`packages/embed`):
 
 ```bash
-npm install @modelscript/embed
+pnpm --filter @modelscript/embed run build
 ```
 
 ```typescript
@@ -94,10 +94,10 @@ embed.triggerSimulate({ stopTime: 10.0 });
 
 ## 4. React Component SDK (`@modelscript/react`)
 
-For native React applications, `@modelscript/react` provides first-class components and hooks for engineering inspection:
+For native React applications, `@modelscript/react` (`packages/react`) provides first-class components and hooks for engineering inspection:
 
 ```bash
-npm install @modelscript/react
+pnpm --filter @modelscript/react run build
 ```
 
 ```tsx

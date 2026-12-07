@@ -26,6 +26,10 @@ import LanguageFileIcon from "./LanguageFileIcon.vue";
 import LanguagePickerModal from "./LanguagePickerModal.vue";
 import MsIcon from "./MsIcon.vue";
 import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
+import {
+  ROBOT_ARM_RESOURCE_URIS,
+  resolveBuiltinModelicaResource,
+} from "../../../../../../languages/modelica/src/extensions/robot-arm-meshes.js";
 
 interface LanguageMeta {
   slug: string;
@@ -81,6 +85,7 @@ interface CompanionFileEntry {
   filename: string;
   langSlug: string;
   code: string;
+  openInTab?: boolean;
 }
 
 interface LanguageExampleEntry {
@@ -239,6 +244,28 @@ const filteredAddFileLanguages = computed(() => filterLanguagesList(allLanguages
 const groupedAddFileLanguages = computed(() =>
   groupLanguagesList(filteredAddFileLanguages.value, addFileSearch.value),
 );
+
+const HERO_ROBOT_ARM_TAB_FILES = new Set([
+  "Resources/RobotArm/upper_arm.obj",
+  "Resources/RobotArm/gripper.obj",
+  "Resources/RobotArm/soda_can.obj",
+]);
+
+function buildRobotArmCompanionFiles(): CompanionFileEntry[] {
+  const files: CompanionFileEntry[] = [];
+  for (const uri of ROBOT_ARM_RESOURCE_URIS) {
+    const code = resolveBuiltinModelicaResource(uri);
+    if (!code) continue;
+    const filename = uri.replace(/^modelica:\/\/ModelScript\//i, "");
+    files.push({
+      filename,
+      langSlug: "obj",
+      code,
+      openInTab: HERO_ROBOT_ARM_TAB_FILES.has(filename),
+    });
+  }
+  return files;
+}
 
 const DEFAULT_MODELICA_EXAMPLE: LanguageExampleEntry = {
   slug: "modelica",
@@ -585,6 +612,7 @@ Closed-loop 3-DOF articulated robotic workcell combining 3-axis Modelica Standar
 ## Workspace Files
 
 - \`RoboticArmMultiBody.mo\` — Primary Modelica model (MSL 3-DOF Robotic Packing Cell & Live 3D Animation)
+- \`Resources/RobotArm/*.obj\` — 12 procedural Wavefront \`.obj\` 3D meshes (arm links, gripper, conveyor, packing box, and soda cans)
 - \`README.md\` — Project overview and example documentation
 
 ## Language Overview
@@ -594,23 +622,13 @@ Closed-loop 3-DOF articulated robotic workcell combining 3-axis Modelica Standar
 - **Primary View:** MSL 3-DOF Robotic Packing Cell & Live 3D Animation
 `,
     },
+    ...buildRobotArmCompanionFiles(),
   ],
 };
 
 function isReadmeFilename(name: string): boolean {
   const base = name.trim().replace(/^\/+/, "").split("/").pop() ?? name;
   return base.toLowerCase() === "readme.md";
-}
-
-function extractReadmeSidecars(companionFiles?: CompanionFileEntry[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!Array.isArray(companionFiles)) return out;
-  for (const cf of companionFiles) {
-    if (isReadmeFilename(cf.filename)) {
-      out[cf.filename] = cf.code;
-    }
-  }
-  return out;
 }
 
 const initialLangSlug = (props.initialLanguage || "modelica").trim() || "modelica";
@@ -698,6 +716,40 @@ function posToOffset(txt: string, pos: { line: number; character: number }): num
   return off + Math.max(0, Math.min(pos.character, lines[targetLine]?.length ?? 0));
 }
 
+function partitionCompanionFiles(
+  companionFiles: CompanionFileEntry[] | undefined,
+  fallbackSlug: string,
+  startTabIdx: number,
+  excludeFileNames?: Set<string>,
+): { sidecars: Record<string, string>; companionTabs: SandboxTab[] } {
+  const sidecars: Record<string, string> = {};
+  const companionTabs: SandboxTab[] = [];
+  if (Array.isArray(companionFiles)) {
+    for (let i = 0; i < companionFiles.length; i++) {
+      const cf = companionFiles[i]!;
+      if (isReadmeFilename(cf.filename)) {
+        sidecars[cf.filename] = cf.code;
+      } else {
+        if (cf.openInTab !== undefined) {
+          sidecars[cf.filename] = cf.code;
+        }
+        if (cf.openInTab !== false && !excludeFileNames?.has(cf.filename)) {
+          companionTabs.push(
+            createTabForLang(
+              cf.langSlug || fallbackSlug,
+              startTabIdx + companionTabs.length,
+              cf.code,
+              cf.filename,
+              false,
+            ),
+          );
+        }
+      }
+    }
+  }
+  return { sidecars, companionTabs };
+}
+
 function buildInitialTabsAndSidecars(slug: string): {
   initialTabs: SandboxTab[];
   initialSidecars: Record<string, string>;
@@ -707,19 +759,10 @@ function buildInitialTabsAndSidecars(slug: string): {
     return { initialTabs: [], initialSidecars: {} };
   }
   const primaryTab = createTabForLang(slug, 1);
-  const companionTabs: SandboxTab[] = [];
-  if (Array.isArray(ex.companionFiles)) {
-    for (const cf of ex.companionFiles) {
-      if (!isReadmeFilename(cf.filename)) {
-        companionTabs.push(
-          createTabForLang(cf.langSlug || slug, companionTabs.length + 2, cf.code, cf.filename, false),
-        );
-      }
-    }
-  }
+  const { sidecars, companionTabs } = partitionCompanionFiles(ex.companionFiles, slug, 2);
   return {
     initialTabs: [primaryTab, ...companionTabs],
-    initialSidecars: extractReadmeSidecars(ex.companionFiles),
+    initialSidecars: sidecars,
   };
 }
 
@@ -752,10 +795,9 @@ const confirmModal = ref<ConfirmModalState | null>(null);
 const addFileModalOpen = ref(false);
 const addFileSearchInputRef = ref<HTMLInputElement | null>(null);
 const tabsStripRef = ref<HTMLElement | null>(null);
-const tabsScrollIndicator = ref({
-  visible: false,
-  thumbLeftPct: 0,
-  thumbWidthPct: 100,
+const tabsScrollState = ref({
+  canScrollLeft: false,
+  canScrollRight: false,
 });
 const showThreadConflicts = ref(false);
 const verifierDrawerOpen = ref(false);
@@ -949,6 +991,21 @@ const activeLangMeta = computed<LanguageMeta>(() => {
       },
     };
   }
+  if (slug === "mjcf") {
+    return {
+      slug: "mjcf",
+      name: "MuJoCo MJCF",
+      ext: ".mjcf",
+      tier: "beta",
+      workbenchViews: {
+        diagram: false,
+        simulation: true,
+        threeD: true,
+        inspector: false,
+        defaultView: "3d",
+      },
+    };
+  }
   return allLanguages.value.find((l) => l.slug === slug) ?? allLanguages.value[0]!;
 });
 const activeExampleMeta = computed(() =>
@@ -1049,6 +1106,52 @@ const isMarkdownTabActive = computed(
   () => activeTab.value?.langSlug === "markdown" || Boolean(activeTab.value?.fileName.toLowerCase().endsWith(".md")),
 );
 
+type Arm6DofDemoStage = "untrained" | "training" | "trained" | "verified";
+
+const activeArm6DofDemo = ref(false);
+const arm6DofStage = ref<Arm6DofDemoStage>("untrained");
+const arm6DofBusy = ref(false);
+const arm6DofError = ref<string | null>(null);
+const arm6DofBackend = ref<"wasm" | "analytic" | "—">("—");
+const arm6DofWasmStatus = ref<string | null>(null);
+const arm6DofFilesDirty = ref(false);
+const arm6DofFaultEnabled = ref(false);
+const arm6DofCbfShieldEnabled = ref(false);
+const arm6DofPlaying = ref(false);
+const arm6DofFrameIndex = ref(0);
+
+const arm6DofTrainHistory = ref<
+  Array<{
+    iteration: number;
+    totalIterations: number;
+    meanReward: number;
+    bestReward: number;
+    minClearanceM: number;
+    finalGoalDistM: number;
+    backend: "wasm" | "analytic";
+  }>
+>([]);
+
+const arm6DofTrainedBundle = shallowRef<any>(null);
+const arm6DofVerification = shallowRef<any>(null);
+const arm6DofCadComponents = shallowRef<unknown[] | undefined>(undefined);
+const arm6DofOverlay = shallowRef<unknown | null>(null);
+const arm6DofGhosts = shallowRef<unknown[] | undefined>(undefined);
+const arm6DofActiveRollout = shallowRef<any>(null);
+const arm6DofGhostRollout = shallowRef<any>(null);
+const arm6DofParsedOverrides = shallowRef<any>(null);
+const arm6DofPreset = ref<"reach_avoid" | "pick_place">("reach_avoid");
+const arm6DofPokeArrow = shallowRef<{ bodyName: string; force: [number, number, number] } | null>(null);
+const arm6DofAnimController = shallowRef<any>(null);
+const arm6DofDisturbMenuOpen = ref(false);
+const arm6DofExportMenuOpen = ref(false);
+const arm6DofDisturbMenuRef = ref<HTMLElement | null>(null);
+const arm6DofExportMenuRef = ref<HTMLElement | null>(null);
+
+let arm6DofPlaybackRaf: number | null = null;
+let arm6DofLastFrameMs = 0;
+let arm6DofControllerUnsub: (() => void) | null = null;
+
 const activeWorkbenchViews = computed(() => {
   if (isMarkdownTabActive.value) {
     return {
@@ -1064,10 +1167,10 @@ const activeWorkbenchViews = computed(() => {
   return {
     diagram: wv?.diagram ?? true,
     simulation: wv?.simulation ?? false,
-    threeD: wv?.threeD ?? false,
+    threeD: (wv?.threeD ?? false) || activeArm6DofDemo.value,
     inspector: wv?.inspector ?? false,
     preview: false,
-    defaultView: (wv?.defaultView ?? "code") as WorkbenchView,
+    defaultView: (activeArm6DofDemo.value ? "3d" : (wv?.defaultView ?? "code")) as WorkbenchView,
   };
 });
 
@@ -1094,6 +1197,9 @@ function fallbackViewForActiveLang(): WorkbenchView {
 }
 
 const sidecarFiles = ref<Record<string, string>>(initialSeed.initialSidecars);
+const hasResourceSidecars = computed(() =>
+  Object.keys(sidecarFiles.value).some((f) => !f.endsWith(".layout") && !isReadmeFilename(f)),
+);
 activeView.value = fallbackViewForActiveLang();
 
 const projectFilesMap = computed<Record<string, string>>(() => {
@@ -1720,6 +1826,12 @@ function handleCodeChange(nextCode: string): void {
   const tab = activeTab.value;
   if (!tab || tab.code === nextCode) return;
   tab.code = nextCode;
+  if (
+    activeArm6DofDemo.value &&
+    (tab.fileName === "arm6dof.xml" || tab.fileName === "actuator_plant.mo" || tab.fileName === "safety.sysml")
+  ) {
+    arm6DofFilesDirty.value = true;
+  }
   hasSimulatedCurrentModel.value = false;
   clearStaleSyntaxStageFromVerifyResult();
   if (nextCode === tab.originalCode) {
@@ -1738,7 +1850,7 @@ function handleCodeChange(nextCode: string): void {
   } else {
     detectedHint.value = null;
   }
-  scheduleAutoVerify(350);
+  scheduleAutoVerify(120);
 }
 
 function handleUpdateProjectFile(fileName: string, nextContent: string, options?: { select?: boolean }): void {
@@ -1752,6 +1864,12 @@ function handleUpdateProjectFile(fileName: string, nextContent: string, options?
   if (existing) {
     if (existing.code !== nextContent) {
       existing.code = nextContent;
+      if (
+        activeArm6DofDemo.value &&
+        (fileName === "arm6dof.xml" || fileName === "actuator_plant.mo" || fileName === "safety.sysml")
+      ) {
+        arm6DofFilesDirty.value = true;
+      }
       clearStaleSyntaxStageFromVerifyResult();
       scheduleAutoVerify(80);
     }
@@ -1771,7 +1889,7 @@ function handleUpdateProjectFile(fileName: string, nextContent: string, options?
   }
   void nextTick(() => {
     scrollActiveTabIntoView();
-    updateTabsScrollIndicator();
+    updateTabsScrollState();
   });
   scheduleAutoVerify(100);
 }
@@ -1785,13 +1903,18 @@ function handleSelectProjectFile(fileName: string): void {
     return;
   }
   if (fileName in sidecarFiles.value) {
-    const langSlug = fileName.toLowerCase().endsWith(".md") ? "markdown" : selectedLangSlug.value;
+    const lower = fileName.toLowerCase();
+    const langSlug = lower.endsWith(".md")
+      ? "markdown"
+      : lower.endsWith(".obj")
+        ? "obj"
+        : (detectPolyglotLanguage(sidecarFiles.value[fileName]!, fileName)?.slug ?? selectedLangSlug.value);
     const created = createTabForLang(langSlug, tabs.value.length + 1, sidecarFiles.value[fileName]!, fileName, false);
     tabs.value.push(created);
     selectTab(created);
     void nextTick(() => {
       scrollActiveTabIntoView();
-      updateTabsScrollIndicator();
+      updateTabsScrollState();
     });
   }
 }
@@ -1937,24 +2060,38 @@ function onDocumentPointerDown(ev: MouseEvent): void {
   if (faultMenuOpen.value && faultDropdownRef.value && target && !faultDropdownRef.value.contains(target)) {
     closeFaultMenu();
   }
+  if (arm6DofDisturbMenuOpen.value && arm6DofDisturbMenuRef.value && target && !arm6DofDisturbMenuRef.value.contains(target)) {
+    arm6DofDisturbMenuOpen.value = false;
+  }
+  if (arm6DofExportMenuOpen.value && arm6DofExportMenuRef.value && target && !arm6DofExportMenuRef.value.contains(target)) {
+    arm6DofExportMenuOpen.value = false;
+  }
 }
 
-function updateTabsScrollIndicator(): void {
+function updateTabsScrollState(): void {
   const el = tabsStripRef.value;
   if (!el) {
-    tabsScrollIndicator.value = { visible: false, thumbLeftPct: 0, thumbWidthPct: 100 };
+    tabsScrollState.value = { canScrollLeft: false, canScrollRight: false };
     return;
   }
   const { scrollWidth, clientWidth, scrollLeft } = el;
-  if (scrollWidth <= clientWidth + 1) {
-    tabsScrollIndicator.value = { visible: false, thumbLeftPct: 0, thumbWidthPct: 100 };
+  const btnReserve =
+    (tabsScrollState.value.canScrollLeft ? 15 : 0) + (tabsScrollState.value.canScrollRight ? 15 : 0);
+  if (scrollWidth <= clientWidth + btnReserve + 1) {
+    tabsScrollState.value = { canScrollLeft: false, canScrollRight: false };
     return;
   }
-  const thumbWidthPct = Math.max(15, (clientWidth / scrollWidth) * 100);
-  const maxScroll = scrollWidth - clientWidth;
-  const scrollFrac = maxScroll > 0 ? Math.min(1, Math.max(0, scrollLeft / maxScroll)) : 0;
-  const thumbLeftPct = scrollFrac * (100 - thumbWidthPct);
-  tabsScrollIndicator.value = { visible: true, thumbLeftPct, thumbWidthPct };
+  tabsScrollState.value = {
+    canScrollLeft: scrollLeft > 1,
+    canScrollRight: scrollLeft < scrollWidth - clientWidth - 1,
+  };
+}
+
+function scrollTabsBy(direction: -1 | 1): void {
+  const el = tabsStripRef.value;
+  if (!el) return;
+  const step = Math.max(140, Math.round(el.clientWidth * 0.7));
+  el.scrollBy({ left: direction * step, behavior: "smooth" });
 }
 
 function onTabsStripWheel(ev: WheelEvent): void {
@@ -1963,7 +2100,7 @@ function onTabsStripWheel(ev: WheelEvent): void {
   if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX) && ev.deltaY !== 0) {
     ev.preventDefault();
     el.scrollLeft += ev.deltaY;
-    updateTabsScrollIndicator();
+    updateTabsScrollState();
   }
 }
 
@@ -1973,7 +2110,7 @@ function scrollActiveTabIntoView(): void {
     if (!el) return;
     const activeEl = el.querySelector<HTMLElement>(".sb-tab.active");
     activeEl?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-    updateTabsScrollIndicator();
+    updateTabsScrollState();
   });
 }
 
@@ -2046,7 +2183,7 @@ watch(isExpanded, (expanded) => {
     document.body.style.overflow = expanded ? "hidden" : "";
   }
   void nextTick(() => {
-    updateTabsScrollIndicator();
+    updateTabsScrollState();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("resize"));
     }
@@ -2056,7 +2193,7 @@ watch(isExpanded, (expanded) => {
 watch(
   () => tabs.value.length,
   () => {
-    void nextTick(updateTabsScrollIndicator);
+    void nextTick(updateTabsScrollState);
   },
 );
 
@@ -2072,7 +2209,7 @@ onMounted(() => {
   }
   if (typeof ResizeObserver !== "undefined" && tabsStripRef.value) {
     tabsResizeObserver = new ResizeObserver(() => {
-      updateTabsScrollIndicator();
+      updateTabsScrollState();
     });
     tabsResizeObserver.observe(tabsStripRef.value);
   }
@@ -2085,7 +2222,7 @@ onMounted(() => {
   if (tabs.value.length === 0 && initialLangSlug) {
     void performLanguageSwitch(initialLangSlug);
   }
-  void nextTick(updateTabsScrollIndicator);
+  void nextTick(updateTabsScrollState);
 });
 
 watch(
@@ -2105,6 +2242,9 @@ watch(
 
 onBeforeUnmount(() => {
   isSandboxUnmounted = true;
+  stopArm6DofPlayback();
+  arm6DofControllerUnsub?.();
+  arm6DofControllerUnsub = null;
   if (isExpanded.value && typeof document !== "undefined") {
     document.body.style.overflow = "";
   }
@@ -2123,6 +2263,7 @@ onBeforeUnmount(() => {
   if (autoVerifyTimer) clearTimeout(autoVerifyTimer);
   if (progressBarTimer) clearTimeout(progressBarTimer);
   if (autoFitTimer) clearTimeout(autoFitTimer);
+  stopArm6DofPlayback();
   stopDiagSub?.();
   stopDiagSub = null;
 });
@@ -2150,35 +2291,6 @@ watch(
     }
   },
 );
-
-function partitionCompanionFiles(
-  companionFiles: CompanionFileEntry[] | undefined,
-  fallbackSlug: string,
-  startTabIdx: number,
-  excludeFileNames?: Set<string>,
-): { sidecars: Record<string, string>; companionTabs: SandboxTab[] } {
-  const sidecars: Record<string, string> = {};
-  const companionTabs: SandboxTab[] = [];
-  if (Array.isArray(companionFiles)) {
-    for (let i = 0; i < companionFiles.length; i++) {
-      const cf = companionFiles[i]!;
-      if (isReadmeFilename(cf.filename)) {
-        sidecars[cf.filename] = cf.code;
-      } else if (!excludeFileNames?.has(cf.filename)) {
-        companionTabs.push(
-          createTabForLang(
-            cf.langSlug || fallbackSlug,
-            startTabIdx + companionTabs.length,
-            cf.code,
-            cf.filename,
-            false,
-          ),
-        );
-      }
-    }
-  }
-  return { sidecars, companionTabs };
-}
 
 async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingCode: boolean): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
@@ -2255,6 +2367,7 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
 }
 
 async function performLanguageSwitch(newSlug: string): Promise<void> {
+  resetArm6DofDemoState();
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
   if (!meta) return;
   const seq = ++languageSwitchSeq;
@@ -2451,7 +2564,7 @@ async function addFileForLanguage(slug: string): Promise<void> {
   }
   await nextTick();
   scrollActiveTabIntoView();
-  updateTabsScrollIndicator();
+  updateTabsScrollState();
   await runVerifyAll();
 }
 
@@ -2536,7 +2649,9 @@ async function applyTabFaults(tab: SandboxTab, nextFaultIds: string[]): Promise<
 
   if (seq !== faultMutationSeq) return;
   await nextTick();
-  await runVerifyAll();
+  await runVerifyAll(
+    tab.langSlug === "modelica" && nextFaultIds.includes("overconstrained-dae") ? "full" : "fast",
+  );
 }
 
 async function onSelectFault(fault: FaultDefinition): Promise<void> {
@@ -2981,6 +3096,702 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   if (category === "digital-thread") return "Thread";
   return category.charAt(0).toUpperCase() + category.slice(1);
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// 6-DOF Robotic Arm Physical AI Demo (MuJoCo-WASM + Modelica + Formal)
+// ────────────────────────────────────────────────────────────────────────────
+
+function findArm6DofFrameForTime(times: readonly number[] | undefined, targetSec: number): number {
+  if (!times || times.length === 0) return 0;
+  let lo = 0;
+  let hi = times.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((times[mid] ?? 0) < targetSec) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && Math.abs((times[lo - 1] ?? 0) - targetSec) <= Math.abs((times[lo] ?? 0) - targetSec)) {
+    return lo - 1;
+  }
+  return lo;
+}
+
+function stopArm6DofPlaybackRaf(): void {
+  if (arm6DofPlaybackRaf !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(arm6DofPlaybackRaf);
+  }
+  arm6DofPlaybackRaf = null;
+}
+
+function startArm6DofPlaybackRaf(): void {
+  if (arm6DofPlaybackRaf !== null || typeof requestAnimationFrame !== "function") return;
+  arm6DofLastFrameMs = 0;
+  const tick = (now: number) => {
+    const ctrl = arm6DofAnimController.value;
+    if (!ctrl || ctrl.mode !== "playing" || isSandboxUnmounted || !activeArm6DofDemo.value) {
+      arm6DofPlaybackRaf = null;
+      return;
+    }
+    if (now - arm6DofLastFrameMs >= 33) {
+      arm6DofLastFrameMs = now;
+      const rollout = arm6DofActiveRollout.value;
+      if (rollout && Array.isArray(rollout.t) && rollout.t.length > 0) {
+        const nextIdx = findArm6DofFrameForTime(rollout.t, ctrl.currentTime);
+        if (nextIdx !== arm6DofFrameIndex.value) {
+          arm6DofFrameIndex.value = nextIdx;
+          void renderArm6DofPoseAtFrame(nextIdx);
+        }
+      }
+    }
+    arm6DofPlaybackRaf = requestAnimationFrame(tick);
+  };
+  arm6DofPlaybackRaf = requestAnimationFrame(tick);
+}
+
+function stopArm6DofPlayback(): void {
+  arm6DofPlaying.value = false;
+  stopArm6DofPlaybackRaf();
+  arm6DofAnimController.value?.pause?.();
+}
+
+function attachArm6DofController(ctrl: any): void {
+  if (!ctrl || arm6DofAnimController.value === ctrl) return;
+  arm6DofControllerUnsub?.();
+  arm6DofAnimController.value = ctrl;
+  arm6DofControllerUnsub = ctrl.onStateChange?.((st: { mode: string; currentTime: number }) => {
+    const isPlaying = st.mode === "playing";
+    arm6DofPlaying.value = isPlaying;
+    const rollout = arm6DofActiveRollout.value;
+    if (rollout && Array.isArray(rollout.t) && rollout.t.length > 0) {
+      const idx = findArm6DofFrameForTime(rollout.t, st.currentTime);
+      if (idx !== arm6DofFrameIndex.value) {
+        arm6DofFrameIndex.value = idx;
+        void renderArm6DofPoseAtFrame(idx);
+      }
+    }
+    if (isPlaying) startArm6DofPlaybackRaf();
+    else stopArm6DofPlaybackRaf();
+  }) ?? null;
+}
+
+function resetArm6DofDemoState(): void {
+  stopArm6DofPlayback();
+  activeArm6DofDemo.value = false;
+  arm6DofStage.value = "untrained";
+  arm6DofBusy.value = false;
+  arm6DofError.value = null;
+  arm6DofBackend.value = "—";
+  arm6DofWasmStatus.value = null;
+  arm6DofFilesDirty.value = false;
+  arm6DofFaultEnabled.value = false;
+  arm6DofCbfShieldEnabled.value = false;
+  arm6DofFrameIndex.value = 0;
+  arm6DofTrainHistory.value = [];
+  arm6DofTrainedBundle.value = null;
+  arm6DofVerification.value = null;
+  arm6DofCadComponents.value = undefined;
+  arm6DofOverlay.value = null;
+  arm6DofGhosts.value = undefined;
+  arm6DofActiveRollout.value = null;
+  arm6DofGhostRollout.value = null;
+  arm6DofParsedOverrides.value = null;
+  arm6DofPreset.value = "reach_avoid";
+  arm6DofPokeArrow.value = null;
+  arm6DofDisturbMenuOpen.value = false;
+  arm6DofExportMenuOpen.value = false;
+}
+
+function handleArm6DofWasmStatus(status: "downloading" | "initializing" | "ready" | "fallback"): void {
+  if (status === "downloading") arm6DofWasmStatus.value = "Downloading WASM…";
+  else if (status === "initializing") arm6DofWasmStatus.value = "Initializing WASM…";
+  else if (status === "ready") arm6DofWasmStatus.value = null;
+  else arm6DofWasmStatus.value = "Analytic";
+}
+
+const arm6DofBackendLabel = computed(() => {
+  if (arm6DofWasmStatus.value) return arm6DofWasmStatus.value;
+  if (arm6DofBackend.value === "wasm") return "MuJoCo-WASM";
+  if (arm6DofBackend.value === "analytic") return "Analytic";
+  return "Booting";
+});
+
+async function readArm6DofOverrides() {
+  const mod = await loadDocsEditorModule();
+  const mjcfXml = tabs.value.find((t) => t.fileName === "arm6dof.xml")?.code;
+  const actuatorModelica = tabs.value.find((t) => t.fileName === "actuator_plant.mo")?.code;
+  const safetySysml = tabs.value.find((t) => t.fileName === "safety.sysml")?.code;
+  const parsed = await mod.parseArm6DofFileOverrides({ mjcfXml, actuatorModelica, safetySysml });
+  arm6DofParsedOverrides.value = parsed;
+  return parsed;
+}
+
+function extractRolloutJointFrame(rollout: any, frameIdx: number): number[] {
+  if (!rollout || !Array.isArray(rollout.y) || rollout.y.length === 0) {
+    return [0, 0, 0, 0, 0, 0];
+  }
+  const idx = Math.max(0, Math.min(rollout.y.length - 1, frameIdx));
+  const row = rollout.y[idx] as number[];
+  const names = (rollout.jointNames as string[] | undefined) ?? [
+    "j1_base_yaw",
+    "j2_shoulder_pitch",
+    "j3_elbow_pitch",
+    "j4_wrist_roll",
+    "j5_wrist_pitch",
+    "j6_wrist_yaw",
+  ];
+  return names.map((jName) => {
+    const col = (rollout.states as string[]).indexOf(`${jName}.q`);
+    return col >= 0 ? (row[col] ?? 0) : 0;
+  });
+}
+
+function buildActiveArm6DofPolicySpec(ov: any, forceUntrained = false) {
+  const trainedLayers = !forceUntrained ? arm6DofTrainedBundle.value?.reluLayers : undefined;
+  return {
+    mode: trainedLayers && trainedLayers.length > 0 ? ("trained" as const) : ("untrained" as const),
+    ...(trainedLayers ? { reluLayers: trainedLayers } : {}),
+    enableCbfShield: !forceUntrained && arm6DofCbfShieldEnabled.value,
+    goalPos: ov?.goalPos,
+    keepOutMin: ov?.keepOutMin,
+    keepOutMax: ov?.keepOutMax,
+    minClearanceM: ov?.thresholds?.minClearanceM,
+  };
+}
+
+async function renderArm6DofPoseAtFrame(frameIdx: number): Promise<void> {
+  const rollout = arm6DofActiveRollout.value;
+  const q = extractRolloutJointFrame(rollout, frameIdx);
+  const ghostQ = arm6DofGhostRollout.value
+    ? extractRolloutJointFrame(arm6DofGhostRollout.value, frameIdx)
+    : undefined;
+  const mod = await loadDocsEditorModule();
+  const minClr = rollout?.minKeepOutDistanceM ?? 1;
+  const ver = arm6DofVerification.value;
+  const ov = arm6DofParsedOverrides.value;
+  const reqMinClr = ver?.requirements?.keepOutClearance?.thresholdM ?? ov?.thresholds?.minClearanceM ?? 0.04;
+  const violation = ver ? (!ver.isCertifiedSafe || !ver.crownCertifiedSafe) : minClr < reqMinClr;
+  const goalReached = Boolean(arm6DofTrainedBundle.value && !violation && frameIdx >= ((rollout?.y?.length ?? 1) - 5));
+  arm6DofCadComponents.value = await mod.buildArm6DofPoseComponents(q, {
+    violation,
+    goalReached,
+    goalPos: ov?.goalPos,
+    keepOutMin: ov?.keepOutMin,
+    keepOutMax: ov?.keepOutMax,
+    preset: arm6DofPreset.value,
+    ghostJointAngles: ghostQ,
+    pokeArrow: arm6DofPokeArrow.value ?? undefined,
+  });
+}
+
+function startArm6DofPlayback(): void {
+  const rollout = arm6DofActiveRollout.value;
+  const ctrl = arm6DofAnimController.value;
+  if (!rollout || !Array.isArray(rollout.y) || rollout.y.length === 0 || !ctrl) {
+    return;
+  }
+  if (Array.isArray(rollout.t) && rollout.t.length > 0) {
+    ctrl.loadTimeseries(rollout.t, rollout.y, rollout.states ?? []);
+  }
+  ctrl.setLoop?.(true);
+  ctrl.play?.();
+  arm6DofPlaying.value = true;
+  startArm6DofPlaybackRaf();
+}
+
+const arm6DofRewardPolyline = computed(() => {
+  const hist = arm6DofTrainHistory.value;
+  if (hist.length < 2) return "";
+  const vals = hist.map((h) => h.bestReward);
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = Math.max(1e-3, maxV - minV);
+  return vals
+    .map((v, i) => {
+      const x = (i / (vals.length - 1)) * 120;
+      const y = 26 - ((v - minV) / span) * 22;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+});
+
+const arm6DofLatestMetric = computed(() => {
+  const hist = arm6DofTrainHistory.value;
+  return hist.length > 0 ? hist[hist.length - 1] : null;
+});
+
+function getMujocoWasmAssetUrl(): string {
+  if (typeof window !== "undefined") {
+    return new URL(withBase("/wasm/mujoco/mujoco.js"), window.location.origin).href;
+  }
+  return withBase("/wasm/mujoco/mujoco.js");
+}
+
+async function loadArm6DofPhysicalAiDemo(): Promise<void> {
+  if (!inBrowser) return;
+  arm6DofError.value = null;
+  arm6DofBusy.value = true;
+  try {
+    const mod = await loadDocsEditorModule();
+    if (!arm6DofAnimController.value) {
+      attachArm6DofController(await mod.createArm6DofAnimationController());
+    }
+    const assets = await mod.getArm6DofDemoAssets();
+    resetVerificationTelemetry();
+    resetArm6DofDemoState();
+    activeArm6DofDemo.value = true;
+
+    const tabMjcf: SandboxTab = {
+      id: "pai-arm6dof-mjcf",
+      uri: "file:///sandbox/arm6dof.xml",
+      langSlug: "mjcf",
+      fileName: "arm6dof.xml",
+      code: assets.mjcfXml,
+      originalCode: assets.mjcfXml,
+      expectedFaultedCode: assets.mjcfXml,
+      activeFaultIds: [],
+    };
+    const tabMo: SandboxTab = {
+      id: "pai-actuator-mo",
+      uri: "file:///sandbox/actuator_plant.mo",
+      langSlug: "modelica",
+      fileName: "actuator_plant.mo",
+      code: assets.actuatorModelica,
+      originalCode: assets.actuatorModelica,
+      expectedFaultedCode: assets.actuatorModelica,
+      activeFaultIds: [],
+    };
+    const tabSysml: SandboxTab = {
+      id: "pai-safety-sysml",
+      uri: "file:///sandbox/safety.sysml",
+      langSlug: "sysml2",
+      fileName: "safety.sysml",
+      code: assets.safetySysml,
+      originalCode: assets.safetySysml,
+      expectedFaultedCode: assets.safetySysml,
+      activeFaultIds: [],
+    };
+
+    suppressNextTabVerify = true;
+    sidecarFiles.value = {};
+    tabs.value = [tabMjcf, tabMo, tabSysml];
+    activeTabId.value = tabMjcf.id;
+    selectedLangSlug.value = "mjcf";
+    diagnosticsByFile.value = {};
+    latestUriByFile.value = {};
+    quickFixByDiagKey.value = {};
+    verifyResult.value = null;
+    detectedHint.value = null;
+    faultBanner.value = null;
+    verifierDrawerOpen.value = false;
+    activeView.value = "3d";
+    await nextTick();
+    eagerEditor.value = true;
+    scheduleAutoVerify(160, "fast", "auto");
+
+    const ov = await readArm6DofOverrides();
+    arm6DofCadComponents.value = await mod.buildArm6DofPoseComponents([0, 0, 0, 0, 0, 0], {
+      goalPos: ov.goalPos,
+      keepOutMin: ov.keepOutMin,
+      keepOutMax: ov.keepOutMax,
+      preset: arm6DofPreset.value,
+    });
+    const baseline = await mod.runArm6DofSingleRollout({
+      mjcfXml: ov.mjcfXml,
+      spaceAnchor: ov.spaceAnchor,
+      policySpec: buildActiveArm6DofPolicySpec(ov, true),
+      mujocoWasmUrl: getMujocoWasmAssetUrl(),
+      onStatus: handleArm6DofWasmStatus,
+    });
+    arm6DofActiveRollout.value = baseline.result;
+    arm6DofGhostRollout.value = null;
+    arm6DofOverlay.value = baseline.overlay;
+    arm6DofBackend.value = baseline.result.backendUsed;
+    arm6DofFilesDirty.value = false;
+    arm6DofFrameIndex.value = 0;
+    await renderArm6DofPoseAtFrame(0);
+    startArm6DofPlayback();
+  } catch (err: unknown) {
+    arm6DofError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    arm6DofBusy.value = false;
+  }
+}
+
+async function runArm6DofUntrainedStage(): Promise<void> {
+  if (!activeArm6DofDemo.value) return;
+  arm6DofStage.value = "untrained";
+  arm6DofVerification.value = null;
+  arm6DofGhosts.value = undefined;
+  arm6DofGhostRollout.value = null;
+  arm6DofPokeArrow.value = null;
+  const wasDirty = arm6DofFilesDirty.value;
+  arm6DofFilesDirty.value = false;
+  const mod = await loadDocsEditorModule();
+  const ov = await readArm6DofOverrides();
+  const bundle = arm6DofTrainedBundle.value;
+  if (bundle?.initialRollout && !wasDirty) {
+    arm6DofActiveRollout.value = bundle.initialRollout;
+    arm6DofOverlay.value = await mod.buildArm6DofRolloutOverlay(bundle.initialRollout, ov.spaceAnchor);
+    arm6DofFrameIndex.value = 0;
+    await renderArm6DofPoseAtFrame(0);
+    startArm6DofPlayback();
+    return;
+  }
+  const baseline = await mod.runArm6DofSingleRollout({
+    mjcfXml: ov.mjcfXml,
+    spaceAnchor: ov.spaceAnchor,
+    policySpec: buildActiveArm6DofPolicySpec(ov, true),
+    mujocoWasmUrl: getMujocoWasmAssetUrl(),
+    onStatus: handleArm6DofWasmStatus,
+  });
+  arm6DofActiveRollout.value = baseline.result;
+  arm6DofOverlay.value = baseline.overlay;
+  arm6DofFrameIndex.value = 0;
+  await renderArm6DofPoseAtFrame(0);
+  startArm6DofPlayback();
+}
+
+async function runArm6DofTrainStage(): Promise<void> {
+  if (!activeArm6DofDemo.value || arm6DofBusy.value) return;
+  arm6DofError.value = null;
+  arm6DofBusy.value = true;
+  arm6DofStage.value = "training";
+  arm6DofTrainHistory.value = [];
+  arm6DofVerification.value = null;
+  arm6DofGhosts.value = undefined;
+  arm6DofGhostRollout.value = null;
+  arm6DofPokeArrow.value = null;
+  stopArm6DofPlayback();
+
+  try {
+    const mod = await loadDocsEditorModule();
+    const ov = await readArm6DofOverrides();
+    const bundle = await mod.runArm6DofMujocoTrain(
+      {
+        mujocoWasmUrl: getMujocoWasmAssetUrl(),
+        seed: 1337,
+        iterations: 40,
+        mjcfXml: ov.mjcfXml,
+        goalPos: ov.goalPos,
+        keepOutMin: ov.keepOutMin,
+        keepOutMax: ov.keepOutMax,
+        thresholds: ov.thresholds,
+        onStatus: handleArm6DofWasmStatus,
+      },
+      (metric) => {
+        arm6DofBackend.value = metric.backend;
+        arm6DofTrainHistory.value = [...arm6DofTrainHistory.value, metric];
+      },
+    );
+    arm6DofTrainedBundle.value = bundle;
+    arm6DofBackend.value = bundle.backendUsed;
+    arm6DofFilesDirty.value = false;
+    arm6DofStage.value = "trained";
+    arm6DofActiveRollout.value = bundle.trainedRollout;
+    arm6DofOverlay.value = await mod.buildArm6DofRolloutOverlay(bundle.trainedRollout, ov.spaceAnchor);
+    arm6DofFrameIndex.value = 0;
+    activeView.value = "3d";
+    await renderArm6DofPoseAtFrame(0);
+    startArm6DofPlayback();
+  } catch (err: unknown) {
+    arm6DofError.value = err instanceof Error ? err.message : String(err);
+    arm6DofStage.value = "untrained";
+  } finally {
+    arm6DofBusy.value = false;
+  }
+}
+
+async function runArm6DofVerifyStage(): Promise<void> {
+  const bundle = arm6DofTrainedBundle.value;
+  if (!bundle || arm6DofBusy.value) return;
+  arm6DofError.value = null;
+  arm6DofBusy.value = true;
+  arm6DofPokeArrow.value = null;
+  stopArm6DofPlayback();
+
+  try {
+    const mod = await loadDocsEditorModule();
+    const ov = await readArm6DofOverrides();
+    const { verification, ghostSamples } = await mod.runArm6DofMujocoVerify({
+      reluLayers: bundle.reluLayers,
+      enableFault: arm6DofFaultEnabled.value,
+      enableCbfShield: arm6DofCbfShieldEnabled.value,
+      mjcfXml: ov.mjcfXml,
+      goalPos: ov.goalPos,
+      keepOutMin: ov.keepOutMin,
+      keepOutMax: ov.keepOutMax,
+      thresholds: ov.thresholds,
+      mujocoWasmUrl: getMujocoWasmAssetUrl(),
+      onStatus: handleArm6DofWasmStatus,
+    });
+    arm6DofVerification.value = verification;
+    arm6DofOverlay.value = verification.overlay;
+    arm6DofGhosts.value = ghostSamples;
+    arm6DofActiveRollout.value = verification.nominalRollout;
+    // Show worst perturbed corner as translucent amber counterfactual Fault Ghost when fault is active
+    const nonNomCorners = Array.isArray(verification.corners)
+      ? verification.corners.filter((c: any) => c.id !== "nominal" && c.rollout)
+      : [];
+    const worstCorner = nonNomCorners.sort(
+      (a: any, b: any) => (a.minClearanceM ?? 1) - (b.minClearanceM ?? 1),
+    )[0];
+    arm6DofGhostRollout.value = arm6DofFaultEnabled.value && worstCorner ? worstCorner.rollout : null;
+    arm6DofBackend.value = verification.linearizationBackend;
+    arm6DofFilesDirty.value = false;
+    arm6DofStage.value = "verified";
+    arm6DofFrameIndex.value = 0;
+    activeView.value = "3d";
+    await renderArm6DofPoseAtFrame(0);
+    startArm6DofPlayback();
+  } catch (err: unknown) {
+    arm6DofError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    arm6DofBusy.value = false;
+  }
+}
+
+function toggleArm6DofFault(): void {
+  arm6DofFaultEnabled.value = !arm6DofFaultEnabled.value;
+  if (arm6DofTrainedBundle.value) {
+    void runArm6DofVerifyStage();
+  }
+}
+
+function toggleArm6DofCbfShield(): void {
+  arm6DofCbfShieldEnabled.value = !arm6DofCbfShieldEnabled.value;
+  if (arm6DofTrainedBundle.value) {
+    void runArm6DofVerifyStage();
+  }
+}
+
+async function switchArm6DofPreset(nextPreset: "reach_avoid" | "pick_place"): Promise<void> {
+  if (!activeArm6DofDemo.value || arm6DofBusy.value) return;
+  arm6DofPreset.value = nextPreset;
+  arm6DofPokeArrow.value = null;
+  arm6DofTrainedBundle.value = null;
+  arm6DofVerification.value = null;
+  arm6DofGhosts.value = undefined;
+  arm6DofGhostRollout.value = null;
+  arm6DofTrainHistory.value = [];
+  arm6DofStage.value = "untrained";
+  arm6DofBusy.value = true;
+  arm6DofError.value = null;
+  stopArm6DofPlayback();
+  try {
+    const mod = await loadDocsEditorModule();
+    const assets = await mod.getArm6DofDemoAssets();
+    const nextXml = nextPreset === "pick_place" ? assets.pickPlaceMjcfXml : assets.mjcfXml;
+    const mjcfTab = tabs.value.find((t) => t.fileName === "arm6dof.xml");
+    if (mjcfTab) {
+      mjcfTab.code = nextXml;
+      mjcfTab.originalCode = nextXml;
+      mjcfTab.expectedFaultedCode = nextXml;
+    }
+    const ov = await readArm6DofOverrides();
+    const anchor = nextPreset === "pick_place" ? assets.pickPlaceSpaceAnchor : ov.spaceAnchor;
+    const rollout = await mod.runArm6DofSingleRollout({
+      mjcfXml: ov.mjcfXml,
+      spaceAnchor: anchor,
+      policySpec: buildActiveArm6DofPolicySpec(ov, true),
+      mujocoWasmUrl: getMujocoWasmAssetUrl(),
+      onStatus: handleArm6DofWasmStatus,
+    });
+    arm6DofActiveRollout.value = rollout.result;
+    arm6DofOverlay.value = rollout.overlay;
+    arm6DofBackend.value = rollout.result.backendUsed;
+    arm6DofFilesDirty.value = false;
+    arm6DofFrameIndex.value = 0;
+    await renderArm6DofPoseAtFrame(0);
+    startArm6DofPlayback();
+  } catch (err: unknown) {
+    arm6DofError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    arm6DofBusy.value = false;
+  }
+}
+
+async function runArm6DofPokeArm(targetBodyName = "forearm"): Promise<void> {
+  if (!activeArm6DofDemo.value || arm6DofBusy.value) return;
+  arm6DofError.value = null;
+  arm6DofBusy.value = true;
+  stopArm6DofPlayback();
+  const force: [number, number, number] = [0, -25, 10];
+  try {
+    const mod = await loadDocsEditorModule();
+    const ov = await readArm6DofOverrides();
+    const forkTime = arm6DofActiveRollout.value?.t?.[arm6DofFrameIndex.value] ?? 0.35;
+    arm6DofPokeArrow.value = { bodyName: targetBodyName, force };
+    const poked = await mod.runArm6DofPokeWrench({
+      mjcfXml: ov.mjcfXml,
+      spaceAnchor: ov.spaceAnchor,
+      policySpec: buildActiveArm6DofPolicySpec(ov),
+      mujocoWasmUrl: getMujocoWasmAssetUrl(),
+      forkTimeSec: Math.min(1.0, Math.max(0.1, Number(forkTime) || 0.35)),
+      bodyName: targetBodyName,
+      force,
+      wrenchDurationSec: 0.25,
+      onStatus: handleArm6DofWasmStatus,
+    });
+    arm6DofOverlay.value = poked.overlay;
+    arm6DofGhosts.value = poked.ghostSamples;
+    arm6DofActiveRollout.value = poked.forked;
+    arm6DofGhostRollout.value = poked.nominal;
+    arm6DofBackend.value = poked.forked.backendUsed;
+    arm6DofFrameIndex.value = 0;
+    activeView.value = "3d";
+    await renderArm6DofPoseAtFrame(0);
+    startArm6DofPlayback();
+  } catch (err: unknown) {
+    arm6DofError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    arm6DofBusy.value = false;
+  }
+}
+
+function onArm6DofCadPartSelect(partName: string): void {
+  if (!activeArm6DofDemo.value || arm6DofBusy.value) return;
+  if (partName === "keepout_obstacle") {
+    stopArm6DofPlayback();
+    return;
+  }
+  const linkBodyMap: Record<string, string> = {
+    shoulder_turret: "shoulder_turret",
+    upper_arm: "upper_arm",
+    elbow_collar: "forearm",
+    forearm: "forearm",
+    j4_wrist_housing: "wrist_1",
+    wrist_1: "wrist_1",
+    j5_wrist_collar: "wrist_2",
+    wrist_2: "wrist_2",
+    ee_wrist: "ee_wrist",
+    ee_tip: "ee_wrist",
+    gripper_mount: "ee_wrist",
+    gripper_jaw_left: "ee_wrist",
+    gripper_jaw_right: "ee_wrist",
+  };
+  const body = linkBodyMap[partName];
+  if (body) {
+    void runArm6DofPokeArm(body);
+  }
+}
+
+async function onArm6DofCadGizmoCommit(payload: {
+  componentName: string;
+  delta: [number, number, number];
+  newPosition: [number, number, number];
+}): Promise<void> {
+  if (!activeArm6DofDemo.value || arm6DofBusy.value) return;
+  if (payload.componentName !== "keepout_obstacle") return;
+
+  // Convert Three.js Y-up position (x, y, z) -> MuJoCo Z-up (x, -z, y)
+  const mjX = Number(payload.newPosition[0].toFixed(3));
+  const mjY = Number((-payload.newPosition[2]).toFixed(3));
+  const mjZ = Number(Math.max(0.12, payload.newPosition[1]).toFixed(3));
+
+  const mjcfTab = tabs.value.find((t) => t.fileName === "arm6dof.xml");
+  if (mjcfTab) {
+    const updated = mjcfTab.code.replace(
+      /(<geom[^>]*name=["']keepout_obstacle["'][^>]*\bpos=["'])([^"']*)(["'])/i,
+      `$1${mjX.toFixed(3)} ${mjY.toFixed(3)} ${mjZ.toFixed(3)}$3`,
+    );
+    if (updated !== mjcfTab.code) {
+      mjcfTab.code = updated;
+      arm6DofFilesDirty.value = true;
+    }
+  }
+
+  await readArm6DofOverrides();
+  await renderArm6DofPoseAtFrame(arm6DofFrameIndex.value);
+
+  if (arm6DofTrainedBundle.value) {
+    await runArm6DofVerifyStage();
+  } else {
+    await runArm6DofUntrainedStage();
+  }
+}
+
+function openTrainedPolicyModelicaTab(showCode = true): void {
+  const bundle = arm6DofTrainedBundle.value;
+  if (!bundle?.modelicaCode) return;
+  const existing = tabs.value.find((t) => t.fileName === "Arm6DofTrainedPolicy.mo");
+  if (existing) {
+    existing.code = bundle.modelicaCode;
+    existing.originalCode = bundle.modelicaCode;
+    if (showCode) activeTabId.value = existing.id;
+  } else {
+    const newTab: SandboxTab = {
+      id: "pai-trained-policy-mo",
+      uri: "file:///sandbox/Arm6DofTrainedPolicy.mo",
+      langSlug: "modelica",
+      fileName: "Arm6DofTrainedPolicy.mo",
+      code: bundle.modelicaCode,
+      originalCode: bundle.modelicaCode,
+      expectedFaultedCode: bundle.modelicaCode,
+      activeFaultIds: [],
+      isUserAdded: true,
+    };
+    tabs.value = [...tabs.value, newTab];
+    if (showCode) activeTabId.value = newTab.id;
+  }
+  if (showCode) {
+    selectedLangSlug.value = "modelica";
+    activeView.value = "code";
+  }
+}
+
+function openArm6DofModelicaSim(): void {
+  if (!activeArm6DofDemo.value) return;
+  openTrainedPolicyModelicaTab(false);
+  const coupledCode = arm6DofTrainedBundle.value?.coupledModelicaCode as string | undefined;
+  if (coupledCode) {
+    const existing = tabs.value.find((t) => t.fileName === "Arm6DofClosedLoopSystem.mo");
+    if (existing) {
+      existing.code = coupledCode;
+      existing.originalCode = coupledCode;
+      activeTabId.value = existing.id;
+    } else {
+      const sysTab: SandboxTab = {
+        id: "pai-coupled-system-mo",
+        uri: "file:///sandbox/Arm6DofClosedLoopSystem.mo",
+        langSlug: "modelica",
+        fileName: "Arm6DofClosedLoopSystem.mo",
+        code: coupledCode,
+        originalCode: coupledCode,
+        expectedFaultedCode: coupledCode,
+        activeFaultIds: [],
+        isUserAdded: true,
+      };
+      tabs.value = [...tabs.value, sysTab];
+      activeTabId.value = sysTab.id;
+    }
+    selectedLangSlug.value = "modelica";
+  } else {
+    const moTab = tabs.value.find((t) => t.fileName === "actuator_plant.mo");
+    if (moTab) {
+      activeTabId.value = moTab.id;
+      selectedLangSlug.value = "modelica";
+    }
+  }
+  activeView.value = "simulation";
+  hasSimulatedCurrentModel.value = true;
+  simulateTriggerCount.value += 1;
+}
+
+async function downloadTrainedPolicyOnnx(): Promise<void> {
+  const bundle = arm6DofTrainedBundle.value;
+  if (!bundle?.onnx || typeof document === "undefined") return;
+  const mod = await loadDocsEditorModule();
+  const bytes = await mod.encodeArm6DofBinaryOnnx(bundle.onnx);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "arm6dof_policy.onnx";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 </script>
 
 <template>
@@ -2997,7 +3808,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             <span class="sandbox-hero-dot" aria-hidden="true" />
             <span>Live playground</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>Your code never leaves this tab</span>
+            <span>Runs locally in WebAssembly</span>
           </span>
         </div>
         <div v-else>
@@ -3005,13 +3816,24 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           <h2 class="sandbox-title">Paste Any Engineering Model. Lint &amp; Verify in Your Browser.</h2>
           <p class="sandbox-subtitle">
             Powered by <code>@modelscript/lsp</code> WebAssembly GLR parsers, <code>CompilerLint</code> rules, and the
-            cross-file <code>SemanticTheoryCoordinator</code> — your models never leave your browser.
+            cross-file <code>SemanticTheoryCoordinator</code> — running locally in WebAssembly.
           </p>
         </div>
         <div class="sandbox-header-actions">
+          <button
+            type="button"
+            class="sb-btn sb-btn-ghost sb-pai-launch-btn"
+            :class="{ active: activeArm6DofDemo }"
+            data-testid="sandbox-physical-ai-btn"
+            title="Launch 6-DOF Robotic Arm Physical AI Demo (MuJoCo-WASM + Modelica + CROWN/STL/CBF)"
+            @click="loadArm6DofPhysicalAiDemo"
+          >
+            <span class="sb-pai-dot" aria-hidden="true" />
+            <span>6-DOF Robot Physical AI</span>
+          </button>
           <a v-if="props.hero" class="sandbox-hero-pill sandbox-hero-version-pill" href="/languages/overview">
-            <span class="sandbox-hero-version">{{ METRICS.languages }}</span>
-            <span>formats supported</span>
+            <span class="sandbox-hero-version">{{ METRICS.engineeringLanguages }}</span>
+            <span>engineering formats</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
             <span>Browse all</span>
             <MsIcon name="arrowRight" :size="12" class="sandbox-hero-arrow" />
@@ -3072,11 +3894,33 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               <span class="sb-sidebar-toggle-label">Library</span>
             </button>
             <div class="sb-tabs">
+              <button
+                v-if="tabs.length > 0 && tabsScrollState.canScrollLeft"
+                type="button"
+                class="sb-tabs-scroll-btn"
+                title="Scroll tabs left"
+                aria-label="Scroll tabs left"
+                @click="scrollTabsBy(-1)"
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="10 3 5 8 10 13" />
+                </svg>
+              </button>
               <div
                 v-show="tabs.length > 0"
                 ref="tabsStripRef"
                 class="sb-tabs-strip"
-                @scroll="updateTabsScrollIndicator"
+                @scroll="updateTabsScrollState"
                 @wheel="onTabsStripWheel"
               >
                 <button
@@ -3088,14 +3932,19 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   :title="tab.fileName"
                   @click="selectTab(tab)"
                 >
-                  <LanguageFileIcon :lang="tab.langSlug" :size="18" class="sb-tab-icon" />
+                  <LanguageFileIcon
+                    :lang="tab.langSlug"
+                    :ext="tab.langSlug === 'mjcf' ? '.mjcf' : undefined"
+                    :size="18"
+                    class="sb-tab-icon"
+                  />
                   <span
                     v-if="isTabUserModified(tab)"
                     class="sb-tab-dirty"
                     title="Edited file"
                     aria-label="Edited"
                   />
-                  <span class="sb-tab-name">{{ tab.fileName }}</span>
+                  <span class="sb-tab-name">{{ tab.fileName.split("/").pop() ?? tab.fileName }}</span>
                   <span
                     v-if="(diagnosticsByFile[tab.fileName]?.length ?? 0) > 0"
                     class="sb-tab-badge"
@@ -3110,6 +3959,28 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   >×</span>
                 </button>
               </div>
+              <button
+                v-if="tabs.length > 0 && tabsScrollState.canScrollRight"
+                type="button"
+                class="sb-tabs-scroll-btn"
+                title="Scroll tabs right"
+                aria-label="Scroll tabs right"
+                @click="scrollTabsBy(1)"
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="6 3 11 8 6 13" />
+                </svg>
+              </button>
               <button
                 type="button"
                 class="sb-tab sb-tab-add"
@@ -3131,19 +4002,6 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   <line x1="3" y1="8" x2="13" y2="8" />
                 </svg>
               </button>
-              <div
-                v-if="tabsScrollIndicator.visible"
-                class="sb-tabs-scroll-track"
-                aria-hidden="true"
-              >
-                <div
-                  class="sb-tabs-scroll-thumb"
-                  :style="{
-                    left: `${tabsScrollIndicator.thumbLeftPct}%`,
-                    width: `${tabsScrollIndicator.thumbWidthPct}%`,
-                  }"
-                />
-              </div>
             </div>
             <button
               v-if="props.embedded"
@@ -3512,6 +4370,189 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           </div>
         </div>
 
+        <div
+          v-if="activeArm6DofDemo"
+          class="sb-pai-bar"
+          data-testid="sandbox-physical-ai-bar"
+          :data-backend="arm6DofBackend"
+        >
+          <div class="sb-pai-row">
+            <!-- Left: Scenario selector -->
+            <div class="sb-pai-left">
+              <select
+                v-model="arm6DofPreset"
+                class="sb-pai-select"
+                data-testid="pai-preset-select"
+                :disabled="arm6DofBusy"
+                aria-label="Robot scenario preset"
+                @change="switchArm6DofPreset(arm6DofPreset)"
+              >
+                <option value="reach_avoid">Reach &amp; Avoid</option>
+                <option value="pick_place">Pick &amp; Place</option>
+              </select>
+            </div>
+
+            <!-- Center: 3-step segmented workflow -->
+            <div class="sb-pai-stepper" role="group" aria-label="Physical AI Verification Workflow">
+              <button
+                type="button"
+                class="sb-pai-step-btn"
+                :class="{ active: arm6DofStage === 'untrained' }"
+                :disabled="arm6DofBusy"
+                data-testid="pai-stage-untrained"
+                @click="runArm6DofUntrainedStage"
+              >
+                1. Baseline
+              </button>
+              <button
+                type="button"
+                class="sb-pai-step-btn is-train"
+                :class="{ active: arm6DofStage === 'training' || arm6DofStage === 'trained' }"
+                :disabled="arm6DofBusy"
+                data-testid="pai-stage-train"
+                @click="runArm6DofTrainStage"
+              >
+                <span>{{ arm6DofStage === 'training' ? `Train (${arm6DofLatestMetric?.iteration ?? 0}/40)` : '2. Train' }}</span>
+                <svg
+                  v-if="arm6DofRewardPolyline"
+                  width="54"
+                  height="16"
+                  viewBox="0 0 120 28"
+                  class="sb-pai-sparkline"
+                  aria-label="ARS reward curve"
+                >
+                  <polyline fill="none" stroke="#10b981" stroke-width="2.4" :points="arm6DofRewardPolyline" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="sb-pai-step-btn"
+                :class="{ active: arm6DofStage === 'verified' }"
+                :disabled="!arm6DofTrainedBundle || arm6DofBusy"
+                data-testid="pai-stage-verify"
+                @click="runArm6DofVerifyStage"
+              >
+                3. Verify
+              </button>
+            </div>
+
+            <!-- Right: Perturbations, Safety Shield & Export -->
+            <div class="sb-pai-right">
+              <button
+                type="button"
+                class="sb-pai-toggle-btn sb-pai-shield-btn"
+                :class="{ active: arm6DofCbfShieldEnabled }"
+                :disabled="!arm6DofTrainedBundle || arm6DofBusy"
+                data-testid="pai-cbf-toggle"
+                title="Real-time Control Barrier Function filter that overrides unsafe joint torques"
+                @click="toggleArm6DofCbfShield"
+              >
+                <span class="sb-pai-shield-dot" />
+                CBF Shield
+              </button>
+
+              <div ref="arm6DofDisturbMenuRef" class="sb-pai-menu-wrap">
+                <button
+                  type="button"
+                  class="sb-pai-menu-btn"
+                  :class="{ active: arm6DofDisturbMenuOpen || arm6DofFaultEnabled || Boolean(arm6DofPokeArrow) }"
+                  :disabled="!activeArm6DofDemo || arm6DofBusy"
+                  data-testid="pai-disturb-menu-btn"
+                  aria-haspopup="menu"
+                  :aria-expanded="arm6DofDisturbMenuOpen"
+                  @click="arm6DofDisturbMenuOpen = !arm6DofDisturbMenuOpen; arm6DofExportMenuOpen = false"
+                >
+                  <span v-if="arm6DofFaultEnabled || arm6DofPokeArrow" class="sb-pai-warn-dot" />
+                  Disturb ▾
+                </button>
+                <div v-if="arm6DofDisturbMenuOpen" class="sb-pai-popover" role="menu">
+                  <button
+                    type="button"
+                    class="sb-pai-popover-item"
+                    :disabled="!activeArm6DofDemo || arm6DofBusy"
+                    data-testid="pai-poke-btn"
+                    @click="arm6DofDisturbMenuOpen = false; runArm6DofPokeArm()"
+                  >
+                    <span class="sb-pai-item-title">Push Arm (25 N)</span>
+                    <span class="sb-pai-item-sub">Apply a 25 N lateral forearm impulse &amp; inspect fault ghost</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="sb-pai-popover-item"
+                    :class="{ 'is-checked': arm6DofFaultEnabled }"
+                    :disabled="!arm6DofTrainedBundle || arm6DofBusy"
+                    data-testid="pai-fault-toggle"
+                    @click="arm6DofDisturbMenuOpen = false; toggleArm6DofFault()"
+                  >
+                    <span class="sb-pai-item-title">
+                      +50% Payload Fault
+                      <span v-if="arm6DofFaultEnabled" class="sb-pai-item-badge">ON</span>
+                    </span>
+                    <span class="sb-pai-item-sub">Increase end-effector mass by 50% with 40 ms lag</span>
+                  </button>
+                </div>
+              </div>
+
+              <div ref="arm6DofExportMenuRef" class="sb-pai-menu-wrap">
+                <button
+                  type="button"
+                  class="sb-pai-menu-btn"
+                  :class="{ active: arm6DofExportMenuOpen }"
+                  :disabled="!activeArm6DofDemo"
+                  data-testid="pai-export-menu-btn"
+                  aria-haspopup="menu"
+                  :aria-expanded="arm6DofExportMenuOpen"
+                  @click="arm6DofExportMenuOpen = !arm6DofExportMenuOpen; arm6DofDisturbMenuOpen = false"
+                >
+                  Export &amp; Co-Sim ▾
+                </button>
+                <div v-if="arm6DofExportMenuOpen" class="sb-pai-popover" role="menu">
+                  <button
+                    type="button"
+                    class="sb-pai-popover-item"
+                    :disabled="!activeArm6DofDemo"
+                    data-testid="pai-sim-modelica"
+                    @click="arm6DofExportMenuOpen = false; openArm6DofModelicaSim()"
+                  >
+                    <span class="sb-pai-item-title">Simulate Motor &amp; Thermal Plant (.mo)</span>
+                    <span class="sb-pai-item-sub">Open &amp; simulate coupled PMSM actuator DAE in Modelica</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="sb-pai-popover-item"
+                    :disabled="!arm6DofTrainedBundle"
+                    data-testid="pai-open-mo-btn"
+                    @click="arm6DofExportMenuOpen = false; openTrainedPolicyModelicaTab(true)"
+                  >
+                    <span class="sb-pai-item-title">Open TrainedPolicy.mo</span>
+                    <span class="sb-pai-item-sub">Inspect generated closed-loop Modelica neural controller</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="sb-pai-popover-item"
+                    :disabled="!arm6DofTrainedBundle"
+                    data-testid="pai-export-onnx-btn"
+                    @click="arm6DofExportMenuOpen = false; downloadTrainedPolicyOnnx()"
+                  >
+                    <span class="sb-pai-item-title">Download Policy (.onnx)</span>
+                    <span class="sb-pai-item-sub">Export quantized neural policy weights</span>
+                  </button>
+                </div>
+              </div>
+
+              <span v-if="arm6DofFilesDirty" class="sb-pai-req-pill fail" data-testid="pai-dirty-badge">
+                Re-verify
+              </span>
+
+              <span v-if="arm6DofBackend === 'analytic'" class="sb-pai-fallback-chip" title="WASM unavailable; using analytic fallback">
+                Analytic
+              </span>
+            </div>
+          </div>
+
+          <div v-if="arm6DofError" class="sb-pai-error">{{ arm6DofError }}</div>
+        </div>
+
         <div v-if="detectedHint" class="sb-hint-bar">
           <span>
             Detected <strong>{{ detectedHint.targetName }}</strong> ({{ detectedHint.reason }}).
@@ -3620,12 +4661,17 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :show-header="false"
               :hide-center-floating-toolbar="true"
               :show-left-sidebar="showLeftSidebar"
-              :hide-project-files-in-sidebar="true"
+              :hide-project-files-in-sidebar="!hasResourceSidecars"
               :default-tree-width="220"
               :floating-embed-panels="isFloatingCanvasMode"
               :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel && isWideFloatingLayout && (!props.embedded || isExpanded) ? 308 : 0"
               :simulate-trigger-count="simulateTriggerCount"
               :reveal-range="parityRevealRange"
+              :external-cad-components="activeArm6DofDemo ? arm6DofCadComponents : undefined"
+              :external-verification-overlay="activeArm6DofDemo ? arm6DofOverlay : undefined"
+              :external-ghost-pose-samples="activeArm6DofDemo ? arm6DofGhosts : undefined"
+              :external-animation-controller="activeArm6DofDemo ? arm6DofAnimController : null"
+              :enable-cad-direct-editing="false"
               height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
               :initial-view="activeView"
               :slm-datasets-url="withBase('/assets/slm-datasets/index.json')"
@@ -3639,9 +4685,97 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               @load-source="handleGeneratedSourceLoad"
               @model-registered="onLocalModelRegistered"
               @left-sidebar-visible-change="showLeftSidebar = $event"
+              @cad-part-select="onArm6DofCadPartSelect"
+              @cad-gizmo-commit="onArm6DofCadGizmoCommit"
               @editor-mounted="onWorkbenchMounted"
               @editor-ready="onWorkbenchReady"
             />
+            <!-- Subtle in-canvas HUD for 6-DOF Physical AI metrics & legend -->
+            <template v-if="activeArm6DofDemo && activeView === '3d'">
+              <div
+                v-if="arm6DofActiveRollout || arm6DofVerification || arm6DofTrainedBundle"
+                class="sb-pai-canvas-hud"
+                :style="{ left: showLeftSidebar ? '234px' : '12px' }"
+                data-testid="pai-metrics-hud"
+              >
+                <template v-if="arm6DofVerification">
+                  <span
+                    class="sb-pai-req-pill"
+                    :class="arm6DofVerification.isCertifiedSafe && arm6DofVerification.crownCertifiedSafe ? 'pass' : 'fail'"
+                  >
+                    {{
+                      arm6DofVerification.isCertifiedSafe && arm6DofVerification.crownCertifiedSafe
+                        ? (arm6DofVerification.cbfShieldActive ? "CBF Shielded ✓" : "Certified Safe ✓")
+                        : (arm6DofFaultEnabled ? "Fault Violation" : "Contract Violated")
+                    }}
+                  </span>
+                  <span
+                    class="sb-pai-req-pill"
+                    :class="arm6DofVerification.requirements.keepOutClearance.passed && arm6DofVerification.crownCertifiedSafe ? 'pass' : 'fail'"
+                    data-testid="pai-req-clearance"
+                  >
+                    KeepOut: {{ arm6DofVerification.requirements.keepOutClearance.valueM.toFixed(3) }}m
+                    ({{ arm6DofVerification.stlRobustness >= 0 ? '+' : '' }}{{ arm6DofVerification.stlRobustness.toFixed(3) }})
+                  </span>
+                  <span class="sb-pai-req-pill pass" data-testid="pai-req-remainder">
+                    Rem: ±{{ arm6DofVerification.crownLinearizationRemainderM.toFixed(4) }}m
+                  </span>
+                  <span
+                    class="sb-pai-req-pill"
+                    :class="arm6DofVerification.requirements.jointTorque.passed ? 'pass' : 'fail'"
+                  >
+                    {{ arm6DofVerification.requirements.jointTorque.valueNm.toFixed(1) }} Nm
+                  </span>
+                  <span
+                    class="sb-pai-req-pill"
+                    :class="arm6DofVerification.requirements.windingThermal.passed ? 'pass' : 'fail'"
+                  >
+                    {{ arm6DofVerification.requirements.windingThermal.valueC.toFixed(1) }} °C
+                  </span>
+                  <span v-if="arm6DofVerification.cbfShieldActive" class="sb-pai-req-pill pass">
+                    CBF: {{ arm6DofVerification.cbfInterventions }}
+                  </span>
+                  <span
+                    v-if="!arm6DofVerification.isCertifiedSafe && arm6DofFaultEnabled && !arm6DofCbfShieldEnabled"
+                    class="sb-pai-hud-hint"
+                  >
+                    → Enable CBF Shield
+                  </span>
+                </template>
+                <template v-else-if="arm6DofTrainedBundle">
+                  <span class="sb-pai-req-pill pass">
+                    Trained · Goal {{ arm6DofTrainedBundle.trainedGoalDistM.toFixed(3) }}m · Clr {{ arm6DofTrainedBundle.trainedMinClearanceM.toFixed(3) }}m
+                  </span>
+                  <span class="sb-pai-hud-hint">→ Click 3. Verify</span>
+                </template>
+                <template v-else-if="arm6DofActiveRollout">
+                  <span class="sb-pai-req-pill" :class="arm6DofActiveRollout.minKeepOutDistanceM >= 0.04 ? 'pass' : 'fail'">
+                    {{
+                      arm6DofActiveRollout.minKeepOutDistanceM >= 0.04
+                        ? "Baseline"
+                        : arm6DofActiveRollout.minKeepOutDistanceM <= 0.001
+                          ? "Collision"
+                          : "Unsafe Baseline"
+                    }} · Clr {{ arm6DofActiveRollout.minKeepOutDistanceM.toFixed(3) }}m
+                  </span>
+                  <span v-if="arm6DofStage === 'untrained'" class="sb-pai-hud-hint">→ Click 2. Train</span>
+                </template>
+                <span v-if="arm6DofPokeArrow && arm6DofActiveRollout" class="sb-pai-req-pill warn">
+                  Push 25N · Clr {{ arm6DofActiveRollout.minKeepOutDistanceM.toFixed(3) }}m
+                </span>
+              </div>
+              <div
+                class="sb-pai-canvas-legend"
+                :style="{ left: showLeftSidebar ? '234px' : '12px', bottom: arm6DofActiveRollout ? '64px' : '14px' }"
+                aria-label="3D overlay legend"
+              >
+                <span class="sb-pai-legend-item"><i class="sb-pai-swatch crown" />CROWN</span>
+                <span class="sb-pai-legend-item"><i class="sb-pai-swatch keepout" />Keep-Out</span>
+                <span class="sb-pai-legend-item"><i class="sb-pai-swatch fault" />Ghost</span>
+                <span class="sb-pai-legend-item"><i class="sb-pai-swatch cbf" />CBF</span>
+                <span class="sb-pai-legend-item sb-pai-legend-tip">Drag red box in 3D</span>
+              </div>
+            </template>
             <div v-if="!activeTab" class="sb-empty-state" data-testid="sandbox-empty-state">
               <img
                 :src="emptyPlaceholderUrl"
@@ -4374,7 +5508,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
                 <div class="sb-parity-legend">
                   <template v-if="!parityShowResidual">
-                    <span><i class="sb-legend-swatch is-native" /> Native PSS/E DAE</span>
+                    <span><i class="sb-legend-swatch is-native" /> Clean-room PSS/E-compatible DAE</span>
                     <span><i class="sb-legend-swatch is-projected" /> OpenIPSL 3.1.0 Modelica</span>
                   </template>
                   <template v-else>
@@ -4721,6 +5855,10 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   overflow: visible;
   transition: border-color 0.15s ease;
 }
+.sandbox-card:not(.is-expanded) {
+  isolation: isolate;
+  z-index: 1;
+}
 .sb-expand-backdrop {
   position: fixed;
   inset: 0;
@@ -4868,23 +6006,24 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sb-tabs-strip::-webkit-scrollbar {
   display: none;
 }
-.sb-tabs-scroll-track {
-  position: absolute;
-  left: 4px;
-  right: 32px;
-  bottom: 0;
-  height: 2px;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: 999px;
+.sb-tabs-scroll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: calc((var(--sb-control-h) - 6px) / 2);
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
-.sb-tabs-scroll-thumb {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--vp-c-text-3) 55%, transparent);
-  transition: left 0.08s linear, width 0.12s ease;
+.sb-tabs-scroll-btn:hover {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
 }
 .sb-sidebar-toggle {
   display: inline-flex;
@@ -4954,7 +6093,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   gap: 5px;
   flex: 1 1 180px;
   width: 180px;
-  min-width: 64px;
+  min-width: 120px;
   max-width: 180px;
   height: 100%;
   box-sizing: border-box;
@@ -7374,5 +8513,294 @@ html.dark .sandbox-section .sandbox-card--hero {
   font-size: 10.5px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.sb-pai-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.08);
+  color: var(--vp-c-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sb-pai-launch-btn.active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.18);
+}
+.sb-pai-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #10b981;
+}
+.sb-pai-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-alt);
+}
+.sb-pai-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sb-pai-left,
+.sb-pai-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sb-pai-stepper {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  gap: 2px;
+}
+.sb-pai-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.sb-pai-step-btn:hover:not(:disabled) {
+  color: var(--vp-c-text-1);
+  background: rgba(148, 163, 184, 0.1);
+}
+.sb-pai-step-btn.active {
+  border-color: rgba(8, 145, 178, 0.45);
+  background: rgba(8, 145, 178, 0.16);
+  color: #22d3ee;
+}
+.sb-pai-step-btn.is-train.active {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+.sb-pai-toggle-btn,
+.sb-pai-menu-btn,
+.sb-pai-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sb-pai-step-btn:disabled,
+.sb-pai-toggle-btn:disabled,
+.sb-pai-menu-btn:disabled,
+.sb-pai-popover-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sb-pai-menu-btn.active {
+  border-color: rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.12);
+}
+.sb-pai-shield-btn.active {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+.sb-pai-shield-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.5);
+}
+.sb-pai-shield-btn.active .sb-pai-shield-dot {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
+}
+.sb-pai-warn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #f59e0b;
+}
+.sb-pai-menu-wrap {
+  position: relative;
+}
+.sb-pai-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 248px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-elv, #0f172a);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sb-pai-popover-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.sb-pai-popover-item:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.12);
+}
+.sb-pai-popover-item.is-checked {
+  background: rgba(245, 158, 11, 0.12);
+}
+.sb-pai-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+.sb-pai-item-sub {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--vp-c-text-2);
+}
+.sb-pai-item-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+}
+.sb-pai-fallback-chip {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+.sb-pai-sparkline {
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  border-radius: 4px;
+}
+.sb-pai-req-pill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.sb-pai-req-pill.pass {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+.sb-pai-req-pill.fail {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+.sb-pai-req-pill.warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+.sb-pai-hud-hint {
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+.sb-pai-error {
+  font-size: 11px;
+  color: #f87171;
+}
+.sb-pai-canvas-hud {
+  position: absolute;
+  top: 12px;
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  backdrop-filter: blur(8px);
+}
+.sb-pai-canvas-legend {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  backdrop-filter: blur(6px);
+}
+.sb-pai-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+.sb-pai-legend-tip {
+  color: #94a3b8;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+  padding-left: 8px;
+}
+.sb-pai-swatch {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+.sb-pai-swatch.crown {
+  background: #38bdf8;
+}
+.sb-pai-swatch.keepout {
+  background: #ef4444;
+}
+.sb-pai-swatch.fault {
+  background: #f59e0b;
+}
+.sb-pai-swatch.cbf {
+  background: #10b981;
 }
 </style>

@@ -683,7 +683,8 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       ? Math.max(0.15, 1.0 - Math.min(primKv, secKv) / Math.max(primKv, secKv))
       : 1.0;
     const xPuDefault = (xf.leakageXPu || xf.xLeakagePu || xf.leakageReactancePu || 0.1) * autoScale;
-    const rPrimOhm = Math.max(1e-4, 0.005 * baseZ);
+    const rPrimOhm =
+      xf.resistancePu !== undefined ? Math.max(1e-4, xf.resistancePu * baseZ) : Math.max(1e-4, 0.005 * baseZ);
     const tapPu = xf.tapPu ?? 1.0;
     const baseTapRatio = primKv > 0 && secKv > 0 ? secKv / primKv : 1.0;
 

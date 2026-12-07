@@ -425,6 +425,10 @@ export class BackupRepository extends BaseRepository {
         }
         db.pragma("foreign_keys = ON");
       }
+      const fkViolations = db.pragma("foreign_key_check") as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Restored snapshot failed foreign key integrity check (${fkViolations.length} violations)`);
+      }
       return restoredCount;
     };
 

@@ -228,3 +228,32 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/_build-native.yml
+
+  scan_docker_latest:
+    name: Scan Latest Docker Images (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api-ee, api-ce, web, web-flagship, cli-ee, cli-ce, appliance, sim-runner]
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan ghcr.io/modelscript/${{ matrix.image }}:latest
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: ghcr.io/modelscript/${{ matrix.image }}:latest
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH

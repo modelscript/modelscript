@@ -206,6 +206,8 @@ export function createApp(options?: AppOptions): express.Express {
   const modelScriptEditorFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_editor");
   const communitySocialFeatureGuard = requireFeatureFlag(() => featureFlagService, "community_social");
   const spacesHubFeatureGuard = requireFeatureFlag(() => featureFlagService, "spaces_hub");
+  const encyclopediaFeatureGuard = requireFeatureFlag(() => featureFlagService, "encyclopedia");
+  const qaPortalFeatureGuard = requireFeatureFlag(() => featureFlagService, "qa_portal");
   const referencesFeatureGuard = requireFeatureFlag(() => featureFlagService, "references");
   const gitRepositoriesFeatureGuard = requireFeatureFlag(() => featureFlagService, "git_repositories");
   const organizationsFeatureGuard = requireFeatureFlag(() => featureFlagService, "organizations");
@@ -304,8 +306,8 @@ export function createApp(options?: AppOptions): express.Express {
   const modelScriptAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_ai");
 
   app.use("/api/v1/social", communitySocialFeatureGuard, socialRouter(database, federationWorker, featureFlagService));
-  app.use("/api/v1/wiki", wikiRouter(database));
-  app.use("/api/v1/qa", qaRouter(database));
+  app.use("/api/v1/wiki", encyclopediaFeatureGuard, wikiRouter(database));
+  app.use("/api/v1/qa", qaPortalFeatureGuard, qaRouter(database));
   app.use("/api/v1/curation", mlArenaFeatureGuard, curationRouter(database));
   app.use("/api/v1/corpus", mlArenaFeatureGuard, corpusRouter(database));
   app.use("/api/v1/rlhf", mlArenaFeatureGuard, rlhfArenaRouter(database));
@@ -320,7 +322,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1", pushRouter(database));
 
   app.use("/api/v1/repos", gitRepositoriesFeatureGuard, reposRouter(database));
-  app.use("/api/v1/search", searchRouter(database));
+  app.use("/api/v1/search", searchRouter(database, featureFlagService));
   app.use("/api/v1/storage", storageRouter());
   app.use("/", federationRouter(database, federationWorker));
 
@@ -376,7 +378,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/", sitemapsRouter(database));
 
   // AI Bot Markdown Mirrors & llms.txt (/posts/:id.md, /package/:name.md, /package/:name/classes/:className.md, /packages/llms.txt)
-  app.use("/", markdownMirrorRouter(database));
+  app.use("/", markdownMirrorRouter(database, featureFlagService));
 
   registerEmbedAndBundleRoutes(app, {
     apiRoot: API_ROOT,

@@ -44,7 +44,7 @@ const columns: MegaMenuColumn[] = [
       },
       {
         name: "Clean-Room Standard Libraries",
-        tagline: "93 zero-I/O WASM libraries with open standards provenance",
+        tagline: `${METRICS.cleanroomStdlibs} zero-I/O WASM libraries with open standards provenance`,
         href: "/guide/cleanroom-standard-libraries",
         icon: "box",
         accent: "#2dd4bf",
@@ -64,14 +64,14 @@ const columns: MegaMenuColumn[] = [
     items: [
       {
         name: "Overview & Matrix",
-        tagline: `Interactive matrix across all ${totalLangs} simulation & CAE formats`,
+        tagline: `Interactive matrix across ${totalLangs} formats (${METRICS.engineeringLanguages} engineering)`,
         href: "/languages/overview",
         icon: "grid",
         accent: "#22d3ee",
       },
       {
         name: "Modelica (.mo)",
-        tagline: "Acausal multi-domain physical systems & MSL 4.0",
+        tagline: "Acausal multi-domain physical systems & MSL 4.0 / 4.1",
         href: "/languages/modelica",
         icon: "activity",
         accent: "#818cf8",
@@ -99,7 +99,7 @@ const columns: MegaMenuColumn[] = [
       },
       {
         name: "Power Systems & EMT",
-        tagline: "PSCAD EMT, Siemens PSS/E, OpenDSS & SPICE netlists",
+        tagline: "PSCAD- & PSS/E-compatible EMT/power flow, OpenDSS & SPICE",
         href: "/languages/pscad",
         icon: "zap",
         accent: "#facc15",
@@ -175,12 +175,11 @@ const footerLinks: MegaMenuFooterLink[] = [
   { label: "RLVR & Certified Datasets", href: "/guide/rlvr-and-slm", icon: "bot" },
   { label: "Air-Gapped Appliance", href: "/guide/air-gapped-appliance", icon: "shield" },
   {
-    label: "PDF Reference Manual",
+    label: "PDF Reference Manual (39 MB)",
     href: "/modelscript-reference-manual.pdf",
     icon: "download",
     target: "_blank",
   },
-  { label: "LLM Context (llms.txt)", href: "/llms.txt", icon: "sparkles", target: "_blank" },
 ];
 </script>
 

@@ -3,6 +3,7 @@
 import express, { type Request, type Response, type Router } from "express";
 import { getHttpRequestMetrics } from "../../app.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
+import { FEATURE_FLAGS } from "../../feature-flags.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { allMigrations } from "../../migrations/index.js";
 import { locationService } from "../../services/location.js";
@@ -13,7 +14,9 @@ import { publicErrorMessage } from "../../util/http-error.js";
 import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { adminAuth, auditorAuth, type AdminRouteContext } from "./admin-helpers.js";
+import { adminAuth, auditorAuth, isFullAdminRequest, isValidHttpUrl, type AdminRouteContext } from "./admin-helpers.js";
+
+const ALLOWED_FLAG_ROLES = new Set(["admin", "beta_tester", "user", "guest", "moderator", "auditor"]);
 
 export function createSettingsAndSystemRouter({
   database,
@@ -23,23 +26,41 @@ export function createSettingsAndSystemRouter({
   const router = express.Router();
 
   const AUDIT_METRICS_TTL_MS = 5 * 60 * 1000;
-  let cachedAuditMetrics: { valid: boolean; verifiedAt: number } | null = null;
+  let cachedAuditSummary: {
+    valid: boolean;
+    totalEntries: number;
+    verifiedEntries: number;
+    headHash: string | null;
+    verifiedAt: number;
+  } | null = null;
   let auditRefreshInFlight = false;
 
-  const getAuditValidityForMetrics = (): boolean => {
+  const getCachedAuditSummary = () => {
     const now = Date.now();
-    if (!cachedAuditMetrics) {
+    if (!cachedAuditSummary) {
       const audit = database.verifyAuditLogChain();
-      cachedAuditMetrics = { valid: audit.valid, verifiedAt: now };
-      return audit.valid;
+      cachedAuditSummary = {
+        valid: audit.valid,
+        totalEntries: audit.totalEntries,
+        verifiedEntries: audit.verifiedEntries,
+        headHash: audit.headHash,
+        verifiedAt: now,
+      };
+      return cachedAuditSummary;
     }
-    if (now - cachedAuditMetrics.verifiedAt >= AUDIT_METRICS_TTL_MS && !auditRefreshInFlight) {
+    if (now - cachedAuditSummary.verifiedAt >= AUDIT_METRICS_TTL_MS && !auditRefreshInFlight) {
       auditRefreshInFlight = true;
       setImmediate(() => {
         try {
           if (database.isOpen()) {
             const refreshed = database.verifyAuditLogChain();
-            cachedAuditMetrics = { valid: refreshed.valid, verifiedAt: Date.now() };
+            cachedAuditSummary = {
+              valid: refreshed.valid,
+              totalEntries: refreshed.totalEntries,
+              verifiedEntries: refreshed.verifiedEntries,
+              headHash: refreshed.headHash,
+              verifiedAt: Date.now(),
+            };
           }
         } catch {
           // Retain last cached audit validity if background verification fails
@@ -48,8 +69,10 @@ export function createSettingsAndSystemRouter({
         }
       });
     }
-    return cachedAuditMetrics.valid;
+    return cachedAuditSummary;
   };
+
+  const getAuditValidityForMetrics = (): boolean => getCachedAuditSummary().valid;
 
   // ── Feature Flag Switchboard ──
 
@@ -145,7 +168,7 @@ export function createSettingsAndSystemRouter({
       summary: "Toggle or update a feature flag",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       params: {
         type: "object",
         properties: {
@@ -180,12 +203,38 @@ export function createSettingsAndSystemRouter({
           res.status(503).json({ error: "FeatureFlagService not initialized" });
           return;
         }
-        const key = params.key;
+        const key = String(params.key || "").trim();
+        if (!Object.prototype.hasOwnProperty.call(FEATURE_FLAGS, key)) {
+          res.status(404).json({ error: `Unknown feature flag '${key}'` });
+          return;
+        }
         const { isEnabled, allowedRoles, rolloutPercentage } = body ?? {};
 
         if (typeof isEnabled !== "boolean") {
           res.status(400).json({ error: "isEnabled must be a boolean" });
           return;
+        }
+        if (rolloutPercentage !== undefined) {
+          const pct = Number(rolloutPercentage);
+          if (!Number.isInteger(pct) || pct < 0 || pct > 100) {
+            res.status(400).json({ error: "rolloutPercentage must be an integer between 0 and 100" });
+            return;
+          }
+        }
+        if (allowedRoles !== undefined) {
+          if (typeof allowedRoles !== "string") {
+            res.status(400).json({ error: "allowedRoles must be a comma-separated string" });
+            return;
+          }
+          const parsedRoles = allowedRoles
+            .split(",")
+            .map((r) => r.trim())
+            .filter(Boolean);
+          const invalidRole = parsedRoles.find((r) => !ALLOWED_FLAG_ROLES.has(r));
+          if (invalidRole) {
+            res.status(400).json({ error: `Invalid role '${invalidRole}' in allowedRoles` });
+            return;
+          }
         }
 
         featureFlagService.setFlag(key, isEnabled, allowedRoles, rolloutPercentage ?? 100);
@@ -275,9 +324,16 @@ export function createSettingsAndSystemRouter({
         },
       },
     },
-    ({ res, send }) => {
+    ({ req, res, send }) => {
       try {
         const exported = database.exportEnvConfigSnippet();
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "admin.settings_env_exported",
+          resourceType: "instance_settings",
+          resourceId: "export-env",
+          ipAddress: getClientIp(req),
+        });
         send(200, exported);
       } catch (err: unknown) {
         logger.error("[AdminSettings] GET /admin/settings/export-env error", { error: err });
@@ -324,10 +380,27 @@ export function createSettingsAndSystemRouter({
     ({ req, body, res, send }) => {
       try {
         const patch = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+        for (const urlField of [
+          "gitlabUrl",
+          "brandLogoUrl",
+          "brandLogoDarkUrl",
+          "brandFaviconUrl",
+          "docsBaseUrl",
+        ] as const) {
+          const val = patch[urlField];
+          if (typeof val === "string" && val.trim() && !isValidHttpUrl(val.trim())) {
+            res.status(400).json({ error: `${urlField} must use http: or https: protocol` });
+            return;
+          }
+        }
         const settings = database.updateInstanceSettings(patch, req.user?.id ?? null);
         const sanitizedAuditDetails: Record<string, unknown> = { ...patch };
+        delete sanitizedAuditDetails["sudoToken"];
         if ("tunnelToken" in sanitizedAuditDetails && sanitizedAuditDetails["tunnelToken"]) {
           sanitizedAuditDetails["tunnelToken"] = "[REDACTED]";
+        }
+        if ("cloudflareTunnelToken" in sanitizedAuditDetails && sanitizedAuditDetails["cloudflareTunnelToken"]) {
+          sanitizedAuditDetails["cloudflareTunnelToken"] = "[REDACTED]";
         }
         if ("cloudflare_tunnel_token" in sanitizedAuditDetails && sanitizedAuditDetails["cloudflare_tunnel_token"]) {
           sanitizedAuditDetails["cloudflare_tunnel_token"] = "[REDACTED]";
@@ -421,16 +494,24 @@ export function createSettingsAndSystemRouter({
         },
       },
     },
-    ({ res, send }) => {
+    ({ req, res, send }) => {
       try {
         database.syncMailerFromDatabase();
         const diagnostics = database.getSystemDiagnostics();
         const settings = database.getInstanceSettings();
         const preflight = database.getPreflightChecks();
-        const auditIntegrity = database.verifyAuditLogChain();
+        const auditIntegrity = getCachedAuditSummary();
         const migrationStatus = database.migrationRunner.getStatus(allMigrations);
         const edition: "ce" | "ee" | "fe" = isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce";
         const geoReady = locationService.isReady();
+        const isAdmin = isFullAdminRequest(req);
+        const sanitizedPreflight = isAdmin
+          ? preflight
+          : {
+              allPassed: preflight.allPassed,
+              warningCount: preflight.warningCount,
+              checks: preflight.checks.map(({ id, label, status }) => ({ id, label, status })),
+            };
 
         send(200, {
           edition,
@@ -441,7 +522,10 @@ export function createSettingsAndSystemRouter({
           geoIpReady: geoReady,
           mailerConfigured: defaultMailer.isConfiguredForLiveDelivery(),
           mailerDriver: defaultMailer.getDriver(),
-          airgapMode: process.env["AIRGAP_MODE"] === "true" || settings.federationMode === "disabled",
+          airgapMode:
+            process.env["AIRGAP_ENFORCED"] === "true" ||
+            process.env["AIRGAP_MODE"] === "true" ||
+            settings.federationMode === "disabled",
           auditChainValid: auditIntegrity.valid,
           auditVerifiedEntries: auditIntegrity.verifiedEntries,
           schemaVersion: migrationStatus.currentVersion,
@@ -451,10 +535,16 @@ export function createSettingsAndSystemRouter({
             targetVersion: migrationStatus.targetVersion,
             pendingCount: migrationStatus.pendingCount,
           },
-          preflight,
+          preflight: sanitizedPreflight,
           ...diagnostics,
           diagnostics,
-          settings,
+          settings: isAdmin
+            ? settings
+            : {
+                instanceName: settings.instanceName,
+                registrationMode: settings.registrationMode,
+                federationMode: settings.federationMode,
+              },
         });
       } catch (err: unknown) {
         logger.error("[AdminSettings] GET /admin/system error", { error: err });
@@ -590,7 +680,7 @@ export function createSettingsAndSystemRouter({
         const diagnostics = database.getSystemDiagnostics();
         const settings = database.getInstanceSettings();
         const preflight = database.getPreflightChecks();
-        const auditIntegrity = database.verifyAuditLogChain();
+        const auditIntegrity = getCachedAuditSummary();
         const schemaIntegrity = database.migrationRunner.verifyIntegrity();
         const migrationStatus = database.migrationRunner.getStatus(allMigrations);
         const federationQueue = database.getFederationQueueStats();
@@ -606,7 +696,7 @@ export function createSettingsAndSystemRouter({
         const bundle = {
           bundleType: "modelscript-support-diagnostics-v1",
           generatedAt: new Date().toISOString(),
-          edition: isEnterpriseEditionActive() ? "ee" : "ce",
+          edition: isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce",
           runtime: {
             nodeVersion: process.version,
             platform: process.platform,
@@ -807,11 +897,16 @@ export function createSettingsAndSystemRouter({
       try {
         const diagnostics = database.getSystemDiagnostics();
         const settings = database.getInstanceSettings();
+        const airgapEnforced =
+          process.env["AIRGAP_ENFORCED"] === "true" ||
+          process.env["AIRGAP_MODE"] === "true" ||
+          settings.federationMode === "disabled";
+        const eeActive = isEnterpriseEditionActive();
         send(200, {
-          edition: "ee",
-          airgapEnforced: process.env["AIRGAP_MODE"] === "true" || settings.federationMode === "disabled",
-          ceiiHeadersActive: true,
-          exportControlActive: true,
+          edition: isPublicDbModeEnabled() ? "fe" : eeActive ? "ee" : "ce",
+          airgapEnforced,
+          ceiiHeadersActive: eeActive || process.env["AIRGAP_ENFORCED"] === "true",
+          exportControlActive: eeActive && process.env["EXPORT_CONTROL_DISABLED"] !== "true",
           activeSeats: diagnostics.counts.users,
           repositoriesCount: diagnostics.counts.repositories,
           quarantinedCount: diagnostics.counts.quarantinedResources,

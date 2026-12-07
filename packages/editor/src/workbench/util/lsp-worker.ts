@@ -282,7 +282,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       (typeof globalThis.location !== "undefined" && globalThis.location.href) ||
       "http://localhost";
 
-    const trySpawn = async (basePath: string, useEsm = true): Promise<LspConnectionLike> => {
+    const trySpawn = async (basePath: string, useEsm = true, initTimeoutMs = 20_000): Promise<LspConnectionLike> => {
       const workerPath = useEsm
         ? `${basePath}/server/dist/esm/browserServerMain.js`
         : `${basePath}/server/dist/browserServerMain.js`;
@@ -411,12 +411,14 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
         let initTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
         const initTimeoutPromise = new Promise<never>((_resolve, reject) => {
           initTimeoutHandle = setTimeout(() => {
-            const timeoutErr = new Error(`LSP worker initialize timed out after 25s (${workerPath})`);
+            const timeoutErr = new Error(
+              `LSP worker initialize timed out after ${Math.round(initTimeoutMs / 1000)}s (${workerPath})`,
+            );
             if (hasEverConnected) {
               dispatchLspWorkerClientError(timeoutErr.message, timeoutErr.stack);
             }
             reject(timeoutErr);
-          }, 25_000);
+          }, initTimeoutMs);
         });
         const initResponse = await Promise.race([
           conn.sendRequest("initialize", {
@@ -554,14 +556,24 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       (ReturnType<typeof getActiveEditorLspHostConfig> & { lspVersion?: string | undefined }) | null;
     const configuredBasePath = normalizeLspBasePath(hostCfg?.lspBasePath, hostCfg?.lspVersion);
 
-    const spawnCandidates: Array<{ basePath: string; useEsm: boolean }> = [
-      { basePath: configuredBasePath, useEsm: true },
-      { basePath: configuredBasePath, useEsm: false },
+    const spawnCandidates: Array<{ basePath: string; useEsm: boolean; timeoutMs: number }> = [
+      { basePath: configuredBasePath, useEsm: true, timeoutMs: 20_000 },
+      { basePath: configuredBasePath, useEsm: false, timeoutMs: 10_000 },
     ];
     if (configuredBasePath !== "/lsp") {
-      spawnCandidates.push({ basePath: "/lsp", useEsm: true }, { basePath: "/lsp", useEsm: false });
+      spawnCandidates.push(
+        { basePath: "/lsp", useEsm: true, timeoutMs: 10_000 },
+        { basePath: "/lsp", useEsm: false, timeoutMs: 10_000 },
+      );
     }
-    spawnCandidates.push({ basePath: "/static/devextensions", useEsm: false });
+    const isLocalDevHost =
+      typeof globalThis.location !== "undefined" &&
+      (globalThis.location.hostname === "localhost" ||
+        globalThis.location.hostname === "127.0.0.1" ||
+        globalThis.location.hostname === "::1");
+    if (isLocalDevHost) {
+      spawnCandidates.push({ basePath: "/static/devextensions", useEsm: false, timeoutMs: 10_000 });
+    }
 
     let lastSpawnError: unknown;
     for (const candidate of spawnCandidates) {
@@ -569,7 +581,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
         throw new Error("LSP worker stopped");
       }
       try {
-        return await trySpawn(candidate.basePath, candidate.useEsm);
+        return await trySpawn(candidate.basePath, candidate.useEsm, candidate.timeoutMs);
       } catch (err) {
         lastSpawnError = err;
       }

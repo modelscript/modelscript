@@ -20,15 +20,16 @@ To explore ModelScript without installing anything locally:
 
 ### 2. Command-Line Interface (`msx`)
 
-The `@modelscript/cli` package installs both the `modelscript` binary and its shorthand alias `msx` for local development, simulation sweeps, formal verification, and CI/CD automation (requires **Node.js ≥ 24**):
+The `@modelscript/cli` package provides both the `modelscript` binary and its shorthand alias `msx` for local development, simulation sweeps, formal verification, and CI/CD automation. Run the continuously built `:latest` container directly, or build from source (requires **Node.js ≥ 24**):
 
 ```bash
-# Run any command via npx without global installation
-npx @modelscript/cli --help
+# Run via Docker (continuously built from main)
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/modelscript/cli-ce:latest --help
 
-# Or install globally for system-wide access
-npm install -g @modelscript/cli
-msx --version
+# Or build and run from a local checkout
+git clone https://github.com/modelscript/modelscript.git && cd modelscript
+pnpm install && pnpm --filter @modelscript/cli run build
+node apps/cli/dist/main.js --version
 ```
 
 #### Accelerating Repeated CLI Runs with `--daemon`
@@ -46,20 +47,25 @@ msx lint ./models --daemon
 
 ### 3. VS Code Extension
 
-The official extension turns VS Code or Cursor into a complete multi-domain modeling studio:
+The ModelScript VS Code extension is continuously deployed from `main` inside hosted **[ModelScript Studio](https://modelscript.net/studio)** so it is always up to date with zero manual updates.
 
-1. Open VS Code and open the Extensions view (`Ctrl+Shift+X` or `Cmd+Shift+X`).
-2. Search for **`ModelScript`** (`modelscript.modelscript`) and click **Install**.
+For local desktop VS Code, Cursor, or VSCodium:
+
+1. Download the latest `modelscript-vsix` build artifact from [GitHub Actions CI](https://github.com/modelscript/modelscript/actions/workflows/ci.yml) (or package locally with `pnpm run package:ide:extension`).
+2. Install the downloaded `.vsix` file:
+   ```bash
+   code --install-extension modelscript-*.vsix
+   ```
 
 The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`), real-time diagnostics across all {{metrics.languages}} documented engineering formats, interactive schematic and Bode plot panels, the 3D WebGL CAD viewer with formal verification overlays, and the DAP time-travel simulation debugger.
 
 ### 4. AI Coding Assistants & MCP Server (`@modelscript/mcp`)
 
-Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **{{metrics.mcpTools}} static deterministic engineering tools** over the Model Context Protocol:
+Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **{{metrics.mcpTools}} static deterministic engineering tools** over the Model Context Protocol from a cloned workspace (or via Docker):
 
 ```bash
-# Register @modelscript/mcp in Claude Code with a single command
-claude mcp add modelscript -- npx -y @modelscript/mcp
+# Register @modelscript/mcp in Claude Code from a local workspace checkout
+claude mcp add modelscript -- pnpm --dir /path/to/modelscript --filter @modelscript/mcp run start
 ```
 
 For **Cursor** (`.cursor/mcp.json`), **Claude Desktop**, or **VS Code**, add the `stdio` server entry:
@@ -68,8 +74,8 @@ For **Cursor** (`.cursor/mcp.json`), **Claude Desktop**, or **VS Code**, add the
 {
   "mcpServers": {
     "modelscript": {
-      "command": "npx",
-      "args": ["-y", "@modelscript/mcp"]
+      "command": "pnpm",
+      "args": ["--dir", "/path/to/modelscript", "--filter", "@modelscript/mcp", "run", "start"]
     }
   }
 }

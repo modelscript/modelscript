@@ -1,9 +1,9 @@
 ---
-title: "TRNSYS (.dck)"
+title: "TRNSYS-Compatible Thermal Decks (.dck)"
 description: "Transient solar, thermal storage & building component decks"
 ---
 
-# TRNSYS (`.dck`)
+# TRNSYS-Compatible Thermal Decks (`.dck`)
 
 **Package:** `@modelscript/trnsys` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dck`
 

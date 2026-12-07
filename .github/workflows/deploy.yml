@@ -40,8 +40,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      !startsWith(github.event.workflow_run.head_commit.message, 'chore(release):')))
+      github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -78,7 +77,7 @@ jobs:
             languages/*/dist
             languages/*/src-gen
             languages/*/assets
-          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
+          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'packages/embed/src/**', 'packages/ide-packager/src/**', 'packages/webgpu-slm/src/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
           restore-keys: |
             ${{ runner.os }}-prereqs-full-
       - name: Restore Top-Level App Build Cache
@@ -106,10 +105,16 @@ jobs:
             npx tsx apps/cli/src/main.ts generate extension --outdir dist/extension
           fi
       - name: Build PDF Reference Manual for Web & Appliance Images
-        run: |
-          if [ ! -f "apps/docs/docs/public/modelscript-reference-manual.pdf" ]; then
-            pnpm --filter @modelscript/docs run build:pdf
-          fi
+        run: pnpm --filter @modelscript/docs run build:pdf
+      - name: Cache Custom MuJoCo WASM (modelscript/mujoco)
+        id: cache-deploy-mujoco-wasm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/docs/docs/public/wasm/mujoco
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+      - name: Build Custom MuJoCo WASM (modelscript/mujoco)
+        if: steps.cache-deploy-mujoco-wasm.outputs.cache-hit != 'true'
+        run: pnpm run build:mujoco-wasm
       - name: Build Unified Site & Docs with PDF Manual
         run: pnpm --filter @modelscript/docs run build
       - name: Verify Prebuilt Deployment Artifacts (Local / Federated / Corporate / Flagship)
@@ -119,6 +124,8 @@ jobs:
             ee/dist/index.js \
             apps/web/dist/index.html \
             apps/docs/docs/.vitepress/dist/index.html \
+            apps/docs/docs/.vitepress/dist/wasm/mujoco/mujoco.js \
+            apps/docs/docs/.vitepress/dist/wasm/mujoco/mujoco.wasm \
             apps/ide/dist/extension \
             apps/cli/dist/main.js; do
             if [ ! -e "$required" ]; then
@@ -140,13 +147,14 @@ jobs:
         with:
           source: .
           files: docker-compose.yml
-          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance,sim-runner
+          targets: api,api-ce,broker,web,web-flagship,cli,cli-ce,appliance,sim-runner
           push: ${{ github.event_name == 'workflow_run' || inputs.push_images == true }}
           set: |
             *.cache-from=type=gha
             *.args.PREBUILT=true
             api.tags=ghcr.io/modelscript/api-ee:sha-${{ steps.meta.outputs.target_sha }}
             api-ce.tags=ghcr.io/modelscript/api-ce:sha-${{ steps.meta.outputs.target_sha }}
+            broker.tags=ghcr.io/modelscript/broker:sha-${{ steps.meta.outputs.target_sha }}
             web.tags=ghcr.io/modelscript/web:sha-${{ steps.meta.outputs.target_sha }}
             web-flagship.tags=ghcr.io/modelscript/web-flagship:sha-${{ steps.meta.outputs.target_sha }}
             cli.tags=ghcr.io/modelscript/cli-ee:sha-${{ steps.meta.outputs.target_sha }}
@@ -181,7 +189,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Promote :latest tags from sha-${{ needs.docker_build.outputs.target_sha }}
         run: |
-          for img in api-ee api-ce web web-flagship cli-ee cli-ce appliance sim-runner; do
+          for img in api-ee api-ce broker web web-flagship cli-ee cli-ce appliance sim-runner; do
             docker buildx imagetools create -t "ghcr.io/modelscript/${img}:latest" "ghcr.io/modelscript/${img}:sha-${{ needs.docker_build.outputs.target_sha }}"
           done
 

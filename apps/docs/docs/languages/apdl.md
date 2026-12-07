@@ -1,9 +1,9 @@
 ---
-title: "ANSYS APDL (.apdl)"
+title: "APDL-Compatible Parametric FEA (.apdl)"
 description: "Parametric Design Language macro expander & static/modal FEA"
 ---
 
-# ANSYS APDL (`.apdl`)
+# APDL-Compatible Parametric FEA (`.apdl`)
 
 **Package:** `@modelscript/apdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.apdl`
 

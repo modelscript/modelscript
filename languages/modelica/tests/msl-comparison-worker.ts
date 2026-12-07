@@ -485,6 +485,372 @@ end if;
   }
 }
 
+// ── Fast Streaming OMC CSV Helpers ──────────────────────────────────────────────
+
+export function parseCsvRow(line: string): string[] {
+  const fields: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (i + 1 < line.length && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      fields.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur);
+  return fields;
+}
+
+function isAsciiWsByte(b: number): boolean {
+  return b === 32 || b === 9 || b === 10 || b === 11 || b === 12 || b === 13;
+}
+
+export function readOmcCsvHeader(csvPath: string): { header: string[]; dataStartOffset: number } {
+  const fd = fs.openSync(csvPath, "r");
+  try {
+    const fileSize = fs.fstatSync(fd).size;
+    if (fileSize === 0) return { header: [""], dataStartOffset: 0 };
+
+    const chunk = Buffer.allocUnsafe(64 * 1024);
+    let pos = 0;
+    let firstNonWs = -1;
+
+    // Skip leading ASCII whitespace to match csvContent.trim()
+    while (pos < fileSize && firstNonWs < 0) {
+      const n = fs.readSync(fd, chunk, 0, chunk.length, pos);
+      if (n <= 0) break;
+      for (let i = 0; i < n; i++) {
+        if (!isAsciiWsByte(chunk[i]!)) {
+          firstNonWs = pos + i;
+          break;
+        }
+      }
+      pos += n;
+    }
+
+    if (firstNonWs < 0) {
+      return { header: [""], dataStartOffset: fileSize };
+    }
+
+    const headerChunks: Buffer[] = [];
+    let readPos = firstNonWs;
+    let dataStartOffset = fileSize;
+
+    while (readPos < fileSize) {
+      const n = fs.readSync(fd, chunk, 0, chunk.length, readPos);
+      if (n <= 0) break;
+      const nlIdx = chunk.indexOf(10, 0);
+      if (nlIdx >= 0 && nlIdx < n) {
+        let end = nlIdx;
+        if (end > 0 && chunk[end - 1] === 13) end--;
+        if (end > 0) headerChunks.push(Buffer.from(chunk.subarray(0, end)));
+        dataStartOffset = readPos + nlIdx + 1;
+        break;
+      }
+      headerChunks.push(Buffer.from(chunk.subarray(0, n)));
+      readPos += n;
+    }
+
+    let headerBuf = headerChunks.length === 1 ? headerChunks[0]! : Buffer.concat(headerChunks);
+    // Strip trailing \r or trailing whitespace when header is the only line without trailing \n
+    let hEnd = headerBuf.length;
+    if (dataStartOffset === fileSize) {
+      while (hEnd > 0 && isAsciiWsByte(headerBuf[hEnd - 1]!)) hEnd--;
+    } else if (hEnd > 0 && headerBuf[hEnd - 1] === 13) {
+      hEnd--;
+    }
+    if (hEnd !== headerBuf.length) headerBuf = headerBuf.subarray(0, hEnd);
+
+    const header = parseCsvRow(headerBuf.toString("utf-8")).map((c) => c.trim());
+    return { header, dataStartOffset };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function countCsvDataRows(csvPath: string, dataStartOffset?: number): number {
+  const startOffset = dataStartOffset !== undefined ? dataStartOffset : readOmcCsvHeader(csvPath).dataStartOffset;
+  const fd = fs.openSync(csvPath, "r");
+  try {
+    const fileSize = fs.fstatSync(fd).size;
+    if (startOffset >= fileSize) return 0;
+    const bufSize = Math.min(4 * 1024 * 1024, Math.max(64 * 1024, fileSize - startOffset + 1));
+    const buf = Buffer.allocUnsafe(bufSize);
+    let pos = startOffset;
+    let totalNewlines = 0;
+    let trailingWsNewlines = 0;
+    let sawNonWsAfterLastNl = false;
+
+    while (pos < fileSize) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos);
+      if (n <= 0) break;
+      for (let i = 0; i < n; i++) {
+        const b = buf[i]!;
+        if (b === 10) {
+          totalNewlines++;
+          if (sawNonWsAfterLastNl) {
+            sawNonWsAfterLastNl = false;
+            trailingWsNewlines = 0;
+          } else {
+            trailingWsNewlines++;
+          }
+        } else if (!isAsciiWsByte(b)) {
+          sawNonWsAfterLastNl = true;
+          trailingWsNewlines = 0;
+        }
+      }
+      pos += n;
+    }
+    return totalNewlines - trailingWsNewlines + (sawNonWsAfterLastNl ? 1 : 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const POW10_EXACT = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+
+function parseAsciiNumberFast(buf: Buffer, start: number, end: number): number {
+  let s = start;
+  let e = end;
+  while (s < e && buf[s]! <= 32) s++;
+  while (e > s && buf[e - 1]! <= 32) e--;
+  if (s >= e) return 0;
+
+  let neg = false;
+  const first = buf[s]!;
+  if (first === 45 /* '-' */) {
+    neg = true;
+    s++;
+  } else if (first === 43 /* '+' */) {
+    s++;
+  }
+  if (s >= e) return NaN;
+
+  let mant = 0;
+  let sigDigits = 0;
+  let sawDot = false;
+  let fracDigits = 0;
+  let sawDigit = false;
+
+  for (let i = s; i < e; i++) {
+    const b = buf[i]!;
+    if (b >= 48 && b <= 57) {
+      sawDigit = true;
+      const d = b - 48;
+      if (sigDigits > 0 || d !== 0) {
+        sigDigits++;
+        if (sigDigits > 15) {
+          return Number(buf.toString("ascii", start, end));
+        }
+        mant = mant * 10 + d;
+      }
+      if (sawDot) {
+        fracDigits++;
+        if (fracDigits > 15) {
+          return Number(buf.toString("ascii", start, end));
+        }
+      }
+    } else if (b === 46 /* '.' */ && !sawDot) {
+      sawDot = true;
+    } else {
+      return Number(buf.toString("ascii", start, end));
+    }
+  }
+
+  if (!sawDigit) return NaN;
+  if (sigDigits === 0) return neg ? -0 : 0;
+  if (fracDigits === 0) return neg ? -mant : mant;
+  return (neg ? -mant : mant) / POW10_EXACT[fracDigits]!;
+}
+
+export function loadOmcCsvColumns(
+  csvPath: string,
+  dataStartOffset: number,
+  header: string[],
+  neededVars: Set<string>,
+  omcDataByVar: Map<string, number[]>,
+): number {
+  const newArrays = new Map<string, number[]>();
+  const targetColIndices: number[] = [];
+  const targetArrays: number[][] = [];
+
+  for (let c = 0; c < header.length; c++) {
+    const h = header[c]!;
+    if (neededVars.has(h) && !omcDataByVar.has(h)) {
+      let arr = newArrays.get(h);
+      if (!arr) {
+        arr = [];
+        newArrays.set(h, arr);
+      }
+      targetColIndices.push(c);
+      targetArrays.push(arr);
+    }
+  }
+  for (const [h, arr] of newArrays) {
+    omcDataByVar.set(h, arr);
+  }
+
+  const numWanted = targetColIndices.length;
+  if (numWanted === 0) {
+    return countCsvDataRows(csvPath, dataStartOffset);
+  }
+
+  const fd = fs.openSync(csvPath, "r");
+  try {
+    const fileSize = fs.fstatSync(fd).size;
+    if (dataStartOffset >= fileSize) return 0;
+
+    const initBufSize = Math.min(4 * 1024 * 1024, Math.max(64 * 1024, fileSize - dataStartOffset + 1));
+    let buf = Buffer.allocUnsafe(initBufSize);
+    let carry = 0;
+    let filePos = dataStartOffset;
+    let totalNewlines = 0;
+    let trailingWsNewlines = 0;
+    let sawNonWsAfterLastNl = false;
+    let pendingWsLines = 0;
+
+    const parseDataLine = (lineStart: number, lineEnd: number, isEofFragment: boolean) => {
+      if (lineStart === lineEnd) return;
+      let hasNonWs = false;
+      for (let i = lineStart; i < lineEnd; i++) {
+        if (!isAsciiWsByte(buf[i]!)) {
+          hasNonWs = true;
+          break;
+        }
+      }
+      if (!hasNonWs) {
+        if (!isEofFragment) {
+          pendingWsLines++;
+        }
+        return;
+      }
+
+      while (pendingWsLines > 0) {
+        pendingWsLines--;
+        for (let k = 0; k < numWanted; k++) {
+          targetArrays[k]!.push(targetColIndices[k] === 0 ? 0 : (undefined as unknown as number));
+        }
+      }
+
+      sawNonWsAfterLastNl = true;
+      trailingWsNewlines = 0;
+
+      let colIdx = 0;
+      let cellStart = lineStart;
+      let wIdx = 0;
+      let nextWanted = targetColIndices[0]!;
+      let hitQuote = false;
+
+      for (let pos = lineStart; pos <= lineEnd; pos++) {
+        const b = pos < lineEnd ? buf[pos]! : 44; // sentinel ',' at lineEnd
+        if (b === 34) {
+          hitQuote = true;
+          break;
+        }
+        if (b === 44) {
+          if (colIdx === nextWanted) {
+            targetArrays[wIdx]!.push(parseAsciiNumberFast(buf, cellStart, pos));
+            wIdx++;
+            if (wIdx === numWanted) {
+              break;
+            }
+            nextWanted = targetColIndices[wIdx]!;
+          }
+          colIdx++;
+          cellStart = pos + 1;
+        }
+      }
+
+      if (hitQuote) {
+        const rawLine = buf.toString("utf-8", lineStart, lineEnd);
+        const rawCells = parseCsvRow(rawLine);
+        for (let k = wIdx; k < numWanted; k++) {
+          const c = targetColIndices[k]!;
+          targetArrays[k]!.push(c < rawCells.length ? Number(rawCells[c]!) : (undefined as unknown as number));
+        }
+      } else if (wIdx < numWanted) {
+        for (let k = wIdx; k < numWanted; k++) {
+          targetArrays[k]!.push(undefined as unknown as number);
+        }
+      }
+    };
+
+    while (true) {
+      const bytesRead = filePos < fileSize ? fs.readSync(fd, buf, carry, buf.length - carry, filePos) : 0;
+      filePos += bytesRead;
+      const totalLen = carry + bytesRead;
+      if (totalLen === 0) break;
+
+      const isEof = bytesRead === 0 || filePos >= fileSize;
+      let lineStart = 0;
+      while (lineStart < totalLen) {
+        const nlPos = buf.indexOf(10, lineStart);
+        if (nlPos < 0 || nlPos >= totalLen) {
+          break;
+        }
+        let lineEnd = nlPos;
+        if (lineEnd > lineStart && buf[lineEnd - 1] === 13) {
+          lineEnd--;
+        }
+        parseDataLine(lineStart, lineEnd, false);
+        totalNewlines++;
+        if (sawNonWsAfterLastNl) {
+          sawNonWsAfterLastNl = false;
+          trailingWsNewlines = 0;
+        } else {
+          trailingWsNewlines++;
+        }
+        lineStart = nlPos + 1;
+      }
+
+      const remaining = totalLen - lineStart;
+      if (isEof) {
+        if (remaining > 0) {
+          let lineEnd = totalLen;
+          if (lineEnd > lineStart && buf[lineEnd - 1] === 13) {
+            lineEnd--;
+          }
+          parseDataLine(lineStart, lineEnd, true);
+        }
+        break;
+      }
+
+      if (remaining === buf.length) {
+        // Line exceeds current buffer capacity; double buffer and continue reading
+        const bigger = Buffer.allocUnsafe(buf.length * 2);
+        buf.copy(bigger, 0, 0, totalLen);
+        buf = bigger;
+        carry = totalLen;
+      } else {
+        if (remaining > 0) {
+          buf.copy(buf, 0, lineStart, totalLen);
+        }
+        carry = remaining;
+      }
+    }
+
+    return totalNewlines - trailingWsNewlines + (sawNonWsAfterLastNl ? 1 : 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function runOmcSimulate(
   task: WorkerTask,
   startTime: number,
@@ -496,7 +862,7 @@ function runOmcSimulate(
   durationMs: number;
   cpuMs?: number;
   peakMemoryMB?: number;
-  csvContent?: string;
+  csvPath?: string;
   error?: string;
 } {
   const omcSimCacheDir = path.join(task.cacheDir, "omc", task.version, "sim");
@@ -505,7 +871,6 @@ function runOmcSimulate(
   const metaFile = path.join(omcSimCacheDir, `${task.modelFqn}.meta.json`);
 
   if (!task.forceOmc && fs.existsSync(cacheFile)) {
-    const csvContent = fs.readFileSync(cacheFile, "utf-8");
     let meta: { durationMs: number; cpuMs?: number; peakMemoryMB?: number; intervals?: number } = { durationMs: 0 };
     if (fs.existsSync(metaFile)) {
       try {
@@ -514,9 +879,13 @@ function runOmcSimulate(
         // ignore
       }
     }
-    const cachedSteps = csvContent.trim().split("\n").length - 1;
-    const isIntervalMismatch =
-      meta.intervals !== undefined ? meta.intervals !== intervals : Math.abs(cachedSteps - intervals) > 50;
+    let isIntervalMismatch: boolean;
+    if (meta.intervals !== undefined) {
+      isIntervalMismatch = meta.intervals !== intervals;
+    } else {
+      const cachedSteps = countCsvDataRows(cacheFile);
+      isIntervalMismatch = Math.abs(cachedSteps - intervals) > 50;
+    }
     if (!isIntervalMismatch) {
       return {
         success: true,
@@ -524,7 +893,7 @@ function runOmcSimulate(
         durationMs: meta.durationMs,
         cpuMs: meta.cpuMs,
         peakMemoryMB: meta.peakMemoryMB,
-        csvContent,
+        csvPath: cacheFile,
       };
     }
   }
@@ -554,10 +923,9 @@ end if;
 
     const csvPath = path.join(tmpDir, `${task.modelFqn}_res.csv`);
     if (fs.existsSync(csvPath)) {
-      const csvContent = fs.readFileSync(csvPath, "utf-8");
-      fs.writeFileSync(cacheFile, csvContent, "utf-8");
+      fs.copyFileSync(csvPath, cacheFile);
       fs.writeFileSync(metaFile, JSON.stringify({ durationMs, cpuMs, peakMemoryMB, intervals }), "utf-8");
-      return { success: true, cached: false, durationMs, cpuMs, peakMemoryMB, csvContent };
+      return { success: true, cached: false, durationMs, cpuMs, peakMemoryMB, csvPath: cacheFile };
     }
 
     const err = omcRes.stdout.includes("OMC_ERROR:")
@@ -1327,7 +1695,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
 
   // 1. Run OMC simulation
   const omcSim = runOmcSimulate(task, startTime, stopTime, intervals);
-  if (!omcSim.success || !omcSim.csvContent) {
+  if (!omcSim.success || !omcSim.csvPath) {
     return {
       omc: { success: false, cached: omcSim.cached, durationMs: omcSim.durationMs, stepCount: 0, error: omcSim.error },
       modelscript: { success: false, durationMs: 0, stepCount: 0 },
@@ -1335,51 +1703,34 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
     };
   }
 
-  // 2. Parse OMC CSV (RFC-4180 quote-aware so matrix headers like "gear.lossTable[1,1]" don't shift columns)
-  const parseCsvRow = (line: string): string[] => {
-    const fields: string[] = [];
-    let cur = "";
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]!;
-      if (inQuotes) {
-        if (ch === '"') {
-          if (i + 1 < line.length && line[i + 1] === '"') {
-            cur += '"';
-            i++;
-          } else {
-            inQuotes = false;
-          }
-        } else {
-          cur += ch;
-        }
-      } else if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ",") {
-        fields.push(cur);
-        cur = "";
-      } else {
-        cur += ch;
+  // 2. Read ONLY OMC CSV header first; defer scanning data columns to only needed states
+  const csvPath = omcSim.csvPath;
+  const { header, dataStartOffset } = readOmcCsvHeader(csvPath);
+  const headerSet = new Set(header);
+  const omcDataByVar = new Map<string, number[]>();
+  let cachedStepCount: number | null = null;
+  const getOmcStepCount = (): number => {
+    if (cachedStepCount === null) {
+      cachedStepCount = countCsvDataRows(csvPath, dataStartOffset);
+    }
+    return cachedStepCount;
+  };
+  const ensureOmcColumnsLoaded = (stateNames: string[]): void => {
+    const needed = new Set<string>();
+    if (headerSet.has("time") && !omcDataByVar.has("time")) {
+      needed.add("time");
+    }
+    for (let i = 0; i < stateNames.length; i++) {
+      const name = stateNames[i]!;
+      if (headerSet.has(name) && !omcDataByVar.has(name)) {
+        needed.add(name);
       }
     }
-    fields.push(cur);
-    return fields;
-  };
-
-  const lines = omcSim.csvContent.trim().split(/\r?\n/);
-  const header = parseCsvRow(lines[0] ?? "").map((c) => c.trim());
-  const omcDataByVar = new Map<string, number[]>();
-  for (const h of header) omcDataByVar.set(h, []);
-
-  for (let i = 1; i < lines.length; i++) {
-    const rawLine = lines[i];
-    if (!rawLine) continue;
-    const rawCells = rawLine.includes('"') ? parseCsvRow(rawLine) : rawLine.split(",");
-    const row = rawCells.map(Number);
-    for (let c = 0; c < header.length; c++) {
-      omcDataByVar.get(header[c]!)?.push(row[c]!);
+    if (needed.size > 0) {
+      const steps = loadOmcCsvColumns(csvPath, dataStartOffset, header, needed, omcDataByVar);
+      if (cachedStepCount === null) cachedStepCount = steps;
     }
-  }
+  };
 
   // Non-simulatable utility/bus/record/function models emit only "time" in OMC CSV
   const nonTimeOmcVars = header.filter((h) => h && h !== "time");
@@ -1391,7 +1742,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
         durationMs: omcSim.durationMs,
         cpuMs: omcSim.cpuMs,
         peakMemoryMB: omcSim.peakMemoryMB,
-        stepCount: lines.length - 1,
+        stepCount: getOmcStepCount(),
       },
       modelscript: {
         success: true,
@@ -1421,7 +1772,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
         durationMs: omcSim.durationMs,
         cpuMs: omcSim.cpuMs,
         peakMemoryMB: omcSim.peakMemoryMB,
-        stepCount: lines.length - 1,
+        stepCount: getOmcStepCount(),
       },
       modelscript: {
         success: false,
@@ -1442,7 +1793,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
   }
 
   // Prepare OMC time interpolation & trajectory evaluator (shared across solver validation & final metrics)
-  const omcTimes = omcDataByVar.get("time");
+  let omcTimes: number[] | undefined;
   const getInterpolatedOmc = (vals: number[], t: number, msVal?: number): number | undefined => {
     if (!omcTimes || omcTimes.length === 0) return undefined;
     if (t < omcTimes[0] - 1e-9) return vals[0];
@@ -1539,6 +1890,8 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
   };
 
   const evaluateTrajectoryComparison = (res: any) => {
+    ensureOmcColumnsLoaded(res.states || []);
+    omcTimes = omcDataByVar.get("time");
     let maxRelErr = 0;
     let maxVarName = "";
     let totalSqErr = 0;
@@ -1713,7 +2066,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
         durationMs: omcSim.durationMs,
         cpuMs: omcSim.cpuMs,
         peakMemoryMB: omcSim.peakMemoryMB,
-        stepCount: lines.length - 1,
+        stepCount: getOmcStepCount(),
       },
       modelscript: {
         success: false,
@@ -1783,7 +2136,7 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
       durationMs: omcSim.durationMs,
       cpuMs: omcSim.cpuMs,
       peakMemoryMB: omcSim.peakMemoryMB,
-      stepCount: lines.length - 1,
+      stepCount: getOmcStepCount(),
     },
     modelscript: {
       success: true,
@@ -2353,27 +2706,29 @@ async function runTask(task: WorkerTask): Promise<WorkerResult> {
 
 // ── Standard Input / Output IPC (Supports Persistent Multi-Task Pool) ─────────
 
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
-(async () => {
-  try {
-    for await (const line of rl) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const task: WorkerTask = JSON.parse(trimmed);
-      const result = await runTask(task);
-      if (typeof globalThis.gc === "function") {
-        try {
-          globalThis.gc();
-        } catch {
-          // ignore
+  (async () => {
+    try {
+      for await (const line of rl) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const task: WorkerTask = JSON.parse(trimmed);
+        const result = await runTask(task);
+        if (typeof globalThis.gc === "function") {
+          try {
+            globalThis.gc();
+          } catch {
+            // ignore
+          }
         }
+        process.stdout.write(JSON.stringify(result) + "\n");
       }
-      process.stdout.write(JSON.stringify(result) + "\n");
+      process.exit(0);
+    } catch (err: any) {
+      console.error("Worker fatal error:", err);
+      process.exit(1);
     }
-    process.exit(0);
-  } catch (err: any) {
-    console.error("Worker fatal error:", err);
-    process.exit(1);
-  }
-})();
+  })();
+}

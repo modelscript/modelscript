@@ -504,6 +504,46 @@ describe("MCP Server Security & Honesty Hardening", () => {
       }
     });
 
+    it("confines NodeFileSystem to process.cwd() by default unless allowUnconfined or MSX_MCP_ALLOW_UNCONFINED_FS=1 is set", () => {
+      const prevWsRoot = process.env["MSX_MCP_WORKSPACE_ROOT"];
+      const prevUnconfined = process.env["MSX_MCP_ALLOW_UNCONFINED_FS"];
+      delete process.env["MSX_MCP_WORKSPACE_ROOT"];
+      delete process.env["MSX_MCP_ALLOW_UNCONFINED_FS"];
+
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-default-confine-"));
+      const outsideFile = path.join(tmpDir, "outside.mo");
+      fs.writeFileSync(outsideFile, "model Outside end Outside;", "utf-8");
+
+      try {
+        const defaultFs = new NodeFileSystem();
+        // Relative ../ traversal and absolute paths outside process.cwd() are blocked by default
+        assert.throws(() => defaultFs.read("../escape.mo"), /Access denied/);
+        assert.throws(() => defaultFs.readBinary("../escape.mo"), /Access denied/);
+        assert.throws(() => defaultFs.readdir(".."), /Access denied/);
+        assert.throws(() => defaultFs.stat("../escape.mo"), /Access denied/);
+        assert.throws(() => defaultFs.read(outsideFile), /Access denied/);
+
+        // Explicit allowUnconfined: true opts out when no workspace root is configured
+        const unconfinedFs = new NodeFileSystem({ allowUnconfined: true });
+        assert.equal(unconfinedFs.read(outsideFile), "model Outside end Outside;");
+
+        // MSX_MCP_ALLOW_UNCONFINED_FS=1 also opts out when no workspace root is configured
+        process.env["MSX_MCP_ALLOW_UNCONFINED_FS"] = "1";
+        assert.equal(defaultFs.read(outsideFile), "model Outside end Outside;");
+
+        // Explicit workspaceRoot still confines even if allowUnconfined / env opt-out is set
+        const explicitRoot = fs.mkdtempSync(path.join(tmpDir, "scoped-"));
+        const confinedEvenWithOptOut = new NodeFileSystem({ workspaceRoot: explicitRoot, allowUnconfined: true });
+        assert.throws(() => confinedEvenWithOptOut.read(outsideFile), /Access denied/);
+      } finally {
+        if (prevWsRoot === undefined) delete process.env["MSX_MCP_WORKSPACE_ROOT"];
+        else process.env["MSX_MCP_WORKSPACE_ROOT"] = prevWsRoot;
+        if (prevUnconfined === undefined) delete process.env["MSX_MCP_ALLOW_UNCONFINED_FS"];
+        else process.env["MSX_MCP_ALLOW_UNCONFINED_FS"] = prevUnconfined;
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
     it("modelica_flatten uses os.tmpdir() with cleanup and writes nothing to process.cwd()/.cache/flatten", async () => {
       const cacheFlattenDir = path.resolve(".cache/flatten");
       const existedBefore = fs.existsSync(cacheFlattenDir);

@@ -1,9 +1,9 @@
 ---
-title: "DIgSILENT PowerFactory-Compatible Grid Modeling (.dz, .pfd, .dsl)"
-description: "The @modelscript/powerfactory language package provides native support for DIgSILENT PowerFactory-compatible project archives (.dz), ASCII/XML exports (.pfd, .xml), and DIgSILENT Simulation Language (.dsl) dynamic control blocks."
+title: "PowerFactory-Compatible Grid Modeling (.dz, .pfd, .dsl)"
+description: "The @modelscript/powerfactory language package provides native support for PowerFactory-compatible project archives (.dz), ASCII/XML exports (.pfd, .xml), and DSL (.dsl) dynamic control blocks."
 ---
 
-# DIgSILENT PowerFactory-Compatible Grid Modeling (`.dz`, `.pfd`, `.dsl`)
+# PowerFactory-Compatible Grid Modeling (`.dz`, `.pfd`, `.dsl`)
 
 The `@modelscript/powerfactory` language package (`languages/powerfactory`) provides native support for **DIgSILENT PowerFactory-compatible** project archives (`.dz`), database exports (`.pfd`, `.xml`), and **DIgSILENT Simulation Language (`.dsl`)** dynamic block definitions. It delivers node-breaker to bus-branch topology reduction, pre-flight electrical validation (`PF1001`–`PF1008`), AC/DC Optimal Power Flow (`solvePowerFactoryOpf`), Quasi-Dynamic Simulation (`solvePowerFactoryQdsl`), harmonic load flow, IEC 60909 short-circuit analysis, Sparse Arnoldi small-signal modal analysis, IEEE 738 Dynamic Line Rating (DLR), Single-Line Diagram (SLD) rendering (`IntGrf` / `SetDesktop`), and cross-domain projections to **PSS/E** and **Modelica (OpenIPSL)**.
 

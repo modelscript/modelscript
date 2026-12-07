@@ -91,6 +91,16 @@ export interface TornExecutionPlan {
   scratchOrigVals?: Float64Array | undefined;
 }
 
+export interface CompiledSparseJacobian {
+  m: number;
+  colPtr: Int32Array;
+  rowIndices: Int32Array;
+  constValues: Float64Array;
+  dynamicCount: number;
+  evalConst?: ((env: Float64Array, values: Float64Array) => void) | undefined;
+  evalDynamic: (env: Float64Array, x: Float64Array, R: Float64Array, values: Float64Array) => void;
+}
+
 export type SystemExecutionBlock = Extract<ArenaExecutionBlock, { type: "system" }> & {
   _varNameIds?: Int32Array | undefined;
   _resExprIds?: Int32Array | undefined;
@@ -99,6 +109,7 @@ export type SystemExecutionBlock = Extract<ArenaExecutionBlock, { type: "system"
   _hasBoolVars?: boolean | undefined;
   _compiledResiduals?: ((env: Float64Array, x: Float64Array, R: Float64Array) => number) | undefined;
   _compiledJacobian?: ((env: Float64Array, x: Float64Array, R: Float64Array, J: Float64Array) => void) | undefined;
+  _compiledSparseJacobian?: CompiledSparseJacobian | undefined;
   _isLinearSystem?: boolean | undefined;
   _isJacInvariantBetweenEvents?: boolean | undefined;
   _cachedFactJ?: Float64Array | undefined;
@@ -247,6 +258,8 @@ export interface ArenaSimulateOptions {
   initialStateOverrides?: Map<string, number> | undefined;
   /** Abort signal for cooperative cancellation. */
   signal?: AbortSignal | undefined;
+  /** Optional wall-clock time budget in milliseconds for adaptive solvers (e.g. dopri5, auto). */
+  maxWallMs?: number | undefined;
   /** Optional FMU co-simulation subsystem registry for hybrid simulation. */
   fmuRegistry?: FmuSubsystemRegistry | undefined;
   /** Optional custom FMU subsystem loader hook (resolves external binaries/participants). */

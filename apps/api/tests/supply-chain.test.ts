@@ -201,4 +201,107 @@ describe("Hybrid Multi-Tier Supply Chain & Sourcing Service", () => {
       }
     }
   });
+
+  it("rejects live-mode HTTP/network failures and returns [] on 0 results instead of fabricating mock quotes", async () => {
+    const origFetch = globalThis.fetch;
+    const prevFallback = process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"];
+    delete process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"];
+
+    try {
+      const mouserLive = new MouserConnector({ apiKey: "mouser-live-key" });
+      const digiKeyLive = new DigiKeyConnector({ clientId: "dk-id", clientSecret: "dk-secret" });
+      const nexarLive = new NexarConnector({ clientId: "nx-id", clientSecret: "nx-secret" });
+
+      // 1. Keyless demo mode still returns mock quotes when mockMode is omitted
+      const keylessMouser = new MouserConnector({ apiKey: undefined });
+      const keylessQuotes = await keylessMouser.searchPart("STM32H743IIT6");
+      assert(keylessQuotes.length > 0);
+      assert.strictEqual(keylessQuotes[0]!.distributor, "Mouser");
+
+      // 2. HTTP 500 on upstream search / OAuth must reject (not return mock quotes)
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/oauth2/token") || url.includes("/connect/token")) {
+          return new Response(JSON.stringify({ access_token: "live-token", expires_in: 3600 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ error: "Upstream unavailable" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+
+      await assert.rejects(() => mouserLive.searchPart("STM32H743IIT6"), /HTTP 503/);
+      await assert.rejects(() => digiKeyLive.searchPart("STM32H743IIT6"), /HTTP 503/);
+      await assert.rejects(() => nexarLive.searchPart("STM32H743IIT6"), /HTTP 503/);
+
+      // Orchestrator returns [] when all live connectors fail (no fabricated mock quotes)
+      const liveOrchestrator = new SupplyChainOrchestrator({
+        nexarConnector: nexarLive,
+        digiKeyConnector: digiKeyLive,
+        mouserConnector: mouserLive,
+      });
+      const failedQuotes = await liveOrchestrator.getQuotesForPart("STM32H743IIT6");
+      assert.deepStrictEqual(failedQuotes, []);
+
+      // 3. OAuth failure must also reject (not silently fall back to mock quotes)
+      const digiKeyOauthFail = new DigiKeyConnector({ clientId: "dk-id", clientSecret: "dk-secret" });
+      const nexarOauthFail = new NexarConnector({ clientId: "nx-id", clientSecret: "nx-secret" });
+      globalThis.fetch = (async () => new Response("unauthorized", { status: 401 })) as typeof fetch;
+      await assert.rejects(
+        () => digiKeyOauthFail.searchPart("STM32H743IIT6"),
+        /OAuth token request failed with HTTP 401/,
+      );
+      await assert.rejects(
+        () => nexarOauthFail.searchPart("STM32H743IIT6"),
+        /OAuth token request failed with HTTP 401/,
+      );
+
+      // 4. Network errors must reject
+      globalThis.fetch = (async () => {
+        throw new Error("ECONNREFUSED");
+      }) as typeof fetch;
+      await assert.rejects(() => mouserLive.searchPart("STM32H743IIT6"), /ECONNREFUSED/);
+      await assert.rejects(() => digiKeyLive.searchPart("STM32H743IIT6"), /ECONNREFUSED/);
+      await assert.rejects(() => nexarLive.searchPart("STM32H743IIT6"), /ECONNREFUSED/);
+
+      // 5. HTTP 200 with 0 results must return [] (not mock quotes)
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/oauth2/token") || url.includes("/connect/token")) {
+          return new Response(JSON.stringify({ access_token: "live-token", expires_in: 3600 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("mouser.com")) {
+          return new Response(JSON.stringify({ SearchResults: { Parts: [] } }), { status: 200 });
+        }
+        if (url.includes("digikey.com")) {
+          return new Response(JSON.stringify({ Products: [] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ data: { supSearchMpn: { results: [] } } }), { status: 200 });
+      }) as typeof fetch;
+
+      assert.deepStrictEqual(await mouserLive.searchPart("UNKNOWN-MPN"), []);
+      assert.deepStrictEqual(await digiKeyLive.searchPart("UNKNOWN-MPN"), []);
+      assert.deepStrictEqual(await nexarLive.searchPart("UNKNOWN-MPN"), []);
+
+      // 6. Explicit MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK=1 restores fallback on failure
+      process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"] = "1";
+      globalThis.fetch = (async () => new Response("bad gateway", { status: 502 })) as typeof fetch;
+      const fallbackMouser = await mouserLive.searchPart("STM32H743IIT6");
+      const fallbackDigiKey = await digiKeyLive.searchPart("STM32H743IIT6");
+      const fallbackNexar = await nexarLive.searchPart("STM32H743IIT6");
+      assert.strictEqual(fallbackMouser[0]!.distributor, "Mouser");
+      assert.strictEqual(fallbackDigiKey[0]!.distributor, "DigiKey");
+      assert.strictEqual(fallbackNexar[0]!.distributor, "OctopartAggregated");
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevFallback === undefined) delete process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"];
+      else process.env["MSX_SUPPLY_CHAIN_ALLOW_MOCK_FALLBACK"] = prevFallback;
+    }
+  });
 });

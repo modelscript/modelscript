@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type DomainBox, Interval, solveSBB } from "../../analysis/wasm_interval.js";
+import { Interval, solveSBB, type DomainBox } from "../../analysis/wasm_interval.js";
 import { StaticTapeBuilder, TapeOpKind } from "../../autodiff/wasm_tape.js";
+import {
+  sparseLuAnalyze,
+  sparseLuFactor,
+  sparseLuRefactorize,
+  sparseLuSolve,
+  SparseTripletBuilder,
+  type SparseCCSMatrix,
+  type SparseLU,
+} from "../../solvers/sparse_lu.js";
 import { luFactorFlat, luSolveFlat } from "../../solvers/wasm_gaussian.js";
-import { DAEBuilder } from "../wasm_dae.js";
+import { DAEBuilder, getDefaultWasmExports } from "../wasm_dae.js";
 import {
   evaluateInitJacobianEntry,
   extractVariableBoundsAndNominal,
@@ -14,6 +23,165 @@ import {
 import type { ArenaInitSolverResult, VariableBoundsAndNominal } from "./types.js";
 
 const MAX_SCALED_STEP = 50.0;
+
+interface InitSparseJacobian {
+  ccsMatrix: SparseCCSMatrix;
+  rowCols: Int32Array[];
+  rowCcsPos: Int32Array[];
+  analysis: SparseLU | null;
+}
+
+function buildInitSparseJacobian(sparsityPattern: Set<number>[], nSolve: number): InitSparseJacobian {
+  const colCounts = new Int32Array(nSolve);
+  let totalNnz = 0;
+
+  for (let i = 0; i < nSolve; i++) {
+    const pattern = sparsityPattern[i]!;
+    for (const j of pattern) {
+      if (j >= 0 && j < nSolve) {
+        colCounts[j] = (colCounts[j] ?? 0) + 1;
+        totalNnz++;
+      }
+    }
+  }
+
+  const colPtr = new Int32Array(nSolve + 1);
+  for (let j = 0; j < nSolve; j++) {
+    colPtr[j + 1] = colPtr[j]! + colCounts[j]!;
+  }
+
+  const writePtr = new Int32Array(colPtr.subarray(0, nSolve));
+  const rowIndices = new Int32Array(totalNnz);
+  const rowCols: Int32Array[] = new Array(nSolve);
+  const rowCcsPos: Int32Array[] = new Array(nSolve);
+
+  for (let i = 0; i < nSolve; i++) {
+    const pattern = sparsityPattern[i]!;
+    const cols: number[] = [];
+    for (const j of pattern) {
+      if (j >= 0 && j < nSolve) cols.push(j);
+    }
+    const rCols = new Int32Array(cols.length);
+    const rPos = new Int32Array(cols.length);
+
+    for (let k = 0; k < cols.length; k++) {
+      const j = cols[k]!;
+      const pos = writePtr[j]!;
+      writePtr[j] = pos + 1;
+      rowIndices[pos] = i;
+      rCols[k] = j;
+      rPos[k] = pos;
+    }
+
+    rowCols[i] = rCols;
+    rowCcsPos[i] = rPos;
+  }
+
+  return {
+    ccsMatrix: {
+      nRows: nSolve,
+      nCols: nSolve,
+      colPtr,
+      rowIndices,
+      values: new Float64Array(totalNnz),
+      nnz: totalNnz,
+    },
+    rowCols,
+    rowCcsPos,
+    analysis: null,
+  };
+}
+
+function isSparseStepValid(du: Float64Array, rhs: Float64Array, nSolve: number): boolean {
+  let maxRhs = 0;
+  for (let i = 0; i < nSolve; i++) {
+    const av = Math.abs(rhs[i] ?? 0);
+    if (av > maxRhs) maxRhs = av;
+  }
+  const bound = 1e10 * Math.max(1.0, maxRhs);
+  for (let i = 0; i < nSolve; i++) {
+    const v = du[i] ?? 0;
+    if (!Number.isFinite(v) || Math.abs(v) > bound) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Solves the sparse row-equilibrated Tikhonov / Levenberg-Marquardt normal equations
+ * `(J^T J + lambda * max(diag(J^T J), 1)) * du = -J^T r` via sparse LU.
+ */
+function solveSparseTikhonov(
+  sparseJac: InitSparseJacobian,
+  R: Float64Array,
+  rowScale: Float64Array,
+  nSolve: number,
+  lambda: number,
+  outDu: Float64Array,
+): boolean {
+  let work = 0;
+  for (let k = 0; k < nSolve; k++) {
+    const len = sparseJac.rowCols[k]!.length;
+    work += len * len;
+  }
+  if (work > 5_000_000) return false;
+
+  const tb = new SparseTripletBuilder(nSolve, nSolve, Math.max(64, work));
+  const jtr = new Float64Array(nSolve);
+  const diag = new Float64Array(nSolve);
+  const jacVals = sparseJac.ccsMatrix.values;
+
+  for (let k = 0; k < nSolve; k++) {
+    const rCols = sparseJac.rowCols[k]!;
+    const rPos = sparseJac.rowCcsPos[k]!;
+    const rkScaled = (R[k] ?? 0) * (rowScale[k] ?? 1.0);
+    const len = rCols.length;
+    for (let a = 0; a < len; a++) {
+      const i = rCols[a]!;
+      const Jki = jacVals[rPos[a]!]!;
+      if (Jki === 0) continue;
+      jtr[i] = (jtr[i] ?? 0) - Jki * rkScaled;
+      diag[i] = (diag[i] ?? 0) + Jki * Jki;
+      for (let c = 0; c < len; c++) {
+        const j = rCols[c]!;
+        const Jkj = jacVals[rPos[c]!]!;
+        if (Jkj !== 0) {
+          tb.add(i, j, Jki * Jkj);
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < nSolve; i++) {
+    tb.add(i, i, lambda * Math.max(diag[i] ?? 0, 1.0));
+  }
+
+  const M = tb.toCCS(0);
+  const lu = sparseLuFactor(M, { allowPerturbation: false }) ?? sparseLuFactor(M, { allowPerturbation: true });
+  if (!lu) return false;
+  sparseLuSolve(lu, jtr, outDu);
+  return true;
+}
+
+function materializeDenseFromSparse(
+  sparseJac: InitSparseJacobian,
+  rowScale: Float64Array,
+  nSolve: number,
+): Float64Array {
+  const flatJ = new Float64Array(nSolve * nSolve);
+  for (let i = 0; i < nSolve; i++) {
+    const rs = rowScale[i] ?? 1.0;
+    const invRs = rs !== 0 ? 1.0 / rs : 1.0;
+    const rCols = sparseJac.rowCols[i]!;
+    const rPos = sparseJac.rowCcsPos[i]!;
+    const rowOffset = i * nSolve;
+    for (let k = 0; k < rCols.length; k++) {
+      flatJ[rowOffset + rCols[k]!] = sparseJac.ccsMatrix.values[rPos[k]!]! * invRs;
+    }
+  }
+  return flatJ;
+}
 
 export function runSbbFallback(
   arena: DAEBuilder,
@@ -207,11 +375,20 @@ export function runNewton(
     return false;
   }
 
+  let nnz = 0;
+  for (let i = 0; i < nSolve; i++) {
+    nnz += sparsityPattern[i]?.size ?? 0;
+  }
+  const useSparse = nSolve >= 48 && nnz > 0 && nnz < nSolve * nSolve * 0.25 && Boolean(getDefaultWasmExports());
+  const sparseJac = useSparse ? buildInitSparseJacobian(sparsityPattern, nSolve) : null;
+  const scaledNegR = useSparse ? new Float64Array(nSolve) : null;
+  const sparseDu = useSparse ? new Float64Array(nSolve) : null;
+
   let lmLambda = 1e-4;
   let lastStepAccepted = false;
   const newtonStartMs = Date.now();
   const R = new Float64Array(nSolve);
-  const flatJ = new Float64Array(nSolve * nSolve);
+  let flatJ: Float64Array | null = useSparse ? null : new Float64Array(nSolve * nSolve);
   const rowScale = new Float64Array(nSolve);
   const negR = new Float64Array(nSolve);
   const dz = new Float64Array(nSolve);
@@ -250,32 +427,70 @@ export function runNewton(
       return true;
     }
 
-    flatJ.fill(0);
-    for (let i = 0; i < nSolve; i++) {
-      const pattern = sparsityPattern[i] as Set<number>;
-      const jRow = jacobianExprIds[i];
-      const rowOffset = i * nSolve;
-      let rowMax = 0;
-      if (jRow) {
-        for (const j of pattern) {
-          const jExprId = jRow[j] ?? -1;
-          const val = evaluateInitJacobianEntry(
-            arena,
-            residualExprIds[i] ?? -1,
-            jExprId,
-            unknownList[j] ?? -1,
-            R[i] ?? 0,
-            result.valuesByStringId,
-          );
-          const nom = varBounds[j]?.nominal ?? 1.0;
-          const scaled = val * nom;
-          const safeVal = Number.isFinite(scaled) ? scaled : 0;
-          flatJ[rowOffset + j] = safeVal;
-          const av = Math.abs(safeVal);
-          if (av > rowMax) rowMax = av;
+    if (sparseJac && scaledNegR && sparseDu) {
+      sparseJac.ccsMatrix.values.fill(0);
+      for (let i = 0; i < nSolve; i++) {
+        const rCols = sparseJac.rowCols[i]!;
+        const rPos = sparseJac.rowCcsPos[i]!;
+        const jRow = jacobianExprIds[i];
+        let rowMax = 0;
+        if (jRow) {
+          for (let k = 0; k < rCols.length; k++) {
+            const j = rCols[k]!;
+            const jExprId = jRow[j] ?? -1;
+            const val = evaluateInitJacobianEntry(
+              arena,
+              residualExprIds[i] ?? -1,
+              jExprId,
+              unknownList[j] ?? -1,
+              R[i] ?? 0,
+              result.valuesByStringId,
+            );
+            const nom = varBounds[j]?.nominal ?? 1.0;
+            const scaled = val * nom;
+            const safeVal = Number.isFinite(scaled) ? scaled : 0;
+            sparseJac.ccsMatrix.values[rPos[k]!] = safeVal;
+            const av = Math.abs(safeVal);
+            if (av > rowMax) rowMax = av;
+          }
+        }
+        const rs = rowMax > 1e-12 ? 1.0 / rowMax : 1.0;
+        rowScale[i] = rs;
+        if (rs !== 1.0) {
+          for (let k = 0; k < rPos.length; k++) {
+            const pos = rPos[k]!;
+            sparseJac.ccsMatrix.values[pos] = sparseJac.ccsMatrix.values[pos]! * rs;
+          }
         }
       }
-      rowScale[i] = rowMax > 1e-12 ? 1.0 / rowMax : 1.0;
+    } else if (flatJ) {
+      flatJ.fill(0);
+      for (let i = 0; i < nSolve; i++) {
+        const pattern = sparsityPattern[i] as Set<number>;
+        const jRow = jacobianExprIds[i];
+        const rowOffset = i * nSolve;
+        let rowMax = 0;
+        if (jRow) {
+          for (const j of pattern) {
+            const jExprId = jRow[j] ?? -1;
+            const val = evaluateInitJacobianEntry(
+              arena,
+              residualExprIds[i] ?? -1,
+              jExprId,
+              unknownList[j] ?? -1,
+              R[i] ?? 0,
+              result.valuesByStringId,
+            );
+            const nom = varBounds[j]?.nominal ?? 1.0;
+            const scaled = val * nom;
+            const safeVal = Number.isFinite(scaled) ? scaled : 0;
+            flatJ[rowOffset + j] = safeVal;
+            const av = Math.abs(safeVal);
+            if (av > rowMax) rowMax = av;
+          }
+        }
+        rowScale[i] = rowMax > 1e-12 ? 1.0 / rowMax : 1.0;
+      }
     }
 
     let scaledNorm = 0;
@@ -285,26 +500,69 @@ export function runNewton(
 
     for (let i = 0; i < nSolve; i++) negR[i] = -(R[i] ?? 0);
 
-    const linSol = solveLinearOrTikhonov(flatJ, negR, nSolve, Math.min(lmLambda, 1e-10));
-    const du = linSol.solution;
-
-    let dzFinite = true;
-    let maxAbsDu = 0;
-    for (let j = 0; j < nSolve; j++) {
-      const uStep = du[j] ?? 0;
-      if (!Number.isFinite(uStep)) {
-        dzFinite = false;
-        break;
+    let du: Float64Array;
+    if (sparseJac && scaledNegR && sparseDu) {
+      for (let i = 0; i < nSolve; i++) {
+        scaledNegR[i] = negR[i]! * (rowScale[i] ?? 1.0);
       }
-      if (Math.abs(uStep) > maxAbsDu) maxAbsDu = Math.abs(uStep);
-      const nom = varBounds[j]?.nominal ?? 1.0;
-      const step = uStep * nom;
-      dz[j] = step;
-      if (!Number.isFinite(step)) {
-        dzFinite = false;
-        break;
+      let sparseOk = false;
+      try {
+        if (sparseJac.analysis) {
+          if (sparseLuRefactorize(sparseJac.ccsMatrix, sparseJac.analysis)) {
+            sparseLuSolve(sparseJac.analysis, scaledNegR, sparseDu);
+            if (isSparseStepValid(sparseDu, scaledNegR, nSolve)) {
+              sparseOk = true;
+            } else {
+              sparseJac.analysis = null;
+            }
+          } else {
+            sparseJac.analysis = null;
+          }
+        }
+        if (!sparseOk) {
+          const analyzed = sparseLuAnalyze(sparseJac.ccsMatrix, { allowPerturbation: false });
+          if (analyzed) {
+            sparseLuSolve(analyzed, scaledNegR, sparseDu);
+            if (isSparseStepValid(sparseDu, scaledNegR, nSolve)) {
+              sparseJac.analysis = analyzed;
+              sparseOk = true;
+            }
+          }
+        }
+        if (!sparseOk) {
+          sparseOk = solveSparseTikhonov(sparseJac, R, rowScale, nSolve, Math.min(lmLambda, 1e-10), sparseDu);
+        }
+      } catch {
+        sparseOk = false;
       }
+      if (sparseOk) {
+        du = sparseDu;
+      } else if (nSolve <= 256) {
+        flatJ ??= materializeDenseFromSparse(sparseJac, rowScale, nSolve);
+        du = solveLinearOrTikhonov(flatJ, negR, nSolve, Math.min(lmLambda, 1e-10)).solution;
+      } else {
+        du = new Float64Array(nSolve);
+        du[0] = Number.NaN;
+      }
+    } else {
+      du = solveLinearOrTikhonov(flatJ!, negR, nSolve, Math.min(lmLambda, 1e-10)).solution;
     }
+
+    const scaleStepToDz = (stepDu: Float64Array, outDz: Float64Array): { finite: boolean; maxAbsDu: number } => {
+      let maxAbs = 0;
+      for (let j = 0; j < nSolve; j++) {
+        const uStep = stepDu[j] ?? 0;
+        if (!Number.isFinite(uStep)) return { finite: false, maxAbsDu: 0 };
+        if (Math.abs(uStep) > maxAbs) maxAbs = Math.abs(uStep);
+        const nom = varBounds[j]?.nominal ?? 1.0;
+        const step = uStep * nom;
+        if (!Number.isFinite(step)) return { finite: false, maxAbsDu: 0 };
+        outDz[j] = step;
+      }
+      return { finite: true, maxAbsDu: maxAbs };
+    };
+
+    const { finite: dzFinite, maxAbsDu } = scaleStepToDz(du, dz);
 
     const c1 = 1e-4;
     let stepAccepted = false;
@@ -391,62 +649,76 @@ export function runNewton(
 
     stepAccepted = dzFinite && tryLineSearch(dz, maxAbsDu);
 
-    if (!stepAccepted) {
-      // Levenberg-Marquardt / Tikhonov on row-equilibrated Jacobian for any nSolve >= 1
-      const JTJ = new Float64Array(nSolve * nSolve);
-      const JTR = new Float64Array(nSolve);
-      for (let k = 0; k < nSolve; k++) {
-        const pattern = sparsityPattern[k] as Set<number>;
-        const kOffset = k * nSolve;
-        const sk = rowScale[k] ?? 1.0;
-        const rkScaled = (R[k] ?? 0) * sk;
-        for (const i of pattern) {
-          const Jki = (flatJ[kOffset + i] ?? 0) * sk;
-          if (Jki === 0) continue;
-          JTR[i] = (JTR[i] ?? 0) + Jki * rkScaled;
-          const iOffset = i * nSolve;
-          for (const j of pattern) {
-            const Jkj = (flatJ[kOffset + j] ?? 0) * sk;
-            JTJ[iOffset + j] = (JTJ[iOffset + j] ?? 0) + Jki * Jkj;
-          }
+    if (!stepAccepted && sparseJac && scaledNegR && sparseDu && !flatJ) {
+      const lmDz = new Float64Array(nSolve);
+      let sparseTikhonovFailed = false;
+      for (let lmTry = 0; lmTry < 6 && !stepAccepted; lmTry++) {
+        let solved = false;
+        try {
+          solved = solveSparseTikhonov(sparseJac, R, rowScale, nSolve, lmLambda, sparseDu);
+        } catch {
+          solved = false;
         }
-      }
-
-      for (let lmTry = 0; lmTry < 8 && !stepAccepted; lmTry++) {
-        const A = new Float64Array(JTJ);
-        for (let i = 0; i < nSolve; i++) {
-          const diag = JTJ[i * nSolve + i] ?? 0;
-          A[i * nSolve + i] = diag + lmLambda * Math.max(diag, 1.0);
+        if (!solved) {
+          sparseTikhonovFailed = true;
+          break;
         }
-        const lmDu = new Float64Array(nSolve);
-        for (let i = 0; i < nSolve; i++) lmDu[i] = -JTR[i]!;
-        const lmFact = luFactorFlat(A, nSolve);
-        luSolveFlat(lmFact, lmDu);
-
-        const lmDz = new Float64Array(nSolve);
-        let lmFinite = true;
-        let lmMaxDu = 0;
-        for (let j = 0; j < nSolve; j++) {
-          const uStep = lmDu[j] ?? 0;
-          if (!Number.isFinite(uStep)) {
-            lmFinite = false;
-            break;
-          }
-          if (Math.abs(uStep) > lmMaxDu) lmMaxDu = Math.abs(uStep);
-          const nom = varBounds[j]?.nominal ?? 1.0;
-          const step = uStep * nom;
-          lmDz[j] = step;
-          if (!Number.isFinite(step)) {
-            lmFinite = false;
-            break;
-          }
-        }
-
-        if (lmFinite && tryLineSearch(lmDz, lmMaxDu)) {
+        const scaledStep = scaleStepToDz(sparseDu, lmDz);
+        if (scaledStep.finite && tryLineSearch(lmDz, scaledStep.maxAbsDu)) {
           stepAccepted = true;
           lmLambda = Math.max(lmLambda * 0.2, 1e-9);
         } else {
           lmLambda = Math.min(lmLambda * 5.0, 1e8);
+        }
+      }
+      if (!stepAccepted && sparseTikhonovFailed && nSolve <= 256) {
+        flatJ = materializeDenseFromSparse(sparseJac, rowScale, nSolve);
+      }
+    }
+    if (!stepAccepted) {
+      if (!flatJ && sparseJac && nSolve <= 256 && (!scaledNegR || !sparseDu)) {
+        flatJ = materializeDenseFromSparse(sparseJac, rowScale, nSolve);
+      }
+      if (flatJ) {
+        // Levenberg-Marquardt / Tikhonov on row-equilibrated Jacobian for any nSolve >= 1
+        const JTJ = new Float64Array(nSolve * nSolve);
+        const JTR = new Float64Array(nSolve);
+        for (let k = 0; k < nSolve; k++) {
+          const pattern = sparsityPattern[k] as Set<number>;
+          const kOffset = k * nSolve;
+          const sk = rowScale[k] ?? 1.0;
+          const rkScaled = (R[k] ?? 0) * sk;
+          for (const i of pattern) {
+            const Jki = (flatJ[kOffset + i] ?? 0) * sk;
+            if (Jki === 0) continue;
+            JTR[i] = (JTR[i] ?? 0) + Jki * rkScaled;
+            const iOffset = i * nSolve;
+            for (const j of pattern) {
+              const Jkj = (flatJ[kOffset + j] ?? 0) * sk;
+              JTJ[iOffset + j] = (JTJ[iOffset + j] ?? 0) + Jki * Jkj;
+            }
+          }
+        }
+
+        const lmDz = new Float64Array(nSolve);
+        for (let lmTry = 0; lmTry < 8 && !stepAccepted; lmTry++) {
+          const A = new Float64Array(JTJ);
+          for (let i = 0; i < nSolve; i++) {
+            const diag = JTJ[i * nSolve + i] ?? 0;
+            A[i * nSolve + i] = diag + lmLambda * Math.max(diag, 1.0);
+          }
+          const lmDu = new Float64Array(nSolve);
+          for (let i = 0; i < nSolve; i++) lmDu[i] = -JTR[i]!;
+          const lmFact = luFactorFlat(A, nSolve);
+          luSolveFlat(lmFact, lmDu);
+
+          const scaledStep = scaleStepToDz(lmDu, lmDz);
+          if (scaledStep.finite && tryLineSearch(lmDz, scaledStep.maxAbsDu)) {
+            stepAccepted = true;
+            lmLambda = Math.max(lmLambda * 0.2, 1e-9);
+          } else {
+            lmLambda = Math.min(lmLambda * 5.0, 1e8);
+          }
         }
       }
     }

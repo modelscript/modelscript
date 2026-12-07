@@ -5,7 +5,7 @@ import express, { type Router } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../../database.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
-import { optionalAuth, signSessionJwtAsync } from "../../middleware/auth-middleware.js";
+import { isAccountBlocked, optionalAuth, signSessionJwtAsync } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
@@ -15,7 +15,14 @@ import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { SETUP_TIER_PRESETS, resolveTierPreset } from "../../util/tier-presets.js";
 import { setSessionCookie } from "../auth/auth-helpers.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { adminAuth, staffAuth, type AdminRouteContext } from "./admin-helpers.js";
+import {
+  adminAuth,
+  isFullAdminRequest,
+  isStaffRequest,
+  parsePositiveIntId,
+  staffAuth,
+  type AdminRouteContext,
+} from "./admin-helpers.js";
 
 class SetupHttpError extends Error {
   constructor(
@@ -106,7 +113,7 @@ const SETUP_STATUS_PROPERTIES = {
   hasAdmin: { type: "boolean", required: true },
   setupCompleted: { type: "boolean", required: true },
   reopened: { type: "boolean", required: true },
-  userCount: { type: "number", required: true },
+  userCount: { type: "number" },
   settings: { type: "object", required: true, properties: {}, additionalProperties: true },
   preflight: { type: "object", required: true, properties: {}, additionalProperties: true },
   edition: { type: "string", enum: ["ce", "ee", "fe"] as const, required: true },
@@ -114,7 +121,11 @@ const SETUP_STATUS_PROPERTIES = {
   presets: { type: "object", required: true, properties: {}, additionalProperties: SETUP_TIER_PRESET_SCHEMA },
 } as const;
 
-export function createInstanceAndSetupRouter({ database, featureFlagService }: AdminRouteContext): Router {
+export function createInstanceAndSetupRouter({
+  database,
+  featureFlagService,
+  verifyAdminSudo,
+}: AdminRouteContext): Router {
   const router = express.Router();
 
   const nodeEnv = process.env["NODE_ENV"];
@@ -376,8 +387,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
     ({ req, res, send }) => {
       try {
         const settings = database.getInstanceSettings();
-        const isStaff =
-          req.user?.role === "admin" || req.user?.role === "moderator" || req.user?.accountType === "admin";
+        const isStaff = isStaffRequest(req, "admin", "moderator", "auditor");
         if (!settings.domainBlocksPublic && !isStaff) {
           res.status(403).json({ error: "Domain block list is not publicly shared on this instance" });
           return;
@@ -530,6 +540,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       path: "/setup/status",
       summary: "Get first-run setup wizard status and tier presets",
       tags: ["setup"],
+      middleware: [optionalAuth],
       responses: {
         200: {
           description: "Instance setup status and deployment tier presets",
@@ -540,13 +551,61 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         },
       },
     },
-    ({ res, send }) => {
+    ({ req, res, send }) => {
       try {
         const status = database.getSetupStatus();
+        const isAdmin = isFullAdminRequest(req);
+        const edition = isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce";
+        const airgapEnforced =
+          process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true";
+
+        if (isAdmin) {
+          send(200, {
+            ...status,
+            edition,
+            airgapEnforced,
+            presets: SETUP_TIER_PRESETS,
+          });
+          return;
+        }
+
+        const sanitizedChecks = status.preflight.checks
+          .filter((c) => !(status.setupCompleted && c.id === "jwt_secret"))
+          .map(({ id, label, status: checkStatus }) => ({
+            id,
+            label,
+            status: checkStatus,
+          }));
+        const sanitizedSettings = status.setupCompleted
+          ? {
+              instanceName: status.settings.instanceName,
+              instanceDescription: status.settings.instanceDescription,
+              registrationMode: status.settings.registrationMode,
+              federationMode: status.settings.federationMode,
+              ingressMode: status.settings.ingressMode,
+            }
+          : {
+              instanceName: status.settings.instanceName,
+              instanceDescription: status.settings.instanceDescription,
+              registrationMode: status.settings.registrationMode,
+              federationMode: status.settings.federationMode,
+              ingressMode: status.settings.ingressMode,
+            };
+
         send(200, {
-          ...status,
-          edition: isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce",
-          airgapEnforced: process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true",
+          needsSetup: status.needsSetup,
+          hasAdmin: status.hasAdmin,
+          setupCompleted: status.setupCompleted,
+          reopened: status.reopened,
+          ...(status.setupCompleted ? {} : { userCount: status.userCount }),
+          settings: sanitizedSettings,
+          preflight: {
+            allPassed: status.preflight.allPassed,
+            warningCount: status.preflight.warningCount,
+            checks: sanitizedChecks,
+          },
+          edition,
+          airgapEnforced,
           presets: SETUP_TIER_PRESETS,
         });
       } catch (err: unknown) {
@@ -591,7 +650,14 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           });
           return;
         }
-        const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
+        // Reject authenticated non-admin or scoped PAT/bot callers lacking full 'admin' / '*' scope
+        if (req.user && !isFullAdminRequest(req)) {
+          res.status(403).json({
+            error: "Insufficient privileges: full administrator permissions are required to re-open setup.",
+          });
+          return;
+        }
+        const callerIsAdmin = isFullAdminRequest(req);
         const envPreset = resolveTierPreset(
           process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
         );
@@ -610,24 +676,32 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           return;
         }
 
-        database.resetSetupWizard(req.user?.id ?? null);
-        database.logAudit({
-          actorId: req.user?.id ?? null,
-          action: "instance.setup_reopened",
-          resourceType: "instance_settings",
-          resourceId: "setup",
-          ipAddress: getClientIp(req),
-          details: { reopenedBy: req.user?.username || "dev-toolbar" },
-        });
+        const finishReset = () => {
+          database.resetSetupWizard(req.user?.id ?? null);
+          database.logAudit({
+            actorId: req.user?.id ?? null,
+            action: "instance.setup_reopened",
+            resourceType: "instance_settings",
+            resourceId: "setup",
+            ipAddress: getClientIp(req),
+            details: { reopenedBy: req.user?.username || "dev-toolbar" },
+          });
 
-        const status = database.getSetupStatus();
-        send(200, {
-          success: true,
-          ...status,
-          edition: isEnterpriseEditionActive() ? "ee" : "ce",
-          airgapEnforced: process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true",
-          presets: SETUP_TIER_PRESETS,
-        });
+          const status = database.getSetupStatus();
+          send(200, {
+            success: true,
+            ...status,
+            edition: isEnterpriseEditionActive() ? "ee" : "ce",
+            airgapEnforced: process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true",
+            presets: SETUP_TIER_PRESETS,
+          });
+        };
+
+        if (callerIsAdmin) {
+          verifyAdminSudo(req, res, finishReset);
+          return;
+        }
+        finishReset();
       } catch (err: unknown) {
         logger.error("[AdminInstance] POST /setup/reset error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to reset setup wizard") });
@@ -726,7 +800,6 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
                 required: true,
                 properties: {
                   fileName: { type: "string", required: true },
-                  backupPath: { type: "string", required: true },
                   sizeBytes: { type: "number", required: true },
                   createdAt: { type: "string", required: true },
                   sha256: { type: "string", required: true },
@@ -758,7 +831,20 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           return;
         }
         const status = database.getSetupStatus();
-        const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
+        if (req.user && !isFullAdminRequest(req)) {
+          res.status(403).json({
+            error: "Insufficient privileges: full administrator permissions are required to complete setup.",
+          });
+          return;
+        }
+        const callerIsAdmin = isFullAdminRequest(req);
+        if (callerIsAdmin) {
+          let sudoPassed = false;
+          verifyAdminSudo(req, res, () => {
+            sudoPassed = true;
+          });
+          if (!sudoPassed) return;
+        }
         const envPreset = resolveTierPreset(
           process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
         );
@@ -885,6 +971,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
                 account_type?: string | undefined;
                 display_name?: string | null | undefined;
               };
+              let updatedExistingAdminAudit: { userId: number; username: string; previousRole: string } | null = null;
 
               if (!txStatus.hasAdmin && (!callerIsAdmin || admin?.username)) {
                 if (!validatedAdminInput) {
@@ -900,11 +987,23 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
                       "An account with this username or email already exists. Sign in as administrator to reconfigure.",
                     );
                   }
+                  if (isAccountBlocked(existingUser.status)) {
+                    throw new SetupHttpError(403, "Target administrator account is blocked.");
+                  }
+                  if (callerIsAdmin && req.user?.id && existingUser.id !== req.user.id && database.hasAdminUser()) {
+                    throw new SetupHttpError(403, "Cannot overwrite another user's credentials via setup/complete.");
+                  }
+                  const previousRole = existingUser.account_type || "user";
                   database.setUserAccountType(existingUser.id, "admin");
                   database.updatePassword(existingUser.id, passwordHash);
                   if (displayName) {
                     database.updateProfile(existingUser.id, { display_name: displayName });
                   }
+                  updatedExistingAdminAudit = {
+                    userId: existingUser.id,
+                    username: existingUser.username,
+                    previousRole,
+                  };
                   adminUserId = existingUser.id;
                   adminUserRecord = {
                     id: existingUser.id,
@@ -1047,12 +1146,29 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
                 updatedSettings,
                 importedBundleResult,
                 generatedInvites,
+                updatedExistingAdminAudit,
               };
             })
             .immediate();
 
           // Invalidate one-time setup token once setup transaction commits
           generatedSetupTokens.delete(database);
+
+          if (txResult.updatedExistingAdminAudit) {
+            database.logAudit({
+              actorId: req.user?.id ?? txResult.updatedExistingAdminAudit.userId,
+              action: "setup_admin_updated",
+              resourceType: "user",
+              resourceId: String(txResult.updatedExistingAdminAudit.userId),
+              ipAddress: clientIp,
+              details: {
+                username: txResult.updatedExistingAdminAudit.username,
+                previousRole: txResult.updatedExistingAdminAudit.previousRole,
+                newRole: "admin",
+                passwordReset: true,
+              },
+            });
+          }
 
           // Optional initial baseline hot backup (VACUUM INTO cannot run inside a transaction)
           let backupSnapshot: ReturnType<LibraryDatabase["createHotBackup"]> | null = null;
@@ -1113,7 +1229,14 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           },
           settings: setupResult.updatedSettings,
           invites: setupResult.generatedInvites,
-          backupSnapshot: setupResult.backupSnapshot,
+          backupSnapshot: setupResult.backupSnapshot
+            ? {
+                fileName: setupResult.backupSnapshot.fileName,
+                sizeBytes: setupResult.backupSnapshot.sizeBytes,
+                createdAt: setupResult.backupSnapshot.createdAt,
+                sha256: setupResult.backupSnapshot.sha256,
+              }
+            : null,
           importedBundle: setupResult.importedBundleResult,
         });
       } catch (err: unknown) {
@@ -1288,28 +1411,37 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       },
     },
     ({ req, body, res, send }) => {
-      const text = String(body?.text || "").trim();
-      const hint = typeof body?.hint === "string" ? body.hint.trim() : null;
-      const position =
-        body?.position !== undefined
-          ? Number(body.position)
-          : body?.priority !== undefined
-            ? Number(body.priority)
-            : undefined;
-      if (!text) {
-        res.status(400).json({ error: "Rule text is required" });
-        return;
+      try {
+        const text = String(body?.text || "").trim();
+        const hint = typeof body?.hint === "string" ? body.hint.trim() : null;
+        const rawPos = body?.position !== undefined ? body.position : body?.priority;
+        const position = rawPos !== undefined ? Number(rawPos) : undefined;
+        if (!text || text.length > 1000) {
+          res.status(400).json({ error: "Rule text is required and must be at most 1000 characters" });
+          return;
+        }
+        if (hint && hint.length > 2000) {
+          res.status(400).json({ error: "Rule hint must be at most 2000 characters" });
+          return;
+        }
+        if (position !== undefined && !Number.isFinite(position)) {
+          res.status(400).json({ error: "Invalid rule position/priority" });
+          return;
+        }
+        const rule = database.createInstanceRule(text, hint, position);
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "instance_rule_created",
+          resourceType: "instance_rule",
+          resourceId: String(rule.id),
+          ipAddress: getClientIp(req),
+          details: { text, hint },
+        });
+        send(201, { rule });
+      } catch (err: unknown) {
+        logger.error("[AdminInstance] POST /admin/rules error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to create instance rule") });
       }
-      const rule = database.createInstanceRule(text, hint, position);
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "instance_rule_created",
-        resourceType: "instance_rule",
-        resourceId: String(rule.id),
-        ipAddress: getClientIp(req),
-        details: { text, hint },
-      });
-      send(201, { rule });
     },
   );
 
@@ -1350,23 +1482,50 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         },
       },
     },
-    ({ params, body, res, send }) => {
-      const ruleId = Number(params.id);
-      const rule = database.updateInstanceRule(ruleId, {
-        text: typeof body?.text === "string" ? body.text.trim() : undefined,
-        hint: body?.hint !== undefined ? body.hint : undefined,
-        priority:
-          body?.priority !== undefined
-            ? Number(body.priority)
-            : body?.position !== undefined
-              ? Number(body.position)
-              : undefined,
-      });
-      if (!rule) {
-        res.status(404).json({ error: "Rule not found" });
-        return;
+    ({ req, params, body, res, send }) => {
+      try {
+        const ruleId = parsePositiveIntId(params.id);
+        if (!ruleId) {
+          res.status(400).json({ error: "Invalid rule ID" });
+          return;
+        }
+        const text = typeof body?.text === "string" ? body.text.trim() : undefined;
+        if (text !== undefined && (!text || text.length > 1000)) {
+          res.status(400).json({ error: "Rule text must be 1–1000 characters" });
+          return;
+        }
+        if (typeof body?.hint === "string" && body.hint.length > 2000) {
+          res.status(400).json({ error: "Rule hint must be at most 2000 characters" });
+          return;
+        }
+        const rawPriority = body?.priority !== undefined ? body.priority : body?.position;
+        const priority = rawPriority !== undefined ? Number(rawPriority) : undefined;
+        if (priority !== undefined && !Number.isFinite(priority)) {
+          res.status(400).json({ error: "Invalid rule priority/position" });
+          return;
+        }
+        const rule = database.updateInstanceRule(ruleId, {
+          text,
+          hint: body?.hint !== undefined ? body.hint : undefined,
+          priority,
+        });
+        if (!rule) {
+          res.status(404).json({ error: "Rule not found" });
+          return;
+        }
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "instance_rule_updated",
+          resourceType: "instance_rule",
+          resourceId: String(ruleId),
+          ipAddress: getClientIp(req),
+          details: { text: rule.text, hint: rule.hint, priority: rule.priority },
+        });
+        send(200, { rule });
+      } catch (err: unknown) {
+        logger.error("[AdminInstance] PUT /admin/rules/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to update instance rule") });
       }
-      send(200, { rule });
     },
   );
 
@@ -1398,14 +1557,30 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         },
       },
     },
-    ({ params, res, send }) => {
-      const ruleId = Number(params.id);
-      const deleted = database.deleteInstanceRule(ruleId);
-      if (!deleted) {
-        res.status(404).json({ error: "Rule not found" });
-        return;
+    ({ req, params, res, send }) => {
+      try {
+        const ruleId = parsePositiveIntId(params.id);
+        if (!ruleId) {
+          res.status(400).json({ error: "Invalid rule ID" });
+          return;
+        }
+        const deleted = database.deleteInstanceRule(ruleId);
+        if (!deleted) {
+          res.status(404).json({ error: "Rule not found" });
+          return;
+        }
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "instance_rule_deleted",
+          resourceType: "instance_rule",
+          resourceId: String(ruleId),
+          ipAddress: getClientIp(req),
+        });
+        send(200, { success: true });
+      } catch (err: unknown) {
+        logger.error("[AdminInstance] DELETE /admin/rules/:id error", { error: err });
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to delete instance rule") });
       }
-      send(200, { success: true });
     },
   );
 

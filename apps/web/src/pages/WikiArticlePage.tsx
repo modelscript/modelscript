@@ -33,6 +33,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
 import { api, getCsrfHeaders } from "../api/client";
 import { useToast } from "../components/ToastContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { usePageTitle } from "../util/title";
 
 type CorpusSplit = "pretrain" | "sft" | "rlvr-train" | "rlvr-eval-heldout";
@@ -1461,6 +1462,7 @@ export const WikiArticlePage: React.FC = () => {
   const { domain, slug } = useParams<{ domain?: string; slug?: string }>();
   const navigate = useNavigate();
   const toast = useToast();
+  const hasQa = useFeatureFlag("qa_portal");
   const isDirectoryMode = !domain || !slug;
 
   usePageTitle(isDirectoryMode ? "Engineering Encyclopedia" : `${slug} · ${domain} Wiki`);
@@ -2169,12 +2171,14 @@ export const WikiArticlePage: React.FC = () => {
             </p>
           </div>
           <ActionGroup>
-            <Link to="/qa" style={{ textDecoration: "none" }}>
-              <SecondaryButton type="button">
-                <CommentDiscussionIcon size={14} />
-                Browse Q&A Portal
-              </SecondaryButton>
-            </Link>
+            {hasQa && (
+              <Link to="/qa" style={{ textDecoration: "none" }}>
+                <SecondaryButton type="button">
+                  <CommentDiscussionIcon size={14} />
+                  Browse Q&amp;A Portal
+                </SecondaryButton>
+              </Link>
+            )}
             <PrimaryButton type="button" onClick={() => openEditModal("create")}>
               <PlusIcon size={14} />
               Create Article

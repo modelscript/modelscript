@@ -388,7 +388,63 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
   });
 }
 
+const HUMANITIES_ORACLE_FILES = new Set([
+  "chronology_oracle.ts",
+  "music_theory_oracle.ts",
+  "stratigraphy_oracle.ts",
+  "textual_criticism_oracle.ts",
+]);
+
+export interface GeneratedPlatformMetrics {
+  cleanroomStdlibs: number;
+  cleanroomStdlibSlugs: string[];
+  theoryOracles: number;
+  engineeringTheoryOracles: number;
+}
+
+export function generatePlatformMetrics(): GeneratedPlatformMetrics {
+  const stdlibSlugs: string[] = [];
+  if (fs.existsSync(languagesDir)) {
+    for (const entry of fs.readdirSync(languagesDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const srcDir = path.join(languagesDir, entry.name, "src");
+      if (!fs.existsSync(srcDir)) continue;
+      const hasStdlibBundle = ["catalog", "stdlib"].some((sub) => {
+        const subDir = path.join(srcDir, sub);
+        if (!fs.existsSync(subDir)) return false;
+        return fs.readdirSync(subDir).some((f) => /-(?:std|master)-lib-data\.ts$/.test(f));
+      });
+      if (hasStdlibBundle) stdlibSlugs.push(entry.name);
+    }
+  }
+  stdlibSlugs.sort();
+
+  const oraclesDir = path.resolve(repoRoot, "packages/runtime/src/formal/oracles");
+  let theoryOracles = 0;
+  let engineeringTheoryOracles = 0;
+  if (fs.existsSync(oraclesDir)) {
+    for (const file of fs.readdirSync(oraclesDir)) {
+      if (!file.endsWith("_oracle.ts")) continue;
+      const content = fs.readFileSync(path.join(oraclesDir, file), "utf8");
+      const matches = content.match(/export\s+class\s+\w+Oracle\s+implements\s+TheoryOracle\b/g);
+      const count = matches ? matches.length : 0;
+      theoryOracles += count;
+      if (!HUMANITIES_ORACLE_FILES.has(file)) {
+        engineeringTheoryOracles += count;
+      }
+    }
+  }
+
+  return {
+    cleanroomStdlibs: stdlibSlugs.length,
+    cleanroomStdlibSlugs: stdlibSlugs,
+    theoryOracles,
+    engineeringTheoryOracles,
+  };
+}
+
 const outputPath = path.resolve(__dirname, "../docs/.vitepress/theme/data/languages.generated.json");
+const platformMetricsPath = path.resolve(__dirname, "../docs/.vitepress/theme/data/platform-metrics.generated.json");
 
 if (process.argv.includes("--check")) {
   const current = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, "utf8") : "";
@@ -397,10 +453,20 @@ if (process.argv.includes("--check")) {
     console.error("languages.generated.json is out of date. Run `npm run gen:lang` to update.");
     process.exit(1);
   }
-  console.log("✓ languages.generated.json is up to date.");
+  const currentMetrics = fs.existsSync(platformMetricsPath) ? fs.readFileSync(platformMetricsPath, "utf8") : "";
+  const nextMetrics = JSON.stringify(generatePlatformMetrics(), null, 2) + "\n";
+  if (currentMetrics !== nextMetrics) {
+    console.error("platform-metrics.generated.json is out of date. Run `npm run gen:lang` to update.");
+    process.exit(1);
+  }
+  console.log("✓ languages.generated.json and platform-metrics.generated.json are up to date.");
   process.exit(0);
 }
 
 const data = generateLanguagesManifest();
 fs.writeFileSync(outputPath, JSON.stringify(data, null, 2) + "\n", "utf8");
-console.log(`✓ Wrote ${data.length} language manifests to ${outputPath}`);
+const platformMetrics = generatePlatformMetrics();
+fs.writeFileSync(platformMetricsPath, JSON.stringify(platformMetrics, null, 2) + "\n", "utf8");
+console.log(
+  `✓ Wrote ${data.length} language manifests and platform metrics (${platformMetrics.cleanroomStdlibs} stdlibs, ${platformMetrics.theoryOracles} oracles)`,
+);

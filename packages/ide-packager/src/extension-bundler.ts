@@ -297,6 +297,47 @@ export async function buildIdeExtension(outDir: string, options?: ExtensionOptio
   fs.mkdirSync(path.join(outDir, "dist"), { recursive: true });
   fs.mkdirSync(path.join(outDir, "server", "dist"), { recursive: true });
 
+  // Package shared file-icons and generate VS Code icon theme JSON using the same language names as ModelScript Editor
+  const fileIconsSrcDir = path.join(repoRoot, "apps/web/public/file-icons");
+  const availableIcons = new Map<string, string>();
+  if (fs.existsSync(fileIconsSrcDir)) {
+    const destFileIconsDir = path.join(outDir, "file-icons");
+    fs.mkdirSync(destFileIconsDir, { recursive: true });
+    for (const entry of fs.readdirSync(fileIconsSrcDir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const lower = entry.name.toLowerCase();
+      if (!lower.endsWith(".svg") && !lower.endsWith(".png")) continue;
+      fs.copyFileSync(path.join(fileIconsSrcDir, entry.name), path.join(destFileIconsDir, entry.name));
+      const base = lower.slice(0, -4);
+      if (lower.endsWith(".svg") || !availableIcons.has(base)) {
+        availableIcons.set(base, entry.name);
+      }
+    }
+    const iconTheme = generateFileIconTheme(languages, availableIcons);
+    fs.writeFileSync(path.join(destFileIconsDir, "theme.json"), JSON.stringify(iconTheme, null, 2), "utf-8");
+  }
+
+  // Remap missing per-language icon-light.png / icon-dark.png paths to bundled file-icons/*.svg
+  const contributedLangs = (pkg as { contributes?: { languages?: Array<Record<string, unknown>> } }).contributes
+    ?.languages;
+  if (Array.isArray(contributedLangs) && availableIcons.size > 0) {
+    const defaultIconFile = availableIcons.get("default") ?? "default.svg";
+    for (const langEntry of contributedLangs) {
+      const iconObj = langEntry["icon"] as { light?: string; dark?: string } | undefined;
+      if (!iconObj || typeof iconObj !== "object") continue;
+      const lightExists = typeof iconObj.light === "string" && fs.existsSync(path.join(outDir, iconObj.light));
+      const darkExists = typeof iconObj.dark === "string" && fs.existsSync(path.join(outDir, iconObj.dark));
+      if (!lightExists || !darkExists) {
+        const langId = String(langEntry["id"] ?? "").toLowerCase();
+        const iconFile = availableIcons.get(langId) ?? defaultIconFile;
+        langEntry["icon"] = {
+          light: `./file-icons/${iconFile}`,
+          dark: `./file-icons/${iconFile}`,
+        };
+      }
+    }
+  }
+
   // Write languages manifest for runtime & web worker loading (after cleaning stale dirs)
   fs.writeFileSync(
     path.join(outDir, "server", "dist", "languages-manifest.json"),
@@ -573,8 +614,10 @@ ${tailSlice}`;
     const platformTarget = options!.platformTarget!;
     const addonCandidate =
       options?.nativeAddonPath ||
-      path.join(repoRoot, "packages", "native", "prebuilds", platformTarget, "modelscript_native.node");
-    if (fs.existsSync(addonCandidate)) {
+      (platformTarget !== "universal"
+        ? path.join(repoRoot, "packages", "native", "prebuilds", platformTarget, "modelscript_native.node")
+        : "");
+    if (addonCandidate && fs.existsSync(addonCandidate)) {
       const nativeOutDir = path.join(outDir, "native");
       fs.mkdirSync(nativeOutDir, { recursive: true });
       fs.copyFileSync(addonCandidate, path.join(nativeOutDir, "modelscript_native.node"));
@@ -774,14 +817,19 @@ ${tailSlice}`;
     });
   }
 
-  const CORE_WASM_DESTS = new Set<string>(["server/dist/modelica.wasm", "server/dist/sysml2.wasm"]);
+  const CORE_WASM_DESTS = new Set<string>([
+    "server/dist/modelica.wasm",
+    "server/dist/sysml2.wasm",
+    "server/dist/modelica.tables.bin",
+    "server/dist/sysml2.tables.bin",
+  ]);
   const cryptoMod = "node" + ":crypto";
   const crypto = (await import(/* @vite-ignore */ cryptoMod)) as typeof CryptoTypes;
   const assetHashes: Record<string, string> = {};
   const recordAssetHash = (srcFile: string, destRel: string) => {
     if (!fs.existsSync(srcFile) || !fs.statSync(srcFile).isFile()) return;
     if (!destRel.startsWith("server/dist/")) return;
-    if (!destRel.endsWith(".wasm") && !destRel.endsWith(".zip")) return;
+    if (!destRel.endsWith(".wasm") && !destRel.endsWith(".tables.bin") && !destRel.endsWith(".zip")) return;
     const key = destRel.slice("server/dist/".length);
     assetHashes[key] = crypto.createHash("sha256").update(fs.readFileSync(srcFile)).digest("hex");
   };
@@ -789,7 +837,11 @@ ${tailSlice}`;
   // 5. Copy WASM and library assets (recording SHA-256 hashes for all known WASMs/stdlibs)
   for (const asset of discovered.wasmAssets) {
     recordAssetHash(asset.src, asset.dest);
-    if (!bundleAllAssets && asset.dest.endsWith(".wasm") && !CORE_WASM_DESTS.has(asset.dest)) {
+    if (
+      !bundleAllAssets &&
+      (asset.dest.endsWith(".wasm") || asset.dest.endsWith(".tables.bin")) &&
+      !CORE_WASM_DESTS.has(asset.dest)
+    ) {
       continue;
     }
     if (!bundleAllAssets && asset.dest.endsWith(".bindings.js")) {
@@ -813,6 +865,7 @@ ${tailSlice}`;
   }
 
   const hashManifestTargets: Array<[string, string]> = [
+    [path.join(repoRoot, "packages/dsl/dist/modelscript-core.wasm"), "server/dist/modelscript-core.wasm"],
     [path.join(repoRoot, "packages/runtime/build/release.wasm"), "server/dist/release.wasm"],
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.wasm"), "server/dist/sundials.wasm"],
     [path.join(repoRoot, "node_modules/occt-import-js/dist/occt-import-js.wasm"), "server/dist/occt-import-js.wasm"],
@@ -836,6 +889,7 @@ ${tailSlice}`;
   );
 
   const candidateAssets: Array<[string, string]> = [
+    [path.join(repoRoot, "packages/dsl/dist/modelscript-core.wasm"), "server/dist/modelscript-core.wasm"],
     [path.join(repoRoot, "packages/runtime/build/release.wasm"), "server/dist/release.wasm"],
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.wasm"), "server/dist/sundials.wasm"],
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.js"), "server/dist/sundials.js"],
@@ -900,26 +954,6 @@ ${tailSlice}`;
         });
       }
     }
-  }
-
-  // Package shared file-icons and generate VS Code icon theme JSON using the same language names as ModelScript Editor
-  const fileIconsSrcDir = path.join(repoRoot, "apps/web/public/file-icons");
-  if (fs.existsSync(fileIconsSrcDir)) {
-    const destFileIconsDir = path.join(outDir, "file-icons");
-    fs.mkdirSync(destFileIconsDir, { recursive: true });
-    const availableIcons = new Map<string, string>();
-    for (const entry of fs.readdirSync(fileIconsSrcDir, { withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const lower = entry.name.toLowerCase();
-      if (!lower.endsWith(".svg") && !lower.endsWith(".png")) continue;
-      fs.copyFileSync(path.join(fileIconsSrcDir, entry.name), path.join(destFileIconsDir, entry.name));
-      const base = lower.slice(0, -4);
-      if (lower.endsWith(".svg") || !availableIcons.has(base)) {
-        availableIcons.set(base, entry.name);
-      }
-    }
-    const iconTheme = generateFileIconTheme(languages, availableIcons);
-    fs.writeFileSync(path.join(destFileIconsDir, "theme.json"), JSON.stringify(iconTheme, null, 2), "utf-8");
   }
 
   // 6. Bundle LSP browser server into standalone IIFE (or copy & minify from lsp dist/browser)

@@ -92,6 +92,133 @@ import {
 } from "./types.js";
 import { validateClassModifiers } from "./validation.js";
 
+function isComplexClass(flattener: ComponentFlattener, classTarget: SymbolEntry | null | undefined): boolean {
+  let curr: SymbolEntry | null | undefined = classTarget;
+  const visited = new Set<SymbolId>();
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
+    if (curr.name === "Complex") return true;
+    const nextBase = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", curr.id);
+    if (nextBase && nextBase.id !== curr.id) {
+      curr = nextBase;
+      continue;
+    }
+    const cst = getCstNode(flattener.db, curr.id);
+    const shortSpec = getShortClassSpecifierNode(cst);
+    if (shortSpec) {
+      const typeSpec =
+        Cst.ShortClassSpecifier.typeSpecifier(shortSpec) ??
+        shortSpec.children?.find((c) => c.type === "type_specifier" || c.type === "TypeSpecifier");
+      const typeName = typeSpec?.text?.trim();
+      if (typeName === "Complex" || typeName === ".Complex") return true;
+      if (typeName) {
+        const scopeId = curr.parentId ?? curr.id;
+        const resolved =
+          (typeName.includes(".")
+            ? flattener.db.query<ResolveNameFn | undefined>("resolveName", scopeId)?.(typeName)
+            : flattener.db.query<ResolveSimpleNameFn | undefined>("resolveSimpleName", scopeId)?.(typeName)) ??
+          flattener.db.byName(typeName.split(".").pop()!).find((e) => e.kind === "Class") ??
+          null;
+        if (resolved && resolved.id !== curr.id) {
+          curr = resolved;
+          continue;
+        }
+      }
+    }
+    break;
+  }
+  return false;
+}
+
+function resolveDerivedRecordSym(
+  flattener: ComponentFlattener,
+  ctorName: string,
+  evalScopeId: SymbolId | null | undefined,
+): SymbolEntry | null {
+  if (evalScopeId) {
+    const scopedRes = ctorName.includes(".")
+      ? flattener.db.query<ResolveNameFn | undefined>("resolveName", evalScopeId)?.(ctorName)
+      : flattener.db.query<ResolveSimpleNameFn | undefined>("resolveSimpleName", evalScopeId)?.(ctorName);
+    if (scopedRes && flattener.isRecordSym(scopedRes)) {
+      return scopedRes;
+    }
+  }
+  const shortCtor = ctorName.split(".").pop()!;
+  const candidates = flattener.db.byName(shortCtor).filter((e) => flattener.isRecordSym(e));
+  return (
+    candidates.find((e) => {
+      const qn = getSymbolQualifiedName(flattener.db, e.id);
+      return e.name === ctorName || qn === ctorName || (ctorName.includes(".") && qn.endsWith(`.${ctorName}`));
+    }) ??
+    candidates[0] ??
+    null
+  );
+}
+
+function resolveSiblingRecordFieldText(
+  flattener: ComponentFlattener,
+  scopeId: SymbolId | null | undefined,
+  dottedPath: string,
+  depth = 0,
+): string | null {
+  if (!scopeId || depth > 8 || !dottedPath.includes(".")) return null;
+  const parts = dottedPath.split(".");
+  let curClassId: SymbolId | null | undefined = scopeId;
+  let activeArgs: ModArgData[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!curClassId) return null;
+    const seg = parts[i]!;
+    const matchingArg = activeArgs
+      .slice()
+      .reverse()
+      .find((a) => !a.isBreak && a.name === seg);
+    const elems: SymbolId[] = flattener.db.query<SymbolId[]>("instantiate", curClassId) ?? [];
+    const compSymId = elems.find((eid: SymbolId) => flattener.db.symbol(eid)?.name === seg);
+    const compSym: SymbolEntry | undefined =
+      compSymId !== undefined
+        ? flattener.db.symbol(compSymId)
+        : flattener.db.childrenOf(curClassId).find((c) => c.kind === "Component" && c.name === seg);
+    const compInst: ComponentInstanceInfo | null | undefined = compSym
+      ? flattener.db.query<ComponentInstanceInfo>("componentInstance", compSym.id)
+      : null;
+    const rawVal = matchingArg?.value?.text ?? compInst?.modification?.bindingExpression?.text ?? "";
+    const cleanVal = rawVal ? stripLeadingEquals(rawVal).trim() : "";
+    if (i === parts.length - 1) {
+      if (cleanVal && cleanVal.includes(".") && isDottedIdentifierChain(cleanVal)) {
+        const chained = resolveSiblingRecordFieldText(flattener, scopeId, cleanVal, depth + 1);
+        if (chained !== null) return chained;
+      }
+      return cleanVal || null;
+    }
+    if (cleanVal && isDottedIdentifierChain(cleanVal)) {
+      const targetPath = `${cleanVal}.${parts.slice(i + 1).join(".")}`;
+      const chained = resolveSiblingRecordFieldText(flattener, scopeId, targetPath, depth + 1);
+      if (chained !== null) return chained;
+    }
+    const nextClassId: SymbolId | null = compSym
+      ? (flattener.db.query<SymbolId | null>("classInstance", compSym.id) ??
+        (compInst?.typeSpecifier
+          ? ((compInst.typeSpecifier.includes(".")
+              ? flattener.db.query<ResolveNameFn | undefined>("resolveName", curClassId)?.(compInst.typeSpecifier)
+              : flattener.db.query<ResolveSimpleNameFn | undefined>(
+                  "resolveSimpleName",
+                  curClassId,
+                )?.(compInst.typeSpecifier)
+            )?.id ?? null)
+          : null))
+      : null;
+    if (!nextClassId) return null;
+    const extMods = collectExtendsMods(flattener, nextClassId);
+    activeArgs = [
+      ...extMods,
+      ...(compInst?.modification?.args ?? []),
+      ...(matchingArg?.nestedArgs ?? matchingArg?.args ?? []),
+    ];
+    curClassId = nextClassId;
+  }
+  return null;
+}
+
 export function elaborateCompositeClass(
   flattener: ComponentFlattener,
   elemId: SymbolId,
@@ -713,13 +840,14 @@ export function elaborateCompositeClass(
             (ctorName === origTypeBaseName || ctorName.endsWith(`.${origTypeBaseName}`)),
           );
         const derivedRecordSym = !isDirectRecordCtor
-          ? (flattener.db
-              .byName(ctorName.split(".").pop()!)
-              .find(
-                (e) =>
-                  flattener.isRecordSym(e) &&
-                  (e.name === ctorName || getSymbolQualifiedName(flattener.db, e.id) === ctorName),
-              ) ?? flattener.db.byName(ctorName.split(".").pop()!).find((e) => flattener.isRecordSym(e)))
+          ? resolveDerivedRecordSym(
+              flattener,
+              ctorName,
+              matchingParentArg?.evaluationScopeId ??
+                matchingClassArg?.evaluationScopeId ??
+                flattener.db.symbol(elemId)?.parentId ??
+                flattener.currentClassId,
+            )
           : null;
         if (isDirectRecordCtor || derivedRecordSym) {
           if (derivedRecordSym) {
@@ -877,7 +1005,7 @@ export function elaborateCompositeClass(
               }
             }
           }
-        } else if (!(isOpRec && classTarget?.name === "Complex")) {
+        } else if (!(isOpRec && isComplexClass(flattener, classTarget))) {
           const ctorShortName = ctorName.includes(".") ? ctorName.split(".").pop()! : ctorName;
           const fnCandidates = flattener.db.byName(ctorShortName).filter((e) => flattener.isFunctionSym(e));
           const isNonPartialFn = (e: SymbolEntry) => {
@@ -1235,9 +1363,11 @@ export function elaborateCompositeClass(
             const pkgCtorMatch = parseNamedCallArgsFromText(pkgBText);
             if (pkgCtorMatch) {
               const pkgCtorName = pkgCtorMatch.callee;
-              const pkgCtorSym = flattener.db
-                .byName(pkgCtorName.split(".").pop()!)
-                .find((e) => flattener.isRecordSym(e));
+              const pkgCtorSym = resolveDerivedRecordSym(
+                flattener,
+                pkgCtorName,
+                pkgComp.parentId ?? flattener.currentRootClassId,
+              );
               if (pkgCtorSym && flattener.generateRecordConstructorFor) {
                 const pkgScopeId = pkgComp.parentId ?? flattener.currentRootClassId;
                 flattener.generateRecordConstructorFor(pkgCtorSym, dae, pkgScopeId);
@@ -1462,11 +1592,56 @@ export function elaborateCompositeClass(
         ) || []),
       ...recordCtorArgs,
     ];
-    const resolvedSubModArgs = rawSubModArgs.map((a) =>
-      (a.isRedeclaration || a.redeclaredTypeSpecifier) && a.redeclaredTypeSpecifier
-        ? resolveChainedRedecl(a, a.evaluationScopeId, rawSubModArgs)
-        : a,
-    );
+    const resolvedSubModArgs = rawSubModArgs.map((a) => {
+      const resolvedArg =
+        (a.isRedeclaration || a.redeclaredTypeSpecifier) && a.redeclaredTypeSpecifier
+          ? resolveChainedRedecl(a, a.evaluationScopeId, rawSubModArgs)
+          : a;
+      if (
+        resolvedArg.value?.kind === "expression" &&
+        resolvedArg.value.text &&
+        !resolvedArg.isBreak &&
+        !resolvedArg.isRedeclaration
+      ) {
+        const valText = stripLeadingEquals(resolvedArg.value.text).trim();
+        if (valText.includes(".") && isDottedIdentifierChain(valText)) {
+          const originPfx = resolvedArg.originPrefix ?? prefix;
+          const scopedVar = originPfx ? `${originPfx}.${valText}` : valText;
+          if (dae.getVarIdxByName(scopedVar) < 0 && dae.getVarIdxByName(valText) < 0) {
+            const targetSubId = subElements.find((sid) => flattener.db.symbol(sid)?.name === resolvedArg.name);
+            if (targetSubId !== undefined) {
+              const targetType = flattener.db.query<string | null>("typeSpecifier", targetSubId);
+              if (targetType === "Boolean") {
+                const isEval = Boolean(flattener.db.query<boolean>("isEvaluate", targetSubId));
+                const classText = classTargetId
+                  ? ((getCstNode(flattener.db, classTargetId)?.text as string | undefined) ?? "")
+                  : "";
+                const usedInCond =
+                  isEval ||
+                  containsWholeWordOutsideStrings(classText, `if ${resolvedArg.name}`) ||
+                  containsWholeWordOutsideStrings(classText, `not ${resolvedArg.name}`);
+                if (usedInCond) {
+                  const evalScopeId =
+                    resolvedArg.value.evaluationScopeId ??
+                    resolvedArg.evaluationScopeId ??
+                    resolvedArg.ownerClassId ??
+                    flattener.currentClassId;
+                  const boolText = resolveSiblingRecordFieldText(flattener, evalScopeId, valText);
+                  if (boolText === "true" || boolText === "false") {
+                    const boolVal = boolText === "true";
+                    return {
+                      ...resolvedArg,
+                      value: { kind: "literal" as const, value: boolVal, text: boolText },
+                    };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return resolvedArg;
+    });
     const recordBindingSource =
       matchingParentArg?.value ?? matchingClassArg?.value ?? compInst.modification?.bindingExpression;
     const cleanRecordBindText = recordBindingSource?.text ? stripLeadingEquals(recordBindingSource.text) : "";
@@ -1593,7 +1768,8 @@ export function elaborateCompositeClass(
       args: resolvedSubModArgs,
       suppressDefaultBindings: isContinuousRecordCtorEq || isParameterRecordInitEq,
       forceFixedFalse: Boolean(
-        (isParameterRecordInitEq && !(isOpRec && classTarget?.name === "Complex")) || parentMods?.forceFixedFalse,
+        (isParameterRecordInitEq && !(isOpRec && isComplexClass(flattener, classTarget))) ||
+        parentMods?.forceFixedFalse,
       ),
       instantiatingClassIds: nextInstantiatingClassIds,
       componentClauseRange: compClauseRange ?? parentMods?.componentClauseRange,
@@ -1676,7 +1852,27 @@ export function elaborateCompositeClass(
             let evalVal: unknown = null;
             if (varIdx >= 0) {
               const exprId = dae.getVarExpression(varIdx);
-              if (exprId !== undefined) evalVal = evalDaeExpr(exprId, dae);
+              if (exprId !== undefined) {
+                if (exprId >= 0 && dae.getExprKind(exprId) === ExprKind.Name) {
+                  const refName = dae.interner.resolve(dae.getExprData1(exprId));
+                  if (refName && refName.includes(".") && dae.lookupVariable(refName) < 0) {
+                    const sibText = resolveSiblingRecordFieldText(
+                      flattener,
+                      flattener.currentRootClassId ?? flattener.currentClassId,
+                      refName,
+                    );
+                    if (sibText !== null) {
+                      const sibNum = Number(sibText);
+                      if (!isNaN(sibNum) && sibNum >= 0) {
+                        evalVal = sibNum;
+                      }
+                    }
+                  }
+                }
+                if (typeof evalVal !== "number" || evalVal < 0) {
+                  evalVal = evalDaeExpr(exprId, dae);
+                }
+              }
             }
             if (typeof evalVal !== "number" || evalVal < 0) {
               const arg = parentMods?.args?.find((a) => a.name === dimName);
@@ -2028,8 +2224,10 @@ export function elaborateCompositeClass(
         return "continue";
       }
       const bText = (
-        matchingParentArg?.value?.text ??
-        matchingClassArg?.value?.text ??
+        (isRecordVarRef && matchingParentArg?.isExtendsMod && !matchingClassArg?.value
+          ? undefined
+          : (matchingParentArg?.value?.text ?? matchingClassArg?.value?.text)) ??
+        parentBoundRecordField?.text ??
         compInst.modification?.bindingExpression?.text
       )?.trim();
       let arrayCtorElements: string[] | null = null;
@@ -2617,7 +2815,7 @@ export function elaborateCompositeClass(
                 : -1;
             if (rhsExprId >= 0) {
               let decomposedComplex = false;
-              if (isParameterRecordInitEq && isOpRec && classTarget?.name === "Complex") {
+              if (isParameterRecordInitEq && isOpRec && isComplexClass(flattener, classTarget)) {
                 const decomposeComplexExpr = (id: number, depth = 0): [number, number] | null => {
                   if (id < 0 || depth > 24) return null;
                   const k = dae.getExprKind(id);

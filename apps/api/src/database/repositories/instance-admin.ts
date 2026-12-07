@@ -193,6 +193,7 @@ export class InstanceAdminRepository extends BaseRepository {
       Boolean(options.revokeSessions) ||
       options.status === "suspended" ||
       options.status === "frozen" ||
+      options.status === "pending_verification" ||
       isRoleDemotion;
     if (shouldRevoke) {
       this.db.prepare(`UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ?`).run(userId);
@@ -356,7 +357,15 @@ export class InstanceAdminRepository extends BaseRepository {
 
     for (const row of rows) {
       if (!row.entry_hash) {
-        continue;
+        const brokenResult = {
+          valid: false,
+          totalEntries: rows.length,
+          verifiedEntries,
+          headHash,
+          brokenAtId: row.id,
+        };
+        this.#auditChainCache = { ...brokenResult, secretUsed: auditSecret };
+        return { ...brokenResult };
       }
       const prevHash: string = expectedPrevHash ?? row.prev_hash ?? "GENESIS";
       if (expectedPrevHash !== null && row.prev_hash !== expectedPrevHash) {
@@ -1353,7 +1362,11 @@ export class InstanceAdminRepository extends BaseRepository {
     const tunnelTokenVal = process.env["CLOUDFLARE_TUNNEL_TOKEN"]?.trim() || storedToken.trim();
     const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     const generatedAt = new Date().toISOString();
-    const escapeEnvValue = (val: string): string => val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const escapeEnvValue = (val: string): string =>
+      val
+        .replace(/[\r\n]+/g, " ")
+        .replace(/\\/g, "\\\\")
+        .replace(/"/g, '\\"');
     const envLines = [
       `# ${s.instanceName} — Declarative Instance & White-Label Configuration`,
       `# Generated at ${generatedAt}`,
@@ -1989,6 +2002,12 @@ export class InstanceAdminRepository extends BaseRepository {
 
   importInstanceBundle(
     bundle: {
+      formatVersion?: number | undefined;
+      exportedAt?: string | undefined;
+      snapshot?: { fileName?: string; sizeBytes?: number; sha256?: string } | undefined;
+      packageCount?: number | undefined;
+      userCount?: number | undefined;
+      bundleSha256?: string | undefined;
       settings?: Record<string, unknown> | undefined;
       federationDomains?:
         { domain: string; tier?: "allow" | "silence" | "suspend"; reason?: string | null }[] | undefined;
@@ -2005,53 +2024,70 @@ export class InstanceAdminRepository extends BaseRepository {
     importedFlags: number;
     importedQuarantines: number;
   } {
-    let settingsUpdated = false;
-    if (bundle.settings && typeof bundle.settings === "object") {
-      this.updateInstanceSettings(bundle.settings, actorId);
-      settingsUpdated = true;
-    }
-
-    let importedDomains = 0;
-    if (Array.isArray(bundle.federationDomains) && bundle.federationDomains.length > 0) {
-      const res = this.facade.importFederationDomains(bundle.federationDomains, "merge");
-      importedDomains = res.importedCount;
-    }
-
-    let importedFlags = 0;
-    if (Array.isArray(bundle.featureFlags)) {
-      for (const f of bundle.featureFlags) {
-        if (!f.flag_key) continue;
-        this.facade.setFeatureFlag(
-          String(f.flag_key),
-          Boolean(f.is_enabled),
-          f.allowed_roles ?? "",
-          typeof f.rollout_percentage === "number" ? f.rollout_percentage : 100,
-        );
-        importedFlags++;
+    if (bundle.bundleSha256 && bundle.snapshot && bundle.exportedAt) {
+      const integrityMetadata = {
+        formatVersion: bundle.formatVersion ?? 1,
+        exportedAt: bundle.exportedAt,
+        snapshotSha256: bundle.snapshot.sha256,
+        snapshotSizeBytes: bundle.snapshot.sizeBytes,
+        packageCount: bundle.packageCount,
+        userCount: bundle.userCount,
+      };
+      const expectedSha = crypto.createHash("sha256").update(JSON.stringify(integrityMetadata)).digest("hex");
+      if (expectedSha !== bundle.bundleSha256) {
+        throw new Error("Bundle integrity verification failed (bundleSha256 mismatch)");
       }
     }
 
-    let importedQuarantines = 0;
-    if (Array.isArray(bundle.quarantinedResources)) {
-      for (const q of bundle.quarantinedResources) {
-        if (!q.resource_type || !q.resource_id) continue;
-        this.facade.quarantineResource({
-          resourceType: String(q.resource_type),
-          resourceId: String(q.resource_id),
-          reason: String(q.reason || "Imported from instance migration bundle"),
-          quarantinedBy: actorId,
-        });
-        importedQuarantines++;
+    return this.immediateTransaction(() => {
+      let settingsUpdated = false;
+      if (bundle.settings && typeof bundle.settings === "object") {
+        this.updateInstanceSettings(bundle.settings, actorId);
+        settingsUpdated = true;
       }
-    }
 
-    return {
-      success: true,
-      settingsUpdated,
-      importedDomains,
-      importedFlags,
-      importedQuarantines,
-    };
+      let importedDomains = 0;
+      if (Array.isArray(bundle.federationDomains) && bundle.federationDomains.length > 0) {
+        const res = this.facade.importFederationDomains(bundle.federationDomains, "merge");
+        importedDomains = res.importedCount;
+      }
+
+      let importedFlags = 0;
+      if (Array.isArray(bundle.featureFlags)) {
+        for (const f of bundle.featureFlags) {
+          if (!f.flag_key) continue;
+          this.facade.setFeatureFlag(
+            String(f.flag_key),
+            Boolean(f.is_enabled),
+            f.allowed_roles ?? "",
+            typeof f.rollout_percentage === "number" ? f.rollout_percentage : 100,
+          );
+          importedFlags++;
+        }
+      }
+
+      let importedQuarantines = 0;
+      if (Array.isArray(bundle.quarantinedResources)) {
+        for (const q of bundle.quarantinedResources) {
+          if (!q.resource_type || !q.resource_id) continue;
+          this.facade.quarantineResource({
+            resourceType: String(q.resource_type),
+            resourceId: String(q.resource_id),
+            reason: String(q.reason || "Imported from instance migration bundle"),
+            quarantinedBy: actorId,
+          });
+          importedQuarantines++;
+        }
+      }
+
+      return {
+        success: true,
+        settingsUpdated,
+        importedDomains,
+        importedFlags,
+        importedQuarantines,
+      };
+    });
   }
 
   recordActivityPubMigration(data: {

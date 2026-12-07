@@ -808,9 +808,9 @@ export async function runLanguageBenchmarks(options: {
     fs.writeFileSync(DEFAULT_BASELINE_PATH, `${JSON.stringify(baseline, null, 2)}\n`, "utf8");
     console.log(`[benchmark-languages] Recorded baseline to ${path.relative(REPO_ROOT, DEFAULT_BASELINE_PATH)}`);
 
-    // Automatically update docs data and llms.txt when recorded
-    console.log("[benchmark-languages] Updating docs benchmark data and llms.txt...");
-    execSync("pnpm --filter @modelscript/docs run gen:benchmarks && pnpm --filter @modelscript/docs run gen:llms", {
+    // Automatically update docs data when recorded
+    console.log("[benchmark-languages] Updating docs benchmark data...");
+    execSync("pnpm --filter @modelscript/docs run gen:benchmarks", {
       cwd: REPO_ROOT,
       stdio: "inherit",
     });

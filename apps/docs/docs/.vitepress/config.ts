@@ -17,7 +17,7 @@ import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./t
 const require = createRequire(import.meta.url);
 const vitepressDir = path.dirname(require.resolve("vitepress/package.json"));
 
-const SITE_DESCRIPTION = `Open-core, clean-room WebAssembly compiler, 22-oracle formal verifier, and sovereign data engine across ${METRICS.languages} engineering formats — built for engineers, Physical AI RLVR & datasets, and air-gapped enterprise enclaves.`;
+const SITE_DESCRIPTION = `Democratizing digital engineering and physical AI — from requirements to hardware. Open-core, clean-room WebAssembly toolchain, ${METRICS.theoryOracles}-oracle formal verifier, and sovereign data engine across ${METRICS.engineeringLanguages} engineering formats — built for engineers, Physical AI RLVR & datasets, and air-gapped enterprise enclaves.`;
 
 /** Maps a language's primary group to the industry slug whose name labels the sidebar group. */
 const GROUP_TO_INDUSTRY: Partial<Record<LanguageGroupId, string>> = {
@@ -172,6 +172,7 @@ function resolveEnvFlag(...keys: string[]): boolean {
 }
 
 const isPricingEnabled = resolveEnvFlagWithDefault(true, "FEATURE_FLAG_PRICING", "VITE_FEATURE_FLAG_PRICING");
+const isEnterpriseEnabled = resolveEnvFlag("FEATURE_FLAG_ENTERPRISE", "VITE_FEATURE_FLAG_ENTERPRISE");
 const isBenchmarksEnabled = resolveEnvFlag("FEATURE_FLAG_BENCHMARKS", "VITE_FEATURE_FLAG_BENCHMARKS");
 
 const NODE_BUILTIN_SPECIFIERS = new Set([
@@ -358,6 +359,7 @@ export default defineConfig({
           "VITE_FEATURE_FLAG_SANDBOX_AI",
         ),
       ),
+      __FEATURE_FLAG_HPC_MODE__: JSON.stringify(resolveEnvFlag("FEATURE_FLAG_HPC_MODE", "VITE_FEATURE_FLAG_HPC_MODE")),
       __FEATURE_FLAG_SANDBOX_AGENT_CHAT__: JSON.stringify(
         resolveEnvFlag(
           "FEATURE_FLAG_SANDBOX_AGENT_CHAT",
@@ -378,14 +380,8 @@ export default defineConfig({
         resolveEnvFlag("FEATURE_FLAG_CAD_VARIABLE_BINDINGS", "VITE_FEATURE_FLAG_CAD_VARIABLE_BINDINGS"),
       ),
       __FEATURE_FLAG_PRICING__: JSON.stringify(isPricingEnabled),
+      __FEATURE_FLAG_ENTERPRISE__: JSON.stringify(isEnterpriseEnabled),
       __FEATURE_FLAG_BENCHMARKS__: JSON.stringify(isBenchmarksEnabled),
-      __APP_VERSION__: JSON.stringify(
-        (
-          JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../package.json"), "utf-8")) as {
-            version: string;
-          }
-        ).version,
-      ),
       __DOCS_EDITOR_BUILD_ID__: JSON.stringify(process.env.DOCS_EDITOR_BUILD_ID || String(Date.now())),
     },
     build: {
@@ -463,6 +459,7 @@ export default defineConfig({
   description: SITE_DESCRIPTION,
   srcExclude: [
     ...(isPricingEnabled ? [] : ["pricing.md"]),
+    ...(isEnterpriseEnabled ? [] : ["enterprise.md"]),
     ...(isModelScriptLangVisible ? [] : ["languages/modelscript.md"]),
     ...(process.env.INCLUDE_DRAFTS !== "1"
       ? discoverPosts({ includeDrafts: true })
@@ -480,7 +477,10 @@ export default defineConfig({
   lastUpdated: Boolean(process.env["CI"] || process.env["DOCS_LAST_UPDATED"] === "1"),
   appearance: true,
   cleanUrls: true,
-  sitemap: { hostname: "https://modelscript.org" },
+  sitemap: {
+    hostname: "https://modelscript.org",
+    transformItems: (items) => items.filter((item) => item.url !== "diagnostics" && item.url !== "diagnostics/"),
+  },
   transformPageData(pageData) {
     const params = pageData.params as { title?: string; description?: string } | undefined;
     if (params?.title) {
@@ -561,6 +561,9 @@ export default defineConfig({
       ["meta", { property: "og:title", content: title }],
       ["meta", { property: "og:description", content: desc }],
       ["meta", { property: "og:image", content: ogImageUrl }],
+      ["meta", { property: "og:image:width", content: "1200" }],
+      ["meta", { property: "og:image:height", content: "630" }],
+      ["meta", { property: "og:image:type", content: ogImageUrl.endsWith(".svg") ? "image/svg+xml" : "image/png" }],
       ["meta", { name: "twitter:title", content: title }],
       ["meta", { name: "twitter:description", content: twitterDesc }],
       ["meta", { name: "twitter:image", content: ogImageUrl }],
@@ -716,10 +719,7 @@ export default defineConfig({
     ],
     ["meta", { name: "author", content: "Mohamad Omar Nachawati" }],
     ["meta", { property: "og:site_name", content: "ModelScript" }],
-    ["meta", { property: "og:type", content: "website" }],
-    ["meta", { property: "og:image", content: "https://modelscript.org/og/index.png" }],
     ["meta", { name: "twitter:card", content: "summary_large_image" }],
-    ["meta", { name: "twitter:image", content: "https://modelscript.org/og/index.png" }],
     ["meta", { name: "robots", content: "index, follow" }],
     [
       "script",
@@ -728,6 +728,7 @@ export default defineConfig({
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         name: "ModelScript",
+        softwareVersion: "0.1.0",
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Any",
         offers: {
@@ -735,8 +736,7 @@ export default defineConfig({
           price: "0",
           priceCurrency: "USD",
         },
-        description:
-          "Open-core clean-room WebAssembly compiler, DAE simulator, 22-oracle formal verifier, RLVR & certified dataset engine, and air-gapped sovereign enterprise appliance across polyglot engineering formats.",
+        description: `Open-core clean-room WebAssembly toolchain, DAE simulator, ${METRICS.theoryOracles}-oracle formal verifier, RLVR & certified dataset engine, and air-gapped sovereign enterprise appliance across ${METRICS.engineeringLanguages} engineering formats.`,
         url: "https://modelscript.org",
         license: "https://www.gnu.org/licenses/agpl-3.0.html",
         author: {
@@ -781,7 +781,7 @@ export default defineConfig({
           items: [
             { text: "RLVR, Datasets & Compact SLMs", link: "/guide/rlvr-and-slm" },
             { text: "AI Agents & MCP Workflows", link: "/guide/ai-agents" },
-            { text: "22-Oracle Theory Coordinator", link: "/architecture/theory-coordinator" },
+            { text: `${METRICS.theoryOracles}-Oracle Theory Coordinator`, link: "/architecture/theory-coordinator" },
             { text: "MCP Server & IDE Workbench", link: "/reference/mcp-and-ide" },
           ],
         },
@@ -938,12 +938,6 @@ export default defineConfig({
       };
     })(),
     socialLinks: SHARED_SOCIAL_LINKS,
-    footer: {
-      message:
-        "Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License.",
-      copyright:
-        'Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.<br><a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a> • <a href="/cookies">Cookies</a> • <a href="/security">Security</a>',
-    },
   },
   buildEnd() {
     if (process.env.DOCS_SKIP_BUILD_END === "1") return;

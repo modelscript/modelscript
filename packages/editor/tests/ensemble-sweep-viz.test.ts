@@ -102,7 +102,7 @@ describe("Unified Ensemble Sweep, Monte Carlo, Formal Verification & 3D Sync", (
     assert.ok(cadSrc.includes("cad-3d-ensemble-controls"));
     assert.ok(cadSrc.includes("ensembleTubes={visibleEnsembleTubes}"));
     assert.ok(cadSrc.includes("3D Tracked Body"));
-    assert.ok(cadSrc.includes("ghostPoseSamples={ensembleResult?.ghostPoseSamples}"));
+    assert.ok(cadSrc.includes("ghostPoseSamples={ghostPoseSamples ?? ensembleResult?.ghostPoseSamples}"));
 
     const mockTubes = [
       {

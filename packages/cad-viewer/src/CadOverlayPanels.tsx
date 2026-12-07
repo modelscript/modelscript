@@ -167,7 +167,7 @@ export function CadEmptyState({
       </svg>
       <span style={{ fontWeight: 600, fontSize: 14 }}>No 3D geometry in this model</span>
       <span style={{ fontSize: 12, opacity: 0.7, maxWidth: 320, lineHeight: 1.45 }}>
-        Add <code>CAD(...)</code> annotations, MultiBody visualizers, or STEP/OpenSCAD shapes to preview in 3D
+        Open a model with 3D geometry, visualizers, or spatial layout data to preview it here.
       </span>
     </div>
   );

@@ -39,6 +39,27 @@ function asRuleDef(raw: unknown): { rule?: string | undefined; code?: number | u
 }
 
 /**
+ * Normalizes 4-digit Modelica diagnostic codes (`2002`, `4154`, `"4154"`) to `"MXXXX"`
+ * display format (`"M2002"`, `"M4154"`), while leaving non-Modelica or already-prefixed
+ * codes untouched.
+ */
+export function normalizeModelicaDiagnosticCode(
+  code: string | number | undefined,
+  langId: string,
+): string | number | undefined {
+  if (code === undefined || code === null) return undefined;
+  const normLang = langId.toLowerCase();
+  if (normLang !== "modelica" && normLang !== "modelscript") return code;
+  if (typeof code === "number" && Number.isInteger(code) && code >= 1000 && code <= 9999) {
+    return `M${code}`;
+  }
+  if (typeof code === "string" && /^\d{4}$/.test(code)) {
+    return `M${code}`;
+  }
+  return code;
+}
+
+/**
  * Canonical error code information extracted from diagnostic code or lint name.
  */
 export function extractCanonicalErrorInfo(

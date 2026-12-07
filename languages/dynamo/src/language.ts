@@ -164,7 +164,7 @@ export const dynamoLanguage = language({
     SubscriptedIdentifier: ($) =>
       seq(field("name", $["Identifier"]!), optional(field("subscript", $["TimeSubscript"]!))),
 
-    TimeSubscript: () => semanticToken("type", /\.(?:JK|KL|K|J)\b/),
+    TimeSubscript: () => semanticToken("type", /\.(?:JK|KL|K|J)/),
 
     SignedNumber: ($) => seq(optional(semanticToken("operator", choice("+", "-"))), $["NumberLiteral"]!),
 

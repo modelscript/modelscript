@@ -1080,6 +1080,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
   };
 
   const countValNodes = (v: StructuredVal, limit = 64): number => {
+    if (limit <= 0) return 1;
     if (v.kind === "array") {
       let s = 1;
       for (const el of v.elems) {
@@ -1108,13 +1109,50 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     ) {
       return 1;
     }
-    if (k === ExprKind.Negate || k === ExprKind.Unary || k === ExprKind.Der || k === ExprKind.Pre) {
+    if (k === ExprKind.Negate || k === ExprKind.Unary) {
       return 1 + countValNodes({ kind: "scalar", exprId: arena.getExprLeft(eid) }, limit - 1);
+    }
+    if (k === ExprKind.Der || k === ExprKind.Pre) {
+      return 1 + countValNodes({ kind: "scalar", exprId: arena.getExprData1(eid) }, limit - 1);
     }
     if (k === ExprKind.Binary) {
       const l = countValNodes({ kind: "scalar", exprId: arena.getExprLeft(eid) }, limit - 1);
       if (1 + l > limit) return 1 + l;
       return 1 + l + countValNodes({ kind: "scalar", exprId: arena.getExprRight(eid) }, limit - 1 - l);
+    }
+    if (k === ExprKind.IfElse) {
+      let s = 1 + countValNodes({ kind: "scalar", exprId: arena.getExprData1(eid) }, limit - 1);
+      if (s > limit) return s;
+      s += countValNodes({ kind: "scalar", exprId: arena.getExprLeft(eid) }, limit - s);
+      if (s > limit) return s;
+      return s + countValNodes({ kind: "scalar", exprId: arena.getExprRight(eid) }, limit - s);
+    }
+    if (k === ExprKind.Call) {
+      const argCount = arena.getExprRight(eid);
+      const firstArg = arena.getExprLeft(eid);
+      let s = 2;
+      for (let i = 0; i < argCount; i++) {
+        const arg = i === 0 ? firstArg : arena.getExprLeft(eid + i);
+        if (arg >= 0) {
+          s += countValNodes({ kind: "scalar", exprId: arg }, limit - s);
+          if (s > limit) return s;
+        }
+      }
+      return s;
+    }
+    if (k === ExprKind.Subscript) {
+      let s = 1 + countValNodes({ kind: "scalar", exprId: arena.getExprData1(eid) }, limit - 1);
+      if (s > limit) return s;
+      const subCount = Math.max(1, arena.getExprRight(eid));
+      const firstSub = arena.getExprLeft(eid);
+      for (let i = 0; i < subCount; i++) {
+        const sub = i === 0 ? firstSub : arena.getExprLeft(eid + i);
+        if (sub >= 0 && sub !== 0xffffffff) {
+          s += countValNodes({ kind: "scalar", exprId: sub }, limit - s);
+          if (s > limit) return s;
+        }
+      }
+      return s;
     }
     return 8;
   };
@@ -1380,10 +1418,87 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     return false;
   };
 
+  const BUILTIN_SCALAR_MATH_FNS = new Set([
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asinh",
+    "acosh",
+    "atanh",
+    "sqrt",
+    "abs",
+    "exp",
+    "log",
+    "log10",
+    "sign",
+    "floor",
+    "ceil",
+    "integer",
+    "atan2",
+    "min",
+    "max",
+    "mod",
+    "rem",
+    "div",
+  ]);
+  const BUILTIN_SUFFIX_BLOCKLIST = new Set([
+    ...BUILTIN_SCALAR_MATH_FNS,
+    "sum",
+    "product",
+    "size",
+    "ndims",
+    "zeros",
+    "ones",
+    "fill",
+    "identity",
+    "diagonal",
+    "transpose",
+    "promote",
+    "cat",
+    "vector",
+    "matrix",
+    "cross",
+    "skew",
+    "scalar",
+    "noEvent",
+    "smooth",
+    "delay",
+    "der",
+    "pre",
+    "reinit",
+    "initial",
+    "terminal",
+    "edge",
+    "change",
+    "sample",
+  ]);
+
   const lookupFnEntry = (fnName: string, expectedArgCount?: number): { key: string; fn: DAEBuilder } | undefined => {
     if (arena.functions.size === 0) return undefined;
     const direct = arena.functions.get(fnName);
     if (direct) return { key: fnName, fn: direct };
+    // Map Complex subtype operator calls (e.g. Modelica.Units.SI.ComplexVoltage.'*'.multiply)
+    // back to the base Complex operator record functions (e.g. Complex.'*'.multiply).
+    const complexOpMatch = /^(?:.*\.)?Complex[^.]*\.(.*)$/.exec(fnName);
+    if (complexOpMatch) {
+      const tail = complexOpMatch[1]!;
+      const complexKey = `Complex.${tail}`;
+      const complexFn = arena.functions.get(complexKey);
+      if (complexFn) return { key: complexKey, fn: complexFn };
+      const dotOpEnd = tail.indexOf("'.");
+      if (tail.startsWith("'") && dotOpEnd > 0) {
+        const shortOpKey = `Complex.${tail.slice(0, dotOpEnd + 1)}`;
+        const shortFn = arena.functions.get(shortOpKey);
+        if (shortFn) return { key: shortOpKey, fn: shortFn };
+      }
+    }
+    if (BUILTIN_SUFFIX_BLOCKLIST.has(fnName)) return undefined;
     let firstMatch: { key: string; fn: DAEBuilder } | undefined;
     const suffix = `.${fnName}`;
     for (const [k, f] of arena.functions) {
@@ -2279,10 +2394,11 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     }
 
     // 4. Arena-defined Modelica functions (Frames.*, Math.Vectors.*, user functions)
-    const fnEntry = lookupFnEntry(fnName, argVals.length);
+    const isScalarBuiltinMath = BUILTIN_SCALAR_MATH_FNS.has(fnName) && argVals.every((a) => a.kind === "scalar");
+    const fnEntry = isScalarBuiltinMath ? undefined : lookupFnEntry(fnName, argVals.length);
     const fn = fnEntry?.fn;
     const resolvedFnKey = fnEntry?.key ?? fnName;
-    if (fn && depth < 32 && !activeCalls.has(fnName)) {
+    if (fn && depth < 32 && !activeCalls.has(resolvedFnKey)) {
       const inputs: Array<{ varIdx: number; name: string }> = [];
       const outputs: Array<{ varIdx: number; name: string }> = [];
       const locals: Array<{ varIdx: number; name: string }> = [];
@@ -2373,7 +2489,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
       }
 
       if (fn.stmtCount > 0 && outputs.length >= 1) {
-        activeCalls.add(fnName);
+        activeCalls.add(resolvedFnKey);
         try {
           const fnEnv = new Map<string, StructuredVal>();
           const fnShapeExprs = (fn as { getVarShapeExprs?: (v: number) => number[] }).getVarShapeExprs?.bind(fn);
@@ -2813,7 +2929,7 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
             }
           }
         } finally {
-          activeCalls.delete(fnName);
+          activeCalls.delete(resolvedFnKey);
         }
       }
     }
@@ -3067,6 +3183,142 @@ export function expandPreservedArraysAndCallsArena(arena: DAEBuilder): void {
     }
     arena.markEqRemoved(eqIdx);
     emitPairwise(lhsV, rhsV, outKind, cleanFlags);
+  }
+
+  // Step 3: Linearize any remaining bloated shared-subexpression DAGs in continuous Simple equations
+  // (e.g. multi-branch function conditionals in NonCircularPipes/Fluid) so downstream passes see O(|DAG|).
+  const estimateTreeCost = (rootId: number, limit: number): number => {
+    if (rootId < 0 || limit <= 0) return 0;
+    let total = 0;
+    const stack = [rootId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (id < 0) continue;
+      if (++total > limit) return total;
+      const k = arena.getExprKind(id);
+      if (k === ExprKind.Binary) {
+        stack.push(arena.getExprRight(id), arena.getExprLeft(id));
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        stack.push(arena.getExprLeft(id));
+      } else if (k === ExprKind.IfElse) {
+        stack.push(arena.getExprRight(id), arena.getExprLeft(id), arena.getExprData1(id));
+      } else if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(id);
+        const firstArg = arena.getExprLeft(id);
+        for (let a = 0; a < argc; a++) {
+          stack.push(a === 0 ? firstArg : arena.getExprLeft(id + a));
+        }
+      }
+    }
+    return total;
+  };
+
+  const isBooleanBranchExpr = (id: number): boolean => {
+    if (id < 0) return false;
+    const k = arena.getExprKind(id);
+    if (k === ExprKind.BoolLiteral) return true;
+    if (k === ExprKind.Binary) return (arena.getExprData1(id) as BinOp) >= BinOp.And;
+    if (k === ExprKind.Unary) return (arena.getExprData1(id) as UnaryOp) === UnaryOp.Not;
+    return false;
+  };
+
+  const cseMemo = new Map<number, { id: number; cost: number }>();
+  const rewriteBloatedDag = (eid: number): { id: number; cost: number } => {
+    if (eid < 0) return { id: eid, cost: 1 };
+    const cached = cseMemo.get(eid);
+    if (cached) return cached;
+
+    const k = arena.getExprKind(eid);
+    let newId = eid;
+    let cost = 1;
+    let extractable = false;
+
+    if (k === ExprKind.Binary) {
+      const op = arena.getExprData1(eid) as BinOp;
+      const l = arena.getExprLeft(eid);
+      const r = arena.getExprRight(eid);
+      const rl = rewriteBloatedDag(l);
+      const rr = rewriteBloatedDag(r);
+      newId = rl.id !== l || rr.id !== r ? arena.addBinaryExpr(op, rl.id, rr.id) : eid;
+      cost = 1 + rl.cost + rr.cost;
+      extractable = op <= BinOp.ElemPow;
+    } else if (k === ExprKind.Negate) {
+      const l = arena.getExprLeft(eid);
+      const rl = rewriteBloatedDag(l);
+      newId = rl.id !== l ? arena.addNegateExpr(rl.id) : eid;
+      cost = 1 + rl.cost;
+      extractable = true;
+    } else if (k === ExprKind.Unary) {
+      const op = arena.getExprData1(eid) as UnaryOp;
+      const l = arena.getExprLeft(eid);
+      const rl = rewriteBloatedDag(l);
+      newId = rl.id !== l ? arena.addUnaryExpr(op, rl.id) : eid;
+      cost = 1 + rl.cost;
+      extractable = op === UnaryOp.Negate;
+    } else if (k === ExprKind.IfElse) {
+      const c = arena.getExprData1(eid);
+      const t = arena.getExprLeft(eid);
+      const f = arena.getExprRight(eid);
+      const rc = rewriteBloatedDag(c);
+      const rt = rewriteBloatedDag(t);
+      const rf = rewriteBloatedDag(f);
+      newId = rc.id !== c || rt.id !== t || rf.id !== f ? arena.addIfElseExpr(rc.id, rt.id, rf.id) : eid;
+      cost = 1 + rc.cost + rt.cost + rf.cost;
+      extractable = !isBooleanBranchExpr(rt.id) && !isBooleanBranchExpr(rf.id);
+    } else if (k === ExprKind.Call) {
+      const argc = arena.getExprRight(eid);
+      const fnName = arena.interner.resolve(arena.getExprData1(eid)) ?? "";
+      if (argc > 0) {
+        const firstArg = arena.getExprLeft(eid);
+        const args: number[] = [];
+        let changed = false;
+        let sumCost = 2;
+        for (let a = 0; a < argc; a++) {
+          const orig = a === 0 ? firstArg : arena.getExprLeft(eid + a);
+          const ra = rewriteBloatedDag(orig);
+          if (ra.id !== orig) changed = true;
+          args.push(ra.id);
+          sumCost += ra.cost;
+        }
+        newId = changed ? arena.addCallExpr(fnName, args) : eid;
+        cost = sumCost;
+        extractable =
+          fnName !== "noEvent" &&
+          fnName !== "smooth" &&
+          fnName !== "edge" &&
+          fnName !== "change" &&
+          fnName !== "initial" &&
+          fnName !== "terminal" &&
+          !fnName.startsWith("/*");
+      }
+    }
+
+    let res = { id: newId, cost };
+    if (extractable && cost > 24) {
+      const tmpName = `$ms_cse_${++tempVarCounter}`;
+      const vType = isRealExpr(newId) ? VarType.Real : VarType.Integer;
+      arena.addVariable(tmpName, vType, Variability.Continuous, Causality.Local, 0.0);
+      const tmpExpr = arena.addNameExpr(tmpName);
+      arena.addEquation(EqKind.Simple, tmpExpr, newId, 0);
+      res = { id: tmpExpr, cost: 1 };
+    }
+    cseMemo.set(eid, res);
+    return res;
+  };
+
+  const preCseEqCount = arena.eqCount;
+  for (let eqIdx = 0; eqIdx < preCseEqCount; eqIdx++) {
+    if (arena.isEqRemoved(eqIdx) || arena.getEqKind(eqIdx) !== EqKind.Simple || arena.isEqInitial(eqIdx)) continue;
+    const lhsId = arena.getEqLhs(eqIdx);
+    const rhsId = arena.getEqRhs(eqIdx);
+    if (estimateTreeCost(lhsId, 256) + estimateTreeCost(rhsId, 256) <= 256) continue;
+    const rl = rewriteBloatedDag(lhsId);
+    const rr = rewriteBloatedDag(rhsId);
+    if (rl.id === lhsId && rr.id === rhsId) continue;
+    const rawFlags = arena.getEqFlags(eqIdx);
+    const cleanFlags = rawFlags === -1 || rawFlags >>> 0 === 0xffffffff ? 0 : rawFlags;
+    arena.markEqRemoved(eqIdx);
+    arena.addEquation(EqKind.Simple, rl.id, rr.id, cleanFlags);
   }
 }
 

@@ -197,19 +197,61 @@ describe("LspWorkerPool Unit & Regression Tests", () => {
       expect(results.length).toBe(3);
     });
 
-    test("propagates workerHandler errors", async () => {
+    test("isolates failing batches without aborting remaining batches", async () => {
       const pool = new LspWorkerPool(2);
-      const tasks = createTasks(6);
+      const tasks = createTasks(8);
       const batches = pool.partitionTasks(tasks, 2);
+      const progressEvents: Array<{ completed: number; total: number }> = [];
 
-      await expect(
-        pool.processBatches(batches, async (_batch, batchId) => {
+      const results = await pool.processBatches(
+        batches,
+        async (batch, batchId) => {
           if (batchId === 1) {
             throw new Error("Worker failed on batch 1");
           }
-          return { batchId, stubs: [] };
-        }),
-      ).rejects.toThrow("Worker failed on batch 1");
+          if (batchId === 2) {
+            throw "String rejection on batch 2";
+          }
+          return {
+            batchId,
+            stubs: batch.map((b) => ({
+              fileId: b.fileId,
+              symbolId: b.fileId * 10,
+              parentSymbolId: 0,
+              kind: 1,
+              flags: 0,
+              nameHash: b.fileId,
+              startOffset: 0,
+              endOffset: b.content.length,
+            })),
+          };
+        },
+        (completed, total) => {
+          progressEvents.push({ completed, total });
+        },
+      );
+
+      expect(results.length).toBe(4);
+      expect(results[0]!.batchId).toBe(0);
+      expect(results[0]!.error).toBeUndefined();
+      expect(results[0]!.stubs.length).toBe(2);
+
+      expect(results[1]!.batchId).toBe(1);
+      expect(results[1]!.stubs).toEqual([]);
+      expect(results[1]!.error).toBeInstanceOf(Error);
+      expect(results[1]!.error?.message).toBe("Worker failed on batch 1");
+
+      expect(results[2]!.batchId).toBe(2);
+      expect(results[2]!.stubs).toEqual([]);
+      expect(results[2]!.error).toBeInstanceOf(Error);
+      expect(results[2]!.error?.message).toBe("String rejection on batch 2");
+
+      expect(results[3]!.batchId).toBe(3);
+      expect(results[3]!.error).toBeUndefined();
+      expect(results[3]!.stubs.length).toBe(2);
+
+      expect(progressEvents.length).toBe(4);
+      expect(progressEvents[progressEvents.length - 1]).toEqual({ completed: 4, total: 4 });
     });
 
     test("handles large volume of batches efficiently", async () => {

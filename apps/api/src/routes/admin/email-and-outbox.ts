@@ -9,13 +9,34 @@ import {
   type EmailThemeConfig,
   type MailerDriverPreference,
   type MailerRuntimeConfig,
+  type SentMailRecord,
   type SmtpTlsMode,
 } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { adminAuth, type AdminRouteContext } from "./admin-helpers.js";
+import { adminAuth, isValidCssColor, isValidHttpUrl, type AdminRouteContext } from "./admin-helpers.js";
+
+const SENSITIVE_OUTBOX_TEMPLATES = new Set(["password_reset", "verification", "invite", "security_alert", "custom"]);
+
+function redactSensitiveTokensInBody(raw: string): string {
+  return raw
+    .replace(/([?&](?:token|code|reset_token|invite|secret)=)[^&\s"'<>]+/gi, "$1[REDACTED]")
+    .replace(/\b(ms_pat_|ms_bot_)[A-Za-z0-9_-]{8,}\b/g, "$1[REDACTED]");
+}
+
+function sanitizeOutboxEntryForAdmin(entry: SentMailRecord): SentMailRecord {
+  const shouldRedact = !entry.templateId || SENSITIVE_OUTBOX_TEMPLATES.has(entry.templateId);
+  if (!shouldRedact) {
+    return entry;
+  }
+  return {
+    ...entry,
+    text: redactSensitiveTokensInBody(entry.text),
+    ...(entry.html !== undefined ? { html: redactSensitiveTokensInBody(entry.html) } : {}),
+  };
+}
 
 const EMAIL_TEMPLATE_IDS = [
   "verification",
@@ -327,7 +348,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
     ({ res, send }) => {
       try {
         const config = database.getEmailConfig();
-        const outbox = defaultMailer.getSentMails().slice().reverse();
+        const outbox = defaultMailer.getSentMails().slice().reverse().map(sanitizeOutboxEntryForAdmin);
         send(200, {
           config,
           outbox,
@@ -357,9 +378,32 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
   >): void => {
     try {
       const patch = body && typeof body === "object" ? body : {};
+      const themePatch = patch["theme"] as Record<string, unknown> | undefined;
+      if (themePatch && typeof themePatch === "object") {
+        if (typeof themePatch["logoUrl"] === "string" && themePatch["logoUrl"].trim()) {
+          if (!isValidHttpUrl(themePatch["logoUrl"].trim())) {
+            res.status(400).json({ error: "theme.logoUrl must use http: or https: protocol" });
+            return;
+          }
+        }
+        if (typeof themePatch["headerBgColor"] === "string" && themePatch["headerBgColor"].trim()) {
+          if (!isValidCssColor(themePatch["headerBgColor"])) {
+            res.status(400).json({ error: "Invalid theme.headerBgColor value" });
+            return;
+          }
+        }
+        if (typeof themePatch["accentColor"] === "string" && themePatch["accentColor"].trim()) {
+          if (!isValidCssColor(themePatch["accentColor"])) {
+            res.status(400).json({ error: "Invalid theme.accentColor value" });
+            return;
+          }
+        }
+      }
+
       const config = database.updateEmailConfig(patch, req.user?.id ?? null);
 
       const redactedDetails: Record<string, unknown> = { ...patch };
+      delete redactedDetails["sudoToken"];
       if ("smtpPass" in redactedDetails) redactedDetails["smtpPass"] = "[REDACTED]";
       if ("sendgridApiKey" in redactedDetails) redactedDetails["sendgridApiKey"] = "[REDACTED]";
       if ("resendApiKey" in redactedDetails) redactedDetails["resendApiKey"] = "[REDACTED]";
@@ -414,7 +458,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
       summary: "Test SMTP or email provider connection diagnostics",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {},
@@ -460,17 +504,24 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
       try {
         database.syncMailerFromDatabase();
         const rawBody = body && typeof body === "object" ? body : {};
+        let parsedPort: number | undefined;
+        if (rawBody["smtpPort"] !== undefined && rawBody["smtpPort"] !== null && rawBody["smtpPort"] !== "") {
+          parsedPort = Number(rawBody["smtpPort"]);
+          if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+            res.status(400).json({ error: "smtpPort must be an integer between 1 and 65535" });
+            return;
+          }
+        }
         const overrideConfig: MailerRuntimeConfig = {
           ...(typeof rawBody["driver"] === "string" ? { driver: rawBody["driver"] as MailerDriverPreference } : {}),
           ...(typeof rawBody["smtpHost"] === "string" ? { smtpHost: rawBody["smtpHost"] } : {}),
-          ...(rawBody["smtpPort"] !== undefined ? { smtpPort: Number(rawBody["smtpPort"]) } : {}),
+          ...(parsedPort !== undefined ? { smtpPort: parsedPort } : {}),
           ...(typeof rawBody["smtpUser"] === "string" ? { smtpUser: rawBody["smtpUser"] } : {}),
           ...(typeof rawBody["smtpPass"] === "string" && rawBody["smtpPass"] ? { smtpPass: rawBody["smtpPass"] } : {}),
           ...(typeof rawBody["smtpTlsMode"] === "string" ? { smtpTlsMode: rawBody["smtpTlsMode"] as SmtpTlsMode } : {}),
           ...(rawBody["smtpTlsRejectUnauthorized"] !== undefined
             ? { smtpTlsRejectUnauthorized: Boolean(rawBody["smtpTlsRejectUnauthorized"]) }
             : {}),
-          ...(typeof rawBody["smtpCaCertPath"] === "string" ? { smtpCaCertPath: rawBody["smtpCaCertPath"] } : {}),
           ...(typeof rawBody["sendgridApiKey"] === "string" && rawBody["sendgridApiKey"]
             ? { sendgridApiKey: rawBody["sendgridApiKey"] }
             : {}),
@@ -578,6 +629,23 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
             ? (body.variables as Record<string, string>)
             : undefined;
 
+        if (themeOverride?.logoUrl && !isValidHttpUrl(themeOverride.logoUrl.trim())) {
+          res.status(400).json({ error: "themeOverride.logoUrl must use http: or https: protocol" });
+          return;
+        }
+        if (themeOverride?.headerBgColor && !isValidCssColor(themeOverride.headerBgColor)) {
+          res.status(400).json({ error: "Invalid themeOverride.headerBgColor value" });
+          return;
+        }
+        if (themeOverride?.accentColor && !isValidCssColor(themeOverride.accentColor)) {
+          res.status(400).json({ error: "Invalid themeOverride.accentColor value" });
+          return;
+        }
+        if (variables?.["actionUrl"] && !isValidHttpUrl(variables["actionUrl"].trim())) {
+          res.status(400).json({ error: "variables.actionUrl must use http: or https: protocol" });
+          return;
+        }
+
         const preview = defaultMailer.previewTemplate(templateId, {
           variables,
           templateOverride,
@@ -622,9 +690,17 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
         },
       },
     },
-    ({ res, send }) => {
+    ({ req, res, send }) => {
       try {
-        const items = defaultMailer.getSentMails().slice().reverse();
+        const items = defaultMailer.getSentMails().slice().reverse().map(sanitizeOutboxEntryForAdmin);
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "admin.email_outbox_viewed",
+          resourceType: "system",
+          resourceId: "email_outbox",
+          ipAddress: getClientIp(req),
+          details: { count: items.length },
+        });
         send(200, {
           items,
           count: items.length,
@@ -649,7 +725,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
       summary: "Retry a failed outbound email from the outbox",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       params: {
         type: "object",
         properties: {
@@ -695,7 +771,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           success: true,
           originalId: id,
           messageId: result.messageId,
-          outbox: defaultMailer.getSentMails().slice().reverse(),
+          outbox: defaultMailer.getSentMails().slice().reverse().map(sanitizeOutboxEntryForAdmin),
         });
       } catch (err: unknown) {
         logger.error("[AdminEmail] POST /admin/email/outbox/:id/retry error", { error: err });
@@ -717,7 +793,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
       summary: "Dispatch daily or weekly email notification digests",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {

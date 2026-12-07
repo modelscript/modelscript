@@ -240,6 +240,7 @@ export function applyDiagnosticFiltersImpl(
       if (disabledSet) {
         const codeStr = d.code !== undefined ? String(d.code).toLowerCase() : "";
         const mCodeStr = typeof d.code === "number" ? `m${d.code}` : "";
+        const bareCodeStr = codeStr.startsWith("m") && /^\d+$/.test(codeStr.slice(1)) ? codeStr.slice(1) : "";
         const dataRule =
           typeof (d.data as { rule?: unknown } | undefined)?.rule === "string"
             ? String((d.data as { rule: string }).rule).toLowerCase()
@@ -247,6 +248,7 @@ export function applyDiagnosticFiltersImpl(
         if (
           (codeStr && disabledSet.has(codeStr)) ||
           (mCodeStr && disabledSet.has(mCodeStr)) ||
+          (bareCodeStr && disabledSet.has(bareCodeStr)) ||
           (dataRule && disabledSet.has(dataRule))
         ) {
           continue;
@@ -724,7 +726,7 @@ export async function syncDocumentForDiagramImpl(
   const doc = ctx.documentManager.documents.get(uri) ?? ctx.documentManager.documents.get(effectiveUri);
   const text = explicitText ?? doc?.getText();
   if (!text) return false;
-  let plugin = globalLanguageRegistry.getPluginForUri(uri);
+  let plugin = globalLanguageRegistry.getPluginForUri(uri, text);
   let langId =
     plugin?.id ??
     (doc?.languageId || (uri.endsWith(".mo") || uri.endsWith(".mos") || uri.endsWith(".msim") ? "modelica" : "sysml2"));
@@ -734,7 +736,7 @@ export async function syncDocumentForDiagramImpl(
   if (!cached?.tree || cached.text !== text) {
     await ctx.parserService.ensureLanguageParserLoaded(doc?.languageId || uri);
     if (!plugin) {
-      plugin = globalLanguageRegistry.getPluginForUri(uri);
+      plugin = globalLanguageRegistry.getPluginForUri(uri, text);
       langId =
         plugin?.id ??
         (doc?.languageId ||

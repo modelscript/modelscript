@@ -626,6 +626,28 @@ export interface ApiPaths {
         401: ApiSchemas["ApiError"];
       };
     };
+    post: {
+      responses: {
+        200: {
+          formatVersion: number;
+          exportedAt: string;
+          snapshot: {
+            fileName: string;
+            sizeBytes: number;
+            sha256: string;
+          };
+          settings: Record<string, unknown>;
+          federationDomains: Array<Record<string, unknown>>;
+          quarantinedResources: Array<Record<string, unknown>>;
+          featureFlags: Array<Record<string, unknown>>;
+          packageCount: number;
+          userCount: number;
+          bundleSha256: string;
+        };
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
   };
   "/api/v1/admin/bundle/import": {
     post: {
@@ -742,6 +764,8 @@ export interface ApiPaths {
     get: {
       query: {
         status?: string | undefined;
+        limit?: string | undefined;
+        offset?: string | undefined;
       };
       responses: {
         200: {
@@ -854,6 +878,10 @@ export interface ApiPaths {
   };
   "/api/v1/admin/email-blocks": {
     get: {
+      query: {
+        limit?: string | undefined;
+        offset?: string | undefined;
+      };
       responses: {
         200: {
           emailBlocks: Array<{
@@ -2326,6 +2354,10 @@ export interface ApiPaths {
   };
   "/api/v1/admin/invites": {
     get: {
+      query: {
+        limit?: string | undefined;
+        offset?: string | undefined;
+      };
       responses: {
         200: {
           invites: Array<{
@@ -2405,6 +2437,10 @@ export interface ApiPaths {
   };
   "/api/v1/admin/ip-blocks": {
     get: {
+      query: {
+        limit?: string | undefined;
+        offset?: string | undefined;
+      };
       responses: {
         200: {
           ipBlocks: Array<{
@@ -2428,7 +2464,7 @@ export interface ApiPaths {
         ipCidr?: string | undefined;
         ip_cidr?: string | undefined;
         ip?: string | undefined;
-        severity?: "sign_up_requires_approval" | "no_sign_up" | "no_access" | undefined;
+        severity?: "sign_up_requires_approval" | "no_sign_up" | "sign_up_block" | "no_access" | undefined;
         comment?: string | null | undefined;
         expiresAt?: string | null | undefined;
       };
@@ -2671,6 +2707,8 @@ export interface ApiPaths {
     get: {
       query: {
         status?: string | undefined;
+        limit?: string | undefined;
+        offset?: string | undefined;
       };
       responses: {
         200: {
@@ -16843,6 +16881,15 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/runs/slm-recipe/burst-hpc": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/runs/slm-recipe/dispatch": {
     post: {
       responses: {
@@ -16927,6 +16974,18 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/runs/{runUid}/checkpoint": {
+    get: {
+      params: {
+        runUid: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/runs/{runUid}/dispatch": {
     post: {
       params: {
@@ -16952,6 +17011,28 @@ export interface ApiPaths {
     };
   };
   "/api/v1/runs/{runUid}/status": {
+    post: {
+      params: {
+        runUid: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/runs/{runUid}/telemetry": {
+    get: {
+      params: {
+        runUid: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
     post: {
       params: {
         runUid: string;
@@ -17209,7 +17290,6 @@ export interface ApiPaths {
           }>;
           backupSnapshot: {
             fileName: string;
-            backupPath: string;
             sizeBytes: number;
             createdAt: string;
             sha256: string;
@@ -17236,7 +17316,7 @@ export interface ApiPaths {
           hasAdmin: boolean;
           setupCompleted: boolean;
           reopened: boolean;
-          userCount: number;
+          userCount?: number | undefined;
           settings: Record<string, unknown>;
           preflight: Record<string, unknown>;
           edition: "ce" | "ee" | "fe";
@@ -17276,7 +17356,7 @@ export interface ApiPaths {
           hasAdmin: boolean;
           setupCompleted: boolean;
           reopened: boolean;
-          userCount: number;
+          userCount?: number | undefined;
           settings: Record<string, unknown>;
           preflight: Record<string, unknown>;
           edition: "ce" | "ee" | "fe";

@@ -1,9 +1,9 @@
 ---
-title: "GE Vernova PSLF-Compatible WECC Transmission (.epc, .dyd)"
-description: "The @modelscript/pslf language package provides native support for GE Vernova PSLF-compatible Positive Sequence Load Flow (.epc) and Dynamic Data (.dyd) bulk transmission models used across WECC."
+title: "PSLF-Compatible WECC Transmission (.epc, .dyd)"
+description: "The @modelscript/pslf language package provides native support for PSLF-compatible Positive Sequence Load Flow (.epc) and Dynamic Data (.dyd) bulk transmission models used across WECC."
 ---
 
-# GE Vernova PSLF-Compatible WECC Transmission (`.epc`, `.dyd`)
+# PSLF-Compatible WECC Transmission (`.epc`, `.dyd`)
 
 The `@modelscript/pslf` language package (`languages/pslf`) provides native support for **GE Vernova PSLF-compatible** Positive Sequence Load Flow (`.epc`) and Dynamic Simulation Data (`.dyd`) models used across the Western Electricity Coordinating Council (WECC). It delivers `.epc` and `.dyd` parsing and round-trip serialization, pre-flight WECC topological and dynamic parameter linting (`PSLF-E001`–`PSLF-W003`), non-linear AC power flow solving, and bi-directional conversion between **GE PSLF (`.epc`/`.dyd`)** and **Siemens PTI PSS/E (`.raw`/`.dyr`)** including second-generation WECC renewable energy models (`regca1`, `reeca1`, `repca1`).
 
