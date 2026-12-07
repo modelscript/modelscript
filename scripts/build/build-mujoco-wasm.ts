@@ -29,7 +29,10 @@ const releaseTag = process.env["MUJOCO_RELEASE_TAG"] || "wasm-v1";
 const releaseBaseUrl =
   process.env["MUJOCO_RELEASE_BASE_URL"] || `https://github.com/modelscript/mujoco/releases/download/${releaseTag}`;
 const customSrcDir = process.env["MUJOCO_SRC_DIR"] ? path.resolve(process.env["MUJOCO_SRC_DIR"]) : null;
-const cachedSrcDir = path.join(repoRoot, ".cache", "mujoco-src");
+// Keep the cloned source/build tree outside the monorepo root so em++'s `tsc`
+// invocation (--emit-tsd) does not walk up into root `node_modules/@types` and
+// fail on stub `@types/*` packages (TS2688).
+const cachedSrcDir = path.join(os.tmpdir(), "modelscript-mujoco-src");
 const emsdkDir = path.join(repoRoot, ".cache", "emsdk");
 
 function run(cmd: string, cmdArgs: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): void {

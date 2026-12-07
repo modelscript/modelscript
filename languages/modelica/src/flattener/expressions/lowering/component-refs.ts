@@ -1142,7 +1142,13 @@ export function lowerComponentRefCSTExpression(
           joined = [imports.get(parts[0]!)!, ...parts.slice(1)].join(".");
         }
         let candidate = resolveScopedName(joined, prefix, dae, state.innerOuterComponents, true);
+        const directScoped = prefix ? `${prefix}.${joined}` : joined;
+        const redirectedByInnerOuter = Boolean(
+          state.innerOuterComponents?.has(directScoped) ||
+          state.innerOuterComponents?.has(stripArraySubscripts(directScoped)),
+        );
         if (
+          !redirectedByInnerOuter &&
           dae.classKind !== "function" &&
           !joined.includes(".") &&
           prefix &&
@@ -1261,12 +1267,23 @@ export function lowerComponentRefCSTExpression(
             (baseNamedShape && baseNamedShape.length > 0)
           ) {
             const subExprs: number[] = [];
-            for (const s of lastPart.subscripts) {
+            for (let sIdx = 0; sIdx < lastPart.subscripts.length; sIdx++) {
+              const s = lastPart.subscripts[sIdx]!;
               if (s.text === ":") {
                 subExprs.push(dae.addColonExpr());
+              } else if (!s.isSlice && s.values.length === 1 && s.text === "end") {
+                subExprs.push(dae.addIntLiteral(s.values[0]!));
               } else if (s.node) {
                 const exprNode = s.node.children?.find((k) => k.type === "expression") ?? s.node;
-                const eId = lowerExpr(exprNode, dae, prefix, substitutions, imports, db, flattener);
+                let subSubs = substitutions;
+                if (cstHasTokenText(exprNode, "end")) {
+                  const dimSize = getDaeDimSize(prefix, baseCandidate, sIdx, dae, db);
+                  if (dimSize > 0) {
+                    subSubs = new Map<string, number | string>(substitutions ?? []);
+                    subSubs.set("end", dimSize);
+                  }
+                }
+                const eId = lowerExpr(exprNode, dae, prefix, subSubs, imports, db, flattener);
                 if (eId >= 0) {
                   subExprs.push(eId);
                 } else if (s.values.length === 1) {

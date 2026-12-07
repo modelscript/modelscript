@@ -2088,20 +2088,6 @@ export function elaboratePrimitiveAndArray(
           ) {
             const lhsExprId = dae.addNameExpr(dae.getVarName(varIdx));
             dae.addEquation(EqKind.Simple, lhsExprId, exprId);
-          } else if (
-            !prefix &&
-            flattener.options.omcCompatibility &&
-            variability === Variability.Continuous &&
-            varType === VarType.Real &&
-            effectiveBinding?.text &&
-            exprId !== null &&
-            exprId >= 0 &&
-            dae.getExprKind(exprId) === ExprKind.Name
-          ) {
-            // Top-level continuous array bindings can lose their deferred pendingArrayBindings entry
-            // if a nested function elaboration flushes `prefix=""` before the root equation section;
-            // keep the scalarized element binding on the variable so BLT/simulation always sees it.
-            dae.setVarExpression(varIdx, exprId);
           }
         } else {
           if (exprId !== null && (varType === VarType.Integer || varType === VarType.Real)) {

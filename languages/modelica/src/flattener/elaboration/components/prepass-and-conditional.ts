@@ -167,14 +167,15 @@ function tryRegisterArrayShapeFromText(
         break;
       }
       if (dims.length > 0) {
+        const orderedDims = [...dims].reverse();
         if (isArrayLiteral(bodyText) && !containsWholeWordOutsideStrings(bodyText, "for")) {
           const innerElems = parseArrayLiteralElements(bodyText);
           if (innerElems.length > 0 && !isArrayLiteral(innerElems[0]?.trim() ?? "")) {
-            setNamedArrayShape(dae, fullName, [...dims, innerElems.length]);
+            setNamedArrayShape(dae, fullName, [...orderedDims, innerElems.length]);
             return true;
           }
         } else if (!bodyText.startsWith("{")) {
-          setNamedArrayShape(dae, fullName, dims);
+          setNamedArrayShape(dae, fullName, orderedDims);
           return true;
         }
       }

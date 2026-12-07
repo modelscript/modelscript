@@ -661,7 +661,7 @@ function tryLowerComponentFunctionCall(params: BuiltinCallParams): number | null
   const memberCst = memberFn ? db.cstNode(memberFn.id) : null;
   const isMemberShortFunc = Boolean(memberCst && getShortClassSpecifierNode(memberCst));
 
-  if (!isOuterComp && !redeclArg && !isMemberShortFunc) {
+  if (!isOuterComp && !redeclArg && (!isMemberShortFunc || flattener.options?.omcCompatibility)) {
     return null;
   }
 

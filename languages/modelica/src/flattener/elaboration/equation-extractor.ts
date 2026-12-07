@@ -60,7 +60,7 @@ export function extractClassEquations(
 
   // Phase 1: Flush any deferred array variable binding equations queued during component instantiation.
   const classEntry = db.symbol(classId);
-  if (flattener.pendingArrayBindings.has(prefix)) {
+  if (dae.classKind !== "function" && flattener.pendingArrayBindings.has(prefix)) {
     const pending = flattener.pendingArrayBindings.get(prefix)!;
     for (const item of pending) {
       dae.addEquation(EqKind.Array, item.lhsExprId, item.rhsExprId);

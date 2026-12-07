@@ -1749,7 +1749,7 @@ export function elaborateCompositeClass(
         return baseBind;
       }
       const rawTxt = baseBind.text ? stripLeadingEquals(baseBind.text.trim()) : "";
-      const bindScopePfx = bindingScope || prefix;
+      const bindScopePfx = bindingScope ?? prefix;
       if (
         isOpRec &&
         rawTxt &&
@@ -2529,7 +2529,7 @@ export function elaborateCompositeClass(
         let isContinuousRecordElemFnEq = false;
         const bExprText = elemSubMod.bindingExpression?.text?.trim();
         if (bExprText && !bExprText.startsWith("{") && isDottedIdentifierChain(bExprText)) {
-          const indexedBindText = resolveScopedDottedRecordRef(bExprText, bindingScope || prefix, indexStr);
+          const indexedBindText = resolveScopedDottedRecordRef(bExprText, bindingScope ?? prefix, indexStr);
           elemSubMod = {
             ...elemSubMod,
             bindingExpression: {
