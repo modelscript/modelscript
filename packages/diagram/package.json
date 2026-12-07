@@ -204,7 +204,7 @@
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.1",
     "rimraf": "^6.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "modelscript": {
     "tier": "beta",

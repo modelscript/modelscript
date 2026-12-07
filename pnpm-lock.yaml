@@ -61,7 +61,7 @@ importers:
     devDependencies:
       '@commitlint/cli':
         specifier: ^21.2.4
-        version: 21.3.0(conventional-commits-parser@7.1.4)(typescript@5.9.3)
+        version: 21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3)
       '@commitlint/config-conventional':
         specifier: ^21.2.4
         version: 21.3.0
@@ -70,13 +70,13 @@ importers:
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0))
       '@nx/js':
         specifier: ^24.1.0
-        version: 24.1.0(@babel/traverse@7.29.15)(nx@24.1.0(typescript@5.9.3))(typescript@5.9.3)
+        version: 24.1.0(@babel/traverse@7.29.15)(nx@24.1.0(typescript@6.0.3))(typescript@6.0.3)
       '@remotion/bundler':
         specifier: ^4.0.548
         version: 4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@remotion/cli':
         specifier: ^4.0.548
-        version: 4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
       '@remotion/renderer':
         specifier: ^4.0.548
         version: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -130,13 +130,13 @@ importers:
         version: 17.6.3
       nx:
         specifier: ^24.1.0
-        version: 24.1.0(typescript@5.9.3)
+        version: 24.1.0(typescript@6.0.3)
       prettier:
         specifier: ^3.6.2
         version: 3.10.1
       prettier-plugin-organize-imports:
         specifier: ^4.3.0
-        version: 4.3.0(prettier@3.10.1)(typescript@5.9.3)
+        version: 4.3.0(prettier@3.10.1)(typescript@6.0.3)
       prettier-plugin-packagejson:
         specifier: ^3.0.0
         version: 3.1.0(prettier@3.10.1)
@@ -156,11 +156,11 @@ importers:
         specifier: ^4.21.0
         version: 4.23.15
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
       typescript-eslint:
         specifier: ^8.74.0
-        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
       vite:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
@@ -424,11 +424,11 @@ importers:
         specifier: ^7.2.2
         version: 7.3.2
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
       typescript-eslint:
         specifier: ^8.74.0
-        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
     optionalDependencies:
       '@modelscript/aspen':
         specifier: workspace:*
@@ -723,11 +723,11 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
       typescript-eslint:
         specifier: ^8.74.0
-        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
     optionalDependencies:
       '@modelscript/acsl':
         specifier: workspace:*
@@ -1236,11 +1236,11 @@ importers:
         specifier: ^4.21.0
         version: 4.23.15
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
       typescript-eslint:
         specifier: ^8.74.0
-        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
 
   apps/ide/github-fs:
     devDependencies:
@@ -1567,17 +1567,17 @@ importers:
         specifier: ^3.1.0
         version: 3.1.0
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
       typescript-eslint:
         specifier: ^8.74.0
-        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+        version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
       vite:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
       vite-tsconfig-paths:
         specifier: ^6.1.1
-        version: 6.1.1(typescript@5.9.3)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+        version: 6.1.1(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
   ee:
     dependencies:
@@ -1610,8 +1610,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/abc:
     dependencies:
@@ -1635,8 +1635,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ada:
     dependencies:
@@ -1651,8 +1651,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/adams:
     dependencies:
@@ -1682,8 +1682,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/algol60:
     dependencies:
@@ -1698,8 +1698,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/allotrope:
     dependencies:
@@ -1714,8 +1714,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ampl:
     dependencies:
@@ -1751,8 +1751,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/annisql:
     dependencies:
@@ -1776,8 +1776,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/apdl:
     dependencies:
@@ -1792,8 +1792,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/apl:
     dependencies:
@@ -1808,8 +1808,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/apt:
     dependencies:
@@ -1827,8 +1827,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/arinc429:
     dependencies:
@@ -1855,8 +1855,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/asam-osi:
     dependencies:
@@ -1874,8 +1874,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ascend:
     dependencies:
@@ -1890,8 +1890,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/asm:
     dependencies:
@@ -1912,8 +1912,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/asn1:
     dependencies:
@@ -1937,8 +1937,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/aspen:
     dependencies:
@@ -1953,8 +1953,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/atopile:
     dependencies:
@@ -1975,8 +1975,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/atp:
     dependencies:
@@ -1994,8 +1994,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/automationml:
     dependencies:
@@ -2025,8 +2025,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/autoprotocol:
     dependencies:
@@ -2041,8 +2041,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/autosar:
     dependencies:
@@ -2057,8 +2057,8 @@ importers:
         specifier: ^26.6.11
         version: 26.6.11
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/avl:
     dependencies:
@@ -2073,8 +2073,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/batchml:
     dependencies:
@@ -2089,8 +2089,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/bibtex:
     dependencies:
@@ -2114,8 +2114,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/bngl:
     dependencies:
@@ -2130,8 +2130,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/bondgraph:
     dependencies:
@@ -2146,8 +2146,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/bufr:
     dependencies:
@@ -2171,8 +2171,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/c:
     dependencies:
@@ -2190,8 +2190,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/c37118:
     dependencies:
@@ -2209,8 +2209,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/can-dbc:
     dependencies:
@@ -2228,8 +2228,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cantera:
     dependencies:
@@ -2250,8 +2250,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ccsds:
     dependencies:
@@ -2266,8 +2266,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cea:
     dependencies:
@@ -2282,8 +2282,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cellml:
     dependencies:
@@ -2298,8 +2298,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cfd:
     dependencies:
@@ -2323,8 +2323,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cgmes:
     dependencies:
@@ -2348,8 +2348,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/chemkin:
     dependencies:
@@ -2364,8 +2364,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cidoc-crm:
     dependencies:
@@ -2389,8 +2389,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/citygml:
     dependencies:
@@ -2423,8 +2423,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/comtrade:
     dependencies:
@@ -2439,8 +2439,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/conllu:
     dependencies:
@@ -2455,8 +2455,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cplex-lp:
     dependencies:
@@ -2471,8 +2471,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cqp:
     dependencies:
@@ -2496,8 +2496,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/csound:
     dependencies:
@@ -2512,8 +2512,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/csv:
     dependencies:
@@ -2528,8 +2528,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/cts:
     dependencies:
@@ -2553,8 +2553,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/datcom:
     dependencies:
@@ -2569,8 +2569,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/dexpi:
     dependencies:
@@ -2585,8 +2585,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/dicom-rt:
     dependencies:
@@ -2613,8 +2613,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/dnp3:
     dependencies:
@@ -2629,8 +2629,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/doe2:
     dependencies:
@@ -2645,8 +2645,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/dwsim:
     dependencies:
@@ -2661,8 +2661,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/dxf:
     dependencies:
@@ -2680,8 +2680,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/dynamo:
     dependencies:
@@ -2696,8 +2696,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/eac-cpf:
     dependencies:
@@ -2748,8 +2748,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/eclipse:
     dependencies:
@@ -2764,8 +2764,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/edif:
     dependencies:
@@ -2780,8 +2780,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/edtf:
     dependencies:
@@ -2823,8 +2823,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/energyplus:
     dependencies:
@@ -2839,8 +2839,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/epanet:
     dependencies:
@@ -2870,8 +2870,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/esl:
     dependencies:
@@ -2886,8 +2886,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/esterel:
     dependencies:
@@ -2902,8 +2902,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/excellon:
     dependencies:
@@ -2918,8 +2918,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/fasta:
     dependencies:
@@ -2934,8 +2934,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/fea:
     dependencies:
@@ -2959,8 +2959,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/febio:
     dependencies:
@@ -2975,8 +2975,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/fiber:
     dependencies:
@@ -2991,8 +2991,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/fits:
     dependencies:
@@ -3007,8 +3007,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/forth:
     dependencies:
@@ -3023,8 +3023,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/fortran:
     dependencies:
@@ -3042,8 +3042,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/fountain:
     dependencies:
@@ -3067,8 +3067,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gams:
     dependencies:
@@ -3083,8 +3083,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gasp4:
     dependencies:
@@ -3099,8 +3099,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gaussian:
     dependencies:
@@ -3115,8 +3115,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gcode:
     dependencies:
@@ -3137,8 +3137,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gdsii:
     dependencies:
@@ -3159,8 +3159,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gedcom:
     dependencies:
@@ -3184,8 +3184,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gensys:
     dependencies:
@@ -3215,8 +3215,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gerber:
     dependencies:
@@ -3234,8 +3234,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gproms:
     dependencies:
@@ -3250,8 +3250,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gpss:
     dependencies:
@@ -3266,8 +3266,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/grib:
     dependencies:
@@ -3291,8 +3291,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gridlabd:
     dependencies:
@@ -3307,8 +3307,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gromacs:
     dependencies:
@@ -3323,8 +3323,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gtfs:
     dependencies:
@@ -3339,8 +3339,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/gtsuite:
     dependencies:
@@ -3364,8 +3364,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/harris-matrix:
     dependencies:
@@ -3377,8 +3377,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/hdf4:
     dependencies:
@@ -3402,8 +3402,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/hec-hms:
     dependencies:
@@ -3421,8 +3421,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/hec-ras:
     dependencies:
@@ -3437,8 +3437,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/hec1:
     dependencies:
@@ -3453,8 +3453,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/hec2:
     dependencies:
@@ -3469,8 +3469,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/hpgl:
     dependencies:
@@ -3485,8 +3485,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/humdrum:
     dependencies:
@@ -3510,8 +3510,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/idl:
     dependencies:
@@ -3526,8 +3526,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/iec104:
     dependencies:
@@ -3542,8 +3542,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ieee-cdf:
     dependencies:
@@ -3558,8 +3558,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ifc:
     dependencies:
@@ -3602,8 +3602,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/igtl:
     dependencies:
@@ -3630,8 +3630,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ihex:
     dependencies:
@@ -3655,8 +3655,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/iiif:
     dependencies:
@@ -3677,8 +3677,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/irig106:
     dependencies:
@@ -3702,8 +3702,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/iucr-cif:
     dependencies:
@@ -3727,8 +3727,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/jcamp-dx:
     dependencies:
@@ -3752,8 +3752,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/jedec:
     dependencies:
@@ -3777,8 +3777,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/jsbsim:
     dependencies:
@@ -3793,8 +3793,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/kappa:
     dependencies:
@@ -3809,8 +3809,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/kicad:
     dependencies:
@@ -3834,8 +3834,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/lammps:
     dependencies:
@@ -3850,8 +3850,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/landgem:
     dependencies:
@@ -3866,8 +3866,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/las:
     dependencies:
@@ -3885,8 +3885,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/lef-def:
     dependencies:
@@ -3901,8 +3901,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/lilypond:
     dependencies:
@@ -3926,8 +3926,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/lmnl:
     dependencies:
@@ -3972,8 +3972,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/lsdyna:
     dependencies:
@@ -3988,8 +3988,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/lustre:
     dependencies:
@@ -4007,8 +4007,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/magicdraw:
     dependencies:
@@ -4032,8 +4032,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/matlab:
     dependencies:
@@ -4048,8 +4048,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/matpower:
     dependencies:
@@ -4067,8 +4067,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mcap:
     dependencies:
@@ -4086,8 +4086,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mcnp:
     dependencies:
@@ -4105,8 +4105,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mdf4:
     dependencies:
@@ -4124,8 +4124,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mei:
     dependencies:
@@ -4137,8 +4137,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/melcor:
     dependencies:
@@ -4153,8 +4153,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mimic:
     dependencies:
@@ -4169,8 +4169,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mlxtran:
     dependencies:
@@ -4185,8 +4185,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mmcif:
     dependencies:
@@ -4201,8 +4201,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/modelica:
     dependencies:
@@ -4281,8 +4281,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/modflow:
     dependencies:
@@ -4297,8 +4297,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mods:
     dependencies:
@@ -4322,8 +4322,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/mps:
     dependencies:
@@ -4338,8 +4338,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/musicxml:
     dependencies:
@@ -4372,8 +4372,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/nec2:
     dependencies:
@@ -4388,8 +4388,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/netcdf:
     dependencies:
@@ -4413,8 +4413,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/nifti:
     dependencies:
@@ -4429,8 +4429,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/nmea0183:
     dependencies:
@@ -4454,8 +4454,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/nmodl:
     dependencies:
@@ -4479,8 +4479,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/nmtran:
     dependencies:
@@ -4495,8 +4495,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/obj:
     dependencies:
@@ -4523,8 +4523,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ocpp:
     dependencies:
@@ -4539,8 +4539,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/olga:
     dependencies:
@@ -4570,8 +4570,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/omola:
     dependencies:
@@ -4586,8 +4586,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/oneliner:
     dependencies:
@@ -4602,8 +4602,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ontolex:
     dependencies:
@@ -4627,8 +4627,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/opendrive:
     dependencies:
@@ -4646,8 +4646,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/opendss:
     dependencies:
@@ -4674,8 +4674,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/openscenario:
     dependencies:
@@ -4693,8 +4693,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/opensim:
     dependencies:
@@ -4721,8 +4721,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/optical:
     dependencies:
@@ -4743,8 +4743,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/origen:
     dependencies:
@@ -4759,8 +4759,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/oscal:
     dependencies:
@@ -4787,8 +4787,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/owl2:
     dependencies:
@@ -4837,8 +4837,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/pdb:
     dependencies:
@@ -4862,8 +4862,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/pds3:
     dependencies:
@@ -4878,8 +4878,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/pharmml:
     dependencies:
@@ -4894,8 +4894,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/phreeqc:
     dependencies:
@@ -4910,8 +4910,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/physicell:
     dependencies:
@@ -4926,8 +4926,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/plankalkul:
     dependencies:
@@ -4942,8 +4942,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/plcopen:
     dependencies:
@@ -4967,8 +4967,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/plot3d:
     dependencies:
@@ -4983,8 +4983,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/plscadd:
     dependencies:
@@ -4999,8 +4999,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/powerfactory:
     dependencies:
@@ -5036,8 +5036,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/powerworld:
     dependencies:
@@ -5052,8 +5052,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/pscad:
     dependencies:
@@ -5114,8 +5114,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/psse:
     dependencies:
@@ -5154,8 +5154,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/pypsa:
     dependencies:
@@ -5170,8 +5170,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/qif:
     dependencies:
@@ -5201,8 +5201,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ran:
     dependencies:
@@ -5217,8 +5217,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/relap5:
     dependencies:
@@ -5236,8 +5236,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/reqif:
     dependencies:
@@ -5264,8 +5264,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/rinex:
     dependencies:
@@ -5289,8 +5289,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ris:
     dependencies:
@@ -5332,8 +5332,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/rtds:
     dependencies:
@@ -5348,8 +5348,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sap:
     dependencies:
@@ -5364,8 +5364,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sbml:
     dependencies:
@@ -5380,8 +5380,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sbol:
     dependencies:
@@ -5396,8 +5396,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/scad:
     dependencies:
@@ -5424,8 +5424,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/scale:
     dependencies:
@@ -5443,8 +5443,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/scl:
     dependencies:
@@ -5462,8 +5462,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/scpi:
     dependencies:
@@ -5478,8 +5478,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sdf:
     dependencies:
@@ -5494,8 +5494,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sdl:
     dependencies:
@@ -5510,8 +5510,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sedml:
     dependencies:
@@ -5526,8 +5526,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/segy:
     dependencies:
@@ -5542,8 +5542,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sel:
     dependencies:
@@ -5558,8 +5558,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sima:
     dependencies:
@@ -5586,8 +5586,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/simpack:
     dependencies:
@@ -5614,8 +5614,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/simscript:
     dependencies:
@@ -5630,8 +5630,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/simula67:
     dependencies:
@@ -5646,8 +5646,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/simulink:
     dependencies:
@@ -5674,8 +5674,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sinda:
     dependencies:
@@ -5690,8 +5690,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/slam:
     dependencies:
@@ -5706,8 +5706,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/smiles:
     dependencies:
@@ -5722,8 +5722,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sparql:
     dependencies:
@@ -5771,8 +5771,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/spice-kernels:
     dependencies:
@@ -5787,8 +5787,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/srec:
     dependencies:
@@ -5812,8 +5812,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/ssp:
     dependencies:
@@ -5883,8 +5883,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/strudl:
     dependencies:
@@ -5899,8 +5899,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/swmm:
     dependencies:
@@ -5930,8 +5930,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/sysml2:
     dependencies:
@@ -6016,8 +6016,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/three-mf:
     dependencies:
@@ -6032,8 +6032,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/tle:
     dependencies:
@@ -6048,8 +6048,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/topas:
     dependencies:
@@ -6064,8 +6064,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/touchstone:
     dependencies:
@@ -6080,8 +6080,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/tough:
     dependencies:
@@ -6096,8 +6096,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/trasys:
     dependencies:
@@ -6115,8 +6115,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/trnsys:
     dependencies:
@@ -6131,8 +6131,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/twentysim:
     dependencies:
@@ -6153,8 +6153,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/urdf:
     dependencies:
@@ -6193,8 +6193,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/usd:
     dependencies:
@@ -6221,8 +6221,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/usgs-dem:
     dependencies:
@@ -6249,8 +6249,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/verilog:
     dependencies:
@@ -6271,8 +6271,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/verilog-a:
     dependencies:
@@ -6287,8 +6287,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/vhdl:
     dependencies:
@@ -6306,8 +6306,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/vtk:
     dependencies:
@@ -6322,8 +6322,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/waterml:
     dependencies:
@@ -6341,8 +6341,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/zemax:
     dependencies:
@@ -6357,8 +6357,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   languages/zener:
     dependencies:
@@ -6376,14 +6376,14 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/api-types:
     devDependencies:
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/cad:
     dependencies:
@@ -6404,8 +6404,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/cad-viewer:
     dependencies:
@@ -6456,8 +6456,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/canvas:
     devDependencies:
@@ -6471,8 +6471,8 @@ importers:
         specifier: ^19.2.7
         version: 19.3.1
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/design-tokens:
     devDependencies:
@@ -6483,8 +6483,8 @@ importers:
         specifier: ^19.2.7
         version: 19.3.1
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/diagram:
     dependencies:
@@ -6508,8 +6508,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/dsl:
     dependencies:
@@ -6523,8 +6523,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
     devDependencies:
       '@types/media-typer':
         specifier: ^1.1.3
@@ -6573,8 +6573,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/editor:
     dependencies:
@@ -6769,8 +6769,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/editor-dev:
     dependencies:
@@ -6809,8 +6809,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/embed:
     dependencies:
@@ -6825,8 +6825,8 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/examples/drone-chassis: {}
 
@@ -6913,8 +6913,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/formal:
     dependencies:
@@ -6932,8 +6932,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/ide:
     dependencies:
@@ -7065,8 +7065,8 @@ importers:
         specifier: ^1.90.0
         version: 1.146.0
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
       vscode-uri:
         specifier: ^3.2.0
         version: 3.2.0
@@ -7087,8 +7087,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/lsp:
     dependencies:
@@ -7403,8 +7403,8 @@ importers:
         specifier: ^4.21.0
         version: 4.23.15
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
     optionalDependencies:
       '@modelscript/acsl':
         specifier: workspace:*
@@ -7933,8 +7933,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/mcp:
     dependencies:
@@ -8045,8 +8045,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
     optionalDependencies:
       '@modelscript/asm':
         specifier: workspace:*
@@ -8128,8 +8128,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/native:
     devDependencies:
@@ -8140,8 +8140,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/ontology:
     devDependencies:
@@ -8152,8 +8152,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/pdk:
     dependencies:
@@ -8165,8 +8165,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/react:
     dependencies:
@@ -8199,8 +8199,8 @@ importers:
         specifier: ^19.2.7
         version: 19.3.1(react@19.3.1)
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/rlvr-core:
     dependencies:
@@ -8236,8 +8236,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/rotunda:
     dependencies:
@@ -8288,8 +8288,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/runtime:
     dependencies:
@@ -8325,8 +8325,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/scada:
     dependencies:
@@ -8368,8 +8368,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/sdk:
     dependencies:
@@ -8377,8 +8377,8 @@ importers:
         specifier: ^0.28.19
         version: 0.28.20
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/simulate:
     dependencies:
@@ -8414,8 +8414,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
     optionalDependencies:
       mujoco-js:
         specifier: 0.0.7
@@ -8430,8 +8430,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/wasm-core: {}
 
@@ -8454,8 +8454,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.4
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^6.0.3
+        version: 6.0.3
 
 packages:
 
@@ -15079,8 +15079,8 @@ packages:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: '>=4.8.4 <6.1.0'
 
-  typescript@5.9.3:
-    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -16654,12 +16654,12 @@ snapshots:
       fast-wrap-ansi: 0.2.0
       sisteransi: 1.0.5
 
-  '@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@5.9.3)':
+  '@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3)':
     dependencies:
       '@commitlint/config-conventional': 21.3.0
       '@commitlint/format': 21.3.0
       '@commitlint/lint': 21.3.0
-      '@commitlint/load': 21.3.0(typescript@5.9.3)
+      '@commitlint/load': 21.3.0(typescript@6.0.3)
       '@commitlint/read': 21.3.0(conventional-commits-parser@7.1.4)
       '@commitlint/types': 21.3.0
       tinyexec: 1.3.1
@@ -16703,13 +16703,13 @@ snapshots:
       '@commitlint/rules': 21.3.0
       '@commitlint/types': 21.3.0
 
-  '@commitlint/load@21.3.0(typescript@5.9.3)':
+  '@commitlint/load@21.3.0(typescript@6.0.3)':
     dependencies:
       '@commitlint/config-validator': 21.3.0
       '@commitlint/execute-rule': 21.0.1
       '@commitlint/resolve-extends': 21.3.0
       '@commitlint/types': 21.3.0
-      cosmiconfig: 9.0.2(typescript@5.9.3)
+      cosmiconfig: 9.0.2(typescript@6.0.3)
       es-toolkit: 1.53.2
       is-plain-obj: 4.1.0
       jiti: 2.7.0
@@ -17216,16 +17216,16 @@ snapshots:
 
   '@noble/hashes@1.8.0': {}
 
-  '@nx/devkit@24.1.0(nx@24.1.0(typescript@5.9.3))':
+  '@nx/devkit@24.1.0(nx@24.1.0(typescript@6.0.3))':
     dependencies:
       ejs: 5.0.1
       minimatch: 11.0.9
-      nx: 24.1.0(typescript@5.9.3)
+      nx: 24.1.0(typescript@6.0.3)
       semver: 7.8.6
       tslib: 2.9.1
       yargs-parser: 21.1.1
 
-  '@nx/js@24.1.0(@babel/traverse@7.29.15)(nx@24.1.0(typescript@5.9.3))(typescript@5.9.3)':
+  '@nx/js@24.1.0(@babel/traverse@7.29.15)(nx@24.1.0(typescript@6.0.3))(typescript@6.0.3)':
     dependencies:
       '@babel/core': 7.29.13
       '@babel/plugin-proposal-decorators': 7.29.7(@babel/core@7.29.13)
@@ -17237,8 +17237,8 @@ snapshots:
       '@babel/preset-env': 7.29.14(@babel/core@7.29.13)
       '@babel/preset-typescript': 7.29.7(@babel/core@7.29.13)
       '@babel/runtime': 7.29.15
-      '@nx/devkit': 24.1.0(nx@24.1.0(typescript@5.9.3))
-      '@nx/workspace': 24.1.0(typescript@5.9.3)
+      '@nx/devkit': 24.1.0(nx@24.1.0(typescript@6.0.3))
+      '@nx/workspace': 24.1.0(typescript@6.0.3)
       '@zkochan/js-yaml': 0.0.7
       babel-plugin-const-enum: 1.2.0(@babel/core@7.29.13)
       babel-plugin-macros: 3.1.0
@@ -17257,8 +17257,8 @@ snapshots:
       tinyglobby: 0.2.17
       tslib: 2.9.1
     optionalDependencies:
-      nx: 24.1.0(typescript@5.9.3)
-      typescript: 5.9.3
+      nx: 24.1.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@babel/traverse'
       - '@swc-node/register'
@@ -17295,12 +17295,12 @@ snapshots:
   '@nx/nx-win32-x64-msvc@24.1.0':
     optional: true
 
-  '@nx/workspace@24.1.0(typescript@5.9.3)':
+  '@nx/workspace@24.1.0(typescript@6.0.3)':
     dependencies:
-      '@nx/devkit': 24.1.0(nx@24.1.0(typescript@5.9.3))
+      '@nx/devkit': 24.1.0(nx@24.1.0(typescript@6.0.3))
       '@zkochan/js-yaml': 0.0.7
       chalk: 4.1.2
-      nx: 24.1.0(typescript@5.9.3)
+      nx: 24.1.0(typescript@6.0.3)
       picomatch: 4.0.7
       semver: 7.8.6
       tslib: 2.9.1
@@ -17530,7 +17530,7 @@ snapshots:
 
   '@remotion/captions@4.0.548': {}
 
-  '@remotion/cli@4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@remotion/cli@4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)':
     dependencies:
       '@babel/parser': 7.24.1
       '@remotion/bundler': 4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -17541,7 +17541,7 @@ snapshots:
       '@remotion/renderer': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@remotion/studio': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@remotion/studio-protocol': 4.0.548
-      '@remotion/studio-server': 4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      '@remotion/studio-server': 4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
       '@remotion/studio-shared': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dotenv: 17.3.1
       mediabunny: 1.66.0
@@ -17702,7 +17702,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@remotion/studio-server@4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@remotion/studio-server@4.0.548(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)':
     dependencies:
       '@babel/parser': 7.24.1
       '@babel/types': 7.24.0
@@ -17711,8 +17711,8 @@ snapshots:
       '@remotion/renderer': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@remotion/studio-protocol': 4.0.548
       '@remotion/studio-shared': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@svgr/core': 8.1.0(typescript@5.9.3)
-      '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(typescript@5.9.3))
+      '@svgr/core': 8.1.0(typescript@6.0.3)
+      '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(typescript@6.0.3))
       kiwi-schema: 0.5.0
       memfs: 3.4.3
       open: 8.4.2
@@ -18222,12 +18222,12 @@ snapshots:
       '@svgr/babel-plugin-transform-react-native-svg': 8.1.0(@babel/core@7.29.13)
       '@svgr/babel-plugin-transform-svg-component': 8.0.0(@babel/core@7.29.13)
 
-  '@svgr/core@8.1.0(typescript@5.9.3)':
+  '@svgr/core@8.1.0(typescript@6.0.3)':
     dependencies:
       '@babel/core': 7.29.13
       '@svgr/babel-preset': 8.1.0(@babel/core@7.29.13)
       camelcase: 6.3.0
-      cosmiconfig: 8.3.6(typescript@5.9.3)
+      cosmiconfig: 8.3.6(typescript@6.0.3)
       snake-case: 3.0.4
     transitivePeerDependencies:
       - supports-color
@@ -18238,11 +18238,11 @@ snapshots:
       '@babel/types': 7.29.15
       entities: 4.5.0
 
-  '@svgr/plugin-jsx@8.1.0(@svgr/core@8.1.0(typescript@5.9.3))':
+  '@svgr/plugin-jsx@8.1.0(@svgr/core@8.1.0(typescript@6.0.3))':
     dependencies:
       '@babel/core': 7.29.13
       '@svgr/babel-preset': 8.1.0(@babel/core@7.29.13)
-      '@svgr/core': 8.1.0(typescript@5.9.3)
+      '@svgr/core': 8.1.0(typescript@6.0.3)
       '@svgr/hast-util-to-babel-ast': 8.0.0
       svg-parser: 2.1.0
     transitivePeerDependencies:
@@ -18720,42 +18720,42 @@ snapshots:
     dependencies:
       '@types/node': 26.6.11
 
-  '@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3))(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)':
+  '@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.3
-      '@typescript-eslint/parser': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+      '@typescript-eslint/parser': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
       '@typescript-eslint/scope-manager': 8.74.0
-      '@typescript-eslint/type-utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
-      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+      '@typescript-eslint/type-utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
       '@typescript-eslint/visitor-keys': 8.74.0
       eslint: 10.16.0(jiti@2.7.0)
       ignore: 7.0.16
       natural-compare: 1.4.0
-      ts-api-utils: 2.5.0(typescript@5.9.3)
-      typescript: 5.9.3
+      ts-api-utils: 2.5.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
-  '@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)':
+  '@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.74.0
       '@typescript-eslint/types': 8.74.0
-      '@typescript-eslint/typescript-estree': 8.74.0(typescript@5.9.3)
+      '@typescript-eslint/typescript-estree': 8.74.0(typescript@6.0.3)
       '@typescript-eslint/visitor-keys': 8.74.0
       debug: 4.4.3
       eslint: 10.16.0(jiti@2.7.0)
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
-  '@typescript-eslint/project-service@8.74.0(typescript@5.9.3)':
+  '@typescript-eslint/project-service@8.74.0(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.74.0(typescript@5.9.3)
+      '@typescript-eslint/tsconfig-utils': 8.74.0(typescript@6.0.3)
       '@typescript-eslint/types': 8.74.0
       debug: 4.4.3
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
 
@@ -18764,48 +18764,48 @@ snapshots:
       '@typescript-eslint/types': 8.74.0
       '@typescript-eslint/visitor-keys': 8.74.0
 
-  '@typescript-eslint/tsconfig-utils@8.74.0(typescript@5.9.3)':
+  '@typescript-eslint/tsconfig-utils@8.74.0(typescript@6.0.3)':
     dependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
-  '@typescript-eslint/type-utils@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)':
+  '@typescript-eslint/type-utils@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/types': 8.74.0
-      '@typescript-eslint/typescript-estree': 8.74.0(typescript@5.9.3)
-      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+      '@typescript-eslint/typescript-estree': 8.74.0(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
       debug: 4.4.3
       eslint: 10.16.0(jiti@2.7.0)
-      ts-api-utils: 2.5.0(typescript@5.9.3)
-      typescript: 5.9.3
+      ts-api-utils: 2.5.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
   '@typescript-eslint/types@8.74.0': {}
 
-  '@typescript-eslint/typescript-estree@8.74.0(typescript@5.9.3)':
+  '@typescript-eslint/typescript-estree@8.74.0(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/project-service': 8.74.0(typescript@5.9.3)
-      '@typescript-eslint/tsconfig-utils': 8.74.0(typescript@5.9.3)
+      '@typescript-eslint/project-service': 8.74.0(typescript@6.0.3)
+      '@typescript-eslint/tsconfig-utils': 8.74.0(typescript@6.0.3)
       '@typescript-eslint/types': 8.74.0
       '@typescript-eslint/visitor-keys': 8.74.0
       debug: 4.4.3
       minimatch: 11.0.9
       semver: 7.8.6
       tinyglobby: 0.2.17
-      ts-api-utils: 2.5.0(typescript@5.9.3)
-      typescript: 5.9.3
+      ts-api-utils: 2.5.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/utils@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)':
+  '@typescript-eslint/utils@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)':
     dependencies:
       '@eslint-community/eslint-utils': 4.10.1(eslint@10.16.0(jiti@2.7.0))
       '@typescript-eslint/scope-manager': 8.74.0
       '@typescript-eslint/types': 8.74.0
-      '@typescript-eslint/typescript-estree': 8.74.0(typescript@5.9.3)
+      '@typescript-eslint/typescript-estree': 8.74.0(typescript@6.0.3)
       eslint: 10.16.0(jiti@2.7.0)
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
@@ -19676,23 +19676,23 @@ snapshots:
       path-type: 4.0.0
       yaml: 2.9.1
 
-  cosmiconfig@8.3.6(typescript@5.9.3):
+  cosmiconfig@8.3.6(typescript@6.0.3):
     dependencies:
       import-fresh: 3.3.1
       js-yaml: 4.3.2
       parse-json: 5.2.0
       path-type: 4.0.0
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
-  cosmiconfig@9.0.2(typescript@5.9.3):
+  cosmiconfig@9.0.2(typescript@6.0.3):
     dependencies:
       env-paths: 2.2.1
       import-fresh: 3.3.1
       js-yaml: 4.3.2
       parse-json: 5.2.0
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   cross-env@7.0.3:
     dependencies:
@@ -21756,7 +21756,7 @@ snapshots:
     dependencies:
       path-key: 3.1.1
 
-  nx@24.1.0(typescript@5.9.3):
+  nx@24.1.0(typescript@6.0.3):
     dependencies:
       '@clack/core': 1.4.3
       '@clack/prompts': 1.7.0
@@ -21858,7 +21858,7 @@ snapshots:
       '@nx/nx-linux-x64-musl': 24.1.0
       '@nx/nx-win32-arm64-msvc': 24.1.0
       '@nx/nx-win32-x64-msvc': 24.1.0
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   object-assign@4.1.1: {}
 
@@ -22120,10 +22120,10 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
-  prettier-plugin-organize-imports@4.3.0(prettier@3.10.1)(typescript@5.9.3):
+  prettier-plugin-organize-imports@4.3.0(prettier@3.10.1)(typescript@6.0.3):
     dependencies:
       prettier: 3.10.1
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   prettier-plugin-packagejson@3.1.0(prettier@3.10.1):
     dependencies:
@@ -23095,9 +23095,9 @@ snapshots:
 
   trough@2.2.0: {}
 
-  ts-api-utils@2.5.0(typescript@5.9.3):
+  ts-api-utils@2.5.0(typescript@6.0.3):
     dependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   ts-dedent@2.3.0: {}
 
@@ -23116,9 +23116,9 @@ snapshots:
       ts-poet: 6.12.1
       ts-proto-descriptors: 2.1.0
 
-  tsconfck@3.1.6(typescript@5.9.3):
+  tsconfck@3.1.6(typescript@6.0.3):
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   tsconfig-paths@4.2.0:
     dependencies:
@@ -23165,19 +23165,19 @@ snapshots:
 
   typedarray@0.0.6: {}
 
-  typescript-eslint@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3):
+  typescript-eslint@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3):
     dependencies:
-      '@typescript-eslint/eslint-plugin': 8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3))(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
-      '@typescript-eslint/parser': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
-      '@typescript-eslint/typescript-estree': 8.74.0(typescript@5.9.3)
-      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+      '@typescript-eslint/eslint-plugin': 8.74.0(@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
+      '@typescript-eslint/parser': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
+      '@typescript-eslint/typescript-estree': 8.74.0(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
       eslint: 10.16.0(jiti@2.7.0)
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
-  typescript@5.9.3: {}
+  typescript@6.0.3: {}
 
   typescript@7.0.2:
     optionalDependencies:
@@ -23588,11 +23588,11 @@ snapshots:
       d3-time: 3.1.1
       d3-timer: 3.0.2
 
-  vite-tsconfig-paths@6.1.1(typescript@5.9.3)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)):
+  vite-tsconfig-paths@6.1.1(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
       debug: 4.4.3
       globrex: 0.1.2
-      tsconfck: 3.1.6(typescript@5.9.3)
+      tsconfck: 3.1.6(typescript@6.0.3)
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
     transitivePeerDependencies:
       - supports-color

@@ -133,7 +133,7 @@
     "@webgpu/types": "^0.1.74",
     "assemblyscript": "^0.28.19",
     "rimraf": "^6.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "optionalDependencies": {
     "mujoco-js": "0.0.7"

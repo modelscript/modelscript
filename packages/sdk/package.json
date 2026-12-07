@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "assemblyscript": "^0.28.19",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "modelscript": {
     "tier": "beta",
