@@ -1,0 +1,31 @@
+[
+  {
+    "id": "plankalkul-01-max-of-two",
+    "lang": "plankalkul",
+    "subFormats": ["plankalkul"],
+    "difficulty": 1,
+    "title": "Plankalkul Maximum of Two Values",
+    "description": "Computes the maximum of two 16-bit inputs V0 and V1 into result R0 using guarded Plankalkul conditional arrows.",
+    "category": "Retro Engineering",
+    "tags": ["plankalkul"],
+    "activeFile": "max2.pk",
+    "fileNames": ["max2.pk"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "# Konrad Zuse Plankalkul (linearized)\nP1 max2(V0[:S1.16], V1[:S1.16]) => R0[:S1.16]\n  W\n  (V0 > V1) -> V0 => R0\n  (V0 <= V1) -> V1 => R0\nFin\n"
+  },
+  {
+    "id": "plankalkul-02-factorial",
+    "lang": "plankalkul",
+    "subFormats": ["plankalkul"],
+    "difficulty": 2,
+    "title": "Plankalkul Iterative Factorial",
+    "description": "Computes V0! in Plankalkul using intermediate variables Z0 and Z1 inside a counted W(V0) repetition block.",
+    "category": "Retro Engineering",
+    "tags": ["plankalkul"],
+    "activeFile": "fact.plk",
+    "fileNames": ["fact.plk"],
+    "fileCount": 1,
+    "code": "P2 factorial(V0[:S1.16]) => R0[:S1.16]\n  1 => Z0\n  1 => Z1\n  W(V0) [ Z0 * Z1 => Z0; Z1 + 1 => Z1 ]\n  Z0 => R0\nFin\n"
+  }
+]

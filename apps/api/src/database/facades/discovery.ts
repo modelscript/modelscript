@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { RepoWebhookRecord, TrendingTopicRow } from "../init/index.js";
+import type { TrendingTopicRow } from "../init/index.js";
 import type {
   AccountKeyLogEntry,
   AccountSigningKey,
@@ -332,43 +332,6 @@ export abstract class LibraryDatabaseDiscoveryFacade extends LibraryDatabaseAdmi
 
   getLinkedRepoById(idOrSlug: number | string, preferredUserId?: number): LinkedRepoRow | undefined {
     return this.discoveryFeed.getLinkedRepoById(idOrSlug, preferredUserId);
-  }
-
-  createRepoWebhook(params: {
-    repoId: number;
-    provider: "github" | "gitlab" | "local" | "custom";
-    secret: string;
-    events?: string[] | undefined;
-    autoPublish?: boolean | undefined;
-    tagPattern?: string | undefined;
-  }): RepoWebhookRecord {
-    return this.discoveryFeed.createRepoWebhook(params);
-  }
-
-  getRepoWebhooks(repoId: number): RepoWebhookRecord[] {
-    return this.discoveryFeed.getRepoWebhooks(repoId);
-  }
-
-  deleteRepoWebhook(id: number, repoId?: number): boolean {
-    return this.discoveryFeed.deleteRepoWebhook(id, repoId);
-  }
-
-  findWebhooksForRepo(
-    provider: string,
-    namespace: string,
-    project: string,
-  ): (RepoWebhookRecord & { namespace: string; project: string; user_id: number })[] {
-    return this.discoveryFeed.findWebhooksForRepo(provider, namespace, project);
-  }
-
-  recordWebhookDelivery(params: {
-    webhookId: number;
-    eventType: string;
-    payload: string;
-    responseStatus?: number | undefined;
-    errorMessage?: string | undefined;
-  }): number {
-    return this.discoveryFeed.recordWebhookDelivery(params);
   }
 
   createRepoBotReview(params: {

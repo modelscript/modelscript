@@ -5,6 +5,7 @@ import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { moderatorAuth, type AdminRouteContext } from "./admin-helpers.js";
@@ -143,7 +144,7 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
           message: "DMCA takedown notice received and queued for statutory processing.",
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] File DMCA notice error:", err);
+        logger.error("[AdminRouter] File DMCA notice error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to file DMCA notice") });
       }
     },
@@ -187,7 +188,7 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
         const notices = database.listDmcaNotices(status);
         send(200, { notices, count: notices.length });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/dmca/notices error:", err);
+        logger.error("[AdminRouter] GET /admin/dmca/notices error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list DMCA notices") });
       }
     },
@@ -307,7 +308,7 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
 
         send(200, { success: true, noticeId: id, status, actionTaken, quarantinedRecord });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Resolve DMCA notice error:", err);
+        logger.error("[AdminRouter] Resolve DMCA notice error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to resolve DMCA notice") });
       }
     },
@@ -386,7 +387,7 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
           restoreEligibleAt: result.restoreAfter,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Record DMCA counter-notice error:", err);
+        logger.error("[AdminRouter] Record DMCA counter-notice error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to record DMCA counter-notice") });
       }
     },
@@ -432,7 +433,7 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
         const items = database.listQuarantinedResources(status);
         send(200, { items, resources: items, count: items.length });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/quarantine error:", err);
+        logger.error("[AdminRouter] GET /admin/quarantine error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list quarantined resources") });
       }
     },
@@ -498,7 +499,7 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
 
         send(200, { success: true, resourceType, resourceId });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/quarantine/restore error:", err);
+        logger.error("[AdminRouter] POST /admin/quarantine/restore error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to restore quarantined resource") });
       }
     },

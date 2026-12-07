@@ -9,8 +9,10 @@ import { getArenaRuntimeState } from "../arena_runtime_state.js";
 import { defaultUnboxedExternalFunctions } from "../polyglot_inliner.js";
 import { BinOp, type DAEBuilder, ExprKind, StmtKind, UnaryOp, VarType } from "../wasm_dae.js";
 import { evaluateArenaFunctionCall, executeArenaFunction } from "../wasm_statement_executor.js";
+import { resolveScopedConstantArg } from "../wasm_statement_executor/ceval_function_call.js";
 import {
   evalTable1DValue,
+  evalTimeTableNextEvent,
   evalTimeTableTmax,
   evalTimeTableTmin,
   evalTimeTableValue,
@@ -35,8 +37,374 @@ interface DynamicSubNameInfo {
   parts: { isConst: boolean; num: number; id: number }[];
 }
 const dynamicSubNameCache = new WeakMap<DAEBuilder, Map<number, DynamicSubNameInfo | false>>();
+const dynamicSubFastFlags = new WeakMap<DAEBuilder, Uint8Array>();
+
+type CompiledRuntimeExprFn = (v: Float64Array, p?: Float64Array) => number;
+type BoundCompiledRuntimeFn = (
+  a: DAEBuilder,
+  v: Float64Array,
+  p: Float64Array | undefined,
+  fb: typeof readDynamicSubscriptNameFallback,
+  sub: typeof evaluateArenaRuntime,
+) => number;
+
+const runtimeExprHitCount = new WeakMap<DAEBuilder, Map<number, number>>();
+const runtimeCompiledExprCache = new WeakMap<DAEBuilder, Map<number, CompiledRuntimeExprFn | null>>();
+const runtimeAliasSlotCache = new WeakMap<DAEBuilder, Map<number, { nameId: number; negated: boolean }>>();
+
+interface RuntimeCallSiteMeta {
+  fnArena: DAEBuilder;
+  rootArena: DAEBuilder;
+  argIds: number[];
+  scalarFast: boolean;
+  pureEligible: boolean;
+  parentLookup: (calledId: number, calledArgs: number[]) => number | null;
+}
+const callSiteMetaCache = new WeakMap<DAEBuilder, Map<number, RuntimeCallSiteMeta>>();
+const parentLookupCache = new WeakMap<DAEBuilder, (calledId: number, calledArgs: number[]) => number | null>();
+const scalarFnPureCache = new WeakMap<DAEBuilder, Map<string, { res: number; outputs: unknown[] | undefined }>>();
+
+function resolveRuntimeVarSlot(arena: DAEBuilder, vIdx: number): { nameId: number; negated: boolean } {
+  let cache = runtimeAliasSlotCache.get(arena);
+  if (!cache) {
+    cache = new Map();
+    runtimeAliasSlotCache.set(arena, cache);
+  }
+  const hit = cache.get(vIdx);
+  if (hit !== undefined) return hit;
+
+  let nameId = arena.getVarNameId(vIdx);
+  let negated = false;
+  if (arena.isVarRemoved(vIdx)) {
+    const arenaAlias = arena as unknown as {
+      getAlias?: (v: number) => number;
+      isAliasNegated?: (v: number) => boolean;
+    };
+    if (typeof arenaAlias.getAlias === "function") {
+      let curIdx = vIdx;
+      let target = arenaAlias.getAlias(curIdx);
+      if (typeof arenaAlias.isAliasNegated === "function" && arenaAlias.isAliasNegated(curIdx)) {
+        negated = !negated;
+      }
+      for (let hop = 0; target && hop < 64; hop++) {
+        const tv = arena.lookupVariable(target);
+        if (tv < 0) break;
+        nameId = target;
+        if (!arena.isVarRemoved(tv)) break;
+        const next = arenaAlias.getAlias(tv);
+        if (!next || next === target) break;
+        if (typeof arenaAlias.isAliasNegated === "function" && arenaAlias.isAliasNegated(tv)) {
+          negated = !negated;
+        }
+        target = next;
+      }
+    }
+  }
+  const resolved = { nameId, negated };
+  cache.set(vIdx, resolved);
+  return resolved;
+}
+
+function readResolvedVarNumber(arena: DAEBuilder, vIdx: number, valuesByStringId: Float64Array): number {
+  const { nameId, negated } = resolveRuntimeVarSlot(arena, vIdx);
+  const raw = valuesByStringId[nameId] ?? 0;
+  return negated ? -raw : raw;
+}
+
+function tryCompileRuntimeExpr(arena: DAEBuilder, rootId: number): CompiledRuntimeExprFn | null {
+  const rootKind = arena.getExprKind(rootId);
+  if (
+    rootKind === ExprKind.RealLiteral ||
+    rootKind === ExprKind.IntLiteral ||
+    rootKind === ExprKind.BoolLiteral ||
+    rootKind === ExprKind.EnumLiteral ||
+    rootKind === ExprKind.StringLiteral ||
+    rootKind === ExprKind.Name
+  ) {
+    return null;
+  }
+
+  let nodes = 0;
+  let tmpIdx = 0;
+  const temps: string[] = ["_t = 0"];
+  const allocTmp = (): string => {
+    const nm = `_s${tmpIdx++}`;
+    temps.push(`${nm} = 0`);
+    return nm;
+  };
+
+  const emit = (eid: number, depth: number): string | null => {
+    if (eid < 0) return "0";
+    nodes++;
+    if (depth > 28 || nodes > 380) {
+      return depth > 0 ? `sub(a,${eid},v,p)` : null;
+    }
+    const k = arena.getExprKind(eid);
+    switch (k) {
+      case ExprKind.RealLiteral: {
+        const val = arena.getExprRealValue(eid);
+        if (Number.isNaN(val)) return "NaN";
+        if (val === Infinity) return "Infinity";
+        if (val === -Infinity) return "(-Infinity)";
+        if (Object.is(val, -0)) return "(-0)";
+        return `(${val})`;
+      }
+      case ExprKind.IntLiteral:
+      case ExprKind.BoolLiteral:
+      case ExprKind.EnumLiteral:
+        return `(${arena.getExprData1(eid)})`;
+      case ExprKind.StringLiteral:
+        return "0";
+      case ExprKind.Name: {
+        const nid = arena.getExprData1(eid);
+        const vIdx = arena.lookupVariable(nid);
+        if (vIdx >= 0 && arena.isVarRemoved(vIdx)) {
+          const slot = resolveRuntimeVarSlot(arena, vIdx);
+          if (slot.nameId !== nid) {
+            const expr = `((_t = v[${slot.nameId}]) !== undefined ? _t : 0)`;
+            return slot.negated ? `(-${expr})` : expr;
+          }
+        }
+        const raw = arena.interner.resolve(nid);
+        if (raw && raw.endsWith("]") && arena.getVarIdxByName(raw) < 0) {
+          return `((_t = v[${nid}]) !== undefined && _t !== 0 ? _t : fb(a,${nid},v))`;
+        }
+        return `((_t = v[${nid}]) !== undefined ? _t : 0)`;
+      }
+      case ExprKind.Der: {
+        const argId = arena.getExprData1(eid);
+        if (argId >= 0 && arena.getExprKind(argId) === ExprKind.Name) {
+          const innerName = arena.interner.resolve(arena.getExprData1(argId));
+          if (innerName) {
+            const derId = arena.interner.intern(`der(${innerName})`);
+            return `((_t = v[${derId}]) !== undefined ? _t : 0)`;
+          }
+          return "0";
+        }
+        return depth > 0 ? `sub(a,${eid},v,p)` : null;
+      }
+      case ExprKind.Negate: {
+        const inner = emit(arena.getExprLeft(eid), depth + 1);
+        return inner !== null ? `(-(${inner}))` : null;
+      }
+      case ExprKind.Unary: {
+        const op = arena.getExprData1(eid) as UnaryOp;
+        const inner = emit(arena.getExprLeft(eid), depth + 1);
+        if (inner === null) return null;
+        if (op === UnaryOp.Negate) return `(-(${inner}))`;
+        if (op === UnaryOp.Not) return `((${inner}) === 0 ? 1 : 0)`;
+        return `(${inner})`;
+      }
+      case ExprKind.Binary: {
+        const op = arena.getExprData1(eid) as BinOp;
+        const l = emit(arena.getExprLeft(eid), depth + 1);
+        const r = emit(arena.getExprRight(eid), depth + 1);
+        if (l === null || r === null) return null;
+        switch (op) {
+          case BinOp.Add:
+          case BinOp.ElemAdd:
+            return `((${l}) + (${r}))`;
+          case BinOp.Sub:
+          case BinOp.ElemSub:
+            return `((${l}) - (${r}))`;
+          case BinOp.Mul:
+          case BinOp.ElemMul:
+            return `((${l}) * (${r}))`;
+          case BinOp.Div:
+          case BinOp.ElemDiv:
+            return `((${l}) / (${r}))`;
+          case BinOp.Pow:
+          case BinOp.ElemPow:
+            return `Math.pow(${l},${r})`;
+          case BinOp.Lt:
+            return `((${l}) < (${r}) ? 1 : 0)`;
+          case BinOp.Lte:
+            return `((${l}) <= (${r}) ? 1 : 0)`;
+          case BinOp.Gt:
+            return `((${l}) > (${r}) ? 1 : 0)`;
+          case BinOp.Gte:
+            return `((${l}) >= (${r}) ? 1 : 0)`;
+          case BinOp.Eq:
+            return `((${l}) === (${r}) ? 1 : 0)`;
+          case BinOp.Neq:
+            return `((${l}) !== (${r}) ? 1 : 0)`;
+          case BinOp.And:
+            return `(((${l}) !== 0 && (${r}) !== 0) ? 1 : 0)`;
+          case BinOp.Or:
+            return `(((${l}) !== 0 || (${r}) !== 0) ? 1 : 0)`;
+          default:
+            return "0";
+        }
+      }
+      case ExprKind.IfElse: {
+        const c = emit(arena.getExprData1(eid), depth + 1);
+        const t = emit(arena.getExprLeft(eid), depth + 1);
+        const f = emit(arena.getExprRight(eid), depth + 1);
+        if (c === null || t === null || f === null) return null;
+        return `((${c}) !== 0 ? (${t}) : (${f}))`;
+      }
+      case ExprKind.Call: {
+        const funcNameId = arena.getExprData1(eid);
+        const rawFuncName = arena.interner.resolve(funcNameId) ?? "";
+        const funcName = rawFuncName.replace(/^(Modelica\.)?Math\./, "");
+        if (
+          defaultUnboxedExternalFunctions.getId(rawFuncName) >= 0 ||
+          defaultUnboxedExternalFunctions.getId(funcName) >= 0
+        ) {
+          return depth > 0 ? `sub(a,${eid},v,p)` : null;
+        }
+        const argc = arena.getExprRight(eid);
+        const firstArg = arena.getExprLeft(eid);
+        if (
+          funcName === "noEvent" ||
+          funcName === "/*Real*/" ||
+          funcName === "/*Integer*/" ||
+          funcName === "/*Boolean*/"
+        ) {
+          return argc > 0 ? emit(firstArg, depth + 1) : "0";
+        }
+        if (funcName === "smooth") {
+          return argc > 1 ? emit(arena.getExprLeft(eid + 1), depth + 1) : argc > 0 ? emit(firstArg, depth + 1) : "0";
+        }
+        if (funcName === "semiLinear" && argc >= 3) {
+          const a0 = emit(firstArg, depth + 1);
+          const a1 = emit(arena.getExprLeft(eid + 1), depth + 1);
+          const a2 = emit(arena.getExprLeft(eid + 2), depth + 1);
+          if (a0 === null || a1 === null || a2 === null) return null;
+          const sx = allocTmp();
+          return `((${sx} = (${a0})) >= 0 ? (${a1}) * ${sx} : (${a2}) * ${sx})`;
+        }
+        if (argc === 1) {
+          let jsOp: string | null = null;
+          switch (funcName) {
+            case "sin":
+              jsOp = "Math.sin";
+              break;
+            case "cos":
+              jsOp = "Math.cos";
+              break;
+            case "tan":
+              jsOp = "Math.tan";
+              break;
+            case "asin":
+              jsOp = "Math.asin";
+              break;
+            case "acos":
+              jsOp = "Math.acos";
+              break;
+            case "atan":
+              jsOp = "Math.atan";
+              break;
+            case "sinh":
+              jsOp = "Math.sinh";
+              break;
+            case "cosh":
+              jsOp = "Math.cosh";
+              break;
+            case "tanh":
+              jsOp = "Math.tanh";
+              break;
+            case "exp":
+              jsOp = "Math.exp";
+              break;
+            case "log":
+              jsOp = "Math.log";
+              break;
+            case "log10":
+              jsOp = "Math.log10";
+              break;
+            case "sqrt":
+              jsOp = "Math.sqrt";
+              break;
+            case "abs":
+              jsOp = "Math.abs";
+              break;
+            case "sign":
+              jsOp = "Math.sign";
+              break;
+            case "ceil":
+              jsOp = "Math.ceil";
+              break;
+            case "floor":
+            case "integer":
+              jsOp = "Math.floor";
+              break;
+            case "round":
+              jsOp = "Math.round";
+              break;
+            case "Real":
+            case "Integer":
+            case "Boolean":
+            case "max":
+            case "min":
+              return emit(firstArg, depth + 1);
+          }
+          if (jsOp !== null) {
+            const a0 = emit(firstArg, depth + 1);
+            return a0 !== null ? `${jsOp}(${a0})` : null;
+          }
+        } else if (argc === 2) {
+          let twoOp: string | null = null;
+          if (funcName === "atan2") twoOp = "Math.atan2";
+          else if (funcName === "max" || funcName === "$OMC$PositiveMax") twoOp = "Math.max";
+          else if (funcName === "min") twoOp = "Math.min";
+          else if (funcName === "pow") twoOp = "Math.pow";
+          if (twoOp !== null) {
+            const a0 = emit(firstArg, depth + 1);
+            const a1 = emit(arena.getExprLeft(eid + 1), depth + 1);
+            return a0 !== null && a1 !== null ? `${twoOp}(${a0},${a1})` : null;
+          }
+          if (funcName === "mod" || funcName === "rem" || funcName === "div") {
+            const a0 = emit(firstArg, depth + 1);
+            const a1 = emit(arena.getExprLeft(eid + 1), depth + 1);
+            if (a0 === null || a1 === null) return null;
+            const s0 = allocTmp();
+            const s1 = allocTmp();
+            if (funcName === "mod")
+              return `((${s0} = (${a0})), (${s1} = (${a1})) !== 0 ? ${s0} - Math.floor(${s0} / ${s1}) * ${s1} : 0)`;
+            if (funcName === "rem")
+              return `((${s0} = (${a0})), (${s1} = (${a1})) !== 0 ? ${s0} - Math.trunc(${s0} / ${s1}) * ${s1} : 0)`;
+            return `((${s0} = (${a0})), (${s1} = (${a1})) !== 0 ? Math.trunc(${s0} / ${s1}) : 0)`;
+          }
+        }
+        return depth > 0 ? `sub(a,${eid},v,p)` : null;
+      }
+      default:
+        return depth > 0 ? `sub(a,${eid},v,p)` : null;
+    }
+  };
+
+  const body = emit(rootId, 0);
+  if (body === null) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const rawFn = new Function(
+      "a",
+      "v",
+      "p",
+      "fb",
+      "sub",
+      `let ${temps.join(",")}; return ${body};`,
+    ) as BoundCompiledRuntimeFn;
+    return (v: Float64Array, p?: Float64Array) =>
+      rawFn(arena, v, p, readDynamicSubscriptNameFallback, evaluateArenaRuntime);
+  } catch {
+    return null;
+  }
+}
 
 function readDynamicSubscriptNameFallback(arena: DAEBuilder, nameId: number, valuesByStringId: Float64Array): number {
+  let flags = dynamicSubFastFlags.get(arena);
+  if (!flags || nameId >= flags.length) {
+    const nextSize = Math.max(arena.interner.size + 256, nameId + 64, 4096);
+    const next = new Uint8Array(nextSize);
+    if (flags) next.set(flags);
+    flags = next;
+    dynamicSubFastFlags.set(arena, flags);
+  }
+  if (flags[nameId] === 1) {
+    return nameId < valuesByStringId.length ? (valuesByStringId[nameId] ?? 0) : 0;
+  }
   let cache = dynamicSubNameCache.get(arena);
   if (!cache) {
     cache = new Map();
@@ -68,8 +436,10 @@ function readDynamicSubscriptNameFallback(arena: DAEBuilder, nameId: number, val
     cache.set(nameId, info);
   }
   if (!info) {
+    flags[nameId] = 1;
     return nameId < valuesByStringId.length ? (valuesByStringId[nameId] ?? 0) : 0;
   }
+  flags[nameId] = 2;
   const idxVals: string[] = [];
   for (const p of info.parts) {
     idxVals.push(String(p.isConst ? p.num : Math.round(valuesByStringId[p.id] ?? 0)));
@@ -213,10 +583,14 @@ function readScalarizedArray(
     const nextIdx = [...prefixIndices, k];
     if (dimIdx + 1 >= shape.length) {
       const elemName = `${baseName}[${nextIdx.join(",")}]`;
-      const elemId = arena.interner.intern(elemName);
-      const val = valuesByStringId[elemId] ?? 0;
       const vIdx = arena.getVarIdxByName(elemName);
-      out.push(vIdx >= 0 && arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val);
+      if (vIdx >= 0) {
+        const val = readResolvedVarNumber(arena, vIdx, valuesByStringId);
+        out.push(arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val);
+      } else {
+        const elemId = arena.interner.intern(elemName);
+        out.push(valuesByStringId[elemId] ?? 0);
+      }
     } else {
       out.push(readScalarizedArray(arena, baseName, shape, valuesByStringId, dimIdx + 1, nextIdx));
     }
@@ -239,7 +613,7 @@ function readScalarizedRecord(
     const vIdx = arena.getVarIdxByName(childName);
     const vShape = vIdx >= 0 ? arena.getVarShape(vIdx) : undefined;
     if (vIdx >= 0 && (!vShape || vShape.length === 0)) {
-      const val = valuesByStringId[arena.getVarNameId(vIdx)] ?? 0;
+      const val = readResolvedVarNumber(arena, vIdx, valuesByStringId);
       map.set(f, arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val);
     } else if ((vShape && vShape.length > 0) || struct.arrayShapes.has(childName)) {
       const shape = vShape && vShape.length > 0 ? vShape : struct.arrayShapes.get(childName)!;
@@ -328,7 +702,9 @@ function isFunctionArenaScalarOnly(
         const calleeId = fnArena.getExprData1(eid);
         const rawCallee = fnArena.interner.resolve(calleeId) ?? "";
         const cleanCallee = rawCallee.replace(/^\.+/, "");
-        const shortCallee = cleanCallee.includes(".") ? cleanCallee.slice(cleanCallee.lastIndexOf(".") + 1) : cleanCallee;
+        const shortCallee = cleanCallee.includes(".")
+          ? cleanCallee.slice(cleanCallee.lastIndexOf(".") + 1)
+          : cleanCallee;
         const calleeArena =
           fnArena.functions?.get(calleeId) ??
           fnArena.getFunction?.(calleeId) ??
@@ -490,7 +866,7 @@ export function evaluateArenaArgValue(
       const vIdx = arena.getVarIdxByName(vName);
       const vShape = vIdx >= 0 ? arena.getVarShape(vIdx) : undefined;
       if (vIdx >= 0 && (!vShape || vShape.length === 0)) {
-        const val = valuesByStringId[nameId] ?? 0;
+        const val = readResolvedVarNumber(arena, vIdx, valuesByStringId);
         return arena.getVarType(vIdx) === VarType.Boolean ? val !== 0 : val;
       }
       const struct = getArenaStructureMap(arena);
@@ -603,16 +979,16 @@ export function evaluateArenaArgValue(
       const shortName = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".") + 1) : cleanName;
       const rootArena = arena.parentDae;
       const fnArena =
+        (rawFuncName ? arena.getFunction?.(rawFuncName) : undefined) ??
+        (cleanName ? arena.getFunction?.(cleanName) : undefined) ??
+        (shortName ? arena.getFunction?.(shortName) : undefined) ??
         arena.functions?.get(funcNameId) ??
         arena.getFunction?.(funcNameId) ??
-        arena.getFunction?.(rawFuncName) ??
-        arena.getFunction?.(cleanName) ??
-        arena.getFunction?.(shortName) ??
+        (rawFuncName ? rootArena?.getFunction?.(rawFuncName) : undefined) ??
+        (cleanName ? rootArena?.getFunction?.(cleanName) : undefined) ??
+        (shortName ? rootArena?.getFunction?.(shortName) : undefined) ??
         rootArena?.functions?.get(funcNameId) ??
-        rootArena?.getFunction?.(funcNameId) ??
-        rootArena?.getFunction?.(rawFuncName) ??
-        rootArena?.getFunction?.(cleanName) ??
-        rootArena?.getFunction?.(shortName);
+        rootArena?.getFunction?.(funcNameId);
       if (fnArena) {
         const argIds = collectArgIds(arena, exprId, arena.getExprLeft(exprId), arena.getExprRight(exprId));
         if (!canUseScalarFastPath(arena, fnArena, argIds)) {
@@ -704,6 +1080,43 @@ export function evaluateArenaRuntime(
   preValuesByStringId?: Float64Array,
 ): number {
   if (exprId < 0) return 0;
+  const effPre = preValuesByStringId ?? getArenaRuntimeState(arena).preValuesByStringId;
+
+  let fnMap = runtimeCompiledExprCache.get(arena);
+  if (fnMap) {
+    const compiledFn = fnMap.get(exprId);
+    if (compiledFn !== undefined) {
+      if (compiledFn !== null) return compiledFn(valuesByStringId, effPre);
+      return evaluateArenaRuntimeInterp(arena, exprId, valuesByStringId, effPre);
+    }
+  }
+  let hitMap = runtimeExprHitCount.get(arena);
+  if (!hitMap) {
+    hitMap = new Map();
+    runtimeExprHitCount.set(arena, hitMap);
+  }
+  const hits = (hitMap.get(exprId) ?? 0) + 1;
+  if (hits >= 3) {
+    if (!fnMap) {
+      fnMap = new Map();
+      runtimeCompiledExprCache.set(arena, fnMap);
+    }
+    const compiled = tryCompileRuntimeExpr(arena, exprId);
+    fnMap.set(exprId, compiled);
+    if (compiled !== null) return compiled(valuesByStringId, effPre);
+  } else {
+    hitMap.set(exprId, hits);
+  }
+  return evaluateArenaRuntimeInterp(arena, exprId, valuesByStringId, effPre);
+}
+
+function evaluateArenaRuntimeInterp(
+  arena: DAEBuilder,
+  exprId: number,
+  valuesByStringId: Float64Array,
+  preValuesByStringId?: Float64Array,
+): number {
+  if (exprId < 0) return 0;
 
   const kind = arena.getExprKind(exprId);
 
@@ -723,6 +1136,10 @@ export function evaluateArenaRuntime(
     // 2. Variable & State Derivative Lookups (O(1) via interned string ID)
     case ExprKind.Name: {
       const nameId = arena.getExprData1(exprId);
+      const vIdx = arena.lookupVariable(nameId);
+      if (vIdx >= 0 && arena.isVarRemoved(vIdx)) {
+        return readResolvedVarNumber(arena, vIdx, valuesByStringId);
+      }
       const val = valuesByStringId[nameId];
       if (val !== undefined && val !== 0) return val;
       return readDynamicSubscriptNameFallback(arena, nameId, valuesByStringId);
@@ -1330,7 +1747,13 @@ export function evaluateArenaRuntime(
       }
 
       if (funcName.includes("getNextTimeEvent")) {
-        return 1e100;
+        const tableVarNameId = arena.getExprKind(firstArgId) === ExprKind.Name ? arena.getExprData1(firstArgId) : 0;
+        const argIds = collectArgIds(arena, exprId, firstArgId, argCount);
+        const timeIn =
+          argIds.length > 1 ? evaluateArenaRuntime(arena, argIds[1]!, valuesByStringId, preValuesByStringId) : 0;
+        const cached = getOrCreateCachedTable(arena, tableVarNameId);
+        const { isAlreadyScaled } = inspectTimeTableArg(arena, argIds[1], funcName, cached);
+        return evalTimeTableNextEvent(cached, timeIn, isAlreadyScaled);
       }
 
       // 8d-2. Modelica.Math.BooleanVectors reductions (andTrue, anyTrue, oneTrue, firstTrueIndex, allTrue, countTrue)
@@ -1419,74 +1842,155 @@ export function evaluateArenaRuntime(
         if (typeof cRes === "boolean") return cRes ? 1 : 0;
       }
 
-      const rootArena = arena.parentDae;
-      const fnArena =
-        arena.functions?.get(funcNameId) ??
-        arena.getFunction?.(funcNameId) ??
-        arena.getFunction?.(rawFuncName) ??
-        arena.getFunction?.(cleanName) ??
-        arena.getFunction?.(funcName) ??
-        arena.getFunction?.(shortName) ??
-        rootArena?.functions?.get(funcNameId) ??
-        rootArena?.getFunction?.(funcNameId) ??
-        rootArena?.getFunction?.(rawFuncName) ??
-        rootArena?.getFunction?.(cleanName) ??
-        rootArena?.getFunction?.(funcName) ??
-        rootArena?.getFunction?.(shortName);
-      if (fnArena) {
-        if (!fnArena.parentDae) {
-          fnArena.parentDae = rootArena ?? arena;
-        }
-        const argIds = collectArgIds(arena, exprId, firstArgId, argCount);
-        if (canUseScalarFastPath(arena, fnArena, argIds)) {
-          const argVals = argIds.map((id) => evaluateArenaRuntime(arena, id, valuesByStringId, preValuesByStringId));
-          const parentLookup = (calledId: number, calledArgs: number[]): number | null => {
-            const calledName =
-              fnArena.interner.resolve(calledId) ??
-              arena.interner.resolve(calledId) ??
-              rootArena?.interner.resolve(calledId) ??
-              "";
-            const calledClean = calledName.replace(/^\.+/, "");
-            const calledShort = calledClean.includes(".")
-              ? calledClean.slice(calledClean.lastIndexOf(".") + 1)
-              : calledClean;
-            const subArena =
-              fnArena.functions?.get(calledId) ??
-              fnArena.getFunction?.(calledId) ??
-              fnArena.getFunction?.(calledName) ??
-              fnArena.getFunction?.(calledClean) ??
-              arena.functions?.get(calledId) ??
-              arena.getFunction?.(calledName) ??
-              arena.getFunction?.(calledClean) ??
-              arena.getFunction?.(calledShort) ??
-              rootArena?.functions?.get(calledId) ??
-              rootArena?.getFunction?.(calledName) ??
-              rootArena?.getFunction?.(calledClean) ??
-              rootArena?.getFunction?.(calledShort);
-            if (subArena) {
-              if (!subArena.parentDae) {
-                subArena.parentDae = rootArena ?? arena;
+      let siteMap = callSiteMetaCache.get(arena);
+      let site = siteMap?.get(exprId);
+      if (!site) {
+        const rootArena = arena.parentDae;
+        const fnArena =
+          (rawFuncName ? arena.getFunction?.(rawFuncName) : undefined) ??
+          (cleanName ? arena.getFunction?.(cleanName) : undefined) ??
+          (funcName ? arena.getFunction?.(funcName) : undefined) ??
+          (shortName ? arena.getFunction?.(shortName) : undefined) ??
+          arena.functions?.get(funcNameId) ??
+          arena.getFunction?.(funcNameId) ??
+          (rawFuncName ? rootArena?.getFunction?.(rawFuncName) : undefined) ??
+          (cleanName ? rootArena?.getFunction?.(cleanName) : undefined) ??
+          (funcName ? rootArena?.getFunction?.(funcName) : undefined) ??
+          (shortName ? rootArena?.getFunction?.(shortName) : undefined) ??
+          rootArena?.functions?.get(funcNameId) ??
+          rootArena?.getFunction?.(funcNameId);
+        if (fnArena) {
+          const effRoot = rootArena ?? arena;
+          if (!fnArena.parentDae) {
+            fnArena.parentDae = effRoot;
+          }
+          const argIds = collectArgIds(arena, exprId, firstArgId, argCount);
+          const scalarFast = canUseScalarFastPath(arena, fnArena, argIds);
+          let pLookup = parentLookupCache.get(fnArena);
+          if (!pLookup) {
+            pLookup = (calledId: number, calledArgs: number[]): number | null => {
+              const calledName =
+                fnArena.interner.resolve(calledId) ??
+                arena.interner.resolve(calledId) ??
+                rootArena?.interner.resolve(calledId) ??
+                "";
+              const calledClean = calledName.replace(/^\.+/, "");
+              const calledShort = calledClean.includes(".")
+                ? calledClean.slice(calledClean.lastIndexOf(".") + 1)
+                : calledClean;
+              const subArena =
+                (calledName ? fnArena.getFunction?.(calledName) : undefined) ??
+                (calledClean ? fnArena.getFunction?.(calledClean) : undefined) ??
+                fnArena.functions?.get(calledId) ??
+                fnArena.getFunction?.(calledId) ??
+                (calledName ? arena.getFunction?.(calledName) : undefined) ??
+                (calledClean ? arena.getFunction?.(calledClean) : undefined) ??
+                (calledShort ? arena.getFunction?.(calledShort) : undefined) ??
+                arena.functions?.get(calledId) ??
+                (calledName ? rootArena?.getFunction?.(calledName) : undefined) ??
+                (calledClean ? rootArena?.getFunction?.(calledClean) : undefined) ??
+                (calledShort ? rootArena?.getFunction?.(calledShort) : undefined) ??
+                rootArena?.functions?.get(calledId);
+              if (subArena) {
+                if (!subArena.parentDae) {
+                  subArena.parentDae = effRoot;
+                }
+                return executeArenaFunction(subArena, calledArgs, pLookup);
               }
-              return executeArenaFunction(subArena, calledArgs, parentLookup);
-            }
-            return null;
+              return null;
+            };
+            parentLookupCache.set(fnArena, pLookup);
+          }
+          site = {
+            fnArena,
+            rootArena: effRoot,
+            argIds,
+            scalarFast,
+            pureEligible:
+              argIds.length <= 12 && !cleanName.toLowerCase().includes("random") && !cleanName.includes("Table"),
+            parentLookup: pLookup,
           };
+          if (!siteMap) {
+            siteMap = new Map();
+            callSiteMetaCache.set(arena, siteMap);
+          }
+          siteMap.set(exprId, site);
+        }
+      }
+      if (site) {
+        const { fnArena, rootArena: effRoot, argIds, scalarFast, pureEligible, parentLookup } = site;
+        if (scalarFast) {
+          const argVals = argIds.map((id) => {
+            const v = evaluateArenaRuntime(arena, id, valuesByStringId, preValuesByStringId);
+            if (v === 0 && arena.getExprKind(id) === ExprKind.Name) {
+              const argNid = arena.getExprData1(id);
+              if ((valuesByStringId[argNid] ?? 0) === 0 && arena.lookupVariable(argNid) < 0) {
+                const argName = arena.interner.resolve(argNid) ?? "";
+                const scopedVal = resolveScopedConstantArg(fnArena, effRoot, argName);
+                if (typeof scopedVal === "number") return scopedVal;
+                if (typeof scopedVal === "boolean") return scopedVal ? 1 : 0;
+              }
+            }
+            return v;
+          });
+          let pureBucket: Map<string, { res: number; outputs: unknown[] | undefined }> | undefined;
+          let pureKey: string | null = null;
+          if (pureEligible && !argVals.some((x) => Number.isNaN(x))) {
+            pureKey = argVals.join(",");
+            pureBucket = scalarFnPureCache.get(fnArena);
+            if (!pureBucket) {
+              pureBucket = new Map();
+              scalarFnPureCache.set(fnArena, pureBucket);
+            } else {
+              const hit = pureBucket.get(pureKey);
+              if (hit !== undefined) {
+                if (hit.outputs) {
+                  getArenaRuntimeState(arena).lastFunctionOutputs = hit.outputs;
+                  lastComplexCallOutputMap.set(arena, hit.outputs);
+                }
+                return hit.res;
+              }
+            }
+          }
           const res = executeArenaFunction(fnArena, argVals, parentLookup);
           const fnOutputs = getArenaRuntimeState(fnArena).lastOutputs;
           if (Array.isArray(fnOutputs)) {
             getArenaRuntimeState(arena).lastFunctionOutputs = fnOutputs;
             lastComplexCallOutputMap.set(arena, fnOutputs);
           }
-          if (res !== null && Number.isFinite(res)) return res;
+          if (res !== null && Number.isFinite(res)) {
+            if (pureBucket && pureKey !== null) {
+              if (pureBucket.size >= 128) {
+                const oldest = pureBucket.keys().next().value;
+                if (oldest !== undefined) pureBucket.delete(oldest);
+              }
+              pureBucket.set(pureKey, {
+                res,
+                outputs: Array.isArray(fnOutputs) ? fnOutputs.slice() : undefined,
+              });
+            }
+            return res;
+          }
         }
-        const richArgVals = argIds.map((id) => evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId));
-        const cevalRes = evaluateArenaFunctionCall(rootArena ?? arena, funcNameId, richArgVals);
+        const richArgVals = argIds.map((id) => {
+          const val = evaluateArenaArgValue(arena, id, valuesByStringId, preValuesByStringId);
+          if (val === 0 && arena.getExprKind(id) === ExprKind.Name) {
+            const argNid = arena.getExprData1(id);
+            if ((valuesByStringId[argNid] ?? 0) === 0 && arena.lookupVariable(argNid) < 0) {
+              const argName = arena.interner.resolve(argNid) ?? "";
+              const scopedVal = resolveScopedConstantArg(fnArena, effRoot, argName);
+              if (scopedVal !== null) return scopedVal;
+            }
+          }
+          return val;
+        });
+        const cevalRes = evaluateArenaFunctionCall(effRoot, funcNameId, richArgVals);
         if (cevalRes !== null && cevalRes !== undefined) {
           lastComplexCallOutputMap.set(arena, cevalRes);
           if (Array.isArray(cevalRes)) {
             getArenaRuntimeState(arena).lastFunctionOutputs = cevalRes;
-            if (rootArena && rootArena !== arena) {
-              getArenaRuntimeState(rootArena).lastFunctionOutputs = cevalRes;
+            if (effRoot !== arena) {
+              getArenaRuntimeState(effRoot).lastFunctionOutputs = cevalRes;
             }
           }
           return arenaValueToScalar(cevalRes);

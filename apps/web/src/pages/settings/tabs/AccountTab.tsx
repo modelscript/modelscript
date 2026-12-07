@@ -77,7 +77,6 @@ export const AccountTab: React.FC<AccountTabProps> = ({ subView, onNavigate, onB
   // Account Info states
   const [accountInfoMode, setAccountInfoMode] = useState<"gate" | "form">("gate");
   const [password, setPassword] = useState("");
-  const [totpCode, setTotpCode] = useState("");
   const [needsPasswordReentry, setNeedsPasswordReentry] = useState(false);
   const [username, setUsername] = useState(user?.username || "");
   const [displayName, setDisplayName] = useState(user?.display_name || "");
@@ -98,14 +97,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({ subView, onNavigate, onB
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const isEmailVerified = user?.email_verified === 1 || user?.email_verified === true;
-  const isIdentityChanged = username.trim() !== (user?.username || "") || email.trim() !== (user?.email || "");
 
   // Only reset mode and password gate when subView changes (NOT when user refreshes)
   useEffect(() => {
     setError(null);
     setSuccess(null);
     setPassword("");
-    setTotpCode("");
     setNeedsPasswordReentry(false);
     setConfirmRevokeSessions(false);
     if (subView === "accountInfo") {
@@ -169,12 +166,6 @@ export const AccountTab: React.FC<AccountTabProps> = ({ subView, onNavigate, onB
     const trimmedEmail = email.trim();
     const usernameChanged = trimmedUsername !== (user?.username || "");
     const emailChanged = trimmedEmail !== (user?.email || "");
-    const identityChanged = usernameChanged || emailChanged;
-
-    if (user?.totp_enabled && identityChanged && !totpCode.trim()) {
-      setError("Please enter your 6-digit two-factor authentication code to change your username or email.");
-      return;
-    }
 
     setLoading(true);
     setError(null);
@@ -192,13 +183,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({ subView, onNavigate, onB
       if (emailChanged) {
         payload.email = trimmedEmail;
       }
-      if (user?.totp_enabled && identityChanged && totpCode.trim()) {
-        payload.totpCode = totpCode.trim();
-      }
 
       const res = await updateAccount(payload);
       setPassword("");
-      setTotpCode("");
       if (user?.has_password !== false) {
         setNeedsPasswordReentry(true);
       }
@@ -443,43 +430,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({ subView, onNavigate, onB
               </>
             )}
 
-            {user?.totp_enabled && isIdentityChanged && (
-              <Box
-                mt={2}
-                mb={3}
-                p={3}
-                style={{
-                  border: "1px solid rgba(6, 182, 212, 0.35)",
-                  borderRadius: "var(--radius-md, 8px)",
-                  background: "rgba(6, 182, 212, 0.08)",
-                }}
-              >
-                <FormLabel htmlFor="account-totp-code">2FA Authenticator Code</FormLabel>
-                <p style={{ fontSize: "12px", color: "var(--color-text-muted)", margin: "0 0 8px 0" }}>
-                  Enter the 6-digit code from your authenticator app to confirm changing your username or email.
-                </p>
-                <FormInput
-                  id="account-totp-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  placeholder="000000"
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  style={{ marginBottom: 0, letterSpacing: "0.2em", fontFamily: "monospace" }}
-                />
-              </Box>
-            )}
-
             <Box display="flex" justifyContent="flex-end" mt={2}>
               <SaveButton
                 onClick={handleSaveAccount}
-                disabled={
-                  loading ||
-                  (needsPasswordReentry && user?.has_password !== false && !password) ||
-                  Boolean(user?.totp_enabled && isIdentityChanged && totpCode.trim().length < 6)
-                }
+                disabled={loading || (needsPasswordReentry && user?.has_password !== false && !password)}
               >
                 {loading ? "Saving..." : "Save"}
               </SaveButton>

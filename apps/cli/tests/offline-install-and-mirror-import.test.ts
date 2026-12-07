@@ -324,13 +324,32 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
     }) as any;
 
     try {
-      await assert.rejects(async () => {
-        await (Install.handler as (args: any) => Promise<void>)({
-          offline: true,
-        });
-      }, /process\.exit called with 1/);
-      assert.strictEqual(exitCalled, true);
-      assert.strictEqual(exitCode, 1);
+      const { isCliError } = await import("../src/util/cli-error.js");
+      let capturedErr: unknown;
+      await assert.rejects(
+        async () => {
+          await (Install.handler as (args: any) => Promise<void>)({
+            offline: true,
+          });
+        },
+        (err: unknown) => {
+          capturedErr = err;
+          if (isCliError(err)) {
+            return err.exitCode === 1;
+          }
+          return err instanceof Error && /process\.exit called with 1/.test(err.message);
+        },
+      );
+      if (isCliError(capturedErr)) {
+        assert.strictEqual(capturedErr.exitCode, 1);
+        assert.match(
+          capturedErr.message,
+          /not available.*offline mode|Dependency resolution failed|Could not find any published versions/i,
+        );
+      } else {
+        assert.strictEqual(exitCalled, true);
+        assert.strictEqual(exitCode, 1);
+      }
     } finally {
       process.exit = origExit;
       process.chdir(prevCwd);

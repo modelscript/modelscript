@@ -2,13 +2,13 @@
 
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
-import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { RepoBotReviewer } from "../services/ai/repo-bot-reviewer.js";
 import { sanitizeGitRef } from "../services/local-git-vault.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const LINKED_REPO_SCHEMA = {
@@ -33,20 +33,8 @@ const LINKED_REPO_SCHEMA = {
   },
 } as const;
 
-const REPO_WEBHOOK_SCHEMA = {
-  type: "object",
-  properties: {
-    id: { type: "number", required: true },
-    repo_id: { type: "number", required: true },
-    provider: { type: "string", enum: ["github", "gitlab", "local", "custom"] as const, required: true },
-    secret: { type: "string", required: true },
-    events: { type: "string", required: true },
-    auto_publish: { type: "number", required: true },
-    tag_pattern: { type: "string", required: true },
-    is_active: { type: "number", required: true },
-    created_at: { type: "string", required: true },
-  },
-} as const;
+const STORED_WEBHOOKS_REMOVED_MSG =
+  "Stored repository webhooks and secrets have been removed across all editions. Use OIDC workload identity, Ed25519-signed events, or the local msx CLI.";
 
 export function reposRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -370,189 +358,27 @@ export function reposRouter(database: LibraryDatabase): Router {
 
   /**
    * GET /api/v1/repos/:id/webhooks
-   * List configured webhooks for a linked repository.
+   * Stored repository webhooks and secrets have been removed across all editions.
    */
-  registerTypedRoute(
-    router,
-    {
-      method: "get",
-      mountPath: "/api/v1/repos",
-      path: "/:id/webhooks",
-      summary: "List configured webhooks for a repository",
-      tags: ["repos"],
-      security: AUTH_SECURITY,
-      middleware: [requireAuth],
-      params: {
-        type: "object",
-        properties: {
-          id: { type: "string", required: true },
-        },
-      } as const,
-      responses: {
-        200: {
-          description: "Repository webhooks",
-          schema: {
-            type: "object",
-            properties: {
-              webhooks: { type: "array", required: true, items: REPO_WEBHOOK_SCHEMA },
-            },
-          } as const,
-        },
-      },
-    },
-    ({ req, params, res, send }) => {
-      if (!hasRepoScope(req, "repos:read") && !hasRepoScope(req, "repos:write")) {
-        res.status(403).json({ error: "Insufficient token scope: requires 'repos:read'" });
-        return;
-      }
-      const rawId = String(params.id ?? "");
-      const repo = database.getLinkedRepoById(rawId, req.user!.id);
-      if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
-        res.status(404).json({ error: "Repository not found or access denied" });
-        return;
-      }
-
-      const webhooks = database.getRepoWebhooks(repo.id).map((wh) => ({
-        ...wh,
-        secret: wh.secret ? "***" : "",
-      }));
-      send(200, { webhooks });
-    },
-  );
+  router.get("/:id/webhooks", requireAuth, (_req: Request, res: Response) => {
+    res.status(410).json({ error: STORED_WEBHOOKS_REMOVED_MSG });
+  });
 
   /**
    * POST /api/v1/repos/:id/webhooks
-   * Create a new webhook for automated CI/CD tag ingestion.
+   * Stored repository webhooks and secrets have been removed across all editions.
    */
-  registerTypedRoute(
-    router,
-    {
-      method: "post",
-      mountPath: "/api/v1/repos",
-      path: "/:id/webhooks",
-      summary: "Create a webhook for CI/CD tag ingestion",
-      tags: ["repos"],
-      security: AUTH_SECURITY,
-      middleware: [requireAuth],
-      params: {
-        type: "object",
-        properties: {
-          id: { type: "string", required: true },
-        },
-      } as const,
-      body: {
-        type: "object",
-        properties: {
-          provider: { type: "string", enum: ["github", "gitlab", "local", "custom"] as const },
-          secret: { type: "string" },
-          events: { type: "array", items: { type: "string" } },
-          autoPublish: { type: "boolean" },
-          tagPattern: { type: "string" },
-        },
-      } as const,
-      responses: {
-        201: {
-          description: "Webhook created",
-          schema: {
-            type: "object",
-            properties: {
-              webhook: { ...REPO_WEBHOOK_SCHEMA, required: true },
-            },
-          } as const,
-        },
-      },
-    },
-    ({ req, params, body, res, send }) => {
-      if (!hasRepoScope(req, "repos:write")) {
-        res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
-        return;
-      }
-      const rawId = String(params.id ?? "");
-      const repo = database.getLinkedRepoById(rawId, req.user!.id);
-      if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
-        res.status(404).json({ error: "Repository not found or access denied" });
-        return;
-      }
-
-      const provider = (body?.provider || repo.provider || "github") as "github" | "gitlab" | "local" | "custom";
-      const secret = body?.secret || crypto.randomUUID();
-      const events = Array.isArray(body?.events) ? body.events : ["push", "release"];
-      const autoPublish = body?.autoPublish !== false;
-      const tagPattern = body?.tagPattern;
-
-      try {
-        const webhook = database.createRepoWebhook({
-          repoId: repo.id,
-          provider,
-          secret,
-          events,
-          autoPublish,
-          tagPattern,
-        });
-        send(201, { webhook });
-      } catch (err: unknown) {
-        console.error("[ReposRouter] Create webhook error:", err);
-        res.status(500).json({ error: publicErrorMessage(err, "Failed to create webhook") });
-      }
-    },
-  );
+  router.post("/:id/webhooks", requireAuth, (_req: Request, res: Response) => {
+    res.status(410).json({ error: STORED_WEBHOOKS_REMOVED_MSG });
+  });
 
   /**
    * DELETE /api/v1/repos/:id/webhooks/:webhookId
-   * Delete a webhook.
+   * Stored repository webhooks and secrets have been removed across all editions.
    */
-  registerTypedRoute(
-    router,
-    {
-      method: "delete",
-      mountPath: "/api/v1/repos",
-      path: "/:id/webhooks/:webhookId",
-      summary: "Delete a repository webhook",
-      tags: ["repos"],
-      security: AUTH_SECURITY,
-      middleware: [requireAuth],
-      params: {
-        type: "object",
-        properties: {
-          id: { type: "string", required: true },
-          webhookId: { type: "string", required: true },
-        },
-      } as const,
-      responses: {
-        200: {
-          description: "Webhook deleted",
-          schema: {
-            type: "object",
-            properties: {
-              success: { type: "boolean", required: true },
-              message: { type: "string", required: true },
-            },
-          } as const,
-        },
-      },
-    },
-    ({ req, params, res, send }) => {
-      if (!hasRepoScope(req, "repos:write")) {
-        res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
-        return;
-      }
-      const rawId = String(params.id ?? "");
-      const webhookId = Number(params.webhookId);
-      const repo = database.getLinkedRepoById(rawId, req.user!.id);
-      if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
-        res.status(404).json({ error: "Repository not found or access denied" });
-        return;
-      }
-
-      const deleted = database.deleteRepoWebhook(webhookId, repo.id);
-      if (!deleted) {
-        res.status(404).json({ error: "Webhook not found" });
-        return;
-      }
-
-      send(200, { success: true, message: "Webhook deleted successfully" });
-    },
-  );
+  router.delete("/:id/webhooks/:webhookId", requireAuth, (_req: Request, res: Response) => {
+    res.status(410).json({ error: STORED_WEBHOOKS_REMOVED_MSG });
+  });
 
   /**
    * POST /api/v1/repos/:id/reviews
@@ -607,7 +433,7 @@ export function reposRouter(database: LibraryDatabase): Router {
 
       res.status(201).json({ success: true, review: result });
     } catch (err: unknown) {
-      console.error("[ReposRouter] Run bot review error:", err);
+      logger.error("[ReposRouter] Run bot review error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to run bot review") });
     }
   });

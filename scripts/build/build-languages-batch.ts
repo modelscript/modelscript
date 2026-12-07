@@ -6,13 +6,15 @@
  *
  * Replaces N separate `tsx` + `buildParser` + `tsc` spawns with:
  *   1. Parallel `build-stdlib.js` pre-steps (for languages that generate stdlib before parser)
- *   2. Single-process in-memory `@modelscript/dsl` `buildParser()` across all dirty languages
- *   3. Parallel `asc` (+ native `wasm-opt` when available) WASM compilation pool
+ *   2. Single-process in-memory `@modelscript/dsl` `buildParser()` across all dirty languages:
+ *      - Default (tables mode): emits `dist/parser.tables.bin` for the shared `modelscript-core.wasm`
+ *      - Standalone WASM mode (`--standalone-wasm` / `MS_STANDALONE_WASM=1`): emits `as-gen/` + `dirtyWasmTasks`
+ *   3. Parallel `asc` (+ native `wasm-opt` when available) WASM compilation pool (standalone WASM mode)
  *   4. Parallel `build-stdlib.js` post-steps
  *   5. Single-process `tsc -b` TypeScript Project References compilation
  *
  * Usage:
- *   npx tsx scripts/build/build-languages-batch.ts [--parallel=4] [--force] [--dirs-file=dirs.txt] languages/sbml languages/step ...
+ *   npx tsx scripts/build/build-languages-batch.ts [--parallel=4] [--force] [--standalone-wasm] [--dirs-file=dirs.txt] languages/sbml languages/step ...
  */
 
 import { execFile, spawn } from "node:child_process";
@@ -87,20 +89,24 @@ function hashPathInto(hash: crypto.Hash, baseDir: string, targetPath: string): v
 function computeInputHash(
   entry: LangEntry,
   optProfile: string,
+  forceStandaloneWasm: boolean,
   languagePath: string,
   dslDistPath: string,
+  dslCodegenDistPath: string,
   dslTemplatesPath: string,
 ): string {
   const hash = crypto.createHash("sha256");
   hash.update(entry.langName);
+  hash.update(`mode:${forceStandaloneWasm ? "wasm" : "tables"}`);
   hash.update(`opt:${optProfile}`);
+  hash.update("runtime:full");
   hash.update(JSON.stringify([]));
   hashPathInto(hash, entry.absDir, languagePath);
+  hashPathInto(hash, entry.absDir, dslDistPath);
+  hashPathInto(hash, entry.absDir, dslCodegenDistPath);
+  hashPathInto(hash, entry.absDir, dslTemplatesPath);
   hashPathInto(hash, entry.absDir, path.join(entry.absDir, "src", "grammar"));
   hashPathInto(hash, entry.absDir, path.join(entry.absDir, "src", "grammar.ts"));
-  hashPathInto(hash, entry.absDir, dslDistPath);
-  hashPathInto(hash, entry.absDir, path.resolve(repoRoot, "packages/dsl/dist/codegen"));
-  hashPathInto(hash, entry.absDir, dslTemplatesPath);
   return hash.digest("hex");
 }
 
@@ -112,10 +118,8 @@ function syncBindingsToDist(
 ): void {
   if (fs.existsSync(bindingsJs)) {
     fs.mkdirSync(path.dirname(distBindingsJs), { recursive: true });
-    if (!fs.existsSync(distBindingsJs)) {
-      fs.copyFileSync(bindingsJs, distBindingsJs);
-    }
-    if (fs.existsSync(bindingsDts) && !fs.existsSync(distBindingsDts)) {
+    fs.copyFileSync(bindingsJs, distBindingsJs);
+    if (fs.existsSync(bindingsDts)) {
       fs.copyFileSync(bindingsDts, distBindingsDts);
     }
   }
@@ -201,6 +205,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   let parallel = Math.max(1, Math.min(typeof os.availableParallelism === "function" ? os.availableParallelism() : 4, 8));
   let forceRebuild = false;
+  let forceStandaloneWasm = process.env.MS_STANDALONE_WASM === "1";
   let dirsFile: string | null = null;
   const rawDirs: string[] = [];
 
@@ -208,6 +213,8 @@ async function main(): Promise<void> {
     const arg = argv[i]!;
     if (arg === "--force") {
       forceRebuild = true;
+    } else if (arg === "--standalone-wasm") {
+      forceStandaloneWasm = true;
     } else if (arg.startsWith("--parallel=")) {
       const val = parseInt(arg.split("=")[1] ?? "", 10);
       if (Number.isFinite(val) && val > 0) parallel = val;
@@ -260,13 +267,14 @@ async function main(): Promise<void> {
   const ascPath = path.resolve(repoRoot, "node_modules/.bin", isWin ? "asc.cmd" : "asc");
   const ascExec = fs.existsSync(ascPath) ? ascPath : isWin ? "npx.cmd" : "npx";
   const dslDistPath = path.resolve(repoRoot, "packages/dsl/dist/index.js");
+  const dslCodegenDistPath = path.resolve(repoRoot, "packages/dsl/dist/codegen");
   const dslSrcTemplatesPath = path.resolve(repoRoot, "packages/dsl/src/src-gen/runtime-templates.ts");
   const dslTemplatesPath = fs.existsSync(dslSrcTemplatesPath)
     ? dslSrcTemplatesPath
     : path.resolve(repoRoot, "packages/dsl/dist/src-gen/runtime-templates.js");
 
   console.log(
-    `[batch-build] 🚀 Building ${entries.length} language(s) (parallel=${parallel}, opt=${optProfile}, wasm-opt=${nativeWasmOpt ?? "asc-js"})`,
+    `[batch-build] 🚀 Building ${entries.length} language(s) (parallel=${parallel}, mode=${forceStandaloneWasm ? "wasm" : "tables"}, opt=${optProfile}, wasm-opt=${nativeWasmOpt ?? "asc-js"})`,
   );
 
   // Stage 1: pre-parser stdlib builds
@@ -281,10 +289,13 @@ async function main(): Promise<void> {
   const tParserStart = Date.now();
   const dirtyWasmTasks: WasmCompileTask[] = [];
   let cachedCount = 0;
+  let tablesBuiltCount = 0;
 
   for (const entry of entries) {
     const dir = entry.absDir;
     const outWasm = path.join(dir, "dist", "parser.wasm");
+    const outTables = path.join(dir, "dist", "parser.tables.bin");
+    const targetArtifact = forceStandaloneWasm ? outWasm : outTables;
     const bindingsJs = path.join(dir, "src-gen", "bindings.js");
     const bindingsDts = path.join(dir, "src-gen", "bindings.d.ts");
     const distBindingsJs = path.join(dir, "dist", "src-gen", "bindings.js");
@@ -295,21 +306,31 @@ async function main(): Promise<void> {
 
     const cacheDir = path.join(dir, ".cache");
     const cacheWasm = path.join(cacheDir, "parser.wasm");
+    const cacheTables = path.join(cacheDir, "parser.tables.bin");
+    const cacheArtifact = forceStandaloneWasm ? cacheWasm : cacheTables;
     const cacheHashFile = path.join(cacheDir, "parser.hash");
     const cacheBindingsJs = path.join(cacheDir, "bindings.js");
     const cacheBindingsDts = path.join(cacheDir, "bindings.d.ts");
 
-    const currentHash = computeInputHash(entry, optProfile, languagePath, dslDistPath, dslTemplatesPath);
+    const currentHash = computeInputHash(
+      entry,
+      optProfile,
+      forceStandaloneWasm,
+      languagePath,
+      dslDistPath,
+      dslCodegenDistPath,
+      dslTemplatesPath,
+    );
 
     let upToDate = false;
     if (!forceRebuild) {
-      if (fs.existsSync(cacheHashFile) && fs.existsSync(cacheWasm)) {
+      if (fs.existsSync(cacheHashFile) && fs.existsSync(cacheArtifact)) {
         const savedHash = fs.readFileSync(cacheHashFile, "utf-8").trim();
-        const cacheStat = fs.statSync(cacheWasm);
+        const cacheStat = fs.statSync(cacheArtifact);
         if (savedHash === currentHash && cacheStat.size > 0) {
-          if (!fs.existsSync(outWasm) || fs.statSync(outWasm).size === 0) {
-            fs.mkdirSync(path.dirname(outWasm), { recursive: true });
-            fs.copyFileSync(cacheWasm, outWasm);
+          if (!fs.existsSync(targetArtifact) || fs.statSync(targetArtifact).size === 0) {
+            fs.mkdirSync(path.dirname(targetArtifact), { recursive: true });
+            fs.copyFileSync(cacheArtifact, targetArtifact);
           }
           if (!fs.existsSync(bindingsJs) && fs.existsSync(cacheBindingsJs)) {
             fs.mkdirSync(path.dirname(bindingsJs), { recursive: true });
@@ -330,19 +351,22 @@ async function main(): Promise<void> {
         const latestInputTime = Math.max(
           getMaxMtime(languagePath),
           getMaxMtime(dslDistPath),
+          getMaxMtime(dslCodegenDistPath),
           getMaxMtime(dslTemplatesPath),
+          getMaxMtime(path.join(dir, "src", "grammar")),
+          getMaxMtime(path.join(dir, "src", "grammar.ts")),
         );
-        if (!fs.existsSync(outWasm) && fs.existsSync(cacheWasm) && fs.existsSync(bindingsJs)) {
-          const cacheStat = fs.statSync(cacheWasm);
+        if (!fs.existsSync(targetArtifact) && fs.existsSync(cacheArtifact) && fs.existsSync(bindingsJs)) {
+          const cacheStat = fs.statSync(cacheArtifact);
           if (cacheStat.size > 0 && cacheStat.mtimeMs > latestInputTime) {
-            fs.mkdirSync(path.dirname(outWasm), { recursive: true });
-            fs.copyFileSync(cacheWasm, outWasm);
+            fs.mkdirSync(path.dirname(targetArtifact), { recursive: true });
+            fs.copyFileSync(cacheArtifact, targetArtifact);
             persistCache(
               cacheDir,
               cacheHashFile,
               currentHash,
-              outWasm,
-              cacheWasm,
+              targetArtifact,
+              cacheArtifact,
               bindingsJs,
               cacheBindingsJs,
               bindingsDts,
@@ -351,15 +375,15 @@ async function main(): Promise<void> {
             syncBindingsToDist(bindingsJs, bindingsDts, distBindingsJs, distBindingsDts);
             upToDate = true;
           }
-        } else if (fs.existsSync(outWasm) && fs.existsSync(bindingsJs)) {
-          const wasmStat = fs.statSync(outWasm);
-          if (wasmStat.size > 0 && latestInputTime <= wasmStat.mtimeMs) {
+        } else if (fs.existsSync(targetArtifact) && fs.existsSync(bindingsJs)) {
+          const artStat = fs.statSync(targetArtifact);
+          if (artStat.size > 0 && latestInputTime <= artStat.mtimeMs) {
             persistCache(
               cacheDir,
               cacheHashFile,
               currentHash,
-              outWasm,
-              cacheWasm,
+              targetArtifact,
+              cacheArtifact,
               bindingsJs,
               cacheBindingsJs,
               bindingsDts,
@@ -386,44 +410,96 @@ async function main(): Promise<void> {
       throw new Error(`Could not find Language export '${entry.languageExportName}' in ${languagePath}`);
     }
 
-    const result = buildParser(candidate, { sourcePath: languagePath });
-
-    const asGenDir = path.join(dir, "as-gen");
-    fs.mkdirSync(asGenDir, { recursive: true });
-    for (const file of result.assemblyScriptFiles) {
-      const filePath = path.join(asGenDir, file.filename);
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, file.content);
-    }
-
     const srcGenDir = path.join(dir, "src-gen");
     fs.mkdirSync(srcGenDir, { recursive: true });
-    fs.writeFileSync(bindingsJs, result.javascriptWrapper.js);
-    fs.writeFileSync(bindingsDts, result.javascriptWrapper.dts);
-
     fs.mkdirSync(path.dirname(distBindingsJs), { recursive: true });
-    fs.writeFileSync(distBindingsJs, result.javascriptWrapper.js);
-    fs.writeFileSync(distBindingsDts, result.javascriptWrapper.dts);
 
-    dirtyWasmTasks.push({
-      entry,
-      currentHash,
-      parserTs: path.join(asGenDir, "parser.ts"),
-      outWasm,
-      cacheDir,
-      cacheWasm,
-      cacheHashFile,
-      bindingsJs,
-      bindingsDts,
-      cacheBindingsJs,
-      cacheBindingsDts,
-    });
+    if (!forceStandaloneWasm) {
+      const result = buildParser(candidate, { sourcePath: languagePath, emitTablesBlob: true, tablesOnly: true });
+      if (!result.tablesBlob) {
+        throw new Error(`buildParser did not emit tablesBlob for ${entry.langName}`);
+      }
+
+      fs.writeFileSync(bindingsJs, result.javascriptWrapper.js);
+      fs.writeFileSync(bindingsDts, result.javascriptWrapper.dts);
+      fs.writeFileSync(distBindingsJs, result.javascriptWrapper.js);
+      fs.writeFileSync(distBindingsDts, result.javascriptWrapper.dts);
+
+      fs.mkdirSync(path.dirname(outTables), { recursive: true });
+      fs.writeFileSync(outTables, result.tablesBlob);
+      for (const stale of [outWasm, path.join(dir, "parser.wasm"), cacheWasm]) {
+        if (fs.existsSync(stale)) fs.rmSync(stale, { force: true });
+      }
+
+      const asGenDir = path.join(dir, "as-gen");
+      if (result.assemblyScriptFiles && result.assemblyScriptFiles.length > 0) {
+        fs.mkdirSync(asGenDir, { recursive: true });
+        const keepNames = new Set(result.assemblyScriptFiles.map((f) => f.filename));
+        for (const existing of fs.readdirSync(asGenDir)) {
+          if (!keepNames.has(existing)) {
+            fs.rmSync(path.join(asGenDir, existing), { recursive: true, force: true });
+          }
+        }
+        for (const file of result.assemblyScriptFiles) {
+          const filePath = path.join(asGenDir, file.filename);
+          fs.mkdirSync(path.dirname(filePath), { recursive: true });
+          fs.writeFileSync(filePath, file.content);
+        }
+      } else if (fs.existsSync(asGenDir)) {
+        fs.rmSync(asGenDir, { recursive: true, force: true });
+      }
+
+      persistCache(
+        cacheDir,
+        cacheHashFile,
+        currentHash,
+        outTables,
+        cacheTables,
+        bindingsJs,
+        cacheBindingsJs,
+        bindingsDts,
+        cacheBindingsDts,
+      );
+      tablesBuiltCount++;
+    } else {
+      const result = buildParser(candidate, { sourcePath: languagePath, patchStaticTables: true });
+
+      const asGenDir = path.join(dir, "as-gen");
+      fs.mkdirSync(asGenDir, { recursive: true });
+      for (const file of result.assemblyScriptFiles) {
+        const filePath = path.join(asGenDir, file.filename);
+        fs.mkdirSync(path.dirname(filePath), { recursive: true });
+        fs.writeFileSync(filePath, file.content);
+      }
+
+      fs.writeFileSync(bindingsJs, result.javascriptWrapper.js);
+      fs.writeFileSync(bindingsDts, result.javascriptWrapper.dts);
+      fs.writeFileSync(distBindingsJs, result.javascriptWrapper.js);
+      fs.writeFileSync(distBindingsDts, result.javascriptWrapper.dts);
+
+      if (fs.existsSync(outTables)) fs.rmSync(outTables, { force: true });
+
+      dirtyWasmTasks.push({
+        entry,
+        currentHash,
+        parserTs: path.join(asGenDir, "parser.ts"),
+        outWasm,
+        cacheDir,
+        cacheWasm,
+        cacheHashFile,
+        bindingsJs,
+        bindingsDts,
+        cacheBindingsJs,
+        cacheBindingsDts,
+      });
+    }
   }
 
   const genElapsed = ((Date.now() - tParserStart) / 1000).toFixed(1);
-  console.log(
-    `[batch-build] ✓ Stage 2a: ${cachedCount} cached, ${dirtyWasmTasks.length} parser(s) generated in-process in ${genElapsed}s`,
-  );
+  const stage2aParts = [`${cachedCount} cached`];
+  if (tablesBuiltCount > 0) stage2aParts.push(`${tablesBuiltCount} tables built`);
+  if (dirtyWasmTasks.length > 0) stage2aParts.push(`${dirtyWasmTasks.length} parser(s) generated`);
+  console.log(`[batch-build] ✓ Stage 2a: ${stage2aParts.join(", ")} in-process in ${genElapsed}s`);
 
   if (dirtyWasmTasks.length > 0) {
     const tWasmStart = Date.now();

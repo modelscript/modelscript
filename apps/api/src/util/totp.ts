@@ -1,56 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
-import { isWeakSecret } from "../middleware/auth-middleware.js";
 import { getSharedRedisClient, type MinimalRedisClient } from "../middleware/redis-store.js";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-const ENCRYPTED_TOTP_PREFIX = "enc:v1:";
 const BACKUP_CODE_HMAC_PREFIX = "hmac-v1:";
 
 export function resolveSecretKeyMaterial(): string {
-  const dedicatedKey = (process.env["TOTP_ENCRYPTION_KEY"] || process.env["BOT_SECRET_ENCRYPTION_KEY"] || "").trim();
   const jwtFallback = (process.env["JWT_SECRET"] || "").trim();
-  const nodeEnv = process.env["NODE_ENV"];
-  const isTestEnv = nodeEnv === "test";
-  const isExplicitLocalDev =
-    nodeEnv === "development" &&
-    (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
-
-  if (!isTestEnv && !isExplicitLocalDev) {
-    if (isWeakSecret(dedicatedKey, 32)) {
-      throw new Error(
-        "FATAL: TOTP_ENCRYPTION_KEY (or BOT_SECRET_ENCRYPTION_KEY) must be explicitly configured with a strong key (>= 32 chars, non-placeholder) outside test/local-dev mode.",
-      );
-    }
-    return dedicatedKey;
-  }
-
-  const configuredMaterial = dedicatedKey || jwtFallback;
-  return configuredMaterial || "modelscript-dev-totp-fallback-key";
-}
-
-if (
-  process.env["NODE_ENV"] !== "test" &&
-  !(
-    process.env["NODE_ENV"] === "development" &&
-    (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true")
-  )
-) {
-  resolveSecretKeyMaterial();
-}
-
-function deriveTotpEncryptionKey(): Buffer {
-  const rawMaterial = resolveSecretKeyMaterial();
-  return Buffer.from(
-    crypto.hkdfSync(
-      "sha256",
-      Buffer.from(rawMaterial, "utf8"),
-      Buffer.from("modelscript-totp-salt-v1", "utf8"),
-      Buffer.from("totp-secret-aes256gcm", "utf8"),
-      32,
-    ),
-  );
+  return jwtFallback || "modelscript-dev-totp-fallback-key";
 }
 
 function deriveBackupCodeHmacKey(): Buffer {
@@ -66,55 +24,10 @@ function deriveBackupCodeHmacKey(): Buffer {
   );
 }
 
-/**
- * Encrypts a Base32 TOTP secret at rest using AES-256-GCM (`enc:v1:<iv>:<tag>:<ciphertext>`).
- * Idempotent if the value is already encrypted.
- */
-export function encryptTotpSecret(plainSecret: string): string {
-  if (!plainSecret || plainSecret.startsWith(ENCRYPTED_TOTP_PREFIX)) {
-    return plainSecret;
-  }
-  const key = deriveTotpEncryptionKey();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(plainSecret, "utf8"), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  return `${ENCRYPTED_TOTP_PREFIX}${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`;
-}
-
-/**
- * Decrypts an `enc:v1:...` TOTP secret back to Base32, or returns legacy plaintext secrets unchanged.
- */
-export function decryptTotpSecret(storedSecret: string): string {
-  if (!storedSecret || !storedSecret.startsWith(ENCRYPTED_TOTP_PREFIX)) {
-    return storedSecret;
-  }
-  const payload = storedSecret.slice(ENCRYPTED_TOTP_PREFIX.length);
-  const parts = payload.split(":");
-  if (parts.length !== 3) {
-    throw new Error("Malformed encrypted TOTP secret");
-  }
-  const [ivHex, tagHex, cipherHex] = parts as [string, string, string];
-  const key = deriveTotpEncryptionKey();
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivHex, "hex"));
-  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-  const decrypted = Buffer.concat([decipher.update(Buffer.from(cipherHex, "hex")), decipher.final()]);
-  return decrypted.toString("utf8");
-}
-
-export const encryptSecretAtRest = encryptTotpSecret;
-export const decryptSecretAtRest = decryptTotpSecret;
-
 export function maskSecretPreview(secret: string | undefined | null): string {
   if (!secret) return "";
-  try {
-    const plain = decryptSecretAtRest(secret);
-    if (!plain) return "";
-    if (plain.length <= 6) return "••••••••";
-    return `${plain.slice(0, 3)}••••••${plain.slice(-3)}`;
-  } catch {
-    return "••••••••";
-  }
+  if (secret.length <= 6) return "••••••••";
+  return `${secret.slice(0, 3)}••••••${secret.slice(-3)}`;
 }
 
 /**
@@ -185,7 +98,7 @@ export function generateTotpSecret(numBytes: number = 20): string {
 export function generateTotpUri(options: { accountName: string; issuer?: string | undefined; secret: string }): string {
   const issuer = options.issuer || "ModelScript Network";
   const account = options.accountName;
-  const secret = decryptTotpSecret(options.secret);
+  const secret = options.secret;
 
   const label = encodeURIComponent(issuer) + ":" + encodeURIComponent(account);
   const params = new URLSearchParams({
@@ -203,8 +116,7 @@ export function generateTotpUri(options: { accountName: string; issuer?: string 
  * Computes the 6-digit TOTP code for a given secret and timestamp (RFC 6238).
  */
 export function generateTotpCode(secret: string, timestampMs: number = Date.now()): string {
-  const plainSecret = decryptTotpSecret(secret);
-  const key = base32Decode(plainSecret);
+  const key = base32Decode(secret);
   const timeStep = Math.floor(timestampMs / 1000 / 30);
 
   // 8-byte big-endian counter
@@ -259,12 +171,7 @@ function findMatchedTotpStep(
   effectiveTimestampMs: number,
 ): { matchedStep: number; secretKey: string } | null {
   if (!secret || !inputCode) return null;
-  let plainSecret: string;
-  try {
-    plainSecret = decryptTotpSecret(secret);
-  } catch {
-    return null;
-  }
+  const plainSecret = secret;
   const cleanCode = inputCode.replace(/\s+/g, "").trim();
   if (cleanCode.length !== 6 || !/^\d{6}$/.test(cleanCode)) {
     return null;

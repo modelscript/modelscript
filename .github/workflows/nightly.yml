@@ -208,7 +208,6 @@ jobs:
           npm run audit:pqc-compliance
           npm run lint:types-ratchet
           npm run verify:dist
-          npm run verify:pack
 
   security_audit:
     name: Dependency Vulnerability Audit

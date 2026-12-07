@@ -64,6 +64,7 @@ const DATASET_SHARD_LIST_ITEM_SCHEMA = {
     exampleCount: { type: "number", required: true },
     byteSize: { type: "number", required: true },
     tenantScope: { type: "string", enum: ["public", "org", "project-private"] as const, required: true },
+    spaceId: { type: "string", nullable: true },
     originNode: { type: "string" },
     signerPubkey: { type: "string" },
     memoryContract: { ...MEMORY_SHARD_CONTRACT_SCHEMA, nullable: true },
@@ -115,6 +116,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
         passAt1?: number | undefined;
         gate1To4PassRate?: number | undefined;
         releaseId?: string | undefined;
+        spaceId?: string | undefined;
       };
 
       if (typeof body.recipeName !== "string" || !body.recipeName.trim()) {
@@ -123,6 +125,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
       const recipeName = body.recipeName.trim();
       const recipeVersion = (typeof body.recipeVersion === "string" && body.recipeVersion.trim()) || "0.1.0";
       const datasetKind: ExtendedDatasetKind = body.datasetKind ?? "training-recipe";
+      const spaceId = typeof body.spaceId === "string" && body.spaceId.trim() ? body.spaceId.trim() : undefined;
 
       if (datasetKind === "memory-shard") {
         const governance: AiGovernancePolicy = body.aiGovernance ?? {
@@ -214,6 +217,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
           sourceLockfile: body.sourceLockfile ?? {},
           aiGovernance: governance,
           independentReproductions: 0,
+          ...(spaceId ? { spaceId } : {}),
         };
 
         database.memory.upsertMemoryShardManifest({
@@ -228,6 +232,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
           exampleCount: files.length,
           byteSize: totalBytes,
           tenantScope: governance.tenantScope,
+          spaceId: spaceId ?? null,
           provenanceJson: JSON.stringify(provenance),
         });
 
@@ -241,6 +246,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
           memoryContract,
           indexedChunks,
           totalInputFiles: files.length,
+          ...(spaceId ? { spaceId } : {}),
           shards: [
             {
               shardId,
@@ -253,6 +259,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
               memoryContract,
               exampleCount: files.length,
               byteSize: totalBytes,
+              ...(spaceId ? { spaceId } : {}),
               provenance,
             },
           ],
@@ -298,6 +305,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
         const enriched = {
           ...shard.provenance,
           releaseId: resolvedReleaseId,
+          ...(spaceId ? { spaceId } : {}),
           ...(body.domain ? { domain: body.domain.trim().toLowerCase() } : {}),
           parameterScale: resolvedScale,
           ...(body.targetModel ? { targetModel: body.targetModel } : {}),
@@ -312,9 +320,16 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
         };
         shard.provenance = enriched;
         database.memory.updateCompiledDatasetShardProvenance(shard.shardId, JSON.stringify(enriched));
+        if (spaceId) {
+          database.memory.updateCompiledDatasetShardSpaceId(shard.shardId, spaceId);
+          (shard as unknown as Record<string, unknown>)["spaceId"] = spaceId;
+        }
       }
 
-      return res.status(201).json(result);
+      return res.status(201).json({
+        ...result,
+        ...(spaceId ? { spaceId } : {}),
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("Governance policy blocks")) {
@@ -323,6 +338,85 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to compile dataset shards") });
     }
   });
+
+  const listShardsForQuery = (
+    req: Request,
+    query: {
+      recipeName?: string | undefined;
+      dialect?: string | undefined;
+      datasetKind?: string | undefined;
+      includePrivate?: boolean | undefined;
+      spaceId?: string | undefined;
+    },
+  ) => {
+    const recipeName = typeof query.recipeName === "string" ? query.recipeName.trim() : undefined;
+    const dialect = typeof query.dialect === "string" ? query.dialect.trim().toLowerCase() : undefined;
+    const datasetKind = typeof query.datasetKind === "string" ? query.datasetKind.trim() : undefined;
+    const spaceId = typeof query.spaceId === "string" && query.spaceId.trim() ? query.spaceId.trim() : undefined;
+
+    const includePrivate = canAccessPrivateScope(database, req) && query.includePrivate === true;
+
+    const datasetShards =
+      datasetKind === "memory-shard"
+        ? []
+        : database.memory
+            .listCompiledDatasetShards({
+              includePrivate,
+              recipeName,
+              dialect,
+              datasetKind,
+              spaceId,
+            })
+            .map((r) => ({
+              shardId: r.shard_id,
+              recipeName: r.recipe_name,
+              recipeVersion: r.recipe_version,
+              datasetKind: r.dataset_kind,
+              dialect: r.dialect,
+              mMin: r.m_min,
+              mMax: r.m_max,
+              exampleCount: r.example_count,
+              byteSize: r.byte_size,
+              tenantScope: r.tenant_scope,
+              spaceId: r.space_id ?? null,
+              provenance: safeJsonParse<Record<string, unknown>>(r.provenance_json, {}),
+              downloadUrl: `/api/v1/memory/datasets/shards/${r.shard_id}`,
+              createdAt: r.created_at,
+            }));
+
+    const memoryShards =
+      datasetKind && datasetKind !== "memory-shard"
+        ? []
+        : database.memory
+            .listMemoryShardManifests({
+              includePrivate,
+              recipeName,
+              dialect,
+              spaceId,
+            })
+            .map((r) => ({
+              shardId: r.shard_id,
+              recipeName: r.recipe_name,
+              recipeVersion: r.recipe_version,
+              datasetKind: r.dataset_kind,
+              dialect: r.dialect,
+              mMin: 0,
+              mMax: 0,
+              exampleCount: r.example_count,
+              byteSize: r.byte_size,
+              tenantScope: r.tenant_scope,
+              spaceId: r.space_id ?? null,
+              originNode: r.origin_node,
+              signerPubkey: r.signer_pubkey,
+              memoryContract: safeJsonParse<MemoryShardContract | null>(r.memory_contract_json, null),
+              provenance: safeJsonParse<Record<string, unknown>>(r.provenance_json, {}),
+              downloadUrl: `/api/v1/memory/datasets/shards/${r.shard_id}`,
+              createdAt: r.created_at,
+            }));
+
+    const shards = [...datasetShards, ...memoryShards];
+    return { shards, total: shards.length };
+  };
 
   /**
    * GET /api/v1/memory/datasets/shards
@@ -343,6 +437,7 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
           dialect: { type: "string" },
           datasetKind: { type: "string" },
           includePrivate: { type: "boolean" },
+          spaceId: { type: "string" },
         },
       } as const,
       responses: {
@@ -360,73 +455,32 @@ export function createDatasetsAndShardsRouter(ctx: MemoryRouterContext): Router 
     },
     ({ req, query, res, send }) => {
       try {
-        const recipeName = typeof query.recipeName === "string" ? query.recipeName.trim() : undefined;
-        const dialect = typeof query.dialect === "string" ? query.dialect.trim().toLowerCase() : undefined;
-        const datasetKind = typeof query.datasetKind === "string" ? query.datasetKind.trim() : undefined;
-
-        const includePrivate = canAccessPrivateScope(database, req) && query.includePrivate === true;
-
-        const datasetShards =
-          datasetKind === "memory-shard"
-            ? []
-            : database.memory
-                .listCompiledDatasetShards({
-                  includePrivate,
-                  recipeName,
-                  dialect,
-                  datasetKind,
-                })
-                .map((r) => ({
-                  shardId: r.shard_id,
-                  recipeName: r.recipe_name,
-                  recipeVersion: r.recipe_version,
-                  datasetKind: r.dataset_kind,
-                  dialect: r.dialect,
-                  mMin: r.m_min,
-                  mMax: r.m_max,
-                  exampleCount: r.example_count,
-                  byteSize: r.byte_size,
-                  tenantScope: r.tenant_scope,
-                  provenance: safeJsonParse<Record<string, unknown>>(r.provenance_json, {}),
-                  downloadUrl: `/api/v1/memory/datasets/shards/${r.shard_id}`,
-                  createdAt: r.created_at,
-                }));
-
-        const memoryShards =
-          datasetKind && datasetKind !== "memory-shard"
-            ? []
-            : database.memory
-                .listMemoryShardManifests({
-                  includePrivate,
-                  recipeName,
-                  dialect,
-                })
-                .map((r) => ({
-                  shardId: r.shard_id,
-                  recipeName: r.recipe_name,
-                  recipeVersion: r.recipe_version,
-                  datasetKind: r.dataset_kind,
-                  dialect: r.dialect,
-                  mMin: 0,
-                  mMax: 0,
-                  exampleCount: r.example_count,
-                  byteSize: r.byte_size,
-                  tenantScope: r.tenant_scope,
-                  originNode: r.origin_node,
-                  signerPubkey: r.signer_pubkey,
-                  memoryContract: safeJsonParse<MemoryShardContract | null>(r.memory_contract_json, null),
-                  provenance: safeJsonParse<Record<string, unknown>>(r.provenance_json, {}),
-                  downloadUrl: `/api/v1/memory/datasets/shards/${r.shard_id}`,
-                  createdAt: r.created_at,
-                }));
-
-        const shards = [...datasetShards, ...memoryShards];
-        send(200, { shards, total: shards.length });
+        send(200, listShardsForQuery(req, query));
       } catch (err) {
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list dataset shards") });
       }
     },
   );
+
+  /**
+   * GET /api/v1/memory/datasets
+   * Alias listing compiled dataset shards and memory-shard manifests with optional `?spaceId=` filtering.
+   */
+  router.get("/datasets", optionalAuth, (req: Request, res: Response) => {
+    try {
+      const includePrivateRaw = req.query["includePrivate"];
+      const payload = listShardsForQuery(req, {
+        recipeName: typeof req.query["recipeName"] === "string" ? req.query["recipeName"] : undefined,
+        dialect: typeof req.query["dialect"] === "string" ? req.query["dialect"] : undefined,
+        datasetKind: typeof req.query["datasetKind"] === "string" ? req.query["datasetKind"] : undefined,
+        spaceId: typeof req.query["spaceId"] === "string" ? req.query["spaceId"] : undefined,
+        includePrivate: includePrivateRaw === "true" || includePrivateRaw === "1",
+      });
+      return res.json(payload);
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to list datasets") });
+    }
+  });
 
   /**
    * GET /api/v1/memory/datasets/shards/:shardId

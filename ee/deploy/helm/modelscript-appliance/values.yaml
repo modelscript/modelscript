@@ -16,6 +16,11 @@ image:
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
+brokerImage:
+  repository: ghcr.io/modelscript/broker
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
 serviceAccount:
   create: true
   name: modelscript-appliance
@@ -54,7 +59,6 @@ airgap:
   modelscriptTier: "enterprise"
   federationMode: "disabled"
   registrationMode: "domain_allowlist"
-  requireAdmin2fa: "true"
   embedFrameAncestors: "'self'"
   trustProxy: "true"
   publicUrl: "https://modelscript.internal.utility.com"

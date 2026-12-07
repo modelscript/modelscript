@@ -28,7 +28,7 @@ data:
   FEDERATION_MODE: "disabled"
   MSX_FEDERATION_MODE: "disabled"
   MSX_REGISTRATION_MODE: "domain_allowlist"
-  MSX_REQUIRE_ADMIN_2FA: "true"
+  MSX_BROKER_SOCKET: "/run/msx-broker/broker.sock"
   EMBED_FRAME_ANCESTORS: "'self'"
   TRUST_PROXY: "true"
   PUBLIC_URL: "https://modelscript.internal.utility.com"
@@ -101,6 +101,56 @@ spec:
           type: RuntimeDefault
 
       containers:
+        - name: broker
+          image: ghcr.io/modelscript/broker:0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: MSX_BROKER_SOCKET
+              value: "/run/msx-broker/broker.sock"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: modelscript-enterprise-secrets
+                  key: jwt-secret
+            - name: MSX_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: modelscript-enterprise-secrets
+                  key: master-key
+                  optional: true
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: broker-sock
+              mountPath: /run/msx-broker
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            exec:
+              command: ["test", "-S", "/run/msx-broker/broker.sock"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command: ["test", "-S", "/run/msx-broker/broker.sock"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+
         - name: appliance
           image: ghcr.io/modelscript/appliance:0.1.0
           imagePullPolicy: IfNotPresent
@@ -112,11 +162,6 @@ spec:
             - configMapRef:
                 name: modelscript-appliance-config
           env:
-            - name: JWT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: modelscript-enterprise-secrets
-                  key: jwt-secret
             - name: MSX_LICENSE_KEY
               valueFrom:
                 secretKeyRef:
@@ -127,11 +172,6 @@ spec:
                 secretKeyRef:
                   name: modelscript-enterprise-secrets
                   key: audit-hmac-secret
-            - name: TOTP_ENCRYPTION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: modelscript-enterprise-secrets
-                  key: totp-encryption-key
           resources:
             requests:
               cpu: "1000m"
@@ -146,6 +186,8 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: broker-sock
+              mountPath: /run/msx-broker
             - name: ceii-vault
               mountPath: /app/apps/api/data
               subPath: data
@@ -191,6 +233,8 @@ spec:
             failureThreshold: 2
 
       volumes:
+        - name: broker-sock
+          emptyDir: {}
         - name: ceii-vault
           persistentVolumeClaim:
             claimName: modelscript-ceii-vault-pvc

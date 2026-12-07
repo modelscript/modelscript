@@ -4,7 +4,7 @@ import { Dialog } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
 import { useEditorHost } from "../../host";
-import { getLanguageExtension } from "../constants";
+import { detectLanguageFromFilename, getLanguageExtension } from "../constants";
 import { ModelScriptEditorLoadingScreen } from "../ModelScriptEditorLoadingScreen";
 import type { ExperimentOverrides } from "../SimulationParameters";
 import type { Translations } from "../util/i18n";
@@ -32,6 +32,10 @@ export interface EditorModalsProps {
   onSelectDialect?: ((dialect: string) => void) | undefined;
   onSelectTreeClassName?: ((name: string | null) => void) | undefined;
   onPlaceComponent?: ((snippet: string, className?: string) => void) | undefined;
+  onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
+  onClassLoaded?:
+    | ((code: string, className: string, dialect: string, files?: Record<string, string>, activeFile?: string) => void)
+    | undefined;
   setLastLoadedContent?: ((v: string) => void) | undefined;
   parameterOverrides?: Map<string, number> | Record<string, number> | undefined;
   isShareDialogOpen: boolean;
@@ -89,6 +93,8 @@ export const EditorModals: React.FC<EditorModalsProps> = ({
   onSelectDialect,
   onSelectTreeClassName,
   onPlaceComponent,
+  onUpdateProjectFile,
+  onClassLoaded,
   setLastLoadedContent,
   parameterOverrides,
   isShareDialogOpen,
@@ -280,6 +286,16 @@ export const EditorModals: React.FC<EditorModalsProps> = ({
             toast={toast}
             onOpenModel={(payload) => {
               const targetDialect = payload.dialect || dialect;
+              const activeFile = payload.activeFile || payload.filename;
+              if (payload.files && Object.keys(payload.files).length > 0) {
+                for (const [fName, fContent] of Object.entries(payload.files)) {
+                  onUpdateProjectFile?.(fName, fContent, { select: fName === activeFile });
+                  const fLang = detectLanguageFromFilename(fName);
+                  const fUri = `file:///sandbox/${fName.replace(/^\/+/, "")}`;
+                  didOpen(fUri, fContent, fLang);
+                }
+                onClassLoaded?.(payload.code, payload.title, targetDialect, payload.files, activeFile);
+              }
               editor?.setValue(payload.code);
               setLastLoadedContent?.(payload.code);
               if (payload.className) {

@@ -10,7 +10,7 @@ import {
   type MailerDriverPreference,
   type SmtpTlsMode,
 } from "../../services/mailer.js";
-import { decryptSecretAtRest, encryptSecretAtRest, maskSecretPreview } from "../../util/totp.js";
+import { maskSecretPreview } from "../../util/totp.js";
 import { BaseRepository } from "./base.js";
 
 export interface EmailConfigView {
@@ -59,35 +59,9 @@ export class EmailConfigRepository extends BaseRepository {
       const rawTls = (map.get("smtpTlsMode") || "starttls").trim().toLowerCase();
       const smtpTlsMode: SmtpTlsMode = rawTls === "implicit" || rawTls === "none" ? rawTls : "starttls";
 
-      let smtpPass: string | undefined;
-      const encSmtpPass = map.get("smtpPassEncrypted");
-      if (encSmtpPass) {
-        try {
-          smtpPass = decryptSecretAtRest(encSmtpPass);
-        } catch {
-          // Undecryptable stored SMTP secret falls back to unset
-        }
-      }
-
-      let sendgridApiKey: string | undefined;
-      const encSendgrid = map.get("sendgridApiKeyEncrypted");
-      if (encSendgrid) {
-        try {
-          sendgridApiKey = decryptSecretAtRest(encSendgrid);
-        } catch {
-          // Undecryptable stored SendGrid secret falls back to unset
-        }
-      }
-
-      let resendApiKey: string | undefined;
-      const encResend = map.get("resendApiKeyEncrypted");
-      if (encResend) {
-        try {
-          resendApiKey = decryptSecretAtRest(encResend);
-        } catch {
-          // Undecryptable stored Resend secret falls back to unset
-        }
-      }
+      const smtpPass = process.env["SMTP_PASS"] || undefined;
+      const sendgridApiKey = process.env["SENDGRID_API_KEY"] || undefined;
+      const resendApiKey = process.env["RESEND_API_KEY"] || undefined;
 
       let templates: Partial<Record<EmailTemplateId, EmailTemplateOverride>> = {};
       const rawTemplates = map.get("emailTemplatesJson");
@@ -170,9 +144,9 @@ export class EmailConfigRepository extends BaseRepository {
             ? rawTls
             : "starttls";
 
-    const rawSmtpPass = process.env["SMTP_PASS"] || map.get("smtpPassEncrypted") || "";
-    const rawSendgridKey = process.env["SENDGRID_API_KEY"] || map.get("sendgridApiKeyEncrypted") || "";
-    const rawResendKey = process.env["RESEND_API_KEY"] || map.get("resendApiKeyEncrypted") || "";
+    const rawSmtpPass = process.env["SMTP_PASS"] || "";
+    const rawSendgridKey = process.env["SENDGRID_API_KEY"] || "";
+    const rawResendKey = process.env["RESEND_API_KEY"] || "";
 
     let templateOverrides: Partial<Record<EmailTemplateId, EmailTemplateOverride>> = {};
     const rawTemplates = map.get("emailTemplatesJson");
@@ -274,23 +248,15 @@ export class EmailConfigRepository extends BaseRepository {
         upsertStmt.run("smtpCaCertPath", patch["smtpCaCertPath"].trim(), validActorId);
       }
 
-      // Encrypted secrets at rest
+      // Mailer credentials are configured strictly via environment/broker; never persisted to SQLite.
       if (patch["clearSmtpPass"] === true) {
         deleteStmt.run("smtpPassEncrypted");
-      } else if (typeof patch["smtpPass"] === "string" && patch["smtpPass"].trim()) {
-        upsertStmt.run("smtpPassEncrypted", encryptSecretAtRest(patch["smtpPass"].trim()), validActorId);
       }
-
       if (patch["clearSendgridApiKey"] === true) {
         deleteStmt.run("sendgridApiKeyEncrypted");
-      } else if (typeof patch["sendgridApiKey"] === "string" && patch["sendgridApiKey"].trim()) {
-        upsertStmt.run("sendgridApiKeyEncrypted", encryptSecretAtRest(patch["sendgridApiKey"].trim()), validActorId);
       }
-
       if (patch["clearResendApiKey"] === true) {
         deleteStmt.run("resendApiKeyEncrypted");
-      } else if (typeof patch["resendApiKey"] === "string" && patch["resendApiKey"].trim()) {
-        upsertStmt.run("resendApiKeyEncrypted", encryptSecretAtRest(patch["resendApiKey"].trim()), validActorId);
       }
 
       // Theme settings

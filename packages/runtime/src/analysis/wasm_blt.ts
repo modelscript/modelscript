@@ -4,6 +4,7 @@ import {
   DAEBuilder,
   EqKind,
   ExprKind,
+  UnaryOp,
   Variability,
   getDefaultWasmExports,
   setCachedWasmExports,
@@ -447,8 +448,215 @@ function analyzeExprPivot(
   }
 }
 
+function evalLiteralNumber(arena: DAEBuilder, exprId: number, depth = 0): number | null {
+  if (exprId < 0 || depth > 24) return null;
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.RealLiteral) return arena.getExprRealValue(exprId);
+  if (k === ExprKind.IntLiteral || k === ExprKind.BoolLiteral || k === ExprKind.EnumLiteral) {
+    return arena.getExprData1(exprId);
+  }
+  if (k === ExprKind.Negate || (k === ExprKind.Unary && arena.getExprData1(exprId) === UnaryOp.Negate)) {
+    const inner = arena.getExprLeft(exprId) >= 0 ? arena.getExprLeft(exprId) : arena.getExprData1(exprId);
+    const v = evalLiteralNumber(arena, inner, depth + 1);
+    return v === null ? null : -v;
+  }
+  return null;
+}
+
+function getScalarCallOpKind(fnName: string, argc: number): "add" | "sub" | "neg" | "mul" | "div" | null {
+  if (argc === 1 && (fnName.endsWith(".'-'.negate") || fnName.endsWith(".'-'"))) return "neg";
+  if (argc >= 2) {
+    if (fnName.endsWith(".'+'.add") || fnName.endsWith(".'+'")) return "add";
+    if (fnName.endsWith(".'-'.subtract") || fnName.endsWith(".'-'")) return "sub";
+    if (fnName.endsWith(".'*'.multiply") || fnName.endsWith(".'*'")) return "mul";
+    if (fnName.endsWith(".'/'.divide") || fnName.endsWith(".'/'")) return "div";
+  }
+  return null;
+}
+
+function exprContainsVar(arena: DAEBuilder, exprId: number, varIdx: number): boolean {
+  if (exprId < 0) return false;
+  const deps = new Set<number>();
+  collectArenaExprDeps(arena, exprId, deps, true);
+  return deps.has(varIdx);
+}
+
+function evalParamVarNumber(
+  arena: DAEBuilder,
+  varIdx: number,
+  cache: Map<number, number | null>,
+  depth: number,
+): number | null {
+  if (varIdx < 0 || depth > 24) return null;
+  if (cache.has(varIdx)) return cache.get(varIdx) ?? null;
+  const variability = arena.getVarVariability(varIdx);
+  if (variability !== Variability.Parameter && variability !== Variability.Constant) {
+    cache.set(varIdx, null);
+    return null;
+  }
+  cache.set(varIdx, null);
+  let val: number | null = null;
+  if (arena.hasExplicitVarExpression?.(varIdx)) {
+    const expId = arena.getVarExpression(varIdx);
+    if (expId !== undefined && expId >= 0) {
+      val = evalParamExprNumber(arena, expId, cache, depth + 1);
+    }
+  }
+  cache.set(varIdx, val);
+  return val;
+}
+
+function evalParamExprNumber(
+  arena: DAEBuilder,
+  exprId: number,
+  cache: Map<number, number | null>,
+  depth = 0,
+): number | null {
+  if (exprId < 0 || depth > 24) return null;
+  const lit = evalLiteralNumber(arena, exprId, depth);
+  if (lit !== null) return lit;
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Name) {
+    const vIdx = arena.lookupVariable(arena.getExprData1(exprId));
+    return vIdx >= 0 ? evalParamVarNumber(arena, vIdx, cache, depth + 1) : null;
+  }
+  if (k === ExprKind.Binary || k === ExprKind.Call) {
+    if (k === ExprKind.Call) {
+      const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+      const argc = arena.getExprRight(exprId);
+      const left = arena.getExprLeft(exprId);
+      if (argc === 1 && (fnName === "/*Real*/" || fnName === "Real" || fnName === "noEvent")) {
+        return evalParamExprNumber(arena, left, cache, depth + 1);
+      }
+      const opKind = getScalarCallOpKind(fnName, argc);
+      if (opKind === "neg") {
+        const v = evalParamExprNumber(arena, left, cache, depth + 1);
+        return v === null ? null : -v;
+      }
+      if (!opKind || argc < 2) return null;
+      const right = arena.getExprLeft(exprId + 1);
+      const l = evalParamExprNumber(arena, left, cache, depth + 1);
+      const r = evalParamExprNumber(arena, right, cache, depth + 1);
+      if (l === null || r === null) return null;
+      if (opKind === "add") return l + r;
+      if (opKind === "sub") return l - r;
+      if (opKind === "mul") return l * r;
+      if (opKind === "div") return r === 0 ? null : l / r;
+      return null;
+    }
+    const op = arena.getExprData1(exprId);
+    const l = evalParamExprNumber(arena, arena.getExprLeft(exprId), cache, depth + 1);
+    const r = evalParamExprNumber(arena, arena.getExprRight(exprId), cache, depth + 1);
+    if (l === null || r === null) return null;
+    if (op === BinOp.Add || op === BinOp.ElemAdd) return l + r;
+    if (op === BinOp.Sub || op === BinOp.ElemSub) return l - r;
+    if (op === BinOp.Mul || op === BinOp.ElemMul) return l * r;
+    if (op === BinOp.Div || op === BinOp.ElemDiv) return r === 0 ? null : l / r;
+  }
+  return null;
+}
+
+/**
+ * Returns the linear coefficient of `varIdx` in `exprId` when `exprId` is affine-linear
+ * in `varIdx` with constant (or, if `paramCache` is provided, Parameter/Constant) coefficients.
+ */
+function getExprLinearCoeff(
+  arena: DAEBuilder,
+  exprId: number,
+  varIdx: number,
+  paramCache?: Map<number, number | null>,
+  depth = 0,
+): number | null {
+  if (exprId < 0 || depth > 48) return 0;
+  if (isTargetVarExpr(arena, exprId, varIdx)) return 1;
+  if (!exprContainsVar(arena, exprId, varIdx)) return 0;
+
+  const evalScalar = (id: number): number | null =>
+    paramCache ? evalParamExprNumber(arena, id, paramCache) : evalLiteralNumber(arena, id);
+
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Negate || (k === ExprKind.Unary && arena.getExprData1(exprId) === UnaryOp.Negate)) {
+    const inner = arena.getExprLeft(exprId) >= 0 ? arena.getExprLeft(exprId) : arena.getExprData1(exprId);
+    const c = getExprLinearCoeff(arena, inner, varIdx, paramCache, depth + 1);
+    return c === null ? null : -c;
+  }
+  if (k === ExprKind.Binary || k === ExprKind.Call) {
+    let opKind: "add" | "sub" | "neg" | "mul" | "div" | null = null;
+    let left = -1;
+    let right = -1;
+    if (k === ExprKind.Binary) {
+      const op = arena.getExprData1(exprId);
+      left = arena.getExprLeft(exprId);
+      right = arena.getExprRight(exprId);
+      if (op === BinOp.Add || op === BinOp.ElemAdd) opKind = "add";
+      else if (op === BinOp.Sub || op === BinOp.ElemSub) opKind = "sub";
+      else if (op === BinOp.Mul || op === BinOp.ElemMul) opKind = "mul";
+      else if (op === BinOp.Div || op === BinOp.ElemDiv) opKind = "div";
+    } else {
+      const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+      const argc = arena.getExprRight(exprId);
+      left = arena.getExprLeft(exprId);
+      if (paramCache && argc === 1 && (fnName === "/*Real*/" || fnName === "Real" || fnName === "noEvent")) {
+        return getExprLinearCoeff(arena, left, varIdx, paramCache, depth + 1);
+      }
+      opKind = getScalarCallOpKind(fnName, argc);
+      if (argc >= 2) right = arena.getExprLeft(exprId + 1);
+      if (opKind === "neg") {
+        const c = getExprLinearCoeff(arena, left, varIdx, paramCache, depth + 1);
+        return c === null ? null : -c;
+      }
+    }
+    if (opKind === "add" || opKind === "sub") {
+      const cL = getExprLinearCoeff(arena, left, varIdx, paramCache, depth + 1);
+      const cR = getExprLinearCoeff(arena, right, varIdx, paramCache, depth + 1);
+      if (cL === null || cR === null) return null;
+      return opKind === "add" ? cL + cR : cL - cR;
+    }
+    if (opKind === "mul") {
+      const lHas = exprContainsVar(arena, left, varIdx);
+      const rHas = exprContainsVar(arena, right, varIdx);
+      if (lHas && rHas) return null;
+      if (!lHas) {
+        const lit = evalScalar(left);
+        if (lit === 0) return 0;
+        if (lit === null) return null;
+        const cR = getExprLinearCoeff(arena, right, varIdx, paramCache, depth + 1);
+        return cR === null ? null : lit * cR;
+      }
+      const lit = evalScalar(right);
+      if (lit === 0) return 0;
+      if (lit === null) return null;
+      const cL = getExprLinearCoeff(arena, left, varIdx, paramCache, depth + 1);
+      return cL === null ? null : cL * lit;
+    }
+    if (opKind === "div") {
+      if (exprContainsVar(arena, right, varIdx)) return null;
+      const lit = evalScalar(right);
+      if (lit === null || lit === 0) return null;
+      const cL = getExprLinearCoeff(arena, left, varIdx, paramCache, depth + 1);
+      return cL === null ? null : cL / lit;
+    }
+  }
+  return null;
+}
+
+function getEqConstLinearCoeff(
+  arena: DAEBuilder,
+  eqIdx: number,
+  varIdx: number,
+  paramCache?: Map<number, number | null>,
+): number | null {
+  if (arena.getEqKind(eqIdx) !== EqKind.Simple) return null;
+  const cL = getExprLinearCoeff(arena, arena.getEqLhs(eqIdx), varIdx, paramCache);
+  if (cL === null) return null;
+  const cR = getExprLinearCoeff(arena, arena.getEqRhs(eqIdx), varIdx, paramCache);
+  if (cR === null) return null;
+  return cL - cR;
+}
+
 function computeKronPivotScore(arena: DAEBuilder, eqIdx: number, varIdx: number, blockVarSet: Set<number>): number {
   if (arena.getEqKind(eqIdx) !== EqKind.Simple) return 10;
+  if (getEqConstLinearCoeff(arena, eqIdx, varIdx) === 0) return 0;
   const lhs = arena.getEqLhs(eqIdx);
   const rhs = arena.getEqRhs(eqIdx);
   const lRes = analyzeExprPivot(arena, lhs, varIdx, blockVarSet);
@@ -828,6 +1036,333 @@ function hashVarSet(set?: Set<string | number>): string {
 }
 
 /**
+ * Checks whether any 1x1 block in `blocks` uses a structurally cancelled edge (`coeff === 0`)
+ * or a non-constant pivot when the equation has a constant-coefficient active variable available.
+ */
+function needsWeightedBltRepair(arena: DAEBuilder, blocks: ArenaBltBlock[], sortedEquations?: number[]): boolean {
+  let activeVarSet: Set<number> | null = null;
+  const deps = new Set<number>();
+  const paramCache = new Map<number, number | null>();
+  let blockEqCount = 0;
+  for (const blk of blocks) {
+    blockEqCount += blk.eqIdxs.length;
+    if (blk.eqIdxs.length !== 1 || blk.vars.length !== 1) continue;
+    const eqIdx = blk.eqIdxs[0]!;
+    const varIdx = blk.vars[0]!;
+    const coeff = getEqConstLinearCoeff(arena, eqIdx, varIdx);
+    if (coeff === 0) return true;
+    const paramCoeff = coeff !== null ? coeff : getEqConstLinearCoeff(arena, eqIdx, varIdx, paramCache);
+    if (coeff === null && arena.getEqKind(eqIdx) === EqKind.Simple) {
+      const isTinyParamPivot = paramCoeff !== null && Math.abs(paramCoeff) < 1e-12;
+      if (!activeVarSet) {
+        activeVarSet = new Set<number>();
+        for (const b of blocks) {
+          for (const v of b.vars) activeVarSet.add(v);
+        }
+      }
+      deps.clear();
+      collectArenaExprDeps(arena, arena.getEqLhs(eqIdx), deps, true);
+      collectArenaExprDeps(arena, arena.getEqRhs(eqIdx), deps, true);
+      for (const d of deps) {
+        if (d !== varIdx && activeVarSet.has(d)) {
+          const dc = getEqConstLinearCoeff(arena, eqIdx, d);
+          if (dc !== null && dc !== 0) return true;
+          if (isTinyParamPivot) {
+            const dpc = getEqConstLinearCoeff(arena, eqIdx, d, paramCache);
+            if (dpc === null || Math.abs(dpc) >= 1e-9) return true;
+          }
+        }
+      }
+    }
+  }
+  if (sortedEquations && sortedEquations.length > blockEqCount) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Rebuilds BLT matching and Tarjan SCCs with cancellation removal (`coeff === 0` excluded)
+ * and lexicographic pivot-tier priority:
+ * Tier 4 = isolated `v = expr`, Tier 3 = constant non-zero linear coeff,
+ * Tier 2 = linear with parameter/constant multiplier, Tier 1 = variable-product or nonlinear.
+ */
+function rebuildWeightedBltAndScc(
+  arena: DAEBuilder,
+  eqIdxs: number[],
+  varIdxs: number[],
+  minMatchedEqs: number,
+): ArenaBltResult | null {
+  const E = eqIdxs.length;
+  const V = varIdxs.length;
+  if (E === 0 || V === 0) return null;
+
+  const varToActive = new Map<number, number>();
+  const activeVarSet = new Set<number>();
+  for (let v = 0; v < V; v++) {
+    const vIdx = varIdxs[v]!;
+    varToActive.set(vIdx, v);
+    activeVarSet.add(vIdx);
+  }
+
+  const adjV: Int32Array[] = new Array(E);
+  const adjTier: Uint8Array[] = new Array(E);
+  const reusableDeps = new Set<number>();
+  const paramCache = new Map<number, number | null>();
+  const edgeBuf: Array<{ v: number; tier: number; mag: number }> = [];
+
+  for (let e = 0; e < E; e++) {
+    const eqIdx = eqIdxs[e]!;
+    reusableDeps.clear();
+    const kind = arena.getEqKind(eqIdx);
+    const lhs = kind === EqKind.Simple ? arena.getEqLhs(eqIdx) : -1;
+    const rhs = kind === EqKind.Simple ? arena.getEqRhs(eqIdx) : -1;
+    if (kind === EqKind.For) {
+      const meta = arena.getForEquationMeta?.(eqIdx);
+      if (meta) {
+        for (const bEq of meta.bodyEquations) {
+          collectArenaExprDeps(arena, bEq.lhsExprId, reusableDeps, true);
+          collectArenaExprDeps(arena, bEq.rhsExprId, reusableDeps, true);
+        }
+      }
+    } else {
+      collectArenaExprDeps(arena, lhs, reusableDeps, true);
+      collectArenaExprDeps(arena, rhs, reusableDeps, true);
+    }
+
+    edgeBuf.length = 0;
+    for (const vIdx of reusableDeps) {
+      const v = varToActive.get(vIdx);
+      if (v === undefined) continue;
+      if (kind === EqKind.Simple) {
+        const coeff = getEqConstLinearCoeff(arena, eqIdx, vIdx);
+        if (coeff === 0) continue;
+        let tier = 1;
+        let mag = 1;
+        if (coeff !== null) {
+          mag = Math.abs(coeff);
+          tier = mag < 1e-12 ? 0 : isTargetVarExpr(arena, lhs, vIdx) || isTargetVarExpr(arena, rhs, vIdx) ? 4 : 3;
+        } else {
+          const pc = getEqConstLinearCoeff(arena, eqIdx, vIdx, paramCache);
+          if (pc !== null && Math.abs(pc) < 1e-12) {
+            tier = 0;
+            mag = Math.abs(pc);
+          } else {
+            const lPivot = analyzeExprPivot(arena, lhs, vIdx, activeVarSet);
+            const rPivot = analyzeExprPivot(arena, rhs, vIdx, activeVarSet);
+            const totalCount = lPivot.count + rPivot.count;
+            if (totalCount === 1 && (lPivot.count === 1 ? lPivot.linear : rPivot.linear)) {
+              tier = 2;
+              if (pc !== null) mag = Math.abs(pc);
+            }
+          }
+        }
+        edgeBuf.push({ v, tier, mag });
+      } else {
+        edgeBuf.push({ v, tier: 1, mag: 1 });
+      }
+    }
+
+    edgeBuf.sort((a, b) => b.tier - a.tier);
+    const vArr = new Int32Array(edgeBuf.length);
+    const tArr = new Uint8Array(edgeBuf.length);
+    for (let k = 0; k < edgeBuf.length; k++) {
+      vArr[k] = edgeBuf[k]!.v;
+      tArr[k] = edgeBuf[k]!.tier;
+    }
+    adjV[e] = vArr;
+    adjTier[e] = tArr;
+  }
+
+  const eqMatch = new Int32Array(E).fill(-1);
+  const varMatch = new Int32Array(V).fill(-1);
+  const visitedVar = new Int32Array(V);
+  let stamp = 1;
+
+  const tryAugment = (startE: number, minNewTier: number, minKeepTier: number): boolean => {
+    const dfs = (curE: number, curMinTier: number): boolean => {
+      const vs = adjV[curE]!;
+      const ts = adjTier[curE]!;
+      for (let k = 0; k < vs.length; k++) {
+        if (ts[k]! < curMinTier) break;
+        const v = vs[k]!;
+        if (visitedVar[v] === stamp) continue;
+        visitedVar[v] = stamp;
+        const prevE = varMatch[v]!;
+        if (prevE === -1 || dfs(prevE, minKeepTier)) {
+          eqMatch[curE] = v;
+          varMatch[v] = curE;
+          return true;
+        }
+      }
+      return false;
+    };
+    stamp++;
+    return dfs(startE, minNewTier);
+  };
+
+  const runPass = (minNewTier: number, minKeepTier: number): void => {
+    for (let e = 0; e < E; e++) {
+      if (eqMatch[e] !== -1) continue;
+      const vs = adjV[e]!;
+      const ts = adjTier[e]!;
+      for (let k = 0; k < vs.length; k++) {
+        if (ts[k]! < minNewTier) break;
+        const v = vs[k]!;
+        if (varMatch[v] === -1) {
+          eqMatch[e] = v;
+          varMatch[v] = e;
+          break;
+        }
+      }
+    }
+    for (let e = 0; e < E; e++) {
+      if (eqMatch[e] === -1) {
+        tryAugment(e, minNewTier, minKeepTier);
+      }
+    }
+  };
+
+  runPass(3, 3);
+  runPass(2, 2);
+  runPass(1, 2);
+  runPass(1, 1);
+  runPass(0, 1);
+  runPass(0, 0);
+
+  let matchedCount = 0;
+  for (let e = 0; e < E; e++) {
+    if (eqMatch[e] !== -1) matchedCount++;
+  }
+  if (matchedCount < minMatchedEqs) return null;
+
+  const indexArr = new Int32Array(E).fill(-1);
+  const lowlink = new Int32Array(E);
+  const onStack = new Uint8Array(E);
+  const sccStack = new Int32Array(E);
+  let sccTop = 0;
+  let nextIdx = 0;
+
+  const dfsNode = new Int32Array(E);
+  const dfsEdge = new Int32Array(E);
+  let dfsTop = 0;
+
+  const sortedEquations: number[] = [];
+  const blocks: ArenaBltBlock[] = [];
+
+  for (let start = 0; start < E; start++) {
+    if (eqMatch[start] === -1 || indexArr[start] !== -1) continue;
+    indexArr[start] = lowlink[start] = nextIdx++;
+    sccStack[sccTop++] = start;
+    onStack[start] = 1;
+    dfsNode[0] = start;
+    dfsEdge[0] = 0;
+    dfsTop = 1;
+
+    while (dfsTop > 0) {
+      const u = dfsNode[dfsTop - 1]!;
+      const k = dfsEdge[dfsTop - 1]!;
+      const vs = adjV[u]!;
+      if (k < vs.length) {
+        dfsEdge[dfsTop - 1] = k + 1;
+        const v = vs[k]!;
+        if (v === eqMatch[u]) continue;
+        const w = varMatch[v]!;
+        if (w < 0 || w === u || eqMatch[w] === -1) continue;
+        if (indexArr[w] === -1) {
+          indexArr[w] = lowlink[w] = nextIdx++;
+          sccStack[sccTop++] = w;
+          onStack[w] = 1;
+          dfsNode[dfsTop] = w;
+          dfsEdge[dfsTop] = 0;
+          dfsTop++;
+        } else if (onStack[w] === 1) {
+          if (indexArr[w]! < lowlink[u]!) lowlink[u] = indexArr[w]!;
+        }
+      } else {
+        dfsTop--;
+        if (dfsTop > 0) {
+          const parent = dfsNode[dfsTop - 1]!;
+          if (lowlink[u]! < lowlink[parent]!) lowlink[parent] = lowlink[u]!;
+        }
+        if (lowlink[u] === indexArr[u]) {
+          const bEqs: number[] = [];
+          const bVars: number[] = [];
+          while (true) {
+            const member = sccStack[--sccTop]!;
+            onStack[member] = 0;
+            const eqIdx = eqIdxs[member]!;
+            const varIdx = varIdxs[eqMatch[member]!]!;
+            bEqs.push(eqIdx);
+            bVars.push(varIdx);
+            sortedEquations.push(eqIdx);
+            if (member === u) break;
+          }
+          blocks.push({ eqIdxs: bEqs, vars: bVars });
+        }
+      }
+    }
+  }
+
+  const resultBlocks: ArenaBltBlock[] = [];
+  for (let v = 0; v < V; v++) {
+    if (varMatch[v] === -1) {
+      resultBlocks.push({ eqIdxs: [], vars: [varIdxs[v]!] });
+    }
+  }
+  resultBlocks.push(...blocks);
+  for (let e = 0; e < E; e++) {
+    if (eqMatch[e] === -1) {
+      const eqIdx = eqIdxs[e]!;
+      sortedEquations.push(eqIdx);
+      resultBlocks.push({ eqIdxs: [eqIdx], vars: [] });
+    }
+  }
+
+  return { sortedEquations, blocks: resultBlocks };
+}
+
+function repairBlocksWithWeightedBlt(arena: DAEBuilder, sortedEquations: number[], blocks: ArenaBltBlock[]): void {
+  if (!needsWeightedBltRepair(arena, blocks, sortedEquations)) return;
+  const allEqs: number[] = [];
+  const seenEqs = new Set<number>();
+  const allVars: number[] = [];
+  const seenVars = new Set<number>();
+  let minMatchedEqs = 0;
+  for (const blk of blocks) {
+    for (const eq of blk.eqIdxs) {
+      if (!seenEqs.has(eq)) {
+        seenEqs.add(eq);
+        allEqs.push(eq);
+      }
+    }
+    for (const v of blk.vars) {
+      if (!seenVars.has(v)) {
+        seenVars.add(v);
+        allVars.push(v);
+      }
+    }
+    if (blk.eqIdxs.length > 0 && blk.vars.length > 0) {
+      minMatchedEqs += Math.min(blk.eqIdxs.length, blk.vars.length);
+    }
+  }
+  // Unmatched equations from WASM BLT reside in `sortedEquations` without a block entry.
+  for (const eq of sortedEquations) {
+    if (!seenEqs.has(eq)) {
+      seenEqs.add(eq);
+      allEqs.push(eq);
+    }
+  }
+  const repaired = rebuildWeightedBltAndScc(arena, allEqs, allVars, minMatchedEqs);
+  if (repaired) {
+    sortedEquations.length = 0;
+    sortedEquations.push(...repaired.sortedEquations);
+    blocks.length = 0;
+    blocks.push(...repaired.blocks);
+  }
+}
+
+/**
  * Performs Block Lower Triangular (BLT) transformation natively on the DAEBuilder
  * by constructing adjacency matrices directly from arena expression graphs.
  */
@@ -1002,6 +1537,7 @@ export function performBltTransformationArena(
       }
     }
 
+    repairBlocksWithWeightedBlt(arena, sortedEquations, blocks);
     tearBltBlocksArena(arena, blocks);
 
     const result: ArenaBltResult = {
@@ -1191,6 +1727,7 @@ export function performBltTransformationArena(
     }
   }
 
+  repairBlocksWithWeightedBlt(arena, sortedEquations, blocks);
   tearBltBlocksArena(arena, blocks);
 
   const result: ArenaBltResult = {

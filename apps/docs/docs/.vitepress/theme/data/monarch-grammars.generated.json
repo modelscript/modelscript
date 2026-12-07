@@ -1,4 +1,15 @@
 {
+  "abc": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "acsl": {
     "keywords": [
       "ALGORITHM",
@@ -33,6 +44,53 @@
       "\\*/"
     ]
   },
+  "ada": {
+    "keywords": [
+      "and",
+      "begin",
+      "body",
+      "constant",
+      "delta",
+      "digits",
+      "else",
+      "elsif",
+      "end",
+      "false",
+      "for",
+      "function",
+      "if",
+      "in",
+      "is",
+      "loop",
+      "null",
+      "or",
+      "out",
+      "package",
+      "private",
+      "procedure",
+      "protected",
+      "range",
+      "return",
+      "reverse",
+      "subtype",
+      "task",
+      "then",
+      "true",
+      "type",
+      "use",
+      "while",
+      "with",
+      "xor"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "adams": {
     "keywords": [
       "END",
@@ -46,6 +104,50 @@
       "/\\*",
       "\\*/"
     ]
+  },
+  "algol60": {
+    "keywords": [
+      "array",
+      "begin",
+      "do",
+      "else",
+      "end",
+      "false",
+      "for",
+      "go",
+      "goto",
+      "if",
+      "label",
+      "own",
+      "procedure",
+      "step",
+      "string",
+      "switch",
+      "then",
+      "to",
+      "true",
+      "until",
+      "value",
+      "while"
+    ],
+    "types": [
+      "Boolean",
+      "boolean",
+      "integer",
+      "real"
+    ],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "allotrope": {
+    "keywords": [],
+    "types": [],
+    "lineComments": []
   },
   "ampl": {
     "keywords": [
@@ -124,6 +226,17 @@
       "#.*$"
     ]
   },
+  "annisql": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "antimony": {
     "keywords": [],
     "types": [],
@@ -140,6 +253,17 @@
     "types": [],
     "lineComments": [
       "!.*$"
+    ]
+  },
+  "apl": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
     ]
   },
   "apt": {
@@ -178,6 +302,36 @@
   },
   "asam-osi": {
     "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "ascend": {
+    "keywords": [
+      "ALIASES",
+      "ATOM",
+      "CONSTANT",
+      "DEFAULT",
+      "END",
+      "FALSE",
+      "FIX",
+      "FREE",
+      "IS_A",
+      "METHOD",
+      "METHODS",
+      "MODEL",
+      "REFINES",
+      "REQUIRE",
+      "RUN",
+      "SOLVE",
+      "TRUE",
+      "WILL_BE"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -308,6 +462,11 @@
       "-->"
     ]
   },
+  "autoprotocol": {
+    "keywords": [],
+    "types": [],
+    "lineComments": []
+  },
   "autosar": {
     "keywords": [],
     "types": [],
@@ -315,6 +474,70 @@
     "blockComment": [
       "<!--",
       "-->"
+    ]
+  },
+  "avl": {
+    "keywords": [
+      "AFIL",
+      "AFILE",
+      "AIRFOIL",
+      "ANGLE",
+      "BFILE",
+      "BODY",
+      "CDCL",
+      "CLAF",
+      "COMPONENT",
+      "CONTROL",
+      "DESIGN",
+      "INDEX",
+      "NACA",
+      "NOALBE",
+      "NOLOAD",
+      "NOWAKE",
+      "SCALE",
+      "SECTION",
+      "SURFACE",
+      "TRANSLATE",
+      "YDUPLICATE"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "batchml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
+  "bibtex": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "blif": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
     ]
   },
   "bngl": {
@@ -343,6 +566,37 @@
     "types": [],
     "lineComments": [
       "#.*$"
+    ]
+  },
+  "bondgraph": {
+    "keywords": [
+      "BOND",
+      "ELEMENT",
+      "END",
+      "IC",
+      "INCON",
+      "JUNCTION",
+      "NODE",
+      "PARAM",
+      "PARAMETER",
+      "STOP",
+      "SYSTEM"
+    ],
+    "types": [
+      "C",
+      "GY",
+      "I",
+      "R",
+      "SE",
+      "SF",
+      "TF"
+    ],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
     ]
   },
   "bufr": {
@@ -599,6 +853,23 @@
       "\\*/"
     ]
   },
+  "cidoc-crm": {
+    "keywords": [
+      "edtf",
+      "entity",
+      "prefix",
+      "timespan",
+      "triple"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "cif": {
     "keywords": [
       "B",
@@ -624,7 +895,37 @@
       "\\*/"
     ]
   },
+  "citygml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
+  "cldf": {
+    "keywords": [],
+    "types": [],
+    "lineComments": []
+  },
+  "cobra": {
+    "keywords": [],
+    "types": [],
+    "lineComments": []
+  },
   "comtrade": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "conllu": {
     "keywords": [],
     "types": [],
     "lineComments": [
@@ -637,6 +938,19 @@
   },
   "cplex-lp": {
     "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "cqp": {
+    "keywords": [
+      "within"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -685,10 +999,41 @@
       "\\*/"
     ]
   },
+  "csound": {
+    "keywords": [
+      "a",
+      "e",
+      "endin",
+      "f",
+      "i",
+      "instr",
+      "s",
+      "t"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "csv": {
     "keywords": [
       "CSVVirtualComponent"
     ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "cts": {
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -733,6 +1078,15 @@
     "blockComment": [
       "/\\*",
       "\\*/"
+    ]
+  },
+  "dexpi": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
     ]
   },
   "dicom-rt": {
@@ -826,6 +1180,15 @@
       "\\*/"
     ]
   },
+  "dwsim": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
   "dxf": {
     "keywords": [
       "BLOCK",
@@ -878,6 +1241,24 @@
     "blockComment": [
       "/\\*",
       "\\*/"
+    ]
+  },
+  "eac-cpf": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
+  "ead3": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
     ]
   },
   "easy5": {
@@ -988,6 +1369,26 @@
     "blockComment": [
       "/\\*",
       "\\*/"
+    ]
+  },
+  "edtf": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "elan": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
     ]
   },
   "endf6": {
@@ -1125,6 +1526,48 @@
       "\\*/"
     ]
   },
+  "excellon": {
+    "keywords": [
+      "FMAT",
+      "G00",
+      "G01",
+      "G02",
+      "G03",
+      "G05",
+      "G84",
+      "G90",
+      "G91",
+      "INCH",
+      "M00",
+      "M01",
+      "M02",
+      "M30",
+      "M48",
+      "M71",
+      "M72",
+      "M95",
+      "METRIC"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "fasta": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "fea": {
     "keywords": [],
     "types": [],
@@ -1181,6 +1624,25 @@
       "T",
       "TFIELDS",
       "XTENSION"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "forth": {
+    "keywords": [
+      "CONSTANT",
+      "DO",
+      "ELSE",
+      "IF",
+      "LOOP",
+      "THEN",
+      "VARIABLE"
     ],
     "types": [],
     "lineComments": [
@@ -1419,6 +1881,55 @@
       "!.*$"
     ]
   },
+  "fountain": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "gamess": {
+    "keywords": [
+      "AM1",
+      "CI",
+      "DOUBLET",
+      "DRC",
+      "EF",
+      "FALSE",
+      "FORCE",
+      "IRC",
+      "MINDO3",
+      "MMOK",
+      "MNDO",
+      "NOINTER",
+      "PM3",
+      "PM6",
+      "PRECISE",
+      "QUARTET",
+      "RHF",
+      "RM1",
+      "SADDLE",
+      "SINGLET",
+      "THERMO",
+      "TRIPLET",
+      "TRUE",
+      "TS",
+      "UHF",
+      "XYZ"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "gams": {
     "keywords": [
       "ALIAS",
@@ -1506,6 +2017,35 @@
       "\\*/"
     ]
   },
+  "gasp4": {
+    "keywords": [
+      "CALL",
+      "END",
+      "FIN",
+      "GEN",
+      "HIST",
+      "IF",
+      "PARAM",
+      "RETURN",
+      "STAT",
+      "SUBROUTINE",
+      "TIMST"
+    ],
+    "types": [
+      "ATRIB",
+      "DD",
+      "DDL",
+      "SS",
+      "SSL"
+    ],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "gaussian": {
     "keywords": [],
     "types": [],
@@ -1557,6 +2097,17 @@
       "WIDTH",
       "XY"
     ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "gedcom": {
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -1723,6 +2274,32 @@
       "\\*/"
     ]
   },
+  "gromacs": {
+    "keywords": [
+      "atoms",
+      "coulomb-type",
+      "coulombtype",
+      "dt",
+      "integrator",
+      "moleculetype",
+      "nsteps",
+      "pcoupl",
+      "ref-p",
+      "ref-t",
+      "ref_p",
+      "ref_t",
+      "system",
+      "tcoupl"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "gtfs": {
     "keywords": [],
     "types": [],
@@ -1746,6 +2323,26 @@
       "SPEED"
     ],
     "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "harris-matrix": {
+    "keywords": [
+      "matrix",
+      "unit"
+    ],
+    "types": [
+      "cut",
+      "deposit",
+      "fill",
+      "interface",
+      "structure"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -1897,7 +2494,40 @@
       "\\*/"
     ]
   },
+  "hpgl": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "humdrum": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "ibis": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "idl": {
     "keywords": [],
     "types": [],
     "lineComments": [
@@ -1950,6 +2580,22 @@
       "\\*/"
     ]
   },
+  "ifc": {
+    "keywords": [
+      "ANCHOR",
+      "DATA",
+      "REFERENCE",
+      "SIGNATURE"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "iges": {
     "keywords": [
       "D",
@@ -1977,6 +2623,22 @@
     ]
   },
   "ihex": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "iiif": {
+    "keywords": [],
+    "types": [],
+    "lineComments": []
+  },
+  "inchi": {
     "keywords": [],
     "types": [],
     "lineComments": [
@@ -2042,8 +2704,39 @@
       "-->"
     ]
   },
+  "kappa": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "kicad": {
     "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "lammps": {
+    "keywords": [
+      "atom_style",
+      "fix",
+      "pair_coeff",
+      "pair_style",
+      "run",
+      "thermo",
+      "timestep",
+      "units"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -2072,6 +2765,112 @@
       "/\\*",
       "\\*/"
     ]
+  },
+  "lef-def": {
+    "keywords": [
+      "BY",
+      "CAPACITANCE",
+      "CLASS",
+      "COMPONENTS",
+      "COVER",
+      "CURRENT",
+      "DATABASE",
+      "DEFAULT",
+      "DESIGN",
+      "DIEAREA",
+      "DIRECTION",
+      "DISTANCE",
+      "END",
+      "FIXED",
+      "LAYER",
+      "LIBRARY",
+      "MACRO",
+      "MICRONS",
+      "NET",
+      "NETS",
+      "OBS",
+      "OFFSET",
+      "ORIGIN",
+      "PIN",
+      "PINS",
+      "PITCH",
+      "PLACED",
+      "PORT",
+      "POWER",
+      "RECT",
+      "RESISTANCE",
+      "SHAPE",
+      "SITE",
+      "SIZE",
+      "SPACING",
+      "SYMMETRY",
+      "TIME",
+      "TYPE",
+      "UNITS",
+      "UNPLACED",
+      "USE",
+      "VERSION",
+      "VIA",
+      "VOLTAGE",
+      "WIDTH"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "lilypond": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "lisp": {
+    "keywords": [
+      "COND",
+      "DEFUN",
+      "LAMBDA",
+      "LET",
+      "SETQ",
+      "cond",
+      "defun",
+      "lambda",
+      "let",
+      "setq"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "lmnl": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "lpf": {
+    "keywords": [],
+    "types": [],
+    "lineComments": []
   },
   "lps": {
     "keywords": [],
@@ -2144,6 +2943,28 @@
       "-->"
     ]
   },
+  "matlab": {
+    "keywords": [
+      "break",
+      "else",
+      "elseif",
+      "end",
+      "for",
+      "function",
+      "global",
+      "if",
+      "return",
+      "while"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "matpower": {
     "keywords": [],
     "types": [],
@@ -2214,6 +3035,15 @@
     "blockComment": [
       "/\\*",
       "\\*/"
+    ]
+  },
+  "mei": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
     ]
   },
   "melcor": {
@@ -2314,12 +3144,41 @@
       "\\*/"
     ]
   },
+  "mimic": {
+    "keywords": [
+      "CON",
+      "END",
+      "FIN",
+      "HDR",
+      "OUT",
+      "PAR"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "mlxtran": {
     "keywords": [
       "ddt_",
       "input",
       "output"
     ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "mmcif": {
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -2423,11 +3282,17 @@
       "as",
       "asc",
       "ascending",
+      "break",
       "by",
+      "case",
       "const",
+      "continue",
+      "declare",
+      "default",
       "desc",
       "descending",
       "else",
+      "export",
       "false",
       "for",
       "from",
@@ -2440,6 +3305,7 @@
       "order",
       "return",
       "struct",
+      "switch",
       "true",
       "where",
       "while"
@@ -2450,12 +3316,17 @@
       "bool",
       "f32",
       "f64",
+      "i16",
       "i32",
       "i64",
+      "i8",
+      "isize",
       "ptr",
       "string",
+      "u16",
       "u32",
       "u64",
+      "u8",
       "usize",
       "void"
     ],
@@ -2472,6 +3343,15 @@
     "types": [],
     "lineComments": [
       "[;#].*$"
+    ]
+  },
+  "mods": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
     ]
   },
   "molfile": {
@@ -2523,6 +3403,15 @@
     "blockComment": [
       "/\\*",
       "\\*/"
+    ]
+  },
+  "musicxml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
     ]
   },
   "nasa-cdf": {
@@ -2774,10 +3663,67 @@
       "-->"
     ]
   },
+  "omola": {
+    "keywords": [
+      "AT",
+      "CLASS",
+      "COMPONENT",
+      "DISCRETE",
+      "DO",
+      "END",
+      "EQUATION",
+      "EVENT",
+      "FALSE",
+      "ISA",
+      "PARAMETER",
+      "SUBMODEL",
+      "TERMINAL",
+      "TRUE",
+      "VARIABLE"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "oneliner": {
     "keywords": [],
     "types": [],
     "lineComments": []
+  },
+  "ontolex": {
+    "keywords": [
+      "antonym",
+      "canonical",
+      "definition",
+      "entry",
+      "evokes",
+      "form",
+      "language",
+      "lexicon",
+      "phoneticRep",
+      "pos",
+      "prefix",
+      "reference",
+      "relatedSense",
+      "sense",
+      "senseRef",
+      "subsense",
+      "synonym",
+      "writtenRep"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
   },
   "openadr": {
     "keywords": [
@@ -2889,6 +3835,26 @@
     "types": [],
     "lineComments": []
   },
+  "origen": {
+    "keywords": [
+      "DEC",
+      "END",
+      "INP",
+      "IRP",
+      "LIB",
+      "OPTL",
+      "OUT",
+      "PHO"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "oscal": {
     "keywords": [],
     "types": [],
@@ -2977,6 +3943,17 @@
       "\\*/"
     ]
   },
+  "palasm": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "pdb": {
     "keywords": [
       "ATOM",
@@ -3017,6 +3994,32 @@
       "\\*/"
     ]
   },
+  "pds3": {
+    "keywords": [
+      "END",
+      "END_GROUP",
+      "END_OBJECT",
+      "GROUP",
+      "OBJECT"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "pharmml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
   "phreeqc": {
     "keywords": [
       "ADVECTION",
@@ -3046,6 +4049,38 @@
       "TRANSPORT",
       "USE",
       "USER_PUNCH"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "physicell": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
+  "plankalkul": {
+    "keywords": [
+      "Fin",
+      "W",
+      "W0",
+      "W1",
+      "W2",
+      "W3",
+      "W4",
+      "W5",
+      "W6",
+      "false",
+      "true"
     ],
     "types": [],
     "lineComments": [
@@ -3247,6 +4282,17 @@
       "\\*/"
     ]
   },
+  "ris": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "rocets": {
     "keywords": [
       "BI",
@@ -3277,6 +4323,24 @@
   },
   "rtds": {
     "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "sap": {
+    "keywords": [
+      "HEADING",
+      "JOINTS",
+      "LOADS",
+      "MASTER",
+      "STOP",
+      "TRUSS"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -3402,6 +4466,63 @@
     "blockComment": [
       "<!--",
       "-->"
+    ]
+  },
+  "scpi": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "sdf": {
+    "keywords": [
+      "ABSOLUTE",
+      "CELL",
+      "CELLTYPE",
+      "DATE",
+      "DELAY",
+      "DELAYFILE",
+      "DESIGN",
+      "DEVICE",
+      "DIVIDER",
+      "HOLD",
+      "INCREMENT",
+      "INSTANCE",
+      "INTERCONNECT",
+      "IOPATH",
+      "NOCHANGE",
+      "PERIOD",
+      "PORT",
+      "PROCESS",
+      "PROGRAM",
+      "RECOVERY",
+      "REMOVAL",
+      "SDFVERSION",
+      "SETUP",
+      "SETUPHOLD",
+      "SKEW",
+      "TEMPERATURE",
+      "TIMESCALE",
+      "TIMINGCHECK",
+      "VENDOR",
+      "VERSION",
+      "VOLTAGE",
+      "WIDTH",
+      "negedge",
+      "posedge"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
     ]
   },
   "sdl": {
@@ -3624,6 +4745,48 @@
       "\\*/"
     ]
   },
+  "simula67": {
+    "keywords": [
+      "ACTIVATE",
+      "AT",
+      "BEGIN",
+      "CLASS",
+      "DELAY",
+      "DO",
+      "END",
+      "FALSE",
+      "HOLD",
+      "IF",
+      "INSPECT",
+      "NEW",
+      "NONE",
+      "OTHERWISE",
+      "PASSIVATE",
+      "PRIOR",
+      "PROCEDURE",
+      "PROCESS",
+      "REACTIVATE",
+      "SIMULATION",
+      "THEN",
+      "TRUE",
+      "WHILE"
+    ],
+    "types": [
+      "BOOLEAN",
+      "CHARACTER",
+      "INTEGER",
+      "REAL",
+      "REF",
+      "TEXT"
+    ],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "simulink": {
     "keywords": [
       "Block",
@@ -3738,6 +4901,17 @@
       "\\*/"
     ]
   },
+  "spice-kernels": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "spice": {
     "keywords": [],
     "types": [],
@@ -3799,6 +4973,43 @@
       "vertex"
     ],
     "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "strudl": {
+    "keywords": [
+      "ANALYSIS",
+      "CONSTANTS",
+      "COORDINATES",
+      "FINISH",
+      "INCIDENCES",
+      "JOINT",
+      "LIST",
+      "LOADING",
+      "LOADS",
+      "MEMBER",
+      "PLANE",
+      "PRINT",
+      "PROPERTIES",
+      "RELEASES",
+      "SPACE",
+      "STIFFNESS",
+      "STRUDL",
+      "TYPE",
+      "UNITS"
+    ],
+    "types": [
+      "FRAME",
+      "GRID",
+      "STRAIN",
+      "STRESS",
+      "TRUSS"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -4008,6 +5219,54 @@
       "\\*/"
     ]
   },
+  "tagml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "tei": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
+  "textgrid": {
+    "keywords": [
+      "File",
+      "Object",
+      "class",
+      "intervals",
+      "item",
+      "points",
+      "type"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "thermoml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
   "three-mf": {
     "keywords": [],
     "types": [],
@@ -4015,6 +5274,17 @@
     "blockComment": [
       "<!--",
       "-->"
+    ]
+  },
+  "tle": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
     ]
   },
   "topas": {
@@ -4349,1275 +5619,6 @@
       "\\*/"
     ]
   },
-  "waterml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "abc": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "ada": {
-    "keywords": [
-      "and",
-      "begin",
-      "body",
-      "constant",
-      "delta",
-      "digits",
-      "else",
-      "elsif",
-      "end",
-      "false",
-      "for",
-      "function",
-      "if",
-      "in",
-      "is",
-      "loop",
-      "null",
-      "or",
-      "out",
-      "package",
-      "private",
-      "procedure",
-      "protected",
-      "range",
-      "return",
-      "reverse",
-      "subtype",
-      "task",
-      "then",
-      "true",
-      "type",
-      "use",
-      "while",
-      "with",
-      "xor"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "algol60": {
-    "keywords": [
-      "array",
-      "begin",
-      "do",
-      "else",
-      "end",
-      "false",
-      "for",
-      "go",
-      "goto",
-      "if",
-      "label",
-      "own",
-      "procedure",
-      "step",
-      "string",
-      "switch",
-      "then",
-      "to",
-      "true",
-      "until",
-      "value",
-      "while"
-    ],
-    "types": [
-      "Boolean",
-      "boolean",
-      "integer",
-      "real"
-    ],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "allotrope": {
-    "keywords": [],
-    "types": [],
-    "lineComments": []
-  },
-  "annisql": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "apl": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "ascend": {
-    "keywords": [
-      "ALIASES",
-      "ATOM",
-      "CONSTANT",
-      "DEFAULT",
-      "END",
-      "FALSE",
-      "FIX",
-      "FREE",
-      "IS_A",
-      "METHOD",
-      "METHODS",
-      "MODEL",
-      "REFINES",
-      "REQUIRE",
-      "RUN",
-      "SOLVE",
-      "TRUE",
-      "WILL_BE"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "autoprotocol": {
-    "keywords": [],
-    "types": [],
-    "lineComments": []
-  },
-  "avl": {
-    "keywords": [
-      "AFIL",
-      "AFILE",
-      "AIRFOIL",
-      "ANGLE",
-      "BFILE",
-      "BODY",
-      "CDCL",
-      "CLAF",
-      "COMPONENT",
-      "CONTROL",
-      "DESIGN",
-      "INDEX",
-      "NACA",
-      "NOALBE",
-      "NOLOAD",
-      "NOWAKE",
-      "SCALE",
-      "SECTION",
-      "SURFACE",
-      "TRANSLATE",
-      "YDUPLICATE"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "batchml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "bibtex": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "blif": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "bondgraph": {
-    "keywords": [
-      "BOND",
-      "ELEMENT",
-      "END",
-      "IC",
-      "INCON",
-      "JUNCTION",
-      "NODE",
-      "PARAM",
-      "PARAMETER",
-      "STOP",
-      "SYSTEM"
-    ],
-    "types": [
-      "C",
-      "GY",
-      "I",
-      "R",
-      "SE",
-      "SF",
-      "TF"
-    ],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "cidoc-crm": {
-    "keywords": [
-      "edtf",
-      "entity",
-      "prefix",
-      "timespan",
-      "triple"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "citygml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "cldf": {
-    "keywords": [],
-    "types": [],
-    "lineComments": []
-  },
-  "cobra": {
-    "keywords": [],
-    "types": [],
-    "lineComments": []
-  },
-  "conllu": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "cqp": {
-    "keywords": [
-      "within"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "csound": {
-    "keywords": [
-      "a",
-      "e",
-      "endin",
-      "f",
-      "i",
-      "instr",
-      "s",
-      "t"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "cts": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "dexpi": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "dwsim": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "eac-cpf": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "ead3": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "edtf": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "elan": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "excellon": {
-    "keywords": [
-      "FMAT",
-      "G00",
-      "G01",
-      "G02",
-      "G03",
-      "G05",
-      "G84",
-      "G90",
-      "G91",
-      "INCH",
-      "M00",
-      "M01",
-      "M02",
-      "M30",
-      "M48",
-      "M71",
-      "M72",
-      "M95",
-      "METRIC"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "fasta": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "forth": {
-    "keywords": [
-      "CONSTANT",
-      "DO",
-      "ELSE",
-      "IF",
-      "LOOP",
-      "THEN",
-      "VARIABLE"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "fountain": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "gamess": {
-    "keywords": [
-      "AM1",
-      "CI",
-      "DOUBLET",
-      "DRC",
-      "EF",
-      "FALSE",
-      "FORCE",
-      "IRC",
-      "MINDO3",
-      "MMOK",
-      "MNDO",
-      "NOINTER",
-      "PM3",
-      "PM6",
-      "PRECISE",
-      "QUARTET",
-      "RHF",
-      "RM1",
-      "SADDLE",
-      "SINGLET",
-      "THERMO",
-      "TRIPLET",
-      "TRUE",
-      "TS",
-      "UHF",
-      "XYZ"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "gasp4": {
-    "keywords": [
-      "CALL",
-      "END",
-      "FIN",
-      "GEN",
-      "HIST",
-      "IF",
-      "PARAM",
-      "RETURN",
-      "STAT",
-      "SUBROUTINE",
-      "TIMST"
-    ],
-    "types": [
-      "ATRIB",
-      "DD",
-      "DDL",
-      "SS",
-      "SSL"
-    ],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "gedcom": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "gromacs": {
-    "keywords": [
-      "atoms",
-      "coulomb-type",
-      "coulombtype",
-      "dt",
-      "integrator",
-      "moleculetype",
-      "nsteps",
-      "pcoupl",
-      "ref-p",
-      "ref-t",
-      "ref_p",
-      "ref_t",
-      "system",
-      "tcoupl"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "harris-matrix": {
-    "keywords": [
-      "matrix",
-      "unit"
-    ],
-    "types": [
-      "cut",
-      "deposit",
-      "fill",
-      "interface",
-      "structure"
-    ],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "hpgl": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "humdrum": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "idl": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "ifc": {
-    "keywords": [
-      "ANCHOR",
-      "DATA",
-      "REFERENCE",
-      "SIGNATURE"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "iiif": {
-    "keywords": [],
-    "types": [],
-    "lineComments": []
-  },
-  "inchi": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "kappa": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "lammps": {
-    "keywords": [
-      "atom_style",
-      "fix",
-      "pair_coeff",
-      "pair_style",
-      "run",
-      "thermo",
-      "timestep",
-      "units"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "lef-def": {
-    "keywords": [
-      "BY",
-      "CAPACITANCE",
-      "CLASS",
-      "COMPONENTS",
-      "COVER",
-      "CURRENT",
-      "DATABASE",
-      "DEFAULT",
-      "DESIGN",
-      "DIEAREA",
-      "DIRECTION",
-      "DISTANCE",
-      "END",
-      "FIXED",
-      "LAYER",
-      "LIBRARY",
-      "MACRO",
-      "MICRONS",
-      "NET",
-      "NETS",
-      "OBS",
-      "OFFSET",
-      "ORIGIN",
-      "PIN",
-      "PINS",
-      "PITCH",
-      "PLACED",
-      "PORT",
-      "POWER",
-      "RECT",
-      "RESISTANCE",
-      "SHAPE",
-      "SITE",
-      "SIZE",
-      "SPACING",
-      "SYMMETRY",
-      "TIME",
-      "TYPE",
-      "UNITS",
-      "UNPLACED",
-      "USE",
-      "VERSION",
-      "VIA",
-      "VOLTAGE",
-      "WIDTH"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "lilypond": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "lisp": {
-    "keywords": [
-      "COND",
-      "DEFUN",
-      "LAMBDA",
-      "LET",
-      "SETQ",
-      "cond",
-      "defun",
-      "lambda",
-      "let",
-      "setq"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "lmnl": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "lpf": {
-    "keywords": [],
-    "types": [],
-    "lineComments": []
-  },
-  "matlab": {
-    "keywords": [
-      "break",
-      "else",
-      "elseif",
-      "end",
-      "for",
-      "function",
-      "global",
-      "if",
-      "return",
-      "while"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "mei": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "mimic": {
-    "keywords": [
-      "CON",
-      "END",
-      "FIN",
-      "HDR",
-      "OUT",
-      "PAR"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "mmcif": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "mods": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "musicxml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "omola": {
-    "keywords": [
-      "AT",
-      "CLASS",
-      "COMPONENT",
-      "DISCRETE",
-      "DO",
-      "END",
-      "EQUATION",
-      "EVENT",
-      "FALSE",
-      "ISA",
-      "PARAMETER",
-      "SUBMODEL",
-      "TERMINAL",
-      "TRUE",
-      "VARIABLE"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "ontolex": {
-    "keywords": [
-      "antonym",
-      "canonical",
-      "definition",
-      "entry",
-      "evokes",
-      "form",
-      "language",
-      "lexicon",
-      "phoneticRep",
-      "pos",
-      "prefix",
-      "reference",
-      "relatedSense",
-      "sense",
-      "senseRef",
-      "subsense",
-      "synonym",
-      "writtenRep"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "origen": {
-    "keywords": [
-      "BAS",
-      "DEC",
-      "END",
-      "INP",
-      "IRP",
-      "LIB",
-      "OPTL",
-      "OUT",
-      "PHO",
-      "TIT"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "palasm": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "pds3": {
-    "keywords": [
-      "END",
-      "END_GROUP",
-      "END_OBJECT",
-      "GROUP",
-      "OBJECT"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "pharmml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "physicell": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "plankalkul": {
-    "keywords": [
-      "Fin",
-      "W",
-      "W0",
-      "W1",
-      "W2",
-      "W3",
-      "W4",
-      "W5",
-      "W6",
-      "false",
-      "true"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "ris": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "sap": {
-    "keywords": [
-      "HEADING",
-      "JOINTS",
-      "LOADS",
-      "MASTER",
-      "STOP",
-      "TRUSS"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "scpi": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "sdf": {
-    "keywords": [
-      "ABSOLUTE",
-      "CELL",
-      "CELLTYPE",
-      "DATE",
-      "DELAY",
-      "DELAYFILE",
-      "DESIGN",
-      "DEVICE",
-      "DIVIDER",
-      "HOLD",
-      "INCREMENT",
-      "INSTANCE",
-      "INTERCONNECT",
-      "IOPATH",
-      "NOCHANGE",
-      "PERIOD",
-      "PORT",
-      "PROCESS",
-      "PROGRAM",
-      "RECOVERY",
-      "REMOVAL",
-      "SDFVERSION",
-      "SETUP",
-      "SETUPHOLD",
-      "SKEW",
-      "TEMPERATURE",
-      "TIMESCALE",
-      "TIMINGCHECK",
-      "VENDOR",
-      "VERSION",
-      "VOLTAGE",
-      "WIDTH",
-      "negedge",
-      "posedge"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "simula67": {
-    "keywords": [
-      "ACTIVATE",
-      "AT",
-      "BEGIN",
-      "CLASS",
-      "DELAY",
-      "DO",
-      "END",
-      "FALSE",
-      "HOLD",
-      "IF",
-      "INSPECT",
-      "NEW",
-      "NONE",
-      "OTHERWISE",
-      "PASSIVATE",
-      "PRIOR",
-      "PROCEDURE",
-      "PROCESS",
-      "REACTIVATE",
-      "SIMULATION",
-      "THEN",
-      "TRUE",
-      "WHILE"
-    ],
-    "types": [
-      "BOOLEAN",
-      "CHARACTER",
-      "INTEGER",
-      "REAL",
-      "REF",
-      "TEXT"
-    ],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "spice-kernels": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "strudl": {
-    "keywords": [
-      "ANALYSIS",
-      "CONSTANTS",
-      "COORDINATES",
-      "FINISH",
-      "INCIDENCES",
-      "JOINT",
-      "LIST",
-      "LOADING",
-      "LOADS",
-      "MEMBER",
-      "PLANE",
-      "PRINT",
-      "PROPERTIES",
-      "RELEASES",
-      "SPACE",
-      "STIFFNESS",
-      "STRUDL",
-      "TYPE",
-      "UNITS"
-    ],
-    "types": [
-      "FRAME",
-      "GRID",
-      "STRAIN",
-      "STRESS",
-      "TRUSS"
-    ],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "tagml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "tei": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "textgrid": {
-    "keywords": [
-      "File",
-      "Object",
-      "class",
-      "intervals",
-      "item",
-      "points",
-      "type"
-    ],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "thermoml": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [],
-    "blockComment": [
-      "<!--",
-      "-->"
-    ]
-  },
-  "tle": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
   "vtk": {
     "keywords": [
       "ASCII",
@@ -5669,6 +5670,15 @@
       "\\*/"
     ]
   },
+  "waterml": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [],
+    "blockComment": [
+      "<!--",
+      "-->"
+    ]
+  },
   "zemax": {
     "keywords": [
       "CIR",
@@ -5706,6 +5716,33 @@
       "WAVM",
       "WL",
       "WTW"
+    ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "zener": {
+    "keywords": [
+      "False",
+      "None",
+      "True",
+      "and",
+      "def",
+      "elif",
+      "else",
+      "for",
+      "if",
+      "in",
+      "load",
+      "not",
+      "or",
+      "pass",
+      "return"
     ],
     "types": [],
     "lineComments": [

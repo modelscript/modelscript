@@ -8,12 +8,30 @@
  * interactions via CADPort annotations.
  */
 
-import type {
-  DynamicBindingConfig,
-  GdtOverlayPayload,
-  MissionPhaseBand,
-  OperationLogEvent,
-  Verification3DOverlayPayload,
+import {
+  computeMeshMassProperties,
+  createDatumPlane,
+  createFacePlane,
+  expandTangentEdgeChain,
+  exportFlatPatternToDxf,
+  exportFlatPatternToSvg,
+  extractClosedProfiles2D,
+  extractSubShapeTopologyFromMesh,
+  projectEdgeToSketch,
+  projectFaceBoundaryToSketch,
+  solveSketch2D,
+  unfoldSheetMetalToFlatPattern,
+  type AnalyticalMassProperties,
+  type BrepSubShapeTopology,
+  type DynamicBindingConfig,
+  type GdtOverlayPayload,
+  type MateConnector,
+  type MissionPhaseBand,
+  type OperationLogEvent,
+  type Sketch2DDocument,
+  type SketchConstraint2D,
+  type SketchDatumName,
+  type Verification3DOverlayPayload,
 } from "@modelscript/cad";
 import type { Ensemble3DTube, GhostPoseSample } from "@modelscript/simulate";
 import { Canvas } from "@react-three/fiber";
@@ -51,13 +69,23 @@ import {
   type CadSourceMetadata,
   type CfdDomainPreviewState,
   type CommitAssemblyJointPayload,
+  type CommitDeleteFacePayload,
   type CommitDimensionPayload,
+  type CommitEdgeBlendPayload,
   type CommitFaceTagPayload,
+  type CommitPatternPayload,
+  type CommitPushPullPayload,
+  type CommitShellPayload,
+  type CommitSketchPayload,
   type FaceTagDraft,
   type FaceTagHit,
+  type FeatureTimelineEntry,
   type GizmoCommitPayload,
   type MateDraft,
   type ProceduralMeshData,
+  type SelectedSubShape,
+  type SelectionFilter,
+  type SketchToolId,
 } from "./cad-viewer-helpers";
 import { CadBindingPickerModal } from "./CadBindingPickerModal";
 import { CadCommandIsland } from "./CadCommandIsland";
@@ -69,6 +97,7 @@ import {
   FaceTagPopover,
   MateWorkflowPopovers,
 } from "./CadOverlayPanels";
+import { CadParametersDrawer, type CadParameterItem } from "./CadParametersDrawer";
 import { SceneContents, XrSceneContentsBridge, type SceneContentsProps } from "./CadSceneContents";
 import { CadSelectionRibbon } from "./CadSelectionRibbon";
 import {
@@ -100,13 +129,18 @@ import { CaeTelemetryPanel, type AerodynamicMonitorSnapshot, type TelemetryDataP
 import type { CalloutPin3D } from "./CalloutLabels3D";
 import { buildGenericCameraTour, type CameraTour } from "./camera-tour";
 import { DEFAULT_NASA_CFD_2030_VV_CASES, DigitalThreadCaePanel, type NasaVvCaseResult } from "./DigitalThreadCaePanel";
-import { isEcadComponent } from "./HeroCadMaterials";
+import { DrawingSheetModal } from "./DrawingSheetModal";
+import { FeatureTimelineBar } from "./FeatureTimelineBar";
+import { isEcadComponent, type CadInspectionShaderMode } from "./HeroCadMaterials";
 import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import type { JetPlumeRendererProps } from "./JetPlumeRenderer";
+import type { CommitMatePayload } from "./MateOverlay3D";
 import { ProbeTooltip } from "./ProbeTooltip";
 import { RequirementVerdictCard, type RequirementVerdictPayload } from "./RequirementVerdictCard";
 import { parseScadCustomizerBounds, ScadParametricPanel, type ScadExportFormat } from "./ScadParametricPanel";
 import { SimulatorTelemetryHud, type SimulatorTelemetryHudProps } from "./SimulatorTelemetryHud";
+import { SketchToolbarHUD } from "./SketchOverlay3D";
+import { SubShapeDimensionPill } from "./SubShapeOverlay";
 import { SurrogateLiveExplorer, type PodSurrogateDataPayload } from "./SurrogateLiveExplorer";
 import { SurrogateTrainDialog, type SurrogateTrainConfig, type SurrogateTrainingMetrics } from "./SurrogateTrainDialog";
 import {
@@ -145,10 +179,20 @@ export type {
   CadPortAnnotation,
   CadSourceMetadata,
   CommitAssemblyJointPayload,
+  CommitDeleteFacePayload,
   CommitDimensionPayload,
+  CommitEdgeBlendPayload,
   CommitFaceTagPayload,
+  CommitPatternPayload,
+  CommitPushPullPayload,
+  CommitShellPayload,
+  CommitSketchPayload,
+  FeatureTimelineEntry,
   GizmoCommitPayload,
   ProceduralMeshData,
+  SelectedSubShape,
+  SelectionFilter,
+  SketchToolId,
 };
 
 export interface CadViewerProps {
@@ -297,6 +341,52 @@ export interface CadViewerProps {
   showGhostPoses?: boolean | undefined;
   /** Callback when user clicks a point on a 3D ensemble tube */
   onSelectEnsembleTime?: ((time: number) => void) | undefined;
+  /** Callback when user commits a Direct CAD face push/pull offset */
+  onCommitPushPull?: ((payload: CommitPushPullPayload) => void) | undefined;
+  /** Callback when user commits an edge fillet or chamfer blend */
+  onCommitEdgeBlend?: ((payload: CommitEdgeBlendPayload) => void) | undefined;
+  /** Callback when user shells a solid opening selected face(s) */
+  onCommitShell?: ((payload: CommitShellPayload) => void) | undefined;
+  /** Callback when user deletes/defeatures selected B-Rep face(s) */
+  onCommitDeleteFace?: ((payload: CommitDeleteFacePayload) => void) | undefined;
+  /** True when the active document is an ISO-10303-21 STEP file */
+  isStepDocument?: boolean | undefined;
+  /** Callback to promote an imported STEP file into a parametric .msx overlay */
+  onPromoteStepToMsx?: (() => void) | undefined;
+  /** Callback when user commits a 2D constraint sketch for Extrude/Cut/Revolve */
+  onCommitSketch?: ((payload: CommitSketchPayload) => void) | undefined;
+  /** Optional ordered feature history timeline entries */
+  featureTimeline?: readonly FeatureTimelineEntry[] | undefined;
+  /** Controlled rollback index into `featureTimeline` */
+  rollbackIndex?: number | undefined;
+  /** Callback when user drags the feature history rollback bar */
+  onChangeRollbackIndex?: ((index: number) => void) | undefined;
+  /** Callback to toggle feature suppression in source */
+  onToggleSuppressFeature?: ((featureId: string) => void) | undefined;
+  /** Callback when user commits a linear or circular pattern */
+  onCommitPattern?: ((payload: CommitPatternPayload) => void) | undefined;
+  /** Optional analytical mass properties override */
+  massProperties?: AnalyticalMassProperties | null | undefined;
+  /** Callback to emit a Modelica MultiBody.Parts.Body snippet from computed mass properties */
+  onSyncMassToModelica?: ((modelicaSnippet: string) => void) | undefined;
+  /** Callback when user double-clicks a timeline feature to edit it in place */
+  onEditFeature?: ((featureId: string) => void) | undefined;
+  /** Parametric scalar variables & configuration presets for Variables & Configurations drawer */
+  cadParameters?: readonly CadParameterItem[] | undefined;
+  /** Callback when user updates a scalar variable or configuration preset */
+  onUpdateParameter?: ((name: string, value: number | boolean | string) => void) | undefined;
+  /** Callback when user creates a two-connector Assembly Mate */
+  onCommitMate?: ((payload: CommitMatePayload) => void) | undefined;
+  /** Optional quick mechanical feature callbacks */
+  onCommitHole?:
+    | ((payload: { diameter?: number | undefined; depth?: number | undefined; holeKind?: string | undefined }) => void)
+    | undefined;
+  onCommitMirror?: ((plane: "XY" | "XZ" | "YZ") => void) | undefined;
+  onCommitDraft?: ((angleDeg: number) => void) | undefined;
+  /** Ephemeral collaborative 3D peer viewport presence markers */
+  remotePresence?:
+    | readonly { peerId: string; color: string; cameraPosition?: readonly [number, number, number] | undefined }[]
+    | undefined;
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -372,6 +462,28 @@ export default function CadViewer({
   showEnsembleTubes = true,
   showGhostPoses = true,
   onSelectEnsembleTime,
+  onCommitPushPull,
+  onCommitEdgeBlend,
+  onCommitShell,
+  onCommitDeleteFace,
+  isStepDocument,
+  onPromoteStepToMsx,
+  onCommitSketch,
+  featureTimeline,
+  rollbackIndex,
+  onChangeRollbackIndex,
+  onToggleSuppressFeature,
+  onCommitPattern,
+  massProperties: controlledMassProperties,
+  onSyncMassToModelica,
+  onEditFeature,
+  cadParameters,
+  onUpdateParameter,
+  onCommitMate,
+  onCommitHole,
+  onCommitMirror,
+  onCommitDraft,
+  remotePresence,
 }: CadViewerProps) {
   const scadParams = useMemo(() => (scadSource ? parseScadCustomizerBounds(scadSource) : []), [scadSource]);
   const scadParamValues = useMemo(() => {
@@ -395,7 +507,27 @@ export default function CadViewer({
     [components],
   );
   const canTransformScene = Boolean(onCommitGizmoDelta && hasEditableComponents);
+  const canDirectEdit = Boolean(
+    onCommitPushPull || onCommitEdgeBlend || onCommitShell || onCommitDeleteFace || onCommitSketch,
+  );
+  const resolvedIsStep = Boolean(isStepDocument || (activeFileName && /\.(step|stp)$/i.test(activeFileName)));
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>(() => (onCommitGizmoDelta ? "translate" : "select"));
+  const [selectionFilter, setSelectionFilter] = useState<SelectionFilter>("body");
+  const [hoveredSubShape, setHoveredSubShape] = useState<SelectedSubShape | null>(null);
+  const [selectedSubShape, setSelectedSubShape] = useState<SelectedSubShape | null>(null);
+  const [activeSketch, setActiveSketch] = useState<Sketch2DDocument | null>(null);
+  const [sketchTool, setSketchTool] = useState<SketchToolId>("rect");
+  const [sketchConstruction, setSketchConstruction] = useState<boolean>(false);
+  const [sketchSelectedEntityIds, setSketchSelectedEntityIds] = useState<string[]>([]);
+  const [sketchSelectedPointIds, setSketchSelectedPointIds] = useState<string[]>([]);
+  const [isDraggingSketch, setIsDraggingSketch] = useState<boolean>(false);
+  const [sketchAlignNormalTick, setSketchAlignNormalTick] = useState<number>(0);
+  const [isDrawingSheetOpen, setIsDrawingSheetOpen] = useState<boolean>(false);
+  const [isFlatPatternOpen, setIsFlatPatternOpen] = useState<boolean>(false);
+  const [isParametersDrawerOpen, setIsParametersDrawerOpen] = useState<boolean>(false);
+  const [inspectionShader, setInspectionShader] = useState<CadInspectionShaderMode>("none");
+  const [pendingMateConnector, setPendingMateConnector] = useState<MateConnector | null>(null);
+  const [selectedMateKind, setSelectedMateKind] = useState<CommitMatePayload["kind"]>("fastened");
   const [measurePoints, setMeasurePoints] = useState<[number, number, number][]>([]);
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const [faceTagDraft, setFaceTagDraft] = useState<FaceTagDraft | null>(null);
@@ -776,6 +908,151 @@ export default function CadViewer({
     }
     return out;
   }, [effectiveComponents, partOverrides, isTourPlaying, activeTourStop]);
+
+  const topologyByComponent = useMemo(() => {
+    const map = new Map<string, BrepSubShapeTopology>();
+    for (const c of renderedComponents) {
+      if (!c.proceduralMesh) continue;
+      const topo = c.proceduralMesh.topology ?? extractSubShapeTopologyFromMesh(c.proceduralMesh, c.name);
+      if (topo.faces.length > 0 || topo.edges.length > 0) {
+        map.set(c.name, topo);
+      }
+    }
+    return map;
+  }, [renderedComponents]);
+
+  const effectiveMassProperties = useMemo<AnalyticalMassProperties | null>(() => {
+    if (controlledMassProperties !== undefined) return controlledMassProperties;
+    const targetComp =
+      (selectedName ? renderedComponents.find((c) => c.name === selectedName && c.proceduralMesh) : undefined) ??
+      renderedComponents.find((c) => c.proceduralMesh);
+    if (!targetComp?.proceduralMesh) return null;
+    const pm = targetComp.proceduralMesh;
+    const verts = pm.vertices instanceof Float32Array ? pm.vertices : new Float32Array(pm.vertices);
+    const idxs = pm.indices instanceof Uint32Array ? pm.indices : new Uint32Array(pm.indices);
+    return computeMeshMassProperties({ vertices: verts, indices: idxs }, 1000);
+  }, [controlledMassProperties, renderedComponents, selectedName]);
+
+  const sketchSolveResult = useMemo(() => (activeSketch ? solveSketch2D(activeSketch) : null), [activeSketch]);
+  const sketchProfiles = useMemo(
+    () => (sketchSolveResult ? extractClosedProfiles2D(sketchSolveResult.sketch) : []),
+    [sketchSolveResult],
+  );
+
+  const startSketchOnPlane = useCallback((datum: SketchDatumName = "XY") => {
+    const plane = createDatumPlane(datum);
+    setActiveSketch({
+      id: `sketch_${Date.now().toString(36)}`,
+      plane,
+      points: [{ id: "origin", x: 0, y: 0, fixed: true, construction: true }],
+      entities: [],
+      constraints: [],
+    });
+    setSketchTool("rect");
+    setSketchSelectedEntityIds([]);
+    setSketchSelectedPointIds([]);
+    setGizmoMode("sketch");
+  }, []);
+
+  const handleStartSketchOnFace = useCallback(() => {
+    if (!selectedSubShape || selectedSubShape.kind !== "face") {
+      startSketchOnPlane("XY");
+      return;
+    }
+    const topo = topologyByComponent.get(selectedSubShape.componentName);
+    const face = topo?.faces.find((f) => f.id === selectedSubShape.primaryId);
+    if (!topo || !face) {
+      startSketchOnPlane("XY");
+      return;
+    }
+    const plane = createFacePlane(face, selectedSubShape.componentName);
+    const proj = projectFaceBoundaryToSketch(topo, face.id, plane);
+    setActiveSketch({
+      id: `sketch_${Date.now().toString(36)}`,
+      plane,
+      points: [{ id: "origin", x: 0, y: 0, fixed: true, construction: true }, ...proj.points],
+      entities: [...proj.entities],
+      constraints: [],
+    });
+    setSketchTool("rect");
+    setSketchSelectedEntityIds([]);
+    setSketchSelectedPointIds([]);
+    setSketchAlignNormalTick((t) => t + 1);
+    setGizmoMode("sketch");
+  }, [selectedSubShape, topologyByComponent, startSketchOnPlane]);
+
+  const handleChangeGizmoMode = useCallback(
+    (next: GizmoMode) => {
+      setGizmoMode(next);
+      if (next === "push_pull") {
+        setSelectionFilter("face");
+      } else if (next === "fillet_edge" || next === "chamfer_edge") {
+        setSelectionFilter("edge");
+      } else if (next === "sketch" && !activeSketch) {
+        if (selectedSubShape?.kind === "face") {
+          handleStartSketchOnFace();
+        } else {
+          startSketchOnPlane("XY");
+        }
+      }
+    },
+    [activeSketch, selectedSubShape, handleStartSketchOnFace, startSketchOnPlane],
+  );
+
+  const handleChangeSelectionFilter = useCallback((next: SelectionFilter) => {
+    setSelectionFilter(next);
+    setHoveredSubShape(null);
+    if (next === "body") {
+      setSelectedSubShape(null);
+    }
+  }, []);
+
+  const handleSelectSubShape = useCallback(
+    (sub: SelectedSubShape | null, additive = false) => {
+      if (!sub) {
+        setSelectedSubShape(null);
+        return;
+      }
+      if (activeSketch && sketchTool === "project" && sub.kind === "edge") {
+        const topo = topologyByComponent.get(sub.componentName);
+        const edge = topo?.edges.find((ed) => ed.id === sub.primaryId);
+        if (edge && edge.points.length >= 2) {
+          const proj = projectEdgeToSketch(edge.points, activeSketch.plane, `proj_${Date.now().toString(36)}`);
+          setActiveSketch((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  points: [...prev.points, ...proj.points],
+                  entities: [...prev.entities, ...proj.entities],
+                }
+              : prev,
+          );
+          return;
+        }
+      }
+      onSelect?.(sub.componentName);
+      setSelectedSubShape((prev) => {
+        if (additive && prev && prev.kind === sub.kind && prev.componentName === sub.componentName) {
+          const exists = prev.ids.includes(sub.primaryId);
+          const nextIds = exists ? prev.ids.filter((id) => id !== sub.primaryId) : [...prev.ids, sub.primaryId];
+          if (nextIds.length === 0) return null;
+          return { ...sub, ids: nextIds, primaryId: nextIds[nextIds.length - 1]! };
+        }
+        return sub;
+      });
+    },
+    [onSelect, activeSketch, sketchTool, topologyByComponent],
+  );
+
+  const handleSelectTangentChain = useCallback(() => {
+    if (!selectedSubShape || selectedSubShape.kind !== "edge") return;
+    const topo = topologyByComponent.get(selectedSubShape.componentName);
+    if (!topo) return;
+    const chain = expandTangentEdgeChain(topo, selectedSubShape.primaryId);
+    if (chain.length > 0) {
+      setSelectedSubShape({ ...selectedSubShape, ids: chain });
+    }
+  }, [selectedSubShape, topologyByComponent]);
 
   // Section-plane choreography during tour stops (restoring user section settings when finished/left)
   useEffect(() => {
@@ -1789,6 +2066,54 @@ export default function CadViewer({
             showEnsembleTubes,
             showGhostPoses,
             onSelectEnsembleTime,
+            selectionFilter,
+            topologyByComponent,
+            hoveredSubShape,
+            selectedSubShape,
+            onHoverSubShape: setHoveredSubShape,
+            onSelectSubShape: handleSelectSubShape,
+            onCommitPushPull,
+            activeSketch,
+            sketchSolveResult,
+            sketchProfiles,
+            sketchTool,
+            sketchConstruction,
+            sketchSelectedEntityIds,
+            sketchSelectedPointIds,
+            onUpdateSketch: (updater) => setActiveSketch((prev) => (prev ? updater(prev) : prev)),
+            onSelectSketchEntity: (id, additive) =>
+              setSketchSelectedEntityIds((prev) =>
+                additive ? (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]) : [id],
+              ),
+            onSelectSketchPoint: (id, additive) =>
+              setSketchSelectedPointIds((prev) =>
+                additive ? (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]) : [id],
+              ),
+            isDraggingSketch,
+            onDraggingSketchChange: setIsDraggingSketch,
+            sketchAlignNormalTick,
+            pendingMateConnector,
+            remotePresence,
+            inspectionShader,
+            onCommitEdgeBlend,
+            onPickMateConnector: (conn) => {
+              if (!pendingMateConnector) {
+                setPendingMateConnector(conn);
+                return;
+              }
+              if (pendingMateConnector.id === conn.id) {
+                setPendingMateConnector(null);
+                return;
+              }
+              onCommitMate?.({
+                kind: selectedMateKind,
+                partA: pendingMateConnector.partName,
+                faceIdA: pendingMateConnector.faceId ?? "face_0",
+                partB: conn.partName,
+                faceIdB: conn.faceId ?? "face_0",
+              });
+              setPendingMateConnector(null);
+            },
           };
           return (
             <Suspense fallback={null}>
@@ -2453,6 +2778,64 @@ export default function CadViewer({
             </div>
           )}
 
+          {activeSketch && sketchSolveResult && (
+            <SketchToolbarHUD
+              dark={dark}
+              sketch={activeSketch}
+              solveResult={sketchSolveResult}
+              profiles={sketchProfiles}
+              activeTool={sketchTool}
+              onChangeTool={setSketchTool}
+              constructionMode={sketchConstruction}
+              onToggleConstruction={() => setSketchConstruction((c) => !c)}
+              selectedEntityIds={sketchSelectedEntityIds}
+              selectedPointIds={sketchSelectedPointIds}
+              onSwitchDatum={(d) => startSketchOnPlane(d)}
+              onAlignCameraNormal={() => setSketchAlignNormalTick((t) => t + 1)}
+              onAddConstraint={(constraint: SketchConstraint2D) =>
+                setActiveSketch((prev) => (prev ? { ...prev, constraints: [...prev.constraints, constraint] } : prev))
+              }
+              onCommit={(operation, depth, angle) => {
+                if (onCommitSketch && sketchSolveResult) {
+                  onCommitSketch({
+                    componentName: activeSketch.plane.componentName ?? selectedName ?? undefined,
+                    plane: activeSketch.plane,
+                    sketch: sketchSolveResult.sketch,
+                    profiles: sketchProfiles,
+                    operation,
+                    depth,
+                    angle,
+                  });
+                }
+                setActiveSketch(null);
+                setGizmoMode("select");
+              }}
+              onCancel={() => {
+                setActiveSketch(null);
+                setGizmoMode("select");
+              }}
+            />
+          )}
+
+          {selectedSubShape && !activeSketch && (
+            <SubShapeDimensionPill
+              dark={dark}
+              selectedSubShape={selectedSubShape}
+              gizmoMode={gizmoMode}
+              canDirectEdit={canDirectEdit}
+              isStepDocument={resolvedIsStep}
+              onSelectTangentChain={selectedSubShape.kind === "edge" ? handleSelectTangentChain : undefined}
+              onStartSketchOnFace={onCommitSketch ? handleStartSketchOnFace : undefined}
+              onCommitPushPull={onCommitPushPull}
+              onCommitEdgeBlend={onCommitEdgeBlend}
+              onCommitShell={onCommitShell}
+              onCommitDeleteFace={onCommitDeleteFace}
+              onPromoteStepToMsx={onPromoteStepToMsx}
+              onClearSelection={() => setSelectedSubShape(null)}
+              sourceMetadata={renderedComponents.find((c) => c.name === selectedSubShape.componentName)?.sourceMetadata}
+            />
+          )}
+
           {selectedComponent && (
             <CadSelectionRibbon
               component={selectedComponent}
@@ -2484,14 +2867,48 @@ export default function CadViewer({
             />
           )}
 
+          {(featureTimeline?.length || onCommitPattern || effectiveMassProperties) && (
+            <FeatureTimelineBar
+              dark={dark}
+              entries={featureTimeline ?? []}
+              rollbackIndex={rollbackIndex}
+              onChangeRollbackIndex={onChangeRollbackIndex}
+              onRevealLine={onRevealLine}
+              onEditFeature={onEditFeature}
+              onToggleSuppressFeature={onToggleSuppressFeature}
+              onCommitPattern={onCommitPattern}
+              selectedComponentName={selectedName}
+              massProperties={effectiveMassProperties}
+              onSyncMassToModelica={onSyncMassToModelica}
+            />
+          )}
+
           <CadCommandIsland
             dark={dark}
             compact={isCompactSafeArea}
             gizmoMode={gizmoMode}
-            onChangeGizmoMode={setGizmoMode}
+            onChangeGizmoMode={handleChangeGizmoMode}
             canTransform={canTransformScene}
             canTagFace={Boolean(onCommitFaceTag)}
             canMate={Boolean(onCommitAssemblyJoint)}
+            selectionFilter={topologyByComponent.size > 0 ? selectionFilter : undefined}
+            onChangeSelectionFilter={topologyByComponent.size > 0 ? handleChangeSelectionFilter : undefined}
+            canDirectEdit={canDirectEdit}
+            isStepDocument={resolvedIsStep}
+            onPromoteStepToMsx={onPromoteStepToMsx}
+            onOpenDrawingSheet={() => setIsDrawingSheetOpen(true)}
+            onToggleParametersDrawer={
+              cadParameters || onUpdateParameter ? () => setIsParametersDrawerOpen((v) => !v) : undefined
+            }
+            isParametersDrawerOpen={isParametersDrawerOpen}
+            inspectionShader={inspectionShader}
+            onCycleInspectionShader={() =>
+              setInspectionShader((prev) => (prev === "none" ? "zebra" : prev === "zebra" ? "curvature" : "none"))
+            }
+            onOpenFlatPattern={() => setIsFlatPatternOpen(true)}
+            onQuickHole={onCommitHole ? () => onCommitHole({ diameter: 6, depth: 10, holeKind: "simple" }) : undefined}
+            onQuickMirror={onCommitMirror ? () => onCommitMirror("YZ") : undefined}
+            onQuickDraft={onCommitDraft ? () => onCommitDraft(3) : undefined}
             clipAxis={clipAxis}
             onChangeClipAxis={(next) => {
               setClipAxis(next);
@@ -2691,6 +3108,158 @@ export default function CadViewer({
           dark={dark}
         />
       )}
+
+      {gizmoMode === "mate" && (
+        <div
+          data-testid="cad-mate-kind-hud"
+          style={{
+            position: "absolute",
+            top: 56,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 45,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            padding: "4px 8px",
+            borderRadius: 999,
+            background: dark ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.95)",
+            border: "1px solid rgba(56, 189, 248, 0.45)",
+            fontSize: 11,
+          }}
+        >
+          <span style={{ fontWeight: 700, color: "#38bdf8", marginRight: 4 }}>Mate:</span>
+          {(["fastened", "revolute", "slider", "cylindrical", "ball"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setSelectedMateKind(k)}
+              style={{
+                padding: "2px 7px",
+                borderRadius: 999,
+                border: "none",
+                background: selectedMateKind === k ? "#0284c7" : "transparent",
+                color: selectedMateKind === k ? "#fff" : dark ? "#e2e8f0" : "#0f172a",
+                fontWeight: selectedMateKind === k ? 700 : 500,
+                cursor: "pointer",
+              }}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isFlatPatternOpen &&
+        (() => {
+          const bboxW = (cadBoundingBox.max[0] ?? 30) - (cadBoundingBox.min[0] ?? -30);
+          const bboxH = (cadBoundingBox.max[1] ?? 20) - (cadBoundingBox.min[1] ?? -20);
+          const pattern = unfoldSheetMetalToFlatPattern(
+            Math.max(20, bboxW || 60),
+            Math.max(20, bboxH || 40),
+            2,
+            [
+              { id: "flange_north", side: "north", length: 15, angleDeg: 90, bendRadius: 2, direction: "up" },
+              { id: "flange_east", side: "east", length: 15, angleDeg: 90, bendRadius: 2, direction: "down" },
+            ],
+            0.44,
+          );
+          const flatSvg = exportFlatPatternToSvg(pattern);
+          const flatDxf = exportFlatPatternToDxf(pattern);
+          return (
+            <div
+              data-testid="cad-flat-pattern-modal"
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 60,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: "rgba(2, 6, 23, 0.72)",
+                padding: 20,
+              }}
+            >
+              <div
+                style={{
+                  width: "min(680px, 100%)",
+                  background: dark ? "#0f172a" : "#ffffff",
+                  color: dark ? "#e2e8f0" : "#0f172a",
+                  borderRadius: 12,
+                  padding: 14,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>
+                    Sheet Metal Flat Pattern ({pattern.totalWidth.toFixed(1)} × {pattern.totalHeight.toFixed(1)} mm)
+                  </span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([flatDxf], { type: "application/dxf" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `${activeFileName ?? "sheet_metal"}.flat.dxf`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      style={{
+                        padding: "3px 8px",
+                        borderRadius: 6,
+                        border: "none",
+                        background: "#059669",
+                        color: "#fff",
+                        cursor: "pointer",
+                        fontWeight: 600,
+                      }}
+                    >
+                      Export DXF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsFlatPatternOpen(false)}
+                      style={{
+                        padding: "3px 8px",
+                        borderRadius: 6,
+                        border: "1px solid rgba(148,163,184,0.35)",
+                        background: "transparent",
+                        color: "inherit",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+                <div
+                  style={{ background: "#f8fafc", borderRadius: 8, padding: 10, maxHeight: 360, overflow: "auto" }}
+                  dangerouslySetInnerHTML={{ __html: flatSvg }}
+                />
+              </div>
+            </div>
+          );
+        })()}
+
+      <DrawingSheetModal
+        open={isDrawingSheetOpen}
+        dark={dark}
+        components={renderedComponents}
+        topologyByComponent={topologyByComponent}
+        onClose={() => setIsDrawingSheetOpen(false)}
+      />
+
+      <CadParametersDrawer
+        open={isParametersDrawerOpen}
+        dark={dark}
+        parameters={cadParameters ?? []}
+        onUpdateParameter={(name, val) => onUpdateParameter?.(name, val)}
+        onClose={() => setIsParametersDrawerOpen(false)}
+      />
     </div>
   );
 }

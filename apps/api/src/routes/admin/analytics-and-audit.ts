@@ -5,6 +5,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { locationService } from "../../services/location.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, auditorAuth, type AdminRouteContext } from "./admin-helpers.js";
 
@@ -97,7 +98,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
         const total = database.getAuditLogsCount(action, resourceType);
         send(200, { logs, count: logs.length, total, limit, offset });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/audit-logs error:", err);
+        logger.error("[AdminRouter] GET /admin/audit-logs error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch audit logs") });
       }
     },
@@ -138,7 +139,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
         const result = database.verifyAuditLogChain();
         send(200, result);
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/audit-logs/verify error:", err);
+        logger.error("[AdminRouter] GET /admin/audit-logs/verify error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to verify audit log hash chain") });
       }
     },
@@ -201,7 +202,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
           chainValid: verification.valid,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/audit-logs/redact-expired error:", err);
+        logger.error("[AdminRouter] POST /admin/audit-logs/redact-expired error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to redact expired audit log IPs") });
       }
     },
@@ -223,11 +224,13 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
       summary: "Record a privacy-preserving first-party page view beacon",
       tags: ["analytics"],
       middleware: [requireAnalyticsEnabled, express.text({ type: ["application/json", "text/plain"], limit: "8kb" })],
+      validateRequestBody: false, // Body arrives as raw text/plain or JSON string parsed manually in handler
       body: {
         type: "object",
         properties: {
           path: { type: "string" },
           surface: { type: "string", enum: ["web", "docs"] as const },
+          referrer: { type: "string" },
         },
       } as const,
       responses: {
@@ -251,10 +254,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
     ({ req, res, send }) => {
       try {
         const ua = req.headers["user-agent"] as string | undefined;
-        if (locationService.isBotUserAgent(ua)) {
-          send(202, { success: true, counted: false, ignored: "bot" });
-          return;
-        }
+        const trafficClass = locationService.classifyTrafficUserAgent(ua);
 
         const rawBody: unknown = req.body;
         let parsedBody: Record<string, unknown> = {};
@@ -284,13 +284,40 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
             ? "docs"
             : "web";
 
+        const isSiteUniqueVisitor = locationService.checkAndMarkUniqueHit(req, `site:${trafficClass}:${surface}`);
+        const isAllSurfaceUniqueVisitor = locationService.checkAndMarkUniqueHit(req, `site:${trafficClass}:all`);
+
+        if (trafficClass !== "human") {
+          database.recordPageView({
+            surface,
+            path: cleanPath,
+            trafficClass,
+            isSiteUniqueVisitor,
+            isAllSurfaceUniqueVisitor,
+          });
+          send(202, { success: true, counted: false, ignored: trafficClass });
+          return;
+        }
+
         const isUniqueVisitor = locationService.checkAndMarkUniqueHit(req, `page:${surface}:${cleanPath}`);
         const { countryCode, regionCode } = locationService.resolveRequestGeo(req);
+        const rawReferrer =
+          typeof parsedBody["referrer"] === "string"
+            ? parsedBody["referrer"]
+            : (req.headers["referer"] as string | undefined);
+        const referrerHost = locationService.normalizeReferrerHost(
+          rawReferrer,
+          req.hostname ? [req.hostname] : undefined,
+        );
 
         database.recordPageView({
           surface,
           path: cleanPath,
+          trafficClass: "human",
           isUniqueVisitor,
+          isSiteUniqueVisitor,
+          isAllSurfaceUniqueVisitor,
+          referrerHost,
           countryCode,
           regionCode,
         });
@@ -304,7 +331,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
           isUniqueVisitor,
         });
       } catch (err: unknown) {
-        console.error("[Analytics] POST /analytics/pageview error:", err);
+        logger.error("[Analytics] POST /analytics/pageview error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to record page view") });
       }
     },
@@ -324,6 +351,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
       summary: "Report a bounded client-side error beacon",
       tags: ["analytics"],
       middleware: [requireAnalyticsEnabled, express.text({ type: ["application/json", "text/plain"], limit: "8kb" })],
+      validateRequestBody: false, // Body arrives as raw text/plain or JSON string parsed manually in handler
       body: {
         type: "object",
         properties: {
@@ -367,8 +395,9 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
             typeof parsedBody["componentStack"] === "string" ? parsedBody["componentStack"].slice(0, 1000) : undefined,
           ua: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"].slice(0, 200) : undefined,
         };
+        database.recordClientError(report.name, report.path);
         if (process.env["NODE_ENV"] !== "test") {
-          console.error("[ClientError]", JSON.stringify(report));
+          logger.error("[ClientError]", { report });
         }
         send(202, { success: true, recorded: true });
       } catch {
@@ -406,10 +435,20 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
             properties: {
               totalViews: { type: "number", required: true },
               uniqueVisitors: { type: "number", required: true },
+              siteUniqueVisitors: { type: "number" },
+              avgDailyUniqueVisitors: { type: "number" },
               webViews: { type: "number", required: true },
               docsViews: { type: "number", required: true },
               postViewsTotal: { type: "number", required: true },
               packageDownloadsTotal: { type: "number", required: true },
+              trafficByClass: {
+                type: "object",
+                properties: {
+                  human: { type: "number", required: true },
+                  bot: { type: "number", required: true },
+                  automated: { type: "number", required: true },
+                },
+              },
               daily: {
                 type: "array",
                 required: true,
@@ -419,8 +458,42 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
                     date: { type: "string", required: true },
                     views: { type: "number", required: true },
                     uniqueVisitors: { type: "number", required: true },
+                    siteUniqueVisitors: { type: "number" },
+                    botViews: { type: "number" },
                     webViews: { type: "number", required: true },
                     docsViews: { type: "number", required: true },
+                  },
+                },
+              },
+              topReferrers: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    referrerHost: { type: "string", required: true },
+                    views: { type: "number", required: true },
+                  },
+                },
+              },
+              clientErrors: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    errorName: { type: "string", required: true },
+                    path: { type: "string", required: true },
+                    occurrences: { type: "number", required: true },
+                  },
+                },
+              },
+              commonsActivity: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    metricKey: { type: "string", required: true },
+                    dimension: { type: "string", required: true },
+                    count: { type: "number", required: true },
                   },
                 },
               },
@@ -464,6 +537,8 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
                 properties: {
                   totalViews: { type: "number", required: true },
                   uniqueViews: { type: "number", required: true },
+                  siteUniqueViews: { type: "number" },
+                  avgDailyUniqueViews: { type: "number" },
                   webViews: { type: "number", required: true },
                   docsViews: { type: "number", required: true },
                   totalPostViews: { type: "number", required: true },
@@ -479,6 +554,8 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
                     day: { type: "string", required: true },
                     views: { type: "number", required: true },
                     uniqueViews: { type: "number", required: true },
+                    siteUniqueViews: { type: "number" },
+                    botViews: { type: "number" },
                   },
                 },
               },
@@ -544,6 +621,8 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
           totals: {
             totalViews: summary.totalViews,
             uniqueViews: summary.uniqueVisitors,
+            siteUniqueViews: summary.siteUniqueVisitors,
+            avgDailyUniqueViews: summary.avgDailyUniqueVisitors,
             webViews: summary.webViews,
             docsViews: summary.docsViews,
             totalPostViews: summary.postViewsTotal,
@@ -553,6 +632,8 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
             day: d.date,
             views: d.views,
             uniqueViews: d.uniqueVisitors,
+            siteUniqueViews: d.siteUniqueVisitors,
+            botViews: d.botViews,
           })),
           topPages: summary.topPages.map((p) => ({
             ...p,
@@ -569,7 +650,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
           })),
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/analytics error:", err);
+        logger.error("[AdminRouter] GET /admin/analytics error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch analytics summary") });
       }
     },
@@ -639,7 +720,7 @@ export function createAnalyticsAndAuditRouter({ database, featureFlagService }: 
           ...result,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/analytics/prune error:", err);
+        logger.error("[AdminRouter] POST /admin/analytics/prune error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to prune analytics") });
       }
     },

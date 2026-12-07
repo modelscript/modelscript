@@ -8,6 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import test, { after, before, describe } from "node:test";
 import { Install } from "../src/commands/install.js";
+import { isCliError } from "../src/util/cli-error.js";
 import { writeLockfile } from "../src/util/lockfile.js";
 
 describe("msx install --frozen-lockfile CI mode", () => {
@@ -89,6 +90,39 @@ describe("msx install --frozen-lockfile CI mode", () => {
     }
   });
 
+  const expectInstallFailure = async (args: Record<string, unknown>, messagePattern: RegExp) => {
+    const origExit = process.exit;
+    let exitCode: number | null = null;
+    (process as any).exit = (code: number) => {
+      exitCode = code;
+      throw new Error(`EXIT_${code}`);
+    };
+
+    try {
+      let capturedErr: unknown;
+      await assert.rejects(
+        async () => {
+          await (Install.handler as any)(args);
+        },
+        (err: unknown) => {
+          capturedErr = err;
+          if (isCliError(err)) {
+            return err.exitCode === 1;
+          }
+          return err instanceof Error && /EXIT_1/.test(err.message);
+        },
+      );
+      if (isCliError(capturedErr)) {
+        assert.equal(capturedErr.exitCode, 1);
+        assert.match(capturedErr.message, messagePattern);
+      } else {
+        assert.equal(exitCode, 1);
+      }
+    } finally {
+      process.exit = origExit;
+    }
+  };
+
   test("fails if modelscript.lock does not exist in frozen mode", async () => {
     process.env.MODELSCRIPT_API_URL = serverUrl;
     const originalCwd = process.cwd();
@@ -100,22 +134,9 @@ describe("msx install --frozen-lockfile CI mode", () => {
     );
 
     process.chdir(caseDir);
-    const origExit = process.exit;
-    let exitCode: number | null = null;
-    (process as any).exit = (code: number) => {
-      exitCode = code;
-      throw new Error(`EXIT_${code}`);
-    };
-
     try {
-      await assert.rejects(async () => {
-        await (Install.handler as any)({
-          frozenLockfile: true,
-        });
-      }, /EXIT_1/);
-      assert.equal(exitCode, 1);
+      await expectInstallFailure({ frozenLockfile: true }, /Lockfile.*not found/i);
     } finally {
-      process.exit = origExit;
       process.chdir(originalCwd);
     }
   });
@@ -141,22 +162,9 @@ describe("msx install --frozen-lockfile CI mode", () => {
     });
 
     process.chdir(caseDir);
-    const origExit = process.exit;
-    let exitCode: number | null = null;
-    (process as any).exit = (code: number) => {
-      exitCode = code;
-      throw new Error(`EXIT_${code}`);
-    };
-
     try {
-      await assert.rejects(async () => {
-        await (Install.handler as any)({
-          frozenLockfile: true,
-        });
-      }, /EXIT_1/);
-      assert.equal(exitCode, 1);
+      await expectInstallFailure({ frozenLockfile: true }, /out of sync.*MissingPkg/i);
     } finally {
-      process.exit = origExit;
       process.chdir(originalCwd);
     }
   });
@@ -182,22 +190,9 @@ describe("msx install --frozen-lockfile CI mode", () => {
     });
 
     process.chdir(caseDir);
-    const origExit = process.exit;
-    let exitCode: number | null = null;
-    (process as any).exit = (code: number) => {
-      exitCode = code;
-      throw new Error(`EXIT_${code}`);
-    };
-
     try {
-      await assert.rejects(async () => {
-        await (Install.handler as any)({
-          frozenLockfile: true,
-        });
-      }, /EXIT_1/);
-      assert.equal(exitCode, 1);
+      await expectInstallFailure({ frozenLockfile: true }, /Integrity verification failed/i);
     } finally {
-      process.exit = origExit;
       process.chdir(originalCwd);
     }
   });

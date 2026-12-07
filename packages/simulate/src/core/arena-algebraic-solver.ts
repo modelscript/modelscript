@@ -32,7 +32,7 @@ import {
 } from "./arena-sim-types.js";
 
 /** Block dimension threshold above which untorn SCCs bypass dense `m x m` LU for CSC Sparse LU. */
-const SPARSE_SCC_THRESHOLD = 24;
+const SPARSE_SCC_THRESHOLD = 64;
 
 interface SparseBlockCache {
   m: number;
@@ -45,6 +45,7 @@ interface SparseBlockCache {
 }
 
 const sparseBlockCacheMap = new WeakMap<SystemExecutionBlock, SparseBlockCache>();
+const singularLuEpochMap = new WeakMap<SystemExecutionBlock, number>();
 
 interface MixedDiscreteAssignment {
   varPos: number;
@@ -521,6 +522,18 @@ export class ArenaAlgebraicSolver {
       }
     }
     if (sysBlock._isJacInvariantBetweenEvents === true && tearing.tearingVars.length > 2) {
+      return false;
+    }
+    const useSparse = m >= SPARSE_SCC_THRESHOLD;
+    const sparseCache = useSparse ? sparseBlockCacheMap.get(sysBlock) : undefined;
+    const epoch = this.host.getDiscreteEventEpoch();
+    const hasCachedInvariantLu =
+      sysBlock._isLinearSystem === true &&
+      sysBlock._isJacInvariantBetweenEvents === true &&
+      (useSparse
+        ? sparseCache?.lu !== undefined && sparseCache.luEpoch === epoch
+        : sysBlock._cachedLuFact !== undefined && sysBlock._luEpoch === epoch);
+    if (hasCachedInvariantLu) {
       return false;
     }
     if (sysBlock._compiledJacobian !== undefined && tearing.tearingVars.length * 4 > m * 3) {
@@ -1008,10 +1021,7 @@ export class ArenaAlgebraicSolver {
    * Resolves port-enthalpy degeneracy in `semiLinear(m, h_port, h_inner)` thermal networks when all
    * incident mass flows are identically zero (`±0`) by taking the directional `m -> ±0` limit.
    */
-  private trySolveZeroFlowSemiLinearBlock(
-    sysBlock: SystemExecutionBlock,
-    valuesByStringId: Float64Array,
-  ): boolean {
+  private trySolveZeroFlowSemiLinearBlock(sysBlock: SystemExecutionBlock, valuesByStringId: Float64Array): boolean {
     const arena = this.host.arena;
     const meta = this.getOrBuildZeroFlowSemiLinearMeta(arena, sysBlock);
     if (!meta) return false;
@@ -1313,6 +1323,20 @@ export class ArenaAlgebraicSolver {
         }
       }
     }
+    if (
+      isLinearSystem &&
+      sysBlock._isJacInvariantBetweenEvents === true &&
+      singularLuEpochMap.get(sysBlock) === discreteEventEpoch
+    ) {
+      for (let i = 0; i < m; i++) {
+        const nid = varNameIds[i] as number;
+        const val = x[i] as number;
+        valuesByStringId[nid] = val;
+        wsVals[nid] = val;
+        wsValid[nid] = 1;
+      }
+      return;
+    }
 
     for (let i = 0; i < m; i++) bestX[i] = x[i]!;
     let bestMaxR = Infinity;
@@ -1524,6 +1548,9 @@ export class ArenaAlgebraicSolver {
           }
           if (singular) {
             sysBlock._cachedLuFact = undefined;
+            if (isLinearSystem && sysBlock._isJacInvariantBetweenEvents === true) {
+              singularLuEpochMap.set(sysBlock, discreteEventEpoch);
+            }
             for (let i = 0; i < m; i++) {
               x[i] = bestX[i]!;
               valuesByStringId[varNameIds[i] as number] = bestX[i]!;
@@ -1638,6 +1665,9 @@ export class ArenaAlgebraicSolver {
         }
       } catch {
         sysBlock._cachedLuFact = undefined;
+        if (isLinearSystem && sysBlock._isJacInvariantBetweenEvents === true) {
+          singularLuEpochMap.set(sysBlock, discreteEventEpoch);
+        }
         if (sparseCache) {
           sparseCache.lu = undefined;
           sparseCache.luEpoch = undefined;

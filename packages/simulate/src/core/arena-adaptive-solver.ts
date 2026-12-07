@@ -41,7 +41,11 @@ import {
   buildArenaEventFunctions,
   collectDiscreteEventVarIds,
   evaluateArenaBlocks,
+  invalidateArenaEnvSyncCache,
+  isArenaEnvSynced,
+  markArenaEnvEvaluated,
   registerPreBufferMirror,
+  setHostSampleSuppressed,
   syncPreBufferMirrors,
   type ArenaHybridEventsHost,
 } from "./arena-hybrid-events.js";
@@ -442,7 +446,10 @@ export function runArenaAdaptiveSimulation(
     Boolean(options?.intervalBarrierCheck) ||
     Boolean(host.clockedRuntime?.hasClocks) ||
     Boolean(host.digitalRuntime?.hasDigitalEvents) ||
+    host.arena.algorithmSections.length > 0 ||
     (outIds !== stateStringIds && outIds.some((oid) => !stateIdToIdx.has(oid)));
+
+  setHostSampleSuppressed(host, true);
 
   const hasDigitalInitAlgo =
     host.arena.initialAlgorithmSections.length > 0 &&
@@ -511,6 +518,7 @@ export function runArenaAdaptiveSimulation(
     }
     host.bumpDiscreteEventEpoch();
     host.sampleNextTimeByIdx.clear();
+    invalidateArenaEnvSyncCache(host);
     if (initClockedSnap) {
       host.clockedRuntime?.restoreSnapshot(initClockedSnap);
     }
@@ -526,21 +534,40 @@ export function runArenaAdaptiveSimulation(
   // Build RHS function
   const rawRhsFn = host.buildRhsFunction(valuesByStringId, stateStringIds, derivStringIds, timeId);
   const needsHoldSync = Boolean(host.clockedRuntime?.hasClocks && host.clockedRuntime.hasHoldOps);
-  const rhsFn = needsHoldSync
-    ? (tEval: number, yEval: number[]): number[] => {
-        const dydt = rawRhsFn(tEval, yEval);
-        if (host.clockedRuntime!.syncHoldTargetsAndDependents(valuesByStringId, host.preValuesByStringId)) {
-          host.evaluateDerivativeEquations(valuesByStringId);
-          for (let i = 0; i < n; i++) {
-            dydt[i] = valuesByStringId[derivStringIds[i] ?? -1] ?? 0;
-          }
-        }
-        return dydt;
-      }
-    : rawRhsFn;
 
   // Build event functions, callback, and crossing directions
   const eventFns = buildArenaEventFunctions(host, valuesByStringId, stateStringIds, timeId);
+  const hasAnyEventFns = eventFns.length > 0;
+  const rhsFn =
+    needsHoldSync || hasAnyEventFns
+      ? (tEval: number, yEval: number[]): number[] => {
+          if (
+            hasAnyEventFns &&
+            !(host as { fmuMappings?: unknown[] }).fmuMappings?.length &&
+            isArenaEnvSynced(host, tEval, yEval)
+          ) {
+            const dydt = new Array<number>(n);
+            for (let i = 0; i < n; i++) {
+              dydt[i] = valuesByStringId[derivStringIds[i] ?? -1] ?? 0;
+            }
+            return dydt;
+          }
+          const dydt = rawRhsFn(tEval, yEval);
+          if (
+            needsHoldSync &&
+            host.clockedRuntime!.syncHoldTargetsAndDependents(valuesByStringId, host.preValuesByStringId)
+          ) {
+            host.evaluateDerivativeEquations(valuesByStringId);
+            for (let i = 0; i < n; i++) {
+              dydt[i] = valuesByStringId[derivStringIds[i] ?? -1] ?? 0;
+            }
+          }
+          if (hasAnyEventFns) {
+            markArenaEnvEvaluated(host, tEval, yEval);
+          }
+          return dydt;
+        }
+      : rawRhsFn;
   const rawEventCb =
     eventFns.length > 0
       ? buildArenaEventCallback(
@@ -618,7 +645,7 @@ export function runArenaAdaptiveSimulation(
     host.clockedRuntime?.hasClocks &&
     Number.isFinite(host.clockedRuntime.minClockInterval) &&
     host.clockedRuntime.minClockInterval > 0
-      ? Math.max(1e-7, 0.85 * host.clockedRuntime.minClockInterval)
+      ? Math.max(1e-7, 1.02 * host.clockedRuntime.minClockInterval)
       : Infinity;
   const solverMaxStep = Math.min(Math.abs(stopTime - startTime), clockIntervalCap);
   const adaptiveMaxStep = Math.min(eventFns.length > 0 ? step : Math.abs(stopTime - startTime), clockIntervalCap);
@@ -766,229 +793,11 @@ export function runArenaAdaptiveSimulation(
   pushDigitalWhenFrozen(host.arena);
   try {
     if (solver === "bdf") {
-    if (canUseWasmBytecodeLoop()) {
-      return runWasmBytecodeSolver("bdf", 3);
-    }
-    rawResult = bdf(
-      rhsFn,
-      startTime,
-      y0,
-      stopTime,
-      outputTimes,
-      {
-        atol,
-        rtol,
-        initialStep: step,
-        maxStep: solverMaxStep,
-        eventDirections: eventDirs,
-        ...buildBdfJacobianOption(),
-      },
-      eventFns.length > 0 ? eventFns : undefined,
-      eventCb,
-    );
-  } else if (solver === "tsit5") {
-    // In-WASM fast path if no complex when/state-machine callbacks
-    if (canUseWasmBytecodeLoop()) {
-      return runWasmBytecodeSolver("tsit5", 6);
-    }
-    rawResult = tsit5(rhsFn, startTime, y0, stopTime, outputTimes, {
-      atol,
-      rtol,
-      initialStep: step,
-      maxStep: solverMaxStep,
-      eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-      eventCallback: eventCb,
-      eventDirections: eventDirs,
-    });
-  } else if (solver === "rodas5p") {
-    rawResult = rodas5p(rhsFn, startTime, y0, stopTime, outputTimes, {
-      atol,
-      rtol,
-      initialStep: step,
-      maxStep: solverMaxStep,
-      eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-      eventCallback: eventCb,
-      eventDirections: eventDirs,
-    });
-  } else if (solver === "auto-composite") {
-    rawResult = autoCompositeSolve(rhsFn, startTime, y0, stopTime, outputTimes, {
-      atol,
-      rtol,
-      initialStep: step,
-      maxStep: solverMaxStep,
-      eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-      eventCallback: eventCb,
-      eventDirections: eventDirs,
-    });
-  } else if (solver === "rodas4p") {
-    rawResult = rodas4p(rhsFn, startTime, y0, stopTime, outputTimes, {
-      atol,
-      rtol,
-      initialStep: step,
-      maxStep: solverMaxStep,
-      eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-      eventCallback: eventCb,
-      eventDirections: eventDirs,
-    });
-  } else if (solver === "trbdf2") {
-    rawResult = trbdf2(rhsFn, startTime, y0, stopTime, outputTimes, {
-      atol,
-      rtol,
-      initialStep: step,
-      maxStep: solverMaxStep,
-      eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-      eventCallback: eventCb,
-      eventDirections: eventDirs,
-    });
-  } else if (solver === "radau5" || solver === "radau9") {
-    if (solver === "radau5" && canUseWasmBytecodeLoop()) {
-      return runWasmBytecodeSolver("radau5", 9);
-    }
-    const order = solver === "radau9" ? 9 : 5;
-    const adJacobian = buildAdJacobian(host.arena);
-    let radauRhs = (_t: number, y: number[]) => rhsFn(_t, y);
-    if (n > 0) {
-      let rhsEvals = 0;
-      const wallStartMs = Date.now();
-      const span = Math.abs(stopTime - startTime);
-      radauRhs = (_t: number, y: number[]) => {
-        rhsEvals++;
-        if ((rhsEvals & 63) === 0) {
-          const elapsedMs = Date.now() - wallStartMs;
-          const progress = span > 0 ? Math.abs(_t - startTime) / span : 1;
-          if (
-            (elapsedMs > 2000 && progress < 0.02) ||
-            (elapsedMs > 8000 && progress < 0.75) ||
-            (elapsedMs > 12000 && progress < 0.99)
-          ) {
-            throw new Error(
-              `radau${order} stiffness bailout after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
-            );
-          }
-        }
-        return rhsFn(_t, y);
-      };
-    }
-    const res = solveRadauIIA(
-      {
-        f: radauRhs,
-        y0: Array.from(y0),
-        tSpan: [startTime, stopTime],
-        ...(adJacobian ? { jac: adJacobian } : {}),
-      },
-      {
-        order,
-        atol,
-        rtol,
-        initialStepSize: step,
-      },
-    );
-    const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
-    rawResult = {
-      times: aligned.times,
-      states: aligned.states,
-      converged: res.stats.converged ?? true,
-      rejectedSteps: res.stats.rejectedSteps,
-    };
-  } else if (
-    solver === "sprk" ||
-    solver === "verlet" ||
-    solver === "ruth3" ||
-    solver === "forest-ruth4" ||
-    solver === "yoshida6" ||
-    solver === "yoshida8"
-  ) {
-    const method = solver === "sprk" ? "forest-ruth4" : solver;
-    const res = solveSPRK(
-      {
-        f: (_t: number, y: number[]) => rhsFn(_t, y),
-        y0: Array.from(y0),
-        tSpan: [startTime, stopTime],
-      },
-      {
-        method,
-        dt: step,
-      },
-    );
-    const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
-    rawResult = {
-      times: aligned.times,
-      states: aligned.states,
-      converged: res.stats.converged ?? true,
-      rejectedSteps: res.stats.rejectedSteps,
-    };
-  } else if (solver === "vern7" || solver === "vern9") {
-    const fn = solver === "vern9" ? vern9 : vern7;
-    const res = fn(
-      {
-        f: (_t: number, y: number[]) => rhsFn(_t, y),
-        y0: Array.from(y0),
-        tSpan: [startTime, stopTime],
-      },
-      {
-        atol,
-        rtol,
-        initialStep: step,
-      },
-    );
-    const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
-    rawResult = {
-      times: aligned.times,
-      states: aligned.states,
-      converged: res.stats.converged ?? true,
-      rejectedSteps: res.stats.rejectedSteps,
-    };
-  } else if (solver === "kencarp4") {
-    const res = kencarp4(
-      {
-        f: (_t: number, y: number[]) => rhsFn(_t, y),
-        y0: Array.from(y0),
-        tSpan: [startTime, stopTime],
-      },
-      {
-        atol,
-        rtol,
-        initialStep: step,
-      },
-    );
-    const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
-    rawResult = {
-      times: aligned.times,
-      states: aligned.states,
-      converged: res.stats.converged ?? true,
-      rejectedSteps: res.stats.rejectedSteps,
-    };
-  } else if (solver === "qss1" || solver === "qss2" || solver === "qss3" || solver === "liqss2") {
-    rawResult = qssSolve(rhsFn, startTime, y0, stopTime, outputTimes, {
-      method: solver,
-      atol: options?.atol,
-      rtol: options?.rtol,
-      eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-      eventCallback: eventCb,
-      eventDirections: eventDirs,
-    });
-  } else if (solver === "auto") {
-    // In-WASM fast path if no complex when/state-machine callbacks
-    if (canUseWasmBytecodeLoop()) {
-      return runWasmBytecodeSolver("tsit5", 6);
-    }
-    const autoBudget =
-      options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0
-        ? options.maxWallMs
-        : 12000;
-    const autoDopriRhs = makeWallGuardedRhs(
-      rhsFn,
-      "dopri5(auto)",
-      [
-        [Math.min(1500, Math.round(autoBudget * 0.25)), 0.02],
-        [Math.min(4000, Math.round(autoBudget * 0.55)), 0.15],
-        [autoBudget, 0.85],
-      ],
-      600_000,
-    );
-    try {
-      rawResult = dopri5(
-        autoDopriRhs,
+      if (canUseWasmBytecodeLoop()) {
+        return runWasmBytecodeSolver("bdf", 3);
+      }
+      rawResult = bdf(
+        rhsFn,
         startTime,
         y0,
         stopTime,
@@ -997,85 +806,308 @@ export function runArenaAdaptiveSimulation(
           atol,
           rtol,
           initialStep: step,
-          maxStep: adaptiveMaxStep,
+          maxStep: solverMaxStep,
+          eventDirections: eventDirs,
+          ...buildBdfJacobianOption(),
         },
         eventFns.length > 0 ? eventFns : undefined,
         eventCb,
-        eventDirs,
       );
-    } catch {
-      rawResult = { times: [], states: [], converged: false };
-    }
-    const isResultBad = (res: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number }) => {
-      if (res.converged === false) return true;
-      const lastT = res.times[res.times.length - 1] ?? startTime;
-      if (lastT < stopTime - 1e-6) return true;
-      const totalSteps = res.times.length;
-      if ((res.rejectedSteps ?? 0) > Math.max(100, totalSteps * 0.5)) return true;
-      for (const row of res.states) {
-        for (const v of row) {
-          if (!isFinite(v)) return true;
-        }
+    } else if (solver === "tsit5") {
+      // In-WASM fast path if no complex when/state-machine callbacks
+      if (canUseWasmBytecodeLoop()) {
+        return runWasmBytecodeSolver("tsit5", 6);
       }
-      return false;
-    };
-    if (isResultBad(rawResult)) {
-      resetAdaptiveState();
-      const autoRodasRhs = makeWallGuardedRhs(
-        rhsFn,
-        "rodas4p(auto)",
-        [
-          [2000, 0.05],
-          [6000, 0.5],
-        ],
-        400_000,
+      rawResult = tsit5(rhsFn, startTime, y0, stopTime, outputTimes, {
+        atol,
+        rtol,
+        initialStep: step,
+        maxStep: solverMaxStep,
+        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+        eventCallback: eventCb,
+        eventDirections: eventDirs,
+      });
+    } else if (solver === "rodas5p") {
+      rawResult = rodas5p(rhsFn, startTime, y0, stopTime, outputTimes, {
+        atol,
+        rtol,
+        initialStep: step,
+        maxStep: solverMaxStep,
+        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+        eventCallback: eventCb,
+        eventDirections: eventDirs,
+      });
+    } else if (solver === "auto-composite") {
+      rawResult = autoCompositeSolve(rhsFn, startTime, y0, stopTime, outputTimes, {
+        atol,
+        rtol,
+        initialStep: step,
+        maxStep: solverMaxStep,
+        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+        eventCallback: eventCb,
+        eventDirections: eventDirs,
+      });
+    } else if (solver === "rodas4p") {
+      rawResult = rodas4p(rhsFn, startTime, y0, stopTime, outputTimes, {
+        atol,
+        rtol,
+        initialStep: step,
+        maxStep: solverMaxStep,
+        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+        eventCallback: eventCb,
+        eventDirections: eventDirs,
+      });
+    } else if (solver === "trbdf2") {
+      rawResult = trbdf2(rhsFn, startTime, y0, stopTime, outputTimes, {
+        atol,
+        rtol,
+        initialStep: step,
+        maxStep: solverMaxStep,
+        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+        eventCallback: eventCb,
+        eventDirections: eventDirs,
+      });
+    } else if (solver === "radau5" || solver === "radau9") {
+      if (solver === "radau5" && canUseWasmBytecodeLoop()) {
+        return runWasmBytecodeSolver("radau5", 9);
+      }
+      const order = solver === "radau9" ? 9 : 5;
+      const adJacobian = buildAdJacobian(host.arena);
+      let radauRhs = (_t: number, y: number[]) => rhsFn(_t, y);
+      if (n > 0) {
+        let rhsEvals = 0;
+        const wallStartMs = Date.now();
+        const span = Math.abs(stopTime - startTime);
+        radauRhs = (_t: number, y: number[]) => {
+          rhsEvals++;
+          if ((rhsEvals & 63) === 0) {
+            const elapsedMs = Date.now() - wallStartMs;
+            const progress = span > 0 ? Math.abs(_t - startTime) / span : 1;
+            if (
+              (elapsedMs > 2000 && progress < 0.02) ||
+              (elapsedMs > 8000 && progress < 0.75) ||
+              (elapsedMs > 12000 && progress < 0.99)
+            ) {
+              throw new Error(
+                `radau${order} stiffness bailout after ${elapsedMs}ms (${rhsEvals} evals, progress=${(progress * 100).toFixed(1)}%)`,
+              );
+            }
+          }
+          return rhsFn(_t, y);
+        };
+      }
+      const res = solveRadauIIA(
+        {
+          f: radauRhs,
+          y0: Array.from(y0),
+          tSpan: [startTime, stopTime],
+          ...(adJacobian ? { jac: adJacobian } : {}),
+        },
+        {
+          order,
+          atol,
+          rtol,
+          initialStepSize: step,
+        },
       );
-      try {
-        rawResult = rodas4p(autoRodasRhs, startTime, y0, stopTime, outputTimes, {
+      const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
+      rawResult = {
+        times: aligned.times,
+        states: aligned.states,
+        converged: res.stats.converged ?? true,
+        rejectedSteps: res.stats.rejectedSteps,
+      };
+    } else if (
+      solver === "sprk" ||
+      solver === "verlet" ||
+      solver === "ruth3" ||
+      solver === "forest-ruth4" ||
+      solver === "yoshida6" ||
+      solver === "yoshida8"
+    ) {
+      const method = solver === "sprk" ? "forest-ruth4" : solver;
+      const res = solveSPRK(
+        {
+          f: (_t: number, y: number[]) => rhsFn(_t, y),
+          y0: Array.from(y0),
+          tSpan: [startTime, stopTime],
+        },
+        {
+          method,
+          dt: step,
+        },
+      );
+      const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
+      rawResult = {
+        times: aligned.times,
+        states: aligned.states,
+        converged: res.stats.converged ?? true,
+        rejectedSteps: res.stats.rejectedSteps,
+      };
+    } else if (solver === "vern7" || solver === "vern9") {
+      const fn = solver === "vern9" ? vern9 : vern7;
+      const res = fn(
+        {
+          f: (_t: number, y: number[]) => rhsFn(_t, y),
+          y0: Array.from(y0),
+          tSpan: [startTime, stopTime],
+        },
+        {
           atol,
           rtol,
           initialStep: step,
-          maxStep: adaptiveMaxStep,
-          eventFunctions: eventFns.length > 0 ? eventFns : undefined,
-          eventCallback: eventCb,
-          eventDirections: eventDirs,
-        });
-      } catch {
-        rawResult = { times: [], states: [], converged: false };
+        },
+      );
+      const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
+      rawResult = {
+        times: aligned.times,
+        states: aligned.states,
+        converged: res.stats.converged ?? true,
+        rejectedSteps: res.stats.rejectedSteps,
+      };
+    } else if (solver === "kencarp4") {
+      const res = kencarp4(
+        {
+          f: (_t: number, y: number[]) => rhsFn(_t, y),
+          y0: Array.from(y0),
+          tSpan: [startTime, stopTime],
+        },
+        {
+          atol,
+          rtol,
+          initialStep: step,
+        },
+      );
+      const aligned = alignTrajectoryToOutputTimes(res.times, res.states, outputTimes, n);
+      rawResult = {
+        times: aligned.times,
+        states: aligned.states,
+        converged: res.stats.converged ?? true,
+        rejectedSteps: res.stats.rejectedSteps,
+      };
+    } else if (solver === "qss1" || solver === "qss2" || solver === "qss3" || solver === "liqss2") {
+      rawResult = qssSolve(rhsFn, startTime, y0, stopTime, outputTimes, {
+        method: solver,
+        atol: options?.atol,
+        rtol: options?.rtol,
+        eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+        eventCallback: eventCb,
+        eventDirections: eventDirs,
+      });
+    } else if (solver === "auto") {
+      // In-WASM fast path if no complex when/state-machine callbacks
+      if (canUseWasmBytecodeLoop()) {
+        return runWasmBytecodeSolver("tsit5", 6);
       }
-      if (isResultBad(rawResult)) {
-        resetAdaptiveState();
-        rawResult = bdf(
-          rhsFn,
+      const autoBudget =
+        options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0 ? options.maxWallMs : 12000;
+      const autoDopriRhs = makeWallGuardedRhs(
+        rhsFn,
+        "dopri5(auto)",
+        [
+          [Math.min(1500, Math.round(autoBudget * 0.25)), 0.02],
+          [Math.min(4000, Math.round(autoBudget * 0.55)), 0.15],
+          [autoBudget, 0.85],
+        ],
+        600_000,
+      );
+      try {
+        rawResult = dopri5(
+          autoDopriRhs,
           startTime,
           y0,
           stopTime,
           outputTimes,
-          { atol, rtol, ...buildBdfJacobianOption() },
+          {
+            atol,
+            rtol,
+            initialStep: step,
+            maxStep: adaptiveMaxStep,
+          },
           eventFns.length > 0 ? eventFns : undefined,
           eventCb,
+          eventDirs,
         );
+      } catch {
+        rawResult = { times: [], states: [], converged: false };
       }
-    }
+      const isResultBad = (res: {
+        times: number[];
+        states: number[][];
+        converged?: boolean;
+        rejectedSteps?: number;
+      }) => {
+        if (res.converged === false) return true;
+        const lastT = res.times[res.times.length - 1] ?? startTime;
+        if (lastT < stopTime - 1e-6) return true;
+        const totalSteps = res.times.length;
+        if ((res.rejectedSteps ?? 0) > Math.max(100, totalSteps * 0.5)) return true;
+        for (const row of res.states) {
+          for (const v of row) {
+            if (!isFinite(v)) return true;
+          }
+        }
+        return false;
+      };
+      if (isResultBad(rawResult)) {
+        resetAdaptiveState();
+        const autoRodasRhs = makeWallGuardedRhs(
+          rhsFn,
+          "rodas4p(auto)",
+          [
+            [2000, 0.05],
+            [6000, 0.5],
+          ],
+          400_000,
+        );
+        try {
+          rawResult = rodas4p(autoRodasRhs, startTime, y0, stopTime, outputTimes, {
+            atol,
+            rtol,
+            initialStep: step,
+            maxStep: adaptiveMaxStep,
+            eventFunctions: eventFns.length > 0 ? eventFns : undefined,
+            eventCallback: eventCb,
+            eventDirections: eventDirs,
+          });
+        } catch {
+          rawResult = { times: [], states: [], converged: false };
+        }
+        if (isResultBad(rawResult)) {
+          resetAdaptiveState();
+          rawResult = bdf(
+            rhsFn,
+            startTime,
+            y0,
+            stopTime,
+            outputTimes,
+            { atol, rtol, ...buildBdfJacobianOption() },
+            eventFns.length > 0 ? eventFns : undefined,
+            eventCb,
+          );
+        }
+      }
     } else {
       // dopri5 (guard against stiff explicit blowup so callers can escalate to implicit solvers promptly)
+      const isClockedRun = Boolean(host.clockedRuntime?.hasClocks);
       const wallBudget =
         options?.maxWallMs && Number.isFinite(options.maxWallMs) && options.maxWallMs > 0
           ? options.maxWallMs
-          : 7000;
-      const dopriRhs =
-        n > 0
-          ? makeWallGuardedRhs(
-              rhsFn,
-              "dopri5",
-              [
-                [Math.round(wallBudget / 7), 0.02],
-                [Math.round((wallBudget * 4) / 7), 0.75],
-                [wallBudget, 0.99],
-              ],
-              600_000,
-            )
-          : rhsFn;
+          : isClockedRun
+            ? 18000
+            : 7000;
+      const wallChecks: [number, number][] = isClockedRun
+        ? [
+            [Math.round(wallBudget / 6), 0.01],
+            [Math.round((wallBudget * 2) / 3), 0.25],
+            [wallBudget, 0.9],
+          ]
+        : [
+            [Math.round(wallBudget / 7), 0.02],
+            [Math.round((wallBudget * 4) / 7), 0.75],
+            [wallBudget, 0.99],
+          ];
+      const dopriRhs = n > 0 ? makeWallGuardedRhs(rhsFn, "dopri5", wallChecks, 600_000) : rhsFn;
       rawResult = dopri5(
         dopriRhs,
         startTime,
@@ -1146,81 +1178,85 @@ export function runArenaAdaptiveSimulation(
   } else {
     let snapIdx = 0;
     let loadedSnapIdx = -1;
-    const isContinuousOnly = !host.clockedRuntime?.hasClocks && host.whenClauses.length === 0 && !host.digitalRuntime?.hasDigitalEvents;
+    const isContinuousOnly =
+      !host.clockedRuntime?.hasClocks &&
+      host.whenClauses.length === 0 &&
+      !host.digitalRuntime?.hasDigitalEvents &&
+      host.arena.algorithmSections.length === 0;
     pushDigitalWhenFrozen(host.arena);
     try {
-    y_out = rawResult.states.map((row, rowIdx) => {
-      const tSample = t_out[rowIdx] ?? startTime;
-      while (snapIdx + 1 < envSnapshots.length && envSnapshots[snapIdx + 1]!.t <= tSample + 1e-8) {
-        snapIdx++;
-      }
-      const activeSnap = envSnapshots[snapIdx];
-      if (activeSnap && (snapIdx !== loadedSnapIdx || !isContinuousOnly)) {
-        valuesByStringId.set(activeSnap.env);
-        if (host.preValuesByStringId && host.preValuesByStringId.length === activeSnap.preEnv.length) {
-          host.preValuesByStringId.set(activeSnap.preEnv);
+      y_out = rawResult.states.map((row, rowIdx) => {
+        const tSample = t_out[rowIdx] ?? startTime;
+        while (snapIdx + 1 < envSnapshots.length && envSnapshots[snapIdx + 1]!.t <= tSample + 1e-8) {
+          snapIdx++;
+        }
+        const activeSnap = envSnapshots[snapIdx];
+        if (activeSnap && (snapIdx !== loadedSnapIdx || !isContinuousOnly)) {
+          valuesByStringId.set(activeSnap.env);
+          if (host.preValuesByStringId && host.preValuesByStringId.length === activeSnap.preEnv.length) {
+            host.preValuesByStringId.set(activeSnap.preEnv);
+            syncPreBufferMirrors(host);
+          }
+          restoreArenaStmtWhenActive(host.arena, activeSnap.stmtWhenSnap);
+          if (snapIdx !== loadedSnapIdx) {
+            loadedSnapIdx = snapIdx;
+            host.bumpDiscreteEventEpoch();
+          }
+        }
+
+        // First, load the states into the environment
+        for (let i = 0; i < n; i++) {
+          valuesByStringId[stateStringIds[i] ?? -1] = row[i] ?? 0;
+        }
+        // Set current sample time (align with post-event snapshot when outputTimes[i] landed within 1e-8 before activeSnap.t)
+        valuesByStringId[timeId] =
+          snapIdx > 0 && activeSnap && activeSnap.t > tSample && activeSnap.t - tSample <= 1e-8
+            ? activeSnap.t
+            : tSample;
+
+        // Re-evaluate algebraic variables for the recorded state
+        evaluateArenaBlocks(host, valuesByStringId);
+        if (host.clockedRuntime?.hasClocks || host.whenClauses.length > 0 || host.arena.algorithmSections.length > 0) {
+          solveDiscretePreLoopEqs(host.arena, valuesByStringId, host.preValuesByStringId ?? valuesByStringId);
+        }
+        if (hasDigitalInitAlgo && rowIdx === 0 && Math.abs(tSample - startTime) <= 1e-12) {
+          executeDigitalInitialAlgorithmSections(
+            host.arena,
+            valuesByStringId,
+            host.preValuesByStringId ?? valuesByStringId,
+          );
+          const rtState = getArenaRuntimeState(host.arena);
+          const prevInitPhase = rtState.isInitialPhase;
+          rtState.isInitialPhase = true;
+          try {
+            evaluateArenaBlocks(host, valuesByStringId);
+          } finally {
+            rtState.isInitialPhase = prevInitPhase;
+          }
+        }
+        host.evaluateDerivativeEquations(valuesByStringId);
+        for (let i = 0; i < n; i++) {
+          valuesByStringId[stateStringIds[i] ?? -1] = row[i] ?? 0;
+        }
+        if (isContinuousOnly && host.preValuesByStringId) {
+          const len = Math.min(host.preValuesByStringId.length, valuesByStringId.length);
+          host.preValuesByStringId.set(valuesByStringId.subarray(0, len));
           syncPreBufferMirrors(host);
         }
-        restoreArenaStmtWhenActive(host.arena, activeSnap.stmtWhenSnap);
-        if (snapIdx !== loadedSnapIdx) {
-          loadedSnapIdx = snapIdx;
-          host.bumpDiscreteEventEpoch();
-        }
-      }
 
-      // First, load the states into the environment
-      for (let i = 0; i < n; i++) {
-        valuesByStringId[stateStringIds[i] ?? -1] = row[i] ?? 0;
-      }
-      // Set current sample time (align with post-event snapshot when outputTimes[i] landed within 1e-11 before bisectEvent tEvent)
-      valuesByStringId[timeId] =
-        snapIdx > 0 && activeSnap && activeSnap.t > tSample && activeSnap.t - tSample <= 1e-11
-          ? activeSnap.t
-          : tSample;
-
-      // Re-evaluate algebraic variables for the recorded state
-      evaluateArenaBlocks(host, valuesByStringId);
-      if (host.clockedRuntime?.hasClocks || host.whenClauses.length > 0) {
-        solveDiscretePreLoopEqs(host.arena, valuesByStringId, host.preValuesByStringId ?? valuesByStringId);
-      }
-      if (hasDigitalInitAlgo && rowIdx === 0 && Math.abs(tSample - startTime) <= 1e-12) {
-        executeDigitalInitialAlgorithmSections(
-          host.arena,
-          valuesByStringId,
-          host.preValuesByStringId ?? valuesByStringId,
-        );
-        const rtState = getArenaRuntimeState(host.arena);
-        const prevInitPhase = rtState.isInitialPhase;
-        rtState.isInitialPhase = true;
-        try {
-          evaluateArenaBlocks(host, valuesByStringId);
-        } finally {
-          rtState.isInitialPhase = prevInitPhase;
+        const fa = new Float64Array(outIds.length);
+        const activeTicks = activeSnap?.clockedTickCounts ?? undefined;
+        for (let i = 0; i < outIds.length; i++) {
+          const preTickZero = host.clockedRuntime?.getPreFirstTickOutputOverride(rawOutIds[i] ?? -1, activeTicks);
+          if (preTickZero !== undefined) {
+            fa[i] = preTickZero;
+          } else {
+            const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
+            fa[i] = outSigns ? raw * outSigns[i]! : raw;
+          }
         }
-      }
-      host.evaluateDerivativeEquations(valuesByStringId);
-      for (let i = 0; i < n; i++) {
-        valuesByStringId[stateStringIds[i] ?? -1] = row[i] ?? 0;
-      }
-      if (isContinuousOnly && host.preValuesByStringId) {
-        const len = Math.min(host.preValuesByStringId.length, valuesByStringId.length);
-        host.preValuesByStringId.set(valuesByStringId.subarray(0, len));
-        syncPreBufferMirrors(host);
-      }
-
-      const fa = new Float64Array(outIds.length);
-      const activeTicks = activeSnap?.clockedTickCounts ?? undefined;
-      for (let i = 0; i < outIds.length; i++) {
-        const preTickZero = host.clockedRuntime?.getPreFirstTickOutputOverride(rawOutIds[i] ?? -1, activeTicks);
-        if (preTickZero !== undefined) {
-          fa[i] = preTickZero;
-        } else {
-          const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
-          fa[i] = outSigns ? raw * outSigns[i]! : raw;
-        }
-      }
-      return fa;
-    });
+        return fa;
+      });
     } finally {
       popDigitalWhenFrozen(host.arena);
     }
@@ -1355,6 +1391,7 @@ export async function runArenaCvodeWasm(
   if (host.clockedRuntime?.hasClocks) {
     host.clockedRuntime.registerExecutionBlocks(host.executionBlocks);
   }
+  setHostSampleSuppressed(host, true);
   const y0 = new Array<number>(n);
   for (let i = 0; i < n; i++) y0[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
 
@@ -1369,14 +1406,15 @@ export async function runArenaCvodeWasm(
     evaluateArenaBlocks(host, valuesByStringId);
     host.evaluateDerivativeEquations(valuesByStringId);
     for (let i = 0; i < n; i++) ydot[i] = valuesByStringId[derivStringIds[i] as number] ?? 0;
+    if (nEvents > 0) {
+      markArenaEnvEvaluated(host, t_eval, y);
+    }
     return 0;
   };
 
   const eventFns = buildArenaEventFunctions(host, valuesByStringId, stateStringIds, timeId);
   const rawCvodeEventCb =
-    eventFns.length > 0
-      ? buildArenaEventCallback(host, valuesByStringId, stateStringIds, timeId)
-      : undefined;
+    eventFns.length > 0 ? buildArenaEventCallback(host, valuesByStringId, stateStringIds, timeId) : undefined;
   const eventCb = rawCvodeEventCb
     ? (tEv: number, yEv: number[], evIdx: number, dir: 1 | -1) => {
         popMixedDiscreteFrozen(host);
@@ -1441,9 +1479,16 @@ export async function runArenaCvodeWasm(
       ? Math.max(n, pattern.nnz)
       : Math.max(n, Math.min(n * n, (structuralMu + structuralMl + 1) * n)));
 
+  const baseAtol = options?.atol;
+  const baseRtol = options?.rtol;
+  const effectiveAtol =
+    baseAtol !== undefined && baseAtol <= 1e-7 && !host.clockedRuntime?.hasClocks ? Math.min(baseAtol, 1e-9) : baseAtol;
+  const effectiveRtol =
+    baseRtol !== undefined && baseRtol <= 1e-7 && !host.clockedRuntime?.hasClocks ? Math.min(baseRtol, 1e-9) : baseRtol;
+
   const solver = new CvodeSolverClass(wasmMod, n, t, y0, rhsFn, nEvents, eventFn, {
-    atol: options?.atol,
-    rtol: options?.rtol,
+    atol: effectiveAtol,
+    rtol: effectiveRtol,
     linearSolver: chosenLinearSolver,
     mu: options?.mu ?? structuralMu,
     ml: options?.ml ?? structuralMl,

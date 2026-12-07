@@ -14,6 +14,7 @@ import { optionalAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import type { LibraryStorage } from "../storage.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
 import { safePublicFetch } from "../util/ssrf.js";
 import { isStrictAirgapEnv } from "../util/tier-presets.js";
@@ -167,7 +168,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
                 req.user?.role === "admin",
               );
               if (resolvedSpace && (version === resolvedSpace.version || version === "0.1.0")) {
-                const spaceArchive = buildSpacePackageArchive(database, resolvedSpace.space, version);
+                const spaceArchive = await buildSpacePackageArchive(database, resolvedSpace.space, version);
                 res.setHeader("Content-Type", "application/octet-stream");
                 res.setHeader("ETag", `"sha256:${spaceArchive.sha256}"`);
                 res.setHeader(
@@ -250,7 +251,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
       if (resolvedSpace) {
         const v = resolvedSpace.version;
         const pkgName = resolvedSpace.canonicalPackageName;
-        const archive = buildSpacePackageArchive(database, resolvedSpace.space, v);
+        const archive = await buildSpacePackageArchive(database, resolvedSpace.space, v);
         return res.json({
           _id: pkgName,
           name: pkgName,
@@ -336,7 +337,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
     } catch (err: unknown) {
-      console.error("[npm-registry] Proxy error:", err);
+      logger.error("[npm-registry] Proxy error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to process npm registry request") });
     }
     return;

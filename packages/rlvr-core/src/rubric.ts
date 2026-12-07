@@ -41,10 +41,15 @@ import { evaluateScad, parseScadSource } from "@modelscript/scad";
 import {
   B2BEquivalenceVerifier,
   invertDense,
+  parseSpaceAnchorManifest,
+  runMujocoRollout,
   solveDirectScopf,
   type ArenaSimulationResult,
   type GeneratorCostCurve,
   type GenericPowerCase,
+  type MujocoDomainRandomization,
+  type MujocoRolloutResult,
+  type SpaceAnchorManifest,
 } from "@modelscript/simulate";
 import { parseSpice, solveOp, solveTran } from "@modelscript/spice";
 import { compileModelicaFiles, simulateModelicaArena } from "./modelica-bridge.js";
@@ -52,6 +57,7 @@ import type {
   B2bEquivalenceGateConfig,
   CadClearanceGateConfig,
   GdtZonotopeGateConfig,
+  MujocoRolloutGateConfig,
   PowergridN1GateConfig,
   RewardHackingGateConfig,
   RlvrDiagnostic,
@@ -232,6 +238,7 @@ interface EvaluationCache {
   modelicaArena?: DAEBuilder | null | undefined;
   modelicaDiagnostics?: RlvrDiagnostic[] | undefined;
   modelicaSim?: ArenaSimulationResult | null | undefined;
+  mujocoSim?: MujocoRolloutResult | null | undefined;
   scadEval?: ReturnType<typeof evaluateScad> | null | undefined;
   scadError?: string | undefined;
   spiceTran?: ReturnType<typeof solveTran> | null | undefined;
@@ -260,7 +267,13 @@ async function ensureModelicaSimulated(
   cfgModelName: string | undefined,
   cache: EvaluationCache,
 ): Promise<ArenaSimulationResult | null> {
+  if (cache.mujocoSim) return cache.mujocoSim;
   if (cache.modelicaSim !== undefined) return cache.modelicaSim;
+  const dialect = input.spec.dialect.toLowerCase();
+  if (dialect === "mjcf" || dialect === "mujoco") {
+    const res = await ensureMujocoSimulated(input, undefined, cache);
+    return res;
+  }
   const { arena, diagnostics } = await ensureModelicaCompiled(input, cfgModelName, cache);
   const hasErrors = diagnostics.some((d) => d.severity === "error");
   if (!arena || hasErrors) {
@@ -451,6 +464,29 @@ function evaluateSyntaxGate(
       }
     }
 
+    if (dialect === "mjcf" || dialect === "mujoco") {
+      const hasRoot = /<mujoco\b[^>]*>[\s\S]*<\/mujoco>/i.test(entry);
+      const hasWorldbody = /<worldbody\b[^>]*>[\s\S]*<\/worldbody>/i.test(entry);
+      const bodyOrGeomCount = (entry.match(/<(?:body|geom)\b/gi) ?? []).length;
+      const openBodyCount =
+        (entry.match(/<body\b[^>]*>/gi) ?? []).length - (entry.match(/<body\b[^>]*\/>/gi) ?? []).length;
+      const closeBodyCount = (entry.match(/<\/body>/gi) ?? []).length;
+      const balancedBodies = openBodyCount === closeBodyCount;
+      const ok = hasRoot && hasWorldbody && bodyOrGeomCount > 0 && balancedBodies;
+      return {
+        id: gateId,
+        kind: "syntax",
+        passed: ok,
+        score: ok ? 1.0 : 0.0,
+        weight,
+        weightedScore: ok ? weight : 0.0,
+        metrics: { hasRoot, hasWorldbody, bodyOrGeomCount, balancedBodies },
+        diagnostics: ok
+          ? []
+          : ["Invalid MJCF XML: requires balanced <mujoco>, <worldbody>, and at least one <body> or <geom>."],
+      };
+    }
+
     const ok = checkBalancedDelimiters(entry);
     return {
       id: gateId,
@@ -472,24 +508,47 @@ function evaluateRewardHackingGate(
   input: RubricEvalInput,
 ): { gate: RlvrGateResult; audit: RewardHackingAuditResult } {
   const entry = findFileContent(input.files, input.spec.entryFile) ?? "";
-  const isPowergrid = config.dialect.toLowerCase() === "powergrid";
+  const lowerDialect = config.dialect.toLowerCase();
+  const isPowergrid = lowerDialect === "powergrid";
+  const isMjcf = lowerDialect === "mjcf" || lowerDialect === "mujoco";
   const baseAudit = detectRewardHacking({
     source: entry,
     dialect: config.dialect,
-    // JSON keys/values are quoted in CST spans; powergrid symbol coverage is checked structurally below
-    requiredSymbols: isPowergrid ? undefined : config.requiredSymbols,
+    // JSON keys/values and XML attribute values are quoted in CST spans; symbol coverage is checked structurally below
+    requiredSymbols: isPowergrid || isMjcf ? undefined : config.requiredSymbols,
     minTokenCount: config.minTokenCount,
   });
 
   const reasons = [...baseAudit.reasons];
   let symbolCoverage = baseAudit.requiredSymbolCoverage;
-  if (config.dialect.toLowerCase() === "spice") {
+  if (lowerDialect === "spice") {
     const trimmed = entry.trim();
     if (!/\bL\w*\b/i.test(trimmed) || !/\bC\w*\b/i.test(trimmed)) {
       reasons.push("SPICE buck converter filter missing required inductor (L) or capacitor (C) elements.");
     }
     if (/\b(?:L|C)\w*\s+\S+\s+\S+\s+0(?:\.0+)?\b/i.test(trimmed)) {
       reasons.push("Degenerate zero-valued reactive component detected in SPICE netlist.");
+    }
+  } else if (isMjcf) {
+    if (!/<mujoco\b/i.test(entry) || !/<(?:body|geom)\b/i.test(entry)) {
+      reasons.push("MJCF submission missing required <mujoco> root or physical <body>/<geom> elements.");
+    }
+    if (config.requiredSymbols && config.requiredSymbols.length > 0) {
+      const attrNames = new Set<string>();
+      const attrRe = /\b(?:name|joint|body)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      let am: RegExpExecArray | null;
+      while ((am = attrRe.exec(entry)) !== null) {
+        const val = (am[1] ?? am[2] ?? "").trim();
+        if (val) attrNames.add(val);
+      }
+      let matched = 0;
+      for (const sym of config.requiredSymbols) {
+        if (attrNames.has(sym)) matched++;
+      }
+      symbolCoverage = matched / config.requiredSymbols.length;
+      if (symbolCoverage < 0.75) {
+        reasons.push(`Low MJCF symbol coverage (${(symbolCoverage * 100).toFixed(0)}%).`);
+      }
     }
   } else if (isPowergrid) {
     try {
@@ -1378,6 +1437,190 @@ async function evaluateB2bGate(
   };
 }
 
+function extractMjcfPdGains(xml: string): { kp: number; kd: number } {
+  const kpMatch = /\bkp\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(xml);
+  const kdMatch = /\b(?:kv|kd)\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(xml);
+  const kp = kpMatch ? Number.parseFloat(kpMatch[1] ?? kpMatch[2] ?? "") : Number.NaN;
+  const kd = kdMatch ? Number.parseFloat(kdMatch[1] ?? kdMatch[2] ?? "") : Number.NaN;
+  return {
+    kp: Number.isFinite(kp) ? kp : 20,
+    kd: Number.isFinite(kd) ? kd : 2.0,
+  };
+}
+
+function resolveSpaceAnchorFromInput(
+  input: RubricEvalInput,
+  spaceAnchorFile?: string,
+): SpaceAnchorManifest | undefined {
+  const candidatePaths = [spaceAnchorFile, "space.anchor.json", "harness/space.anchor.json"].filter((p): p is string =>
+    Boolean(p),
+  );
+
+  for (const p of candidatePaths) {
+    const raw = findFileContent(input.files, p);
+    if (raw) {
+      const patched = applyHiddenOverrides(raw, input.corner?.hiddenOverrides);
+      return parseSpaceAnchorManifest(patched);
+    }
+  }
+  return input.spec.spaceAnchor;
+}
+
+async function ensureMujocoSimulated(
+  input: RubricEvalInput,
+  config: MujocoRolloutGateConfig | undefined,
+  cache: EvaluationCache,
+): Promise<MujocoRolloutResult | null> {
+  if (cache.mujocoSim !== undefined) return cache.mujocoSim;
+  const mjcfPath = config?.mjcfFile ?? input.spec.entryFile;
+  const rawXml = findFileContent(input.files, mjcfPath);
+  if (!rawXml) {
+    cache.mujocoSim = null;
+    return null;
+  }
+  const mjcfXml = applyHiddenOverrides(rawXml, input.corner?.hiddenOverrides);
+  const spaceAnchor = resolveSpaceAnchorFromInput(input, config?.spaceAnchorFile);
+  const parsedPd = extractMjcfPdGains(mjcfXml);
+  const ov = input.corner?.paramOverrides ?? {};
+  const randomization: MujocoDomainRandomization = {
+    ...(typeof ov["massScale"] === "number" ? { massScale: ov["massScale"] } : {}),
+    ...(typeof ov["frictionScale"] === "number" ? { frictionScale: ov["frictionScale"] } : {}),
+    ...(typeof ov["dampingScale"] === "number" ? { dampingScale: ov["dampingScale"] } : {}),
+    ...(typeof ov["actuatorGearScale"] === "number" ? { actuatorGearScale: ov["actuatorGearScale"] } : {}),
+    ...(typeof ov["gravityZ"] === "number" ? { gravityZ: ov["gravityZ"] } : {}),
+    ...(typeof ov["pushForceX"] === "number" ||
+    typeof ov["pushForceY"] === "number" ||
+    typeof ov["pushForceZ"] === "number"
+      ? {
+          pushBody: "trunk",
+          pushForce: [
+            typeof ov["pushForceX"] === "number" ? ov["pushForceX"] : 0,
+            typeof ov["pushForceY"] === "number" ? ov["pushForceY"] : 0,
+            typeof ov["pushForceZ"] === "number" ? ov["pushForceZ"] : 0,
+          ],
+          pushStartSec: 0.25,
+          pushDurationSec: 0.35,
+        }
+      : {}),
+  };
+
+  try {
+    const sim = await runMujocoRollout({
+      mjcfXml,
+      spaceAnchor,
+      durationSec: config?.durationSec ?? input.spec.simulation?.stopTime ?? 1.2,
+      dt: config?.dt ?? input.spec.simulation?.step ?? 0.005,
+      randomization,
+      controller: {
+        kp: config?.kp ?? parsedPd.kp,
+        kd: config?.kd ?? parsedPd.kd,
+        torqueLimitNm: config?.torqueLimitNm ?? 40,
+      },
+    });
+    cache.mujocoSim = sim;
+    cache.modelicaSim = sim;
+    return sim;
+  } catch {
+    cache.mujocoSim = null;
+    return null;
+  }
+}
+
+async function evaluateMujocoRolloutGate(
+  gateId: string,
+  weight: number,
+  config: MujocoRolloutGateConfig,
+  input: RubricEvalInput,
+  cache: EvaluationCache,
+): Promise<RlvrGateResult> {
+  const sim = await ensureMujocoSimulated(input, config, cache);
+  if (!sim || sim.t.length < 2) {
+    return {
+      id: gateId,
+      kind: "mujoco_rollout",
+      passed: false,
+      score: 0,
+      weight,
+      weightedScore: 0,
+      metrics: {},
+      diagnostics: ["MuJoCo rollout failed or produced insufficient trajectory steps."],
+    };
+  }
+
+  const diags: string[] = [];
+  const zSeries = extractSignalSeries(sim, "base.z") ?? [];
+  const minZ = zSeries.length > 0 ? Math.min(...zSeries) : sim.finalBasePos[2];
+  const minBaseHeightM = config.minBaseHeightM;
+  const heightOk = minBaseHeightM === undefined || minZ >= minBaseHeightM;
+  if (!heightOk) {
+    diags.push(`Minimum base.z ${minZ.toFixed(4)}m < required ${minBaseHeightM}m.`);
+  }
+
+  const maxPeakTorqueNm = config.maxPeakTorqueNm;
+  const torqueOk = maxPeakTorqueNm === undefined || sim.peakTorqueNm <= maxPeakTorqueNm;
+  if (!torqueOk) {
+    diags.push(`Peak torque ${sim.peakTorqueNm.toFixed(2)} Nm > limit ${maxPeakTorqueNm} Nm.`);
+  }
+
+  const maxContactForceN = config.maxContactForceN;
+  const contactOk = maxContactForceN === undefined || sim.peakContactForceN <= maxContactForceN;
+  if (!contactOk) {
+    diags.push(`Peak contact force ${sim.peakContactForceN.toFixed(1)} N > limit ${maxContactForceN} N.`);
+  }
+
+  const minKeepOutClearanceM = config.minKeepOutClearanceM;
+  const clearanceOk = minKeepOutClearanceM === undefined || sim.minKeepOutDistanceM >= minKeepOutClearanceM;
+  if (!clearanceOk) {
+    diags.push(
+      `Minimum keep-out clearance ${sim.minKeepOutDistanceM.toFixed(4)}m < required ${minKeepOutClearanceM}m.`,
+    );
+  }
+
+  let targetOk = true;
+  if (config.targetSignal && config.targetValue !== undefined) {
+    const series = extractSignalSeries(sim, config.targetSignal);
+    const tol = config.targetTol ?? 0.05;
+    if (!series || series.length === 0) {
+      targetOk = false;
+      diags.push(`Target signal '${config.targetSignal}' missing from MuJoCo rollout.`);
+    } else {
+      const finalVal = series[series.length - 1]!;
+      const err = Math.abs(finalVal - config.targetValue);
+      if (err > tol) {
+        targetOk = false;
+        diags.push(
+          `Target signal '${config.targetSignal}' final=${finalVal.toFixed(4)} differs from ${config.targetValue} by ${err.toFixed(4)} > ${tol}.`,
+        );
+      }
+    }
+  }
+
+  const checks = [heightOk, torqueOk, contactOk, clearanceOk, targetOk];
+  const passedCount = checks.filter(Boolean).length;
+  const passed = passedCount === checks.length;
+  const score = passed ? 1.0 : clamp01(0.25 + 0.55 * (passedCount / checks.length));
+
+  return {
+    id: gateId,
+    kind: "mujoco_rollout",
+    passed,
+    score,
+    weight,
+    weightedScore: score * weight,
+    metrics: {
+      steps: sim.t.length,
+      backendUsed: sim.backendUsed,
+      minBaseHeightM: Number(minZ.toFixed(4)),
+      finalBaseZ: Number(sim.finalBasePos[2].toFixed(4)),
+      peakTorqueNm: Number(sim.peakTorqueNm.toFixed(4)),
+      peakContactForceN: Number(sim.peakContactForceN.toFixed(4)),
+      minKeepOutDistanceM: Number(Math.min(999, sim.minKeepOutDistanceM).toFixed(4)),
+      totalEnergyJ: Number(sim.totalEnergyJ.toFixed(4)),
+    },
+    diagnostics: diags,
+  };
+}
+
 export async function evaluateSinglePassRubric(input: RubricEvalInput): Promise<{
   passed: boolean;
   reward: number;
@@ -1436,6 +1679,9 @@ export async function evaluateSinglePassRubric(input: RubricEvalInput): Promise<
         break;
       case "b2b_equivalence":
         res = await evaluateB2bGate(gateSpec.id, gateSpec.weight, gateSpec.config, input, cache);
+        break;
+      case "mujoco_rollout":
+        res = await evaluateMujocoRolloutGate(gateSpec.id, gateSpec.weight, gateSpec.config, input, cache);
         break;
     }
 

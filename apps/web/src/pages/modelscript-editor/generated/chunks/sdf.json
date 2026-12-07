@@ -1,0 +1,31 @@
+[
+  {
+    "id": "sdf-01-alu-timing",
+    "lang": "sdf",
+    "subFormats": ["sdf"],
+    "difficulty": 1,
+    "title": "ALU NAND2X1 Combinational Timing",
+    "description": "IEEE 1497 SDF 3.0 back-annotated absolute IOPATH rise/fall delay triples for a NAND2X1 gate inside alu_core.",
+    "category": "Retro Engineering",
+    "tags": ["sdf"],
+    "activeFile": "alu.sdf",
+    "fileNames": ["alu.sdf"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "(DELAYFILE\n  (SDFVERSION \"3.0\")\n  (DESIGN \"alu_core\")\n  (TIMESCALE 1ns)\n  (CELL\n    (CELLTYPE \"NAND2X1\")\n    (INSTANCE u_nand0)\n    (DELAY\n      (ABSOLUTE\n        (IOPATH A Y (0.12:0.15:0.19) (0.11:0.14:0.18))\n        (IOPATH B Y (0.13:0.16:0.20) (0.12:0.15:0.19))\n      )\n    )\n  )\n)\n"
+  },
+  {
+    "id": "sdf-02-dff-setup-hold",
+    "lang": "sdf",
+    "subFormats": ["sdf"],
+    "difficulty": 2,
+    "title": "Flip-Flop Setup & Hold Timing Checks",
+    "description": "IEEE 1497 SDF 3.0 clock-to-Q propagation delays and synchronous posedge SETUP/HOLD timing checks for a DFFPOSX1 register.",
+    "category": "Retro Engineering",
+    "tags": ["sdf"],
+    "activeFile": "dff.sdf3",
+    "fileNames": ["dff.sdf3"],
+    "fileCount": 1,
+    "code": "(DELAYFILE\n  (SDFVERSION \"3.0\")\n  (DESIGN \"regfile\")\n  (TIMESCALE 1ps)\n  (CELL\n    (CELLTYPE \"DFFPOSX1\")\n    (INSTANCE u_reg0)\n    (DELAY\n      (ABSOLUTE\n        (IOPATH CLK Q (110:140:180) (120:150:190))\n      )\n    )\n    (TIMINGCHECK\n      (SETUP D (posedge CLK) (45:55:70))\n      (HOLD D (posedge CLK) (15:20:30))\n    )\n  )\n)\n"
+  }
+]

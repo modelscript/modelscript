@@ -5,6 +5,10 @@ description: "Deploy ModelScript Network as a federated instance, public cluster
 
 # Self-Hosting ModelScript & ModelScript Network
 
+> [!TIP]
+> **Deploying Inside a Regulated, ITAR/EAR, FERC CEII, or NERC CIP Air-Gapped Enclave?**
+> Go directly to the **[Air-Gapped Enterprise Appliance](/guide/air-gapped-appliance)** runbook and **[InfoSec, Compliance & Procurement Pack](/guide/security-and-procurement)** for strict zero-egress Kubernetes/Docker manifests (`AIRGAP_ENFORCED=true`, `FEDERATION_MODE=disabled`), offline Ed25519 licensing, SHA-256 stdlib bundles, and sovereign Slurm HPC / RLVR worker setup.
+
 ModelScript Network can be deployed as an independent federated instance, a public flagship cluster, or a private corporate intranet appliance using **Docker Compose**, **Cloudflare Tunnels (Zero Open Ports)**, or **Caddy** for automated TLS certificate provisioning.
 
 ---

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import crypto from "node:crypto";
@@ -20,13 +19,15 @@ import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createZipWithFiles(files: Record<string, string | Buffer>): Buffer {
-  const zip = new AdmZip();
-  for (const [name, content] of Object.entries(files)) {
-    zip.addFile(name, typeof content === "string" ? Buffer.from(content, "utf-8") : content);
-  }
-  return zip.toBuffer();
+async function createZipWithFiles(files: Record<string, string | Buffer>): Promise<Buffer> {
+  return createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === "string" ? Buffer.from(content, "utf-8") : content,
+    })),
+  );
 }
 
 function generateEd25519Key(): { privateKey: crypto.KeyObject; publicKeySpki: string; publicKeyOpenSsh: string } {
@@ -89,7 +90,7 @@ test("Package Management Hardening: Ed25519 Signatures, Strict Policy, Typosquat
   });
 
   await t.test("Valid Ed25519 signature verifies successfully on publish", async () => {
-    const pkgZip = createZipWithFiles({
+    const pkgZip = await createZipWithFiles({
       "package.mo": 'package SignedLib\n  annotation(version="1.0.0");\nend SignedLib;\n',
     });
 
@@ -121,7 +122,7 @@ test("Package Management Hardening: Ed25519 Signatures, Strict Policy, Typosquat
   });
 
   await t.test("Tampered or invalid signature is rejected with HTTP 422 (M3011)", async () => {
-    const pkgZip = createZipWithFiles({
+    const pkgZip = await createZipWithFiles({
       "package.mo": 'package TamperLib\n  annotation(version="1.0.0");\nend TamperLib;\n',
     });
 
@@ -140,7 +141,7 @@ test("Package Management Hardening: Ed25519 Signatures, Strict Policy, Typosquat
   });
 
   await t.test("Signature signed with unregistered key is rejected even if passed via publicKey", async () => {
-    const pkgZip = createZipWithFiles({
+    const pkgZip = await createZipWithFiles({
       "package.mo": 'package ForeignLib\n  annotation(version="1.0.0");\nend ForeignLib;\n',
     });
     const sha256 = crypto.createHash("sha256").update(pkgZip).digest("hex");
@@ -169,7 +170,7 @@ test("Package Management Hardening: Ed25519 Signatures, Strict Policy, Typosquat
     // Enable strict signing policy for Alice
     db.setSigningPolicyStrict(alice.id, true);
 
-    const unsignedZip = createZipWithFiles({
+    const unsignedZip = await createZipWithFiles({
       "package.mo": 'package StrictTestLib\n  annotation(version="1.0.0");\nend StrictTestLib;\n',
     });
 
@@ -195,7 +196,7 @@ test("Package Management Hardening: Ed25519 Signatures, Strict Policy, Typosquat
 
     for (const typoName of typosquatNames) {
       const baseName = typoName.split("/")[1]!;
-      const typoZip = createZipWithFiles({
+      const typoZip = await createZipWithFiles({
         "package.mo": `package ${baseName}\n  annotation(version="1.0.0");\nend ${baseName};\n`,
       });
 
@@ -214,7 +215,7 @@ test("Package Management Hardening: Ed25519 Signatures, Strict Policy, Typosquat
     // Verify no upload files are left behind in testUploadDir
     const filesBefore = fs.readdirSync(testUploadDir);
 
-    const testZip = createZipWithFiles({
+    const testZip = await createZipWithFiles({
       "package.mo": 'package CleanupTestLib\n  annotation(version="1.0.0");\nend CleanupTestLib;\n',
     });
 

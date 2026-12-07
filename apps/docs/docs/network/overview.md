@@ -3,23 +3,27 @@ title: "ModelScript Network Overview"
 description: "ModelScript Network (modelscript.net) is a federated engineering network and cloud platform extending ModelScript's compiler and solvers into a collaborative web workspace."
 ---
 
-# ModelScript Network Overview
+# ModelScript Commons & Network Overview
 
-**ModelScript Network** (`modelscript.net`) is a federated engineering network and cloud computational platform powered by **ModelScript**. It extends the local ModelScript compiler and numerical solvers into a collaborative, web-native environment for systems engineers, dynamicists, researchers, and CAE practitioners.
+**ModelScript Network** (`modelscript.net`) is the collaborative web workspace and **ModelScript Commons** layer built on top of ModelScript's clean-room WebAssembly compiler, 93 standard libraries, and 22-oracle formal verifier.
+
+> [!NOTE]
+> **Research Preview & Air-Gapped Separation:**
+> Community, Wikipedia-style class encyclopedia, and open dataset/RLVR benchmark surfaces on `modelscript.net` are **entering research preview** for public, academic, and open-source teams (`ModelScript Editor` and `ModelScript Studio` are live today). Regulated corporate, utility, aerospace, and government teams requiring strict zero-egress isolation deploy the **[Air-Gapped Enterprise Appliance](/guide/air-gapped-appliance)** (`AIRGAP_ENFORCED=true`, `FEDERATION_MODE=disabled`), where external federation and outbound network calls are disabled at startup.
 
 ---
 
-## What is ModelScript Network?
+## What is ModelScript Commons & Network?
 
-While **ModelScript** provides the core command-line toolchain (`msx`), WebAssembly GLR parsers, and linear-memory DAE simulation engine, **ModelScript Network** serves as the collaborative platform layer. It provides:
+While **ModelScript** provides the headless command-line toolchain (`msx`), WebAssembly GLR parsers, linear-memory DAE solvers, and `modelscript-rlvr` / `msx dataset` SDKs, **ModelScript Network** provides the web-hosted collaboration and open-science commons layer:
 
-1. **A Polyglot Package Registry:** A centralized and federated index for publishing and versioning Modelica, SysML v2, STEP, SBML, and ModelScript libraries with SPDX license auditing and polyglot standard library discovery (`msx stdlib`).
-2. **Federated Engineering Feeds:** W3C ActivityPub-powered social collaboration where engineers share reproducible models and simulation runs across {{metrics.languages}} documented engineering formats, 3D CAD/FEA/CFD snapshots, and schematic diffs across independent nodes.
-3. **Scholarly Citations & Literature Graph (`/references`):** Integrated OpenAlex, Crossref, BibTeX, and RIS bibliographic hub linking peer-reviewed literature (`[@cite_key]`) directly to executable models, parameters, and verification cases.
-4. **Personal Activity Git Vault:** Every user account is backed by a cryptographically signed, user-owned Git repository vault that versions posts, model snapshots, citations, and annotations for complete data sovereignty and offline Git portability.
-5. **Cloud HPC Simulation Dispatcher:** An orchestration gateway bridging browser-based design with remote Slurm HPC clusters and continuum CAE solvers.
-6. **Interactive Browser Runtime:** Monaco-powered code editing, WebAssembly client-side simulation, equation-level DAP debugging, SVG schematic layout, and Three.js 3D CAD visualization.
-7. **Digital Thread Explorer:** Cross-domain hypergraph navigation connecting requirements (`@satisfies`), tests (`@verifies`), scholarly references, and multi-physics artifacts.
+1. **Wikipedia-Style Package & Class Encyclopedia _(Preview)_:** Browsable registry and class explorer rendering inheritance trees, typed ports, flattened equations, parametric SVG schematics, and 3D previews across [93 clean-room standard libraries](/guide/cleanroom-standard-libraries) and published packages (`msx stdlib`).
+2. **Certified Pre-Train & Post-Train Dataset Commons _(Preview)_:** Packaging open and crowdsourced `dataset-pretrain` and `dataset-posttrain` shards audited through 4 formal compiler gates, `sealed_test` decontamination, **MLCommons Croissant** metadata, and explicit `allowPretrain` / `allowPosttrain` nutrition labels.
+3. **Scholarly Citations & Literature Graph (`/references`):** Integrated OpenAlex, Crossref, BibTeX, and RIS bibliographic links tying peer-reviewed literature (`[@cite_key]`) directly to executable models, parameters, and verification cases.
+4. **Interactive Browser Workbenches (`/editor`, `/studio`):** Zero-install Monaco editing, client-side WebAssembly simulation, equation-level DAP debugging, SVG schematic layout, and Three.js 3D CAD visualization.
+5. **Digital Thread Explorer:** Cross-domain hypergraph navigation connecting requirements (`@satisfies`), tests (`@verifies`), scholarly references, and multi-physics artifacts.
+6. **Personal Activity Git Vault & Reproducible Snapshots:** User-owned signed Git vaults and verifiable SHA-256 public commons SQLite snapshots for data sovereignty and offline Git portability.
+7. **Cloud HPC & Optional ActivityPub Federation:** Optional Slurm HPC dispatch and W3C ActivityPub peer collaboration across independent research nodes (completely disabled in Air-Gapped Enterprise Appliances).
 
 ---
 

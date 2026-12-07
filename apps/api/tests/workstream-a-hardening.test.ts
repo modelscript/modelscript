@@ -5,7 +5,6 @@ process.env["OIDC_ISSUER_URL"] = "https://login.microsoftonline.com/tenant/v2.0"
 process.env["OIDC_CLIENT_ID"] = "test-client-id";
 process.env["OIDC_CLIENT_SECRET"] = "test-client-secret";
 
-import AdmZip from "adm-zip";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
@@ -15,13 +14,15 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import request from "supertest";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createZipWithFiles(files: Record<string, string | Buffer>): Buffer {
-  const zip = new AdmZip();
-  for (const [name, content] of Object.entries(files)) {
-    zip.addFile(name, typeof content === "string" ? Buffer.from(content, "utf-8") : content);
-  }
-  return zip.toBuffer();
+async function createZipWithFiles(files: Record<string, string | Buffer>): Promise<Buffer> {
+  return createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === "string" ? Buffer.from(content, "utf-8") : content,
+    })),
+  );
 }
 
 test("Workstream A Pre-Launch Security Hardening Suite", async (t) => {
@@ -96,7 +97,7 @@ test("Workstream A Pre-Launch Security Hardening Suite", async (t) => {
     assert.strictEqual(authCheck.authorized, false);
 
     // Publish endpoint must also reject with 403 (not elevate via getOrCreateCiBotUser admin lookup)
-    const zipBuf = createZipWithFiles({
+    const zipBuf = await createZipWithFiles({
       "package.json": JSON.stringify({ name: "@claimed_admin/evil-pkg", version: "1.0.0" }),
       "package.mo": "package evil end evil;",
     });

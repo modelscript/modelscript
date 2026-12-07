@@ -17,6 +17,7 @@ import {
 import { resolveRequestUserId } from "../services/hpc/quota-guard.js";
 import { getClientIp } from "../util/client-ip.js";
 import { escapeHtml } from "../util/escape.js";
+import { logger } from "../util/logger.js";
 import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
@@ -270,7 +271,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           },
         });
       } catch (err: unknown) {
-        console.error("[BillingRouter] GET /billing/wallet error:", err);
+        logger.error("[BillingRouter] GET /billing/wallet error", { error: err });
         res.status(500).json({ error: "Failed to load billing wallet" });
       }
     },
@@ -331,7 +332,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           count: transactions.length,
         });
       } catch (err: unknown) {
-        console.error("[BillingRouter] GET /billing/transactions error:", err);
+        logger.error("[BillingRouter] GET /billing/transactions error", { error: err });
         res.status(500).json({ error: "Failed to load billing transactions" });
       }
     },
@@ -373,7 +374,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           },
         });
       } catch (err: unknown) {
-        console.error("[BillingRouter] GET /billing/usage error:", err);
+        logger.error("[BillingRouter] GET /billing/usage error", { error: err });
         res.status(500).json({ error: "Failed to load billing usage summary" });
       }
     },
@@ -415,7 +416,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           },
         });
       } catch (err: unknown) {
-        console.error("[BillingRouter] GET /billing/summary error:", err);
+        logger.error("[BillingRouter] GET /billing/summary error", { error: err });
         res.status(500).json({ error: "Failed to load billing summary" });
       }
     },
@@ -510,7 +511,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           res.status(400).json({ error: errMessage });
           return;
         }
-        console.error("[BillingRouter] POST /billing/payment-intent error:", err);
+        logger.error("[BillingRouter] POST /billing/payment-intent error", { error: err });
         res.status(502).json({ error: "Failed to create payment intent. Please try again later." });
       }
     },
@@ -647,7 +648,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           res.status(400).json({ error: errMessage });
           return;
         }
-        console.error("[BillingRouter] POST /billing/checkout-session error:", err);
+        logger.error("[BillingRouter] POST /billing/checkout-session error", { error: err });
         res.status(502).json({ error: "Failed to create checkout session. Please try again later." });
       }
     },
@@ -777,7 +778,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           res.status(400).json({ error: errMessage });
           return;
         }
-        console.error("[BillingRouter] POST /billing/subscriptions/checkout error:", err);
+        logger.error("[BillingRouter] POST /billing/subscriptions/checkout error", { error: err });
         res.status(502).json({ error: "Failed to create subscription checkout session. Please try again later." });
       }
     },
@@ -941,7 +942,7 @@ export function billingRouter(database: LibraryDatabase): Router {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       return res.send(html);
     } catch (err: unknown) {
-      console.error("[BillingRouter] GET /billing/invoices/:txId error:", err);
+      logger.error("[BillingRouter] GET /billing/invoices/:txId error", { error: err });
       res.status(500).json({ error: "Failed to generate invoice" });
     }
     return;
@@ -1019,7 +1020,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           creditBalance: orgCreditBalance,
         });
       } catch (err: unknown) {
-        console.error("[BillingRouter] GET /billing/orgs/:orgId/wallet error:", err);
+        logger.error("[BillingRouter] GET /billing/orgs/:orgId/wallet error", { error: err });
         res.status(500).json({ error: "Failed to load organization wallet" });
       }
     },
@@ -1102,7 +1103,7 @@ export function billingRouter(database: LibraryDatabase): Router {
         creditBalance: newBalance,
       });
     } catch (err: unknown) {
-      console.error("[BillingRouter] POST /billing/orgs/:orgId/topup error:", err);
+      logger.error("[BillingRouter] POST /billing/orgs/:orgId/topup error", { error: err });
       res.status(500).json({ error: "Failed to process organization wallet top-up" });
     }
     return;
@@ -1168,7 +1169,7 @@ export function billingRouter(database: LibraryDatabase): Router {
       const result = handleStripeWebhookEvent(event, database, defaultPaymentGuard);
       res.json({ received: true, ...result });
     } catch (err: unknown) {
-      console.error("[BillingRouter] Webhook error:", err);
+      logger.error("[BillingRouter] Webhook error", { error: err });
       res.status(500).json({ error: "Failed to process webhook event" });
     }
     return;
@@ -1186,6 +1187,7 @@ export function billingRouter(database: LibraryDatabase): Router {
       tags: ["billing"],
       security: AUTH_SECURITY,
       middleware: [billingRateLimiter, express.json()],
+      validateRequestBody: false, // Preserves custom anti-carding minimum/maximum threshold error messages
       body: BILLING_TOPUP_SCHEMA,
       responses: {
         200: {
@@ -1330,7 +1332,7 @@ export function billingRouter(database: LibraryDatabase): Router {
           message: `Successfully added ${roundedAmount.toFixed(1)} credits to your wallet.`,
         });
       } catch (err: unknown) {
-        console.error("[BillingRouter] POST /billing/topup error:", err);
+        logger.error("[BillingRouter] POST /billing/topup error", { error: err });
         res.status(500).json({ error: "Failed to process wallet top-up" });
       }
     },

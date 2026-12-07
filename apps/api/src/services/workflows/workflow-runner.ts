@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { mintWorkflowOidcToken } from "../../util/commons-identity.js";
 import { gitSubprocessEnv } from "../../util/git-hardening.js";
 import type { EcoSimulationResult } from "../spaces/eco-simulation-gate-service.js";
 import { computeEcoSimulationVerification } from "../spaces/eco-simulation-gate-service.js";
@@ -98,6 +99,13 @@ export function sortJobsTopologically(jobs: Map<string, WorkflowJob>): WorkflowJ
   return result;
 }
 
+export interface WorkflowOidcOptions {
+  issuer?: string | undefined;
+  audience?: string | undefined;
+  repo?: string | undefined;
+  runId?: string | undefined;
+}
+
 export interface WorkflowRunOptions {
   repoPath: string;
   ref: string;
@@ -107,18 +115,36 @@ export interface WorkflowRunOptions {
   spaceId?: string | undefined;
   extraEnv?: Record<string, string> | undefined;
   timeoutMs?: number | undefined;
+  oidc?: WorkflowOidcOptions | undefined;
 }
 
 const SAFE_HOST_ENV_KEYS = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "TMPDIR", "TERM", "NODE_ENV"] as const;
 
-function buildJobEnv(opts: WorkflowRunOptions, job: WorkflowJob): Record<string, string> {
-  // Merge minimal safe environment (never forward host API secrets into workflow scripts)
+export function buildJobEnv(opts: WorkflowRunOptions, job: WorkflowJob): Record<string, string> {
+  // Merge minimal safe environment (never forward host API secrets or stored user secrets into workflow scripts)
   const safeHostEnv: Record<string, string> = {};
   for (const key of SAFE_HOST_ENV_KEYS) {
     if (process.env[key] !== undefined) {
       safeHostEnv[key] = process.env[key]!;
     }
   }
+  const issuer = (opts.oidc?.issuer || process.env["MSX_PUBLIC_URL"] || "https://modelscript.org").replace(/\/+$/, "");
+  const audience = opts.oidc?.audience || "modelscript-commons";
+  const subject = opts.oidc?.repo
+    ? `repo:${opts.oidc.repo}:ref:${opts.ref}`
+    : `space:${opts.spaceId || "unknown"}:ref:${opts.ref}`;
+  const oidcToken = mintWorkflowOidcToken({
+    issuer,
+    audience,
+    subject,
+    ref: opts.ref,
+    repo: opts.oidc?.repo,
+    space: opts.spaceId,
+    commitSha: opts.commitSha,
+    workflow: opts.manifest.name,
+    runId: opts.oidc?.runId,
+  });
+
   return {
     ...safeHostEnv,
     CI: "true",
@@ -132,6 +158,8 @@ function buildJobEnv(opts: WorkflowRunOptions, job: WorkflowJob): Record<string,
     ...(opts.manifest.env || {}),
     ...(job.env || {}),
     ...(opts.extraEnv || {}),
+    MODELSCRIPT_OIDC_TOKEN: oidcToken,
+    MODELSCRIPT_JWKS_URL: `${issuer}/.well-known/jwks.json`,
   };
 }
 

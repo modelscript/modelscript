@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "provenance": {
-    "gitSha": "09383da7f",
-    "recordedAt": "2026-12-06T06:37:20.765Z",
+    "gitSha": "a4f627aad",
+    "recordedAt": "2026-12-07T00:33:22.077Z",
     "os": "linux 6.12.118+deb13-amd64",
     "arch": "x64",
     "cpuModel": "Intel(R) Core(TM) Ultra 9 285H",
@@ -11,13 +11,13 @@
     "flattenerBackend": "hybrid"
   },
   "aggregate": {
-    "totalLanguages": 251,
+    "totalLanguages": 252,
     "betaCount": 0,
     "alphaCount": 24,
-    "preAlphaCount": 227,
+    "preAlphaCount": 228,
     "languagesWithAdapters": 93,
-    "totalCases": 366,
-    "passedCases": 366,
+    "totalCases": 367,
+    "passedCases": 367,
     "overallPassRate": 100
   },
   "catalogById": {
@@ -8927,6 +8927,126 @@
           "passed": true,
           "durationMs": 0,
           "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "zener",
+      "name": "Zener",
+      "pkgName": "@modelscript/zener",
+      "tier": "pre-alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=zener",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 3,
+        "hasBenchmark": false,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": false,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 2,
+        "testCaseCount": 6,
+        "auditedTier": "pre-alpha",
+        "currentDeclaredTier": "pre-alpha",
+        "gaps": [
+          "Missing reference benchmark suite",
+          "Missing Language Server Protocol (LSP) or tests",
+          "Test file count (2) below Alpha threshold (>=10 required)",
+          "Source depth (3200 LOC) below Alpha threshold (>=10,000 LOC required)",
+          "Test depth (2 files, 6 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 2,
+          "parserKind": "native-ts"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 8,
+          "testedRuleCount": 3,
+          "negativeCasesPassed": 3,
+          "negativeCasesTotal": 3
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.97,
+          "p95Ms": 2.891,
+          "throughputMbPerSec": 0.07,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.665,
+          "p95Ms": 1.722,
+          "throughputMbPerSec": 0.11,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "zener-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript Native Parser",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.97,
+          "details": "Native TypeScript parser verified"
         }
       ],
       "summary": {

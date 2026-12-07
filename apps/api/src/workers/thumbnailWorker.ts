@@ -2,45 +2,136 @@
 
 import fs from "fs";
 import path from "path";
-import puppeteer from "puppeteer";
+import puppeteer, { type Browser, type Page } from "puppeteer";
 import { fileURLToPath } from "url";
-import { LibraryDatabase } from "../database.js";
+import type { LibraryDatabase } from "../database.js";
+import { getAuthDatabase } from "../middleware/auth-middleware.js";
+import {
+  renderCfdAnimationIsometricSvg,
+  renderCfdConfigIsometricSvg,
+  renderStepIsometricSvg,
+  renderVtuIsometricSvg,
+} from "../services/artifact-preprocessor.js";
+import { resolveLocalUploadBuffer } from "../util/cad-converter.js";
+import { logger } from "../util/logger.js";
 
 const _filename = fileURLToPath(import.meta.url);
 const _dirname = path.dirname(_filename);
 
-import { getAuthDatabase } from "../middleware/auth-middleware.js";
-
-let _database: LibraryDatabase | null = null;
-function getDatabase(): LibraryDatabase {
-  const shared = getAuthDatabase();
-  if (shared) return shared;
-  if (!_database) {
-    _database = new LibraryDatabase();
-  }
-  return _database;
+function resolveDatabase(db?: LibraryDatabase): LibraryDatabase | null {
+  return db ?? getAuthDatabase();
 }
 
 interface ThumbnailTask {
   artifactId: number | string;
   anchor?: string | undefined;
+  db?: LibraryDatabase | undefined;
   resolve: (val: string | null) => void;
 }
 
 const queue: ThumbnailTask[] = [];
 let isProcessingQueue = false;
+let isShuttingDown = false;
+let activeBrowser: Browser | null = null;
+let browserLaunchPromise: Promise<Browser | null> | null = null;
+
+async function getOrLaunchBrowser(): Promise<Browser | null> {
+  if (isShuttingDown) {
+    return null;
+  }
+  if (activeBrowser) {
+    if (activeBrowser.connected) {
+      return activeBrowser;
+    }
+    activeBrowser = null;
+  }
+  if (browserLaunchPromise) {
+    return browserLaunchPromise;
+  }
+
+  browserLaunchPromise = (async () => {
+    try {
+      logger.info("[Thumbnail Worker] Launching headless browser");
+      const browser = await puppeteer.launch({
+        headless: true,
+        args: [
+          "--no-sandbox",
+          "--disable-setuid-sandbox",
+          "--enable-webgl",
+          "--ignore-gpu-blocklist",
+          "--enable-gpu",
+          "--use-gl=angle",
+          "--use-angle=swiftshader",
+          "--enable-unsafe-swiftshader",
+          "--window-size=800,600",
+        ],
+      });
+      browser.on("disconnected", () => {
+        if (activeBrowser === browser) {
+          activeBrowser = null;
+        }
+      });
+      if (isShuttingDown) {
+        await browser.close().catch(() => {});
+        return null;
+      }
+      activeBrowser = browser;
+      return browser;
+    } finally {
+      browserLaunchPromise = null;
+    }
+  })();
+
+  return browserLaunchPromise;
+}
+
+/**
+ * Gracefully shuts down the thumbnail worker, draining queued tasks and
+ * closing any tracked headless Chromium browser instance.
+ */
+export async function shutdownThumbnailWorker(): Promise<void> {
+  isShuttingDown = true;
+
+  while (queue.length > 0) {
+    const task = queue.shift();
+    task?.resolve(null);
+  }
+
+  if (browserLaunchPromise) {
+    try {
+      const launching = await browserLaunchPromise;
+      if (launching && launching !== activeBrowser) {
+        await launching.close().catch(() => {});
+      }
+    } catch {
+      // Ignore browser launch failures during shutdown
+    } finally {
+      browserLaunchPromise = null;
+    }
+  }
+
+  const browser = activeBrowser;
+  activeBrowser = null;
+  if (browser) {
+    try {
+      await browser.close();
+    } catch (err) {
+      logger.warn("[Thumbnail Worker] Error closing headless browser during shutdown:", err);
+    }
+  }
+}
 
 async function processQueue(): Promise<void> {
   if (isProcessingQueue) return;
   isProcessingQueue = true;
 
-  while (queue.length > 0) {
+  while (queue.length > 0 && !isShuttingDown) {
     const task = queue.shift()!;
     try {
-      const res = await doGenerateThumbnail(task.artifactId, task.anchor);
+      const res = await doGenerateThumbnail(task.artifactId, task.anchor, task.db);
       task.resolve(res);
     } catch (err) {
-      console.error(`[Thumbnail Worker] Unhandled error processing artifact ${task.artifactId}:`, err);
+      logger.error(`[Thumbnail Worker] Unhandled error processing artifact ${task.artifactId}:`, err);
       task.resolve(null);
     }
   }
@@ -51,8 +142,17 @@ async function processQueue(): Promise<void> {
 const MAX_THUMBNAIL_QUEUE = 100;
 const SAFE_ARTIFACT_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
-export function generateThumbnail(artifactId: number | string, anchor?: string): Promise<string | null> {
-  if (process.env["NODE_ENV"] === "test") {
+export function generateThumbnail(
+  artifactId: number | string,
+  anchor?: string,
+  db?: LibraryDatabase,
+): Promise<string | null> {
+  if (process.env["NODE_ENV"] === "test" || isShuttingDown) {
+    return Promise.resolve(null);
+  }
+  const resolvedDb = resolveDatabase(db);
+  if (!resolvedDb || !resolvedDb.isOpen()) {
+    logger.warn(`[Thumbnail Worker] Skipping thumbnail generation for ${artifactId}: no open database available`);
     return Promise.resolve(null);
   }
   const isValid =
@@ -64,27 +164,30 @@ export function generateThumbnail(artifactId: number | string, anchor?: string):
   }
   const cleanId = typeof artifactId === "string" ? artifactId.trim() : artifactId;
   if (queue.length >= MAX_THUMBNAIL_QUEUE) {
-    console.warn(`[Thumbnail Worker] Queue full (${MAX_THUMBNAIL_QUEUE}), dropping thumbnail task for ${cleanId}`);
+    logger.warn(`[Thumbnail Worker] Queue full (${MAX_THUMBNAIL_QUEUE}), dropping thumbnail task for ${cleanId}`);
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
-    queue.push({ artifactId: cleanId, anchor, resolve });
-    processQueue().catch(console.error);
+    queue.push({ artifactId: cleanId, anchor, db: resolvedDb, resolve });
+    processQueue().catch((err) => {
+      logger.error("[Thumbnail Worker] Process queue failed:", err);
+    });
   });
 }
 
-import {
-  renderCfdAnimationIsometricSvg,
-  renderCfdConfigIsometricSvg,
-  renderStepIsometricSvg,
-  renderVtuIsometricSvg,
-} from "../services/artifact-preprocessor.js";
-import { resolveLocalUploadBuffer } from "../util/cad-converter.js";
+async function doGenerateThumbnail(
+  artifactId: number | string,
+  anchor?: string,
+  injectedDb?: LibraryDatabase,
+): Promise<string | null> {
+  const db = resolveDatabase(injectedDb);
+  if (!db || !db.isOpen()) {
+    logger.warn(`[Thumbnail Worker] Skipping thumbnail generation for ${artifactId}: no open database available`);
+    return null;
+  }
 
-async function doGenerateThumbnail(artifactId: number | string, anchor?: string): Promise<string | null> {
   // Fast deterministic server-side 3D SVG thumbnail path for STEP, VTU, CFD Config, and CFD Animation artifacts
   try {
-    const db = getDatabase();
     const view = db.getArtifactView(artifactId);
     if (view && view.view_config) {
       const cfg = JSON.parse(view.view_config) as Record<string, unknown>;
@@ -168,34 +271,32 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
         fs.writeFileSync(outPath, svgContent, "utf-8");
         const thumbnailUrl = `/thumbnails/${thumbnailName}`;
         db.updateArtifactThumbnail(artifactId, thumbnailUrl, thumbnailUrl);
-        console.log(`[Thumbnail Worker] Generated deterministic 3D SVG thumbnail for artifact ${artifactId}`);
+        logger.info(`[Thumbnail Worker] Generated deterministic 3D SVG thumbnail for artifact ${artifactId}`);
         return thumbnailUrl;
       }
     }
   } catch (fastErr) {
-    console.warn(`[Thumbnail Worker] Fast SVG generation skipped for ${artifactId}:`, fastErr);
+    logger.warn(`[Thumbnail Worker] Fast SVG generation skipped for ${artifactId}:`, fastErr);
   }
 
-  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | null = null;
-  try {
-    console.log(`[Thumbnail Worker] Launching headless browser for artifact ${artifactId}`);
-    browser = await puppeteer.launch({
-      headless: true,
-      args: [
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--enable-webgl",
-        "--ignore-gpu-blocklist",
-        "--enable-gpu",
-        "--use-gl=angle",
-        "--use-angle=swiftshader",
-        "--enable-unsafe-swiftshader",
-        "--window-size=800,600",
-      ],
-    });
+  if (process.env["ENABLE_INPROCESS_THUMBNAILS"] === "false") {
+    return null;
+  }
+  if (isShuttingDown) {
+    return null;
+  }
 
-    const page = await browser.newPage();
-    await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
+  let browser: Browser | null = null;
+  let page: Page | null = null;
+  try {
+    browser = await getOrLaunchBrowser();
+    if (!browser) {
+      return null;
+    }
+
+    const activePage = await browser.newPage();
+    page = activePage;
+    await activePage.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
 
     const webPort = process.env["WEB_PORT"] || 3000;
     const allowedLocalOrigins = new Set([
@@ -204,8 +305,8 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
       `http://[::1]:${webPort}`,
     ]);
 
-    await page.setRequestInterception(true);
-    page.on("request", (interceptedReq) => {
+    await activePage.setRequestInterception(true);
+    activePage.on("request", (interceptedReq) => {
       const reqUrl = interceptedReq.url();
       if (reqUrl.startsWith("data:") || reqUrl.startsWith("blob:")) {
         void interceptedReq.continue();
@@ -227,17 +328,17 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
     const url = `http://localhost:${webPort}/render-artifact/${artifactId}?thumbnail=true${anchorQuery}`;
 
     const captureTheme = async (theme: "light" | "dark") => {
-      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
-      console.log(`[Thumbnail Worker] Navigating to ${url} (Theme: ${theme})`);
+      await activePage.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+      logger.info(`[Thumbnail Worker] Navigating to ${url} (Theme: ${theme})`);
 
-      await page.evaluateOnNewDocument(() => {
+      await activePage.evaluateOnNewDocument(() => {
         (globalThis as unknown as { __ARTIFACT_READY?: boolean | undefined }).__ARTIFACT_READY = false;
       });
 
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+      await activePage.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
 
-      console.log(`[Thumbnail Worker] Waiting for window.__ARTIFACT_READY`);
-      await page.waitForFunction("window.__ARTIFACT_READY === true", { timeout: 20000 });
+      logger.info(`[Thumbnail Worker] Waiting for window.__ARTIFACT_READY`);
+      await activePage.waitForFunction("window.__ARTIFACT_READY === true", { timeout: 20000 });
 
       await new Promise((r) => setTimeout(r, 800));
 
@@ -248,8 +349,8 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
       }
       const outPath = path.join(outDir, thumbnailName);
 
-      console.log(`[Thumbnail Worker] Capturing screenshot to ${outPath}`);
-      await page.screenshot({ path: outPath });
+      logger.info(`[Thumbnail Worker] Capturing screenshot to ${outPath}`);
+      await activePage.screenshot({ path: outPath });
 
       return `/thumbnails/${thumbnailName}`;
     };
@@ -257,16 +358,21 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
     const thumbnailUrlLight = await captureTheme("light");
     const thumbnailUrlDark = await captureTheme("dark");
 
-    getDatabase().updateArtifactThumbnail(artifactId, thumbnailUrlLight, thumbnailUrlDark);
-    console.log(`[Thumbnail Worker] Successfully updated database for artifact ${artifactId}`);
+    if (db.isOpen()) {
+      db.updateArtifactThumbnail(artifactId, thumbnailUrlLight, thumbnailUrlDark);
+      logger.info(`[Thumbnail Worker] Successfully updated database for artifact ${artifactId}`);
+    }
 
     return thumbnailUrlLight;
   } catch (err) {
-    console.error(`[Thumbnail Worker] Error generating thumbnail for ${artifactId}:`, err);
+    logger.error(`[Thumbnail Worker] Error generating thumbnail for ${artifactId}:`, err);
+    if (browser && !browser.connected && activeBrowser === browser) {
+      activeBrowser = null;
+    }
     return null;
   } finally {
-    if (browser) {
-      await browser.close().catch(() => {});
+    if (page) {
+      await page.close().catch(() => {});
     }
   }
 }

@@ -188,6 +188,11 @@ function getLeafSolidName(s: Solid): string {
     s.kind === SolidKind.Transform ||
     s.kind === SolidKind.Fillet ||
     s.kind === SolidKind.Chamfer ||
+    s.kind === SolidKind.Shell ||
+    s.kind === SolidKind.OffsetFace ||
+    s.kind === SolidKind.DeleteFaces ||
+    s.kind === SolidKind.LinearPattern ||
+    s.kind === SolidKind.CircularPattern ||
     s.kind === SolidKind.TaggedPatch
   ) {
     return getLeafSolidName(s.child);

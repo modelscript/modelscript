@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Canonical multi-track timeline assembler.
- *
- * Combines `capture.mp4`, `capture-events.json`, `storyboard.json`, neural TTS
- * voiceovers (`edge-tts`), multi-layer UI sound effects (`click`, `whoosh`, `chime`),
- * and ambient pad / music into a self-contained bundle under
- * `reports/automations/<video-id>/`.
+ * Canonical multi-track timeline assembler with pure-PCM voiceover pause
+ * detection, 3-act Linear/Arc structure (`hook`, `showcase`, `outro`),
+ * unlocked 2D damped-spring camera keyframes, and subtle UI foley.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { ensurePixabayBroll } from "./broll.mjs";
 import { probeMedia } from "./recorder.mjs";
-import { SHARED_ASSETS_DIR, resolveAmbientPad, resolveChimeSfx, resolveClickSfx, resolveWhooshSfx } from "./sfx.mjs";
+import {
+  SHARED_ASSETS_DIR,
+  resolveAmbientPad,
+  resolveChimeSfx,
+  resolveClickSfx,
+  resolvePassTickSfx,
+  resolveWhooshSfx,
+} from "./sfx.mjs";
 import { isTtsAvailable, synthesizeVoiceover } from "./tts.mjs";
 
 /**
@@ -57,7 +61,7 @@ function subtractCutSpans(winStart, winEnd, cutSpans) {
  * @returns {Array<{ sourceInFrame: number, sourceOutFrame: number, baseRate: number }>}
  */
 function applyWaitSpansToPieces(keptPieces, waitSpans, rampRate) {
-  /** @type {Array<{ sourceInFrame: number, sourceOutFrame: number, baseRate: number }>} */
+  /** @type {Array<{ startFrame?: number, sourceInFrame: number, sourceOutFrame: number, baseRate: number }>} */
   const out = [];
   for (const p of keptPieces) {
     let cursor = p.start;
@@ -78,6 +82,134 @@ function applyWaitSpansToPieces(keptPieces, waitSpans, rampRate) {
     }
   }
   return out;
+}
+
+/**
+ * Analyzes a 16-bit PCM WAV file in pure Node.js to extract active speech phrases
+ * and natural voiceover breath pauses (>= 170ms below -36 dBFS).
+ *
+ * @param {string} absWavPath
+ * @param {number} fps
+ * @param {number} fallbackFrames
+ * @returns {{
+ *   phrases: Array<{ startFrame: number, endFrame: number }>,
+ *   firstSpeechFrame: number,
+ *   lastSpeechFrame: number,
+ * }}
+ */
+export function detectWavSpeechIntervals(absWavPath, fps, fallbackFrames) {
+  const fallback = {
+    phrases: [{ startFrame: 0, endFrame: Math.max(1, fallbackFrames) }],
+    firstSpeechFrame: 0,
+    lastSpeechFrame: Math.max(1, fallbackFrames),
+  };
+
+  try {
+    if (!fs.existsSync(absWavPath) || path.extname(absWavPath).toLowerCase() !== ".wav") {
+      return fallback;
+    }
+    const buf = fs.readFileSync(absWavPath);
+    if (buf.length < 44 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") {
+      return fallback;
+    }
+
+    let sampleRate = 48_000;
+    let channels = 2;
+    let bitsPerSample = 16;
+    let audioFormat = 1;
+    let dataOffset = -1;
+    let dataSize = 0;
+
+    let offset = 12;
+    while (offset + 8 <= buf.length) {
+      const chunkId = buf.toString("ascii", offset, offset + 4);
+      const chunkSize = buf.readUInt32LE(offset + 4);
+      const payloadStart = offset + 8;
+      if (chunkId === "fmt " && chunkSize >= 16 && payloadStart + 16 <= buf.length) {
+        audioFormat = buf.readUInt16LE(payloadStart);
+        channels = Math.max(1, buf.readUInt16LE(payloadStart + 2));
+        sampleRate = Math.max(8000, buf.readUInt32LE(payloadStart + 4));
+        bitsPerSample = buf.readUInt16LE(payloadStart + 14);
+      } else if (chunkId === "data") {
+        dataOffset = payloadStart;
+        dataSize = Math.min(chunkSize, buf.length - payloadStart);
+        break;
+      }
+      offset = payloadStart + chunkSize + (chunkSize % 2);
+    }
+
+    if (audioFormat !== 1 || bitsPerSample !== 16 || dataOffset < 0 || dataSize < channels * 2) {
+      return fallback;
+    }
+
+    const bytesPerSampleFrame = channels * 2;
+    const totalSamples = Math.floor(dataSize / bytesPerSampleFrame);
+    const windowSamples = Math.max(1, Math.round(sampleRate * 0.01)); // 10ms RMS window
+    const numWindows = Math.max(1, Math.ceil(totalSamples / windowSamples));
+    const thresholdRms = 0.0158; // ~ -36 dBFS
+
+    const active = new Uint8Array(numWindows);
+    for (let w = 0; w < numWindows; w++) {
+      const sStart = w * windowSamples;
+      const sEnd = Math.min(totalSamples, sStart + windowSamples);
+      let sumSq = 0;
+      let count = 0;
+      for (let s = sStart; s < sEnd; s += 2) {
+        const byteIdx = dataOffset + s * bytesPerSampleFrame;
+        const sample = buf.readInt16LE(byteIdx) / 32768;
+        sumSq += sample * sample;
+        count++;
+      }
+      const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+      active[w] = rms >= thresholdRms ? 1 : 0;
+    }
+
+    // Bridge short consonant/word stops < 170ms (17 windows) while preserving natural breath pauses >= 170ms
+    const minPauseWindows = 17;
+    let gapRun = 0;
+    for (let w = 0; w < numWindows; w++) {
+      if (active[w] === 0) {
+        gapRun++;
+      } else {
+        if (gapRun > 0 && gapRun < minPauseWindows && w - gapRun > 0) {
+          for (let k = w - gapRun; k < w; k++) active[k] = 1;
+        }
+        gapRun = 0;
+      }
+    }
+
+    /** @type {Array<{ startFrame: number, endFrame: number }>} */
+    const phrases = [];
+    let inSpeech = false;
+    let phraseStartWin = 0;
+    for (let w = 0; w < numWindows; w++) {
+      if (active[w] === 1 && !inSpeech) {
+        inSpeech = true;
+        phraseStartWin = w;
+      } else if (active[w] === 0 && inSpeech) {
+        inSpeech = false;
+        const sf = Math.max(0, Math.floor(phraseStartWin * 0.01 * fps));
+        const ef = Math.max(sf + 1, Math.ceil(w * 0.01 * fps));
+        phrases.push({ startFrame: sf, endFrame: ef });
+      }
+    }
+    if (inSpeech) {
+      const sf = Math.max(0, Math.floor(phraseStartWin * 0.01 * fps));
+      const ef = Math.max(sf + 1, Math.min(fallbackFrames, Math.ceil(numWindows * 0.01 * fps)));
+      phrases.push({ startFrame: sf, endFrame: ef });
+    }
+
+    if (phrases.length === 0) {
+      return fallback;
+    }
+    return {
+      phrases,
+      firstSpeechFrame: phrases[0].startFrame,
+      lastSpeechFrame: phrases[phrases.length - 1].endFrame,
+    };
+  } catch {
+    return fallback;
+  }
 }
 
 const AUDIO_EXTENSIONS = [".wav", ".mp3", ".m4a", ".ogg"];
@@ -393,9 +525,17 @@ export async function assembleProject(options) {
         .sort((a, b) => a.startFrame - b.startFrame)
     : [];
 
-  // Intro, outro & explainer insert configs
+  // Hook, legacy intro, outro & explainer insert configs
+  const hookCfg =
+    storyboard.hook && typeof storyboard.hook === "object"
+      ? /** @type {Record<string, unknown>} */ (storyboard.hook)
+      : null;
+  const rawHookCuts = Array.isArray(hookCfg?.cuts) ? hookCfg.cuts : [];
+  const hasModularHook = rawHookCuts.length > 0;
+  const burnInCaptions = storyboard.burnInCaptions === true || (!hasModularHook && storyboard.burnInCaptions !== false);
+
   const introCfg =
-    storyboard.intro && typeof storyboard.intro === "object"
+    !hasModularHook && storyboard.intro && typeof storyboard.intro === "object"
       ? /** @type {Record<string, unknown>} */ (storyboard.intro)
       : {};
   const outroCfg =
@@ -403,6 +543,41 @@ export async function assembleProject(options) {
       ? /** @type {Record<string, unknown>} */ (storyboard.outro)
       : {};
   const cardTheme = storyboard.theme === "light" ? "light" : "dark";
+
+  /**
+   * Parsed fast-cut B-roll beats for Act 1 (`HookSequence`).
+   */
+  const parsedHookCuts = rawHookCuts
+    .filter((c) => c && typeof c === "object")
+    .map((c, idx) => {
+      const item = /** @type {Record<string, unknown>} */ (c);
+      const kb =
+        item.kenBurns && typeof item.kenBurns === "object"
+          ? /** @type {Record<string, unknown>} */ (item.kenBurns)
+          : {};
+      return {
+        id: typeof item.id === "string" ? item.id : `hook-cut-${idx + 1}`,
+        pixabayId:
+          typeof item.pixabayId === "number" || typeof item.pixabayId === "string" ? String(item.pixabayId) : "",
+        startSec: typeof item.startSec === "number" ? item.startSec : 0,
+        durationMs: typeof item.durationMs === "number" ? item.durationMs : 2500,
+        kicker: typeof item.kicker === "string" ? item.kicker : "",
+        headline: typeof item.headline === "string" ? item.headline : "",
+        subheadline: typeof item.subheadline === "string" ? item.subheadline : "",
+        narration: typeof item.narration === "string" ? item.narration : "",
+        basmalaArabic: typeof item.basmalaArabic === "string" ? item.basmalaArabic : undefined,
+        basmalaEnglish: typeof item.basmalaEnglish === "string" ? item.basmalaEnglish : undefined,
+        showLogo: item.showLogo === true,
+        kenBurns: {
+          fromScale: typeof kb.fromScale === "number" ? kb.fromScale : idx % 2 === 0 ? 1.0 : 1.075,
+          toScale: typeof kb.toScale === "number" ? kb.toScale : idx % 2 === 0 ? 1.08 : 1.01,
+          fromX: typeof kb.fromX === "number" ? kb.fromX : 0,
+          toX: typeof kb.toX === "number" ? kb.toX : idx % 2 === 0 ? -14 : 14,
+          fromY: typeof kb.fromY === "number" ? kb.fromY : 0,
+          toY: typeof kb.toY === "number" ? kb.toY : -6,
+        },
+      };
+    });
 
   const rawInserts = Array.isArray(storyboard.inserts) ? storyboard.inserts : [];
   /** @type {Array<{ id: string, beforeScene: string, kind: "explainer-card" | "broll", template: string, durationMs: number, kicker: string, headline: string, subheadline: string, narration: string, pixabayId: string, startSec: number, bgPixabayId: string }>} */
@@ -433,6 +608,20 @@ export async function assembleProject(options) {
   const brollSrcById = new Map();
   /** @type {Map<string, string>} */
   const bgVideoById = new Map();
+
+  for (const cut of parsedHookCuts) {
+    if (!cut.pixabayId) continue;
+    const rel = `media/broll/${cut.id}.mp4`;
+    const abs = path.join(projectOutDir, rel);
+    await ensurePixabayBroll({
+      pixabayId: cut.pixabayId,
+      startSec: cut.startSec,
+      durationSec: Math.max(3, Math.ceil(cut.durationMs / 1000) + 2),
+      outputMp4Path: abs,
+    });
+    brollSrcById.set(cut.id, rel);
+  }
+
   for (const ins of parsedInserts) {
     if (ins.kind === "broll" && ins.pixabayId) {
       const rel = `media/broll/${ins.id}.mp4`;
@@ -503,22 +692,27 @@ export async function assembleProject(options) {
 
   const enableClickSfx = audioCfg.clickSfx !== false;
   const enableTransitionSfx = audioCfg.transitionSfx !== false;
-  const clickVolume = typeof audioCfg.clickVolume === "number" ? audioCfg.clickVolume : 0.48;
-  const transitionVolume = typeof audioCfg.transitionVolume === "number" ? audioCfg.transitionVolume : 0.28;
-  const chimeVolume = typeof audioCfg.chimeVolume === "number" ? audioCfg.chimeVolume : 0.3;
+  const clickVolume = typeof audioCfg.clickVolume === "number" ? audioCfg.clickVolume : 0.24;
+  const transitionVolume = typeof audioCfg.transitionVolume === "number" ? audioCfg.transitionVolume : 0.16;
+  const chimeVolume = typeof audioCfg.chimeVolume === "number" ? audioCfg.chimeVolume : 0.24;
   const enableAmbientPad = audioCfg.ambientPad !== false;
-  const musicVolume = typeof audioCfg.musicVolume === "number" ? audioCfg.musicVolume : 0.14;
-  const musicDuckVolume = typeof audioCfg.musicDuckVolume === "number" ? audioCfg.musicDuckVolume : 0.045;
+  const musicVolume = typeof audioCfg.musicVolume === "number" ? audioCfg.musicVolume : 0.16;
+  const musicDuckVolume = typeof audioCfg.musicDuckVolume === "number" ? audioCfg.musicDuckVolume : 0.048;
 
   const optionalAudio = stageOptionalAudioAssets({
     assetsDir: scenario.assetsDir,
     projectOutDir,
   });
 
-  // Step 1 (Audio-first): Gather every narration prompt in playback order, synthesize & measure exact WAV durations.
+  // Step 1 (Audio-first): Gather every narration prompt in playback order, synthesize, and detect exact speech/pause intervals.
   /** @type {Array<{ id: string, text: string }>} */
   const ttsQueue = [];
-  if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
+  for (const cut of parsedHookCuts) {
+    if (cut.narration.trim()) {
+      ttsQueue.push({ id: cut.id, text: cut.narration.trim() });
+    }
+  }
+  if (!hasModularHook && typeof introCfg.narration === "string" && introCfg.narration.trim()) {
     ttsQueue.push({ id: "intro", text: introCfg.narration.trim() });
   }
   for (const scene of sceneEvents) {
@@ -547,7 +741,14 @@ export async function assembleProject(options) {
     ttsQueue.push({ id: "outro", text: outroCfg.narration.trim() });
   }
 
-  /** @type {Map<string, { relPath: string, durationFrames: number }>} */
+  /**
+   * @type {Map<string, {
+   *   relPath: string,
+   *   durationFrames: number,
+   *   speechPhrases: Array<{ startFrame: number, endFrame: number }>,
+   *   activeSpanFrames: number,
+   * }>}
+   */
   const voById = new Map();
   for (let idx = 0; idx < ttsQueue.length; idx++) {
     const cue = ttsQueue[idx];
@@ -579,39 +780,64 @@ export async function assembleProject(options) {
     }
 
     if (!voRelPath) continue;
-    const durationFrames = await probeDurationFrames(path.join(projectOutDir, voRelPath), fps, 2500);
-    voById.set(cue.id, { relPath: voRelPath, durationFrames });
+    const absWavPath = path.join(projectOutDir, voRelPath);
+    const durationFrames = await probeDurationFrames(absWavPath, fps, 2400);
+    const speech = detectWavSpeechIntervals(absWavPath, fps, durationFrames);
+    voById.set(cue.id, {
+      relPath: voRelPath,
+      durationFrames,
+      speechPhrases: speech.phrases,
+      activeSpanFrames: Math.max(1, speech.lastSpeechFrame),
+    });
   }
 
-  // Step 2: Size intro card cleanly to encompass intro VO
-  const baseIntroFrames = msToFrames(typeof introCfg.durationMs === "number" ? introCfg.durationMs : 2800);
+  // Step 2: Size intro / hook & outro cleanly around detected VO speech + natural breath pauses
+  const baseIntroFrames = hasModularHook
+    ? 0
+    : msToFrames(typeof introCfg.durationMs === "number" ? introCfg.durationMs : 2800);
   const introVo = voById.get("intro");
   const introFrames =
-    baseIntroFrames > 0 ? Math.max(baseIntroFrames, introVo ? introVo.durationFrames + msToFrames(480) : 0) : 0;
+    baseIntroFrames > 0 ? Math.max(baseIntroFrames, introVo ? introVo.activeSpanFrames + msToFrames(420) : 0) : 0;
 
-  const baseOutroFrames = msToFrames(typeof outroCfg.durationMs === "number" ? outroCfg.durationMs : 3000);
+  const baseOutroFrames = msToFrames(typeof outroCfg.durationMs === "number" ? outroCfg.durationMs : 6000);
   const outroVo = voById.get("outro");
   const outroFrames =
-    baseOutroFrames > 0 ? Math.max(baseOutroFrames, outroVo ? outroVo.durationFrames + msToFrames(520) : 0) : 0;
+    baseOutroFrames > 0 ? Math.max(baseOutroFrames, outroVo ? outroVo.activeSpanFrames + msToFrames(1100) : 0) : 0;
 
-  /** @type {Array<{ id: string, kind: string, src?: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame?: number, sourceOutFrame?: number, playbackRate?: number, headline?: string, subheadline?: string, cta?: string, theme?: string, template?: string, basmalaArabic?: string, basmalaEnglish?: string }>} */
   const v1Clips = [];
-  /** @type {Array<{ id: string, label: string, frame: number, tMs: number }>} */
   const markers = [];
-  /** @type {Array<{ id: string, startFrame: number, endFrame: number, title: string, subtitle: string, position: string, kicker?: string, bullets?: string[], bgVideoSrc?: string, catalogGrid?: boolean }>} */
   const v2Clips = [];
-  /** @type {Array<{ id: string, startFrame: number, endFrame: number, text: string }>} */
   const v3Clips = [];
-  /** @type {Array<{ startFrame: number, endFrame: number, text: string }>} */
   const srtCues = [];
-  /** @type {Array<{ id: string, src: string, startFrame: number, endFrame: number, volume: number }>} */
   const a1Clips = [];
-  /** @type {Array<{ sourceInFrame: number, sourceOutFrame: number, timelineStartFrame: number, timelineEndFrame: number, playbackRate: number }>} */
+  /** @type {Array<{ startFrame: number, endFrame: number }>} */
+  const speechIntervals = [];
   const mappedSegments = [];
-  /** @type {Array<{ id: string, template: string, timelineStartFrame: number, timelineEndFrame: number }>} */
   const placedInserts = [];
-  /** @type {Map<string, { startFrame: number, endFrame: number }>} */
   const sceneTimelineBounds = new Map();
+
+  const recordVoOnTimeline = (id, vo, voStartFrame, captionText) => {
+    a1Clips.push({
+      id,
+      src: vo.relPath,
+      startFrame: voStartFrame,
+      endFrame: voStartFrame + vo.durationFrames,
+      volume: 1.0,
+    });
+    for (const ph of vo.speechPhrases) {
+      speechIntervals.push({
+        startFrame: voStartFrame + ph.startFrame,
+        endFrame: voStartFrame + ph.endFrame,
+      });
+    }
+    if (captionText && captionText.trim()) {
+      srtCues.push({
+        startFrame: voStartFrame + (vo.speechPhrases[0]?.startFrame ?? 0),
+        endFrame: voStartFrame + vo.activeSpanFrames,
+        text: captionText.trim(),
+      });
+    }
+  };
 
   const parseInfoTiles = (raw) =>
     Array.isArray(raw)
@@ -625,7 +851,66 @@ export async function assembleProject(options) {
       : undefined;
 
   let tlCursor = 0;
-  if (introFrames > 0) {
+
+  // Act 1A: Modular 2-to-3s Hook Sequence synced strictly to VO pause boundaries
+  const assembledHookCuts = [];
+  if (hasModularHook) {
+    for (let idx = 0; idx < parsedHookCuts.length; idx++) {
+      const cut = parsedHookCuts[idx];
+      const cutVo = voById.get(cut.id);
+      const leadFrames = msToFrames(idx === 0 ? 90 : 60);
+      const pauseTailFrames = msToFrames(160);
+      const cutFrames = cutVo
+        ? Math.max(msToFrames(1850), leadFrames + cutVo.activeSpanFrames + pauseTailFrames)
+        : msToFrames(cut.durationMs);
+
+      const cutStart = tlCursor;
+      const cutEnd = tlCursor + cutFrames;
+      const brollSrc = brollSrcById.get(cut.id) ?? "";
+
+      v1Clips.push({
+        id: cut.id,
+        kind: "broll",
+        src: brollSrc,
+        kicker: cut.kicker,
+        headline: cut.headline,
+        subheadline: cut.subheadline,
+        basmalaArabic: cut.basmalaArabic,
+        basmalaEnglish: cut.basmalaEnglish,
+        timelineStartFrame: cutStart,
+        timelineEndFrame: cutEnd,
+      });
+
+      assembledHookCuts.push({
+        id: cut.id,
+        src: brollSrc,
+        startFrame: cutStart,
+        endFrame: cutEnd,
+        kicker: cut.kicker || undefined,
+        headline: cut.headline,
+        subheadline: cut.subheadline || undefined,
+        basmalaArabic: cut.basmalaArabic,
+        basmalaEnglish: cut.basmalaEnglish,
+        showLogo: cut.showLogo || undefined,
+        kenBurns: cut.kenBurns,
+      });
+
+      markers.push({
+        id: cut.id,
+        label: cut.headline || `Hook ${idx + 1}`,
+        frame: cutStart,
+        tMs: framesToMs(cutStart),
+      });
+
+      if (cutVo) {
+        recordVoOnTimeline(`vo-${cut.id}`, cutVo, cutStart + leadFrames, cut.narration);
+      } else if (cut.narration.trim()) {
+        srtCues.push({ startFrame: cutStart, endFrame: cutEnd, text: cut.narration.trim() });
+      }
+
+      tlCursor = cutEnd;
+    }
+  } else if (introFrames > 0) {
     v1Clips.push({
       id: "intro-card",
       kind: "intro-card",
@@ -644,34 +929,25 @@ export async function assembleProject(options) {
     });
     if (introVo) {
       const voStart = Math.min(Math.max(0, introFrames - 10), msToFrames(240));
-      a1Clips.push({
-        id: "vo-intro",
-        src: introVo.relPath,
-        startFrame: voStart,
-        endFrame: voStart + introVo.durationFrames,
-        volume: 1.0,
-      });
-      if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
-        srtCues.push({
-          startFrame: voStart,
-          endFrame: voStart + introVo.durationFrames,
-          text: introCfg.narration.trim(),
-        });
-      }
+      recordVoOnTimeline(
+        "vo-intro",
+        introVo,
+        voStart,
+        typeof introCfg.narration === "string" ? introCfg.narration : "",
+      );
     } else if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
-      srtCues.push({
-        startFrame: 0,
-        endFrame: introFrames,
-        text: introCfg.narration.trim(),
-      });
+      srtCues.push({ startFrame: 0, endFrame: introFrames, text: introCfg.narration.trim() });
     }
     tlCursor = introFrames;
   }
 
+  const showcaseStartFrame = tlCursor;
+  const showcaseTransitionFrames = msToFrames(300); // 18 frames @ 60fps for @remotion/transitions
+
   let captureIdx = 0;
   const emitExplainerInsert = (ins) => {
     const insVo = voById.get(ins.id);
-    const insFrames = Math.max(msToFrames(ins.durationMs), insVo ? insVo.durationFrames + msToFrames(440) : 0);
+    const insFrames = Math.max(msToFrames(ins.durationMs), insVo ? insVo.activeSpanFrames + msToFrames(400) : 0);
     const insStart = tlCursor;
     const insEnd = tlCursor + insFrames;
     if (ins.kind === "broll") {
@@ -710,33 +986,17 @@ export async function assembleProject(options) {
       tMs: framesToMs(insStart),
     });
     if (insVo) {
-      const voStart = insStart + msToFrames(180);
-      a1Clips.push({
-        id: `vo-${ins.id}`,
-        src: insVo.relPath,
-        startFrame: voStart,
-        endFrame: voStart + insVo.durationFrames,
-        volume: 1.0,
-      });
-      if (ins.narration.trim()) {
-        srtCues.push({
-          startFrame: voStart,
-          endFrame: voStart + insVo.durationFrames,
-          text: ins.narration.trim(),
-        });
-      }
+      recordVoOnTimeline(`vo-${ins.id}`, insVo, insStart + msToFrames(160), ins.narration);
     } else if (ins.narration.trim()) {
-      srtCues.push({
-        startFrame: insStart,
-        endFrame: insEnd,
-        text: ins.narration.trim(),
-      });
+      srtCues.push({ startFrame: insStart, endFrame: insEnd, text: ins.narration.trim() });
     }
     tlCursor = insEnd;
   };
 
-  // Step 3: Walk each scene in order, hard-cut `cut` spans, and sync clip pacing to its VO length
+  // Step 3: Act 2 (`BrowserShowcase`) — sync every scene strictly to its VO speech + natural breath pause
   const emittedInsertIds = new Set();
+  const assembledShowcaseScenes = [];
+
   for (let i = 0; i < sceneEvents.length; i++) {
     const scene = sceneEvents[i];
     for (const ins of parsedInserts) {
@@ -763,17 +1023,24 @@ export async function assembleProject(options) {
     );
 
     const sceneVo = voById.get(scene.id);
-    const minTargetFrames = sceneVo ? sceneVo.durationFrames + msToFrames(340) : Math.round(baseTimelineFrames);
-    const maxTargetFrames = sceneVo ? minTargetFrames + msToFrames(550) : Math.round(baseTimelineFrames);
+    const voLeadFrames = msToFrames(140);
+    const voBreathTailFrames = msToFrames(340);
+    const minTargetFrames = sceneVo
+      ? voLeadFrames + sceneVo.activeSpanFrames + voBreathTailFrames
+      : Math.round(baseTimelineFrames);
+    const maxTargetFrames = sceneVo ? minTargetFrames + msToFrames(260) : Math.round(baseTimelineFrames);
 
     let tempoScale = 1.0;
     if (sceneVo && baseTimelineFrames < minTargetFrames && baseTimelineFrames > 0) {
       tempoScale = Math.max(0.55, baseTimelineFrames / minTargetFrames);
     } else if (sceneVo && baseTimelineFrames > maxTargetFrames) {
-      tempoScale = Math.min(1.45, baseTimelineFrames / (minTargetFrames + msToFrames(320)));
+      tempoScale = Math.min(2.6, baseTimelineFrames / (minTargetFrames + msToFrames(80)));
     }
 
     const sceneStartFrame = tlCursor;
+    /** @type {Array<{ id: string, kind: "video", src: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame: number, sourceOutFrame: number, playbackRate: number }>} */
+    const sceneClips = [];
+
     for (const s of baseSegs) {
       const rawRate = s.baseRate * tempoScale;
       const effectiveRate = Math.abs(rawRate - 1) <= 0.04 ? 1 : Number(rawRate.toFixed(3));
@@ -788,7 +1055,8 @@ export async function assembleProject(options) {
         playbackRate: effectiveRate,
       });
       captureIdx++;
-      v1Clips.push({
+      /** @type {{ id: string, kind: "video", src: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame: number, sourceOutFrame: number, playbackRate: number }} */
+      const vClip = {
         id: `capture-${captureIdx}`,
         kind: "video",
         src: "media/raw/capture.mp4",
@@ -797,11 +1065,12 @@ export async function assembleProject(options) {
         sourceInFrame: s.sourceInFrame,
         sourceOutFrame: s.sourceOutFrame,
         playbackRate: effectiveRate,
-      });
+      };
+      v1Clips.push(vClip);
+      sceneClips.push(vClip);
       tlCursor = clipEnd;
     }
 
-    // If capped 0.55x slow-mo still fell slightly short of VO duration, gently repeat settled tail frames
     let guardIter = 0;
     while (sceneVo && tlCursor - sceneStartFrame < minTargetFrames && guardIter < 12) {
       guardIter++;
@@ -816,7 +1085,8 @@ export async function assembleProject(options) {
       const clipStart = tlCursor;
       const clipEnd = tlCursor + holdDur;
       captureIdx++;
-      v1Clips.push({
+      /** @type {{ id: string, kind: "video", src: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame: number, sourceOutFrame: number, playbackRate: number }} */
+      const holdClip = {
         id: `capture-${captureIdx}`,
         kind: "video",
         src: "media/raw/capture.mp4",
@@ -825,11 +1095,14 @@ export async function assembleProject(options) {
         sourceInFrame: tailIn,
         sourceOutFrame: tailOut,
         playbackRate: roundedRate,
-      });
+      };
+      v1Clips.push(holdClip);
+      sceneClips.push(holdClip);
       tlCursor = clipEnd;
     }
 
     const sceneEndFrame = tlCursor;
+    const sceneDuration = Math.max(1, sceneEndFrame - sceneStartFrame);
     sceneTimelineBounds.set(scene.id, { startFrame: sceneStartFrame, endFrame: sceneEndFrame });
     markers.push({
       id: scene.id,
@@ -838,18 +1111,22 @@ export async function assembleProject(options) {
       tMs: framesToMs(sceneStartFrame),
     });
 
+    const sbScene = storyboardScenes[scene.id] ?? {};
+    const captionText =
+      typeof sbScene.caption === "string"
+        ? sbScene.caption
+        : typeof sbScene.narration === "string"
+          ? sbScene.narration
+          : typeof scene.narration === "string"
+            ? scene.narration
+            : "";
+
     if (sceneVo) {
-      const voStart = sceneStartFrame + msToFrames(160);
-      a1Clips.push({
-        id: `vo-${scene.id}`,
-        src: sceneVo.relPath,
-        startFrame: voStart,
-        endFrame: voStart + sceneVo.durationFrames,
-        volume: 1.0,
-      });
+      recordVoOnTimeline(`vo-${scene.id}`, sceneVo, sceneStartFrame + voLeadFrames, captionText);
+    } else if (captionText) {
+      srtCues.push({ startFrame: sceneStartFrame, endFrame: sceneEndFrame, text: captionText });
     }
 
-    const sbScene = storyboardScenes[scene.id] ?? {};
     const calloutCfg = sbScene.callout ?? scene.callout;
     const bullets = Array.isArray(sbScene.bullets)
       ? sbScene.bullets.filter((b) => typeof b === "string" && b.trim())
@@ -857,17 +1134,19 @@ export async function assembleProject(options) {
     const kicker = typeof sbScene.kicker === "string" ? sbScene.kicker : undefined;
     const sceneBgSrc = cardBgById.get(scene.id);
     const catalogGrid = sbScene.catalogGrid === true ? true : undefined;
-    if ((calloutCfg || bullets || kicker) && sceneEndFrame - sceneStartFrame >= Math.round(fps * 0.4)) {
-      const title =
-        typeof calloutCfg === "string"
-          ? calloutCfg
-          : calloutCfg && typeof calloutCfg === "object" && typeof calloutCfg.title === "string"
-            ? calloutCfg.title
-            : scene.label;
-      const subtitle =
-        typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.subtitle === "string"
-          ? calloutCfg.subtitle
-          : "";
+
+    const calloutTitle =
+      typeof calloutCfg === "string"
+        ? calloutCfg
+        : calloutCfg && typeof calloutCfg === "object" && typeof calloutCfg.title === "string"
+          ? calloutCfg.title
+          : scene.label;
+    const calloutSubtitle =
+      typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.subtitle === "string"
+        ? calloutCfg.subtitle
+        : "";
+
+    if ((calloutCfg || bullets || kicker) && sceneDuration >= Math.round(fps * 0.4)) {
       const position =
         typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.position === "string"
           ? calloutCfg.position
@@ -875,12 +1154,9 @@ export async function assembleProject(options) {
       v2Clips.push({
         id: `callout-${scene.id}`,
         startFrame: sceneStartFrame,
-        endFrame: Math.max(
-          sceneStartFrame + 1,
-          sceneEndFrame - Math.min(8, Math.floor((sceneEndFrame - sceneStartFrame) / 4)),
-        ),
-        title,
-        subtitle,
+        endFrame: Math.max(sceneStartFrame + 1, sceneEndFrame - Math.min(8, Math.floor(sceneDuration / 4))),
+        title: calloutTitle,
+        subtitle: calloutSubtitle,
         position,
         kicker,
         bullets,
@@ -889,30 +1165,76 @@ export async function assembleProject(options) {
       });
     }
 
-    const captionText =
-      typeof sbScene.caption === "string"
-        ? sbScene.caption
-        : typeof scene.narration === "string"
-          ? scene.narration
-          : "";
-    if (captionText && sceneEndFrame - sceneStartFrame >= Math.round(fps * 0.4)) {
-      const capStart = sceneStartFrame;
-      const capEnd = Math.max(
-        sceneStartFrame + 1,
-        sceneEndFrame - Math.min(6, Math.floor((sceneEndFrame - sceneStartFrame) / 5)),
-      );
+    if (burnInCaptions && captionText && sceneDuration >= Math.round(fps * 0.4)) {
+      const capEnd = Math.max(sceneStartFrame + 1, sceneEndFrame - Math.min(6, Math.floor(sceneDuration / 5)));
       v3Clips.push({
         id: `caption-${scene.id}`,
-        startFrame: capStart,
+        startFrame: sceneStartFrame,
         endFrame: capEnd,
         text: captionText,
       });
-      srtCues.push({
-        startFrame: sceneVo ? sceneStartFrame + msToFrames(160) : capStart,
-        endFrame: sceneVo ? sceneStartFrame + msToFrames(160) + sceneVo.durationFrames : capEnd,
-        text: captionText,
-      });
     }
+
+    // Parse unlocked 2D damped-spring camera keyframes for this scene
+    /** @type {Array<{ frame: number, scale: number, focusX: number, focusY: number }>} */
+    const sceneCamKeyframes = [];
+    if (Array.isArray(sbScene.cameraKeyframes) && sbScene.cameraKeyframes.length > 0) {
+      for (const rawKf of sbScene.cameraKeyframes) {
+        if (!rawKf || typeof rawKf !== "object") continue;
+        const kf = /** @type {Record<string, unknown>} */ (rawKf);
+        const offsetPct = typeof kf.offsetPct === "number" ? Math.max(0, Math.min(1, kf.offsetPct)) : 0;
+        const scale = typeof kf.scale === "number" ? Math.max(1, kf.scale) : 1;
+        const fx = typeof kf.focusX === "number" ? Math.max(0, Math.min(width, kf.focusX)) : width / 2;
+        const fy = typeof kf.focusY === "number" ? Math.max(0, Math.min(height, kf.focusY)) : height / 2;
+        sceneCamKeyframes.push({
+          frame: Math.round(offsetPct * sceneDuration),
+          scale,
+          focusX: Math.round(fx),
+          focusY: Math.round(fy),
+        });
+      }
+    } else if (sbScene.zoom && typeof sbScene.zoom === "object") {
+      const z = /** @type {Record<string, unknown>} */ (sbScene.zoom);
+      const scale = typeof z.scale === "number" && z.scale >= 1 ? z.scale : 1;
+      let fx = width / 2;
+      let fy = height / 2;
+      if (z.focus === "lastClick") {
+        const sceneEndMs = i + 1 < sceneEvents.length ? sceneEvents[i + 1].tMs : rawDurationMs;
+        const chosen = clickEvents.find((c) => c.tMs >= scene.tMs && c.tMs <= sceneEndMs);
+        if (chosen) {
+          fx = chosen.x;
+          fy = chosen.y;
+        }
+      } else if (z.focus && typeof z.focus === "object") {
+        const custom = /** @type {{ x?: number, y?: number }} */ (z.focus);
+        if (typeof custom.x === "number") fx = custom.x;
+        if (typeof custom.y === "number") fy = custom.y;
+      }
+      sceneCamKeyframes.push({ frame: 0, scale, focusX: Math.round(fx), focusY: Math.round(fy) });
+    }
+    if (sceneCamKeyframes.length === 0) {
+      sceneCamKeyframes.push({ frame: 0, scale: 1, focusX: Math.round(width / 2), focusY: Math.round(height / 2) });
+    }
+
+    assembledShowcaseScenes.push({
+      id: scene.id,
+      startFrame: sceneStartFrame,
+      endFrame: sceneEndFrame,
+      browserUrl:
+        typeof sbScene.browserUrl === "string" ? sbScene.browserUrl : `modelscript.org/studio · ${scene.label}`,
+      statusBadge: typeof sbScene.statusBadge === "string" ? sbScene.statusBadge : "WASM · 4/4 Formal Gates",
+      transition: sbScene.transition === "slide-right" ? "slide-right" : "fade",
+      topCropPx: typeof sbScene.topCropPx === "number" ? sbScene.topCropPx : 0,
+      kicker,
+      calloutTitle,
+      calloutSubtitle,
+      clips: sceneClips.map((c) => ({
+        ...c,
+        localStartFrame: c.timelineStartFrame - sceneStartFrame,
+        localEndFrame: c.timelineEndFrame - sceneStartFrame,
+      })),
+      cameraKeyframes: sceneCamKeyframes,
+    });
   }
 
   for (const ins of parsedInserts) {
@@ -923,34 +1245,51 @@ export async function assembleProject(options) {
   }
 
   const videoEndFrame = tlCursor;
+  /** @type {Record<string, unknown> | undefined} */
+  let assembledOutro;
   if (outroFrames > 0) {
+    const outroHeadline =
+      typeof outroCfg.headline === "string" ? outroCfg.headline : "Democratizing Physical AI. Proved by Physics.";
+    const outroSubheadline = typeof outroCfg.subheadline === "string" ? outroCfg.subheadline : undefined;
+    const outroCta = typeof outroCfg.cta === "string" ? outroCfg.cta : "modelscript.org";
+
     v1Clips.push({
       id: "outro-card",
       kind: "outro-card",
       timelineStartFrame: videoEndFrame,
       timelineEndFrame: videoEndFrame + outroFrames,
-      headline: typeof outroCfg.headline === "string" ? outroCfg.headline : "Try ModelScript Today",
-      cta: typeof outroCfg.cta === "string" ? outroCfg.cta : "modelscript.org",
+      headline: outroHeadline,
+      subheadline: outroSubheadline,
+      cta: outroCta,
       bgVideoSrc: cardBgById.get("outro"),
       infoTiles: parseInfoTiles(outroCfg.infoTiles),
       theme: cardTheme,
     });
+
+    assembledOutro = {
+      startFrame: videoEndFrame,
+      endFrame: videoEndFrame + outroFrames,
+      headline: outroHeadline,
+      subheadline: outroSubheadline,
+      cta: outroCta,
+      bgVideoSrc: cardBgById.get("outro"),
+      infoTiles: parseInfoTiles(outroCfg.infoTiles),
+    };
+
+    markers.push({
+      id: "outro",
+      label: outroHeadline,
+      frame: videoEndFrame,
+      tMs: framesToMs(videoEndFrame),
+    });
+
     if (outroVo) {
-      const voStart = videoEndFrame + msToFrames(200);
-      a1Clips.push({
-        id: "vo-outro",
-        src: outroVo.relPath,
-        startFrame: voStart,
-        endFrame: voStart + outroVo.durationFrames,
-        volume: 1.0,
-      });
-      if (typeof outroCfg.narration === "string" && outroCfg.narration.trim()) {
-        srtCues.push({
-          startFrame: voStart,
-          endFrame: voStart + outroVo.durationFrames,
-          text: outroCfg.narration.trim(),
-        });
-      }
+      recordVoOnTimeline(
+        "vo-outro",
+        outroVo,
+        videoEndFrame + msToFrames(180),
+        typeof outroCfg.narration === "string" ? outroCfg.narration : "",
+      );
     } else if (typeof outroCfg.narration === "string" && outroCfg.narration.trim()) {
       srtCues.push({
         startFrame: videoEndFrame,
@@ -962,13 +1301,6 @@ export async function assembleProject(options) {
   }
   const totalFrames = Math.max(1, tlCursor);
 
-  /**
-   * Maps a raw capture timestamp inside a kept segment to its exact timeline frame,
-   * or `null` if the timestamp fell inside a cut span.
-   *
-   * @param {number} sourceMs
-   * @returns {number | null}
-   */
   /** @param {number} sourceMs */
   const mapKeptSourceMsToTimelineFrame = (sourceMs) => {
     const srcFrame = Math.max(0, Math.min(rawTotalFrames, msToFrames(sourceMs)));
@@ -982,26 +1314,42 @@ export async function assembleProject(options) {
     return null;
   };
 
-  // A2: Multi-layer UI SFX (clicks, whooshes, chimes) synced strictly to kept frames
+  // A2: Subtle Linear-grade UI SFX (pitch-varied clicks, transition air cushions, verification pass tick, chime)
   const clickSfxRel = enableClickSfx ? resolveClickSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
   const whooshSfxRel = enableTransitionSfx ? resolveWhooshSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
+  const passSfxRel = enableTransitionSfx ? resolvePassTickSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
   const chimeSfxRel = enableTransitionSfx ? resolveChimeSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
 
   const clickDurationFrames = clickSfxRel
-    ? await probeDurationFrames(path.join(projectOutDir, clickSfxRel), fps, 60)
-    : 4;
+    ? await probeDurationFrames(path.join(projectOutDir, clickSfxRel), fps, 40)
+    : 3;
   const whooshDurationFrames = whooshSfxRel
-    ? await probeDurationFrames(path.join(projectOutDir, whooshSfxRel), fps, 320)
-    : 20;
+    ? await probeDurationFrames(path.join(projectOutDir, whooshSfxRel), fps, 260)
+    : 16;
+  const passDurationFrames = passSfxRel
+    ? await probeDurationFrames(path.join(projectOutDir, passSfxRel), fps, 280)
+    : 18;
   const chimeDurationFrames = chimeSfxRel
     ? await probeDurationFrames(path.join(projectOutDir, chimeSfxRel), fps, 850)
     : 50;
 
-  /** @type {Array<{ id: string, src: string, startFrame: number, endFrame: number, volume: number }>} */
+  /** @type {Array<{ id: string, src: string, startFrame: number, endFrame: number, volume: number, playbackRate?: number }>} */
   const a2Clips = [];
 
   if (chimeSfxRel) {
-    if (introFrames > 0) {
+    if (assembledHookCuts.length > 0) {
+      const revealCut = assembledHookCuts.find((c) => c.showLogo) ?? assembledHookCuts[0];
+      if (revealCut) {
+        const f = revealCut.startFrame + msToFrames(80);
+        a2Clips.push({
+          id: "chime-hook-reveal",
+          src: chimeSfxRel,
+          startFrame: f,
+          endFrame: Math.min(totalFrames, f + chimeDurationFrames),
+          volume: chimeVolume * 0.85,
+        });
+      }
+    } else if (introFrames > 0) {
       const introChimeFrame = msToFrames(120);
       a2Clips.push({
         id: "chime-intro",
@@ -1012,7 +1360,7 @@ export async function assembleProject(options) {
       });
     }
     if (outroFrames > 0) {
-      const outroChimeFrame = Math.min(totalFrames - 1, videoEndFrame + msToFrames(120));
+      const outroChimeFrame = Math.min(totalFrames - 1, videoEndFrame + msToFrames(100));
       a2Clips.push({
         id: "chime-outro",
         src: chimeSfxRel,
@@ -1024,32 +1372,39 @@ export async function assembleProject(options) {
   }
 
   if (whooshSfxRel) {
-    if (introFrames > msToFrames(1800)) {
-      const slideOutFrame = Math.round(introFrames * 0.16);
+    // Subtle air cushions on fast Hook B-roll cuts & Hook -> Showcase entrance
+    for (let idx = 1; idx < assembledHookCuts.length; idx++) {
+      const cut = assembledHookCuts[idx];
+      const f = Math.max(0, cut.startFrame - msToFrames(60));
       a2Clips.push({
-        id: "whoosh-logo-slide-out",
+        id: `whoosh-hook-${idx + 1}`,
         src: whooshSfxRel,
-        startFrame: slideOutFrame,
-        endFrame: Math.min(totalFrames, slideOutFrame + whooshDurationFrames),
-        volume: transitionVolume * 0.72,
-      });
-      const slideInFrame = Math.round(introFrames * 0.72);
-      a2Clips.push({
-        id: "whoosh-logo-slide-in",
-        src: whooshSfxRel,
-        startFrame: slideInFrame,
-        endFrame: Math.min(totalFrames, slideInFrame + whooshDurationFrames),
-        volume: transitionVolume * 0.72,
+        startFrame: f,
+        endFrame: Math.min(totalFrames, f + whooshDurationFrames),
+        volume: Number((transitionVolume * 0.62).toFixed(4)),
+        playbackRate: Number((0.96 + (idx % 3) * 0.04).toFixed(3)),
       });
     }
-    if (introFrames > msToFrames(200)) {
-      const f = introFrames - msToFrames(120);
+    if (assembledShowcaseScenes.length > 0 && showcaseStartFrame > 0) {
+      const f = Math.max(0, showcaseStartFrame - msToFrames(80));
       a2Clips.push({
-        id: "whoosh-intro-exit",
+        id: "whoosh-showcase-enter",
         src: whooshSfxRel,
         startFrame: f,
         endFrame: Math.min(totalFrames, f + whooshDurationFrames),
         volume: transitionVolume,
+      });
+    }
+    for (let idx = 1; idx < assembledShowcaseScenes.length; idx++) {
+      const sc = assembledShowcaseScenes[idx];
+      const f = Math.max(0, sc.startFrame - Math.round(showcaseTransitionFrames * 0.5));
+      a2Clips.push({
+        id: `whoosh-transition-${sc.id}`,
+        src: whooshSfxRel,
+        startFrame: f,
+        endFrame: Math.min(totalFrames, f + whooshDurationFrames),
+        volume: Number((transitionVolume * 0.85).toFixed(4)),
+        playbackRate: Number((0.95 + (idx % 3) * 0.05).toFixed(3)),
       });
     }
     for (const ins of placedInserts) {
@@ -1059,7 +1414,7 @@ export async function assembleProject(options) {
         src: whooshSfxRel,
         startFrame: enterF,
         endFrame: Math.min(totalFrames, enterF + whooshDurationFrames),
-        volume: transitionVolume * 0.85,
+        volume: Number((transitionVolume * 0.85).toFixed(4)),
       });
     }
     scrollEvents.forEach((scroll, idx) => {
@@ -1070,21 +1425,40 @@ export async function assembleProject(options) {
         src: whooshSfxRel,
         startFrame: f,
         endFrame: Math.min(totalFrames, f + whooshDurationFrames),
-        volume: transitionVolume * 0.85,
+        volume: Number((transitionVolume * 0.7).toFixed(4)),
       });
     });
   }
 
+  // Subtle crystalline verification harmonic when formal RLVR gates pass in Scene 2
+  if (passSfxRel) {
+    const rlvrScene = assembledShowcaseScenes.find((s) => s.id === "anti-hack-rlvr");
+    if (rlvrScene) {
+      const passFrame = rlvrScene.startFrame + Math.round((rlvrScene.endFrame - rlvrScene.startFrame) * 0.72);
+      a2Clips.push({
+        id: "pass-tick-rlvr",
+        src: passSfxRel,
+        startFrame: passFrame,
+        endFrame: Math.min(totalFrames, passFrame + passDurationFrames),
+        volume: 0.16,
+      });
+    }
+  }
+
   if (clickSfxRel) {
+    const clickRates = [0.96, 1.0, 1.04, 0.98, 1.02];
+    let lastClickFrame = -999;
     clickEvents.forEach((click, idx) => {
       const frame = mapKeptSourceMsToTimelineFrame(click.tMs);
-      if (frame === null) return;
+      if (frame === null || frame - lastClickFrame < 8) return;
+      lastClickFrame = frame;
       a2Clips.push({
         id: `click-${idx + 1}`,
         src: clickSfxRel,
         startFrame: frame,
         endFrame: Math.min(totalFrames, frame + clickDurationFrames),
         volume: clickVolume,
+        playbackRate: clickRates[idx % clickRates.length],
       });
     });
   }
@@ -1102,7 +1476,6 @@ export async function assembleProject(options) {
         })
       : null);
 
-  /** @type {Array<{ id: string, src: string, startFrame: number, endFrame: number, volume: number, duckVolume: number }>} */
   const a3Clips = [];
   if (musicRel) {
     const musicDurationFrames = Math.min(
@@ -1119,68 +1492,34 @@ export async function assembleProject(options) {
     });
   }
 
-  // Camera zoom keyframes driven by scene zoom specs + Playwright click coordinates.
-  /** @type {Array<{ frame: number, scale: number, focusX: number, focusY: number }>} */
+  // Global cameraKeyframes (unlocked X & Y!) for backward compatibility alongside per-scene cameraKeyframes
   const cameraKeyframes = [
     {
-      frame: introFrames,
+      frame: showcaseStartFrame,
       scale: 1,
       focusX: Math.round(width / 2),
       focusY: Math.round(height / 2),
     },
   ];
-
-  for (let i = 0; i < sceneEvents.length; i++) {
-    const scene = sceneEvents[i];
-    const sbScene = storyboardScenes[scene.id] ?? {};
-    const zoomCfg =
-      sbScene.zoom && typeof sbScene.zoom === "object"
-        ? /** @type {Record<string, unknown>} */ (sbScene.zoom)
-        : scene.zoom && typeof scene.zoom === "object"
-          ? /** @type {Record<string, unknown>} */ (scene.zoom)
-          : null;
-
-    if (!zoomCfg) continue;
-    const scale = typeof zoomCfg.scale === "number" && zoomCfg.scale >= 1 ? zoomCfg.scale : 1;
-    let focusX = width / 2;
-    let focusY = height / 2;
-
-    if (zoomCfg.focus === "lastClick") {
-      const sceneEndMs = i + 1 < sceneEvents.length ? sceneEvents[i + 1].tMs : rawDurationMs;
-      const inSceneClick = clickEvents.find((c) => c.tMs >= scene.tMs && c.tMs <= sceneEndMs);
-      const priorClick = [...clickEvents].reverse().find((c) => c.tMs <= sceneEndMs);
-      const chosen = inSceneClick ?? priorClick;
-      if (chosen) {
-        focusX = chosen.x;
-        focusY = chosen.y;
+  for (const sc of assembledShowcaseScenes) {
+    for (const kf of sc.cameraKeyframes) {
+      const absFrame = sc.startFrame + kf.frame;
+      const prev = cameraKeyframes[cameraKeyframes.length - 1];
+      if (prev && prev.frame === absFrame) {
+        prev.scale = kf.scale;
+        prev.focusX = kf.focusX;
+        prev.focusY = kf.focusY;
+      } else {
+        cameraKeyframes.push({
+          frame: absFrame,
+          scale: kf.scale,
+          focusX: kf.focusX,
+          focusY: kf.focusY,
+        });
       }
-    } else if (zoomCfg.focus && typeof zoomCfg.focus === "object") {
-      const custom = /** @type {{ x?: number, y?: number }} */ (zoomCfg.focus);
-      if (typeof custom.x === "number") focusX = custom.x;
-      if (typeof custom.y === "number") focusY = custom.y;
-    }
-
-    // Enforce balanced center X so UI recordings never pan horizontally
-    focusX = Math.round(width / 2);
-
-    const bounds = sceneTimelineBounds.get(scene.id);
-    const frame = Math.max(introFrames, Math.min(videoEndFrame - 1, bounds?.startFrame ?? introFrames));
-    const lastKf = cameraKeyframes[cameraKeyframes.length - 1];
-    if (lastKf && lastKf.frame === frame) {
-      lastKf.scale = scale;
-      lastKf.focusX = Math.round(focusX);
-      lastKf.focusY = Math.round(focusY);
-    } else {
-      cameraKeyframes.push({
-        frame,
-        scale,
-        focusX: Math.round(focusX),
-        focusY: Math.round(focusY),
-      });
     }
   }
-
-  if (videoEndFrame > introFrames) {
+  if (videoEndFrame > showcaseStartFrame) {
     cameraKeyframes.push({
       frame: videoEndFrame,
       scale: 1,
@@ -1192,7 +1531,7 @@ export async function assembleProject(options) {
   const stagedLogos = stageLogoAssets(projectOutDir);
 
   const timeline = {
-    version: 1,
+    version: 2,
     meta: {
       id: scenario.id,
       name: typeof storyboard.title === "string" ? storyboard.title : (scenario.name ?? scenario.id),
@@ -1208,12 +1547,32 @@ export async function assembleProject(options) {
       brollFiles: Array.from(new Set([...brollSrcById.values(), ...bgVideoById.values(), ...cardBgById.values()])),
       clickSfx: clickSfxRel,
       whooshSfx: whooshSfxRel,
+      passSfx: passSfxRel,
       chimeSfx: chimeSfxRel,
       music: musicRel,
       voiceovers: a1Clips.map((clip) => clip.src),
       logoDark: stagedLogos.logoDark,
       logoLight: stagedLogos.logoLight,
     },
+    hook:
+      assembledHookCuts.length > 0
+        ? {
+            startFrame: 0,
+            endFrame: showcaseStartFrame,
+            cuts: assembledHookCuts,
+          }
+        : undefined,
+    showcase:
+      assembledShowcaseScenes.length > 0
+        ? {
+            startFrame: showcaseStartFrame,
+            endFrame: videoEndFrame,
+            transitionFrames: showcaseTransitionFrames,
+            scenes: assembledShowcaseScenes,
+          }
+        : undefined,
+    outro: assembledOutro,
+    speechIntervals,
     tracks: {
       v1: v1Clips,
       v2: v2Clips,

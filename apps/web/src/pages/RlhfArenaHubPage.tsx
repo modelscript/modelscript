@@ -153,8 +153,10 @@ const PageShell = styled.div`
 `;
 
 const Container = styled.div`
-  max-width: 1120px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 18px;

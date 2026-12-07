@@ -3,6 +3,7 @@
 import type { Argv, CommandModule } from "yargs";
 import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 export interface YankArgs {
   package: string;
@@ -67,14 +68,18 @@ export const Yank: CommandModule<{}, YankArgs> = {
     }
 
     if (!version) {
-      console.error(`Error: Exact version must be specified (e.g. ${name}@1.0.0).`);
-      process.exit(1);
+      throw new CliError(`Error: Exact version must be specified (e.g. ${name}@1.0.0).`, {
+        exitCode: 1,
+        code: "VERSION_REQUIRED",
+      });
     }
 
     const token = getToken();
     if (!token) {
-      console.error("Error: Authentication required. Run 'msx login' or set MODELSCRIPT_TOKEN.");
-      process.exit(1);
+      throw new CliError("Error: Authentication required. Run 'msx login' or set MODELSCRIPT_TOKEN.", {
+        exitCode: 1,
+        code: "AUTH_REQUIRED",
+      });
     }
 
     const API_URL = normalizeApiUrl();
@@ -113,8 +118,11 @@ export const Yank: CommandModule<{}, YankArgs> = {
       }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
-        console.error(`\n❌ Failed to ${action} ${name}@${version}: ${err.message}\n`);
-        process.exit(1);
+        throw new CliError(`Failed to ${action} ${name}@${version}: ${err.message}`, {
+          exitCode: 1,
+          code: err.code ?? "API_ERROR",
+          cause: err,
+        });
       }
       throw err;
     }

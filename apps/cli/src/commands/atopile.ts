@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 interface AtoLintArgs {
   file: string;
@@ -18,8 +19,10 @@ interface AtoNetlistArgs {
 function readRequiredAto(rawPath: string): { filePath: string; content: string } {
   const filePath = path.resolve(process.cwd(), rawPath);
   if (!fs.existsSync(filePath)) {
-    console.error(`Error: file not found: ${filePath}`);
-    process.exit(1);
+    throw new CliError(`Error: file not found: ${filePath}`, {
+      exitCode: 1,
+      code: "FILE_NOT_FOUND",
+    });
   }
   return { filePath, content: fs.readFileSync(filePath, "utf-8") };
 }

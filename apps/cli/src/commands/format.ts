@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { LanguageResolver } from "../util/language-registry.js";
 
 export interface FormatArgs {
@@ -117,8 +118,10 @@ export const Format: CommandModule<{}, FormatArgs> = {
   handler: async (args) => {
     const filePaths = expandFiles(args.files, args.language);
     if (filePaths.length === 0) {
-      console.error("No matching files found to format.");
-      process.exit(1);
+      throw new CliError("No matching files found to format.", {
+        exitCode: 1,
+        code: "NO_MATCHING_FILES",
+      });
     }
 
     let unformattedCount = 0;
@@ -171,8 +174,10 @@ export const Format: CommandModule<{}, FormatArgs> = {
 
     if (args["check"]) {
       if (unformattedCount > 0) {
-        console.error(`\nFound ${unformattedCount} unformatted file(s). Run 'msx format -w' to format in place.`);
-        process.exit(1);
+        throw new CliError(`Found ${unformattedCount} unformatted file(s). Run 'msx format -w' to format in place.`, {
+          exitCode: 1,
+          code: "FORMAT_CHECK_FAILED",
+        });
       } else {
         console.log(`All ${filePaths.length} file(s) are properly formatted.`);
       }

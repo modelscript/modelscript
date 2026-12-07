@@ -3,6 +3,7 @@
 import type { Request, RequestHandler, Response, Router } from "express";
 
 import {
+  formatValidationError,
   registerOpenApiOperation,
   toJsonSchema,
   validateBody,
@@ -10,13 +11,14 @@ import {
   type FieldSchemaType,
   type ObjectSchema,
   type OpenApiOperationSpec,
+  type ValidationIssue,
 } from "./validate.js";
 
 /**
  * Compile-time structural contract compatible with `as const` field schemas.
  */
 export interface TypedFieldSchema {
-  readonly type: FieldSchemaType;
+  readonly type: FieldSchemaType | ReadonlyArray<FieldSchemaType>;
   readonly required?: boolean;
   readonly nullable?: boolean;
   readonly minLength?: number;
@@ -78,33 +80,35 @@ type InferObjectInner<
   Addl,
 > = HasKeys<Props> extends true ? Simplify<InferObjectProps<Props, ReqList>> : InferAdditionalProps<Addl>;
 
+type InferSingleFieldType<T extends FieldSchemaType, S extends TypedFieldSchema> = T extends "string"
+  ? string
+  : T extends "number"
+    ? number
+    : T extends "boolean"
+      ? boolean
+      : T extends "array"
+        ? S extends { readonly items: infer Item extends TypedFieldSchema }
+          ? Array<InferField<Item>>
+          : unknown[]
+        : T extends "object"
+          ? S extends { readonly properties: infer Props extends Readonly<Record<string, TypedFieldSchema>> }
+            ? InferObjectInner<Props, undefined, S extends { readonly additionalProperties: infer A } ? A : undefined>
+            : S extends { readonly additionalProperties: infer A }
+              ? InferAdditionalProps<A>
+              : Record<string, unknown>
+          : unknown;
+
 /**
  * Infer a static TypeScript type from an `as const` `TypedFieldSchema`.
  */
 export type InferField<S extends TypedFieldSchema> = WithNullable<
   S extends { readonly enum: ReadonlyArray<infer E> }
     ? E
-    : S["type"] extends "string"
-      ? string
-      : S["type"] extends "number"
-        ? number
-        : S["type"] extends "boolean"
-          ? boolean
-          : S["type"] extends "array"
-            ? S extends { readonly items: infer Item extends TypedFieldSchema }
-              ? Array<InferField<Item>>
-              : unknown[]
-            : S["type"] extends "object"
-              ? S extends { readonly properties: infer Props extends Readonly<Record<string, TypedFieldSchema>> }
-                ? InferObjectInner<
-                    Props,
-                    undefined,
-                    S extends { readonly additionalProperties: infer A } ? A : undefined
-                  >
-                : S extends { readonly additionalProperties: infer A }
-                  ? InferAdditionalProps<A>
-                  : Record<string, unknown>
-              : unknown,
+    : S["type"] extends ReadonlyArray<infer T extends FieldSchemaType>
+      ? InferSingleFieldType<T, S>
+      : S["type"] extends FieldSchemaType
+        ? InferSingleFieldType<S["type"], S>
+        : unknown,
   S
 >;
 
@@ -179,8 +183,8 @@ export interface TypedRouteConfig<
   operationId?: string;
   middleware?: ReadonlyArray<RequestHandler>;
   /**
-   * When true, attach `validateBody(body)` before the handler. Defaults to `false` so
-   * handlers preserving custom validation messages keep working unchanged.
+   * When true, attach `validateBody(body)` before the handler. Defaults to `true` so
+   * typed route body schemas are validated at runtime; set `false` only to opt out.
    */
   validateRequestBody?: boolean;
   params?: TParamsSchema;
@@ -251,52 +255,153 @@ function buildParametersSpec(
   return out;
 }
 
-function extractTypedParams<TParams>(req: Request, schema: TypedObjectSchema | undefined): TParams {
-  if (!schema) {
-    return req.params as unknown as TParams;
-  }
-  const out: Record<string, string | undefined> = {};
-  for (const [name, prop] of Object.entries(schema.properties)) {
-    const raw = req.params[name];
-    if (typeof raw === "string") {
-      out[name] = raw;
-    } else if (prop.required === true) {
-      out[name] = "";
-    }
-  }
-  return out as unknown as TParams;
+interface ExtractResult<T> {
+  value: T;
+  issues: ValidationIssue[];
 }
 
-function extractTypedQuery<TQuery>(req: Request, schema: TypedObjectSchema | undefined): TQuery {
+function validateEnumConstraint(
+  field: string,
+  value: string | number | boolean,
+  prop: TypedFieldSchema,
+  issues: ValidationIssue[],
+): void {
+  if (prop.enum !== undefined && !prop.enum.includes(value)) {
+    const allowed = prop.enum.map((v) => JSON.stringify(v)).join(", ");
+    issues.push({
+      field,
+      message: `must be one of: ${allowed}`,
+      expected: `enum(${allowed})`,
+    });
+  }
+}
+
+function validateStringConstraints(
+  field: string,
+  value: string,
+  prop: TypedFieldSchema,
+  issues: ValidationIssue[],
+): void {
+  if (prop.minLength !== undefined && value.length < prop.minLength) {
+    issues.push({
+      field,
+      message: `must have length at least ${prop.minLength}`,
+      expected: `string (minLength: ${prop.minLength})`,
+    });
+  }
+  if (prop.maxLength !== undefined && value.length > prop.maxLength) {
+    issues.push({
+      field,
+      message: `must have length at most ${prop.maxLength}`,
+      expected: `string (maxLength: ${prop.maxLength})`,
+    });
+  }
+  validateEnumConstraint(field, value, prop, issues);
+}
+
+function formatPropExpected(type: FieldSchemaType | ReadonlyArray<FieldSchemaType>): string {
+  return Array.isArray(type) ? type.join(" | ") : (type as FieldSchemaType);
+}
+
+function extractTypedParams<TParams>(req: Request, schema: TypedObjectSchema | undefined): ExtractResult<TParams> {
   if (!schema) {
-    return req.query as unknown as TQuery;
+    return { value: req.params as unknown as TParams, issues: [] };
+  }
+  const out: Record<string, string | undefined> = {};
+  const issues: ValidationIssue[] = [];
+  const requiredSet = new Set<string>(schema.required ?? []);
+
+  for (const [name, prop] of Object.entries(schema.properties)) {
+    const isRequired = prop.required === true || requiredSet.has(name);
+    const expected = formatPropExpected(prop.type);
+    const raw = req.params[name];
+    if (typeof raw === "string") {
+      if (isRequired && raw.length === 0) {
+        issues.push({ field: name, message: "is required", expected });
+        continue;
+      }
+      validateStringConstraints(name, raw, prop, issues);
+      out[name] = raw;
+    } else if (isRequired) {
+      issues.push({ field: name, message: "is required", expected });
+    }
+  }
+  return { value: out as unknown as TParams, issues };
+}
+
+function extractTypedQuery<TQuery>(req: Request, schema: TypedObjectSchema | undefined): ExtractResult<TQuery> {
+  if (!schema) {
+    return { value: req.query as unknown as TQuery, issues: [] };
   }
   const out: Record<string, unknown> = {};
+  const issues: ValidationIssue[] = [];
+  const requiredSet = new Set<string>(schema.required ?? []);
+
   for (const [name, prop] of Object.entries(schema.properties)) {
+    const isRequired = prop.required === true || requiredSet.has(name);
+    const expected = formatPropExpected(prop.type);
     const raw = req.query[name];
     if (raw === undefined) {
+      if (isRequired) {
+        issues.push({ field: name, message: "is required", expected });
+      }
       continue;
     }
     const single = Array.isArray(raw) ? raw[0] : raw;
     if (typeof single !== "string") {
+      issues.push({ field: name, message: `must be a ${expected}`, expected });
       continue;
     }
     if (prop.type === "number") {
-      const parsed = Number(single);
-      if (Number.isFinite(parsed)) {
-        out[name] = parsed;
+      const trimmed = single.trim();
+      const parsed = trimmed === "" ? NaN : Number(trimmed);
+      if (!Number.isFinite(parsed)) {
+        issues.push({ field: name, message: "must be a finite number", expected: "number" });
+        continue;
       }
+      if (prop.min !== undefined && parsed < prop.min) {
+        issues.push({
+          field: name,
+          message: `must be >= ${prop.min}`,
+          expected: `number (min: ${prop.min})`,
+        });
+      }
+      if (prop.max !== undefined && parsed > prop.max) {
+        issues.push({
+          field: name,
+          message: `must be <= ${prop.max}`,
+          expected: `number (max: ${prop.max})`,
+        });
+      }
+      validateEnumConstraint(name, parsed, prop, issues);
+      out[name] = parsed;
     } else if (prop.type === "boolean") {
+      let parsed: boolean | undefined;
       if (single === "true" || single === "1") {
-        out[name] = true;
+        parsed = true;
       } else if (single === "false" || single === "0") {
-        out[name] = false;
+        parsed = false;
       }
+      if (parsed === undefined) {
+        issues.push({
+          field: name,
+          message: "must be a boolean ('true', 'false', '1', or '0')",
+          expected: "boolean",
+        });
+        continue;
+      }
+      validateEnumConstraint(name, parsed, prop, issues);
+      out[name] = parsed;
     } else {
+      if (isRequired && single.length === 0) {
+        issues.push({ field: name, message: "is required", expected });
+        continue;
+      }
+      validateStringConstraints(name, single, prop, issues);
       out[name] = single;
     }
   }
-  return out as unknown as TQuery;
+  return { value: out as unknown as TQuery, issues };
 }
 
 /**
@@ -382,12 +487,24 @@ export function registerTypedRoute<
   }
 
   const middlewares: RequestHandler[] = [...(config.middleware ?? [])];
-  if (config.validateRequestBody && config.body !== undefined) {
+  if (config.validateRequestBody !== false && config.body !== undefined) {
     middlewares.push(validateBody(asMutableObjectSchema(config.body)));
   }
 
   const wrappedHandler: RequestHandler = async (req, res, next) => {
     try {
+      const paramsResult = extractTypedParams<
+        TParamsSchema extends TypedObjectSchema ? InferObject<TParamsSchema> : Record<string, string>
+      >(req, config.params);
+      const queryResult = extractTypedQuery<
+        TQuerySchema extends TypedObjectSchema ? InferObject<TQuerySchema> : Record<string, never>
+      >(req, config.query);
+      const issues = [...paramsResult.issues, ...queryResult.issues];
+      if (issues.length > 0) {
+        res.status(400).json(formatValidationError(issues));
+        return;
+      }
+
       const ctx: TypedRouteContext<
         TParamsSchema extends TypedObjectSchema ? InferObject<TParamsSchema> : Record<string, string>,
         TQuerySchema extends TypedObjectSchema ? InferObject<TQuerySchema> : Record<string, never>,
@@ -396,8 +513,8 @@ export function registerTypedRoute<
       > = {
         req,
         res,
-        params: extractTypedParams(req, config.params),
-        query: extractTypedQuery(req, config.query),
+        params: paramsResult.value,
+        query: queryResult.value,
         body: req.body as TBodySchema extends TypedObjectSchema ? InferObject<TBodySchema> : undefined,
         send(status, payload) {
           res.status(status).json(payload);

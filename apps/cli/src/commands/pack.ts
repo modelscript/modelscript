@@ -5,6 +5,7 @@ import AdmZip from "adm-zip";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   buildPackageZip,
   collectPackageFiles,
@@ -65,8 +66,10 @@ export const Pack: CommandModule<{}, PackArgs> = {
     const targetPath = path.resolve(args.path || ".");
 
     if (!existsSync(targetPath)) {
-      console.error(`Error: Path does not exist: ${targetPath}`);
-      process.exit(1);
+      throw new CliError(`Error: Path does not exist: ${targetPath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const stat = statSync(targetPath);
@@ -85,25 +88,30 @@ export const Pack: CommandModule<{}, PackArgs> = {
           name = parsed.name;
           version = parsed.version || "0.0.0";
         } catch (err) {
-          console.error(`Error: Failed to parse ${manifestPath}: ${err instanceof Error ? err.message : err}`);
-          process.exit(1);
+          throw new CliError(`Error: Failed to parse ${manifestPath}: ${err instanceof Error ? err.message : err}`, {
+            exitCode: 1,
+            code: "INVALID_MANIFEST",
+            cause: err,
+          });
         }
       } else if (existsSync(packageMoPath)) {
         const content = readFileSync(packageMoPath, "utf-8");
         const parsed = parsePackageMo(content);
 
         if (!parsed.name) {
-          console.error(`Error: Could not determine package name from ${packageMoPath}`);
-          process.exit(1);
+          throw new CliError(`Error: Could not determine package name from ${packageMoPath}`, {
+            exitCode: 1,
+            code: "INVALID_PACKAGE",
+          });
         }
 
         name = parsed.name;
         version = parsed.version || "0.0.0";
       } else {
-        console.error(
+        throw new CliError(
           `Error: Directory must contain either a '${MANIFEST_FILENAME}' or 'package.mo' file: ${targetPath}`,
+          { exitCode: 1, code: "INVALID_PACKAGE" },
         );
-        process.exit(1);
       }
 
       files = collectPackageFiles(targetPath);
@@ -113,8 +121,10 @@ export const Pack: CommandModule<{}, PackArgs> = {
       const parsed = parsePackageMo(content);
 
       if (!parsed.name) {
-        console.error(`Error: Could not determine package name from file: ${targetPath}`);
-        process.exit(1);
+        throw new CliError(`Error: Could not determine package name from file: ${targetPath}`, {
+          exitCode: 1,
+          code: "INVALID_PACKAGE",
+        });
       }
 
       name = parsed.name;
@@ -124,14 +134,18 @@ export const Pack: CommandModule<{}, PackArgs> = {
       zip.addFile("package.mo", Buffer.from(content, "utf-8"));
       files = [{ relPath: "package.mo", fullPath: targetPath, size: stat.size }];
     } else {
-      console.error(`Error: Path must be a directory or a single .mo file`);
-      process.exit(1);
+      throw new CliError("Error: Path must be a directory or a single .mo file", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     const validation = validatePackageManifest(name!, version!, stat.isDirectory() ? targetPath : undefined);
     if (!validation.valid) {
-      console.error(`Pre-flight package verification failed:\n  - ${validation.errors.join("\n  - ")}`);
-      process.exit(1);
+      throw new CliError(`Pre-flight package verification failed:\n  - ${validation.errors.join("\n  - ")}`, {
+        exitCode: 1,
+        code: "PACKAGE_VALIDATION_FAILED",
+      });
     }
 
     let preIndexedClassCount = 0;

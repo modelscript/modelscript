@@ -10,20 +10,36 @@
 
 import type {
   BoundaryPatchType,
+  BoundarySurfaceSolid,
   BoxOptions,
   BoxSolid,
   ChamferSolid,
+  CircularPatternSolid,
   CylinderOptions,
   CylinderSolid,
+  DeleteFacesSolid,
+  DraftSolid,
   ExtrusionSolid,
   FilletSolid,
+  HoleKind,
+  HoleSolid,
+  LinearPatternSolid,
+  LoftSection,
+  LoftSolid,
+  MirrorSolid,
+  OffsetFaceSolid,
   PolyhedronOptions,
   PolyhedronSolid,
+  SheetMetalBaseSolid,
+  SheetMetalFlangeSolid,
+  ShellSolid,
   Solid,
   SolidSourceMetadata,
   SphereOptions,
   SphereSolid,
+  SweepSolid,
   TaggedPatchSolid,
+  ThickenSolid,
   TorusOptions,
   TorusSolid,
   Vec3,
@@ -223,6 +239,10 @@ export function linearExtrude(
   opts?: {
     twist?: number | undefined;
     scale?: number | undefined;
+    mode?: "new" | "add" | "remove" | "intersect" | undefined;
+    symmetric?: boolean | undefined;
+    draftAngleDeg?: number | undefined;
+    upToFace?: string | undefined;
     name?: string | undefined;
     sourceMetadata?: SolidSourceMetadata | undefined;
   },
@@ -234,6 +254,10 @@ export function linearExtrude(
     height,
     twist: opts?.twist,
     scale: opts?.scale,
+    mode: opts?.mode,
+    symmetric: opts?.symmetric,
+    draftAngleDeg: opts?.draftAngleDeg,
+    upToFace: opts?.upToFace,
     sourceMetadata: opts?.sourceMetadata,
   });
 }
@@ -257,5 +281,284 @@ export function revolve(
     angle,
     segments: opts?.segments,
     sourceMetadata: opts?.sourceMetadata,
+  });
+}
+
+/**
+ * Hollow a solid into a thin-walled shell of uniform thickness, optionally removing open faces.
+ */
+export function shell(
+  child: Solid,
+  thickness: number,
+  openFaces?: readonly string[],
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): ShellSolid {
+  return Object.freeze({
+    kind: SolidKind.Shell,
+    name: opts?.name ?? autoName("Shell"),
+    child,
+    thickness,
+    openFaces,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/**
+ * Push/pull offset one or more topological faces of a solid along their surface normal.
+ */
+export function offsetFace(
+  child: Solid,
+  faces: readonly string[],
+  distance: number,
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): OffsetFaceSolid {
+  return Object.freeze({
+    kind: SolidKind.OffsetFace,
+    name: opts?.name ?? autoName("OffsetFace"),
+    child,
+    faces,
+    distance,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/**
+ * Remove and heal selected B-Rep faces (defeaturing holes, bosses, or fillets).
+ */
+export function deleteFaces(
+  child: Solid,
+  faces: readonly string[],
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): DeleteFacesSolid {
+  return Object.freeze({
+    kind: SolidKind.DeleteFaces,
+    name: opts?.name ?? autoName("DeleteFaces"),
+    child,
+    faces,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/**
+ * Sweep a closed 2D profile along a 3D spine polyline.
+ */
+export function sweep(
+  profile: readonly (readonly [number, number])[],
+  path: readonly Vec3[],
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): SweepSolid {
+  return Object.freeze({
+    kind: SolidKind.Sweep,
+    name: opts?.name ?? autoName("Sweep"),
+    profile,
+    path,
+    sourceMetadata: opts?.sourceMetadata,
+  });
+}
+
+/**
+ * Loft smoothly between two or more planar Z cross-sections.
+ */
+export function loft(
+  sections: readonly LoftSection[],
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): LoftSolid {
+  return Object.freeze({
+    kind: SolidKind.Loft,
+    name: opts?.name ?? autoName("Loft"),
+    sections,
+    sourceMetadata: opts?.sourceMetadata,
+  });
+}
+
+/**
+ * Repeat a child solid linearly along `axis` by `spacing` for `count` instances.
+ */
+export function linearPattern(
+  child: Solid,
+  axis: Vec3,
+  spacing: number,
+  count: number,
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): LinearPatternSolid {
+  return Object.freeze({
+    kind: SolidKind.LinearPattern,
+    name: opts?.name ?? autoName("LinearPattern"),
+    child,
+    axis,
+    spacing,
+    count: Math.max(1, Math.floor(count)),
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/**
+ * Repeat a child solid circularly around `axis` across `totalAngleDeg` degrees.
+ */
+export function circularPattern(
+  child: Solid,
+  axis: Vec3,
+  count: number,
+  totalAngleDeg = 360,
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): CircularPatternSolid {
+  return Object.freeze({
+    kind: SolidKind.CircularPattern,
+    name: opts?.name ?? autoName("CircularPattern"),
+    child,
+    axis,
+    count: Math.max(1, Math.floor(count)),
+    totalAngleDeg,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/** Cuts a standard mechanical hole (`simple`, `counterbore`, `countersink`, `tapped`) into `child`. */
+export function hole(
+  child: Solid,
+  opts: {
+    position: Vec3;
+    axis?: Vec3 | undefined;
+    holeKind?: HoleKind | undefined;
+    diameter: number;
+    depth: number;
+    cboreDiameter?: number | undefined;
+    cboreDepth?: number | undefined;
+    csinkAngleDeg?: number | undefined;
+    threadSpec?: string | undefined;
+    name?: string | undefined;
+    sourceMetadata?: SolidSourceMetadata | undefined;
+  },
+): HoleSolid {
+  return Object.freeze({
+    kind: SolidKind.Hole,
+    name: opts.name ?? autoName("Hole"),
+    child,
+    holeKind: opts.holeKind ?? "simple",
+    position: opts.position,
+    axis: (opts.axis ?? [0, 0, -1]) as Vec3,
+    diameter: opts.diameter,
+    depth: opts.depth,
+    cboreDiameter: opts.cboreDiameter,
+    cboreDepth: opts.cboreDepth,
+    csinkAngleDeg: opts.csinkAngleDeg,
+    threadSpec: opts.threadSpec,
+    sourceMetadata: opts.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/** Mirrors a child solid across a datum plane or custom plane frame. */
+export function mirrorSolid(
+  child: Solid,
+  plane: "XY" | "XZ" | "YZ" | { readonly origin: Vec3; readonly normal: Vec3 } = "YZ",
+  opts?: { merge?: boolean | undefined; name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): MirrorSolid {
+  return Object.freeze({
+    kind: SolidKind.Mirror,
+    name: opts?.name ?? autoName("Mirror"),
+    child,
+    plane,
+    merge: opts?.merge,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/** Applies a mold/manufacturing draft taper angle relative to `pullDirection`. */
+export function draft(
+  child: Solid,
+  angleDeg: number,
+  opts?: {
+    faces?: readonly string[] | undefined;
+    pullDirection?: Vec3 | undefined;
+    name?: string | undefined;
+    sourceMetadata?: SolidSourceMetadata | undefined;
+  },
+): DraftSolid {
+  return Object.freeze({
+    kind: SolidKind.Draft,
+    name: opts?.name ?? autoName("Draft"),
+    child,
+    faces: opts?.faces ?? [],
+    pullDirection: (opts?.pullDirection ?? [0, 0, 1]) as Vec3,
+    angleDeg,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/** Sheet metal base flange plate. */
+export function sheetMetalBase(
+  width: number,
+  height: number,
+  thickness: number,
+  opts?: { kFactor?: number | undefined; name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): SheetMetalBaseSolid {
+  return Object.freeze({
+    kind: SolidKind.SheetMetalBase,
+    name: opts?.name ?? autoName("SheetMetalBase"),
+    width,
+    height,
+    thickness,
+    kFactor: opts?.kFactor,
+    sourceMetadata: opts?.sourceMetadata,
+  });
+}
+
+/** Sheet metal bent edge flange attached to `child`. */
+export function sheetMetalFlange(
+  child: Solid,
+  side: "north" | "south" | "east" | "west",
+  length: number,
+  opts?: {
+    angleDeg?: number | undefined;
+    bendRadius?: number | undefined;
+    thickness?: number | undefined;
+    name?: string | undefined;
+    sourceMetadata?: SolidSourceMetadata | undefined;
+  },
+): SheetMetalFlangeSolid {
+  return Object.freeze({
+    kind: SolidKind.SheetMetalFlange,
+    name: opts?.name ?? autoName("SheetMetalFlange"),
+    child,
+    side,
+    length,
+    angleDeg: opts?.angleDeg ?? 90,
+    bendRadius: opts?.bendRadius ?? 2,
+    thickness: opts?.thickness ?? 2,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
+  });
+}
+
+/** Coons boundary surface patch interpolating two U/V boundary curve pairs. */
+export function boundarySurface(
+  uCurve0: readonly Vec3[],
+  uCurve1: readonly Vec3[],
+  vCurve0: readonly Vec3[],
+  vCurve1: readonly Vec3[],
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): BoundarySurfaceSolid {
+  return Object.freeze({
+    kind: SolidKind.BoundarySurface,
+    name: opts?.name ?? autoName("BoundarySurface"),
+    uCurve0,
+    uCurve1,
+    vCurve0,
+    vCurve1,
+    sourceMetadata: opts?.sourceMetadata,
+  });
+}
+
+/** Thickens a surface mesh or solid skin along vertex normals. */
+export function thicken(
+  child: Solid,
+  thickness: number,
+  opts?: { name?: string | undefined; sourceMetadata?: SolidSourceMetadata | undefined },
+): ThickenSolid {
+  return Object.freeze({
+    kind: SolidKind.Thicken,
+    name: opts?.name ?? autoName("Thicken"),
+    child,
+    thickness,
+    sourceMetadata: opts?.sourceMetadata ?? child.sourceMetadata,
   });
 }

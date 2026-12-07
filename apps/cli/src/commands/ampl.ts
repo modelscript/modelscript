@@ -34,6 +34,7 @@ import { printArenaDAE } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 function loadFiles(files: string[]): {
@@ -76,8 +77,10 @@ function parseModelAndData(files: string[]): {
   if (mpsFile) {
     const absMps = path.resolve(process.cwd(), mpsFile);
     if (!fs.existsSync(absMps)) {
-      console.error(`[ampl] MPS file not found: ${absMps}`);
-      process.exit(1);
+      throw new CliError(`[ampl] MPS file not found: ${absMps}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const mpsText = fs.readFileSync(absMps, "utf-8");
     const mpsProblem = parseMpsProblem(mpsText);
@@ -85,14 +88,18 @@ function parseModelAndData(files: string[]): {
   }
 
   if (!effectiveModFile) {
-    console.error("[ampl] No AMPL model file (.mod), script (.run), or MPS file (.mps) specified.");
-    process.exit(1);
+    throw new CliError("[ampl] No AMPL model file (.mod), script (.run), or MPS file (.mps) specified.", {
+      exitCode: 1,
+      code: "INVALID_ARGUMENTS",
+    });
   }
 
   const absMod = path.resolve(process.cwd(), effectiveModFile);
   if (!fs.existsSync(absMod)) {
-    console.error(`[ampl] File not found: ${absMod}`);
-    process.exit(1);
+    throw new CliError(`[ampl] File not found: ${absMod}`, {
+      exitCode: 1,
+      code: "FILE_NOT_FOUND",
+    });
   }
 
   const modText = fs.readFileSync(absMod, "utf-8");
@@ -103,8 +110,10 @@ function parseModelAndData(files: string[]): {
   if (datFile) {
     absDat = path.resolve(process.cwd(), datFile);
     if (!fs.existsSync(absDat)) {
-      console.error(`[ampl] Data file not found: ${absDat}`);
-      process.exit(1);
+      throw new CliError(`[ampl] Data file not found: ${absDat}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const datText = fs.readFileSync(absDat, "utf-8");
     data = parseAmplData(datText);
@@ -218,21 +227,27 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
     }
 
     if (rawFiles.length === 0) {
-      console.error("[ampl] No AMPL files specified.");
-      process.exit(1);
+      throw new CliError("[ampl] No AMPL files specified.", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     if (action === "run") {
       const { modFile, datFile, runFile } = loadFiles(rawFiles);
       const targetScript = runFile ?? modFile;
       if (!targetScript) {
-        console.error("[ampl] No .run or .mod script file specified for 'run' action.");
-        process.exit(1);
+        throw new CliError("[ampl] No .run or .mod script file specified for 'run' action.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const absScript = path.resolve(process.cwd(), targetScript);
       if (!fs.existsSync(absScript)) {
-        console.error(`[ampl] Script file not found: ${absScript}`);
-        process.exit(1);
+        throw new CliError(`[ampl] Script file not found: ${absScript}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const scriptDir = path.dirname(absScript);
@@ -497,8 +512,10 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
       }
 
       default: {
-        console.error(`[ampl] Unsupported action: '${action}'`);
-        process.exit(1);
+        throw new CliError(`[ampl] Unsupported action: '${action}'`, {
+          exitCode: 1,
+          code: "INVALID_ACTION",
+        });
       }
     }
   },

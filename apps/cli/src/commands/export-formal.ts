@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 export interface ExportFormalArgs {
   paths: string[];
@@ -107,8 +108,10 @@ export const ExportFormal: CommandModule<{}, ExportFormalArgs> = {
     for (const p of args.paths) {
       const resolvedPath = path.resolve(process.cwd(), p);
       if (!fs.existsSync(resolvedPath)) {
-        console.error(`Error: file not found: ${resolvedPath}`);
-        process.exit(1);
+        throw new CliError(`Error: file not found: ${resolvedPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const text = fs.readFileSync(resolvedPath, "utf-8");

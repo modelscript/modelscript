@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path, { join } from "node:path";
 import type { Argv, CommandModule } from "yargs";
 
+import { CliError } from "../util/cli-error.js";
 import { LanguageResolver } from "../util/language-registry.js";
 
 export interface ParseArgs {
@@ -46,8 +47,10 @@ export const Parse: CommandModule<{}, ParseArgs> = {
     const filePath = path.resolve(cwd, args.file);
 
     if (!existsSync(filePath)) {
-      console.error(`Error: File not found at ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: File not found at ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const wrapperPath = join(cwd, "build", "src-gen", "index.js");
@@ -65,8 +68,10 @@ export const Parse: CommandModule<{}, ParseArgs> = {
             : rawBuf.toString("utf-8");
       const tree = parser.parse(text);
       if (!tree) {
-        console.error("Parse failed. No tree returned.");
-        process.exit(1);
+        throw new CliError("Parse failed. No tree returned.", {
+          exitCode: 1,
+          code: "PARSE_FAILED",
+        });
       }
       const rootNode = tree.rootNode as unknown as { hasError?: boolean | (() => boolean) };
       const rootHasError = Boolean(typeof rootNode.hasError === "function" ? rootNode.hasError() : rootNode.hasError);
@@ -75,10 +80,14 @@ export const Parse: CommandModule<{}, ParseArgs> = {
       }
       return;
     } catch (resolveErr: unknown) {
+      if (resolveErr instanceof CliError) throw resolveErr;
       // If language was not in registry, fall back to local wrapperPath in cwd if present
       if (!existsSync(wrapperPath)) {
-        console.error(resolveErr instanceof Error ? resolveErr.message : String(resolveErr));
-        process.exit(1);
+        throw new CliError(resolveErr instanceof Error ? resolveErr.message : String(resolveErr), {
+          exitCode: 1,
+          code: "LANGUAGE_RESOLVE_FAILED",
+          cause: resolveErr,
+        });
       }
     }
 
@@ -92,8 +101,10 @@ export const Parse: CommandModule<{}, ParseArgs> = {
     }
 
     if (!wasmFile) {
-      console.error(`Could not find .wasm file in ${distDir}.`);
-      process.exit(1);
+      throw new CliError(`Could not find .wasm file in ${distDir}.`, {
+        exitCode: 1,
+        code: "WASM_NOT_FOUND",
+      });
     }
     console.log("WRAPPER PATH:", wrapperPath);
     console.log("WASM FILE:", join(distDir, wasmFile));
@@ -143,8 +154,10 @@ export const Parse: CommandModule<{}, ParseArgs> = {
               msg += " at " + fileName + ":" + line + ":" + column;
             } catch (_e) {}
           }
-          console.error(msg);
-          process.exit(1);
+          throw new CliError(msg, {
+            exitCode: 1,
+            code: "WASM_ABORT",
+          });
         },
         trace: (code: number, a: number, b: number, c: number) => {
           if (code >= 60000) {
@@ -207,8 +220,10 @@ export const Parse: CommandModule<{}, ParseArgs> = {
     const tree = parser.parse(parseInput) as RawSExprNode | null;
 
     if (!tree) {
-      console.error("Parse failed. No tree returned.");
-      process.exit(1);
+      throw new CliError("Parse failed. No tree returned.", {
+        exitCode: 1,
+        code: "PARSE_FAILED",
+      });
     }
 
     const parserJsonPath = join(cwd, "build", "src-gen", "parser.json");

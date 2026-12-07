@@ -1,6 +1,6 @@
 ---
 title: Linter Rules Reference
-description: Every diagnostic rule ModelScript ships — 3247 rules across 251 languages, with codes, severities and message templates generated from the source.
+description: Every diagnostic rule ModelScript ships — 3257 rules across 252 languages, with codes, severities and message templates generated from the source.
 outline: [2, 2]
 pageClass: lint-reference
 ---
@@ -9,7 +9,7 @@ pageClass: lint-reference
 
 # Linter Rules Reference
 
-ModelScript ships **3247 diagnostic rules** across **251 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **3257 diagnostic rules** across **252 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -98,6 +98,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [SIMA / SIMO / RIFLEX](#sima)             | `@modelscript/sima`          |    15 | `msx lint`              |
 | [SPICE](#spice)                           | `@modelscript/spice`         |    13 | `msx lint`              |
 | [atopile](#atopile)                       | `@modelscript/atopile`       |     4 | `msx atopile lint`      |
+| [Zener](#zener)                           | `@modelscript/zener`         |     8 | Language server / API   |
 | [KiCad ECAD](#kicad)                      | `@modelscript/kicad`         |    21 | `msx kicad lint`        |
 | [Verilog-A / AMS](#verilog-a)             | `@modelscript/verilog-a`     |    10 | `msx verilog-a lint`    |
 | [IBIS](#ibis)                             | `@modelscript/ibis`          |     9 | `msx ibis lint`         |
@@ -280,7 +281,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [Harris Matrix](#harris-matrix)           | `@modelscript/harris-matrix` |     6 | Language server / API   |
 | [IIIF Presentation](#iiif)                | `@modelscript/iiif`          |     7 | Language server / API   |
 | [Linked Places (LPF)](#lpf)               | `@modelscript/lpf`           |     5 | Language server / API   |
-| [modelscript](#modelscript)               | `@modelscript/modelscript`   |    11 | `msx hub`               |
+| [modelscript](#modelscript)               | `@modelscript/modelscript`   |    13 | `msx hub`               |
 
 ## Modelica {#modelica}
 
@@ -2107,6 +2108,21 @@ Code-first electronic hardware & PCB design. **4 rules** · `@modelscript/atopil
 | <span id="atopile-a2001"></span>`A2001` | `duplicate-declaration`        | <Badge type="danger" text="error" /> | Duplicate atopile declaration '<code>&lt;name&gt;</code>'.                                                                                                                                                                                                         |
 | <span id="atopile-a2002"></span>`A2002` | `unresolved-type`              | <Badge type="danger" text="error" /> | Unresolved type '<code>&lt;typeName&gt;</code>' for instance '<code>&lt;instanceName&gt;</code>' in '<code>&lt;blockName&gt;</code>'.                                                                                                                              |
 | <span id="atopile-a3001"></span>`A3001` | `physical-constraint-violated` | <Badge type="danger" text="error" /> | Physical constraint violated: '<code>&lt;target&gt;</code>' (<code>&lt;raw&gt;</code>, range &#91;<code>&lt;min&gt;</code>, <code>&lt;max&gt;</code>&#93;) fails 'assert <code>&lt;target&gt;</code> <code>&lt;operator&gt;</code> <code>&lt;boundRaw&gt;</code>'. |
+
+## Zener {#zener}
+
+Diode Zener code-first electronic hardware & PCB design. **8 rules** · `@modelscript/zener` · Source: `languages/zener/src/errors.ts` · [Language guide](../languages/zener.md)
+
+| Code                                  | Rule                           | Severity                                | Message                                                                                           |
+| :------------------------------------ | :----------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------ |
+| <span id="zener-z1001"></span>`Z1001` | `zener-parse-error`            | <Badge type="danger" text="error" />    | Syntax error in Zener (.zen) source: <code>&lt;detail&gt;</code>.                                 |
+| <span id="zener-z2001"></span>`Z2001` | `zener-unresolved-load`        | <Badge type="danger" text="error" />    | Unable to resolve Zener load/module path '<code>&lt;target&gt;</code>'.                           |
+| <span id="zener-z2002"></span>`Z2002` | `zener-duplicate-component`    | <Badge type="danger" text="error" />    | Component '<code>&lt;name&gt;</code>' is instantiated more than once in the same module scope.    |
+| <span id="zener-z3001"></span>`Z3001` | `zener-sandbox-budget`         | <Badge type="danger" text="error" />    | Sandboxed Starlark elaboration aborted: <code>&lt;reason&gt;</code>.                              |
+| <span id="zener-z3002"></span>`Z3002` | `zener-eval-error`             | <Badge type="danger" text="error" />    | Zener Starlark evaluation error: <code>&lt;detail&gt;</code>.                                     |
+| <span id="zener-z4001"></span>`Z4001` | `zener-check-failed`           | <Badge type="danger" text="error" />    | Zener design check failed: <code>&lt;msg&gt;</code>.                                              |
+| <span id="zener-z4002"></span>`Z4002` | `zener-dangling-net`           | <Badge type="warning" text="warning" /> | Net '<code>&lt;net&gt;</code>' is connected to fewer than 2 component pins.                       |
+| <span id="zener-z4003"></span>`Z4003` | `zener-invalid-physical-value` | <Badge type="warning" text="warning" /> | Component '<code>&lt;comp&gt;</code>' has unrecognized physical value '<code>&lt;raw&gt;</code>'. |
 
 ## KiCad ECAD {#kicad}
 
@@ -4435,7 +4451,7 @@ ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer. **17 rules**
 
 ## Ada 83/2012 {#ada}
 
-Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `@modelscript/ada` · Source: `languages/ada/src/errors.ts`
+Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `@modelscript/ada` · Source: `languages/ada/src/errors.ts` · [Language guide](../languages/ada.md)
 
 | Code                                | Rule                    | Severity                                | Message                                                                                                   |
 | :---------------------------------- | :---------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
@@ -4452,7 +4468,7 @@ Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `
 
 ## ALGOL 60 {#algol60}
 
-Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@modelscript/algol60` · Source: `languages/algol60/src/errors.ts`
+Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@modelscript/algol60` · Source: `languages/algol60/src/errors.ts` · [Language guide](../languages/algol60.md)
 
 | Code                                    | Rule                       | Severity                                | Message                                                                                                                                         |
 | :-------------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4467,7 +4483,7 @@ Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@mode
 
 ## APL {#apl}
 
-Interactive array-oriented mathematical notation & tensor kernels. **7 rules** · `@modelscript/apl` · Source: `languages/apl/src/errors.ts`
+Interactive array-oriented mathematical notation & tensor kernels. **7 rules** · `@modelscript/apl` · Source: `languages/apl/src/errors.ts` · [Language guide](../languages/apl.md)
 
 | Code                                | Rule               | Severity                                | Message                                                                                                    |
 | :---------------------------------- | :----------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -4481,7 +4497,7 @@ Interactive array-oriented mathematical notation & tensor kernels. **7 rules** �
 
 ## ASCEND {#ascend}
 
-Declarative equation-based process & engineering modeling. **8 rules** · `@modelscript/ascend` · Source: `languages/ascend/src/errors.ts`
+Declarative equation-based process & engineering modeling. **8 rules** · `@modelscript/ascend` · Source: `languages/ascend/src/errors.ts` · [Language guide](../languages/ascend.md)
 
 | Code                                   | Rule                    | Severity                                | Message                                                                                                                                |
 | :------------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4496,7 +4512,7 @@ Declarative equation-based process & engineering modeling. **8 rules** · `@mode
 
 ## MIT AVL {#avl}
 
-Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@modelscript/avl` · Source: `languages/avl/src/errors.ts`
+Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@modelscript/avl` · Source: `languages/avl/src/errors.ts` · [Language guide](../languages/avl.md)
 
 | Code                                | Rule                         | Severity                                | Message                                                                                                                                                               |
 | :---------------------------------- | :--------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4515,7 +4531,7 @@ Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@m
 
 ## Berkeley BLIF {#blif}
 
-Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@modelscript/blif` · Source: `languages/blif/src/errors.ts`
+Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@modelscript/blif` · Source: `languages/blif/src/errors.ts` · [Language guide](../languages/blif.md)
 
 | Code                                 | Rule                  | Severity                                | Message                                                                                                                                               |
 | :----------------------------------- | :-------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4533,7 +4549,7 @@ Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@
 
 ## Bond Graph {#bondgraph}
 
-Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `@modelscript/bondgraph` · Source: `languages/bondgraph/src/errors.ts`
+Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `@modelscript/bondgraph` · Source: `languages/bondgraph/src/errors.ts` · [Language guide](../languages/bondgraph.md)
 
 | Code                                      | Rule                      | Severity                                | Message                                                                                                |
 | :---------------------------------------- | :------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -4548,7 +4564,7 @@ Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `
 
 ## Csound {#csound}
 
-Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@modelscript/csound` · Source: `languages/csound/src/errors.ts`
+Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@modelscript/csound` · Source: `languages/csound/src/errors.ts` · [Language guide](../languages/csound.md)
 
 | Code                                   | Rule                         | Severity                                | Message                                                                                                                               |
 | :------------------------------------- | :--------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
@@ -4563,7 +4579,7 @@ Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@models
 
 ## Excellon NC Drill {#excellon}
 
-PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelscript/excellon` · Source: `languages/excellon/src/errors.ts`
+PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelscript/excellon` · Source: `languages/excellon/src/errors.ts` · [Language guide](../languages/excellon.md)
 
 | Code                                     | Rule                       | Severity                                | Message                                                                                                     |
 | :--------------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
@@ -4579,7 +4595,7 @@ PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelsc
 
 ## FASTA {#fasta}
 
-Nucleotide & protein sequence alignment and bioinformatics records. **11 rules** · `@modelscript/fasta` · Source: `languages/fasta/src/errors.ts`
+Nucleotide & protein sequence alignment and bioinformatics records. **11 rules** · `@modelscript/fasta` · Source: `languages/fasta/src/errors.ts` · [Language guide](../languages/fasta.md)
 
 | Code                                  | Rule                    | Severity                                | Message                                                                                                                                              |
 | :------------------------------------ | :---------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4597,7 +4613,7 @@ Nucleotide & protein sequence alignment and bioinformatics records. **11 rules**
 
 ## ANS Forth {#forth}
 
-Stack-based embedded control & real-time instrumentation language. **7 rules** · `@modelscript/forth` · Source: `languages/forth/src/errors.ts`
+Stack-based embedded control & real-time instrumentation language. **7 rules** · `@modelscript/forth` · Source: `languages/forth/src/errors.ts` · [Language guide](../languages/forth.md)
 
 | Code                                  | Rule                      | Severity                                | Message                                                                                                        |
 | :------------------------------------ | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
@@ -4611,7 +4627,7 @@ Stack-based embedded control & real-time instrumentation language. **7 rules** �
 
 ## GAMESS-US {#gamess}
 
-Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@modelscript/gamess` · Source: `languages/gamess/src/errors.ts`
+Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@modelscript/gamess` · Source: `languages/gamess/src/errors.ts` · [Language guide](../languages/gamess.md)
 
 | Code                                   | Rule                     | Severity                                | Message                                                                                                          |
 | :------------------------------------- | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
@@ -4626,7 +4642,7 @@ Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@
 
 ## GASP IV {#gasp4}
 
-Combined continuous and discrete-event simulation language. **7 rules** · `@modelscript/gasp4` · Source: `languages/gasp4/src/errors.ts`
+Combined continuous and discrete-event simulation language. **7 rules** · `@modelscript/gasp4` · Source: `languages/gasp4/src/errors.ts` · [Language guide](../languages/gasp4.md)
 
 | Code                                  | Rule                       | Severity                                | Message                                                                        |
 | :------------------------------------ | :------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------- |
@@ -4640,7 +4656,7 @@ Combined continuous and discrete-event simulation language. **7 rules** · `@mod
 
 ## HP-GL / HP-GL/2 {#hpgl}
 
-Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@modelscript/hpgl` · Source: `languages/hpgl/src/errors.ts`
+Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@modelscript/hpgl` · Source: `languages/hpgl/src/errors.ts` · [Language guide](../languages/hpgl.md)
 
 | Code                                 | Rule                      | Severity                                | Message                                                                                                                                |
 | :----------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4659,7 +4675,7 @@ Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@mod
 
 ## OMG IDL / Interactive Data {#idl}
 
-Interface definition & scientific array data analysis language. **8 rules** · `@modelscript/idl` · Source: `languages/idl/src/errors.ts`
+Interface definition & scientific array data analysis language. **8 rules** · `@modelscript/idl` · Source: `languages/idl/src/errors.ts` · [Language guide](../languages/idl.md)
 
 | Code                                | Rule                  | Severity                                | Message                                                                                                    |
 | :---------------------------------- | :-------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -4674,7 +4690,7 @@ Interface definition & scientific array data analysis language. **8 rules** · `
 
 ## Cadence LEF / DEF {#lef-def}
 
-IC physical design library exchange & routed netlist layout. **8 rules** · `@modelscript/lef-def` · Source: `languages/lef-def/src/errors.ts`
+IC physical design library exchange & routed netlist layout. **8 rules** · `@modelscript/lef-def` · Source: `languages/lef-def/src/errors.ts` · [Language guide](../languages/lef-def.md)
 
 | Code                                    | Rule                 | Severity                                | Message                                                                                                                                         |
 | :-------------------------------------- | :------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4689,7 +4705,7 @@ IC physical design library exchange & routed netlist layout. **8 rules** · `@mo
 
 ## Common Lisp {#lisp}
 
-Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@modelscript/lisp` · Source: `languages/lisp/src/errors.ts`
+Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@modelscript/lisp` · Source: `languages/lisp/src/errors.ts` · [Language guide](../languages/lisp.md)
 
 | Code                                 | Rule                    | Severity                                | Message                                                                                                                         |
 | :----------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
@@ -4705,7 +4721,7 @@ Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@m
 
 ## MATLAB / Octave {#matlab}
 
-Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `@modelscript/matlab` · Source: `languages/matlab/src/errors.ts`
+Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `@modelscript/matlab` · Source: `languages/matlab/src/errors.ts` · [Language guide](../languages/matlab.md)
 
 | Code                                   | Rule                         | Severity                                | Message                                                                                                                             |
 | :------------------------------------- | :--------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
@@ -4722,7 +4738,7 @@ Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `
 
 ## MIMIC {#mimic}
 
-Early continuous-system differential equation simulation language. **7 rules** · `@modelscript/mimic` · Source: `languages/mimic/src/errors.ts`
+Early continuous-system differential equation simulation language. **7 rules** · `@modelscript/mimic` · Source: `languages/mimic/src/errors.ts` · [Language guide](../languages/mimic.md)
 
 | Code                                  | Rule                  | Severity                                | Message                                                                                                                                       |
 | :------------------------------------ | :-------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4736,7 +4752,7 @@ Early continuous-system differential equation simulation language. **7 rules** �
 
 ## Omola {#omola}
 
-Object-oriented modeling language precursor to Modelica. **9 rules** · `@modelscript/omola` · Source: `languages/omola/src/errors.ts`
+Object-oriented modeling language precursor to Modelica. **9 rules** · `@modelscript/omola` · Source: `languages/omola/src/errors.ts` · [Language guide](../languages/omola.md)
 
 | Code                                  | Rule                     | Severity                                | Message                                                                                                    |
 | :------------------------------------ | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -4752,7 +4768,7 @@ Object-oriented modeling language precursor to Modelica. **9 rules** · `@models
 
 ## ORNL ORIGEN {#origen}
 
-Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · `@modelscript/origen` · Source: `languages/origen/src/errors.ts`
+Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · `@modelscript/origen` · Source: `languages/origen/src/errors.ts` · [Language guide](../languages/origen.md)
 
 | Code                                   | Rule                     | Severity                                | Message                                                                                                            |
 | :------------------------------------- | :----------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
@@ -4767,7 +4783,7 @@ Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · 
 
 ## PALASM {#palasm}
 
-Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@modelscript/palasm` · Source: `languages/palasm/src/errors.ts`
+Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@modelscript/palasm` · Source: `languages/palasm/src/errors.ts` · [Language guide](../languages/palasm.md)
 
 | Code                                   | Rule                                | Severity                                | Message                                                                                                                                     |
 | :------------------------------------- | :---------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -4782,7 +4798,7 @@ Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@mo
 
 ## NASA PDS3 {#pds3}
 
-Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** · `@modelscript/pds3` · Source: `languages/pds3/src/errors.ts`
+Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** · `@modelscript/pds3` · Source: `languages/pds3/src/errors.ts` · [Language guide](../languages/pds3.md)
 
 | Code                                 | Rule                      | Severity                                | Message                                                                                                                                                |
 | :----------------------------------- | :------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4799,7 +4815,7 @@ Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** �
 
 ## Plankalkül {#plankalkul}
 
-Konrad Zuse's historical algorithmic & relational specification. **8 rules** · `@modelscript/plankalkul` · Source: `languages/plankalkul/src/errors.ts`
+Konrad Zuse's historical algorithmic & relational specification. **8 rules** · `@modelscript/plankalkul` · Source: `languages/plankalkul/src/errors.ts` · [Language guide](../languages/plankalkul.md)
 
 | Code                                       | Rule                      | Severity                                | Message                                                                                                                          |
 | :----------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
@@ -4814,7 +4830,7 @@ Konrad Zuse's historical algorithmic & relational specification. **8 rules** · 
 
 ## SAP IV / SAP2000 {#sap}
 
-Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@modelscript/sap` · Source: `languages/sap/src/errors.ts`
+Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@modelscript/sap` · Source: `languages/sap/src/errors.ts` · [Language guide](../languages/sap.md)
 
 | Code                                | Rule                       | Severity                                | Message                                                                                                                                         |
 | :---------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4834,7 +4850,7 @@ Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@
 
 ## SCPI (IEEE 488.2) {#scpi}
 
-Standard Commands for Programmable Instruments test sequences. **9 rules** · `@modelscript/scpi` · Source: `languages/scpi/src/errors.ts`
+Standard Commands for Programmable Instruments test sequences. **9 rules** · `@modelscript/scpi` · Source: `languages/scpi/src/errors.ts` · [Language guide](../languages/scpi.md)
 
 | Code                                 | Rule                       | Severity                                | Message                                                                                                                                 |
 | :----------------------------------- | :------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4850,7 +4866,7 @@ Standard Commands for Programmable Instruments test sequences. **9 rules** · `@
 
 ## SDFormat (Gazebo) {#sdf}
 
-Simulation Description Format robots, sensors & physics worlds. **9 rules** · `@modelscript/sdf` · Source: `languages/sdf/src/errors.ts`
+Simulation Description Format robots, sensors & physics worlds. **9 rules** · `@modelscript/sdf` · Source: `languages/sdf/src/errors.ts` · [Language guide](../languages/sdf.md)
 
 | Code                                | Rule                   | Severity                                | Message                                                                                                                   |
 | :---------------------------------- | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
@@ -4866,7 +4882,7 @@ Simulation Description Format robots, sensors & physics worlds. **9 rules** · `
 
 ## Simula 67 {#simula67}
 
-Object-oriented discrete-event process simulation language. **11 rules** · `@modelscript/simula67` · Source: `languages/simula67/src/errors.ts`
+Object-oriented discrete-event process simulation language. **11 rules** · `@modelscript/simula67` · Source: `languages/simula67/src/errors.ts` · [Language guide](../languages/simula67.md)
 
 | Code                                     | Rule                             | Severity                                | Message                                                                                                                                      |
 | :--------------------------------------- | :------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4884,7 +4900,7 @@ Object-oriented discrete-event process simulation language. **11 rules** · `@mo
 
 ## NAIF SPICE Kernels {#spice-kernels}
 
-NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `@modelscript/spice-kernels` · Source: `languages/spice-kernels/src/errors.ts`
+NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `@modelscript/spice-kernels` · Source: `languages/spice-kernels/src/errors.ts` · [Language guide](../languages/spice-kernels.md)
 
 | Code                                          | Rule                   | Severity                                | Message                                                                                                               |
 | :-------------------------------------------- | :--------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
@@ -4900,7 +4916,7 @@ NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `
 
 ## ICES STRUDL {#strudl}
 
-MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@modelscript/strudl` · Source: `languages/strudl/src/errors.ts`
+MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@modelscript/strudl` · Source: `languages/strudl/src/errors.ts` · [Language guide](../languages/strudl.md)
 
 | Code                                   | Rule                        | Severity                                | Message                                                                                                                     |
 | :------------------------------------- | :-------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
@@ -4917,7 +4933,7 @@ MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@m
 
 ## NORAD TLE / 3LE {#tle}
 
-Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@modelscript/tle` · Source: `languages/tle/src/errors.ts`
+Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@modelscript/tle` · Source: `languages/tle/src/errors.ts` · [Language guide](../languages/tle.md)
 
 | Code                                | Rule                         | Severity                                | Message                                                                                                                                             |
 | :---------------------------------- | :--------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4932,7 +4948,7 @@ Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@m
 
 ## VTK Legacy {#vtk}
 
-Visualization Toolkit unstructured/structured grids & field data. **8 rules** · `@modelscript/vtk` · Source: `languages/vtk/src/errors.ts`
+Visualization Toolkit unstructured/structured grids & field data. **8 rules** · `@modelscript/vtk` · Source: `languages/vtk/src/errors.ts` · [Language guide](../languages/vtk.md)
 
 | Code                                | Rule                   | Severity                                | Message                                                                                                                    |
 | :---------------------------------- | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -4947,7 +4963,7 @@ Visualization Toolkit unstructured/structured grids & field data. **8 rules** ·
 
 ## Zemax ZMX {#zemax}
 
-Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** · `@modelscript/zemax` · Source: `languages/zemax/src/errors.ts`
+Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** · `@modelscript/zemax` · Source: `languages/zemax/src/errors.ts` · [Language guide](../languages/zemax.md)
 
 | Code                                  | Rule                       | Severity                                | Message                                                                                                                                                 |
 | :------------------------------------ | :------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -4964,7 +4980,7 @@ Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** 
 
 ## OGC CityGML {#citygml}
 
-3D urban & heritage BIM semantic city modeling and CAD projection. **6 rules** · `@modelscript/citygml` · Source: `languages/citygml/src/errors.ts`
+3D urban & heritage BIM semantic city modeling and CAD projection. **6 rules** · `@modelscript/citygml` · Source: `languages/citygml/src/errors.ts` · [Language guide](../languages/citygml.md)
 
 | Code                                    | Rule                       | Severity                             | Message                                                                                                                                                                 |
 | :-------------------------------------- | :------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4977,7 +4993,7 @@ Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** 
 
 ## CIDOC-CRM {#cidoc-crm}
 
-ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · `@modelscript/cidoc-crm` · Source: `languages/cidoc-crm/src/errors.ts`
+ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · `@modelscript/cidoc-crm` · Source: `languages/cidoc-crm/src/errors.ts` · [Language guide](../languages/cidoc-crm.md)
 
 | Code                                          | Rule                   | Severity                                | Message                                                                                                                                                                                               |
 | :-------------------------------------------- | :--------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4993,7 +5009,7 @@ ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · 
 
 ## CoNLL-U {#conllu}
 
-Universal Dependencies morphological & syntactic treebank format. **7 rules** · `@modelscript/conllu` · Source: `languages/conllu/src/errors.ts`
+Universal Dependencies morphological & syntactic treebank format. **7 rules** · `@modelscript/conllu` · Source: `languages/conllu/src/errors.ts` · [Language guide](../languages/conllu.md)
 
 | Code                                   | Rule                 | Severity                             | Message                                                                                                                                  |
 | :------------------------------------- | :------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5007,7 +5023,7 @@ Universal Dependencies morphological & syntactic treebank format. **7 rules** ·
 
 ## TEI P5 / EpiDoc {#tei}
 
-Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@modelscript/tei` · Source: `languages/tei/src/errors.ts`
+Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@modelscript/tei` · Source: `languages/tei/src/errors.ts` · [Language guide](../languages/tei.md)
 
 | Code                                | Rule                    | Severity                             | Message                                                                                                                                    |
 | :---------------------------------- | :---------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5021,7 +5037,7 @@ Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@
 
 ## MEI XML {#mei}
 
-Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** · `@modelscript/mei` · Source: `languages/mei/src/errors.ts`
+Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** · `@modelscript/mei` · Source: `languages/mei/src/errors.ts` · [Language guide](../languages/mei.md)
 
 | Code                                    | Rule                        | Severity                                | Message                                                                                                                                                                                                                 |
 | :-------------------------------------- | :-------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5036,7 +5052,7 @@ Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** ·
 
 ## ABC Notation {#abc}
 
-Compact text music notation with rational barline balance checks. **5 rules** · `@modelscript/abc` · Source: `languages/abc/src/errors.ts`
+Compact text music notation with rational barline balance checks. **5 rules** · `@modelscript/abc` · Source: `languages/abc/src/errors.ts` · [Language guide](../languages/abc.md)
 
 | Code                                    | Rule                      | Severity                             | Message                                                                                                                                       |
 | :-------------------------------------- | :------------------------ | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5048,7 +5064,7 @@ Compact text music notation with rational barline balance checks. **5 rules** ·
 
 ## Humdrum **kern {#humdrum}
 
-Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@modelscript/humdrum` · Source: `languages/humdrum/src/errors.ts`
+Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@modelscript/humdrum` · Source: `languages/humdrum/src/errors.ts` · [Language guide](../languages/humdrum.md)
 
 | Code                                    | Rule                       | Severity                                | Message                                                                                                                                                                                       |
 | :-------------------------------------- | :------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5060,7 +5076,7 @@ Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@m
 
 ## GNU LilyPond {#lilypond}
 
-Music engraving DSL with rational meter and bar-check validation. **5 rules** · `@modelscript/lilypond` · Source: `languages/lilypond/src/errors.ts`
+Music engraving DSL with rational meter and bar-check validation. **5 rules** · `@modelscript/lilypond` · Source: `languages/lilypond/src/errors.ts` · [Language guide](../languages/lilypond.md)
 
 | Code                                       | Rule                     | Severity                                | Message                                                                                                                                        |
 | :----------------------------------------- | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5072,7 +5088,7 @@ Music engraving DSL with rational meter and bar-check validation. **5 rules** ·
 
 ## MusicXML {#musicxml}
 
-Standard sheet-music interchange with exact rational measure checks. **6 rules** · `@modelscript/musicxml` · Source: `languages/musicxml/src/errors.ts`
+Standard sheet-music interchange with exact rational measure checks. **6 rules** · `@modelscript/musicxml` · Source: `languages/musicxml/src/errors.ts` · [Language guide](../languages/musicxml.md)
 
 | Code                                           | Rule                        | Severity                             | Message                                                                                                                                                                                                                                                                          |
 | :--------------------------------------------- | :-------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5085,7 +5101,7 @@ Standard sheet-music interchange with exact rational measure checks. **6 rules**
 
 ## ANNIS Query Language {#annisql}
 
-Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@modelscript/annisql` · Source: `languages/annisql/src/errors.ts`
+Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@modelscript/annisql` · Source: `languages/annisql/src/errors.ts` · [Language guide](../languages/annisql.md)
 
 | Code                                        | Rule                 | Severity                             | Message                                                                                                         |
 | :------------------------------------------ | :------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
@@ -5096,7 +5112,7 @@ Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@models
 
 ## CQP Corpus Query {#cqp}
 
-Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@modelscript/cqp` · Source: `languages/cqp/src/errors.ts`
+Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@modelscript/cqp` · Source: `languages/cqp/src/errors.ts` · [Language guide](../languages/cqp.md)
 
 | Code                                    | Rule                 | Severity                             | Message                                                                                                             |
 | :-------------------------------------- | :------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
@@ -5108,7 +5124,7 @@ Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@mod
 
 ## CLDF {#cldf}
 
-Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `@modelscript/cldf` · Source: `languages/cldf/src/errors.ts`
+Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `@modelscript/cldf` · Source: `languages/cldf/src/errors.ts` · [Language guide](../languages/cldf.md)
 
 | Code                                       | Rule                  | Severity                             | Message                                                         |
 | :----------------------------------------- | :-------------------- | :----------------------------------- | :-------------------------------------------------------------- |
@@ -5120,7 +5136,7 @@ Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `
 
 ## ELAN EAF {#elan}
 
-Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@modelscript/elan` · Source: `languages/elan/src/errors.ts`
+Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@modelscript/elan` · Source: `languages/elan/src/errors.ts` · [Language guide](../languages/elan.md)
 
 | Code                                       | Rule                       | Severity                             | Message                                                                                                                                                                            |
 | :----------------------------------------- | :------------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5135,7 +5151,7 @@ Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@m
 
 ## Praat TextGrid {#textgrid}
 
-Phonetic speech interval and point-tier annotation format. **5 rules** · `@modelscript/textgrid` · Source: `languages/textgrid/src/errors.ts`
+Phonetic speech interval and point-tier annotation format. **5 rules** · `@modelscript/textgrid` · Source: `languages/textgrid/src/errors.ts` · [Language guide](../languages/textgrid.md)
 
 | Code                                       | Rule                        | Severity                             | Message                                                                                                                                                                                                           |
 | :----------------------------------------- | :-------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5147,7 +5163,7 @@ Phonetic speech interval and point-tier annotation format. **5 rules** · `@mode
 
 ## OntoLex-Lemon {#ontolex}
 
-W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@modelscript/ontolex` · Source: `languages/ontolex/src/errors.ts`
+W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@modelscript/ontolex` · Source: `languages/ontolex/src/errors.ts` · [Language guide](../languages/ontolex.md)
 
 | Code                                        | Rule                     | Severity                             | Message                                                                              |
 | :------------------------------------------ | :----------------------- | :----------------------------------- | :----------------------------------------------------------------------------------- |
@@ -5160,7 +5176,7 @@ W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@mod
 
 ## LMNL {#lmnl}
 
-Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@modelscript/lmnl` · Source: `languages/lmnl/src/errors.ts`
+Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@modelscript/lmnl` · Source: `languages/lmnl/src/errors.ts` · [Language guide](../languages/lmnl.md)
 
 | Code                                 | Rule                   | Severity                             | Message                                                                                                                                         |
 | :----------------------------------- | :--------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5171,7 +5187,7 @@ Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@
 
 ## TAGML {#tagml}
 
-Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@modelscript/tagml` · Source: `languages/tagml/src/errors.ts`
+Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@modelscript/tagml` · Source: `languages/tagml/src/errors.ts` · [Language guide](../languages/tagml.md)
 
 | Code                                  | Rule                | Severity                             | Message                                                                                                                                      |
 | :------------------------------------ | :------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5184,7 +5200,7 @@ Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@mode
 
 ## CITE / CTS Exchange {#cts}
 
-Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@modelscript/cts` · Source: `languages/cts/src/errors.ts`
+Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@modelscript/cts` · Source: `languages/cts/src/errors.ts` · [Language guide](../languages/cts.md)
 
 | Code                                | Rule                    | Severity                                | Message                                                                    |
 | :---------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------- |
@@ -5196,7 +5212,7 @@ Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@m
 
 ## BibTeX / BibLaTeX {#bibtex}
 
-Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@modelscript/bibtex` · Source: `languages/bibtex/src/errors.ts`
+Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@modelscript/bibtex` · Source: `languages/bibtex/src/errors.ts` · [Language guide](../languages/bibtex.md)
 
 | Code                                   | Rule                     | Severity                             | Message                                                                                                                              |
 | :------------------------------------- | :----------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
@@ -5208,7 +5224,7 @@ Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@
 
 ## RIS Citations {#ris}
 
-Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** · `@modelscript/ris` · Source: `languages/ris/src/errors.ts`
+Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** · `@modelscript/ris` · Source: `languages/ris/src/errors.ts` · [Language guide](../languages/ris.md)
 
 | Code                                | Rule                 | Severity                             | Message                                                                                                                 |
 | :---------------------------------- | :------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
@@ -5220,7 +5236,7 @@ Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** ·
 
 ## LOC MODS XML {#mods}
 
-Library of Congress bibliographic metadata schema & validation. **5 rules** · `@modelscript/mods` · Source: `languages/mods/src/errors.ts`
+Library of Congress bibliographic metadata schema & validation. **5 rules** · `@modelscript/mods` · Source: `languages/mods/src/errors.ts` · [Language guide](../languages/mods.md)
 
 | Code                                 | Rule                 | Severity                             | Message                                                                                                                   |
 | :----------------------------------- | :------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
@@ -5232,7 +5248,7 @@ Library of Congress bibliographic metadata schema & validation. **5 rules** · `
 
 ## EAC-CPF {#eac-cpf}
 
-Encoded Archival Context for corporate bodies, persons & families. **7 rules** · `@modelscript/eac-cpf` · Source: `languages/eac-cpf/src/errors.ts`
+Encoded Archival Context for corporate bodies, persons & families. **7 rules** · `@modelscript/eac-cpf` · Source: `languages/eac-cpf/src/errors.ts` · [Language guide](../languages/eac-cpf.md)
 
 | Code                                    | Rule                      | Severity                             | Message                                                                                                                                                                                |
 | :-------------------------------------- | :------------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5246,7 +5262,7 @@ Encoded Archival Context for corporate bodies, persons & families. **7 rules** �
 
 ## EAD3 {#ead3}
 
-Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@modelscript/ead3` · Source: `languages/ead3/src/errors.ts`
+Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@modelscript/ead3` · Source: `languages/ead3/src/errors.ts` · [Language guide](../languages/ead3.md)
 
 | Code                                 | Rule                | Severity                             | Message                                                                                                                               |
 | :----------------------------------- | :------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
@@ -5260,7 +5276,7 @@ Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@mode
 
 ## ISO 8601-2 EDTF {#edtf}
 
-Extended Date/Time Format for uncertain & historical chronology. **5 rules** · `@modelscript/edtf` · Source: `languages/edtf/src/errors.ts`
+Extended Date/Time Format for uncertain & historical chronology. **5 rules** · `@modelscript/edtf` · Source: `languages/edtf/src/errors.ts` · [Language guide](../languages/edtf.md)
 
 | Code                                 | Rule                  | Severity                             | Message                                                                                                  |
 | :----------------------------------- | :-------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------- |
@@ -5272,7 +5288,7 @@ Extended Date/Time Format for uncertain & historical chronology. **5 rules** · 
 
 ## Fountain {#fountain}
 
-Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** · `@modelscript/fountain` · Source: `languages/fountain/src/errors.ts`
+Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** · `@modelscript/fountain` · Source: `languages/fountain/src/errors.ts` · [Language guide](../languages/fountain.md)
 
 | Code                                     | Rule                      | Severity                                | Message                                                                                                 |
 | :--------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------ |
@@ -5283,7 +5299,7 @@ Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** 
 
 ## GEDCOM 5.5/7.0 {#gedcom}
 
-Genealogical data interchange with kinship & chronology checks. **5 rules** · `@modelscript/gedcom` · Source: `languages/gedcom/src/errors.ts`
+Genealogical data interchange with kinship & chronology checks. **5 rules** · `@modelscript/gedcom` · Source: `languages/gedcom/src/errors.ts` · [Language guide](../languages/gedcom.md)
 
 | Code                                   | Rule                        | Severity                             | Message                                                                                                                                                                                                 |
 | :------------------------------------- | :-------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -5295,7 +5311,7 @@ Genealogical data interchange with kinship & chronology checks. **5 rules** · `
 
 ## Harris Matrix {#harris-matrix}
 
-Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · `@modelscript/harris-matrix` · Source: `languages/harris-matrix/src/errors.ts`
+Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · `@modelscript/harris-matrix` · Source: `languages/harris-matrix/src/errors.ts` · [Language guide](../languages/harris-matrix.md)
 
 | Code                                            | Rule                      | Severity                             | Message                                                                                                                                                                                                                                                            |
 | :---------------------------------------------- | :------------------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5308,7 +5324,7 @@ Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · 
 
 ## IIIF Presentation {#iiif}
 
-International Image Interoperability Framework manifests & canvases. **7 rules** · `@modelscript/iiif` · Source: `languages/iiif/src/errors.ts`
+International Image Interoperability Framework manifests & canvases. **7 rules** · `@modelscript/iiif` · Source: `languages/iiif/src/errors.ts` · [Language guide](../languages/iiif.md)
 
 | Code                                       | Rule                     | Severity                             | Message                                                                                                       |
 | :----------------------------------------- | :----------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------ |
@@ -5322,7 +5338,7 @@ International Image Interoperability Framework manifests & canvases. **7 rules**
 
 ## Linked Places (LPF) {#lpf}
 
-GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** · `@modelscript/lpf` · Source: `languages/lpf/src/errors.ts`
+GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** · `@modelscript/lpf` · Source: `languages/lpf/src/errors.ts` · [Language guide](../languages/lpf.md)
 
 | Code                                | Rule                         | Severity                             | Message                                                                                                                                                         |
 | :---------------------------------- | :--------------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -5334,14 +5350,16 @@ GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** �
 
 ## modelscript {#modelscript}
 
-**11 rules** · `@modelscript/modelscript` · Source: `languages/modelscript/src/errors.ts`
+**13 rules** · `@modelscript/modelscript` · Source: `languages/modelscript/src/errors.ts`
 
 | Code                                        | Rule                      | Severity                             | Message                                                                                                                      |
 | :------------------------------------------ | :------------------------ | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | <span id="modelscript-m1001"></span>`M1001` | `parse-error`             | <Badge type="danger" text="error" /> | Parse error.                                                                                                                 |
+| <span id="modelscript-m1002"></span>`M1002` | `invalid-break-continue`  | <Badge type="danger" text="error" /> | '<code>&lt;stmt&gt;</code>' statement is not allowed outside of a loop or switch.                                            |
 | <span id="modelscript-m2001"></span>`M2001` | `undefined-variable`      | <Badge type="danger" text="error" /> | Variable '<code>&lt;name&gt;</code>' is not declared in current scope.                                                       |
 | <span id="modelscript-m2002"></span>`M2002` | `duplicate-declaration`   | <Badge type="danger" text="error" /> | Identifier '<code>&lt;name&gt;</code>' is already declared in this scope.                                                    |
 | <span id="modelscript-m2003"></span>`M2003` | `unknown-type`            | <Badge type="danger" text="error" /> | Type '<code>&lt;typeName&gt;</code>' is not recognized.                                                                      |
+| <span id="modelscript-m2004"></span>`M2004` | `unresolved-import`       | <Badge type="danger" text="error" /> | Cannot resolve imported symbol '<code>&lt;name&gt;</code>' from '<code>&lt;source&gt;</code>'.                               |
 | <span id="modelscript-m3001"></span>`M3001` | `type-mismatch`           | <Badge type="danger" text="error" /> | Type mismatch: cannot assign '<code>&lt;sourceType&gt;</code>' to '<code>&lt;targetType&gt;</code>'.                         |
 | <span id="modelscript-m3002"></span>`M3002` | `invalid-binary-operand`  | <Badge type="danger" text="error" /> | Operator '<code>&lt;op&gt;</code>' cannot be applied to operands of type '<code>&lt;type&gt;</code>'.                        |
 | <span id="modelscript-m3003"></span>`M3003` | `const-reassignment`      | <Badge type="danger" text="error" /> | Cannot assign to '<code>&lt;name&gt;</code>' because it is a constant.                                                       |

@@ -12,6 +12,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { formatLintSeverity, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 function loadSimulinkModel(filePath: string): SimulinkModel {
@@ -60,15 +61,19 @@ export const SimulinkCommand: CommandModule<Record<string, unknown>, Record<stri
     const files = (argv["files"] as string[]) ?? [];
 
     if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
+      throw new CliError("Error: No input files provided.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     for (const file of files) {
       const fullPath = path.resolve(process.cwd(), file);
       if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
+        throw new CliError(`Error: File not found: ${file}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       switch (action) {
@@ -122,13 +127,17 @@ export const SimulinkCommand: CommandModule<Record<string, unknown>, Record<stri
         case "sync": {
           const fromMo = argv["from-modelica"] as string | undefined;
           if (!fromMo) {
-            console.error("Error: --from-modelica=<file.mo> is required for sync action.");
-            process.exit(1);
+            throw new CliError("Error: --from-modelica=<file.mo> is required for sync action.", {
+              exitCode: 1,
+              code: "MISSING_OPTION",
+            });
           }
           const moPath = path.resolve(process.cwd(), fromMo);
           if (!fs.existsSync(moPath)) {
-            console.error(`Error: Modelica file not found: ${fromMo}`);
-            process.exit(1);
+            throw new CliError(`Error: Modelica file not found: ${fromMo}`, {
+              exitCode: 1,
+              code: "FILE_NOT_FOUND",
+            });
           }
           const moText = fs.readFileSync(moPath, "utf-8");
           const originalText = fs.readFileSync(fullPath, "utf-8");

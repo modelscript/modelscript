@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createPolygon, csgIntersect, csgSubtract, csgUnion, type CsgPolygon } from "./csg-bsp.js";
-import { IDENTITY, mat4Multiply } from "./math/transform.js";
-import type { BoundaryPatchTag, Mat4, Solid, SolidSourceMetadata, Vec3 } from "./types.js";
+import { IDENTITY, mat4Multiply, rotationMatrix, translationMatrix } from "./math/transform.js";
+import { extractSubShapeTopologyFromMesh } from "./subshape-topology.js";
+import { evaluateBoundarySurfaceMesh, evaluateThickenSurfaceMesh } from "./surfacing.js";
+import type {
+  BoundaryPatchTag,
+  BrepSubShapeTopology,
+  LoftSection,
+  Mat4,
+  Solid,
+  SolidSourceMetadata,
+  Vec3,
+} from "./types.js";
 import { SolidKind } from "./types.js";
 import { fnv1a32Base36 as fnv1aHash } from "./utils/hash.js";
 
@@ -20,6 +30,8 @@ export interface ManifoldSurfaceMesh {
   faceTagIndices: Uint32Array;
   /** List of distinct semantic boundary patch tags referenced by faceTagIndices. */
   tags: BoundaryPatchTag[];
+  /** Optional indexed B-Rep / topological faces, edges, and vertices. */
+  topology?: BrepSubShapeTopology | undefined;
   /** Optional source code metadata linking this mesh to AST parameters or transforms. */
   sourceMetadata?: SolidSourceMetadata | undefined;
 }
@@ -118,6 +130,44 @@ function computeSolidCacheKey(solid: Solid, depth = 0): string | null {
       if (!ck) return null;
       const param = solid.kind === SolidKind.Fillet ? solid.radius : solid.distance;
       return `${solid.kind}(${fmtNum(param)}|${fnv1aHash(ck)})`;
+    }
+    case SolidKind.Shell: {
+      const ck = computeSolidCacheKey(solid.child, depth + 1);
+      if (!ck) return null;
+      return `shell(${fmtNum(solid.thickness)}|${(solid.openFaces ?? []).join(",")}|${fnv1aHash(ck)})`;
+    }
+    case SolidKind.OffsetFace: {
+      const ck = computeSolidCacheKey(solid.child, depth + 1);
+      if (!ck) return null;
+      return `offsetFace(${fmtNum(solid.distance)}|${solid.faces.join(",")}|${fnv1aHash(ck)})`;
+    }
+    case SolidKind.DeleteFaces: {
+      const ck = computeSolidCacheKey(solid.child, depth + 1);
+      if (!ck) return null;
+      return `deleteFaces(${solid.faces.join(",")}|${fnv1aHash(ck)})`;
+    }
+    case SolidKind.Sweep: {
+      if (solid.profile.length > 128 || solid.path.length > 128) return null;
+      const pr = solid.profile.map(([x, y]) => `${fmtNum(x)},${fmtNum(y)}`).join(";");
+      const pa = solid.path.map(([x, y, z]) => `${fmtNum(x)},${fmtNum(y)},${fmtNum(z)}`).join(";");
+      return `sweep(${fnv1aHash(pr)}:${fnv1aHash(pa)})`;
+    }
+    case SolidKind.Loft: {
+      if (solid.sections.length > 64) return null;
+      const sc = solid.sections
+        .map((s) => `${fmtNum(s.z)}:[${s.polygon.map(([x, y]) => `${fmtNum(x)},${fmtNum(y)}`).join(";")}]`)
+        .join("|");
+      return `loft(${fnv1aHash(sc)})`;
+    }
+    case SolidKind.LinearPattern: {
+      const ck = computeSolidCacheKey(solid.child, depth + 1);
+      if (!ck) return null;
+      return `linpat(${solid.axis.map(fmtNum).join(",")},${fmtNum(solid.spacing)},${solid.count}|${fnv1aHash(ck)})`;
+    }
+    case SolidKind.CircularPattern: {
+      const ck = computeSolidCacheKey(solid.child, depth + 1);
+      if (!ck) return null;
+      return `circpat(${solid.axis.map(fmtNum).join(",")},${solid.count},${fmtNum(solid.totalAngleDeg)}|${fnv1aHash(ck)})`;
     }
     default:
       return null;
@@ -248,7 +298,16 @@ class SurfaceMeshBuilder {
       }
 
       case SolidKind.Extrusion: {
-        this.emitExtrusion(solid.polygon, solid.height, solid.twist, solid.scale, parentMat, activeTag);
+        const effMat = solid.symmetric
+          ? mat4Multiply(parentMat, translationMatrix([0, 0, -solid.height * 0.5]))
+          : parentMat;
+        const effScale =
+          solid.scale !== undefined
+            ? solid.scale
+            : solid.draftAngleDeg && Math.abs(solid.draftAngleDeg) > 1e-4
+              ? Math.max(0.05, 1 - Math.tan((solid.draftAngleDeg * Math.PI) / 180) * 0.1 * Math.sign(solid.height))
+              : undefined;
+        this.emitExtrusion(solid.polygon, solid.height, solid.twist, effScale, effMat, activeTag);
         break;
       }
 
@@ -336,7 +395,339 @@ class SurfaceMeshBuilder {
         this.processBeveledSolid(solid.child, solid.distance, true, parentMat, activeTag);
         break;
       }
+
+      case SolidKind.Shell: {
+        this.processShellSolid(solid.child, solid.thickness, solid.openFaces, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.OffsetFace: {
+        this.processOffsetFaceSolid(solid.child, solid.faces, solid.distance, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.DeleteFaces: {
+        this.processDeleteFacesSolid(solid.child, solid.faces, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.Sweep: {
+        this.emitSweep(solid.profile, solid.path, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.Loft: {
+        this.emitLoft(solid.sections, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.LinearPattern: {
+        const axLen = Math.hypot(solid.axis[0], solid.axis[1], solid.axis[2]) || 1;
+        const ux = solid.axis[0] / axLen;
+        const uy = solid.axis[1] / axLen;
+        const uz = solid.axis[2] / axLen;
+        const count = Math.max(1, Math.floor(solid.count));
+        for (let i = 0; i < count; i++) {
+          const tMat = translationMatrix([ux * solid.spacing * i, uy * solid.spacing * i, uz * solid.spacing * i]);
+          this.processSolid(solid.child, mat4Multiply(parentMat, tMat), activeTag);
+        }
+        break;
+      }
+
+      case SolidKind.CircularPattern: {
+        const count = Math.max(1, Math.floor(solid.count));
+        for (let i = 0; i < count; i++) {
+          const deg = (solid.totalAngleDeg * i) / count;
+          const rMat = rotationMatrix(solid.axis, deg);
+          this.processSolid(solid.child, mat4Multiply(parentMat, rMat), activeTag);
+        }
+        break;
+      }
+
+      case SolidKind.Hole: {
+        this.processHoleSolid(solid, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.Mirror: {
+        this.processMirrorSolid(solid, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.Draft: {
+        this.processDraftSolid(solid, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.SheetMetalBase: {
+        this.emitBox(solid.width, solid.height, solid.thickness, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.SheetMetalFlange: {
+        this.processSheetMetalFlangeSolid(solid, parentMat, activeTag);
+        break;
+      }
+
+      case SolidKind.BoundarySurface: {
+        const mesh = evaluateBoundarySurfaceMesh(solid.uCurve0, solid.uCurve1, solid.vCurve0, solid.vCurve1);
+        this.emitPolygons(this.meshToPolygons(mesh, parentMat, activeTag));
+        break;
+      }
+
+      case SolidKind.Thicken: {
+        const childMesh = ManifoldWorker.evaluateSolid(solid.child);
+        const thickMesh = evaluateThickenSurfaceMesh(childMesh, solid.thickness);
+        this.emitPolygons(this.meshToPolygons(thickMesh, parentMat, activeTag));
+        break;
+      }
     }
+  }
+
+  private processHoleSolid(
+    solid: Extract<Solid, { kind: SolidKind.Hole }>,
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(solid.child);
+    if (childMesh.sourceMetadata && !this.sourceMetadata) {
+      this.sourceMetadata = childMesh.sourceMetadata;
+    }
+    const [px, py, pz] = solid.position;
+    const r = Math.max(0.05, solid.diameter * 0.5);
+    const cutterMain: Solid = {
+      kind: SolidKind.Transform,
+      name: `${solid.name}_bore`,
+      matrix: translationMatrix([px, py, pz - solid.depth * 0.5]),
+      child: {
+        kind: SolidKind.Cylinder,
+        name: `${solid.name}_cyl`,
+        radius: r,
+        height: solid.depth + 0.04,
+        segments: 24,
+      },
+    };
+    let cutter: Solid = cutterMain;
+    if (solid.holeKind === "counterbore") {
+      const cbR = Math.max(r * 1.4, (solid.cboreDiameter ?? solid.diameter * 1.8) * 0.5);
+      const cbD = Math.max(0.2, solid.cboreDepth ?? solid.depth * 0.35);
+      const cbCutter: Solid = {
+        kind: SolidKind.Transform,
+        name: `${solid.name}_cbore`,
+        matrix: translationMatrix([px, py, pz - cbD * 0.5]),
+        child: { kind: SolidKind.Cylinder, name: `${solid.name}_cbcyl`, radius: cbR, height: cbD + 0.04, segments: 24 },
+      };
+      cutter = { kind: SolidKind.Union, name: `${solid.name}_union`, left: cutterMain, right: cbCutter };
+    } else if (solid.holeKind === "countersink") {
+      const csD = Math.max(0.2, solid.cboreDepth ?? r * 0.8);
+      const csR = Math.max(r * 1.4, (solid.cboreDiameter ?? solid.diameter * 1.8) * 0.5);
+      const csCutter: Solid = {
+        kind: SolidKind.Transform,
+        name: `${solid.name}_csink`,
+        matrix: translationMatrix([px, py, pz - csD * 0.5]),
+        child: {
+          kind: SolidKind.Cylinder,
+          name: `${solid.name}_cscyl`,
+          radius: csR,
+          radiusBottom: r,
+          radiusTop: csR,
+          height: csD + 0.04,
+          segments: 24,
+        },
+      };
+      cutter = { kind: SolidKind.Union, name: `${solid.name}_union`, left: cutterMain, right: csCutter };
+    }
+    const cutterMesh = ManifoldWorker.evaluateSolid(cutter);
+    const leftPolys = this.meshToPolygons(childMesh, parentMat, activeTag);
+    const rightPolys = this.meshToPolygons(cutterMesh, parentMat, activeTag);
+    this.emitPolygons(csgSubtract(leftPolys, rightPolys));
+  }
+
+  private processMirrorSolid(
+    solid: Extract<Solid, { kind: SolidKind.Mirror }>,
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(solid.child);
+    if (childMesh.sourceMetadata && !this.sourceMetadata) {
+      this.sourceMetadata = childMesh.sourceMetadata;
+    }
+    const mirrorPlane =
+      solid.plane === "XY"
+        ? { origin: [0, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 }
+        : solid.plane === "XZ"
+          ? { origin: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 }
+          : solid.plane === "YZ"
+            ? { origin: [0, 0, 0] as Vec3, normal: [1, 0, 0] as Vec3 }
+            : solid.plane;
+
+    const nLen = Math.hypot(mirrorPlane.normal[0], mirrorPlane.normal[1], mirrorPlane.normal[2]) || 1;
+    const nx = mirrorPlane.normal[0] / nLen;
+    const ny = mirrorPlane.normal[1] / nLen;
+    const nz = mirrorPlane.normal[2] / nLen;
+
+    const reflect = (p: Vec3): Vec3 => {
+      const dx = p[0] - mirrorPlane.origin[0];
+      const dy = p[1] - mirrorPlane.origin[1];
+      const dz = p[2] - mirrorPlane.origin[2];
+      const d = 2 * (dx * nx + dy * ny + dz * nz);
+      return [p[0] - d * nx, p[1] - d * ny, p[2] - d * nz];
+    };
+
+    const mirVerts = new Float32Array(childMesh.vertices.length);
+    for (let i = 0; i + 2 < childMesh.vertices.length; i += 3) {
+      const rp = reflect([childMesh.vertices[i]!, childMesh.vertices[i + 1]!, childMesh.vertices[i + 2]!]);
+      mirVerts[i] = rp[0];
+      mirVerts[i + 1] = rp[1];
+      mirVerts[i + 2] = rp[2];
+    }
+    const mirIdx = new Uint32Array(childMesh.indices.length);
+    const mirNorms = new Float32Array(childMesh.normals.length);
+    for (let i = 0; i + 2 < childMesh.indices.length; i += 3) {
+      // Flip winding for mirror reflection
+      mirIdx[i] = childMesh.indices[i]!;
+      mirIdx[i + 1] = childMesh.indices[i + 2]!;
+      mirIdx[i + 2] = childMesh.indices[i + 1]!;
+    }
+    for (let i = 0; i + 2 < mirVerts.length; i += 3) {
+      const vx = childMesh.normals[i] ?? 0;
+      const vy = childMesh.normals[i + 1] ?? 0;
+      const vz = childMesh.normals[i + 2] ?? 1;
+      const dn = 2 * (vx * nx + vy * ny + vz * nz);
+      mirNorms[i] = vx - dn * nx;
+      mirNorms[i + 1] = vy - dn * ny;
+      mirNorms[i + 2] = vz - dn * nz;
+    }
+    const mirroredMesh: ManifoldSurfaceMesh = {
+      vertices: mirVerts,
+      indices: mirIdx,
+      normals: mirNorms,
+      faceTagIndices: childMesh.faceTagIndices,
+      tags: childMesh.tags,
+    };
+
+    if (solid.merge !== false) {
+      this.emitPolygons(this.meshToPolygons(childMesh, parentMat, activeTag));
+    }
+    this.emitPolygons(this.meshToPolygons(mirroredMesh, parentMat, activeTag));
+  }
+
+  private processDraftSolid(
+    solid: Extract<Solid, { kind: SolidKind.Draft }>,
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(solid.child);
+    if (Math.abs(solid.angleDeg) < 1e-4) {
+      this.processSolid(solid.child, parentMat, activeTag);
+      return;
+    }
+    const pLen = Math.hypot(solid.pullDirection[0], solid.pullDirection[1], solid.pullDirection[2]) || 1;
+    const px = solid.pullDirection[0] / pLen;
+    const py = solid.pullDirection[1] / pLen;
+    const pz = solid.pullDirection[2] / pLen;
+    const tanA = Math.tan((solid.angleDeg * Math.PI) / 180);
+
+    let minH = Infinity,
+      cx = 0,
+      cy = 0,
+      cz = 0;
+    const nVerts = childMesh.vertices.length / 3;
+    for (let i = 0; i < nVerts; i++) {
+      const x = childMesh.vertices[i * 3]!;
+      const y = childMesh.vertices[i * 3 + 1]!;
+      const z = childMesh.vertices[i * 3 + 2]!;
+      cx += x;
+      cy += y;
+      cz += z;
+      const h = x * px + y * py + z * pz;
+      if (h < minH) minH = h;
+    }
+    if (nVerts > 0) {
+      cx /= nVerts;
+      cy /= nVerts;
+      cz /= nVerts;
+    }
+
+    const verts = new Float32Array(childMesh.vertices.length);
+    for (let i = 0; i < nVerts; i++) {
+      const x = childMesh.vertices[i * 3]!;
+      const y = childMesh.vertices[i * 3 + 1]!;
+      const z = childMesh.vertices[i * 3 + 2]!;
+      const h = x * px + y * py + z * pz - minH;
+      const dx = x - cx;
+      const dy = y - cy;
+      const dz = z - cz;
+      const dotP = dx * px + dy * py + dz * pz;
+      const rx = dx - dotP * px;
+      const ry = dy - dotP * py;
+      const rz = dz - dotP * pz;
+      const rLen = Math.hypot(rx, ry, rz) || 1;
+      const shrink = Math.max(0.05, 1 - (h * tanA) / rLen);
+      verts[i * 3] = cx + dotP * px + rx * shrink;
+      verts[i * 3 + 1] = cy + dotP * py + ry * shrink;
+      verts[i * 3 + 2] = cz + dotP * pz + rz * shrink;
+    }
+    const draftedMesh: ManifoldSurfaceMesh = {
+      vertices: verts,
+      indices: childMesh.indices,
+      normals: childMesh.normals,
+      faceTagIndices: childMesh.faceTagIndices,
+      tags: childMesh.tags,
+    };
+    this.emitPolygons(this.meshToPolygons(draftedMesh, parentMat, activeTag));
+  }
+
+  private processSheetMetalFlangeSolid(
+    solid: Extract<Solid, { kind: SolidKind.SheetMetalFlange }>,
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(solid.child);
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity;
+    for (let i = 0; i + 2 < childMesh.vertices.length; i += 3) {
+      const x = childMesh.vertices[i]!;
+      const y = childMesh.vertices[i + 1]!;
+      const z = childMesh.vertices[i + 2]!;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    const t = Math.max(0.2, solid.thickness);
+    const len = Math.max(1, solid.length);
+    const flangeSolid: Solid =
+      solid.side === "north" || solid.side === "south"
+        ? {
+            kind: SolidKind.Transform,
+            name: `${solid.name}_xf`,
+            matrix: translationMatrix([
+              (minX + maxX) * 0.5,
+              solid.side === "north" ? maxY - t * 0.5 : minY + t * 0.5,
+              maxZ + len * 0.5,
+            ]),
+            child: { kind: SolidKind.Box, name: `${solid.name}_box`, width: w, height: t, depth: len },
+          }
+        : {
+            kind: SolidKind.Transform,
+            name: `${solid.name}_xf`,
+            matrix: translationMatrix([
+              solid.side === "east" ? maxX - t * 0.5 : minX + t * 0.5,
+              (minY + maxY) * 0.5,
+              maxZ + len * 0.5,
+            ]),
+            child: { kind: SolidKind.Box, name: `${solid.name}_box`, width: t, height: h, depth: len },
+          };
+    const leftPolys = this.meshToPolygons(childMesh, parentMat, activeTag);
+    const rightPolys = this.meshToPolygons(ManifoldWorker.evaluateSolid(flangeSolid), parentMat, activeTag);
+    this.emitPolygons(csgUnion(leftPolys, rightPolys));
   }
 
   private processBeveledSolid(
@@ -1513,6 +1904,416 @@ class SurfaceMeshBuilder {
           this.addTriangle(b0, t1, t0, norm2, tag);
         }
       }
+    }
+  }
+
+  private emitSweep(
+    profile: readonly (readonly [number, number])[],
+    path: readonly Vec3[],
+    mat: Mat4,
+    tag?: BoundaryPatchTag,
+  ): void {
+    if (profile.length < 3 || path.length < 2) return;
+
+    let area2 = 0;
+    for (let i = 0; i < profile.length; i++) {
+      const [x0, y0] = profile[i]!;
+      const [x1, y1] = profile[(i + 1) % profile.length]!;
+      area2 += x0 * y1 - x1 * y0;
+    }
+    const ordered = area2 >= 0 ? profile : [...profile].reverse();
+    const M = ordered.length;
+    const K = path.length;
+
+    const norm3 = (x: number, y: number, z: number): Vec3 => {
+      const len = Math.hypot(x, y, z) || 1;
+      return [x / len, y / len, z / len];
+    };
+    const cross = (a: Vec3, b: Vec3): Vec3 => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+    const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+    const tangents: Vec3[] = [];
+    for (let k = 0; k < K; k++) {
+      const prev = path[Math.max(0, k - 1)]!;
+      const next = path[Math.min(K - 1, k + 1)]!;
+      tangents.push(norm3(next[0] - prev[0], next[1] - prev[1], next[2] - prev[2]));
+    }
+
+    const t0 = tangents[0]!;
+    const ref: Vec3 = Math.abs(t0[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let curN = norm3(...cross(ref, t0));
+    let curB = norm3(...cross(t0, curN));
+
+    const pts: Vec3[] = [];
+    for (let k = 0; k < K; k++) {
+      const tk = tangents[k]!;
+      if (k > 0) {
+        const tkPrev = tangents[k - 1]!;
+        const axisRaw = cross(tkPrev, tk);
+        const axisLen = Math.hypot(axisRaw[0], axisRaw[1], axisRaw[2]);
+        if (axisLen > 1e-6) {
+          const ax: Vec3 = [axisRaw[0] / axisLen, axisRaw[1] / axisLen, axisRaw[2] / axisLen];
+          const cosA = Math.max(-1, Math.min(1, dot(tkPrev, tk)));
+          const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+          // Rodrigues rotation of curN around ax
+          const kCrossN = cross(ax, curN);
+          const kDotN = dot(ax, curN);
+          curN = norm3(
+            curN[0] * cosA + kCrossN[0] * sinA + ax[0] * kDotN * (1 - cosA),
+            curN[1] * cosA + kCrossN[1] * sinA + ax[1] * kDotN * (1 - cosA),
+            curN[2] * cosA + kCrossN[2] * sinA + ax[2] * kDotN * (1 - cosA),
+          );
+        }
+        curB = norm3(...cross(tk, curN));
+      }
+
+      const pk = path[k]!;
+      for (let j = 0; j < M; j++) {
+        const [u, v] = ordered[j]!;
+        pts.push([
+          pk[0] + curN[0] * u + curB[0] * v,
+          pk[1] + curN[1] * u + curB[1] * v,
+          pk[2] + curN[2] * u + curB[2] * v,
+        ]);
+      }
+    }
+
+    const faces: number[][] = [];
+    // Start cap (reversed so normal points -T0)
+    faces.push(Array.from({ length: M }, (_, j) => M - 1 - j));
+    // End cap (normal points +TK-1)
+    faces.push(Array.from({ length: M }, (_, j) => (K - 1) * M + j));
+    // Side quads
+    for (let k = 0; k < K - 1; k++) {
+      const r0 = k * M;
+      const r1 = (k + 1) * M;
+      for (let j = 0; j < M; j++) {
+        const jn = (j + 1) % M;
+        faces.push([r0 + j, r0 + jn, r1 + jn, r1 + j]);
+      }
+    }
+
+    this.emitPolyhedron(pts, faces, mat, tag);
+  }
+
+  private emitLoft(sections: readonly LoftSection[], mat: Mat4, tag?: BoundaryPatchTag): void {
+    if (sections.length < 2) return;
+    const valid = sections.filter((s) => s.polygon.length >= 3);
+    if (valid.length < 2) return;
+
+    const M = valid.reduce((mx, s) => Math.max(mx, s.polygon.length), 3);
+
+    const resampleCcw = (poly: readonly (readonly [number, number])[]): [number, number][] => {
+      let area2 = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const [x0, y0] = poly[i]!;
+        const [x1, y1] = poly[(i + 1) % poly.length]!;
+        area2 += x0 * y1 - x1 * y0;
+      }
+      const ordered = area2 >= 0 ? poly : [...poly].reverse();
+      if (ordered.length === M) return ordered.map(([x, y]) => [x, y]);
+      const res: [number, number][] = [];
+      for (let i = 0; i < M; i++) {
+        const t = (i / M) * ordered.length;
+        const idx0 = Math.floor(t) % ordered.length;
+        const idx1 = (idx0 + 1) % ordered.length;
+        const frac = t - Math.floor(t);
+        const a = ordered[idx0]!;
+        const b = ordered[idx1]!;
+        res.push([a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]);
+      }
+      return res;
+    };
+
+    const pts: Vec3[] = [];
+    for (const sec of valid) {
+      const ring = resampleCcw(sec.polygon);
+      for (const [x, y] of ring) {
+        pts.push([x, y, sec.z]);
+      }
+    }
+
+    const K = valid.length;
+    const faces: number[][] = [];
+    faces.push(Array.from({ length: M }, (_, j) => M - 1 - j));
+    faces.push(Array.from({ length: M }, (_, j) => (K - 1) * M + j));
+    for (let k = 0; k < K - 1; k++) {
+      const r0 = k * M;
+      const r1 = (k + 1) * M;
+      for (let j = 0; j < M; j++) {
+        const jn = (j + 1) % M;
+        faces.push([r0 + j, r0 + jn, r1 + jn, r1 + j]);
+      }
+    }
+
+    this.emitPolyhedron(pts, faces, mat, tag);
+  }
+
+  private processShellSolid(
+    child: Solid,
+    thickness: number,
+    openFaces: readonly string[] | undefined,
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(child);
+    if (childMesh.sourceMetadata && !this.sourceMetadata) {
+      this.sourceMetadata = childMesh.sourceMetadata;
+    }
+    const t = Math.abs(thickness);
+    if (t <= 1e-6 || childMesh.vertices.length < 9) {
+      this.processSolid(child, parentMat, activeTag);
+      return;
+    }
+
+    let minX = Infinity,
+      minY = Infinity,
+      minZ = Infinity;
+    let maxX = -Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity;
+    for (let i = 0; i < childMesh.vertices.length; i += 3) {
+      const x = childMesh.vertices[i]!;
+      const y = childMesh.vertices[i + 1]!;
+      const z = childMesh.vertices[i + 2]!;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+
+    let cMinX = minX + t;
+    let cMaxX = maxX - t;
+    let cMinY = minY + t;
+    let cMaxY = maxY - t;
+    let cMinZ = minZ + t;
+    let cMaxZ = maxZ - t;
+
+    if (openFaces && openFaces.length > 0) {
+      const topo = childMesh.topology ?? extractSubShapeTopologyFromMesh(childMesh);
+      const openSet = new Set(openFaces);
+      for (const f of topo.faces) {
+        if (!openSet.has(f.id)) continue;
+        const [nx, ny, nz] = f.normal;
+        const pad = t * 1.5;
+        if (nx > 0.7) cMaxX = maxX + pad;
+        else if (nx < -0.7) cMinX = minX - pad;
+        if (ny > 0.7) cMaxY = maxY + pad;
+        else if (ny < -0.7) cMinY = minY - pad;
+        if (nz > 0.7) cMaxZ = maxZ + pad;
+        else if (nz < -0.7) cMinZ = minZ - pad;
+      }
+    }
+
+    if (cMaxX <= cMinX + 1e-4 || cMaxY <= cMinY + 1e-4 || cMaxZ <= cMinZ + 1e-4) {
+      this.processSolid(child, parentMat, activeTag);
+      return;
+    }
+
+    const coreSolid: Solid = {
+      kind: SolidKind.Transform,
+      name: "ShellCore_xform",
+      matrix: translationMatrix([(cMinX + cMaxX) * 0.5, (cMinY + cMaxY) * 0.5, (cMinZ + cMaxZ) * 0.5]),
+      child: {
+        kind: SolidKind.Box,
+        name: "ShellCore",
+        width: cMaxX - cMinX,
+        height: cMaxY - cMinY,
+        depth: cMaxZ - cMinZ,
+      },
+    };
+    const coreMesh = ManifoldWorker.evaluateSolid(coreSolid);
+    const leftPolys = this.meshToPolygons(childMesh, parentMat, activeTag);
+    const rightPolys = this.meshToPolygons(coreMesh, parentMat, activeTag);
+    this.emitPolygons(csgSubtract(leftPolys, rightPolys));
+  }
+
+  private processOffsetFaceSolid(
+    child: Solid,
+    faceIds: readonly string[],
+    distance: number,
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(child);
+    if (childMesh.sourceMetadata && !this.sourceMetadata) {
+      this.sourceMetadata = childMesh.sourceMetadata;
+    }
+    if (Math.abs(distance) <= 1e-6 || faceIds.length === 0) {
+      this.processSolid(child, parentMat, activeTag);
+      return;
+    }
+
+    const topo = childMesh.topology ?? extractSubShapeTopologyFromMesh(childMesh);
+    const targetFaces = topo.faces.filter((f) => faceIds.includes(f.id));
+    if (targetFaces.length === 0) {
+      this.processSolid(child, parentMat, activeTag);
+      return;
+    }
+
+    let resultPolys = this.meshToPolygons(childMesh, parentMat, activeTag);
+    const faceByTri = topo.faceIndexByTriangle;
+    const triCount = Math.floor(childMesh.indices.length / 3);
+
+    for (const face of targetFaces) {
+      const [nx, ny, nz] = face.normal;
+      const ref: Vec3 = Math.abs(nz) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      let ux = ref[1] * nz - ref[2] * ny;
+      let uy = ref[2] * nx - ref[0] * nz;
+      let uz = ref[0] * ny - ref[1] * nx;
+      const uLen = Math.hypot(ux, uy, uz) || 1;
+      ux /= uLen;
+      uy /= uLen;
+      uz /= uLen;
+      const vx = ny * uz - nz * uy;
+      const vy = nz * ux - nx * uz;
+      const vz = nx * uy - ny * ux;
+
+      let minU = Infinity,
+        maxU = -Infinity,
+        minV = Infinity,
+        maxV = -Infinity;
+      const [cx, cy, cz] = face.centroid;
+
+      for (let t = 0; t < triCount; t++) {
+        const fIdx = faceByTri ? faceByTri[t] : undefined;
+        const matched = fIdx !== undefined ? fIdx === face.index : t >= face.triStart && t < face.triEnd;
+        if (!matched) continue;
+        for (let k = 0; k < 3; k++) {
+          const vi = (childMesh.indices[t * 3 + k] ?? 0) * 3;
+          const dx = (childMesh.vertices[vi] ?? 0) - cx;
+          const dy = (childMesh.vertices[vi + 1] ?? 0) - cy;
+          const dz = (childMesh.vertices[vi + 2] ?? 0) - cz;
+          const u = dx * ux + dy * uy + dz * uz;
+          const v = dx * vx + dy * vy + dz * vz;
+          if (u < minU) minU = u;
+          if (u > maxU) maxU = u;
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+      }
+
+      if (!Number.isFinite(minU) || maxU - minU < 1e-5 || maxV - minV < 1e-5) continue;
+
+      const absD = Math.abs(distance);
+      const eps = Math.min(0.02, absD * 0.1);
+      const startN = distance > 0 ? -eps : -absD;
+      const endN = distance > 0 ? absD : eps;
+
+      const corners2D: readonly [number, number][] = [
+        [minU, minV],
+        [maxU, minV],
+        [maxU, maxV],
+        [minU, maxV],
+      ];
+      const to3D = (u: number, v: number, nOff: number): Vec3 => [
+        cx + ux * u + vx * v + nx * nOff,
+        cy + uy * u + vy * v + ny * nOff,
+        cz + uz * u + vz * v + nz * nOff,
+      ];
+      const prismPts: Vec3[] = [
+        ...corners2D.map(([u, v]) => to3D(u, v, startN)),
+        ...corners2D.map(([u, v]) => to3D(u, v, endN)),
+      ];
+      const prismFaces: number[][] = [
+        [3, 2, 1, 0],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+      ];
+      const prismMesh = ManifoldWorker.evaluateSolid({
+        kind: SolidKind.Polyhedron,
+        name: "OffsetPrism",
+        points: prismPts,
+        faces: prismFaces,
+      });
+      const prismPolys = this.meshToPolygons(prismMesh, parentMat, activeTag);
+      resultPolys = distance > 0 ? csgUnion(resultPolys, prismPolys) : csgSubtract(resultPolys, prismPolys);
+    }
+
+    this.emitPolygons(resultPolys);
+  }
+
+  private processDeleteFacesSolid(
+    child: Solid,
+    faceIds: readonly string[],
+    parentMat: Mat4,
+    activeTag?: BoundaryPatchTag,
+  ): void {
+    const childMesh = ManifoldWorker.evaluateSolid(child);
+    if (childMesh.sourceMetadata && !this.sourceMetadata) {
+      this.sourceMetadata = childMesh.sourceMetadata;
+    }
+    if (faceIds.length === 0) {
+      this.processSolid(child, parentMat, activeTag);
+      return;
+    }
+
+    const topo = childMesh.topology ?? extractSubShapeTopologyFromMesh(childMesh);
+    const removedIndices = new Set<number>();
+    for (const f of topo.faces) {
+      if (faceIds.includes(f.id)) removedIndices.add(f.index);
+    }
+    if (removedIndices.size === 0) {
+      this.processSolid(child, parentMat, activeTag);
+      return;
+    }
+
+    const triCount = Math.floor(childMesh.indices.length / 3);
+    const faceByTri = topo.faceIndexByTriangle;
+
+    for (let t = 0; t < triCount; t++) {
+      const fIdx = faceByTri ? faceByTri[t] : undefined;
+      if (fIdx !== undefined && removedIndices.has(fIdx)) continue;
+      if (
+        fIdx === undefined &&
+        topo.faces.some((f) => removedIndices.has(f.index) && t >= f.triStart && t < f.triEnd)
+      ) {
+        continue;
+      }
+
+      const i0 = (childMesh.indices[t * 3] ?? 0) * 3;
+      const i1 = (childMesh.indices[t * 3 + 1] ?? 0) * 3;
+      const i2 = (childMesh.indices[t * 3 + 2] ?? 0) * 3;
+      const p0 = this.transformPoint(
+        parentMat,
+        childMesh.vertices[i0] ?? 0,
+        childMesh.vertices[i0 + 1] ?? 0,
+        childMesh.vertices[i0 + 2] ?? 0,
+      );
+      const p1 = this.transformPoint(
+        parentMat,
+        childMesh.vertices[i1] ?? 0,
+        childMesh.vertices[i1 + 1] ?? 0,
+        childMesh.vertices[i1 + 2] ?? 0,
+      );
+      const p2 = this.transformPoint(
+        parentMat,
+        childMesh.vertices[i2] ?? 0,
+        childMesh.vertices[i2 + 1] ?? 0,
+        childMesh.vertices[i2 + 2] ?? 0,
+      );
+      const ux = p1[0] - p0[0];
+      const uy = p1[1] - p0[1];
+      const uz = p1[2] - p0[2];
+      const vx = p2[0] - p0[0];
+      const vy = p2[1] - p0[1];
+      const vz = p2[2] - p0[2];
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      const tagIdx = childMesh.faceTagIndices[t] ?? 0;
+      const triTag = tagIdx > 0 ? childMesh.tags[tagIdx - 1] : activeTag;
+      this.addTriangle(p0, p1, p2, [nx / nLen, ny / nLen, nz / nLen], triTag);
     }
   }
 

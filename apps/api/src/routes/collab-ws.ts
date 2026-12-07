@@ -18,6 +18,7 @@ import {
   isIpTrustedProxy,
   verifySessionJwt,
 } from "../middleware/auth-middleware.js";
+import { realtimePubSubBus } from "../services/realtime-pubsub.js";
 import { isStrictAirgapEnv } from "../util/tier-presets.js";
 
 export interface CollabPeerState {
@@ -281,21 +282,7 @@ function authorizeSpaceSubscriptionTarget(
   const channel = authDb.spaces.getSpaceChannelById(targetId);
   if (channel) {
     const space = authDb.getSpaceById(channel.space_id);
-    if (!space || !authDb.canUserViewSpace(space, auth.userId, auth.isAdmin)) {
-      return false;
-    }
-    if (channel.is_private) {
-      if (!auth.userId) return false;
-      if (auth.isAdmin) return true;
-      if (space.owner_type === "user" && space.user_id === auth.userId) return true;
-      if (authDb.getSpaceMemberRole(space.id, auth.userId)) return true;
-      if (space.owner_type === "organization" && space.organization_id) {
-        const orgRole = authDb.getOrganizationMemberRole(space.organization_id, auth.userId);
-        return orgRole === "owner" || orgRole === "maintainer";
-      }
-      return false;
-    }
-    return true;
+    return Boolean(space && authDb.canUserViewSpace(space, auth.userId, auth.isAdmin));
   }
 
   const space = authDb.getSpaceById(targetId);
@@ -640,6 +627,7 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
           type: "chat:typing",
           channelId,
           spaceId: space.id,
+          isPrivate: false,
           username: socketAuth.username,
         });
         return;
@@ -945,27 +933,47 @@ export function broadcastBotTyping(event: {
   }
 }
 
-export function broadcastSpaceChatEvent(event: {
+export interface SpaceChatBroadcastEvent {
   type: "chat:message" | "chat:reaction" | "chat:promoted" | "chat:typing";
   channelId: string;
   spaceId?: string | undefined;
+  isPrivate?: boolean | undefined;
   [key: string]: unknown;
-}): void {
+}
+
+const SPACES_CHAT_PUBSUB_CHANNEL = "spaces:chat";
+
+export function deliverSpaceChatEventLocally(event: SpaceChatBroadcastEvent): void {
   if (!activeWss) return;
   const payload = JSON.stringify({
     ...event,
-    timestamp: new Date().toISOString(),
+    timestamp: typeof event["timestamp"] === "string" ? event["timestamp"] : new Date().toISOString(),
   });
   for (const client of activeWss.clients) {
     if (client.readyState !== 1) continue;
     const subs = chatSubscriptions.get(client);
     if (!subs || subs.size === 0) continue;
-    if (subs.has(event.channelId) || (event.spaceId && subs.has(event.spaceId))) {
-      try {
-        client.send(payload);
-      } catch {
-        // Ignore dead socket
-      }
+    const matchesChannel = subs.has(event.channelId);
+    const matchesSpace = Boolean(event.spaceId && subs.has(event.spaceId));
+    if (!matchesChannel && !matchesSpace) continue;
+
+    try {
+      client.send(payload);
+    } catch {
+      // Ignore dead socket
     }
   }
 }
+
+export function broadcastSpaceChatEvent(event: SpaceChatBroadcastEvent): void {
+  deliverSpaceChatEventLocally(event);
+  void realtimePubSubBus.publish(SPACES_CHAT_PUBSUB_CHANNEL, event).catch(() => {
+    // Best-effort cross-node fan-out
+  });
+}
+
+realtimePubSubBus.subscribe<SpaceChatBroadcastEvent>(
+  SPACES_CHAT_PUBSUB_CHANNEL,
+  (remoteEvent) => deliverSpaceChatEventLocally(remoteEvent),
+  { ignoreSelf: true },
+);

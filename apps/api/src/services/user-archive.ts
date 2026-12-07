@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import type { LibraryDatabase } from "../database.js";
 import { escapeHtml } from "../util/escape.js";
+import { createZipBuffer } from "../util/zip-helpers.js";
 
 export interface UserArchiveBundle {
   exportedAt: string;
@@ -692,16 +692,14 @@ export function buildOfflineViewerHtml(bundle: UserArchiveBundle, instanceName =
 /**
  * Creates the complete .zip archive buffer containing the offline viewer and JSON files.
  */
-export function generateUserArchiveZip(database: LibraryDatabase, userId: number): Buffer | null {
+export async function generateUserArchiveZip(database: LibraryDatabase, userId: number): Promise<Buffer | null> {
   const bundle = gatherUserDataBundle(database, userId);
   if (!bundle) return null;
 
   const brandName = database.getInstanceSettings().instanceName || "ModelScript Network";
-  const zip = new AdmZip();
 
   // 1. Offline Interactive Viewer
   const html = buildOfflineViewerHtml(bundle, brandName);
-  zip.addFile("index.html", Buffer.from(html, "utf-8"));
 
   // 2. Readme Instructions
   const readme = `${brandName} Account Data Archive (powered by ModelScript)
@@ -728,48 +726,48 @@ Privacy Notice:
 ${brandName} uses zero third-party analytics scripts. IP addresses are scrubbed immediately
 in volatile memory upon request and are never stored in user analytics tables.
 `;
-  zip.addFile("README.txt", Buffer.from(readme, "utf-8"));
 
   // 3. Raw Data Files
-  zip.addFile(
-    "data/manifest.json",
-    Buffer.from(
-      JSON.stringify(
-        {
-          schemaVersion: "1.0.0",
-          exportedAt: bundle.exportedAt,
-          userId: bundle.user.id,
-          username: bundle.user.username,
-        },
-        null,
-        2,
+  return createZipBuffer([
+    { name: "index.html", data: Buffer.from(html, "utf-8") },
+    { name: "README.txt", data: Buffer.from(readme, "utf-8") },
+    {
+      name: "data/manifest.json",
+      data: Buffer.from(
+        JSON.stringify(
+          {
+            schemaVersion: "1.0.0",
+            exportedAt: bundle.exportedAt,
+            userId: bundle.user.id,
+            username: bundle.user.username,
+          },
+          null,
+          2,
+        ),
+        "utf-8",
       ),
-      "utf-8",
-    ),
-  );
-
-  zip.addFile("data/profile.json", Buffer.from(JSON.stringify(bundle.user, null, 2), "utf-8"));
-  zip.addFile("data/posts.json", Buffer.from(JSON.stringify(bundle.posts, null, 2), "utf-8"));
-  zip.addFile("data/libraries.json", Buffer.from(JSON.stringify(bundle.libraries, null, 2), "utf-8"));
-  zip.addFile("data/billing.json", Buffer.from(JSON.stringify(bundle.billingHistory, null, 2), "utf-8"));
-  zip.addFile("data/audit_logs.json", Buffer.from(JSON.stringify(bundle.auditHistory, null, 2), "utf-8"));
-  zip.addFile(
-    "data/compliance.json",
-    Buffer.from(
-      JSON.stringify(
-        {
-          regulation: "GDPR Article 20 / CCPA Data Portability",
-          exportedAt: bundle.exportedAt,
-          controller: `${brandName} Platform (powered by ModelScript)`,
-          thirdPartyTrackers: "None",
-          ipRetention: "Ephemeral in-memory only (Scrubbed)",
-        },
-        null,
-        2,
+    },
+    { name: "data/profile.json", data: Buffer.from(JSON.stringify(bundle.user, null, 2), "utf-8") },
+    { name: "data/posts.json", data: Buffer.from(JSON.stringify(bundle.posts, null, 2), "utf-8") },
+    { name: "data/libraries.json", data: Buffer.from(JSON.stringify(bundle.libraries, null, 2), "utf-8") },
+    { name: "data/billing.json", data: Buffer.from(JSON.stringify(bundle.billingHistory, null, 2), "utf-8") },
+    { name: "data/audit_logs.json", data: Buffer.from(JSON.stringify(bundle.auditHistory, null, 2), "utf-8") },
+    {
+      name: "data/compliance.json",
+      data: Buffer.from(
+        JSON.stringify(
+          {
+            regulation: "GDPR Article 20 / CCPA Data Portability",
+            exportedAt: bundle.exportedAt,
+            controller: `${brandName} Platform (powered by ModelScript)`,
+            thirdPartyTrackers: "None",
+            ipRetention: "Ephemeral in-memory only (Scrubbed)",
+          },
+          null,
+          2,
+        ),
+        "utf-8",
       ),
-      "utf-8",
-    ),
-  );
-
-  return zip.toBuffer();
+    },
+  ]);
 }

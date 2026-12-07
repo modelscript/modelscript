@@ -51,10 +51,27 @@ export interface CellmlEquation {
   range: CellmlSourceRange;
 }
 
+export interface CellmlResetRule {
+  variable: string;
+  testVariable: string;
+  order: number;
+  testValueExpression: string;
+  resetValueExpression: string;
+  range: CellmlSourceRange;
+}
+
+export interface CellmlImportEntry {
+  href: string;
+  components: Array<{ name: string; componentRef: string; range: CellmlSourceRange }>;
+  units: Array<{ name: string; unitsRef: string; range: CellmlSourceRange }>;
+  range: CellmlSourceRange;
+}
+
 export interface CellmlComponent {
   name: string;
   variables: Map<string, CellmlVariable>;
   equations: CellmlEquation[];
+  resets?: CellmlResetRule[] | undefined;
   range: CellmlSourceRange;
   duplicateVariables?: Array<{ name: string; range: CellmlSourceRange }> | undefined;
 }
@@ -85,6 +102,7 @@ export interface CellmlDocument {
   components: Map<string, CellmlComponent>;
   connections: CellmlConnection[];
   encapsulation: CellmlEncapsulationNode[];
+  imports?: CellmlImportEntry[] | undefined;
   uri?: string | undefined;
   range?: CellmlSourceRange | undefined;
   duplicateComponents?: Array<{ name: string; range: CellmlSourceRange }> | undefined;

@@ -498,7 +498,7 @@ export class WorkerThreadIsolationDriver implements RlvrIsolationDriver {
       DEFAULT_ISOLATION_TIMEOUT_MS,
     );
     this.maxMemoryMb = clampPositiveInt(
-      options.maxMemoryMb ?? options.poolOptions?.maxMemoryMb,
+      options.maxMemoryMb ?? options.poolOptions?.maxMemoryMb ?? undefined,
       DEFAULT_ISOLATION_MEMORY_MB,
     );
     this.poolOptions = {

@@ -13,7 +13,7 @@ import {
   requireAuth,
   SESSION_JWT_AUDIENCE,
   SESSION_JWT_ISSUER,
-  signSessionJwt,
+  signSessionJwtAsync,
 } from "../../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
@@ -27,6 +27,7 @@ import { enforceExportCompliance } from "../../util/compliance.js";
 import { isDisposableEmail } from "../../util/email-filter.js";
 import { signEmailVerificationToken, verifyEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
@@ -274,7 +275,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         // Record successful registration for IP velocity limit
         defaultRegistrationLimiter.record(clientIp);
 
-        const token = signSessionJwt({
+        const token = await signSessionJwtAsync({
           id: user.id,
           username: user.username,
           email: user.email,
@@ -311,7 +312,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         void defaultMailer
           .sendVerificationEmail(user.email, user.username, verificationToken, { instanceName })
           .catch((err) => {
-            console.error("[Auth] Failed to dispatch verification email:", err);
+            logger.error("[Auth] Failed to dispatch verification email", { error: err });
           });
 
         const {
@@ -747,7 +748,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
 
         defaultLoginLimiter.recordSuccess(clientIp, cleanEmail);
 
-        const token = signSessionJwt({
+        const token = await signSessionJwtAsync({
           id: user.id,
           username: user.username,
           email: user.email,
@@ -868,7 +869,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         },
       },
     },
-    ({ req, res, send }): void => {
+    async ({ req, res, send }): Promise<void> => {
       if (isScopedApiToken(req)) {
         res.status(403).json({ error: "Personal access tokens cannot revoke interactive user sessions" });
         return;
@@ -876,7 +877,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       try {
         const newVersion = database.incrementTokenVersion(req.user!.id);
         const user = database.getUserById(req.user!.id);
-        const newToken = signSessionJwt({
+        const newToken = await signSessionJwtAsync({
           id: user!.id,
           username: user!.username,
           email: user!.email,

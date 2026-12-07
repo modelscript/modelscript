@@ -110,6 +110,7 @@ runs:
           .cache/asc-tests
           languages/*/.cache
           languages/*/dist/*.wasm
+          languages/*/dist/*.tables.bin
           packages/runtime/build/*.wasm
           packages/simulate/src/wasm/*.wasm
           packages/simulate/.cache/**
@@ -128,6 +129,7 @@ runs:
           .cache/asc-tests
           languages/*/.cache
           languages/*/dist/*.wasm
+          languages/*/dist/*.tables.bin
           packages/runtime/build/*.wasm
           packages/simulate/src/wasm/*.wasm
           packages/simulate/.cache/**

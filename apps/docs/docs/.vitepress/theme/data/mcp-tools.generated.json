@@ -1,6 +1,101 @@
 {
-  "toolCount": 242,
+  "toolCount": 281,
   "tools": [
+    {
+      "name": "ms_dsp_spectral",
+      "description": "Compute Welch Power Spectral Density (PSD) and optional Prony modal ringdown analysis on a sampled signal.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_sysid_fit",
+      "description": "Identify a state-space model via Vector Fitting (frequency domain with passivity check) or DMD (time-domain snapshots).",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_mor_balanced_truncation",
+      "description": "Perform System-Theoretic Balanced Truncation on an LTI state-space model (A, B, C, D) with certified H-infinity error bound.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_reliability_analyze",
+      "description": "Analyze a Fault Tree using exact ROBDD compilation (top-event probability, minimal cut sets, importance) or a CTMC via uniformization.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_synthesize_controller",
+      "description": "Synthesize a CBF-CLF-QP real-time safety filter, a GR(1) reactive discrete supervisor, or a bimatrix Nash equilibrium.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_schedule_and_graph",
+      "description": "Solve RCPSP resource scheduling, STN temporal consistency, Dinic Max-Flow, Min-Cost Flow, or Multilevel k-Way Graph Partitioning.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_topology_opt_and_eda",
+      "description": "Run 2D SIMP structural topology optimization, VF2 Layout-vs-Schematic (LVS) equivalence check, or Manhattan A* PCB trace routing.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_bio_em_medical",
+      "description": "Run Flux Balance Analysis (FBA), Gibbs chemical equilibrium, paraxial ABCD ray optics, or 3D pencil-beam radiation dose + DVH.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "alm_list_requirements",
+      "description": "List locally synced ALM requirements and change requests from modelscript.yaml remotes (offline, zero credentials).",
+      "category": "ALM / PLM Federation & Traceability"
+    },
+    {
+      "name": "alm_trace_coverage",
+      "description": "Run offline ALM workspace linting (ALM001–ALM004) against synced requirements and modelscript.yaml baseline policies.",
+      "category": "ALM / PLM Federation & Traceability"
+    },
+    {
+      "name": "alm_blast_radius",
+      "description": "Find locally synced ALM requirements and Jira issues impacted by a symbol, parameter, or keyword.",
+      "category": "ALM / PLM Federation & Traceability"
+    },
+    {
+      "name": "alm_list_protocols",
+      "description": "List all built-in ALM, PLM, MBSE, CAD, ECAD, DevOps, Test, SQL/Excel, and RESTful connector protocols registered in ModelScript.",
+      "category": "ALM / PLM Federation & Traceability"
+    },
+    {
+      "name": "alm_discover_remote",
+      "description": "Probe a remote ALM/PLM/CAD repository URI (e.g. 'windchill+https://...', 'azdo+https://...') and return its server capabilities.",
+      "category": "ALM / PLM Federation & Traceability"
+    },
+    {
+      "name": "biochem_check_balance",
+      "description": "Verify atom-by-atom mass and charge balance across a chemical/biochemical reaction network and compute stoichiometric rank, conserved moieties, and steady-state flux modes.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "biochem_pt_flash",
+      "description": "Solve isothermal Rachford-Rice PT vapor-liquid flash equilibrium using Peng-Robinson (PR), SRK, NRTL, Wilson, or ideal thermodynamic models.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "biochem_estimate_properties",
+      "description": "Estimate normal boiling point (Tb), critical properties (Tc, Pc), acentric factor (omega), and ideal-gas Cp polynomial coefficients via Joback group contributions from a SMILES string or functional group counts.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "biochem_run_dfba",
+      "description": "Simulate fed-batch dynamic Flux Balance Analysis (dFBA) coupling metabolic LP optimization with bioreactor biomass, volume, and Michaelis-Menten substrate/product ODEs.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "biochem_validate_omex_petab",
+      "description": "Parse and validate a COMBINE Archive (.omex) manifest/bundle or a PEtab parameter estimation problem.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "biochem_parse_dexpi_batch",
+      "description": "Parse DEXPI / Proteus XML P&ID models or parse and validate ISA-88 / BatchML Master Recipes.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
     {
       "name": "cad_scad_evaluate",
       "description": "Parses, lints, and evaluates OpenSCAD parametric CAD code into CSG geometry, returning CST parameters, feature tree, diagnostics, and watertightness/volume/AABB metrics.",
@@ -25,6 +120,71 @@
       "name": "cad_scad_verify_dfm",
       "description": "Verifies manufacturability (DFM) of OpenSCAD geometry: watertightness, 2-manifoldness, build-volume envelope fit, volume budget, and minimum wall/feature span.",
       "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "canvas_create_board",
+      "description": "Create a new `.mscanvas` Polyglot Infinite Spatial Canvas board (empty or canonical 6-artifact Modelica+Simulink+KiCad+STEP+ReqIF+MonteCarlo demo).",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_drop_artifact",
+      "description": "Drop an engineering artifact from any of the 106 ModelScript languages onto a `.mscanvas` board with automatic archetype & extension routing.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_wire_fmi",
+      "description": "Wire two artifact anchors on a `.mscanvas` board with live FMI causality, type, and physical unit validation.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_blast_radius",
+      "description": "Compute the causal Blast Radius across all linked polyglot tiles and wires starting from a root tile or anchor on a `.mscanvas` board.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_export_ssp",
+      "description": "Export all FMI co-simulation wires and participating tiles on a `.mscanvas` board to an SSP 1.0 SystemStructureDescription XML document.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "civil_solve_opensees",
+      "description": "Parse, validate, and statically solve an OpenSees Tcl, SAP2000 (.s2k), or STAAD.Pro (.std) structural model.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "civil_analyze_landxml_gbxml",
+      "description": "Analyze LandXML (TIN interpolation, alignment evaluation, pipe checks) or gbXML thermal building envelopes.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "chem_solve_dwsim_and_dexpi",
+      "description": "Solve a DWSIM XML flowsheet via Peng-Robinson/SRK flash or bridge bidirectionally with DEXPI P&ID XML.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "chem_validate_molecular_md",
+      "description": "Validate LAMMPS input/data setups and check chemical reaction atom conservation.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mech_analyze_mesh_and_multibody",
+      "description": "Analyze Gmsh .msh mesh quality (+ CGNS conversion) or validate SDFormat / MuJoCo MJCF multibody models.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "eda_verify_ic_and_pcb",
+      "description": "Verify SystemVerilog RTL lints, IEEE 1801 UPF power crossings, IP-XACT registers, or ODB++/IPC-2581 parity.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "scada_map_opcua_modbus",
+      "description": "Validate OPC UA Nodeset2 XML or Modbus register maps and project them to Electric UNS tags.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "diagram_render_engineering_svg",
+      "description": "Render standalone engineering SVGs for OpenSees frames, LandXML horizontal alignments, or UPF power domains.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "ecad_search_parts",
@@ -114,6 +274,96 @@
     {
       "name": "ecad_fab_order",
       "description": "Build a turnkey PCB fabrication/SMT assembly order payload (Gerbers, Excellon, BOM, CPL, quote) for JLCPCB, PCBWay, or MacroFab and run a dry-run validation or live submission.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_fab_dfm_audit",
+      "description": "Run fab-calibrated DFM/DFA checks (acid traps, VIPPO, drill aspect ratio, MLCC edge keepout, cost-tier cliffs, and CM CPL rotation offsets) on a KiCad PCB.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_dfm_auto_repair",
+      "description": "Run closed-loop CEGIS + deterministic DFM auto-repair (trace widening, via drill/annular ring enlargement, VIPPO escape, MLCC edge keepout shift) on a KiCad PCB.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_cam_roundtrip_verify",
+      "description": "Export RS-274X Gerbers, Excellon drill, ODB++, and IPC-2581, re-import each CAM artifact, and verify LVS netlist equivalence and cross-format geometry parity.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_dfsc_optimize_bom",
+      "description": "Optimize a KiCad PCB BOM for supply chain & JLCPCB Basic parts: eliminates extended reel fees and obsolete/out-of-stock risks with drop-in alternate MPNs across quantity breaks.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_first_spin_tapeout_gate",
+      "description": "Run the unified 6-domain First-Spin-Right Tapeout Gate (Fab DFM, CAM round-trip, DFSC BOM, IPC-2221 thermal/SI parasitics, 3D enclosure clearance, and datasheet/firmware design review).",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_fab_release_bundle",
+      "description": "Generate a complete One-Click Fab Release Bundle (Gerbers, Excellon drill, IPC-2581, ODB++, DFSC-patched BOM CSVs, CM rotation-corrected CPL CSV, SVG fab drawing, tapeout certificates, and USTAR TAR archive).",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_dfm_benchmark",
+      "description": "Run the multi-board PCB DFM benchmark suite measuring initial vs. post-repair pass rates, LVS preservation, CAM round-trip parity, RLVR reward lift, and optional kicad-cli DRC parity.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_scan_datasheet_pdf",
+      "description": "Extract MPN, package, supply voltage, pin table, absolute maximum ratings, and power-sequencing notes with page/line citations from a PDF datasheet (base64 or workspace path) or raw text.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_design_review",
+      "description": "Run a unified datasheet-grounded and firmware-aware hardware design review on a KiCad PCB/schematic, flagging ERC errors, abs-max rail violations, floating reset/boot pins, missing I2C pull-ups, polarity swaps, and MCU pin-mux mismatches with concrete fix proposals.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_to_atopile",
+      "description": "Reverse-import a KiCad .kicad_pcb S-expression into code-first Atopile (.ato) source with an explicit translation-loss and fidelity report.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_import_zener",
+      "description": "Translate a Diode Zener (.zen Starlark) circuit description into canonical Atopile (.ato) source with an explicit translation-loss report for unsupported Starlark constructs.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_zener_analyze",
+      "description": "Elaborate a Diode Zener (.zen Starlark) hardware design inside a bounded sandbox (resolving loops, conditionals, functions, @stdlib generics, io/config, and submodules), run design checks & lints, and report MNA DAE balance.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_zener_to_pcb",
+      "description": "Compile a Diode Zener (.zen Starlark) circuit—including dynamic loops, conditionals, and @stdlib components—directly into a placed, autorouted, DRC-verified KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_open_in_ide",
+      "description": "Register or update a KiCad board in the active MCP session for ecad://* resource inspection and return ModelScript Web IDE and Spatial Canvas URLs.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_start_job",
+      "description": "Start a long-running asynchronous ECAD job (synthesize, autoroute, repair, design_review, formal_verify) outside the 15s sync sandbox, optionally entering 'needs_input' when interactive design choices are under-specified.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_get_job",
+      "description": "Poll status, progress percentage, pending 'needs_input' clarification questions, logs, and final result of an async ECAD job.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_answer_question",
+      "description": "Submit human/agent answers to pending clarification questions on a 'needs_input' ECAD job and resume execution.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_cancel_job",
+      "description": "Cancel an active, queued, or waiting-for-input asynchronous ECAD job.",
       "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
@@ -497,6 +747,26 @@
       "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
+      "name": "magicdraw_inspect",
+      "description": "Inspect a MagicDraw / Cameo (.mdzip, .mdxml, .xmi) model: packages, blocks, requirements, diagrams, and semantic lints.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "magicdraw_diagram",
+      "description": "Render a specific MagicDraw / Cameo diagram (by diagramId or diagramKind) to SVG or structured JSON.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "magicdraw_diff",
+      "description": "Semantically diff two MagicDraw / Cameo (.mdzip, .mdxml, .xmi) models by stable xmi:id.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "magicdraw_migrate_sysml2",
+      "description": "Migrate a MagicDraw / Cameo SysML 1.x model into a multi-file OMG SysML v2 workspace with a migration report.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
       "name": "mfg_slice_model",
       "description": "Slices a 3D CAD mesh (.stl, .3mf, .step) via OrcaSlicer or PrusaSlicer CLI and parses estimated print time, filament usage, and layer count from G-code.",
       "category": "OWL2 Ontology & Fault Diagnostics"
@@ -863,7 +1133,7 @@
     },
     {
       "name": "rlvr_list_envs",
-      "description": "Lists all available RLVR environments (starter procedural families plus registered custom bundles).",
+      "description": "Lists all available RLVR environments (starter procedural families, Physical AI MuJoCo-WASM environments, and registered custom bundles).",
       "category": "RLVR Environments & Verification Rubrics"
     },
     {
@@ -947,6 +1217,41 @@
       "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
+      "name": "sysml2_eval",
+      "description": "Evaluate bound SysML v2 / KerML feature values with exact BigInt rational arithmetic, ISQ/SI units, and dependency provenance.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "sysml2_verify",
+      "description": "Run 3-valued SysML v2 constraint and satisfy claim verification with optional interval propagation (--ranges) and residual SMT/Gomory solving (--solve).",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "sysml2_query",
+      "description": "Evaluate a KerML/SysML v2 model query expression (e.g. 'ownedFeature(Pkg::Vehicle)->select { in p; p istype Pkg::Wheel }').",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "sysml2_verify_contracts",
+      "description": "Verify compositional polyglot Assume-Guarantee contracts between SysML v2 requirements and external domain components, synthesizing exact-rational interface refinements on mismatch.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "sysml2_verify_stl",
+      "description": "Evaluate SysML v2 assert constraints and requirement assume/require clauses as quantitative Signal Temporal Logic (STL) robustness over a simulation trajectory.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "sysml2_dse",
+      "description": "Enumerate finite discrete SysML v2 architectural configurations (Enum, Boolean, bounded Integer) and prune infeasible combinations via exact interval propagation and QF_LRA/QF_LIA solving.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
+      "name": "sysml2_optimize",
+      "description": "Optimize an objective expression (minimize/maximize) modulo SysML v2 linear, MILP, and bounded nonlinear integer constraints using exact OMT.",
+      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
+    },
+    {
       "name": "optical_inspect_otdr",
       "description": "Inspects a Telcordia GR-196/SR-4731 .sor Optical Time-Domain Reflectometer (OTDR) binary file or base64 data to extract fiber span attenuation, event loss, reflectance, and splice integrity.",
       "category": "Telecom, DWDM Optical, 5G RAN & Outside-Plant Fiber"
@@ -1015,6 +1320,16 @@
       "name": "mfg_compile_artifacts",
       "description": "Compiles a Process Plan into shop-floor execution artifacts (gcode, plcopen, ros2, qif, aasx) and optionally calibrates a drift overlay from simulated live telemetry.",
       "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "run_uq",
+      "description": "Run analytical, spectral, reliability, or rigorous P-box Uncertainty Quantification (fosm, unscented, sobol, pce, form, sorm, subset, pbox) on a Modelica model.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "verify_stochastic_barrier",
+      "description": "Certify finite-horizon probabilistic safety P(sup_{0<=t<=T} ||x(t)|| >= unsafeRadius) <= riskTolerance for a linear or bounded-remainder Itô diffusion using rigorous Kushner supermartingale bounds.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
     },
     {
       "name": "modelscript_closed_loop_synthesize",
@@ -1090,126 +1405,6 @@
       "name": "sysml2_verify_formal",
       "description": "Run deep formal verification (S7001–S7006: IC3/PDR state reachability, ISO 26262 MOCUS/ASIL fault trees, analytical UQ chance constraints, mechanical GD&T tolerance stacks, 2-safety non-interference/Lipschitz, continuous DAE Taylor-model flowpipes & SOS barriers) and optional standard lints (S1xxx–S6xxx) on a SysML v2 / KerML model.",
       "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
-    },
-    {
-      "name": "alm_list_requirements",
-      "description": "List locally synced ALM requirements and change requests from modelscript.yaml remotes (offline, zero credentials).",
-      "category": "ALM / PLM Federation & Traceability"
-    },
-    {
-      "name": "alm_trace_coverage",
-      "description": "Run offline ALM workspace linting (ALM001–ALM004) against synced requirements and modelscript.yaml baseline policies.",
-      "category": "ALM / PLM Federation & Traceability"
-    },
-    {
-      "name": "alm_blast_radius",
-      "description": "Find locally synced ALM requirements and Jira issues impacted by a symbol, parameter, or keyword.",
-      "category": "ALM / PLM Federation & Traceability"
-    },
-    {
-      "name": "alm_list_protocols",
-      "description": "List all built-in ALM, PLM, MBSE, CAD, ECAD, DevOps, Test, SQL/Excel, and RESTful connector protocols registered in ModelScript.",
-      "category": "ALM / PLM Federation & Traceability"
-    },
-    {
-      "name": "alm_discover_remote",
-      "description": "Probe a remote ALM/PLM/CAD repository URI (e.g. 'windchill+https://...', 'azdo+https://...') and return its server capabilities.",
-      "category": "ALM / PLM Federation & Traceability"
-    },
-    {
-      "name": "magicdraw_inspect",
-      "description": "Inspect a MagicDraw / Cameo (.mdzip, .mdxml, .xmi) model: packages, blocks, requirements, diagrams, and semantic lints.",
-      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
-    },
-    {
-      "name": "magicdraw_diagram",
-      "description": "Render a specific MagicDraw / Cameo diagram (by diagramId or diagramKind) to SVG or structured JSON.",
-      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
-    },
-    {
-      "name": "magicdraw_diff",
-      "description": "Semantically diff two MagicDraw / Cameo (.mdzip, .mdxml, .xmi) models by stable xmi:id.",
-      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
-    },
-    {
-      "name": "magicdraw_migrate_sysml2",
-      "description": "Migrate a MagicDraw / Cameo SysML 1.x model into a multi-file OMG SysML v2 workspace with a migration report.",
-      "category": "SysML v2, MagicDraw, AutomationML & Compliance (OSCAL)"
-    },
-    {
-      "name": "run_uq",
-      "description": "Run analytical, spectral, reliability, or rigorous P-box Uncertainty Quantification (fosm, unscented, sobol, pce, form, sorm, subset, pbox) on a Modelica model.",
-      "category": "Cross-Domain Certification, UQ & Digital Twin"
-    },
-    {
-      "name": "verify_stochastic_barrier",
-      "description": "Certify finite-horizon probabilistic safety P(sup_{0<=t<=T} ||x(t)|| >= unsafeRadius) <= riskTolerance for a linear or bounded-remainder Itô diffusion using rigorous Kushner supermartingale bounds.",
-      "category": "Cross-Domain Certification, UQ & Digital Twin"
-    },
-    {
-      "name": "canvas_create_board",
-      "description": "Create a new `.mscanvas` Polyglot Infinite Spatial Canvas board (empty or canonical 6-artifact Modelica+Simulink+KiCad+STEP+ReqIF+MonteCarlo demo).",
-      "category": "Infinite Spatial Canvas & Digital Thread"
-    },
-    {
-      "name": "canvas_drop_artifact",
-      "description": "Drop an engineering artifact from any of the 106 ModelScript languages onto a `.mscanvas` board with automatic archetype & extension routing.",
-      "category": "Infinite Spatial Canvas & Digital Thread"
-    },
-    {
-      "name": "canvas_wire_fmi",
-      "description": "Wire two artifact anchors on a `.mscanvas` board with live FMI causality, type, and physical unit validation.",
-      "category": "Infinite Spatial Canvas & Digital Thread"
-    },
-    {
-      "name": "canvas_blast_radius",
-      "description": "Compute the causal Blast Radius across all linked polyglot tiles and wires starting from a root tile or anchor on a `.mscanvas` board.",
-      "category": "Infinite Spatial Canvas & Digital Thread"
-    },
-    {
-      "name": "canvas_export_ssp",
-      "description": "Export all FMI co-simulation wires and participating tiles on a `.mscanvas` board to an SSP 1.0 SystemStructureDescription XML document.",
-      "category": "Infinite Spatial Canvas & Digital Thread"
-    },
-    {
-      "name": "ms_dsp_spectral",
-      "description": "Compute Welch Power Spectral Density (PSD) and optional Prony modal ringdown analysis on a sampled signal.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_sysid_fit",
-      "description": "Identify a state-space model via Vector Fitting (frequency domain with passivity check) or DMD (time-domain snapshots).",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_mor_balanced_truncation",
-      "description": "Perform System-Theoretic Balanced Truncation on an LTI state-space model (A, B, C, D) with certified H-infinity error bound.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_reliability_analyze",
-      "description": "Analyze a Fault Tree using exact ROBDD compilation (top-event probability, minimal cut sets, importance) or a CTMC via uniformization.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_synthesize_controller",
-      "description": "Synthesize a CBF-CLF-QP real-time safety filter, a GR(1) reactive discrete supervisor, or a bimatrix Nash equilibrium.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_schedule_and_graph",
-      "description": "Solve RCPSP resource scheduling, STN temporal consistency, Dinic Max-Flow, Min-Cost Flow, or Multilevel k-Way Graph Partitioning.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_topology_opt_and_eda",
-      "description": "Run 2D SIMP structural topology optimization, VF2 Layout-vs-Schematic (LVS) equivalence check, or Manhattan A* PCB trace routing.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
-    },
-    {
-      "name": "ms_bio_em_medical",
-      "description": "Run Flux Balance Analysis (FBA), Gibbs chemical equilibrium, paraxial ABCD ray optics, or 3D pencil-beam radiation dose + DVH.",
-      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
     }
   ]
 }

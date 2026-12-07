@@ -10,6 +10,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -284,13 +285,17 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
         case "sync": {
           const fromModelica = argv["from-modelica"] as string | undefined;
           if (!fromModelica) {
-            console.error("Error: --from-modelica=<file.mo> is required for sync action.");
-            process.exit(1);
+            throw new CliError("Error: --from-modelica=<file.mo> is required for sync action.", {
+              exitCode: 1,
+              code: "MISSING_OPTION",
+            });
           }
           const moPath = path.resolve(process.cwd(), fromModelica);
           if (!fs.existsSync(moPath)) {
-            console.error(`Error: Modelica file not found: ${fromModelica}`);
-            process.exit(1);
+            throw new CliError(`Error: Modelica file not found: ${fromModelica}`, {
+              exitCode: 1,
+              code: "FILE_NOT_FOUND",
+            });
           }
           const moContent = fs.readFileSync(moPath, "utf-8");
           const strategy =
@@ -319,8 +324,10 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
         }
 
         default:
-          console.error(`Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

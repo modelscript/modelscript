@@ -11,6 +11,7 @@ import type { FederationWorker } from "../../services/federation-worker.js";
 import { verifyRestPostProof } from "../../services/git-sync/federation-signing.js";
 import { locationService } from "../../services/location.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isCorporateOrAirgapTier } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -33,6 +34,65 @@ import {
   type RawNotebookCell,
   type RawNotebookInput,
 } from "./social-helpers.js";
+
+const DISALLOWED_POST_VISIBILITIES = new Set(["direct", "followers", "private"]);
+const ALLOWED_POST_VISIBILITIES = new Set(["public", "unlisted"]);
+
+function validateOpenCommonsPostVisibility(
+  body: Record<string, unknown>,
+  res: Response,
+): "public" | "unlisted" | undefined | false {
+  const rawVisibility = body["visibility"];
+  const rawReplyVisibility = body["reply_visibility"] ?? body["replyVisibility"];
+  const rawDirectRecipients = body["directRecipients"] ?? body["direct_recipients"];
+
+  if (
+    rawDirectRecipients !== undefined &&
+    rawDirectRecipients !== null &&
+    (!Array.isArray(rawDirectRecipients) || rawDirectRecipients.length > 0)
+  ) {
+    res.status(400).json({
+      error: "Direct, followers-only, and private posts are not supported; all posts must be public or unlisted.",
+    });
+    return false;
+  }
+
+  if (typeof rawReplyVisibility === "string") {
+    const normalizedReplyVis = rawReplyVisibility.trim().toLowerCase();
+    if (DISALLOWED_POST_VISIBILITIES.has(normalizedReplyVis)) {
+      res.status(400).json({
+        error: "Direct, followers-only, and private posts are not supported; all posts must be public or unlisted.",
+      });
+      return false;
+    }
+  }
+
+  if (rawVisibility !== undefined) {
+    if (typeof rawVisibility !== "string") {
+      res.status(400).json({
+        error: "Direct, followers-only, and private posts are not supported; all posts must be public or unlisted.",
+      });
+      return false;
+    }
+    const normalizedVisibility = rawVisibility.trim().toLowerCase();
+    if (
+      DISALLOWED_POST_VISIBILITIES.has(normalizedVisibility) ||
+      !ALLOWED_POST_VISIBILITIES.has(normalizedVisibility)
+    ) {
+      res.status(400).json({
+        error: "Direct, followers-only, and private posts are not supported; all posts must be public or unlisted.",
+      });
+      return false;
+    }
+    if (isPublicDbModeEnabled() && normalizedVisibility !== "public") {
+      res.status(403).json({ error: "Only public posts are allowed in Public-Database Mode." });
+      return false;
+    }
+    return normalizedVisibility as "public" | "unlisted";
+  }
+
+  return undefined;
+}
 
 export function createPostsCrudRouter(
   database: LibraryDatabase,
@@ -59,19 +119,18 @@ export function createPostsCrudRouter(
         type: "object",
         properties: {
           content: { type: "string", nullable: true, description: "Markdown post content body." },
-          artifact_view_id: { type: "string" as "string" | "number", nullable: true },
-          artifactId: { type: "string" as "string" | "number", nullable: true },
-          reply_to_id: { type: "string" as "string" | "number", nullable: true },
-          quote_post_id: { type: "string" as "string" | "number", nullable: true },
-          repost_of_id: { type: "string" as "string" | "number", nullable: true },
+          artifact_view_id: { type: ["string", "number"] as const, nullable: true },
+          artifactId: { type: ["string", "number"] as const, nullable: true },
+          reply_to_id: { type: ["string", "number"] as const, nullable: true },
+          quote_post_id: { type: ["string", "number"] as const, nullable: true },
+          repost_of_id: { type: ["string", "number"] as const, nullable: true },
           client_signature: { type: "string" },
           key_id_string: { type: "string" },
           metadata: { type: "object", properties: {}, additionalProperties: true },
           reply_visibility: { type: "string" },
           visibility: {
             type: "string",
-            enum: ["public", "unlisted", "followers", "direct"] as const,
-            description: "Post visibility scope.",
+            description: "Post visibility scope (public or unlisted).",
           },
           poll: { type: "object", properties: {}, additionalProperties: true },
           content_warning: { type: "string" },
@@ -107,7 +166,6 @@ export function createPostsCrudRouter(
         key_id_string,
         metadata: rawMetadata,
         reply_visibility,
-        visibility,
         poll: rawPoll,
         content_warning,
         notebook: topLevelNotebook,
@@ -116,8 +174,8 @@ export function createPostsCrudRouter(
         proof_payload: rawProofPayload,
       } = safeBody;
 
-      if (isPublicDbModeEnabled() && typeof visibility === "string" && visibility !== "public") {
-        res.status(403).json({ error: "Only public posts are allowed in Public-Database Mode." });
+      const validatedVisibility = validateOpenCommonsPostVisibility(safeBody as Record<string, unknown>, res);
+      if (validatedVisibility === false) {
         return;
       }
 
@@ -307,12 +365,12 @@ export function createPostsCrudRouter(
           undefined,
           undefined,
           undefined,
-          typeof visibility === "string" ? visibility : undefined,
+          validatedVisibility,
         );
         const { id } = created;
         database.social.propagatePostVisibilityToArtifacts(
           authorId,
-          created.visibility ?? (typeof visibility === "string" ? visibility : undefined),
+          created.visibility ?? validatedVisibility,
           candidateArtifactIds,
         );
         if (pollOptions.length >= 2) {
@@ -343,7 +401,7 @@ export function createPostsCrudRouter(
           postId: id,
           authorId,
           content,
-          visibility,
+          visibility: validatedVisibility,
           metadata,
           notebookMeta,
           replyToId: reply_to_id,
@@ -356,7 +414,7 @@ export function createPostsCrudRouter(
 
         send(201, { post });
       } catch (err) {
-        console.error("POST /posts error:", err);
+        logger.error("POST /posts error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to create post") });
       }
     },
@@ -388,16 +446,15 @@ export function createPostsCrudRouter(
           type: "object",
           properties: {
             content: { type: "string", nullable: true },
-            artifact_view_id: { type: "string" as "string" | "number", nullable: true },
-            artifactId: { type: "string" as "string" | "number", nullable: true },
+            artifact_view_id: { type: ["string", "number"] as const, nullable: true },
+            artifactId: { type: ["string", "number"] as const, nullable: true },
             client_signature: { type: "string" },
             key_id_string: { type: "string" },
             metadata: { type: "object", properties: {}, additionalProperties: true },
             reply_visibility: { type: "string" },
             visibility: {
               type: "string",
-              enum: ["public", "unlisted", "followers", "direct"] as const,
-              description: "Post visibility scope.",
+              description: "Post visibility scope (public or unlisted).",
             },
             content_warning: { type: "string", nullable: true },
             notebook: { type: "object", properties: {}, additionalProperties: true },
@@ -443,7 +500,6 @@ export function createPostsCrudRouter(
             key_id_string,
             metadata: rawMetadata,
             reply_visibility,
-            visibility,
             content_warning,
             notebook: topLevelNotebook,
             cells: topLevelCells,
@@ -451,8 +507,8 @@ export function createPostsCrudRouter(
             proof_payload,
           } = safeBody;
 
-          if (isPublicDbModeEnabled() && typeof visibility === "string" && visibility !== "public") {
-            res.status(403).json({ error: "Only public posts are allowed in Public-Database Mode." });
+          const validatedVisibility = validateOpenCommonsPostVisibility(safeBody as Record<string, unknown>, res);
+          if (validatedVisibility === false) {
             return;
           }
 
@@ -628,12 +684,11 @@ export function createPostsCrudRouter(
             metadata: mergedMetadata,
             replyVisibility: reply_visibility ?? existingPost.reply_visibility,
             contentWarning: effectiveContentWarning,
-            ...(typeof visibility === "string" ? { visibility } : {}),
+            ...(validatedVisibility !== undefined ? { visibility: validatedVisibility } : {}),
           });
           database.syncPostCitations(postId, content ?? existingPost.content);
 
-          const effectivePostVisibility =
-            (typeof visibility === "string" ? visibility : undefined) ?? existingPost.visibility;
+          const effectivePostVisibility = validatedVisibility ?? existingPost.visibility;
           database.social.propagatePostVisibilityToArtifacts(existingPost.author_id, effectivePostVisibility, [
             ...candidateArtifactIds,
             ...existingAttachedArtifactIds,
@@ -653,7 +708,7 @@ export function createPostsCrudRouter(
 
           send(200, { post: updatedPost });
         } catch (err: unknown) {
-          console.error(`${method.toUpperCase()} /posts/:id error:`, err);
+          logger.error(`${method.toUpperCase()} /posts/:id error`, { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to update post") });
         }
       },
@@ -814,7 +869,7 @@ export function createPostsCrudRouter(
 
         send(200, { success: true, postId });
       } catch (err: unknown) {
-        console.error("DELETE /posts/:id error:", err);
+        logger.error("DELETE /posts/:id error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to delete post") });
       }
     },
@@ -1121,8 +1176,9 @@ export function createPostsCrudRouter(
           res.status(403).json({ error: "Forbidden" });
           return;
         }
-        const locationStats = database.getPostLocationStats(postId);
-        const regionStats = database.getPostRegionStats(postId);
+        const kAnonymize = isPublicDbModeEnabled();
+        const locationStats = database.getPostLocationStats(postId, { kAnonymize });
+        const regionStats = database.getPostRegionStats(postId, { kAnonymize });
         send(200, {
           view_count: post.view_count,
           like_count: post.like_count,

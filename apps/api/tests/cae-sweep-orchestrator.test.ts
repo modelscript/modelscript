@@ -1,14 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import request from "supertest";
 process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
+import { LibraryDatabase } from "../src/database.js";
+import { LibraryStorage } from "../src/storage.js";
 
 test("Automated Parametric DoE Sweep Orchestrator (@modelscript/api)", async (t) => {
-  const app = createApp();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cae-sweep-test-"));
+  const dbDir = path.join(tmpDir, "db");
+  const storageDir = path.join(tmpDir, "storage");
+  fs.mkdirSync(dbDir, { recursive: true });
+  fs.mkdirSync(storageDir, { recursive: true });
+
+  const db = new LibraryDatabase(dbDir);
+  const storage = new LibraryStorage(storageDir);
+  const app = createApp({ database: db, storage, seedStdlibOnBoot: false, enableWorkers: false });
+
+  t.after(() => {
+    try {
+      app.locals["jobQueue"]?.clear();
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup error
+    }
+  });
 
   const parametricInpTemplate = `*HEADING
 Parametric Drone Arm Study

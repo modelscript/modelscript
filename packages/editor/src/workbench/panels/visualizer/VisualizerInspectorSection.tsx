@@ -28,6 +28,7 @@ import type { InspectorSubtabId } from "../inspector-capabilities";
 import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "../InspectorErrorBoundary";
 import type { TrainingStudioContextInfo } from "../ModelScriptLifecycleStudioSections";
 import type { ComputeDialPreset } from "../ModelScriptTrainingStudioPanel";
+import type { RlvrRolloutReplaySectionProps } from "../RlvrRolloutReplaySection";
 import { EditorView } from "../types";
 const SimulationResults = React.lazy(() =>
   import("../../SimulationResults").then((m) => ({ default: m.SimulationResults })),
@@ -172,6 +173,7 @@ export interface VisualizerInspectorSectionProps {
   onClearPendingOverrides?: (() => void) | undefined;
   onWorstCaseXiChange?: ((xiMap: Record<number, number>) => void) | undefined;
   trainingStudioContext?: TrainingStudioContextInfo | undefined;
+  onPreview3dRollout?: RlvrRolloutReplaySectionProps["onPreview3dRollout"];
   pcbSolderMaskColor?: PcbSolderMaskColor | undefined;
   onChangePcbSolderMaskColor?: ((color: PcbSolderMaskColor) => void) | undefined;
   pcbAnalysisMode?: "transient" | "ac" | undefined;
@@ -253,6 +255,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
   onClearPendingOverrides,
   onWorstCaseXiChange,
   trainingStudioContext,
+  onPreview3dRollout,
   pcbSolderMaskColor = "green",
   onChangePcbSolderMaskColor,
   pcbAnalysisMode = "transient",
@@ -700,6 +703,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     onClearPendingOverrides={onClearPendingOverrides}
                     onWorstCaseXiChange={onWorstCaseXiChange}
                     trainingStudioContext={trainingStudioContext}
+                    onPreview3dRollout={onPreview3dRollout}
                   />
                 </Suspense>
               ) : hasMlArena && inspectorSubtab === "rlvr-sandbox" ? (

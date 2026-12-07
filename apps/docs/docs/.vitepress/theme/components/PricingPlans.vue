@@ -19,17 +19,19 @@ interface Plan {
 const plans: Plan[] = [
   {
     id: "community",
-    name: "Community",
-    audience: "Individuals, researchers, open source, and internal evaluation",
+    name: "Community & Academic",
+    audience: "Engineers, university & public research labs, open source, and internal evaluation",
     priceLabel: "$0",
     priceNote: "free forever · AGPL-3.0",
-    summary: "Everything you need to parse, lint, verify, and simulate engineering models in your browser or terminal.",
+    summary:
+      "Clean-room compilers, 93 built-in standard libraries, 22-oracle verification, RLVR gyms, and dataset tools in your browser or terminal.",
     features: [
-      "Unlimited in-browser WebAssembly simulation",
-      "Local CLI (msx), VS Code extension, and MCP server",
-      "Public repositories and package registry on modelscript.net",
-      "Self-hostable Community Edition (Docker / Kubernetes)",
-      "Community support on GitHub",
+      "Unlimited in-browser WebAssembly compilation & simulation",
+      "93 built-in clean-room standard libraries (zero vendor dongles)",
+      "Local CLI (msx), VS Code extension, and MCP agent server",
+      "RLVR SDK (modelscript-rlvr), msx dataset compiler & WebGPU SLMs",
+      "Early preview access to ModelScript Commons datasets & benchmarks",
+      "Self-hostable Community Edition & GitHub community support",
     ],
     ctaLabel: "Get started free",
     ctaHref: "/guide/getting-started",
@@ -37,22 +39,22 @@ const plans: Plan[] = [
   {
     id: "enterprise",
     name: "Enterprise Appliance",
-    audience: "Utilities, aerospace, automotive, and regulated engineering organizations",
+    audience: "Corporate R&D, utilities, aerospace, defense primes, and government laboratories",
     priceLabel: "Custom",
     priceNote: "annual license · contact us",
     summary:
-      "A self-contained, offline-capable deployment of ModelScript with full Enterprise Edition (ee/) governance, security, and HPC integrations.",
+      "A zero-egress, self-contained deployment of ModelScript for air-gapped verification, 100k-case HPC sweeps, and sovereign Physical AI training on internal vaults.",
     features: [
       "Everything in Community, plus full Enterprise Edition (ee/)",
       "Air-gapped container appliance (Docker / Kubernetes) with offline Ed25519 licensing",
-      "SAML 2.0 / OIDC single sign-on and multi-organization RBAC",
-      "Technical controls & documentation for NERC CIP, FERC CEII, ITAR/EAR, and FDA 21 CFR Part 11",
-      "On-premise HPC (Slurm), digital twins, and TimescaleDB/MQTT historian",
-      "Hardware-in-the-loop, AUTOSAR, PLC code generation, and PLM/CAE bridges",
-      "24-hour mission-critical support and dedicated onboarding",
+      "Sovereign Physical AI factory: private 4-gate datasets & Slurm RLVR worker pools",
+      "Tenant AI governance (allowPretrain / allowPosttrain) & zero external egress",
+      "SAML 2.0 / OIDC SSO, multi-org RBAC, and NERC CIP / FERC CEII / ITAR / FDA 21 CFR Part 11 controls",
+      "On-premise Slurm HPC, digital twins, HIL/AUTOSAR/PLC codegen, and PLM/CAE bridges",
+      "24-hour mission-critical support and dedicated pilot onboarding",
     ],
     ctaLabel: "Request Enterprise Evaluation",
-    badge: "Pilot Available",
+    badge: "30-Day Pilot Available",
   },
 ];
 
@@ -76,9 +78,18 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "Modeling, Simulation & HPC",
     rows: [
-      { feature: "Polyglot compilers, solvers & formal verification", values: ["Yes", "Yes"] },
-      { feature: "On-premise Slurm HPC & cluster orchestration", values: ["—", "Yes"] },
+      { feature: "Polyglot compilers, 93 clean-room stdlibs & 22 theory oracles", values: ["Yes", "Yes"] },
+      { feature: "On-premise Slurm HPC & K8s Indexed Job orchestration", values: ["—", "Yes"] },
       { feature: "Digital twins & TimescaleDB/MQTT historian", values: ["—", "Yes"] },
+    ],
+  },
+  {
+    title: "Physical AI, RLVR & Certified Datasets",
+    rows: [
+      { feature: "Local RLVR SDK (modelscript-rlvr), msx dataset & WebGPU SLMs", values: ["Yes", "Yes"] },
+      { feature: "ModelScript Commons encyclopedia & open datasets (preview)", values: ["Yes", "Offline Mirror"] },
+      { feature: "Air-gapped Slurm RLVR worker clusters & sovereign vault training", values: ["—", "Yes"] },
+      { feature: "Tenant AI governance (allowPretrain / allowPosttrain) & audit lineage", values: ["—", "Yes"] },
     ],
   },
   {

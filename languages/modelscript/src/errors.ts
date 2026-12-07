@@ -51,6 +51,12 @@ export const ModelScriptErrorCode = {
     severity: "error",
     message: () => "Parse error.",
   },
+  INVALID_BREAK_CONTINUE: {
+    code: 1002,
+    rule: "invalid-break-continue",
+    severity: "error",
+    message: (stmt: string) => `'${stmt}' statement is not allowed outside of a loop or switch.`,
+  },
 
   // ── 2xxx: Scope & Name Resolution ──────────────────────────────────────────
   UNDEFINED_VARIABLE: {
@@ -70,6 +76,12 @@ export const ModelScriptErrorCode = {
     rule: "unknown-type",
     severity: "error",
     message: (typeName: string) => `Type '${typeName}' is not recognized.`,
+  },
+  UNRESOLVED_IMPORT: {
+    code: 2004,
+    rule: "unresolved-import",
+    severity: "error",
+    message: (name: string, source: string) => `Cannot resolve imported symbol '${name}' from '${source}'.`,
   },
 
   // ── 3xxx: Type System & Assignments ────────────────────────────────────────

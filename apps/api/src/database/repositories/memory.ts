@@ -17,6 +17,7 @@ export interface ShardDbRow {
   storage_path: string;
   byte_size: number;
   tenant_scope: TenantScope;
+  space_id?: string | null;
   provenance_json: string;
   created_at: string;
 }
@@ -34,6 +35,7 @@ export interface MemoryShardManifestDbRow {
   example_count: number;
   byte_size: number;
   tenant_scope: TenantScope;
+  space_id?: string | null;
   provenance_json: string;
   created_at: string;
 }
@@ -68,6 +70,7 @@ export interface MemoryShardManifestFilter {
   includePrivate?: boolean | undefined;
   recipeName?: string | undefined;
   dialect?: string | undefined;
+  spaceId?: string | undefined;
 }
 
 export interface CompiledDatasetShardFilter {
@@ -75,6 +78,7 @@ export interface CompiledDatasetShardFilter {
   recipeName?: string | undefined;
   dialect?: string | undefined;
   datasetKind?: string | undefined;
+  spaceId?: string | undefined;
   orderBy?: "m_min_asc_created_desc" | "created_desc" | undefined;
 }
 
@@ -90,6 +94,7 @@ export interface UpsertCompiledDatasetShardInput {
   storagePath: string;
   byteSize: number;
   tenantScope: TenantScope;
+  spaceId?: string | null | undefined;
   provenanceJson: string;
 }
 
@@ -105,6 +110,7 @@ export interface UpsertMemoryShardManifestInput {
   exampleCount: number;
   byteSize: number;
   tenantScope: TenantScope;
+  spaceId?: string | null | undefined;
   provenanceJson: string;
 }
 
@@ -184,6 +190,10 @@ export class MemoryRepository extends BaseRepository {
       where.push("dialect = ?");
       params.push(filter.dialect);
     }
+    if (filter.spaceId) {
+      where.push("space_id = ?");
+      params.push(filter.spaceId);
+    }
     const whereClause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
     return this.all<MemoryShardManifestDbRow>(
       `SELECT * FROM memory_shard_manifests ${whereClause} ORDER BY created_at DESC`,
@@ -195,11 +205,12 @@ export class MemoryRepository extends BaseRepository {
     this.run(
       `INSERT INTO compiled_dataset_shards (
         shard_id, recipe_name, recipe_version, dataset_kind, dialect,
-        m_min, m_max, example_count, storage_path, byte_size, tenant_scope, provenance_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        m_min, m_max, example_count, storage_path, byte_size, tenant_scope, space_id, provenance_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(shard_id) DO UPDATE SET
         recipe_name = excluded.recipe_name,
         recipe_version = excluded.recipe_version,
+        space_id = COALESCE(excluded.space_id, compiled_dataset_shards.space_id),
         provenance_json = excluded.provenance_json`,
       input.shardId,
       input.recipeName,
@@ -212,12 +223,17 @@ export class MemoryRepository extends BaseRepository {
       input.storagePath,
       input.byteSize,
       input.tenantScope,
+      input.spaceId ?? null,
       input.provenanceJson,
     );
   }
 
   updateCompiledDatasetShardProvenance(shardId: string, provenanceJson: string): void {
     this.run(`UPDATE compiled_dataset_shards SET provenance_json = ? WHERE shard_id = ?`, provenanceJson, shardId);
+  }
+
+  updateCompiledDatasetShardSpaceId(shardId: string, spaceId: string | null): void {
+    this.run(`UPDATE compiled_dataset_shards SET space_id = ? WHERE shard_id = ?`, spaceId, shardId);
   }
 
   listCompiledDatasetShards(filter?: CompiledDatasetShardFilter): ShardDbRow[] {
@@ -235,6 +251,10 @@ export class MemoryRepository extends BaseRepository {
       where.push("dataset_kind = ?");
       params.push(filter.datasetKind);
     }
+    if (filter?.spaceId) {
+      where.push("space_id = ?");
+      params.push(filter.spaceId);
+    }
     const whereClause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
     const orderClause =
       filter?.orderBy === "created_desc" ? "ORDER BY created_at DESC" : "ORDER BY m_min ASC, created_at DESC";
@@ -251,8 +271,8 @@ export class MemoryRepository extends BaseRepository {
       `INSERT INTO memory_shard_manifests (
         shard_id, recipe_name, recipe_version, dataset_kind, dialect,
         origin_node, signer_pubkey, memory_contract_json, ai_governance_json,
-        example_count, byte_size, tenant_scope, provenance_json
-      ) VALUES (?, ?, ?, 'memory-shard', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        example_count, byte_size, tenant_scope, space_id, provenance_json
+      ) VALUES (?, ?, ?, 'memory-shard', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(shard_id) DO UPDATE SET
         origin_node = excluded.origin_node,
         signer_pubkey = excluded.signer_pubkey,
@@ -260,6 +280,7 @@ export class MemoryRepository extends BaseRepository {
         ai_governance_json = excluded.ai_governance_json,
         example_count = excluded.example_count,
         byte_size = excluded.byte_size,
+        space_id = COALESCE(excluded.space_id, memory_shard_manifests.space_id),
         provenance_json = excluded.provenance_json`,
       input.shardId,
       input.recipeName,
@@ -272,6 +293,7 @@ export class MemoryRepository extends BaseRepository {
       input.exampleCount,
       input.byteSize,
       input.tenantScope,
+      input.spaceId ?? null,
       input.provenanceJson,
     );
   }

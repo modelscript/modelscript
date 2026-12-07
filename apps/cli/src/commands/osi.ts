@@ -9,6 +9,7 @@ import { printArenaDAE } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 const OSI_ACTIONS = ["inspect", "summary", "lint", "to-dae", "to-xosc"] as const;
@@ -46,15 +47,19 @@ export const OsiCommand: CommandModule<Record<string, unknown>, Record<string, u
     const egoName = argv["ego-name"] ? String(argv["ego-name"]) : undefined;
 
     if (rawFiles.length === 0) {
-      console.error("Error: At least one ASAM OSI file (.osi, .osi.json) is required.");
-      process.exit(1);
+      throw new CliError("Error: At least one ASAM OSI file (.osi, .osi.json) is required.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     for (const rawFile of rawFiles) {
       const absPath = path.resolve(process.cwd(), rawFile);
       if (!fs.existsSync(absPath)) {
-        console.error(`Error: File not found: ${absPath}`);
-        process.exit(1);
+        throw new CliError(`Error: File not found: ${absPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const rawBytes = new Uint8Array(fs.readFileSync(absPath));

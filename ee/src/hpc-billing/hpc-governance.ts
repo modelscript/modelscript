@@ -10,11 +10,7 @@ export interface EnterpriseHpcBillingRouters {
   caeRouter: Router;
   cloudRouter: Router;
   billingRouter: Router;
-  simulateRouter?: Router | undefined;
-  physicsRouter?: Router | undefined;
   scriptsRouter?: Router | undefined;
-  simulateFeatureGuard?: RequestHandler | undefined;
-  physicsFeatureGuard?: RequestHandler | undefined;
   scriptsFeatureGuard?: RequestHandler | undefined;
 }
 
@@ -72,7 +68,7 @@ function assertRouterPrefix(
  * and Stripe Compute Credit Wallet (`/api/v1/billing`) gated by the `slurm_hpc` license feature.
  */
 export function mountEnterpriseHpcAndBilling(app: Express, routers: EnterpriseHpcBillingRouters): void {
-  assertRouterPrefix(routers.caeRouter, ["/cae"], "caeRouter");
+  assertRouterPrefix(routers.caeRouter, ["/cae", "/hpc"], "caeRouter");
   assertRouterPrefix(routers.cloudRouter, ["/cloud", "/hpc"], "cloudRouter");
   assertRouterPrefix(routers.billingRouter, ["/billing"], "billingRouter");
 
@@ -84,14 +80,17 @@ export function mountEnterpriseHpcAndBilling(app: Express, routers: EnterpriseHp
     routers.optionalAuthMiddleware,
     routers.caeFeatureGuard,
   );
-  app.use("/api/v1", routers.caeRouter);
 
   app.use(
     ["/api/v1/cloud", "/api/v1/hpc"],
-    requireEnterpriseFeature("slurm_hpc"),
+    requireEnterpriseFeature("slurm_hpc", {
+      exemptPaths: ["/hpc/cluster/status", "/api/v1/hpc/cluster/status"],
+    }),
     routers.optionalAuthMiddleware,
     routers.caeFeatureGuard,
   );
+
+  app.use("/api/v1", routers.caeRouter);
   app.use("/api/v1", routers.cloudRouter);
 
   const billingFeatureGuardWithWebhookExempt: RequestHandler = (req, res, next) => {
@@ -116,28 +115,6 @@ export function mountEnterpriseHpcAndBilling(app: Express, routers: EnterpriseHp
     billingFeatureGuardWithWebhookExempt,
   );
   app.use("/api/v1", routers.billingRouter);
-
-  if (routers.simulateRouter) {
-    assertRouterPrefix(routers.simulateRouter, ["/simulate"], "simulateRouter");
-    app.use(
-      "/api/v1/simulate",
-      requireEnterpriseFeature("slurm_hpc"),
-      routers.optionalAuthMiddleware,
-      ...(routers.simulateFeatureGuard ? [routers.simulateFeatureGuard] : []),
-    );
-    app.use("/api/v1", routers.simulateRouter);
-  }
-
-  if (routers.physicsRouter) {
-    assertRouterPrefix(routers.physicsRouter, ["/physics"], "physicsRouter");
-    app.use(
-      "/api/v1/physics",
-      requireEnterpriseFeature("slurm_hpc"),
-      routers.optionalAuthMiddleware,
-      ...(routers.physicsFeatureGuard ? [routers.physicsFeatureGuard] : []),
-    );
-    app.use("/api/v1", routers.physicsRouter);
-  }
 
   if (routers.scriptsRouter) {
     app.use(

@@ -30,11 +30,7 @@ export interface EnterpriseHostContext {
         caeRouter: Router;
         cloudRouter: Router;
         billingRouter: Router;
-        simulateRouter?: Router | undefined;
-        physicsRouter?: Router | undefined;
         scriptsRouter?: Router | undefined;
-        simulateFeatureGuard?: RequestHandler | undefined;
-        physicsFeatureGuard?: RequestHandler | undefined;
         scriptsFeatureGuard?: RequestHandler | undefined;
       }
     | undefined;

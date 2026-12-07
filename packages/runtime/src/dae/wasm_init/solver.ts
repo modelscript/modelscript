@@ -12,13 +12,14 @@ import {
   differentiateArenaExpressionWrt,
 } from "../wasm_dae.js";
 import { setInitPreVarIds } from "../wasm_evaluator.js";
-import { executeArenaStatements } from "../wasm_statement_executor.js";
 import { buildInitBLT } from "./blt.js";
 import {
   buildInitSparsityPattern,
   canonicalizeScalarizedSubscripts,
   collectExprNameIds,
   containsHomotopyCall,
+  evaluateInitRichValue,
+  executeInitArenaStatements,
   expandArrayExprForCount,
   expandForEquationArena,
   extractSimpleName,
@@ -262,12 +263,7 @@ function collectSemiLinearCalls(
   }
 }
 
-function extractLinearCombTerms(
-  arena: DAEBuilder,
-  exprId: number,
-  sign: number,
-  coeffs: Map<string, number>,
-): boolean {
+function extractLinearCombTerms(arena: DAEBuilder, exprId: number, sign: number, coeffs: Map<string, number>): boolean {
   if (exprId < 0) return false;
   const kind = arena.getExprKind(exprId);
   if (kind === ExprKind.IntLiteral) return arena.getExprData1(exprId) === 0;
@@ -593,7 +589,16 @@ export function solveImplicitBlock(
     }
   };
 
-  seedNonFiniteInitResiduals(arena, block.equations, residualExprIds, unknownList, nSolve, valuesByStringId, varBounds, tol);
+  seedNonFiniteInitResiduals(
+    arena,
+    block.equations,
+    residualExprIds,
+    unknownList,
+    nSolve,
+    valuesByStringId,
+    varBounds,
+    tol,
+  );
 
   const seededSnapshot = new Float64Array(nSolve);
   for (let i = 0; i < nSolve; i++) {
@@ -789,9 +794,106 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
     converged: true,
   };
 
+  // Resolve scalarized array-component parameter bindings whose AST binding remains an unindexed
+  // array expression (e.g. `sine[1].offset` bound to `{0.5, 0.5, 0.5}` or `{f1, f1, f1}`).
+  const arrayParamUpdatedIds = new Set<number>();
+  const bracketRe = /\[([^\]]+)\]/g;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < arena.varCount; i++) {
+      if (arena.isVarRemoved(i)) continue;
+      const variability = arena.getVarVariability(i);
+      if (variability !== Variability.Parameter && variability !== Variability.Constant) continue;
+      if (arena.getVarShape(i).length > 0) continue;
+      const varName = arena.getVarName(i);
+      if (!varName.includes("[")) continue;
+      const exprId =
+        typeof arena.getExplicitVarExpression === "function"
+          ? arena.getExplicitVarExpression(i)
+          : arena.hasExplicitVarExpression(i)
+            ? arena.getVarExpression(i)
+            : -1;
+      if (typeof exprId !== "number" || exprId < 0) continue;
+      const ek = arena.getExprKind(exprId);
+      if (ek === ExprKind.RealLiteral || ek === ExprKind.IntLiteral || ek === ExprKind.BoolLiteral) continue;
+      let rich: unknown;
+      try {
+        rich = evaluateInitRichValue(arena, exprId, result.valuesByStringId);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(rich)) continue;
+      const groups: number[][] = [];
+      bracketRe.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = bracketRe.exec(varName)) !== null) {
+        const parts = m[1]!.split(",").map((s) => Number.parseInt(s.trim(), 10));
+        if (parts.length > 0 && parts.every((n) => Number.isFinite(n) && n >= 1)) {
+          groups.push(parts);
+        }
+      }
+      if (groups.length === 0) continue;
+      const indexWithGroup = (arr: unknown, idxs: number[]): unknown => {
+        let cur: unknown = arr;
+        for (const idx of idxs) {
+          if (!Array.isArray(cur) || idx < 1 || idx > cur.length) return undefined;
+          cur = cur[idx - 1];
+        }
+        return cur;
+      };
+      let extracted: unknown = rich;
+      for (const grp of groups) {
+        if (!Array.isArray(extracted)) break;
+        const next = indexWithGroup(extracted, grp);
+        if (next !== undefined) extracted = next;
+      }
+      if (typeof extracted === "number" || typeof extracted === "boolean") {
+        const scalarVal = typeof extracted === "boolean" ? (extracted ? 1 : 0) : extracted;
+        const uId = arena.getVarNameId(i);
+        if (uId >= 0 && uId < result.valuesByStringId.length && Number.isFinite(scalarVal)) {
+          result.valuesByStringId[uId] = scalarVal;
+          arrayParamUpdatedIds.add(uId);
+        }
+      }
+    }
+  }
+  if (arrayParamUpdatedIds.size > 0) {
+    const depRefs = new Set<number>();
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < arena.varCount; i++) {
+        if (arena.isVarRemoved(i)) continue;
+        const variability = arena.getVarVariability(i);
+        if (variability !== Variability.Parameter && variability !== Variability.Constant) continue;
+        if (arena.getVarShape(i).length > 0) continue;
+        const exprId =
+          typeof arena.getExplicitVarExpression === "function"
+            ? arena.getExplicitVarExpression(i)
+            : arena.hasExplicitVarExpression(i)
+              ? arena.getVarExpression(i)
+              : -1;
+        if (typeof exprId !== "number" || exprId < 0) continue;
+        depRefs.clear();
+        collectExprNameIds(arena, exprId, depRefs);
+        let touchesUpdated = false;
+        for (const rid of depRefs) {
+          if (arrayParamUpdatedIds.has(rid)) {
+            touchesUpdated = true;
+            break;
+          }
+        }
+        if (!touchesUpdated) continue;
+        const v = safeEvalInitRuntime(arena, exprId, result.valuesByStringId);
+        const uId = arena.getVarNameId(i);
+        if (uId >= 0 && uId < result.valuesByStringId.length && Number.isFinite(v)) {
+          result.valuesByStringId[uId] = v;
+          arrayParamUpdatedIds.add(uId);
+        }
+      }
+    }
+  }
+
   if (arena.initialAlgorithmSections && arena.initialAlgorithmSections.length > 0) {
     for (const sec of arena.initialAlgorithmSections) {
-      executeArenaStatements(arena, sec.start, sec.count, result.valuesByStringId);
+      executeInitArenaStatements(arena, sec.start, sec.count, result.valuesByStringId, true);
     }
   }
 
@@ -878,9 +980,7 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
       const rHasNonLiteralStart = rStartAttr >= 0 && !isScalarLiteralExpr(rStartAttr);
       const tHasOnlyLiteralOrMissing = isScalarLiteralExpr(tStartAttr);
       const rNonOutputOverOutput =
-        arena.getVarCausality(targetIdx) === 2 /* Output */ &&
-        arena.getVarCausality(r) !== 2 &&
-        rStartAttr >= 0;
+        arena.getVarCausality(targetIdx) === 2 /* Output */ && arena.getVarCausality(r) !== 2 && rStartAttr >= 0;
       if ((rHasNonLiteralStart && tHasOnlyLiteralOrMissing) || rNonOutputOverOutput) {
         const rNameId = arena.getVarNameId(r);
         let rVal = rStartAttr >= 0 ? safeEvalInitRuntime(arena, rStartAttr, result.valuesByStringId) : NaN;
@@ -986,7 +1086,7 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
             }
           } else if (block.type === "algorithm") {
             matchedCount += block.targets.length;
-            executeArenaStatements(arena, block.sectionStart, block.sectionCount, workValues);
+            executeInitArenaStatements(arena, block.sectionStart, block.sectionCount, workValues, block.isInitial);
           } else if (block.type === "implicit") {
             matchedCount += block.unknowns.length;
             const blockRes = solveImplicitBlock(arena, block, workValues, 1e-10);

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { startRlvrHttpServer } from "../src/commands/rlvr-serve.js";
-import { RlvrWorkerPool } from "../src/commands/rlvr-worker-pool.js";
+import { RlvrWorkerPool } from "../src/lib/rlvr-worker-pool.js";
 
 describe("RLVR Worker Pool & Custom --env-dir Daemon", () => {
   it("runs concurrent batch verification and recycles workers after maxJobsPerWorker", async () => {

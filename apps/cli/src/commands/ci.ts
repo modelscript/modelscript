@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
 import { loadCliEnterpriseModule, type CliEnterpriseModule } from "../ee-loader.js";
-import { LanguageResolver } from "../util/language-registry.js";
+import { LanguageResolver, resolveBuiltInLanguageId, sniffLanguageByContent } from "../util/language-registry.js";
 import { buildSarifLog, type DiagItemForSarif, type SarifLog } from "../util/sarif.js";
 
 const require = createRequire(import.meta.url);
@@ -302,73 +302,10 @@ export function getPolyglotExtension(filePath: string): string | undefined {
  */
 export function detectPolyglotLanguage(filePath: string, content?: string): string {
   const ext = getPolyglotExtension(filePath) ?? path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case ".mo":
-      return "modelica";
-    case ".msx":
-      return "modelscript";
-    case ".sysml":
-    case ".kerml":
-      return "sysml2";
-    case ".raw":
-    case ".dyr":
-      return "psse";
-    case ".pscx":
-      return "pscad";
-    case ".dss":
-      return "opendss";
-    case ".cir":
-    case ".sp":
-      return "spice";
-    case ".kicad_sch":
-    case ".kicad_pcb":
-      return "kicad";
-    case ".ato":
-      return "atopile";
-    case ".opi":
-      return "olga";
-    case ".lps":
-      return "lps";
-    case ".xodr":
-      return "opendrive";
-    case ".xosc":
-      return "openscenario";
-    case ".step":
-    case ".stp":
-      return "step";
-    case ".qif":
-      return "qif";
-    case ".reqif":
-      return "reqif";
-    case ".idf":
-      return "energyplus";
-    case ".mod":
-      return "ampl";
-    case ".owl":
-      return "owl2";
-    case ".ssp":
-    case ".ssd":
-      return "ssp";
-    case ".3mf":
-      return "three-mf";
-    case ".xml": {
-      const header = (content ?? "").slice(0, 4096);
-      if (/<sbml\b|sbml\.org/i.test(header)) return "sbml";
-      if (/<(?:Dicom|NativeDicomModel|RTPlan|RTStruct|RTDose)\b/i.test(header)) return "dicom-rt";
-      return "xml";
-    }
-    case ".inp": {
-      const header = (content ?? "").slice(0, 4096);
-      if (/^\s*\[(?:SUBCATCHMENTS|RAINGAGES|INFILTRATION|CONDUITS|OUTFALLS)\]/im.test(header)) return "swmm";
-      if (/^\s*\[(?:JUNCTIONS|PIPES|RESERVOIRS|TANKS|DEMANDS)\]/im.test(header)) return "epanet";
-      if (/\b(?:SIMO|RIFLEX|STASK|SIMA|ENVIRON|BODY)\b/i.test(header)) return "sima";
-      if (/\b(?:FLOWSHEET|PROPERTIES|COMPONENTS|STREAM|BLOCK)\b/i.test(header)) return "aspen";
-      if (/^\s*=\s*\S+|\b(?:HYDRO|HTSTR|TMDPVOL|SNGLJUN|MFLOWJ)\b/im.test(header)) return "relap5";
-      return "fea";
-    }
-    default:
-      return "unknown";
+  if (ext === ".xml") {
+    return sniffLanguageByContent(filePath, content) ?? "xml";
   }
+  return resolveBuiltInLanguageId(filePath, content) ?? "unknown";
 }
 
 /**
@@ -561,22 +498,15 @@ function checkXmlStructuralFallback(text: string, file: string, language: string
   return [];
 }
 
-let cachedModelicaParser:
-  Awaited<ReturnType<(typeof import("@modelscript/modelica/parser"))["createWasmParser"]>> | null | undefined;
+let modelicaParserUnavailable = false;
 
 async function tryGetModelicaParser() {
-  if (cachedModelicaParser !== undefined) return cachedModelicaParser;
+  if (modelicaParserUnavailable) return null;
   try {
-    const { createWasmParser } = await import("@modelscript/modelica/parser");
-    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
-    if (!fs.existsSync(wasmPath)) {
-      cachedModelicaParser = null;
-      return null;
-    }
-    cachedModelicaParser = await createWasmParser(wasmPath);
-    return cachedModelicaParser;
+    const { getModelicaParser } = await import("../util/parser-bootstrap.js");
+    return await getModelicaParser();
   } catch {
-    cachedModelicaParser = null;
+    modelicaParserUnavailable = true;
     return null;
   }
 }

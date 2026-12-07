@@ -319,6 +319,7 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
             solver: "dopri5",
             rtol: 1e-5,
             atol: 1e-6,
+            maxWallMs: 30000,
             outputStringIds: Array.from(outputIds),
           });
           projectedMs = Date.now() - simT0;

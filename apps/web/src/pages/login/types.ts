@@ -1,3 +1,3 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type LoginMode = "login" | "forgot" | "2fa";
+export type LoginMode = "login" | "forgot";

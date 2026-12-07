@@ -112,29 +112,38 @@ test("Double-submit CSRF & HttpOnly Session Cookie Protection Suite", async (t) 
     assert.strictEqual(shortRes.body.code, "CSRF_TOKEN_INVALID");
   });
 
-  await t.test("Cookie-authenticated POST with matching X-CSRF-Token succeeds (200)", async () => {
+  await t.test("Cookie-authenticated POST with matching X-CSRF-Token passes CSRF (200)", async () => {
     const res = await request(app)
-      .post("/api/v1/auth/2fa/setup")
+      .post("/api/v1/auth/revoke-sessions")
       .set("Cookie", [`modelscript_token=${sessionToken}`, `ms_csrf_token=${csrfToken}`])
       .set("X-CSRF-Token", csrfToken);
 
     assert.strictEqual(res.status, 200);
-    assert.ok(res.body.secret);
+    assert.strictEqual(res.body.success, true);
+    if (typeof res.body.token === "string") {
+      sessionToken = res.body.token;
+    }
   });
 
-  await t.test("Authorization: Bearer without CSRF header succeeds (200)", async () => {
-    const res = await request(app).post("/api/v1/auth/2fa/setup").set("Authorization", `Bearer ${sessionToken}`);
+  await t.test("Authorization: Bearer without CSRF header passes CSRF (200)", async () => {
+    const res = await request(app).post("/api/v1/auth/revoke-sessions").set("Authorization", `Bearer ${sessionToken}`);
 
     assert.strictEqual(res.status, 200);
-    assert.ok(res.body.secret);
+    assert.strictEqual(res.body.success, true);
+    if (typeof res.body.token === "string") {
+      sessionToken = res.body.token;
+    }
 
     // Even when a session cookie happens to be attached alongside explicit Bearer auth
     const withCookieRes = await request(app)
-      .post("/api/v1/auth/2fa/setup")
+      .post("/api/v1/auth/revoke-sessions")
       .set("Authorization", `Bearer ${sessionToken}`)
       .set("Cookie", `modelscript_token=${sessionToken}`);
 
     assert.strictEqual(withCookieRes.status, 200);
+    if (typeof withCookieRes.body.token === "string") {
+      sessionToken = withCookieRes.body.token;
+    }
   });
 
   await t.test(
@@ -148,6 +157,7 @@ test("Double-submit CSRF & HttpOnly Session Cookie Protection Suite", async (t) 
       const setCookies = extractCookieEntries(res.headers["set-cookie"]);
       const issuedCsrf = parseCookieValue(setCookies, "ms_csrf_token");
       assert.ok(issuedCsrf.length > 0, "Expected /auth/me to issue ms_csrf_token when missing");
+      csrfToken = issuedCsrf;
 
       // Subsequent GET /me already carrying ms_csrf_token does not re-issue it unnecessarily
       const secondRes = await request(app)

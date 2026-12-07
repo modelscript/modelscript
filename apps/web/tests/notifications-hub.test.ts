@@ -330,14 +330,14 @@ describe("Platform Engineering & Notifications Hub", () => {
 
     const sidebarSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx"), "utf-8");
     assert.ok(
-      sidebarSrc.includes('to: "/inbox", icon: InboxIcon, label: "Inbox"'),
-      "Sidebar must merge Notifications and Bookmarks into a unified Inbox link",
+      sidebarSrc.includes('to: "/notifications", icon: InboxIcon, label: "Inbox"'),
+      "Sidebar must merge Notifications and Bookmarks into a unified Inbox link at /notifications",
     );
 
     const appShellSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/AppShell.tsx"), "utf-8");
     assert.ok(
-      appShellSrc.includes('location.pathname.startsWith("/inbox")'),
-      "AppShell must enable isWideLayout (hiding global right panel) on /inbox",
+      appShellSrc.includes('location.pathname.startsWith("/notifications")'),
+      "AppShell must enable isWideLayout (hiding global right panel) on /notifications",
     );
 
     const inboxPageSrc = fs.readFileSync(
@@ -452,7 +452,7 @@ describe("Platform Engineering & Notifications Hub", () => {
       "utf-8",
     );
     assert.ok(
-      stylesSrc.includes('$layoutPlacement === "right" ? "740px 350px" : "350px 740px"'),
+      stylesSrc.includes('props.$layoutPlacement === "right" ? "minmax(0, 1fr) 350px" : "350px minmax(0, 1fr)"'),
       "InboxSplitLayout must support right-docked stream grid layout",
     );
     assert.ok(

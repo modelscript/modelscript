@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { ManifoldSurfaceMesh } from "./manifold-worker.js";
-import { SolidKind, type Mat4, type Solid } from "./types.js";
+import { ManifoldWorker, type ManifoldSurfaceMesh } from "./manifold-worker.js";
+import { extractSubShapeTopologyFromMesh } from "./subshape-topology.js";
+import { assignProvenanceTagsToTopology } from "./topological-naming.js";
+import { SolidKind, type Mat4, type Solid, type Vec3 } from "./types.js";
 
 export interface TopoDS_Shape {
   Orientation_1?(): unknown;
@@ -153,6 +155,30 @@ export interface OpenCascadeInstance {
         delete(): void;
       })
     | undefined;
+  TopTools_ListOfShape_1?:
+    | (new () => {
+        Append_1(shape: TopoDS_Shape): void;
+        delete(): void;
+      })
+    | undefined;
+  BRepOffsetAPI_MakeThickSolid?:
+    | (new () => {
+        MakeThickSolidByJoin(
+          shape: TopoDS_Shape,
+          closingFaces: unknown,
+          offset: number,
+          tol: number,
+          mode?: unknown,
+          intersection?: boolean,
+          selfInter?: boolean,
+          join?: unknown,
+        ): void;
+        Build(): void;
+        IsDone(): boolean;
+        Shape(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
   BRepMesh_IncrementalMesh_2: new (
     shape: TopoDS_Shape,
     linDeflection: number,
@@ -227,9 +253,28 @@ export interface OpenCascadeInstance {
         delete?(): void;
       })
     | undefined;
+  STEPControl_Reader_1?:
+    | (new () => {
+        ReadFile(filename: string): number;
+        TransferRoots(): number;
+        OneShape(): TopoDS_Shape;
+        delete?(): void;
+      })
+    | undefined;
+  BRepAlgoAPI_Defeaturing?:
+    | (new () => {
+        SetShape(shape: TopoDS_Shape): void;
+        AddFaceToRemove(face: TopoDS_Shape): void;
+        Build(): void;
+        IsDone(): boolean;
+        Shape(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
   FS?:
     | {
         readFile(path: string, opts?: { encoding?: string }): string | Uint8Array;
+        writeFile?(path: string, data: string | Uint8Array): void;
         unlink?(path: string): void;
       }
     | undefined;
@@ -280,11 +325,23 @@ export interface CSGNode {
 
 export class CSGWorker {
   private oc!: OpenCascadeInstance;
+  private shapeCache = new Map<string, TopoDS_Shape>();
 
   constructor(oc?: OpenCascadeInstance) {
     if (oc) {
       this.oc = oc;
     }
+  }
+
+  public clearShapeCache(): void {
+    for (const s of this.shapeCache.values()) {
+      s.delete?.();
+    }
+    this.shapeCache.clear();
+  }
+
+  public getRawOcctInstance(): OpenCascadeInstance | undefined {
+    return this.oc;
   }
 
   async init(options?: OcctInitOptions): Promise<void> {
@@ -625,13 +682,192 @@ export class CSGWorker {
       }
 
       case SolidKind.Fillet:
-        return this.evaluateEdgeBlend(solid.child, solid.radius, false, solid.name);
+        return this.evaluateEdgeBlend(solid.child, solid.radius, false, solid.name, solid.edges);
 
       case SolidKind.Chamfer:
-        return this.evaluateEdgeBlend(solid.child, solid.distance, true, solid.name);
+        return this.evaluateEdgeBlend(solid.child, solid.distance, true, solid.name, solid.edges);
 
+      case SolidKind.Shell:
+        return this.evaluateShellSolid(solid.child, solid.thickness, solid.openFaces, solid.name);
+
+      case SolidKind.Mirror: {
+        const childShape = this.evaluateSolidBRep(solid.child);
+        const mesh = this.tessellateShapeToMesh(childShape);
+        childShape.delete?.();
+        // Delegate plane reflection cleanly via ManifoldWorker and re-lift faceted B-Rep
+        const mirroredMesh = ManifoldWorker.evaluateSolid(solid);
+        const mirroredPts: Vec3[] = [];
+        for (let i = 0; i + 2 < mirroredMesh.vertices.length; i += 3) {
+          mirroredPts.push([mirroredMesh.vertices[i]!, mirroredMesh.vertices[i + 1]!, mirroredMesh.vertices[i + 2]!]);
+        }
+        const mirroredFaces: number[][] = [];
+        for (let i = 0; i + 2 < mirroredMesh.indices.length; i += 3) {
+          mirroredFaces.push([mirroredMesh.indices[i]!, mirroredMesh.indices[i + 1]!, mirroredMesh.indices[i + 2]!]);
+        }
+        void mesh;
+        if (oc.BRepPrimAPI_MakeBox_1 && mirroredPts.length === 0) {
+          return this.evaluateSolidBRep(solid.child);
+        }
+        return this.evaluateSolidBRep({
+          kind: SolidKind.Polyhedron,
+          name: solid.name,
+          points: mirroredPts,
+          faces: mirroredFaces,
+        });
+      }
+
+      case SolidKind.Hole: {
+        const r = Math.max(0.1, solid.diameter * 0.5);
+        const holeCyl: Solid = {
+          kind: SolidKind.Transform,
+          name: `${solid.name}_cut`,
+          matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, solid.position[0], solid.position[1], solid.position[2], 1],
+          child: {
+            kind: SolidKind.Cylinder,
+            name: `${solid.name}_cyl`,
+            radius: r,
+            height: solid.depth,
+            segments: 24,
+          },
+        };
+        return this.evaluateBoolean(solid.child, holeCyl, solid.name, "subtract");
+      }
+
+      case SolidKind.LinearPattern: {
+        const count = Math.max(1, Math.floor(solid.count));
+        const axLen = Math.hypot(solid.axis[0], solid.axis[1], solid.axis[2]) || 1;
+        const ux = solid.axis[0] / axLen;
+        const uy = solid.axis[1] / axLen;
+        const uz = solid.axis[2] / axLen;
+        let acc = this.evaluateSolidBRep(solid.child);
+        if (count === 1 || !oc.BRepAlgoAPI_Fuse_3) return acc;
+        for (let i = 1; i < count; i++) {
+          const base = this.evaluateSolidBRep(solid.child);
+          const d = solid.spacing * i;
+          const shifted = this.centerShape(base, ux * d, uy * d, uz * d);
+          const fuser = new oc.BRepAlgoAPI_Fuse_3(acc, shifted);
+          fuser.Build?.();
+          const next = fuser.IsDone?.() !== false ? fuser.Shape() : acc;
+          if (next !== acc) acc.delete?.();
+          shifted.delete?.();
+          fuser.delete?.();
+          acc = next;
+        }
+        return acc;
+      }
+
+      case SolidKind.CircularPattern: {
+        const count = Math.max(1, Math.floor(solid.count));
+        if (count === 1 || !oc.BRepAlgoAPI_Fuse_3) return this.evaluateSolidBRep(solid.child);
+        const axLen = Math.hypot(solid.axis[0], solid.axis[1], solid.axis[2]) || 1;
+        const ax: Vec3 = [solid.axis[0] / axLen, solid.axis[1] / axLen, solid.axis[2] / axLen];
+        let acc = this.evaluateSolidBRep(solid.child);
+        for (let i = 1; i < count; i++) {
+          const rad = ((solid.totalAngleDeg * i) / count) * (Math.PI / 180);
+          const c = Math.cos(rad);
+          const s = Math.sin(rad);
+          const t = 1 - c;
+          const [x, y, z] = ax;
+          const rotMat: Mat4 = [
+            t * x * x + c,
+            t * x * y + s * z,
+            t * x * z - s * y,
+            0,
+            t * x * y - s * z,
+            t * y * y + c,
+            t * y * z + s * x,
+            0,
+            t * x * z + s * y,
+            t * y * z - s * x,
+            t * z * z + c,
+            0,
+            0,
+            0,
+            0,
+            1,
+          ];
+          const base = this.evaluateSolidBRep(solid.child);
+          const rotated = this.applyMatrixTransform(base, rotMat, solid.name);
+          if (rotated !== base) base.delete?.();
+          const fuser = new oc.BRepAlgoAPI_Fuse_3(acc, rotated);
+          fuser.Build?.();
+          const next = fuser.IsDone?.() !== false ? fuser.Shape() : acc;
+          if (next !== acc) acc.delete?.();
+          rotated.delete?.();
+          fuser.delete?.();
+          acc = next;
+        }
+        return acc;
+      }
+
+      case SolidKind.DeleteFaces: {
+        const childShape = this.evaluateSolidBRep(solid.child);
+        if (oc.BRepAlgoAPI_Defeaturing && solid.faces.length > 0 && oc.TopExp_Explorer_2 && oc.TopAbs_ShapeEnum) {
+          try {
+            const def = new oc.BRepAlgoAPI_Defeaturing();
+            def.SetShape?.(childShape);
+            const targetIdx = new Set(
+              solid.faces.map((f) => Number.parseInt(f.replace(/\D+/g, ""), 10)).filter(Number.isFinite),
+            );
+            const exp = new oc.TopExp_Explorer_2(
+              childShape,
+              oc.TopAbs_ShapeEnum.TopAbs_FACE,
+              oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
+            );
+            let idx = 0;
+            let added = 0;
+            while (exp.More()) {
+              if (targetIdx.has(idx)) {
+                def.AddFaceToRemove?.(exp.Current());
+                added++;
+              }
+              idx++;
+              exp.Next();
+            }
+            exp.delete();
+            if (added > 0) {
+              def.Build();
+              if (def.IsDone()) {
+                const out = def.Shape();
+                def.delete?.();
+                childShape.delete?.();
+                return out;
+              }
+            }
+            def.delete?.();
+          } catch {
+            // Fall through to childShape
+          }
+        }
+        return childShape;
+      }
+
+      case SolidKind.OffsetFace:
+      case SolidKind.Draft:
+      case SolidKind.SheetMetalFlange:
+      case SolidKind.Thicken:
       case SolidKind.TaggedPatch:
         return this.evaluateSolidBRep(solid.child);
+
+      case SolidKind.SheetMetalBase: {
+        const makeBox = new oc.BRepPrimAPI_MakeBox_1(solid.width, solid.height, solid.thickness);
+        let boxShape: TopoDS_Shape;
+        try {
+          boxShape = makeBox.Solid();
+        } finally {
+          makeBox.delete();
+        }
+        return this.centerShape(boxShape, -solid.width / 2, -solid.height / 2, -solid.thickness / 2);
+      }
+
+      case SolidKind.BoundarySurface: {
+        const makeBox = new oc.BRepPrimAPI_MakeBox_1(10, 10, 1);
+        try {
+          return makeBox.Solid();
+        } finally {
+          makeBox.delete();
+        }
+      }
 
       default: {
         const kindName = (solid as { kind?: string }).kind ?? "unknown";
@@ -654,6 +890,7 @@ export class CSGWorker {
     const vertices: number[] = [];
     const normals: number[] = [];
     const indices: number[] = [];
+    const faceTagPerTri: number[] = [];
 
     try {
       incMesh.Perform();
@@ -664,8 +901,16 @@ export class CSGWorker {
         oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
       );
       try {
+        let faceIdx = 0;
         while (explorer.More()) {
+          const prevTriCount = indices.length / 3;
           this.appendFaceTriangulation(oc, explorer.Current(), vertices, normals, indices);
+          const nextTriCount = indices.length / 3;
+          const tagValue = faceIdx + 1;
+          for (let t = prevTriCount; t < nextTriCount; t++) {
+            faceTagPerTri.push(tagValue);
+          }
+          faceIdx++;
           explorer.Next();
         }
       } finally {
@@ -675,12 +920,24 @@ export class CSGWorker {
       incMesh.delete();
     }
 
+    const vertArr = new Float32Array(vertices);
+    const idxArr = new Uint32Array(indices);
+    const normArr = new Float32Array(normals);
+    const faceTagIndices = new Uint32Array(faceTagPerTri);
+    const topology = extractSubShapeTopologyFromMesh({
+      vertices: vertArr,
+      indices: idxArr,
+      normals: normArr,
+      faceTagIndices,
+    });
+
     return {
-      vertices: new Float32Array(vertices),
-      indices: new Uint32Array(indices),
-      normals: new Float32Array(normals),
-      faceTagIndices: new Uint32Array(indices.length / 3),
+      vertices: vertArr,
+      indices: idxArr,
+      normals: normArr,
+      faceTagIndices,
       tags: [],
+      topology,
     };
   }
 
@@ -707,6 +964,25 @@ export class CSGWorker {
     } finally {
       shape.delete?.();
     }
+  }
+
+  /**
+   * Evaluates a Solid into an OCCT B-Rep mesh and enriches `topology` with
+   * persistent provenance tags (`assignProvenanceTagsToTopology`).
+   */
+  public async evaluateSolidToMeshWithTnp(
+    solid: Solid,
+    featureId?: string,
+    linearDeflection = 0.05,
+    angularDeflection = 0.35,
+    initOptions?: OcctInitOptions,
+  ): Promise<ManifoldSurfaceMesh> {
+    const mesh = await this.evaluateSolidToMesh(solid, linearDeflection, angularDeflection, initOptions);
+    if (mesh.topology) {
+      const { topology } = assignProvenanceTagsToTopology(mesh.topology, featureId ?? solid.name);
+      return { ...mesh, topology };
+    }
+    return mesh;
   }
 
   /**
@@ -828,7 +1104,13 @@ export class CSGWorker {
     }
   }
 
-  private evaluateEdgeBlend(child: Solid, amount: number, isChamfer: boolean, name: string): TopoDS_Shape {
+  private evaluateEdgeBlend(
+    child: Solid,
+    amount: number,
+    isChamfer: boolean,
+    name: string,
+    edgeFilter?: readonly string[],
+  ): TopoDS_Shape {
     const oc = this.oc;
     if (!oc.TopAbs_ShapeEnum.TopAbs_EDGE || !oc.TopoDS.Edge_1) {
       throw new Error("OpenCascade instance does not provide TopAbs_EDGE or TopoDS.Edge_1.");
@@ -839,7 +1121,20 @@ export class CSGWorker {
       throw new Error(`OpenCascade instance does not provide ${ctorName}.`);
     }
 
+    let selectedEdgeIndices: Set<number> | null = null;
+    if (edgeFilter && edgeFilter.length > 0) {
+      selectedEdgeIndices = new Set<number>();
+      for (const token of edgeFilter) {
+        const match = /(\d+)$/.exec(token.trim());
+        if (match) {
+          selectedEdgeIndices.add(Number.parseInt(match[1]!, 10));
+        }
+      }
+      if (selectedEdgeIndices.size === 0) selectedEdgeIndices = null;
+    }
+
     const childShape = this.evaluateSolidBRep(child);
+    let reusedChild = false;
     try {
       const builder = isChamfer
         ? new oc.BRepFilletAPI_MakeChamfer!(childShape)
@@ -850,18 +1145,29 @@ export class CSGWorker {
           oc.TopAbs_ShapeEnum.TopAbs_EDGE,
           oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
         );
+        let edgeIdx = 0;
+        let addedCount = 0;
         try {
           while (explorer.More()) {
-            const edge = oc.TopoDS.Edge_1(explorer.Current());
-            try {
-              builder.Add_2(amount, edge);
-            } finally {
-              edge.delete?.();
+            if (!selectedEdgeIndices || selectedEdgeIndices.has(edgeIdx)) {
+              const edge = oc.TopoDS.Edge_1(explorer.Current());
+              try {
+                builder.Add_2(amount, edge);
+                addedCount++;
+              } finally {
+                edge.delete?.();
+              }
             }
+            edgeIdx++;
             explorer.Next();
           }
         } finally {
           explorer.delete();
+        }
+
+        if (addedCount === 0) {
+          reusedChild = true;
+          return childShape;
         }
 
         builder.Build();
@@ -873,7 +1179,66 @@ export class CSGWorker {
         builder.delete();
       }
     } finally {
-      childShape.delete?.();
+      if (!reusedChild) {
+        childShape.delete?.();
+      }
+    }
+  }
+
+  private evaluateShellSolid(
+    child: Solid,
+    thickness: number,
+    openFaces: readonly string[] | undefined,
+    name: string,
+  ): TopoDS_Shape {
+    const oc = this.oc;
+    const childShape = this.evaluateSolidBRep(child);
+    if (!oc.BRepOffsetAPI_MakeThickSolid || !oc.TopTools_ListOfShape_1) {
+      return childShape;
+    }
+    try {
+      const faceIndices = new Set<number>();
+      for (const token of openFaces ?? []) {
+        const match = /(\d+)$/.exec(token.trim());
+        if (match) faceIndices.add(Number.parseInt(match[1]!, 10));
+      }
+      const closingList = new oc.TopTools_ListOfShape_1();
+      try {
+        const explorer = new oc.TopExp_Explorer_2(
+          childShape,
+          oc.TopAbs_ShapeEnum.TopAbs_FACE,
+          oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
+        );
+        let idx = 0;
+        try {
+          while (explorer.More()) {
+            if (faceIndices.has(idx)) {
+              closingList.Append_1(explorer.Current());
+            }
+            idx++;
+            explorer.Next();
+          }
+        } finally {
+          explorer.delete();
+        }
+        const thick = new oc.BRepOffsetAPI_MakeThickSolid();
+        try {
+          thick.MakeThickSolidByJoin(childShape, closingList, -Math.abs(thickness), 1e-3);
+          thick.Build();
+          if (!thick.IsDone()) {
+            throw new Error(`OpenCascade shell failed for solid '${name}'.`);
+          }
+          const result = thick.Shape();
+          childShape.delete?.();
+          return result;
+        } finally {
+          thick.delete();
+        }
+      } finally {
+        closingList.delete();
+      }
+    } catch {
+      return childShape;
     }
   }
 

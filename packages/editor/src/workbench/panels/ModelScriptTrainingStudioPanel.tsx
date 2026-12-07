@@ -42,7 +42,7 @@ import {
   type TrainingStudioContextInfo,
 } from "./ModelScriptLifecycleStudioSections";
 import { RecipeComposerDagView } from "./RecipeComposerDagView";
-import { RlvrRolloutReplaySection } from "./RlvrRolloutReplaySection";
+import { RlvrRolloutReplaySection, type RlvrRolloutReplaySectionProps } from "./RlvrRolloutReplaySection";
 import { WebGpuSlmStudioSection } from "./WebGpuSlmStudioSection";
 
 export type ComputeDialPreset = "fast-m0" | "auto-escalate" | "certified-m32";
@@ -68,6 +68,7 @@ export interface ModelScriptTrainingStudioPanelProps {
   onWorstCaseXiChange?: ((xiMap: Record<number, number>) => void) | undefined;
   trainingStudioContext?: TrainingStudioContextInfo | undefined;
   onModelRegistered?: ((modelId: string) => void) | undefined;
+  onPreview3dRollout?: RlvrRolloutReplaySectionProps["onPreview3dRollout"];
 }
 
 type StudioTab =
@@ -294,6 +295,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
   onWorstCaseXiChange,
   trainingStudioContext,
   onModelRegistered,
+  onPreview3dRollout,
 }) => {
   const isDark = colorMode === "dark";
   const [activeTab, setActiveTab] = useState<StudioTab>("train");
@@ -1129,6 +1131,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
               dialect={dialect}
               documentUri={documentUri}
               onLoadExampleSource={onLoadExampleSource}
+              onPreview3dRollout={onPreview3dRollout}
               rewards={rewards}
               palette={{ border, bg, bgSubtle, fg, fgMuted, accent, isDark }}
             />

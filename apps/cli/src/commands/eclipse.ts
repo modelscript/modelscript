@@ -20,6 +20,7 @@ import {
 } from "@modelscript/eclipse";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -141,8 +142,10 @@ export const EclipseCommand: CommandModule<Record<string, unknown>, Record<strin
         }
 
         default:
-          console.error(`[eclipse] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[eclipse] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

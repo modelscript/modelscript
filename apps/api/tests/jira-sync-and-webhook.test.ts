@@ -228,8 +228,8 @@ test("Jira Ingestion API & Real-Time Webhook Pipeline", async (t) => {
   const prop103AfterDelete = db.getSpaceIssues(space.id).find((i) => i.external_key === "PROP-103");
   assert.strictEqual(prop103AfterDelete?.status, "closed");
 
-  // 8. Test Jira Settings Persistence (PUT & GET /integrations/jira)
-  const putSettingsRes = await request(app)
+  // 8. Test Jira Non-Secret Settings Persistence & Rejection of Stored apiToken
+  const rejectedPutRes = await request(app)
     .put(`/api/v1/spaces/${user.username}/${space.slug}/integrations/jira`)
     .set("Authorization", `Bearer ${authToken}`)
     .send({
@@ -239,11 +239,22 @@ test("Jira Ingestion API & Real-Time Webhook Pipeline", async (t) => {
       jql: "project = PROP AND statusCategory != Done",
       autoCommentOnSimulation: true,
     });
+  assert.strictEqual(rejectedPutRes.status, 400);
+
+  const putSettingsRes = await request(app)
+    .put(`/api/v1/spaces/${user.username}/${space.slug}/integrations/jira`)
+    .set("Authorization", `Bearer ${authToken}`)
+    .send({
+      baseUrl: "https://aerospace.atlassian.net",
+      email: "service-bot@aero.space",
+      jql: "project = PROP AND statusCategory != Done",
+      autoCommentOnSimulation: true,
+    });
 
   assert.strictEqual(putSettingsRes.status, 200);
   assert.strictEqual(putSettingsRes.body.success, true);
   assert.strictEqual(putSettingsRes.body.integration.configured, true);
-  assert.strictEqual(putSettingsRes.body.integration.hasApiToken, true);
+  assert.strictEqual(putSettingsRes.body.integration.hasApiToken, false);
 
   const getSettingsRes = await request(app)
     .get(`/api/v1/spaces/${user.username}/${space.slug}/integrations/jira`)
@@ -253,18 +264,24 @@ test("Jira Ingestion API & Real-Time Webhook Pipeline", async (t) => {
   assert.strictEqual(getSettingsRes.body.configured, true);
   assert.strictEqual(getSettingsRes.body.baseUrl, "https://aerospace.atlassian.net");
   assert.strictEqual(getSettingsRes.body.autoCommentOnSimulation, true);
-  assert.strictEqual(getSettingsRes.body.hasApiToken, true);
+  assert.strictEqual(getSettingsRes.body.hasApiToken, false);
 
-  // 9. Test Sync Using Saved Settings (no credentials in body)
-  const savedSyncRes = await request(app)
+  // 9. Test Sync Requires Transient Token (no credentials stored in DB)
+  const missingTokenSyncRes = await request(app)
     .post(`/api/v1/spaces/${user.username}/${space.slug}/integrations/jira/sync`)
     .set("Authorization", `Bearer ${authToken}`)
     .send({});
+  assert.strictEqual(missingTokenSyncRes.status, 400);
+
+  const savedSyncRes = await request(app)
+    .post(`/api/v1/spaces/${user.username}/${space.slug}/integrations/jira/sync`)
+    .set("Authorization", `Bearer ${authToken}`)
+    .send({ apiToken: "transient-sync-token" });
 
   assert.strictEqual(savedSyncRes.status, 200);
   assert.strictEqual(savedSyncRes.body.success, true);
 
-  // 10. Test Automated Simulation Gate Comment Writeback on ECO Simulation
+  // 10. Test ECO Simulation Gate Report Without Stored Jira Secret Writeback
   const eco = db.createSpaceEcoProposal({
     spaceId: space.id,
     title: "Optimize Turbopump Inducer Geometry [PROP-101]",
@@ -318,12 +335,7 @@ test("Jira Ingestion API & Real-Time Webhook Pipeline", async (t) => {
   assert.strictEqual(simReportRes.status, 200);
   assert.strictEqual(simReportRes.body.simulationGateStatus, "passed");
 
-  // Allow background microtask queue to process comment posting
+  // Allow background microtask queue to settle
   await new Promise((resolve) => setTimeout(resolve, 50));
-
-  assert.ok(postedComments.length >= 1, "Must post verification comment to Jira ticket");
-  const prop101Comment = postedComments.find((c) => c.key === "PROP-101");
-  assert.ok(prop101Comment, "Must have posted to PROP-101");
-  assert.ok(prop101Comment.comment.includes("ModelScript Simulation Verification Gate: PASSED"));
-  assert.ok(prop101Comment.comment.includes("SUNDIALS CVODE (BDF)"));
+  assert.strictEqual(postedComments.length, 0, "No stored Jira token should exist to trigger silent background writes");
 });

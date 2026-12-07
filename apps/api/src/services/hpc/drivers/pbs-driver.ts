@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { logger } from "../../../util/logger.js";
 import { calculateCostCredits, getComputeProfile } from "../compute-profiles.js";
 import type {
   ComputeProfile,
@@ -257,7 +258,7 @@ export class PbsDriver implements HpcDriver {
       this.nativeToLogicalJobId.delete(safeId);
       return true;
     } catch (err) {
-      console.warn(`[PbsDriver] Failed to cancel job ${nativeJobId}:`, err);
+      logger.warn(`[PbsDriver] Failed to cancel job ${nativeJobId}`, { error: err });
       return false;
     }
   }
@@ -309,7 +310,7 @@ export class PbsDriver implements HpcDriver {
         exitCode: parsed.exitCode ?? 0,
       };
     } catch (err) {
-      console.warn(`[PbsDriver] Failed to fetch metrics for job ${nativeJobId}:`, err);
+      logger.warn(`[PbsDriver] Failed to fetch metrics for job ${nativeJobId}`, { error: err });
       return {
         wallClockSeconds: 0,
         cpuCoreSeconds: 0,

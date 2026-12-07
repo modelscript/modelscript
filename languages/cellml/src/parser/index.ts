@@ -17,7 +17,9 @@ import type {
   CellmlDocument,
   CellmlEncapsulationNode,
   CellmlEquation,
+  CellmlImportEntry,
   CellmlInterfaceType,
+  CellmlResetRule,
   CellmlSourceRange,
   CellmlUnits,
   CellmlVariable,
@@ -717,6 +719,49 @@ function parseEncapsulationRef(elem: XmlElement, source: string): CellmlEncapsul
   };
 }
 
+function extractResetBlockExpr(blockElem: XmlElement | undefined, source: string): string {
+  if (!blockElem) return "";
+  const formulaAttr = getAttr(blockElem, "formula");
+  if (formulaAttr) return formulaAttr.trim();
+  const mathElem = findChild(blockElem, "math");
+  if (mathElem) {
+    const mf = getAttr(mathElem, "formula");
+    if (mf) return mf.trim();
+    const inf = mathMlToInfix(mathElem, source).trim();
+    if (inf) return inf;
+  }
+  if (blockElem.children.length > 0) {
+    const first = blockElem.children[0]!;
+    const inf = mathMlToInfix(first, source).trim();
+    if (inf) return inf;
+  }
+  return blockElem.text?.trim() ?? "";
+}
+
+function parseResetElements(compElem: XmlElement, source: string): CellmlResetRule[] {
+  const resets: CellmlResetRule[] = [];
+  for (const rElem of findChildren(compElem, "reset")) {
+    const variable = (getAttr(rElem, "variable") ?? "").trim();
+    const testVariable = (getAttr(rElem, "test_variable") ?? getAttr(rElem, "testVariable") ?? variable).trim();
+    const order = getNumAttr(rElem, "order") ?? 0;
+    const testValueElem = findChild(rElem, "test_value") ?? findChild(rElem, "testValue");
+    const resetValueElem = findChild(rElem, "reset_value") ?? findChild(rElem, "resetValue");
+    const testValueExpression = extractResetBlockExpr(testValueElem, source);
+    const resetValueExpression = extractResetBlockExpr(resetValueElem, source);
+    if (variable && testValueExpression && resetValueExpression) {
+      resets.push({
+        variable,
+        testVariable,
+        order,
+        testValueExpression,
+        resetValueExpression,
+        range: computeRange(source, rElem),
+      });
+    }
+  }
+  return resets;
+}
+
 /**
  * Parses a CellML 1.0, 1.1, or 2.0 XML document into a structured CellmlDocument AST.
  */
@@ -828,15 +873,47 @@ export function parseCellml(
       equations.push(...parseInfixEquation(compFormulaAttr, compRange));
     }
 
+    const resets = parseResetElements(cElem, text);
+
     if (!components.has(compName)) {
       components.set(compName, {
         name: compName,
         variables,
         equations,
+        ...(resets.length > 0 ? { resets } : {}),
         range: compRange,
         duplicateVariables: duplicateVariables.length > 0 ? duplicateVariables : undefined,
       });
     }
+  }
+
+  // 2b. Parse <import xlink:href="..."> entries (CellML 1.1 / 2.0)
+  const imports: CellmlImportEntry[] = [];
+  for (const impElem of findChildren(root, "import")) {
+    const href = (getAttr(impElem, "xlink:href") ?? getAttr(impElem, "href") ?? "").trim();
+    if (!href) continue;
+    const impComponents: CellmlImportEntry["components"] = [];
+    for (const ic of findChildren(impElem, "component")) {
+      const name = (getAttr(ic, "name") ?? "").trim();
+      const componentRef = (getAttr(ic, "component_ref") ?? getAttr(ic, "componentRef") ?? name).trim();
+      if (name && componentRef) {
+        impComponents.push({ name, componentRef, range: computeRange(text, ic) });
+      }
+    }
+    const impUnits: CellmlImportEntry["units"] = [];
+    for (const iu of findChildren(impElem, "units")) {
+      const name = (getAttr(iu, "name") ?? "").trim();
+      const unitsRef = (getAttr(iu, "units_ref") ?? getAttr(iu, "unitsRef") ?? name).trim();
+      if (name && unitsRef) {
+        impUnits.push({ name, unitsRef, range: computeRange(text, iu) });
+      }
+    }
+    imports.push({
+      href,
+      components: impComponents,
+      units: impUnits,
+      range: computeRange(text, impElem),
+    });
   }
 
   // 3. Parse <connection> elements
@@ -900,9 +977,80 @@ export function parseCellml(
     components,
     connections,
     encapsulation,
+    ...(imports.length > 0 ? { imports } : {}),
     uri,
     range: computeRange(text, root),
     duplicateComponents: duplicateComponents.length > 0 ? duplicateComponents : undefined,
     unresolvedUnitRefs: unresolvedUnitRefs.length > 0 ? unresolvedUnitRefs : undefined,
   };
+}
+
+export type CellmlImportResolver = (href: string, fromUri?: string) => string | CellmlDocument | undefined;
+
+/**
+ * Recursively resolves `<import xlink:href="...">` component and unit declarations
+ * across modular CellML 1.1 / 2.0 workspaces into a flattened, self-contained
+ * {@link CellmlDocument}.
+ */
+export function resolveCellmlImports(
+  doc: CellmlDocument,
+  resolver: CellmlImportResolver,
+  opts?: { readonly maxDepth?: number | undefined },
+): CellmlDocument {
+  const maxDepth = opts?.maxDepth ?? 16;
+
+  const resolveRecursive = (current: CellmlDocument, depth: number, stack: Set<string>): CellmlDocument => {
+    if (!current.imports || current.imports.length === 0 || depth >= maxDepth) {
+      return current;
+    }
+
+    const units = new Map(current.units);
+    const components = new Map(current.components);
+    const connections = [...current.connections];
+    const encapsulation = [...current.encapsulation];
+
+    for (const imp of current.imports) {
+      const visitKey = `${current.uri ?? ""}::${imp.href}`;
+      if (stack.has(visitKey)) continue;
+
+      const resolvedRaw = resolver(imp.href, current.uri);
+      if (!resolvedRaw) continue;
+
+      const parsedTarget = typeof resolvedRaw === "string" ? parseCellml(resolvedRaw, imp.href) : resolvedRaw;
+
+      const nextStack = new Set(stack);
+      nextStack.add(visitKey);
+      const target = resolveRecursive(parsedTarget, depth + 1, nextStack);
+
+      for (const uRef of imp.units) {
+        const srcUnit = target.units.get(uRef.unitsRef);
+        if (srcUnit && !units.has(uRef.name)) {
+          units.set(uRef.name, { ...srcUnit, name: uRef.name });
+        }
+      }
+
+      for (const cRef of imp.components) {
+        const srcComp = target.components.get(cRef.componentRef);
+        if (srcComp && !components.has(cRef.name)) {
+          components.set(cRef.name, {
+            ...srcComp,
+            name: cRef.name,
+            variables: new Map(srcComp.variables),
+            equations: [...srcComp.equations],
+            ...(srcComp.resets ? { resets: [...srcComp.resets] } : {}),
+          });
+        }
+      }
+    }
+
+    return {
+      ...current,
+      units,
+      components,
+      connections,
+      encapsulation,
+    };
+  };
+
+  return resolveRecursive(doc, 0, new Set());
 }

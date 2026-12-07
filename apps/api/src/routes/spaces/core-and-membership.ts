@@ -4,15 +4,18 @@ import { Router as createRouter, type Router } from "express";
 
 import type { LibraryDatabase, SpaceOwnerType, SpaceRole, SpaceVisibility } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { spaceIdempotencyMiddleware } from "../../middleware/idempotency.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { sanitizeGitRef } from "../../services/local-git-vault.js";
 import { getSpaceDomainPreset, listSpaceDomainPresets } from "../../services/spaces/domain-presets.js";
-import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import {
   CREATE_SPACE_TYPED_SCHEMA,
   findSpaceOr404,
   isCallerAdmin,
   isValidSlug,
+  paginateSpaceItems,
+  parsePaginationQuery,
+  sanitizeSafeHttpUrl,
   SPACE_AUTH_SECURITY,
   SPACE_CHANNEL_SCHEMA,
   SPACE_ECO_SCHEMA,
@@ -22,7 +25,6 @@ import {
   SPACE_PARAMS_SCHEMA,
   SPACE_RECORD_SCHEMA,
   VALID_SPACE_ROLES,
-  VALID_VISIBILITIES,
 } from "./space-helpers.js";
 
 const MY_SPACE_RECORD_SCHEMA = {
@@ -276,6 +278,7 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
           domainPreset: { type: "string", description: "Filter by domain preset identifier." },
           search: { type: "string", description: "Search query filter." },
           limit: { type: "string", description: "Maximum number of spaces to return." },
+          offset: { type: "string", description: "Number of spaces to skip after visibility filtering." },
         },
       } as const,
       responses: {
@@ -297,7 +300,8 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       const namespace = typeof query.namespace === "string" ? query.namespace.trim() : undefined;
       const domainPreset = typeof query.domainPreset === "string" ? query.domainPreset.trim() : undefined;
       const search = typeof query.search === "string" ? query.search.trim() : undefined;
-      const limit = query.limit ? Number(query.limit) : 100;
+      const { offset, limit } = parsePaginationQuery(query, { defaultLimit: 100, maxLimit: 250 });
+      const effectiveLimit = limit ?? 100;
 
       const spaces = database.listSpaces({
         ownerType,
@@ -305,9 +309,9 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
         domainPreset,
         search,
         viewerUserId: req.user?.id,
-        limit,
+        limit: offset > 0 ? 250 : effectiveLimit,
       });
-      send(200, { spaces });
+      send(200, { spaces: spaces.slice(offset, offset + effectiveLimit) });
     },
   );
 
@@ -325,7 +329,7 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       description: "Create a new Space under either the authenticated user's profile or an organization container.",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, spaceIdempotencyMiddleware],
       validateRequestBody: true,
       body: CREATE_SPACE_TYPED_SCHEMA,
       responses: {
@@ -372,18 +376,23 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       const domainPreset = typeof body?.domainPreset === "string" ? body.domainPreset.trim() : "systems_general";
       const visibilityRaw = typeof body?.visibility === "string" ? body.visibility.trim().toLowerCase() : "public";
       if (visibilityRaw === "private" || visibilityRaw === "internal") {
-        if (isPublicDbModeEnabled()) {
-          res.status(403).json({ error: "Private and internal spaces are disabled in Public-Database Mode." });
-          return;
-        }
-        res.status(400).json({ error: "Private spaces are not supported; all spaces on this platform are public." });
+        res
+          .status(400)
+          .json({
+            error: "Private and internal spaces are not supported; all spaces are open-read within the instance.",
+          });
         return;
       }
-      const visibility: SpaceVisibility = VALID_VISIBILITIES.includes(visibilityRaw as SpaceVisibility)
-        ? (visibilityRaw as SpaceVisibility)
-        : "public";
-      const avatarUrl = body?.avatarUrl ? String(body.avatarUrl).trim() : null;
-      const bannerUrl = body?.bannerUrl ? String(body.bannerUrl).trim() : null;
+      const visibility: SpaceVisibility = visibilityRaw === "unlisted" ? "unlisted" : "public";
+      let avatarUrl: string | null = null;
+      let bannerUrl: string | null = null;
+      try {
+        avatarUrl = sanitizeSafeHttpUrl(body?.avatarUrl);
+        bannerUrl = sanitizeSafeHttpUrl(body?.bannerUrl);
+      } catch (err: unknown) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "Invalid avatarUrl or bannerUrl" });
+        return;
+      }
       const defaultBranch = sanitizeGitRef(body?.defaultBranch, "main");
 
       if (!slug || !isValidSlug(slug)) {
@@ -463,6 +472,20 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       tags: ["spaces"],
       middleware: [optionalAuth],
       params: SPACE_PARAMS_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          slim: {
+            type: "string",
+            enum: ["true", "false"] as const,
+            description: "When 'true', skip hydrating pages, members, ecos, and issues (returns [] for them).",
+          },
+          include: {
+            type: "string",
+            description: "Comma-separated list of collections to hydrate (channels, pages, members, ecos, issues).",
+          },
+        },
+      } as const,
       responses: {
         200: {
           description: "Hydrated Space payload",
@@ -491,7 +514,7 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
         },
       },
     },
-    ({ req, params, res, send }) => {
+    ({ req, params, query, res, send }) => {
       const namespace = String(params.namespace ?? "");
       const slug = String(params.slug ?? "");
       const space = database.getSpaceByNamespaceAndSlug(namespace, slug);
@@ -500,17 +523,30 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
         return;
       }
 
-      const isAdmin = isCallerAdmin(req);
-      if (!database.canUserViewSpace(space, req.user?.id, isAdmin)) {
-        res.status(403).json({ error: "You do not have permission to view this private Space" });
-        return;
-      }
+      const includeParam = typeof query.include === "string" ? query.include : undefined;
+      const includeSet =
+        includeParam !== undefined
+          ? new Set(
+              includeParam
+                .split(",")
+                .map((s) => s.trim().toLowerCase())
+                .filter(Boolean),
+            )
+          : null;
+      const isSlim = includeSet === null && query.slim === "true";
 
-      const channels = database.getSpaceChannels(space.id, req.user?.id);
-      const pages = database.getSpacePages(space.id);
-      const members = database.getSpaceMembers(space.id);
-      const ecos = database.getSpaceEcoProposals(space.id);
-      const issues = database.getSpaceIssues(space.id);
+      const shouldInclude = (key: "channels" | "pages" | "members" | "ecos" | "issues"): boolean => {
+        if (includeSet !== null) return includeSet.has(key);
+        if (isSlim) return key === "channels";
+        return true;
+      };
+
+      const isAdmin = isCallerAdmin(req);
+      const channels = shouldInclude("channels") ? database.getSpaceChannels(space.id, req.user?.id) : [];
+      const pages = shouldInclude("pages") ? database.getSpacePages(space.id) : [];
+      const members = shouldInclude("members") ? database.getSpaceMembers(space.id) : [];
+      const ecos = shouldInclude("ecos") ? database.getSpaceEcoProposals(space.id) : [];
+      const issues = shouldInclude("issues") ? database.getSpaceIssues(space.id) : [];
       const preset = getSpaceDomainPreset(space.domain_preset);
       const isFollowing = req.user ? database.isFollowingSpace(space.id, req.user.id) : false;
       const viewerRole = req.user ? database.getSpaceMemberRole(space.id, req.user.id) : null;
@@ -566,6 +602,7 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
         tags: ["spaces"],
         security: SPACE_AUTH_SECURITY,
         middleware: [requireAuth],
+        validateRequestBody: true,
         params: SPACE_PARAMS_SCHEMA,
         body: UPDATE_SPACE_BODY_SCHEMA,
         responses: {
@@ -590,17 +627,29 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
 
         const visibilityRaw = typeof body?.visibility === "string" ? body.visibility.trim().toLowerCase() : undefined;
         if (visibilityRaw === "private" || visibilityRaw === "internal") {
-          if (isPublicDbModeEnabled()) {
-            res.status(403).json({ error: "Private and internal spaces are disabled in Public-Database Mode." });
-            return;
-          }
-          res.status(400).json({ error: "Private spaces are not supported; all spaces on this platform are public." });
+          res
+            .status(400)
+            .json({
+              error: "Private and internal spaces are not supported; all spaces are open-read within the instance.",
+            });
           return;
         }
-        const visibility =
-          visibilityRaw && VALID_VISIBILITIES.includes(visibilityRaw as SpaceVisibility)
-            ? (visibilityRaw as SpaceVisibility)
-            : undefined;
+        const visibility: SpaceVisibility | undefined =
+          visibilityRaw === "public" || visibilityRaw === "unlisted" ? visibilityRaw : undefined;
+
+        let avatarUrl: string | null | undefined = undefined;
+        let bannerUrl: string | null | undefined = undefined;
+        try {
+          if (body?.avatarUrl !== undefined) {
+            avatarUrl = sanitizeSafeHttpUrl(body.avatarUrl);
+          }
+          if (body?.bannerUrl !== undefined) {
+            bannerUrl = sanitizeSafeHttpUrl(body.bannerUrl);
+          }
+        } catch (err: unknown) {
+          res.status(400).json({ error: err instanceof Error ? err.message : "Invalid avatarUrl or bannerUrl" });
+          return;
+        }
 
         const updated = database.updateSpace(space.id, {
           name: typeof body?.name === "string" && body.name.trim() ? body.name.trim() : undefined,
@@ -609,10 +658,8 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
             body?.description !== undefined ? (body.description ? String(body.description).trim() : null) : undefined,
           domainPreset: typeof body?.domainPreset === "string" ? body.domainPreset.trim() : undefined,
           visibility,
-          avatarUrl:
-            body?.avatarUrl !== undefined ? (body.avatarUrl ? String(body.avatarUrl).trim() : null) : undefined,
-          bannerUrl:
-            body?.bannerUrl !== undefined ? (body.bannerUrl ? String(body.bannerUrl).trim() : null) : undefined,
+          avatarUrl,
+          bannerUrl,
           defaultBranch:
             typeof body?.defaultBranch === "string"
               ? sanitizeGitRef(body.defaultBranch, space.default_branch || "main")
@@ -640,6 +687,7 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: SPACE_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -785,10 +833,6 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
       database.followSpace(space.id, req.user!.id);
       const refreshed = database.getSpaceById(space.id)!;
       send(200, { isFollowing: true, followerCount: refreshed.follower_count });
@@ -822,10 +866,6 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
       database.unfollowSpace(space.id, req.user!.id);
       const refreshed = database.getSpaceById(space.id)!;
       send(200, { isFollowing: false, followerCount: refreshed.follower_count });
@@ -845,6 +885,13 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       tags: ["spaces"],
       middleware: [optionalAuth],
       params: SPACE_PARAMS_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          offset: { type: "string", description: "Number of members to skip." },
+          limit: { type: "string", description: "Maximum number of members to return." },
+        },
+      } as const,
       responses: {
         200: {
           description: "Space members",
@@ -857,14 +904,10 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
         },
       },
     },
-    ({ req, res, send }) => {
+    ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
-      send(200, { members: database.getSpaceMembers(space.id) });
+      send(200, { members: paginateSpaceItems(database.getSpaceMembers(space.id), query) });
     },
   );
 
@@ -878,6 +921,7 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: SPACE_PARAMS_SCHEMA,
       body: {
         type: "object",

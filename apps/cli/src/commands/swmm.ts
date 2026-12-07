@@ -29,6 +29,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
@@ -114,16 +115,20 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
     const out = argv["out"] as string | undefined;
 
     if (files.length === 0) {
-      console.error("[swmm] No SWMM network file(s) specified.");
-      process.exit(1);
+      throw new CliError("[swmm] No SWMM network file(s) specified.", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     if (action === "convert") {
       const dbInput = files[0]!;
       const dbPath = path.resolve(process.cwd(), dbInput);
       if (!fs.existsSync(dbPath)) {
-        console.error(`Error: InfoWorks ICM file not found: ${dbInput}`);
-        process.exit(1);
+        throw new CliError(`Error: InfoWorks ICM file not found: ${dbInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       console.log(`Converting InfoWorks ICM / InfoWater database: ${dbInput}...`);
@@ -153,8 +158,10 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
       const conduitsInput = files[0]!;
       const conduitsPath = path.resolve(process.cwd(), conduitsInput);
       if (!fs.existsSync(conduitsPath)) {
-        console.error(`Error: Conduits GeoJSON file not found: ${conduitsInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Conduits GeoJSON file not found: ${conduitsInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       const conduitsGeoJson = fs.readFileSync(conduitsPath, "utf-8");
 
@@ -228,20 +235,26 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
 
     if (action === "diff") {
       if (files.length < 2) {
-        console.error("Error: Diff requires two SWMM network files: msx swmm diff <base.inp> <target.inp>");
-        process.exit(1);
+        throw new CliError("Error: Diff requires two SWMM network files: msx swmm diff <base.inp> <target.inp>", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const baseInput = files[0]!;
       const targetInput = files[1]!;
       const baseFile = path.resolve(process.cwd(), baseInput);
       const targetFile = path.resolve(process.cwd(), targetInput);
       if (!fs.existsSync(baseFile)) {
-        console.error(`Error: Base file not found: ${baseInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Base file not found: ${baseInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       if (!fs.existsSync(targetFile)) {
-        console.error(`Error: Target file not found: ${targetInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Target file not found: ${targetInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const baseNet = parseSwmm(fs.readFileSync(baseFile, "utf-8"));

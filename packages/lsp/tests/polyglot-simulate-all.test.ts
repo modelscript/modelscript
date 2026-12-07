@@ -17,7 +17,48 @@ interface LanguageExample {
   code: string;
 }
 
-const NON_SIMULATABLE_FORMATS = new Set(["cif", "dxf", "iges", "owl2", "reqif", "scad", "sparql", "step"]);
+const NON_SIMULATABLE_FORMATS = new Set([
+  "abc",
+  "annisql",
+  "bibtex",
+  "cidoc-crm",
+  "cif",
+  "citygml",
+  "cldf",
+  "conllu",
+  "cqp",
+  "csv",
+  "cts",
+  "dxf",
+  "eac-cpf",
+  "ead3",
+  "edtf",
+  "elan",
+  "fountain",
+  "gedcom",
+  "harris-matrix",
+  "humdrum",
+  "ifc",
+  "iges",
+  "iiif",
+  "lilypond",
+  "lmnl",
+  "lpf",
+  "mei",
+  "mods",
+  "musicxml",
+  "ontolex",
+  "owl2",
+  "reqif",
+  "ris",
+  "scad",
+  "segy",
+  "sparql",
+  "step",
+  "tagml",
+  "tei",
+  "textgrid",
+]);
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 function createSimHarness(docs: Map<string, { languageId: string; text: string }>) {
@@ -65,7 +106,7 @@ function createSimHarness(docs: Map<string, { languageId: string; text: string }
   return handlers;
 }
 
-test("POLYGLOT_SIM_MODULE_LOADERS covers all 169 non-Modelica language packages", () => {
+test("POLYGLOT_SIM_MODULE_LOADERS covers all 250 non-Modelica language packages", () => {
   const languagesDir = path.resolve(REPO_ROOT, "languages");
   const actualDirs = fs
     .readdirSync(languagesDir)
@@ -75,7 +116,7 @@ test("POLYGLOT_SIM_MODULE_LOADERS covers all 169 non-Modelica language packages"
   assert.deepEqual(loaderKeys, actualDirs);
 });
 
-test("modelscript/simulate handles all 168 non-Modelica language examples without Modelica 'No class definition found' fallthrough", async () => {
+test("modelscript/simulate handles all 249 non-Modelica language examples without Modelica 'No class definition found' fallthrough", async () => {
   const examplesPath = path.resolve(REPO_ROOT, "apps/docs/docs/.vitepress/theme/data/language-examples.generated.json");
   const examples: LanguageExample[] = JSON.parse(fs.readFileSync(examplesPath, "utf8"));
   const nonModelica = examples.filter((e) => e.slug !== "modelica");
@@ -128,9 +169,14 @@ test("modelscript/simulate handles all 168 non-Modelica language examples withou
     [],
     `No non-Modelica language should fall through to Modelica flattenTargetClass: ${modelicaFallthroughs.join("; ")}`,
   );
+  assert.deepEqual(
+    unexpectedErrors,
+    [],
+    `Unexpected simulation errors for non-Modelica languages: ${unexpectedErrors.join("; ")}`,
+  );
   assert.ok(
-    simulatedOk >= 130,
-    `Expected at least 130/168 non-Modelica languages to simulate successfully, got ${simulatedOk}`,
+    simulatedOk >= 200,
+    `Expected at least 200/249 non-Modelica languages to simulate successfully, got ${simulatedOk}`,
   );
 });
 

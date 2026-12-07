@@ -8,6 +8,7 @@ import v8 from "node:v8";
 
 import type { ClassMetadata, ComponentMetadata } from "../database.js";
 import { NodeFileSystem } from "./filesystem.js";
+import { logger } from "./logger.js";
 
 /** Initialize the WASM GLR parser once. */
 let parserPromise: Promise<void> | null = null;
@@ -695,31 +696,31 @@ export async function processLibrary(
             return depPrefix ? `${depPrefix}${rel}` : `dep-bundle:/${dep.name}@${dep.version}/${rel}`;
           },
         );
-        console.log(`[publish] Hydrated dependency index for ${dep.name}@${dep.version}`);
+        logger.info(`[publish] Hydrated dependency index for ${dep.name}@${dep.version}`);
       } else if (dep.extractedPath && fs.existsSync(dep.extractedPath)) {
         await context.addLibrary(dep.extractedPath, { skipIndex: true });
-        console.log(`[publish] Registered dependency library path for ${dep.name}@${dep.version}`);
+        logger.info(`[publish] Registered dependency library path for ${dep.name}@${dep.version}`);
       }
     }
   }
 
   const memBefore = process.memoryUsage();
-  console.log(`[publish] Memory before addLibrary: ${Math.round(memBefore.heapUsed / 1024 / 1024)}MB heap`);
+  logger.info(`[publish] Memory before addLibrary: ${Math.round(memBefore.heapUsed / 1024 / 1024)}MB heap`);
 
   const library = await context.addLibrary(libraryPath);
   if (!library) {
-    console.warn(`[publish] Warning: Not a valid Modelica library or missing package.mo at: ${libraryPath}`);
+    logger.warn(`[publish] Warning: Not a valid Modelica library or missing package.mo at: ${libraryPath}`);
     return context;
   }
 
   const memAfter = process.memoryUsage();
-  console.log(`[publish] Memory after addLibrary: ${Math.round(memAfter.heapUsed / 1024 / 1024)}MB heap`);
+  logger.info(`[publish] Memory after addLibrary: ${Math.round(memAfter.heapUsed / 1024 / 1024)}MB heap`);
 
   // Force GC right after loading
   if (typeof globalThis.gc === "function") {
     globalThis.gc();
     const memGC = process.memoryUsage();
-    console.log(`[publish] Memory after GC: ${Math.round(memGC.heapUsed / 1024 / 1024)}MB heap`);
+    logger.info(`[publish] Memory after GC: ${Math.round(memGC.heapUsed / 1024 / 1024)}MB heap`);
   }
 
   // Fire onReady callback immediately after indexing, before the expensive SVG pass.
@@ -1174,12 +1175,12 @@ export async function processLibrary(
 
         if (classesProcessed % 100 === 0) {
           const mem = process.memoryUsage();
-          console.log(
+          logger.info(
             `[publish] ${classesProcessed} classes (${classesReused} reused) — heap: ${Math.round(mem.heapUsed / 1024 / 1024)}MB / ${Math.round(mem.heapTotal / 1024 / 1024)}MB, rss: ${Math.round(mem.rss / 1024 / 1024)}MB${isMemoryTight() ? " [MEMORY TIGHT - SKIPPING SVGS]" : ""}`,
           );
         }
       } catch (err) {
-        console.warn(`[publish] Skipping class ${className}: ${err instanceof Error ? err.message : err}`);
+        logger.warn(`[publish] Skipping class ${className}: ${err instanceof Error ? err.message : err}`);
       }
     }
 

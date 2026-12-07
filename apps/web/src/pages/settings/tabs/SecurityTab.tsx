@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Box from "@modelscript/editor/internal/Box";
-import { ArrowLeftIcon, KeyIcon, ShieldCheckIcon } from "@primer/octicons-react";
+import { ArrowLeftIcon, KeyIcon } from "@primer/octicons-react";
 import React, { useEffect, useRef, useState } from "react";
 import { addPublicKey, getPublicKeys, revokeAllSessions, revokePublicKey, type PublicKeyInfo } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import TwoFactorModal from "../../../components/auth/TwoFactorModal";
 import { CircleIconButton } from "../../../components/SharedStyles";
 import { useToast } from "../../../components/ToastContext";
-import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { getApiErrorMessage } from "../../../util/error";
 import { deletePrivateKey, getAllPrivateKeyIds, migrateLegacyKeys, savePrivateKey } from "../../../util/keystore";
 import { SigningKeysSection } from "../components/SigningKeysSection";
@@ -26,23 +24,9 @@ export interface SecurityTabProps {
   onBack?: () => void;
 }
 
-interface BackupCodesUserFields {
-  backup_codes_remaining?: number | undefined;
-}
-
 export const SecurityTab: React.FC<SecurityTabProps> = ({ onBack }) => {
-  const { user, updateToken, refreshUser } = useAuth();
-  const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "ModelScript";
+  const { updateToken } = useAuth();
   const toast = useToast();
-
-  const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
-  const [twoFactorModalMode, setTwoFactorModalMode] = useState<"manage" | "regenerate">("manage");
-  const [is2FAEnabled, setIs2FAEnabled] = useState(Boolean(user?.totp_enabled));
-  const initialBackupCodes = (user as (typeof user & BackupCodesUserFields) | null)?.backup_codes_remaining;
-  const [backupCodesRemaining, setBackupCodesRemaining] = useState<number | undefined>(
-    typeof initialBackupCodes === "number" ? initialBackupCodes : undefined,
-  );
 
   const [sessionRevokeSuccess, setSessionRevokeSuccess] = useState(false);
   const [sessionRevoking, setSessionRevoking] = useState(false);
@@ -56,14 +40,6 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({ onBack }) => {
   const [revokingKeyId, setRevokingKeyId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (user) {
-      setIs2FAEnabled(Boolean(user.totp_enabled));
-      const remaining = (user as typeof user & BackupCodesUserFields).backup_codes_remaining;
-      setBackupCodesRemaining(typeof remaining === "number" ? remaining : undefined);
-    }
-  }, [user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -224,100 +200,6 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({ onBack }) => {
         Security and account access
       </Header>
       <Box px={3} pb={3}>
-        {/* Two-Factor Authentication Section */}
-        <Box
-          p={3}
-          mb={4}
-          style={{
-            border: "1px solid var(--color-border-default)",
-            borderRadius: "12px",
-            background: "var(--color-canvas-subtle, rgba(255, 255, 255, 0.02))",
-          }}
-        >
-          <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={3}>
-            <Box>
-              <Box display="flex" alignItems="center" gap={2} mb={1} flexWrap="wrap">
-                <ShieldCheckIcon
-                  size={20}
-                  fill={is2FAEnabled ? "var(--color-success, #3fb950)" : "var(--color-text-muted)"}
-                />
-                <FormLabel style={{ fontSize: "16px", fontWeight: 700 }}>Two-Factor Authentication (2FA)</FormLabel>
-                <span
-                  style={{
-                    fontSize: "12px",
-                    fontWeight: 600,
-                    padding: "2px 8px",
-                    borderRadius: "12px",
-                    backgroundColor: is2FAEnabled ? "rgba(63, 185, 80, 0.15)" : "rgba(255, 255, 255, 0.08)",
-                    color: is2FAEnabled ? "var(--color-success, #3fb950)" : "var(--color-text-muted)",
-                    border: `1px solid ${is2FAEnabled ? "rgba(63, 185, 80, 0.4)" : "var(--color-border-default)"}`,
-                  }}
-                >
-                  {is2FAEnabled ? "Active & Protected" : "Not Configured"}
-                </span>
-                {is2FAEnabled && typeof backupCodesRemaining === "number" && (
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      padding: "2px 8px",
-                      borderRadius: "12px",
-                      backgroundColor:
-                        backupCodesRemaining <= 2 ? "rgba(210, 153, 34, 0.15)" : "rgba(6, 182, 212, 0.12)",
-                      color: backupCodesRemaining <= 2 ? "#d29922" : "var(--color-accent-cyan, #06b6d4)",
-                      border: `1px solid ${backupCodesRemaining <= 2 ? "rgba(210, 153, 34, 0.4)" : "rgba(6, 182, 212, 0.35)"}`,
-                    }}
-                  >
-                    {backupCodesRemaining} Recovery {backupCodesRemaining === 1 ? "Code" : "Codes"} Left
-                  </span>
-                )}
-              </Box>
-              <DetailSubtitle style={{ fontSize: "14px", lineHeight: "1.5", display: "block" }}>
-                Protect your {brandName} account with time-based one-time passwords (TOTP). Compatible with Google
-                Authenticator, 1Password, Authy, Apple Keychain, and hardware tokens.
-              </DetailSubtitle>
-            </Box>
-
-            <Box display="flex" gap={2} alignItems="center" flexWrap="wrap">
-              {is2FAEnabled && (
-                <SecondaryButton
-                  type="button"
-                  style={{ whiteSpace: "nowrap", padding: "8px 14px", fontSize: "13px" }}
-                  onClick={() => {
-                    setTwoFactorModalMode("regenerate");
-                    setIs2FAModalOpen(true);
-                  }}
-                >
-                  Regenerate Backup Codes
-                </SecondaryButton>
-              )}
-              {is2FAEnabled ? (
-                <DangerButton
-                  type="button"
-                  style={{ whiteSpace: "nowrap", padding: "8px 16px" }}
-                  onClick={() => {
-                    setTwoFactorModalMode("manage");
-                    setIs2FAModalOpen(true);
-                  }}
-                >
-                  Disable 2FA
-                </DangerButton>
-              ) : (
-                <SaveButton
-                  type="button"
-                  style={{ whiteSpace: "nowrap" }}
-                  onClick={() => {
-                    setTwoFactorModalMode("manage");
-                    setIs2FAModalOpen(true);
-                  }}
-                >
-                  Enable 2FA
-                </SaveButton>
-              )}
-            </Box>
-          </Box>
-        </Box>
-
         {/* Active Sessions & Revocation Section */}
         <Box
           p={3}
@@ -505,22 +387,6 @@ export const SecurityTab: React.FC<SecurityTabProps> = ({ onBack }) => {
 
         <SigningKeysSection />
       </Box>
-
-      <TwoFactorModal
-        isOpen={is2FAModalOpen}
-        onClose={() => setIs2FAModalOpen(false)}
-        isEnabled={is2FAEnabled}
-        onStatusChange={(enabled) => {
-          setIs2FAEnabled(enabled);
-          void refreshUser();
-        }}
-        onBackupCodesRegenerated={(remaining) => {
-          setBackupCodesRemaining(remaining);
-          void refreshUser();
-        }}
-        hasPassword={user?.has_password ?? true}
-        mode={twoFactorModalMode}
-      />
     </>
   );
 };

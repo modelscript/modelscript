@@ -27,12 +27,14 @@ import {
   ALLOWED_CLOUD_DOMAINS,
   allowUnownedCloudJob,
   cancelActiveCloudJob,
+  CLOUD_DOMAINS,
   createCloudExecutionEnqueuer,
   createDbJobAndHoldEscrow,
   getRetainablePayload,
   MAX_SSE_SUBSCRIBERS_PER_JOB,
   sanitizeDispositionName,
   type CloudDispatchPayload,
+  type CloudDomain,
   type CloudJobRecord,
 } from "./cloud-helpers.js";
 
@@ -99,23 +101,25 @@ export function createJobsAndDispatchRouter(
     caeCacheDir: CAE_CACHE_DIR,
   });
 
-  // ── 3. POST /api/v1/cloud/dispatch ──
-  // Unified entry point for dispatching Modelica, CFD, FEA, or Monte Carlo jobs
+  // ── 3. POST /api/v1/hpc/jobs (and /cloud/dispatch, /cloud/jobs) ──
+  // Unified entry point for dispatching simulation, physics, CAE, and polyglot HPC jobs
   registerTypedRoute(
     router,
     {
       method: "post",
       mountPath: "/api/v1",
-      path: ["/cloud/dispatch", "/cloud/jobs", "/hpc/jobs"],
-      summary: "Dispatch a cloud compute simulation job",
-      tags: ["cloud"],
+      path: ["/hpc/jobs", "/cloud/dispatch", "/cloud/jobs"],
+      summary: "Dispatch an HPC / cloud compute simulation job",
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       middleware: [simulateRateLimiter, enforceExportCompliance(() => database)],
+      validateRequestBody: false, // Preserves custom handler error messages for missing name and invalid domain
       body: {
         type: "object",
         properties: {
-          domain: { type: "string", enum: ["modelica", "cfd", "fea", "monte-carlo"] as const },
-          name: { type: "string", required: true },
+          domain: { type: "string", enum: CLOUD_DOMAINS },
+          name: { type: "string" },
+          modelName: { type: "string" },
           engine: { type: "string", enum: ["modelscript", "omc"] as const },
           profile: { type: "string" },
           sourceContent: { type: "string" },
@@ -139,6 +143,8 @@ export function createJobsAndDispatchRouter(
             },
           },
           geometryPath: { type: "string" },
+          geometryHash: { type: "string" },
+          config: { type: "object", properties: {}, additionalProperties: true },
           experiment: {
             type: "object",
             properties: {
@@ -179,20 +185,38 @@ export function createJobsAndDispatchRouter(
       },
     },
     async ({ req, res, body, send }): Promise<void> => {
-      const payload = (body ?? {}) as CloudDispatchPayload;
-      const { domain = "modelica", name, profile: requestedProfile } = payload;
+      const rawPayload = (body ?? {}) as Partial<CloudDispatchPayload>;
+      const domain = rawPayload.domain ?? "modelica";
+      const requestedProfile = rawPayload.profile;
 
       if (typeof domain !== "string" || !ALLOWED_CLOUD_DOMAINS.has(domain)) {
         res.status(400).json({
-          error: `Invalid domain '${String(domain)}'. Allowed domains: modelica, cfd, fea, monte-carlo.`,
+          error: `Invalid domain '${String(domain)}'. Allowed domains: ${CLOUD_DOMAINS.join(", ")}.`,
         });
         return;
       }
 
-      if (!name) {
+      const resolvedName =
+        (typeof rawPayload.name === "string" && rawPayload.name.trim()) ||
+        (typeof rawPayload.modelName === "string" && rawPayload.modelName.trim()) ||
+        (domain === "physics" && typeof rawPayload.geometryHash === "string" && rawPayload.geometryHash.trim()
+          ? `physics_${rawPayload.geometryHash.trim().slice(0, 12)}`
+          : "") ||
+        (domain === "physics" && rawPayload.config && typeof rawPayload.config["workflowClass"] === "string"
+          ? String(rawPayload.config["workflowClass"]).trim()
+          : "");
+
+      if (!resolvedName) {
         res.status(400).json({ error: "Missing required parameter: 'name'" });
         return;
       }
+
+      const name = resolvedName;
+      const payload: CloudDispatchPayload = {
+        ...rawPayload,
+        domain: domain as CloudDomain,
+        name,
+      };
 
       if ((domain === "modelica" || domain === "monte-carlo") && typeof payload.sourceContent === "string") {
         const sourceViolations = scanModelicaSource(payload.sourceContent);
@@ -226,10 +250,18 @@ export function createJobsAndDispatchRouter(
           }
           const rootName = payload.libraryName || name;
           const rootVersion = payload.libraryVersion || "0.0.0";
-          const solverName = domain === "cfd" ? "su2" : domain === "fea" ? "calculix" : (payload.engine ?? "omc");
+          const solverName =
+            domain === "cfd"
+              ? "su2"
+              : domain === "fea" || domain === "physics"
+                ? "calculix"
+                : (payload.engine ?? "omc");
           lockfile = resolveDataPackageLockfile(storage, database, rootName, rootVersion, {
             extraDependencies: extraDeps,
-            sourceContent: payload.sourceContent || payload.deck?.content,
+            sourceContent:
+              payload.sourceContent ||
+              payload.deck?.content ||
+              (payload.config ? JSON.stringify(payload.config) : undefined),
             engine: payload.engine ?? (domain === "modelica" ? "omc" : domain),
             experiment: payload.experiment
               ? {
@@ -297,28 +329,29 @@ export function createJobsAndDispatchRouter(
       // Dispatch asynchronously to job queue
       enqueueCloudExecution(jobRecord, payload);
 
+      const streamPrefix = req.path.startsWith("/hpc") ? "/api/v1/hpc/jobs" : "/api/v1/cloud/jobs";
       send(202, {
         jobId,
         dbJobId,
         status: "queued",
         profile: profile.id,
         lockfile,
-        streamUrl: `/api/v1/cloud/jobs/${jobId}/events`,
+        streamUrl: `${streamPrefix}/${jobId}/events`,
         message: `Job ${jobId} successfully dispatched to ModelScript Cloud with profile '${profile.name}'.`,
       });
     },
   );
 
-  // ── 4. GET /api/v1/cloud/jobs ──
+  // ── 4. GET /api/v1/hpc/jobs (and /cloud/jobs) ──
   // List active and historical jobs (paginated)
   registerTypedRoute(
     router,
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cloud/jobs",
+      path: ["/hpc/jobs", "/cloud/jobs"],
       summary: "List active and historical cloud jobs",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       query: {
         type: "object",
@@ -422,16 +455,16 @@ export function createJobsAndDispatchRouter(
     },
   );
 
-  // ── 5. GET /api/v1/cloud/jobs/:id ──
+  // ── 5. GET /api/v1/hpc/jobs/:id (and /cloud/jobs/:id) ──
   // Inspect single job details and status
   registerTypedRoute(
     router,
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cloud/jobs/:id",
+      path: ["/hpc/jobs/:id", "/cloud/jobs/:id"],
       summary: "Inspect single cloud job details and status",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       params: {
         type: "object",
@@ -492,16 +525,16 @@ export function createJobsAndDispatchRouter(
     },
   );
 
-  // ── 5b. GET /api/v1/cloud/jobs/:id/lockfile ──
+  // ── 5b. GET /api/v1/hpc/jobs/:id/lockfile (and /cloud/jobs/:id/lockfile) ──
   // Export the reproducible datapackage.lock.json associated with this cloud job
   registerTypedRoute(
     router,
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cloud/jobs/:id/lockfile",
+      path: ["/hpc/jobs/:id/lockfile", "/cloud/jobs/:id/lockfile"],
       summary: "Export the reproducible datapackage.lock.json for a cloud job",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       params: {
         type: "object",
@@ -539,16 +572,16 @@ export function createJobsAndDispatchRouter(
     },
   );
 
-  // ── 6. GET /api/v1/cloud/jobs/:id/logs ──
+  // ── 6. GET /api/v1/hpc/jobs/:id/logs (and /cloud/jobs/:id/logs) ──
   // Tail execution logs
   registerTypedRoute(
     router,
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cloud/jobs/:id/logs",
+      path: ["/hpc/jobs/:id/logs", "/cloud/jobs/:id/logs"],
       summary: "Fetch execution logs for a cloud job",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       params: {
         type: "object",
@@ -590,9 +623,9 @@ export function createJobsAndDispatchRouter(
     },
   );
 
-  // ── 7. GET /api/v1/cloud/jobs/:id/events ──
+  // ── 7. GET /api/v1/hpc/jobs/:id/events (and /cloud/jobs/:id/events) ──
   // Real-time Server-Sent Events (SSE) stream for terminal, webview, and modelscript
-  router.get("/cloud/jobs/:id/events", (req: Request, res: Response): void => {
+  router.get(["/hpc/jobs/:id/events", "/cloud/jobs/:id/events"], (req: Request, res: Response): void => {
     const job = activeJobs.get(req.params["id"] as string);
     if (!job) {
       res.status(404).json({ error: `Job '${req.params["id"]}' not found` });
@@ -669,9 +702,9 @@ export function createJobsAndDispatchRouter(
     req.on("close", cleanup);
   });
 
-  // ── 8. GET /api/v1/cloud/jobs/:id/result ──
+  // ── 8. GET /api/v1/hpc/jobs/:id/result (and /cloud/jobs/:id/result) ──
   // Stream or download result file (CSV or VTU)
-  router.get("/cloud/jobs/:id/result", (req: Request, res: Response): void => {
+  router.get(["/hpc/jobs/:id/result", "/cloud/jobs/:id/result"], (req: Request, res: Response): void => {
     const job = activeJobs.get(req.params["id"] as string);
     if (!job) {
       res.status(404).json({ error: `Results for job '${req.params["id"]}' not available or job still in progress` });
@@ -702,16 +735,16 @@ export function createJobsAndDispatchRouter(
     fs.createReadStream(job.resultPath).pipe(res);
   });
 
-  // ── 9. POST /api/v1/cloud/jobs/:id/cancel ──
+  // ── 9. POST /api/v1/hpc/jobs/:id/cancel (and /cloud/jobs/:id/cancel) ──
   // Cancel active job
   registerTypedRoute(
     router,
     {
       method: "post",
       mountPath: "/api/v1",
-      path: "/cloud/jobs/:id/cancel",
+      path: ["/hpc/jobs/:id/cancel", "/cloud/jobs/:id/cancel"],
       summary: "Cancel an active cloud compute job",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       params: {
         type: "object",
@@ -754,16 +787,16 @@ export function createJobsAndDispatchRouter(
     },
   );
 
-  // ── 10. POST /api/v1/cloud/jobs/:id/retry ──
+  // ── 10. POST /api/v1/hpc/jobs/:id/retry (and /cloud/jobs/:id/retry) ──
   // Re-dispatch a failed or cancelled cloud job
   registerTypedRoute(
     router,
     {
       method: "post",
       mountPath: "/api/v1",
-      path: "/cloud/jobs/:id/retry",
+      path: ["/hpc/jobs/:id/retry", "/cloud/jobs/:id/retry"],
       summary: "Re-dispatch a failed or cancelled cloud job",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       middleware: [simulateRateLimiter, enforceExportCompliance(() => database)],
       params: {
@@ -867,12 +900,13 @@ export function createJobsAndDispatchRouter(
       activeJobs.set(newJobId, retried);
       enqueueCloudExecution(retried, retryPayload);
 
+      const streamPrefix = req.path.startsWith("/hpc") ? "/api/v1/hpc/jobs" : "/api/v1/cloud/jobs";
       send(202, {
         success: true,
         jobId: newJobId,
         previousJobId: existing.jobId,
         status: "queued",
-        streamUrl: `/api/v1/cloud/jobs/${newJobId}/events`,
+        streamUrl: `${streamPrefix}/${newJobId}/events`,
       });
     },
   );

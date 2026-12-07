@@ -21,6 +21,7 @@
  */
 
 import zlib from "node:zlib";
+import { logger } from "../util/logger.js";
 import type { ArtifactHandler, ArtifactMetadata, ArtifactViewDescriptor } from "./registry.js";
 
 /** Parsed scalar variable from modelDescription.xml. */
@@ -274,7 +275,7 @@ export class FmuArtifactHandler implements ArtifactHandler {
         details: details as unknown as Record<string, unknown>,
       };
     } catch (err) {
-      console.error(`[FmuArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
+      logger.error(`[FmuArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
       return null;
     }
   }

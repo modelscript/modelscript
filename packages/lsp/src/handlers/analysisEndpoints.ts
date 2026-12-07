@@ -1233,7 +1233,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
 
           const POLYGLOT_MODEL_EXT_RE =
-            /\.(sysml|sysml2|mo|ms|msx|sp|cir|spice|scad|inp|cfd|urdf|step|stp|reqif|omn|ofn|owl|threads)$/i;
+            /\.(sysml|sysml2|mo|ms|msx|sp|cir|spice|scad|inp|cfd|urdf|step|stp|reqif|omn|ofn|owl|kicad_sch|kicad_pcb|dbc|c|h|threads)$/i;
           // Discover transitively referenced files (*INCLUDE, @mesh_source:) and sibling model files on disk
           try {
             const initialEntries = Array.from(discoveredMap.values());

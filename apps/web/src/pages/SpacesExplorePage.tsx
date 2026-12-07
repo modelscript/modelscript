@@ -24,15 +24,20 @@ import { useAuth } from "../AuthContext";
 import CreateSpaceModal from "../components/spaces/CreateSpaceModal";
 import SpaceCard from "../components/spaces/SpaceCard";
 import SpaceListItem from "../components/spaces/SpaceListItem";
+import { useFeatureFlag } from "../FeatureFlagContext";
+import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
 
 type TabOption = "all" | "my" | "organizations" | "personal";
 type SortOption = "popular" | "recent" | "members" | "name";
 type ViewMode = "grid" | "list";
 
+const SPACES_PAGE_SIZE = 24;
+
 export const SpacesExplorePage: React.FC = () => {
   usePageTitle("Engineering Spaces");
   const { user } = useAuth();
+  const hasSpaceChat = useFeatureFlag("space_chat");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [presets, setPresets] = useState<SpaceDomainPreset[]>([]);
@@ -42,6 +47,7 @@ export const SpacesExplorePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabOption>("all");
   const [selectedPreset, setSelectedPreset] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [sortBy, setSortBy] = useState<SortOption>("popular");
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
@@ -53,6 +59,10 @@ export const SpacesExplorePage: React.FC = () => {
     return "grid";
   });
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
 
   const handleSetViewMode = (mode: ViewMode) => {
@@ -64,25 +74,87 @@ export const SpacesExplorePage: React.FC = () => {
     }
   };
 
-  const fetchSpaces = useCallback(async () => {
-    setLoading(true);
-    try {
-      let ownerTypeParam: "organization" | "user" | undefined = undefined;
-      if (activeTab === "organizations") ownerTypeParam = "organization";
-      else if (activeTab === "personal") ownerTypeParam = "user";
+  // Debounce search input (250ms)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-      const list = await listSpaces({
+  const fetchSpaces = useCallback(() => {
+    setReloadNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    setHasMore(false);
+
+    let ownerTypeParam: "organization" | "user" | undefined = undefined;
+    if (activeTab === "organizations") ownerTypeParam = "organization";
+    else if (activeTab === "personal") ownerTypeParam = "user";
+
+    void listSpaces({
+      domainPreset: selectedPreset === "all" ? undefined : selectedPreset,
+      ownerType: ownerTypeParam,
+      search: debouncedSearch.trim() || undefined,
+      limit: SPACES_PAGE_SIZE,
+      offset: 0,
+    })
+      .then((list) => {
+        if (!cancelled) {
+          setSpaces(list);
+          setHasMore(list.length >= SPACES_PAGE_SIZE);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setSpaces([]);
+          setHasMore(false);
+          setLoadError(getApiErrorMessage(err, "Failed to load Engineering Spaces"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedPreset, debouncedSearch, reloadNonce]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+
+    let ownerTypeParam: "organization" | "user" | undefined = undefined;
+    if (activeTab === "organizations") ownerTypeParam = "organization";
+    else if (activeTab === "personal") ownerTypeParam = "user";
+
+    try {
+      const nextPage = await listSpaces({
         domainPreset: selectedPreset === "all" ? undefined : selectedPreset,
         ownerType: ownerTypeParam,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
+        limit: SPACES_PAGE_SIZE,
+        offset: spaces.length,
       });
-      setSpaces(list);
-    } catch {
-      setSpaces([]);
+      setSpaces((prev) => {
+        const seen = new Set(prev.map((s) => s.id));
+        const appended = nextPage.filter((s) => !seen.has(s.id));
+        return [...prev, ...appended];
+      });
+      setHasMore(nextPage.length >= SPACES_PAGE_SIZE);
+    } catch (err: unknown) {
+      setLoadError(getApiErrorMessage(err, "Failed to load more Engineering Spaces"));
     } finally {
-      setLoading(false);
+      setLoadingMore(false);
     }
-  }, [activeTab, selectedPreset, search]);
+  }, [loadingMore, hasMore, activeTab, selectedPreset, debouncedSearch, spaces.length]);
 
   useEffect(() => {
     void getSpaceDomainPresets()
@@ -101,10 +173,6 @@ export const SpacesExplorePage: React.FC = () => {
         .catch(() => {});
     }
   }, [user]);
-
-  useEffect(() => {
-    void fetchSpaces();
-  }, [fetchSpaces]);
 
   // Global keyboard shortcut: ⌘K or / focuses search input
   useEffect(() => {
@@ -197,8 +265,6 @@ export const SpacesExplorePage: React.FC = () => {
         display: "flex",
         flexDirection: "column",
         gap: "16px",
-        maxWidth: "1400px",
-        margin: "0 auto",
         width: "100%",
         boxSizing: "border-box",
       }}
@@ -277,26 +343,28 @@ export const SpacesExplorePage: React.FC = () => {
 
         {/* Action Group */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <Link
-            to="/chat"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "8px 14px",
-              borderRadius: "8px",
-              border: "1px solid var(--color-border)",
-              background: "var(--color-bg-card, var(--ms-bg-elv))",
-              color: "var(--color-text-primary)",
-              textDecoration: "none",
-              fontSize: "13px",
-              fontWeight: 600,
-              transition: "border-color 0.15s ease",
-            }}
-          >
-            <CommentDiscussionIcon size={16} />
-            <span>Chat Sidenav</span>
-          </Link>
+          {hasSpaceChat && (
+            <Link
+              to="/chat"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 14px",
+                borderRadius: "8px",
+                border: "1px solid var(--color-border)",
+                background: "var(--color-bg-card, var(--ms-bg-elv))",
+                color: "var(--color-text-primary)",
+                textDecoration: "none",
+                fontSize: "13px",
+                fontWeight: 600,
+                transition: "border-color 0.15s ease",
+              }}
+            >
+              <CommentDiscussionIcon size={16} />
+              <span>Chat Sidenav</span>
+            </Link>
+          )}
 
           {user && (
             <button
@@ -508,7 +576,7 @@ export const SpacesExplorePage: React.FC = () => {
               flexShrink: 0,
             }}
           >
-            All Domains (68 Languages)
+            All Domains (174 Languages)
           </button>
           {presets.map((p) => {
             const isSelected = selectedPreset === p.id;
@@ -538,10 +606,48 @@ export const SpacesExplorePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content Area: Spinner / Empty / Grid / List */}
+      {/* Main Content Area: Error / Spinner / Empty / Grid / List */}
       {loading ? (
         <div style={{ padding: "64px", display: "flex", justifyContent: "center" }}>
           <Spinner />
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          style={{
+            padding: "24px",
+            borderRadius: "12px",
+            border: "1px solid var(--color-danger-muted, rgba(239, 68, 68, 0.4))",
+            background: "var(--color-danger-subtle, rgba(239, 68, 68, 0.08))",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "16px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: "14px", color: "var(--color-danger-fg, #ef4444)" }}>
+              Unable to load Engineering Spaces
+            </div>
+            <div style={{ fontSize: "13px", color: "var(--color-text-muted)", marginTop: "4px" }}>{loadError}</div>
+          </div>
+          <button
+            type="button"
+            onClick={fetchSpaces}
+            style={{
+              padding: "8px 16px",
+              borderRadius: "8px",
+              border: "1px solid var(--color-border)",
+              background: "var(--color-canvas-default, var(--ms-bg))",
+              color: "var(--color-text-primary)",
+              fontWeight: 600,
+              fontSize: "13px",
+              cursor: "pointer",
+            }}
+          >
+            Retry
+          </button>
         </div>
       ) : filteredAndSortedSpaces.length === 0 ? (
         <div
@@ -631,6 +737,28 @@ export const SpacesExplorePage: React.FC = () => {
           {filteredAndSortedSpaces.map((sp) => (
             <SpaceListItem key={sp.id} space={sp} />
           ))}
+        </div>
+      )}
+
+      {hasMore && !loading && !loadError && (
+        <div style={{ display: "flex", justifyContent: "center", paddingTop: "8px" }}>
+          <button
+            type="button"
+            onClick={() => void handleLoadMore()}
+            disabled={loadingMore}
+            style={{
+              padding: "9px 22px",
+              borderRadius: "8px",
+              border: "1px solid var(--color-border)",
+              background: "var(--color-bg-card, var(--ms-bg-elv))",
+              color: "var(--color-text-primary)",
+              fontSize: "13.5px",
+              fontWeight: 600,
+              cursor: loadingMore ? "wait" : "pointer",
+            }}
+          >
+            {loadingMore ? "Loading more..." : "Load more"}
+          </button>
         </div>
       )}
 

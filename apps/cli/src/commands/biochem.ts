@@ -52,6 +52,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export type BiochemAction = "balance" | "flash" | "props" | "dfba" | "omex" | "petab" | "dexpi" | "batch";
@@ -878,8 +879,12 @@ export const BiochemCommand: CommandModule<Record<string, unknown>, Record<strin
         process.exitCode = result.exitCode;
       }
     } catch (err: unknown) {
-      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        exitCode: 1,
+        code: "BIOCHEM_ERROR",
+        cause: err,
+      });
     }
   },
 };

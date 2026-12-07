@@ -3,7 +3,7 @@
 import { BinOp, Causality, type DAEBuilder, ExprKind, UnaryOp } from "../wasm_dae.js";
 import { printBinaryExpr } from "./binary_expr_printer.js";
 import { isNegatedLiteral, isNumericLiteral, normalizeOmcFunctionName, printOmcRealValue } from "./expr_helpers.js";
-import { type PrinterState, unaryOpStr } from "./types.js";
+import { LOW_PREC_OPS, type PrinterState, unaryOpStr } from "./types.js";
 
 function startsWithMinusOperand(a: DAEBuilder, operand: number): boolean {
   if (operand < 0) return false;
@@ -323,6 +323,91 @@ export function printExpr(state: PrinterState, id: number): void {
         return true;
       };
       let printFname = fname;
+      if (
+        state.omcCompatibility &&
+        !state.isOldFrontend &&
+        a.classKind !== "function" &&
+        printFname === "rem" &&
+        argCount === 2
+      ) {
+        const arg0 = a.getExprLeft(id);
+        const arg1 = a.getExprLeft(id + 1);
+        const arg0Op =
+          arg0 >= 0 && a.getExprKind(arg0) === ExprKind.Binary ? (a.getExprData1(arg0) as BinOp) : undefined;
+        const arg0NeedsP =
+          arg0 >= 0 &&
+          (a.getExprKind(arg0) === ExprKind.IfElse ||
+            a.getExprKind(arg0) === ExprKind.Range ||
+            (a.getExprKind(arg0) === ExprKind.Unary && a.getExprData1(arg0) === UnaryOp.Not) ||
+            (arg0Op !== undefined &&
+              LOW_PREC_OPS.has(arg0Op) &&
+              arg0Op !== BinOp.Add &&
+              arg0Op !== BinOp.Sub &&
+              arg0Op !== BinOp.ElemAdd &&
+              arg0Op !== BinOp.ElemSub));
+        if (arg0NeedsP) state.out.write("(");
+        printExpr(state, arg0);
+        if (arg0NeedsP) state.out.write(")");
+        state.out.write(" - div(");
+        printExpr(state, arg0);
+        state.out.write(", ");
+        printExpr(state, arg1);
+        state.out.write(") * ");
+        const arg1Op =
+          arg1 >= 0 && a.getExprKind(arg1) === ExprKind.Binary ? (a.getExprData1(arg1) as BinOp) : undefined;
+        const arg1NeedsP =
+          arg1 >= 0 &&
+          (a.getExprKind(arg1) === ExprKind.IfElse ||
+            a.getExprKind(arg1) === ExprKind.Range ||
+            startsWithMinusOperand(a, arg1) ||
+            (a.getExprKind(arg1) === ExprKind.Unary && a.getExprData1(arg1) === UnaryOp.Not) ||
+            (arg1Op !== undefined && (LOW_PREC_OPS.has(arg1Op) || arg1Op === BinOp.Div || arg1Op === BinOp.ElemDiv)));
+        if (arg1NeedsP) state.out.write("(");
+        printExpr(state, arg1);
+        if (arg1NeedsP) state.out.write(")");
+        break;
+      }
+      if (
+        state.omcCompatibility &&
+        !state.isOldFrontend &&
+        a.classKind !== "function" &&
+        printFname === "previous" &&
+        argCount === 1
+      ) {
+        const arg0 = a.getExprLeft(id);
+        let arrBase: string | null = null;
+        let arrLen = 0;
+        if (arg0 >= 0 && a.getExprKind(arg0) === ExprKind.Name) {
+          const arrName = a.interner.resolve(a.getExprData1(arg0));
+          if (arrName && !arrName.includes("[") && !arrName.startsWith("\0loop\0")) {
+            const vIdx = a.getVarIdxByName(arrName);
+            const shape = vIdx >= 0 ? a.getVarShape(vIdx) : undefined;
+            let len = shape && shape.length === 1 && shape[0]! > 0 ? shape[0]! : 0;
+            if (
+              len === 0 &&
+              a.hasArrayElements(arrName) &&
+              a.getVarIdxByName(`${arrName}[1]`) >= 0 &&
+              a.getVarIdxByName(`${arrName}[1,1]`) < 0
+            ) {
+              len = a.getArrayElementIndices(arrName).length;
+            }
+            if (len > 0) {
+              arrBase = arrName;
+              arrLen = len;
+            }
+          }
+        } else if (arg0 >= 0 && a.getExprKind(arg0) === ExprKind.ArrayCtor) {
+          const collapsed = tryCollapseIndexedArrayCtor(a, arg0);
+          if (collapsed && collapsed.dims.length === 1 && collapsed.wrapper === "none" && collapsed.dims[0]! > 0) {
+            arrBase = collapsed.base;
+            arrLen = collapsed.dims[0]!;
+          }
+        }
+        if (arrBase && arrLen > 0) {
+          state.out.write(`array(previous(${arrBase}[$i0]) for $i0 in 1:${arrLen})`);
+          break;
+        }
+      }
       if (
         state.omcCompatibility &&
         !state.isOldFrontend &&

@@ -14,9 +14,8 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { defaultMailer, MailerService } from "../src/services/mailer.js";
 import { LibraryStorage } from "../src/storage.js";
-import { decryptTotpSecret, encryptTotpSecret, generateTotpCode } from "../src/util/totp.js";
 
-test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", async (t) => {
+test("Email, Registration & Admin Governance Across Deployment Modes (TOTP 410 Gone)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-deploy-modes-test-"));
   const db = new LibraryDatabase(path.join(tmpDir, "db"));
   const storage = new LibraryStorage(path.join(tmpDir, "storage"));
@@ -137,11 +136,10 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
   );
 
   let adminToken = "";
-  let adminSecret = "";
   let sudoToken = "";
 
   await t.test(
-    "Phase 2.1: Encrypts totp_secret and pending_totp_secret with AES-256-GCM at rest in SQLite",
+    "Phase 2.1: Zero-secrets schema drops pending_totp_secrets and returns 410 Gone on /2fa/* endpoints",
     async () => {
       // First registered user becomes instance admin
       const regRes = await request(app).post("/api/v1/auth/register").send({
@@ -156,45 +154,24 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
       const userId = regRes.body.user.id as number;
       db.setUserAccountType(userId, "admin");
 
-      // 1. Setup 2FA -> pending_totp_secrets.secret must be encrypted at rest
+      const pendingTable = db.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pending_totp_secrets'")
+        .get();
+      assert.strictEqual(pendingTable, undefined);
+
       const setupRes = await request(app).post("/api/v1/auth/2fa/setup").set("Authorization", `Bearer ${adminToken}`);
-      assert.strictEqual(setupRes.status, 200);
-      adminSecret = setupRes.body.secret as string;
+      assert.strictEqual(setupRes.status, 410);
 
-      const rawPendingRow = db.db.prepare("SELECT secret FROM pending_totp_secrets WHERE user_id = ?").get(userId) as {
-        secret: string;
-      };
-      assert.match(rawPendingRow.secret, /^enc:v1:/);
-      assert.strictEqual(rawPendingRow.secret.includes(adminSecret), false);
-      assert.strictEqual(decryptTotpSecret(rawPendingRow.secret), adminSecret);
-
-      // 2. Verify 2FA -> totp_secret must be encrypted at rest and pending_totp_secrets row deleted
-      const totpCode = generateTotpCode(adminSecret);
       const verifyRes = await request(app)
         .post("/api/v1/auth/2fa/verify")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ code: totpCode });
-      assert.strictEqual(verifyRes.status, 200);
-      assert.strictEqual(verifyRes.body.backupCodes.length, 10);
-
-      const rawActiveRow = db.db.prepare("SELECT totp_secret FROM users WHERE id = ?").get(userId) as {
-        totp_secret: string;
-      };
-      assert.match(rawActiveRow.totp_secret, /^enc:v1:/);
-      assert.strictEqual(rawActiveRow.totp_secret.includes(adminSecret), false);
-
-      const deletedPendingRow = db.db.prepare("SELECT secret FROM pending_totp_secrets WHERE user_id = ?").get(userId);
-      assert.strictEqual(deletedPendingRow, undefined);
-
-      // 3. Backward compatibility: legacy unencrypted Base32 strings still decrypt cleanly
-      assert.strictEqual(decryptTotpSecret(adminSecret), adminSecret);
-      const encrypted = encryptTotpSecret(adminSecret);
-      assert.strictEqual(decryptTotpSecret(encrypted), adminSecret);
+        .send({ code: "123456" });
+      assert.strictEqual(verifyRes.status, 410);
     },
   );
 
   await t.test(
-    "Phase 2.2: Supports regenerating 2FA backup codes, NPM CLI backup code recovery, and backup_codes_remaining in /auth/me",
+    "Phase 2.2: Backup code regeneration returns 410 Gone and /auth/me reports totp_enabled: false",
     async () => {
       const regRes = await request(app).post("/api/v1/auth/register").set("X-Forwarded-For", "10.10.0.2").send({
         username: "regen_user",
@@ -206,53 +183,19 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
       assert.strictEqual(regRes.status, 201);
       const token = regRes.body.token as string;
 
-      const setupRes = await request(app).post("/api/v1/auth/2fa/setup").set("Authorization", `Bearer ${token}`);
-      const secret = setupRes.body.secret as string;
-      const verifyRes = await request(app)
-        .post("/api/v1/auth/2fa/verify")
-        .set("Authorization", `Bearer ${token}`)
-        .send({ code: generateTotpCode(secret) });
-      const originalBackupCodes = verifyRes.body.backupCodes as string[];
-      assert.strictEqual(originalBackupCodes.length, 10);
+      const meRes = await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`);
+      assert.strictEqual(meRes.status, 200);
+      assert.strictEqual(meRes.body.user.totp_enabled, false);
+      assert.strictEqual(meRes.body.user.backup_codes_remaining, 0);
 
-      // Consume 1 backup code via NPM login
-      const npmLoginRes = await request(app)
-        .put("/-/user/org.couchdb.user:regen_user")
-        .set("npm-otp", originalBackupCodes[0]!)
-        .send({ name: "regen_user", password: "Password123!" });
-      assert.strictEqual(npmLoginRes.status, 201);
-      assert.strictEqual(npmLoginRes.body.ok, true);
-
-      // Check /auth/me -> backup_codes_remaining should be 9
-      const meRes1 = await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`);
-      assert.strictEqual(meRes1.status, 200);
-      assert.strictEqual(meRes1.body.user.backup_codes_remaining, 9);
-
-      // Regenerate backup codes using password + TOTP code
       const regenRes = await request(app)
         .post("/api/v1/auth/2fa/backup-codes/regenerate")
         .set("Authorization", `Bearer ${token}`)
         .send({
           password: "Password123!",
-          code: generateTotpCode(secret),
+          code: "123456",
         });
-      assert.strictEqual(regenRes.status, 200);
-      assert.strictEqual(regenRes.body.backupCodes.length, 10);
-      assert.notStrictEqual(regenRes.body.backupCodes[0], originalBackupCodes[1]);
-
-      // Old unused backup code should no longer work
-      const oldCodeNpmRes = await request(app)
-        .put("/-/user/org.couchdb.user:regen_user")
-        .set("npm-otp", originalBackupCodes[1]!)
-        .send({ name: "regen_user", password: "Password123!" });
-      assert.strictEqual(oldCodeNpmRes.status, 401);
-
-      // New backup code works on NPM CLI login
-      const newCodeNpmRes = await request(app)
-        .put("/-/user/org.couchdb.user:regen_user")
-        .set("npm-otp", regenRes.body.backupCodes[0])
-        .send({ name: "regen_user", password: "Password123!" });
-      assert.strictEqual(newCodeNpmRes.status, 201);
+      assert.strictEqual(regenRes.status, 410);
     },
   );
 
@@ -391,19 +334,19 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
   );
 
   await t.test(
-    "Phase 4: Supports TOTP-based admin sudo, enforces verifyAdminSudo, and allows manual email verification & 2FA reset",
+    "Phase 4: Supports password-based admin sudo, enforces verifyAdminSudo, and allows manual email verification & 2FA reset",
     async () => {
-      // 1. Verify sudo requires BOTH password and TOTP when chief_admin has both configured
-      const totpOnlyRes = await request(app)
+      // 1. Verify sudo requires valid password
+      const badPassRes = await request(app)
         .post("/api/v1/admin/sudo/verify")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ totpCode: generateTotpCode(adminSecret) });
-      assert.strictEqual(totpOnlyRes.status, 401);
+        .send({ password: "WrongPassword!" });
+      assert.strictEqual(badPassRes.status, 401);
 
       const sudoRes = await request(app)
         .post("/api/v1/admin/sudo/verify")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ password: "AdminPassword123!", totpCode: generateTotpCode(adminSecret) });
+        .send({ password: "AdminPassword123!" });
       assert.strictEqual(sudoRes.status, 200);
       assert.ok(sudoRes.body.sudoToken);
       sudoToken = sudoRes.body.sudoToken as string;
@@ -425,7 +368,7 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
       assert.strictEqual(goodSudoRes.status, 200);
       assert.strictEqual(goodSudoRes.body.settings.requireAdmin2FA, true);
 
-      // 3. Register a regular user, enable 2FA on them, then have admin manually verify their email and reset their 2FA
+      // 3. Register a regular user, then have admin manually verify their email and reset their 2FA state
       const memberReg = await request(app).post("/api/v1/auth/register").set("X-Forwarded-For", "10.10.0.5").send({
         username: "locked_member",
         email: "locked@example.com",
@@ -433,18 +376,7 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
         acceptTerms: true,
         captchaToken: "mock-token",
       });
-      const memberToken = memberReg.body.token as string;
       const memberId = memberReg.body.user.id as number;
-
-      const member2faSetup = await request(app)
-        .post("/api/v1/auth/2fa/setup")
-        .set("Authorization", `Bearer ${memberToken}`);
-      await request(app)
-        .post("/api/v1/auth/2fa/verify")
-        .set("Authorization", `Bearer ${memberToken}`)
-        .send({ code: generateTotpCode(member2faSetup.body.secret) });
-
-      assert.strictEqual(db.getUser2FAState(memberId)?.totp_enabled, 1);
       assert.strictEqual(db.getUserById(memberId)?.email_verified, 0);
 
       // Admin manually verifies email and resets 2FA
@@ -595,7 +527,7 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
   );
 
   await t.test(
-    "Phase 6: Enforces 2FA security alert emails, requireAdmin2FA policy guards, session rotation on disable, and 2FA endpoint rate limiting",
+    "Phase 6: TOTP 2FA endpoints return 410 Gone and sessions/revoke-others rotates token_version",
     async () => {
       const regRes = await request(app).post("/api/v1/auth/register").set("X-Forwarded-For", "10.10.0.42").send({
         username: "mfa_hardened_user",
@@ -608,107 +540,30 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
       const userId = regRes.body.user.id as number;
       const userToken = regRes.body.token as string;
       db.verifyUserEmail(userId);
-      defaultMailer.clearSentMails();
 
-      // 1. Enable 2FA and verify outbound security alert email is sent
-      const setupRes = await request(app)
-        .post("/api/v1/auth/2fa/setup")
+      for (const endpoint of [
+        "/api/v1/auth/2fa/setup",
+        "/api/v1/auth/2fa/verify",
+        "/api/v1/auth/2fa/disable",
+        "/api/v1/auth/2fa/backup-codes/regenerate",
+      ]) {
+        const r = await request(app).post(endpoint).set("Authorization", `Bearer ${userToken}`).send({});
+        assert.strictEqual(r.status, 410);
+      }
+
+      const revokeRes = await request(app)
+        .post("/api/v1/auth/revoke-sessions")
         .set("Authorization", `Bearer ${userToken}`)
-        .set("X-Forwarded-For", "10.10.0.42");
-      assert.strictEqual(setupRes.status, 200);
-      const secret = setupRes.body.secret as string;
+        .send({});
+      assert.strictEqual(revokeRes.status, 200);
+      assert.ok(revokeRes.body.token);
 
-      const verifyRes = await request(app)
-        .post("/api/v1/auth/2fa/verify")
-        .set("Authorization", `Bearer ${userToken}`)
-        .set("X-Forwarded-For", "10.10.0.42")
-        .send({ code: generateTotpCode(secret) });
-      assert.strictEqual(verifyRes.status, 200);
-      await new Promise((r) => setTimeout(r, 20));
-      assert.strictEqual(
-        defaultMailer
-          .getSentMails()
-          .some((m) => m.to === "mfa_hardened@example.com" && m.subject.includes("Two-Factor Authentication Enabled")),
-        true,
-      );
-
-      // 2. Regenerate backup codes and verify outbound security alert email is sent
-      defaultMailer.clearSentMails();
-      const regenRes = await request(app)
-        .post("/api/v1/auth/2fa/backup-codes/regenerate")
-        .set("Authorization", `Bearer ${userToken}`)
-        .set("X-Forwarded-For", "10.10.0.42")
-        .send({ password: "Password123!", code: generateTotpCode(secret) });
-      assert.strictEqual(regenRes.status, 200);
-      await new Promise((r) => setTimeout(r, 20));
-      assert.strictEqual(
-        defaultMailer
-          .getSentMails()
-          .some((m) => m.to === "mfa_hardened@example.com" && m.subject.includes("2FA Backup Codes Regenerated")),
-        true,
-      );
-
-      // 3. Admin with requireAdmin2FA enabled cannot self-disable 2FA
-      db.updateInstanceSettings({ requireAdmin2FA: true }, 1);
-      const adminDisableAttempt = await request(app)
-        .post("/api/v1/auth/2fa/disable")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .set("X-Forwarded-For", "10.10.0.43")
-        .send({ password: "AdminPassword123!", code: generateTotpCode(adminSecret) });
-      assert.strictEqual(adminDisableAttempt.status, 403);
-      assert.strictEqual(adminDisableAttempt.body.code, "ADMIN_2FA_REQUIRED");
-
-      // 4. Disable 2FA on regular user with revokeOtherSessions=true rotates token_version and sends security email
-      defaultMailer.clearSentMails();
-      const disableRes = await request(app)
-        .post("/api/v1/auth/2fa/disable")
-        .set("Authorization", `Bearer ${userToken}`)
-        .set("X-Forwarded-For", "10.10.0.42")
-        .send({
-          password: "Password123!",
-          code: generateTotpCode(secret),
-          revokeOtherSessions: true,
-        });
-      assert.strictEqual(disableRes.status, 200);
-      assert.ok(disableRes.body.token);
-      await new Promise((r) => setTimeout(r, 20));
-      assert.strictEqual(
-        defaultMailer
-          .getSentMails()
-          .some((m) => m.to === "mfa_hardened@example.com" && m.subject.includes("Two-Factor Authentication Disabled")),
-        true,
-      );
-
-      // Old token should now be rejected because revokeOtherSessions rotated token_version
       const oldTokenMe = await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${userToken}`);
       assert.strictEqual(oldTokenMe.status, 401);
       const newTokenMe = await request(app)
         .get("/api/v1/auth/me")
-        .set("Authorization", `Bearer ${disableRes.body.token as string}`);
+        .set("Authorization", `Bearer ${revokeRes.body.token as string}`);
       assert.strictEqual(newTokenMe.status, 200);
-
-      // 5. Rate limiting on authenticated 2FA endpoints triggers 429 after 5 failed attempts
-      const newToken = disableRes.body.token as string;
-      const setup2 = await request(app)
-        .post("/api/v1/auth/2fa/setup")
-        .set("Authorization", `Bearer ${newToken}`)
-        .set("X-Forwarded-For", "10.10.0.99");
-      assert.strictEqual(setup2.status, 200);
-
-      for (let i = 0; i < 5; i++) {
-        const badVerify = await request(app)
-          .post("/api/v1/auth/2fa/verify")
-          .set("Authorization", `Bearer ${newToken}`)
-          .set("X-Forwarded-For", "10.10.0.99")
-          .send({ code: "000000" });
-        assert.strictEqual(badVerify.status, 400);
-      }
-      const rateLimitedVerify = await request(app)
-        .post("/api/v1/auth/2fa/verify")
-        .set("Authorization", `Bearer ${newToken}`)
-        .set("X-Forwarded-For", "10.10.0.99")
-        .send({ code: "000000" });
-      assert.strictEqual(rateLimitedVerify.status, 429);
     },
   );
 });

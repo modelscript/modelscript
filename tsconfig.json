@@ -92,6 +92,10 @@
       "@modelscript/pdk/*": ["./packages/pdk/src/*", "./packages/pdk/src/*/index.ts"],
       "@modelscript/editor": ["./packages/editor/src/index.ts"],
       "@modelscript/editor/*": ["./packages/editor/src/*"],
+      "@modelscript/editor-dev": ["./packages/editor-dev/src/index.ts"],
+      "@modelscript/editor-dev/*": ["./packages/editor-dev/src/*"],
+      "@modelscript/api-types": ["./packages/api-types/src/index.d.ts"],
+      "@modelscript/api-types/*": ["./packages/api-types/src/*"],
       "@modelscript/ide-client": ["./packages/ide/src/browser-client-main.ts"],
       "@modelscript/ide-client/*": ["./packages/ide/src/*"],
       "@modelscript/ide-packager": ["./packages/ide-packager/src/index.ts"],
@@ -646,6 +650,8 @@
       "@modelscript/vtk/*": ["./languages/vtk/src/*"],
       "@modelscript/zemax": ["./languages/zemax/src/index.ts"],
       "@modelscript/zemax/*": ["./languages/zemax/src/*"],
+      "@modelscript/zener": ["./languages/zener/src/index.ts"],
+      "@modelscript/zener/*": ["./languages/zener/src/*"],
       "@modelscript/*": ["./packages/*/src/index.ts", "./languages/*/src/index.ts"]
     },
     "composite": false

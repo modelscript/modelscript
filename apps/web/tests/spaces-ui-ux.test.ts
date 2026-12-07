@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
+import { fetchRlvrLeaderboard } from "../src/api/rlvr-hub.js";
 import { buildFileTree } from "../src/pages/workspace/utils.js";
 
 describe("Spaces UI/UX Layout & Polish Invariants", () => {
@@ -625,5 +626,179 @@ describe("Spaces UI/UX Layout & Polish Invariants", () => {
       spaceIssuesSrc.includes('q === "is:jira"') && spaceIssuesSrc.includes('(issue.external_key || "").toLowerCase()'),
       "Search filter must support filtering by is:jira and Jira issue key",
     );
+  });
+
+  it("verifies SpaceAiTab implements Datasets/Overlays, RLVR Tasks/Rollouts, and Feedback Triage Summary", () => {
+    const spaceAiTabPath = path.resolve(import.meta.dirname, "../src/pages/space/SpaceAiTab.tsx");
+    assert.ok(fs.existsSync(spaceAiTabPath), "SpaceAiTab.tsx must exist");
+    const spaceAiTabSrc = fs.readFileSync(spaceAiTabPath, "utf-8");
+
+    assert.ok(
+      spacePageSrc.includes('import("./space/SpaceAiTab")') && spacePageSrc.includes("<SpaceAiTab"),
+      "SpacePage must lazy-load and mount SpaceAiTab",
+    );
+    assert.ok(
+      spaceAiTabSrc.includes("export default SpaceAiTab") && spaceAiTabSrc.includes("export interface SpaceAiTabProps"),
+      "SpaceAiTab must export default SpaceAiTab and SpaceAiTabProps",
+    );
+    assert.ok(
+      spaceAiTabSrc.includes("Pre-Training &amp; SFT Datasets") &&
+        spaceAiTabSrc.includes("/memory/datasets") &&
+        spaceAiTabSrc.includes("/recipes/overlays") &&
+        spaceAiTabSrc.includes("Compile Space Dataset") &&
+        spaceAiTabSrc.includes("/memory/datasets/compile"),
+      "SpaceAiTab must implement Pre-Training & SFT Datasets panel with compile action",
+    );
+    assert.ok(
+      spaceAiTabSrc.includes("RLVR Tasks &amp; Sandbox Rollouts") &&
+        spaceAiTabSrc.includes("/rlvr/envs") &&
+        spaceAiTabSrc.includes("/rlvr/eval-jobs") &&
+        spaceAiTabSrc.includes("worker_thread") &&
+        spaceAiTabSrc.includes("wasi_fuel") &&
+        spaceAiTabSrc.includes("container_gvisor"),
+      "SpaceAiTab must implement RLVR Tasks & Sandbox Rollouts panel with isolation tier badges",
+    );
+    assert.ok(
+      spaceAiTabSrc.includes("Feedback Triage Summary") &&
+        spaceAiTabSrc.includes('"wiki"') &&
+        spaceAiTabSrc.includes('"transclusion"') &&
+        spaceAiTabSrc.includes('"post"') &&
+        spaceAiTabSrc.includes('"chat"') &&
+        spaceAiTabSrc.includes('"rlvr_failure"') &&
+        spaceAiTabSrc.includes("onOpenIssuesTab"),
+      "SpaceAiTab must summarize provenance feedback channels and wire onOpenIssuesTab",
+    );
+  });
+
+  it("verifies SpaceIssuesTab upgrades: provenance badges, public issue creation, Spinner, modal a11y, and overlay patches", () => {
+    assert.ok(
+      spaceIssuesSrc.includes("getSourceProvenanceBadge") &&
+        spaceIssuesSrc.includes('wiki: "Wiki"') &&
+        spaceIssuesSrc.includes('transclusion: "Transclusion"') &&
+        spaceIssuesSrc.includes('post: "Post"') &&
+        spaceIssuesSrc.includes('chat: "Chat"') &&
+        spaceIssuesSrc.includes('rlvr_failure: "RLVR"') &&
+        spaceIssuesSrc.includes("sourceUrl") &&
+        spaceIssuesSrc.includes("sourceExcerpt"),
+      "SpaceIssuesTab must render source provenance badges, links, and quoted excerpts",
+    );
+    assert.ok(
+      spaceIssuesSrc.includes('detail?.space?.visibility === "public"') &&
+        spaceIssuesSrc.includes("allowPublicIssues") &&
+        spaceIssuesSrc.includes("canCreateIssue"),
+      "SpaceIssuesTab must allow signed-in users to create issues on public Spaces",
+    );
+    assert.ok(
+      !spaceIssuesSrc.includes("_loadingIssueDetail") &&
+        spaceIssuesSrc.includes("loadingIssueDetail") &&
+        spaceIssuesSrc.includes("<Spinner"),
+      "SpaceIssuesTab must rename _loadingIssueDetail to loadingIssueDetail and render <Spinner />",
+    );
+    assert.ok(
+      spaceIssuesSrc.includes('role="dialog"') && spaceIssuesSrc.includes('"Escape"'),
+      "SpaceIssuesTab modals must support role=dialog and Escape dismissal",
+    );
+    assert.ok(
+      spaceIssuesSrc.includes("Create Dataset Overlay Patch") && spaceIssuesSrc.includes("/create-overlay-patch"),
+      "SpaceIssuesTab must provide Create Dataset Overlay Patch action for writers",
+    );
+  });
+
+  it("verifies WikiArticlePage Report Issue to Space and PostActionMenu Escalate to Space Issue flows", () => {
+    const wikiPagePath = path.resolve(import.meta.dirname, "../src/pages/WikiArticlePage.tsx");
+    const postActionMenuPath = path.resolve(import.meta.dirname, "../src/components/post/PostActionMenu.tsx");
+    const wikiPageSrc = fs.readFileSync(wikiPagePath, "utf-8");
+    const postActionMenuSrc = fs.readFileSync(postActionMenuPath, "utf-8");
+
+    assert.ok(
+      wikiPageSrc.includes("Report Issue to Space") &&
+        wikiPageSrc.includes('"/wiki/report-issue"') &&
+        wikiPageSrc.includes("tab=issues"),
+      "WikiArticlePage must provide Report Issue to Space modal submitting /wiki/report-issue and linking to Space Issues",
+    );
+    assert.ok(
+      postActionMenuSrc.includes("Escalate to Space Issue") &&
+        postActionMenuSrc.includes("/escalate-issue") &&
+        postActionMenuSrc.includes("Report post") &&
+        postActionMenuSrc.includes("tab=issues"),
+      "PostActionMenu must provide Escalate to Space Issue separate from moderation Report post",
+    );
+  });
+
+  it("verifies RlvrEnvsHubPage uses live fetchRlvrLeaderboard instead of hardcoded LEADERBOARD_ROWS", () => {
+    const rlvrHubPagePath = path.resolve(import.meta.dirname, "../src/pages/RlvrEnvsHubPage.tsx");
+    const rlvrHubApiPath = path.resolve(import.meta.dirname, "../src/api/rlvr-hub.ts");
+    const rlvrHubPageSrc = fs.readFileSync(rlvrHubPagePath, "utf-8");
+    const rlvrHubApiSrc = fs.readFileSync(rlvrHubApiPath, "utf-8");
+
+    assert.ok(
+      rlvrHubApiSrc.includes("export async function fetchRlvrLeaderboard") &&
+        rlvrHubApiSrc.includes("/api/v1/rlvr/leaderboard"),
+      "rlvr-hub.ts must export fetchRlvrLeaderboard querying /api/v1/rlvr/leaderboard",
+    );
+    assert.ok(
+      rlvrHubPageSrc.includes("fetchRlvrLeaderboard") &&
+        !rlvrHubPageSrc.includes("LEADERBOARD_ROWS") &&
+        !rlvrHubPageSrc.includes("modelscript-grpo-32b-v2") &&
+        rlvrHubPageSrc.includes("rlvr-leaderboard-loading") &&
+        rlvrHubPageSrc.includes("rlvr-leaderboard-error") &&
+        rlvrHubPageSrc.includes("rlvr-leaderboard-empty"),
+      "RlvrEnvsHubPage must render live leaderboard entries with loading/error/empty states and no hardcoded scores",
+    );
+  });
+
+  describe("fetchRlvrLeaderboard live client behavior", () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    it("fetches /api/v1/rlvr/leaderboard with query params and normalizes entries", async () => {
+      let requestedUrl = "";
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        requestedUrl = String(input);
+        return new Response(
+          JSON.stringify({
+            total: 1,
+            leaderboard: [
+              {
+                envId: "modelscript/dc-dc-buck-controller",
+                modelId: "verified-model-v1",
+                seed: 4821,
+                turns: 2,
+                reward: 0.95,
+                hardPass: true,
+                certified: true,
+                certificate: {
+                  certificateId: "cert_live_1",
+                  verdictSha256: "abcdef123456",
+                  manifestSha256: "123456abcdef",
+                  timestampMs: 1700000000000,
+                  keyId: "key_1",
+                  algorithm: "Ed25519",
+                  signatureBase64: "sig==",
+                },
+                timestampMs: 1700000000000,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }) as typeof fetch;
+
+      const res = await fetchRlvrLeaderboard({
+        envId: "modelscript/dc-dc-buck-controller",
+        certifiedOnly: true,
+        limit: 10,
+      });
+      assert.equal(
+        requestedUrl,
+        "/api/v1/rlvr/leaderboard?envId=modelscript%2Fdc-dc-buck-controller&certifiedOnly=true&limit=10",
+      );
+      assert.equal(res.total, 1);
+      assert.equal(res.leaderboard[0]?.modelId, "verified-model-v1");
+      assert.equal(res.leaderboard[0]?.hardPass, true);
+    });
   });
 });

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { logger } from "./logger.js";
+
 export interface PeriodicWorkerOptions {
   /** Human-readable name for structured error logs. */
   name: string;
@@ -59,7 +61,7 @@ export class PeriodicWorker {
     try {
       await this.#options.task();
     } catch (err) {
-      console.error(`[${this.#options.name}] Worker tick failed:`, err);
+      logger.error(`[${this.#options.name}] Worker tick failed:`, err);
     } finally {
       this.#isRunning = false;
     }

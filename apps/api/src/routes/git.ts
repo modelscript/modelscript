@@ -8,6 +8,7 @@ import { registerTypedRoute } from "../middleware/typed-route.js";
 import { getGitProvider } from "../util/git-factory.js";
 import { GitLabProvider, GitlabError, gitlabRequest } from "../util/gitlab.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const GIT_MOUNT_PATHS = ["/api/v1/git", "/api/v1/gitlab"] as const;
@@ -275,7 +276,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -323,7 +324,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -344,7 +345,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
       if (err instanceof GitlabError) {
         res.status(err.status).json({ error: err.message });
       } else {
-        console.error("[GitRouter] Error:", err);
+        logger.error("[GitRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
       }
     }
@@ -415,7 +416,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
           newContent,
         });
       } catch (err: unknown) {
-        console.error("[GitRouter] Merge request file blobs error:", err);
+        logger.error("[GitRouter] Merge request file blobs error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to load merge request file blobs") });
       }
     },
@@ -460,7 +461,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -505,7 +506,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -549,7 +550,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -587,7 +588,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -633,7 +634,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -714,7 +715,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }
@@ -827,7 +828,7 @@ export function gitRouter(database?: LibraryDatabase): Router {
         if (err instanceof GitlabError) {
           res.status(err.status).json({ error: err.message });
         } else {
-          console.error("[GitRouter] Error:", err);
+          logger.error("[GitRouter] Error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to process Git request") });
         }
       }

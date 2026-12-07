@@ -6,6 +6,7 @@ import readline from "node:readline";
 import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import type { LibraryDatabase } from "../database.js";
+import { logger } from "../util/logger.js";
 import { safePublicFetch } from "../util/ssrf.js";
 import { isStrictAirgapEnv } from "../util/tier-presets.js";
 
@@ -2356,7 +2357,7 @@ export async function preloadOpenAlexS3Slice(
       fromCache = true;
     } else {
       // Fall back to generating deterministic sample records for the partition
-      console.warn(
+      logger.warn(
         `[OpenAlex] S3 download unavailable (${(downloadErr as Error).message}). Using offline deterministic partition data.`,
       );
       const fallbackJsonl = buildSampleJsonlForPartition(targetS3Url);

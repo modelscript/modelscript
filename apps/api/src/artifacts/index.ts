@@ -23,6 +23,7 @@ export { StudyArtifactHandler } from "./study-handler.js";
 export { SysmlArtifactHandler } from "./sysml-handler.js";
 export { VegaArtifactHandler } from "./vega-handler.js";
 
+import { logger } from "../util/logger.js";
 import { CadArtifactHandler } from "./cad-handler.js";
 import { CfdAnimationHandler } from "./cfd-animation-handler.js";
 import { CsvArtifactHandler } from "./csv-handler.js";
@@ -53,7 +54,7 @@ export function initializeArtifactSystem(): void {
   registry.register(new CfdAnimationHandler());
   registry.register(new StudyArtifactHandler());
 
-  console.log(
+  logger.info(
     `[ArtifactSystem] Initialized with ${registry.getRegisteredTypes().length} handlers: ${registry.getRegisteredTypes().join(", ")}`,
   );
 }

@@ -66,6 +66,33 @@
     "fileCount": 2
   },
   {
+    "id": "ada-01-imu-filter",
+    "lang": "ada",
+    "subFormats": ["ada"],
+    "difficulty": 1,
+    "title": "Avionics IMU Complementary Filter",
+    "description": "Ada 95 package body implementing a complementary attitude filter combining gyroscope rate integration with accelerometer pitch.",
+    "category": "Retro Engineering",
+    "tags": ["ada"],
+    "activeFile": "imu_filter.adb",
+    "fileNames": ["imu_filter.adb"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "ada-02-flight-control",
+    "lang": "ada",
+    "subFormats": ["ada"],
+    "difficulty": 2,
+    "title": "Flight Control Roll Spec",
+    "description": "Ada 83/95 package specification defining precision digits, bounded roll angle ranges, and autopilot step interface.",
+    "category": "Retro Engineering",
+    "tags": ["ada"],
+    "activeFile": "flight_ctrl.ads",
+    "fileNames": ["flight_ctrl.ads"],
+    "fileCount": 1
+  },
+  {
     "id": "adams-01-planar-pendulum",
     "lang": "adams",
     "subFormats": ["adm"],
@@ -130,6 +157,33 @@
     "activeFile": "robot6dof.adm",
     "fileNames": ["robot6dof.adm", "trajectory.acf"],
     "fileCount": 2
+  },
+  {
+    "id": "algol60-01-euler-ode",
+    "lang": "algol60",
+    "subFormats": ["algol60"],
+    "difficulty": 1,
+    "title": "ALGOL 60 Euler ODE Stepper",
+    "description": "First-order linear decay ODE integrated with an explicit Euler for-step-until loop in ALGOL 60.",
+    "category": "Retro Engineering",
+    "tags": ["algol60"],
+    "activeFile": "euler.alg",
+    "fileNames": ["euler.alg"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "algol60-02-newton-sqrt",
+    "lang": "algol60",
+    "subFormats": ["algol60"],
+    "difficulty": 2,
+    "title": "ALGOL 60 Newton-Raphson Square Root",
+    "description": "Typed real procedure computing square root via Newton-Raphson iteration using ALGOL 60 call-by-value parameters.",
+    "category": "Retro Engineering",
+    "tags": ["algol60"],
+    "activeFile": "newton.a60",
+    "fileNames": ["newton.a60"],
+    "fileCount": 1
   },
   {
     "id": "ampl-01-production-mix-lp",
@@ -330,6 +384,33 @@
     "fileCount": 3
   },
   {
+    "id": "apl-01-mean-variance",
+    "lang": "apl",
+    "subFormats": ["apl"],
+    "difficulty": 1,
+    "title": "Vector Mean, Variance & Standard Deviation",
+    "description": "Computes arithmetic mean, population variance, and standard deviation over a numeric vector using APL shape (⍴), sum reduction (+/), and right-to-left array arithmetic.",
+    "category": "Retro Engineering",
+    "tags": ["apl", "statistics", "vector-reduction"],
+    "activeFile": "stats.apl",
+    "fileNames": ["stats.apl"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "apl-02-euler-decay",
+    "lang": "apl",
+    "subFormats": ["apl"],
+    "difficulty": 2,
+    "title": "Exponential Radioactive Decay Step",
+    "description": "Traditional APL del-function (∇) computing single-step exponential decay using dyadic arguments LAMBDA and N0.",
+    "category": "Retro Engineering",
+    "tags": ["apl", "tradfn", "exponential-decay"],
+    "activeFile": "decay.aplf",
+    "fileNames": ["decay.aplf"],
+    "fileCount": 1
+  },
+  {
     "id": "apt-01-point-to-point-drilling",
     "lang": "apt",
     "subFormats": ["apt"],
@@ -459,6 +540,33 @@
     "tags": ["arinc429", "pfd", "glass-cockpit", "discrete", "bnr", "mach"],
     "activeFile": "pfd_integrated.a429",
     "fileNames": ["pfd_integrated.a429"],
+    "fileCount": 1
+  },
+  {
+    "id": "ascend-01-flash-drum",
+    "lang": "ascend",
+    "subFormats": ["ascend"],
+    "difficulty": 1,
+    "title": "Isothermal Flash Drum Balance",
+    "description": "Classic ASCEND chemical engineering flash separator mass balance and equilibrium relation with FIX specifications.",
+    "category": "Retro Engineering",
+    "tags": ["ascend"],
+    "activeFile": "flash.a4c",
+    "fileNames": ["flash.a4c"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "ascend-02-cstr-reactor",
+    "lang": "ascend",
+    "subFormats": ["ascend"],
+    "difficulty": 2,
+    "title": "Steady-State CSTR Reactor",
+    "description": "Continuous stirred-tank reactor (CSTR) first-order reaction balance with initial parameter assignments in METHODS.",
+    "category": "Retro Engineering",
+    "tags": ["ascend"],
+    "activeFile": "cstr.a4c",
+    "fileNames": ["cstr.a4c"],
     "fileCount": 1
   },
   {
@@ -924,6 +1032,60 @@
     "fileCount": 5
   },
   {
+    "id": "avl-01-rectangular-wing",
+    "lang": "avl",
+    "subFormats": ["avl"],
+    "difficulty": 1,
+    "title": "Rectangular Wing (AVL)",
+    "description": "Subsonic rectangular wing with NACA 2412 airfoil sections and spanwise YDUPLICATE symmetry in Athena Vortex Lattice format.",
+    "category": "Retro Engineering",
+    "tags": ["avl"],
+    "activeFile": "wing.avl",
+    "fileNames": ["wing.avl"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "avl-02-naca0012-airfoil",
+    "lang": "avl",
+    "subFormats": ["airfoil"],
+    "difficulty": 2,
+    "title": "NACA 0012 Symmetric Airfoil (XFOIL)",
+    "description": "XFOIL-compatible Selig coordinate distribution for the classic NACA 0012 symmetric airfoil.",
+    "category": "Retro Engineering",
+    "tags": ["avl"],
+    "activeFile": "naca0012.airfoil",
+    "fileNames": ["naca0012.airfoil"],
+    "fileCount": 1
+  },
+  {
+    "id": "blif-01-full-adder",
+    "lang": "blif",
+    "subFormats": ["blif"],
+    "difficulty": 1,
+    "title": "1-Bit Full Adder",
+    "description": "Combinational 1-bit full adder in Berkeley BLIF using PLA truth-table cubes for sum and carry-out.",
+    "category": "Retro Engineering",
+    "tags": ["blif"],
+    "activeFile": "full_adder.blif",
+    "fileNames": ["full_adder.blif"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "blif-02-toggle-latch",
+    "lang": "blif",
+    "subFormats": ["blif"],
+    "difficulty": 2,
+    "title": "Edge-Triggered Toggle Flip-Flop",
+    "description": "Sequential toggle flip-flop with rising-edge clocked latch and XOR next-state feedback logic.",
+    "category": "Retro Engineering",
+    "tags": ["blif"],
+    "activeFile": "toggle.blif",
+    "fileNames": ["toggle.blif"],
+    "fileCount": 1
+  },
+  {
     "id": "bngl-01-ligand-receptor-binding",
     "lang": "bngl",
     "subFormats": ["bngl"],
@@ -988,6 +1150,33 @@
     "activeFile": "scaffold_mapk.bngl",
     "fileNames": ["scaffold_mapk.bngl", "dose_data.csv"],
     "fileCount": 2
+  },
+  {
+    "id": "bondgraph-01-rlc-oscillator",
+    "lang": "bondgraph",
+    "subFormats": ["bondgraph"],
+    "difficulty": 1,
+    "title": "Series RLC Circuit Bond Graph",
+    "description": "Series RLC electrical oscillator modeled as an acausal 1-junction (common flow / current) connecting an effort source, resistor, inertance (inductor), and compliance (capacitor).",
+    "category": "Retro Engineering",
+    "tags": ["bondgraph"],
+    "activeFile": "rlc.bg",
+    "fileNames": ["rlc.bg"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "bondgraph-02-dc-transducer",
+    "lang": "bondgraph",
+    "subFormats": ["bondgraph"],
+    "difficulty": 2,
+    "title": "Electromechanical DC Motor Transducer",
+    "description": "Multi-domain DC motor drive coupling electrical armature dynamics and mechanical rotor inertia through a power-conserving gyrator (GY) transducer.",
+    "category": "Retro Engineering",
+    "tags": ["bondgraph"],
+    "activeFile": "transducer.enp",
+    "fileNames": ["transducer.enp"],
+    "fileCount": 1
   },
   {
     "id": "bufr-01-synop-surface-station",
@@ -1396,8 +1585,7 @@
     "tags": ["cellml", "membrane", "rc-circuit", "ode"],
     "activeFile": "rc_membrane.cellml",
     "fileNames": ["rc_membrane.cellml"],
-    "fileCount": 1,
-    "isDefaultStarter": true
+    "fileCount": 1
   },
   {
     "id": "cellml-02-hodgkin-huxley-axon",
@@ -1424,6 +1612,20 @@
     "activeFile": "fhn.cellml",
     "fileNames": ["fhn.cellml"],
     "fileCount": 1
+  },
+  {
+    "id": "cellml-06-cardiac-ventricular-myocyte",
+    "lang": "cellml",
+    "subFormats": ["cellml"],
+    "difficulty": 3,
+    "title": "Cardiac Ventricular Myocyte Action Potential",
+    "description": "CellML 1.1 ventricular cardiac myocyte transmembrane potential (V_m) model coupled to an external pacing stimulus for stiff TR-BDF2 electrophysiology simulation.",
+    "category": "Electrophysiology & Systems Biology",
+    "tags": ["cellml", "anatomy", "cardiac", "myocyte", "trbdf2", "fma"],
+    "activeFile": "cardiac_myocyte.cellml",
+    "fileNames": ["cardiac_myocyte.cellml"],
+    "fileCount": 1,
+    "isDefaultStarter": true
   },
   {
     "id": "cellml-04-modular-ventricular-myocyte",
@@ -1914,6 +2116,33 @@
     "fileCount": 1
   },
   {
+    "id": "csound-01-sine-synth",
+    "lang": "csound",
+    "subFormats": ["csound"],
+    "difficulty": 1,
+    "title": "Sine Wave Unit-Generator Orchestra",
+    "description": "Classic MUSIC-N / Csound orchestra defining sample/control rates and a linen-enveloped sine oscillator instrument.",
+    "category": "Retro Engineering",
+    "tags": ["csound", "music-n", "dsp", "oscillator"],
+    "activeFile": "sine.orc",
+    "fileNames": ["sine.orc"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "csound-02-melody-score",
+    "lang": "csound",
+    "subFormats": ["csound"],
+    "difficulty": 2,
+    "title": "GEN10 Sine Table & Melody Score",
+    "description": "Csound numeric score declaring a GEN10 sine wavetable, 120 BPM tempo card, and three arpeggiated note events.",
+    "category": "Retro Engineering",
+    "tags": ["csound", "score", "wavetable"],
+    "activeFile": "melody.sco",
+    "fileNames": ["melody.sco"],
+    "fileCount": 1
+  },
+  {
     "id": "csv-01-rc-step-response",
     "lang": "csv",
     "subFormats": ["csv"],
@@ -2122,8 +2351,7 @@
     "tags": ["dicom-rt", "calibration", "tg-51", "rtstruct", "multi-file"],
     "activeFile": "rtplan.rtplan",
     "fileNames": ["rtplan.rtplan", "rtstruct.dcm.json"],
-    "fileCount": 2,
-    "isDefaultStarter": true
+    "fileCount": 2
   },
   {
     "id": "dicom-rt-02-pelvis-3dcrt-box",
@@ -2150,6 +2378,20 @@
     "activeFile": "imrt_plan.rtplan",
     "fileNames": ["imrt_plan.rtplan", "rtdose.dcm.json", "rtstruct.dcm.json"],
     "fileCount": 3
+  },
+  {
+    "id": "dicom-rt-06-thorax-heart-lung-dvh",
+    "lang": "dicom-rt",
+    "subFormats": ["rtplan"],
+    "difficulty": 3,
+    "title": "Thoracic Lung SBRT Plan with Heart & Cord OARs",
+    "description": "Clinical thoracic radiation oncology plan in LPS coordinates linking PTV_Lung_L (FMA:7195), Heart (FMA:7088), and SpinalCord (FMA:7647) with QUANTEC DVH verification.",
+    "category": "Radiation Oncology & Dosimetry",
+    "tags": ["dicom-rt", "anatomy", "heart", "lung", "dvh", "fma"],
+    "activeFile": "thorax_anatomy_rtplan.rtplan",
+    "fileNames": ["thorax_anatomy_rtplan.rtplan"],
+    "fileCount": 1,
+    "isDefaultStarter": true
   },
   {
     "id": "dicom-rt-04-lung-sbrt-arc",
@@ -2970,6 +3212,60 @@
     "fileCount": 2
   },
   {
+    "id": "excellon-01-pcb-vias",
+    "lang": "excellon",
+    "subFormats": ["excellon"],
+    "difficulty": 1,
+    "title": "PCB Via Drill Array (Imperial TZ)",
+    "description": "Standard imperial Excellon Format 2 NC drill file defining two carbide drill bits (15 mil vias and 35 mil mounting holes) with trailing-zero preservation.",
+    "category": "Retro Engineering",
+    "tags": ["excellon"],
+    "activeFile": "vias.drl",
+    "fileNames": ["vias.drl"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "excellon-02-metric-slots",
+    "lang": "excellon",
+    "subFormats": ["excellon"],
+    "difficulty": 2,
+    "title": "Metric Mounting Holes & G85 Slot",
+    "description": "Metric Excellon NC drill program with leading-zero suppression, a 0.800 mm alignment hole, and a 3.200 mm G85 milled slot.",
+    "category": "Retro Engineering",
+    "tags": ["excellon"],
+    "activeFile": "mount.xln",
+    "fileNames": ["mount.xln"],
+    "fileCount": 1
+  },
+  {
+    "id": "fasta-01-ecoli-gene",
+    "lang": "fasta",
+    "subFormats": ["fasta"],
+    "difficulty": 1,
+    "title": "E. coli lacZ Gene Fragment (FASTA)",
+    "description": "Classic Lipman & Pearson FASTA nucleotide sequence record for an Escherichia coli NC_000913 beta-galactosidase (lacZ) coding fragment.",
+    "category": "Retro Engineering",
+    "tags": ["fasta"],
+    "activeFile": "lacz.fasta",
+    "fileNames": ["lacz.fasta"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "fasta-02-reads-fastq",
+    "lang": "fasta",
+    "subFormats": ["fastq"],
+    "difficulty": 2,
+    "title": "Paired Sequencing Reads (FASTQ)",
+    "description": "Sanger Phred+33 FASTQ sequencing reads with nucleotide base calls and per-base ASCII quality score strings.",
+    "category": "Retro Engineering",
+    "tags": ["fasta", "fastq"],
+    "activeFile": "reads.fastq",
+    "fileNames": ["reads.fastq"],
+    "fileCount": 1
+  },
+  {
     "id": "fea-01-axial-rod-tension",
     "lang": "fea",
     "subFormats": ["inp"],
@@ -3046,8 +3342,7 @@
     "tags": ["febio", "neo-hookean", "cartilage", "hex8"],
     "activeFile": "cartilage_cube.feb",
     "fileNames": ["cartilage_cube.feb"],
-    "fileCount": 1,
-    "isDefaultStarter": true
+    "fileCount": 1
   },
   {
     "id": "febio-02-arterial-wall-mooney-rivlin",
@@ -3074,6 +3369,20 @@
     "activeFile": "tendon_stretch.feb",
     "fileNames": ["tendon_stretch.feb"],
     "fileCount": 1
+  },
+  {
+    "id": "febio-06-heart-myocardium-hgo",
+    "lang": "febio",
+    "subFormats": ["feb"],
+    "difficulty": 3,
+    "title": "Ventricular Myocardium Hyperelastic Wall (FMA:7088)",
+    "description": "FEBio 4.0 Mooney-Rivlin ventricular myocardium tet4 model with fixed valve-ring base and intraventricular pressure load on the endocardial surface.",
+    "category": "Soft-Tissue Biomechanics & FEA",
+    "tags": ["febio", "anatomy", "heart", "myocardium", "mooney-rivlin", "fma"],
+    "activeFile": "heart_myocardium.feb",
+    "fileNames": ["heart_myocardium.feb"],
+    "fileCount": 1,
+    "isDefaultStarter": true
   },
   {
     "id": "febio-04-sofa-liver-deformation",
@@ -3234,6 +3543,33 @@
     "fileCount": 1
   },
   {
+    "id": "forth-01-telescope-stepper",
+    "lang": "forth",
+    "subFormats": ["forth"],
+    "difficulty": 1,
+    "title": "Telescope Azimuth Stepper Slewing",
+    "description": "Chuck Moore's classic telescope azimuth control loop in Forth using CONSTANT limits, VARIABLE state registers, and clamped proportional slewing.",
+    "category": "Retro Engineering",
+    "tags": ["forth"],
+    "activeFile": "slew.fth",
+    "fileNames": ["slew.fth"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "forth-02-pid-loop",
+    "lang": "forth",
+    "subFormats": ["forth"],
+    "difficulty": 2,
+    "title": "Stack-Based Integer PI Controller",
+    "description": "Embedded Forth PI control loop accumulating error into an INTEGRAL variable via +! and computing weighted proportional-integral output on the data stack.",
+    "category": "Retro Engineering",
+    "tags": ["forth"],
+    "activeFile": "pid.4th",
+    "fileNames": ["pid.4th"],
+    "fileCount": 1
+  },
+  {
     "id": "fortran-01-rk4-damped-oscillator",
     "lang": "fortran",
     "subFormats": ["fortran90"],
@@ -3300,6 +3636,33 @@
     "fileCount": 4
   },
   {
+    "id": "gamess-01-water-rhf",
+    "lang": "gamess",
+    "subFormats": ["gamess"],
+    "difficulty": 1,
+    "title": "GAMESS Water RHF Single-Point Energy",
+    "description": "Restricted Hartree-Fock 6-31G(d) energy calculation on H2O using C2v (CNV 2) molecular point-group symmetry in GAMESS.",
+    "category": "Retro Engineering",
+    "tags": ["gamess"],
+    "activeFile": "water.gms",
+    "fileNames": ["water.gms"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "gamess-02-methane-pm3",
+    "lang": "gamess",
+    "subFormats": ["gamess"],
+    "difficulty": 2,
+    "title": "MOPAC Methane PM3 Z-Matrix Optimization",
+    "description": "Semi-empirical PM3 Eigenvector Following geometry optimization specified with internal Z-matrix coordinates in MOPAC.",
+    "category": "Retro Engineering",
+    "tags": ["gamess"],
+    "activeFile": "methane.mop",
+    "fileNames": ["methane.mop"],
+    "fileCount": 1
+  },
+  {
     "id": "gams-01-dantzig-transportation-lp",
     "lang": "gams",
     "subFormats": ["gams", "lp"],
@@ -3364,6 +3727,33 @@
     "activeFile": "energy_sys.gms",
     "fileNames": ["energy_sys.gms", "demand.inc", "regions.inc"],
     "fileCount": 3
+  },
+  {
+    "id": "gasp4-01-soaking-pit",
+    "lang": "gasp4",
+    "subFormats": ["gasp4"],
+    "difficulty": 1,
+    "title": "Steel Ingot Soaking Pit Thermal Model",
+    "description": "Classic Pritsker GASP IV combined continuous/discrete soaking pit heating model with state variable SS(1), derivative DD(1), and threshold state-event detection in SUBROUTINE SCOND.",
+    "category": "Retro Engineering",
+    "tags": ["gasp4", "thermal", "combined", "scond"],
+    "activeFile": "soaking_pit.gasp",
+    "fileNames": ["soaking_pit.gasp"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "gasp4-02-tanker-fleet",
+    "lang": "gasp4",
+    "subFormats": ["gasp4"],
+    "difficulty": 2,
+    "title": "Oil Tanker Storage Level Dynamics",
+    "description": "Pritsker GASP IV continuous tank inventory model with inflow/outflow parameters QIN and QOUT and time-persistent statistics collection via TIMST.",
+    "category": "Retro Engineering",
+    "tags": ["gasp4", "tanker", "inventory", "timst"],
+    "activeFile": "tanker.g4",
+    "fileNames": ["tanker.g4"],
+    "fileCount": 1
   },
   {
     "id": "gaussian-01-water-single-point-hf",
@@ -4518,6 +4908,33 @@
     "fileCount": 1
   },
   {
+    "id": "hpgl-01-plotter-box",
+    "lang": "hpgl",
+    "subFormats": ["hpgl"],
+    "difficulty": 1,
+    "title": "Plotter Calibration Box & Circle",
+    "description": "Classic HP-GL calibration square with centered circle using IN, SP, PU, PD, CI, and PG commands.",
+    "category": "Retro Engineering",
+    "tags": ["hpgl"],
+    "activeFile": "box.hpgl",
+    "fileNames": ["box.hpgl"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "hpgl-02-bode-grid",
+    "lang": "hpgl",
+    "subFormats": ["hpgl"],
+    "difficulty": 2,
+    "title": "Bode Plot Axes & Label Grid",
+    "description": "Scaled Bode magnitude grid using VS velocity selection, IP physical reference window, SC user scaling, and LB text annotation.",
+    "category": "Retro Engineering",
+    "tags": ["hpgl"],
+    "activeFile": "bode.plt",
+    "fileNames": ["bode.plt"],
+    "fileCount": 1
+  },
+  {
     "id": "ibis-01-cmos-single-ended-driver",
     "lang": "ibis",
     "subFormats": ["ibs"],
@@ -4582,6 +4999,33 @@
     "activeFile": "soc_io.ibs",
     "fileNames": ["soc_io.ibs", "bga_package.pkg"],
     "fileCount": 2
+  },
+  {
+    "id": "idl-01-blackbody-planck",
+    "lang": "idl",
+    "subFormats": ["idl"],
+    "difficulty": 1,
+    "title": "Planck Blackbody Radiance Spectrum",
+    "description": "Computes spectral blackbody radiance across wavelength and temperature using Planck's radiation law in IDL.",
+    "category": "Retro Engineering",
+    "tags": ["idl", "astronomy", "planck", "blackbody"],
+    "activeFile": "planck.pro",
+    "fileNames": ["planck.pro"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "idl-02-ndvi-grid",
+    "lang": "idl",
+    "subFormats": ["idl"],
+    "difficulty": 2,
+    "title": "Remote-Sensing NDVI Spectral Index",
+    "description": "Computes the Normalized Difference Vegetation Index (NDVI) from Red and Near-Infrared reflectance bands.",
+    "category": "Retro Engineering",
+    "tags": ["idl", "remote-sensing", "ndvi"],
+    "activeFile": "ndvi.idl",
+    "fileNames": ["ndvi.idl"],
+    "fileCount": 1
   },
   {
     "id": "iec104-01-startdt-testfr-supervision",
@@ -5442,6 +5886,60 @@
     "fileCount": 2
   },
   {
+    "id": "lef-def-01-inv-cell",
+    "lang": "lef-def",
+    "subFormats": ["lef-def"],
+    "difficulty": 1,
+    "title": "Standard Cell Inverter Abstract (LEF)",
+    "description": "Cadence LEF 5.8 technology layer rules (metal1 pitch/width) and INVX1 standard-cell macro abstract with input/output pins.",
+    "category": "Retro Engineering",
+    "tags": ["lef-def"],
+    "activeFile": "inv.lef",
+    "fileNames": ["inv.lef"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "lef-def-02-top-floorplan",
+    "lang": "lef-def",
+    "subFormats": ["lef-def"],
+    "difficulty": 2,
+    "title": "Top-Level Chip Floorplan (DEF)",
+    "description": "Cadence DEF 5.8 floorplan with DIEAREA bounding box, placed standard-cell COMPONENTS, and signal NETS connectivity.",
+    "category": "Retro Engineering",
+    "tags": ["lef-def"],
+    "activeFile": "chip.def",
+    "fileNames": ["chip.def"],
+    "fileCount": 1
+  },
+  {
+    "id": "lisp-01-horner-poly",
+    "lang": "lisp",
+    "subFormats": ["lisp"],
+    "difficulty": 1,
+    "title": "LISP 1.5 Horner Polynomial Evaluation",
+    "description": "Evaluates a quadratic polynomial in Horner's nested form using LISP 1.5 SETQ bindings and DEFUN.",
+    "category": "Retro Engineering",
+    "tags": ["lisp"],
+    "activeFile": "poly.lsp",
+    "fileNames": ["poly.lsp"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "lisp-02-macsyma-ode",
+    "lang": "lisp",
+    "subFormats": ["lisp"],
+    "difficulty": 2,
+    "title": "Macsyma Symbolic Harmonic Oscillator ODE",
+    "description": "Formulates a second-order harmonic oscillator differential equation in Macsyma using quoted 'diff and ode2.",
+    "category": "Retro Engineering",
+    "tags": ["lisp"],
+    "activeFile": "harmonic.mac",
+    "fileNames": ["harmonic.mac"],
+    "fileCount": 1
+  },
+  {
     "id": "lps-01-single-pipe-gas-segment",
     "lang": "lps",
     "subFormats": ["lps"],
@@ -5706,6 +6204,33 @@
     "fileCount": 3
   },
   {
+    "id": "matlab-01-lorenz-rhs",
+    "lang": "matlab",
+    "subFormats": ["matlab"],
+    "difficulty": 1,
+    "title": "Lorenz Attractor ODE Right-Hand Side",
+    "description": "Classic 1984 MATLAB M-file function defining the chaotic Lorenz attractor differential system.",
+    "category": "Retro Engineering",
+    "tags": ["matlab", "ode", "lorenz"],
+    "activeFile": "lorenz_rhs.m",
+    "fileNames": ["lorenz_rhs.m"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "matlab-02-pid-step",
+    "lang": "matlab",
+    "subFormats": ["matlab"],
+    "difficulty": 2,
+    "title": "Proportional Step Response Script",
+    "description": "Classic MATLAB M-file script iterating a discrete Euler proportional feedback control step.",
+    "category": "Retro Engineering",
+    "tags": ["matlab", "control", "for-loop"],
+    "activeFile": "pid_step.m",
+    "fileNames": ["pid_step.m"],
+    "fileCount": 1
+  },
+  {
     "id": "matpower-01-three-bus-dc-opf",
     "lang": "matpower",
     "subFormats": ["m"],
@@ -5904,6 +6429,33 @@
     "fileCount": 2
   },
   {
+    "id": "mimic-01-van-der-pol",
+    "lang": "mimic",
+    "subFormats": ["mimic"],
+    "difficulty": 1,
+    "title": "Van der Pol Oscillator",
+    "description": "Classic nonlinear relaxation oscillator written in MIDAS/MIMIC operational block cards (CON, PAR, MPY, SUB, INT, FIN, OUT).",
+    "category": "Retro Engineering",
+    "tags": ["mimic"],
+    "activeFile": "vanderpol.mim",
+    "fileNames": ["vanderpol.mim"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "mimic-02-damped-spring",
+    "lang": "mimic",
+    "subFormats": ["mimic"],
+    "difficulty": 2,
+    "title": "Damped Spring-Mass System",
+    "description": "Second-order damped harmonic oscillator expressed in MIMIC algebraic equation form with CON, PAR, INT, FIN, HDR, and OUT cards.",
+    "category": "Retro Engineering",
+    "tags": ["mimic"],
+    "activeFile": "spring.mimic",
+    "fileNames": ["spring.mimic"],
+    "fileCount": 1
+  },
+  {
     "id": "mlxtran-01-iv-bolus-1cmt",
     "lang": "mlxtran",
     "subFormats": ["mlxtran"],
@@ -6007,6 +6559,19 @@
     "tags": ["modelica", "chaos", "nonlinear", "oscillator", "circuit"],
     "activeFile": "ChuaOscillator.mo",
     "fileNames": ["ChuaOscillator.mo"],
+    "fileCount": 1
+  },
+  {
+    "id": "modelica-06-pulsatile-cardio-respiratory",
+    "lang": "modelica",
+    "subFormats": ["mo"],
+    "difficulty": 3,
+    "title": "Pulsatile Suga-Sagawa Heart & Tidal Lung Mechanics",
+    "description": "Whole-body pulsatile Modelica model coupling time-varying left-ventricular elastance (FMA:7088), diode heart valves, Windkessel aorta (FMA:3734), and tidal lung mechanics (FMA:7195).",
+    "category": "Biomedical & Physiological Systems",
+    "tags": ["modelica", "anatomy", "cardiovascular", "respiratory", "windkessel", "fma"],
+    "activeFile": "PulsatileCardioRespiratory.mo",
+    "fileNames": ["PulsatileCardioRespiratory.mo"],
     "fileCount": 1
   },
   {
@@ -6520,8 +7085,7 @@
     "tags": ["nifti", "brain-mri", "ras-coordinates", "sform"],
     "activeFile": "brain_phantom.nii.json",
     "fileNames": ["brain_phantom.nii.json"],
-    "fileCount": 1,
-    "isDefaultStarter": true
+    "fileCount": 1
   },
   {
     "id": "nifti-02-thoracic-ct-nrrd",
@@ -6548,6 +7112,20 @@
     "activeFile": "t1_oblique.nii.json",
     "fileNames": ["t1_oblique.nii.json"],
     "fileCount": 1
+  },
+  {
+    "id": "nifti-06-full-body-heart-segmentation",
+    "lang": "nifti",
+    "subFormats": ["nii.json"],
+    "difficulty": 3,
+    "title": "Full-Body Thoracic Heart Segmentation (FMA:7088)",
+    "description": "NIfTI-2 volumetric segmentation header anchored to the full-body thoracic heart origin in RAS+ coordinates for Taubin-smoothed 3D mesh extraction.",
+    "category": "Medical Imaging & Volumetric Formats",
+    "tags": ["nifti", "anatomy", "heart", "segmentation", "ras", "fma"],
+    "activeFile": "heart_fma7088.nii.json",
+    "fileNames": ["heart_fma7088.nii.json"],
+    "fileCount": 1,
+    "isDefaultStarter": true
   },
   {
     "id": "nifti-04-fmri-bold-4d",
@@ -6972,6 +7550,33 @@
     "fileCount": 2
   },
   {
+    "id": "omola-01-thermal-tank",
+    "lang": "omola",
+    "subFormats": ["omola"],
+    "difficulty": 1,
+    "title": "First-Order Thermal Tank",
+    "description": "Classic 1989 Lund University OMOLA first-order thermal energy balance using PARAMETER, VARIABLE, EQUATION, and derivative prime notation (T').",
+    "category": "Retro Engineering",
+    "tags": ["omola"],
+    "activeFile": "tank.om",
+    "fileNames": ["tank.om"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "omola-02-dc-motor",
+    "lang": "omola",
+    "subFormats": ["omola"],
+    "difficulty": 2,
+    "title": "Electromechanical DC Motor",
+    "description": "Coupled electrical and mechanical OMOLA model featuring multi-item PARAMETER lists, an Input TERMINAL, and coupled differential equations (i', omega').",
+    "category": "Retro Engineering",
+    "tags": ["omola"],
+    "activeFile": "motor.omola",
+    "fileNames": ["motor.omola"],
+    "fileCount": 1
+  },
+  {
     "id": "oneliner-01-radial-short-circuit",
     "lang": "oneliner",
     "subFormats": ["dxt"],
@@ -7319,8 +7924,7 @@
     "tags": ["opensim", "elbow", "hill-muscle", "upper-limb"],
     "activeFile": "elbow_flexion.osim",
     "fileNames": ["elbow_flexion.osim"],
-    "fileCount": 1,
-    "isDefaultStarter": true
+    "fileCount": 1
   },
   {
     "id": "opensim-02-planar-arm-reaching",
@@ -7347,6 +7951,20 @@
     "activeFile": "knee_squat.osim",
     "fileNames": ["knee_squat.osim"],
     "fileCount": 1
+  },
+  {
+    "id": "opensim-06-full-body-walking-gait",
+    "lang": "opensim",
+    "subFormats": ["osim"],
+    "difficulty": 3,
+    "title": "Full-Body Bilateral Walking Gait Rig",
+    "description": "12-body bilateral musculoskeletal OpenSim 4.x walking model with pelvis progression, hip/knee/ankle joints, arm swing, and bilateral Hill-type leg muscles.",
+    "category": "Musculoskeletal Biomechanics",
+    "tags": ["opensim", "full-body", "anatomy", "walking", "gait", "fma"],
+    "activeFile": "full_body_walking.osim",
+    "fileNames": ["full_body_walking.osim"],
+    "fileCount": 1,
+    "isDefaultStarter": true
   },
   {
     "id": "opensim-04-sagittal-gait-motion",
@@ -7439,6 +8057,33 @@
     "activeFile": "metro_roadm.openroadm.json",
     "fileNames": ["metro_roadm.openroadm.json", "span_ab.sor", "span_bc.sor"],
     "fileCount": 3
+  },
+  {
+    "id": "origen-01-u235-burnup",
+    "lang": "origen",
+    "subFormats": ["origen"],
+    "difficulty": 1,
+    "title": "U-235 PWR Burnup and 10-Year Decay",
+    "description": "Pressurized water reactor (PWR) LEU fuel irradiation and 10-year spent-fuel cooling deck in ORNL ORIGEN2 (TIT, BAS, LIB, INP, IRP, DEC, OUT, END).",
+    "category": "Retro Engineering",
+    "tags": ["origen"],
+    "activeFile": "u235.ori",
+    "fileNames": ["u235.ori"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "origen-02-co60-decay",
+    "lang": "origen",
+    "subFormats": ["origen"],
+    "difficulty": 2,
+    "title": "Co-60 Isotope Decay",
+    "description": "Single-half-life (1925 days / 5.27 years) radioactive decay of Cobalt-60 (ZAI 270600) modeled as a Bateman decay deck in ORNL ORIGEN2.",
+    "category": "Retro Engineering",
+    "tags": ["origen"],
+    "activeFile": "co60.o2",
+    "fileNames": ["co60.o2"],
+    "fileCount": 1
   },
   {
     "id": "oscal-01-security-control-catalog",
@@ -7579,6 +8224,33 @@
     "fileCount": 3
   },
   {
+    "id": "palasm-01-pal16l8-decoder",
+    "lang": "palasm",
+    "subFormats": ["palasm"],
+    "difficulty": 1,
+    "title": "PAL16L8 Address Decoder",
+    "description": "Classic PALASM2 combinational address decoder generating active-low RAM and ROM chip-select signals on a PAL16L8.",
+    "category": "Retro Engineering",
+    "tags": ["palasm"],
+    "activeFile": "decoder.pal",
+    "fileNames": ["decoder.pal"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "palasm-02-abel-counter",
+    "lang": "palasm",
+    "subFormats": ["palasm"],
+    "difficulty": 2,
+    "title": "2-Bit Synchronous ABEL Counter",
+    "description": "Data I/O ABEL registered 2-bit binary synchronous counter using ISTYPE 'reg' outputs and D-flip-flop (:=) equations.",
+    "category": "Retro Engineering",
+    "tags": ["palasm"],
+    "activeFile": "counter.abl",
+    "fileNames": ["counter.abl"],
+    "fileCount": 1
+  },
+  {
     "id": "pdb-01-agv-tripeptide",
     "lang": "pdb",
     "subFormats": ["pdb"],
@@ -7645,6 +8317,33 @@
     "fileCount": 3
   },
   {
+    "id": "pds3-01-viking-image",
+    "lang": "pds3",
+    "subFormats": ["pds3"],
+    "difficulty": 1,
+    "title": "Viking Orbiter 1 Mars Image Label",
+    "description": "Planetary Data System (PDS3) ODL detached/attached label describing a Viking Orbiter 1 Mars image frame, spacecraft slant geometry, and raster dimensions.",
+    "category": "Retro Engineering",
+    "tags": ["pds3", "viking", "mars", "imagery"],
+    "activeFile": "viking.lbl",
+    "fileNames": ["viking.lbl"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "pds3-02-mgs-mola",
+    "lang": "pds3",
+    "subFormats": ["pds3"],
+    "difficulty": 2,
+    "title": "Mars Global Surveyor MOLA Calibration",
+    "description": "PDS3 ODL instrument label for the Mars Orbiter Laser Altimeter (MOLA) recording spacecraft orbital altitude and laser calibration parameters.",
+    "category": "Retro Engineering",
+    "tags": ["pds3", "mola", "lidar", "calibration"],
+    "activeFile": "mola.odl",
+    "fileNames": ["mola.odl"],
+    "fileCount": 1
+  },
+  {
     "id": "phreeqc-01-seawater-speciation",
     "lang": "phreeqc",
     "subFormats": ["phreeqc"],
@@ -7709,6 +8408,33 @@
     "activeFile": "geothermal_scale.pqi",
     "fileNames": ["geothermal_scale.pqi", "custom_thermo.dat"],
     "fileCount": 2
+  },
+  {
+    "id": "plankalkul-01-max-of-two",
+    "lang": "plankalkul",
+    "subFormats": ["plankalkul"],
+    "difficulty": 1,
+    "title": "Plankalkul Maximum of Two Values",
+    "description": "Computes the maximum of two 16-bit inputs V0 and V1 into result R0 using guarded Plankalkul conditional arrows.",
+    "category": "Retro Engineering",
+    "tags": ["plankalkul"],
+    "activeFile": "max2.pk",
+    "fileNames": ["max2.pk"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "plankalkul-02-factorial",
+    "lang": "plankalkul",
+    "subFormats": ["plankalkul"],
+    "difficulty": 2,
+    "title": "Plankalkul Iterative Factorial",
+    "description": "Computes V0! in Plankalkul using intermediate variables Z0 and Z1 inside a counted W(V0) repetition block.",
+    "category": "Retro Engineering",
+    "tags": ["plankalkul"],
+    "activeFile": "fact.plk",
+    "fileNames": ["fact.plk"],
+    "fileCount": 1
   },
   {
     "id": "plcopen-01-motor-seal-in-latch",
@@ -8767,6 +9493,33 @@
     "fileCount": 2
   },
   {
+    "id": "sap-01-cantilever-beam",
+    "lang": "sap",
+    "subFormats": ["sap"],
+    "difficulty": 1,
+    "title": "Cantilever Beam (.s2k)",
+    "description": "5 m steel cantilever beam in SAP2000 text input format with joint coordinates, frame connectivity, and elastic material properties.",
+    "category": "Retro Engineering",
+    "tags": ["sap"],
+    "activeFile": "cantilever.s2k",
+    "fileNames": ["cantilever.s2k"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "sap-02-two-story-frame",
+    "lang": "sap",
+    "subFormats": ["sap"],
+    "difficulty": 2,
+    "title": "Portal Frame (.sap)",
+    "description": "6 m x 3.5 m structural portal frame with four joints and three connected beam-column frame elements.",
+    "category": "Retro Engineering",
+    "tags": ["sap"],
+    "activeFile": "frame.sap",
+    "fileNames": ["frame.sap"],
+    "fileCount": 1
+  },
+  {
     "id": "sbml-01-reversible-isomerization",
     "lang": "sbml",
     "subFormats": ["sbml-l2v4"],
@@ -9095,6 +9848,60 @@
     "activeFile": "digital_sub.scd",
     "fileNames": ["digital_sub.scd", "mu_ied.icd", "substation.ssd"],
     "fileCount": 3
+  },
+  {
+    "id": "scpi-01-dmm-sweep",
+    "lang": "scpi",
+    "subFormats": ["scpi"],
+    "difficulty": 1,
+    "title": "Automated DMM Bench Sweep",
+    "description": "IEEE-488.2 reset and clear sequence configuring a programmable DC voltage source, current compliance limit, and digital multimeter measurement.",
+    "category": "Retro Engineering",
+    "tags": ["scpi", "ieee-488.2", "gpib", "dmm"],
+    "activeFile": "sweep.scpi",
+    "fileNames": ["sweep.scpi"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "scpi-02-scope-capture",
+    "lang": "scpi",
+    "subFormats": ["gpib"],
+    "difficulty": 2,
+    "title": "Oscilloscope Edge-Triggered Capture",
+    "description": "GPIB oscilloscope acquisition sequence setting horizontal timebase scale, channel 1 vertical sensitivity, edge trigger level, and waveform digitization.",
+    "category": "Retro Engineering",
+    "tags": ["scpi", "gpib", "oscilloscope", "trigger"],
+    "activeFile": "scope.gpib",
+    "fileNames": ["scope.gpib"],
+    "fileCount": 1
+  },
+  {
+    "id": "sdf-01-alu-timing",
+    "lang": "sdf",
+    "subFormats": ["sdf"],
+    "difficulty": 1,
+    "title": "ALU NAND2X1 Combinational Timing",
+    "description": "IEEE 1497 SDF 3.0 back-annotated absolute IOPATH rise/fall delay triples for a NAND2X1 gate inside alu_core.",
+    "category": "Retro Engineering",
+    "tags": ["sdf"],
+    "activeFile": "alu.sdf",
+    "fileNames": ["alu.sdf"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "sdf-02-dff-setup-hold",
+    "lang": "sdf",
+    "subFormats": ["sdf"],
+    "difficulty": 2,
+    "title": "Flip-Flop Setup & Hold Timing Checks",
+    "description": "IEEE 1497 SDF 3.0 clock-to-Q propagation delays and synchronous posedge SETUP/HOLD timing checks for a DFFPOSX1 register.",
+    "category": "Retro Engineering",
+    "tags": ["sdf"],
+    "activeFile": "dff.sdf3",
+    "fileNames": ["dff.sdf3"],
+    "fileCount": 1
   },
   {
     "id": "sdl-01-ping-pong-protocol",
@@ -9559,6 +10366,33 @@
     "fileCount": 3
   },
   {
+    "id": "simula67-01-single-server-queue",
+    "lang": "simula67",
+    "subFormats": ["simula67"],
+    "difficulty": 1,
+    "title": "Single-Server Queue (M/M/1)",
+    "description": "Classic SIMULA 67 discrete-event M/M/1 queueing model using PROCESS CLASS Customer, ACTIVATE NEW, and HOLD.",
+    "category": "Retro Engineering",
+    "tags": ["simula67"],
+    "activeFile": "queue.sim67",
+    "fileNames": ["queue.sim67"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "simula67-02-predator-prey-process",
+    "lang": "simula67",
+    "subFormats": ["simula67"],
+    "difficulty": 2,
+    "title": "Object-Oriented Reactor Process",
+    "description": "SIMULA 67 class encapsulation, typed REF(Reactor) pointers, :- reference assignment, and INSPECT DO attribute access.",
+    "category": "Retro Engineering",
+    "tags": ["simula67"],
+    "activeFile": "process.sim67",
+    "fileNames": ["process.sim67"],
+    "fileCount": 1
+  },
+  {
     "id": "simulink-01-first-order-lag",
     "lang": "simulink",
     "subFormats": ["mdl"],
@@ -9955,6 +10789,33 @@
     "fileCount": 3
   },
   {
+    "id": "spice-kernels-01-earth-pck",
+    "lang": "spice-kernels",
+    "subFormats": ["spice-kernels"],
+    "difficulty": 1,
+    "title": "Earth Planetary Constants Kernel (PCK)",
+    "description": "NASA JPL SPICE Text PCK defining Earth's gravitational parameter GM, triaxial ellipsoid radii, and J2 zonal harmonic.",
+    "category": "Retro Engineering",
+    "tags": ["spice-kernels"],
+    "activeFile": "earth.tpc",
+    "fileNames": ["earth.tpc"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "spice-kernels-02-spacecraft-frame",
+    "lang": "spice-kernels",
+    "subFormats": ["spice-kernels"],
+    "difficulty": 2,
+    "title": "Spacecraft Bus Reference Frame Kernel (FK)",
+    "description": "NASA JPL SPICE Frame Kernel declaring a spacecraft CK-based attitude reference frame ID, name, class, and center body.",
+    "category": "Retro Engineering",
+    "tags": ["spice-kernels"],
+    "activeFile": "bus.tf",
+    "fileNames": ["bus.tf"],
+    "fileCount": 1
+  },
+  {
     "id": "srec-01-m6800-s19-minimal",
     "lang": "srec",
     "subFormats": ["s19"],
@@ -10250,6 +11111,33 @@
     "fileCount": 1
   },
   {
+    "id": "strudl-01-portal-frame",
+    "lang": "strudl",
+    "subFormats": ["strudl"],
+    "difficulty": 1,
+    "title": "2D Steel Portal Frame",
+    "description": "MIT ICES STRUDL deck analyzing a 2D steel portal frame under lateral wind loading using the direct stiffness method.",
+    "category": "Retro Engineering",
+    "tags": ["strudl"],
+    "activeFile": "portal.strudl",
+    "fileNames": ["portal.strudl"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "strudl-02-warren-truss",
+    "lang": "strudl",
+    "subFormats": ["strudl"],
+    "difficulty": 2,
+    "title": "Warren Truss",
+    "description": "GT STRUDL (.gti) plane truss deck in SI units (kN, meters) with triangular Warren truss topology.",
+    "category": "Retro Engineering",
+    "tags": ["strudl"],
+    "activeFile": "truss.gti",
+    "fileNames": ["truss.gti"],
+    "fileCount": 1
+  },
+  {
     "id": "swmm-01-urban-catchment-storm-drain",
     "lang": "swmm",
     "subFormats": ["swmm"],
@@ -10392,8 +11280,7 @@
     "tags": ["three-mf", "titanium", "iso-10993", "orthopedic-implant"],
     "activeFile": "bone_screw.3mf",
     "fileNames": ["bone_screw.3mf"],
-    "fileCount": 1,
-    "isDefaultStarter": true
+    "fileCount": 1
   },
   {
     "id": "three-mf-02-peek-cranial-plate",
@@ -10435,6 +11322,20 @@
     "fileCount": 1
   },
   {
+    "id": "three-mf-06-thoracic-cardiopulmonary-anatomy",
+    "lang": "three-mf",
+    "subFormats": ["3mf"],
+    "difficulty": 4,
+    "title": "Thoracic Cardiopulmonary & Surgical Anatomy 3MF Twin",
+    "description": "Multi-organ biocompatible 3MF package (Heart FMA:7088, Aorta FMA:3734, Vena Cava, translucent Left/Right Lungs, Trachea, Thoracic Spine) with Euler-Poincare chi = 2 watertight manifold verification and pericardiocentesis guide.",
+    "category": "Medical Additive Manufacturing & 3MF",
+    "tags": ["three-mf", "anatomy", "cardiopulmonary", "fma", "surgical-guide"],
+    "activeFile": "ThoracicAnatomyTwin.3mf",
+    "fileNames": ["ThoracicAnatomyTwin.3mf"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
     "id": "three-mf-05-mandible-guide-qif",
     "lang": "three-mf",
     "subFormats": ["3mf", "qif"],
@@ -10446,6 +11347,33 @@
     "activeFile": "mandible_guide.3mf",
     "fileNames": ["mandible_guide.3mf", "guide_qa.qif"],
     "fileCount": 2
+  },
+  {
+    "id": "tle-01-iss-zarya",
+    "lang": "tle",
+    "subFormats": ["tle"],
+    "difficulty": 1,
+    "title": "ISS (ZARYA) LEO Orbit",
+    "description": "NORAD Three-Line Element Set for the International Space Station (NORAD #25544) in Low Earth Orbit.",
+    "category": "Retro Engineering",
+    "tags": ["tle"],
+    "activeFile": "iss.tle",
+    "fileNames": ["iss.tle"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "tle-02-noaa19",
+    "lang": "tle",
+    "subFormats": ["tle"],
+    "difficulty": 2,
+    "title": "NOAA 19 Sun-Synchronous Polar Orbit",
+    "description": "NORAD Three-Line Element Set for the NOAA 19 meteorological satellite (NORAD #33591) in sun-synchronous polar orbit.",
+    "category": "Retro Engineering",
+    "tags": ["tle"],
+    "activeFile": "noaa19.3le",
+    "fileNames": ["noaa19.3le"],
+    "fileCount": 1
   },
   {
     "id": "topas-01-proton-bragg-peak",
@@ -11240,6 +12168,33 @@
     "fileCount": 4
   },
   {
+    "id": "vtk-01-quad-plate",
+    "lang": "vtk",
+    "subFormats": ["vtk"],
+    "difficulty": 1,
+    "title": "2D Quad Plate Mesh",
+    "description": "Legacy ASCII VTK POLYDATA quad mesh with per-point temperature scalar field.",
+    "category": "Retro Engineering",
+    "tags": ["vtk"],
+    "activeFile": "plate.vtk",
+    "fileNames": ["plate.vtk"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "vtk-02-uniform-grid",
+    "lang": "vtk",
+    "subFormats": ["vtk"],
+    "difficulty": 2,
+    "title": "Uniform Thermal Grid",
+    "description": "Legacy ASCII VTK STRUCTURED_POINTS 2x2x2 voxel grid with point pressure scalar field.",
+    "category": "Retro Engineering",
+    "tags": ["vtk"],
+    "activeFile": "grid.vtk",
+    "fileNames": ["grid.vtk"],
+    "fileCount": 1
+  },
+  {
     "id": "waterml-01-stream-gage-stage",
     "lang": "waterml",
     "subFormats": ["waterml"],
@@ -11304,5 +12259,32 @@
     "activeFile": "flood_gages.waterml",
     "fileNames": ["flood_gages.waterml", "rating_curve.csv"],
     "fileCount": 2
+  },
+  {
+    "id": "zemax-01-biconvex-singlet",
+    "lang": "zemax",
+    "subFormats": ["zemax"],
+    "difficulty": 1,
+    "title": "Biconvex Singlet (Zemax)",
+    "description": "Symmetric N-BK7 biconvex singlet lens (f ≈ 100 mm, ENPD 25 mm) in sequential Zemax .zmx prescription format.",
+    "category": "Retro Engineering",
+    "tags": ["zemax"],
+    "activeFile": "singlet.zmx",
+    "fileNames": ["singlet.zmx"],
+    "fileCount": 1,
+    "isDefaultStarter": true
+  },
+  {
+    "id": "zemax-02-codev-doublet",
+    "lang": "zemax",
+    "subFormats": ["codev"],
+    "difficulty": 2,
+    "title": "Achromatic Doublet (CODE V)",
+    "description": "Cemented BK7/SF2 achromatic doublet lens prescription in Optical Research Associates CODE V .seq format.",
+    "category": "Retro Engineering",
+    "tags": ["zemax", "codev"],
+    "activeFile": "doublet.seq",
+    "fileNames": ["doublet.seq"],
+    "fileCount": 1
   }
 ]

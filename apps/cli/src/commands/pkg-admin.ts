@@ -27,7 +27,7 @@ interface PkgAdminArgs {
   json?: boolean | undefined;
 }
 
-type AddCollaboratorBody = ApiPaths["/api/v1/libraries/{name}/collaborators"]["post"]["body"];
+type AddCollaboratorBody = ApiPaths["/api/v1/packages/{name}/collaborators"]["post"]["body"];
 type CollaboratorPermission = NonNullable<AddCollaboratorBody["permission"]>;
 
 const VALID_PERMISSIONS: readonly CollaboratorPermission[] = ["admin", "write", "read"];
@@ -130,7 +130,7 @@ export const PkgAdminCommand: CommandModule<Record<string, unknown>, PkgAdminArg
 
     try {
       if (action === "transfers") {
-        const data = await apiRequest(apiUrl, "get", "/api/v1/libraries/transfers/pending");
+        const data = await apiRequest(apiUrl, "get", "/api/v1/packages/transfers/pending");
         if (asJson) {
           console.log(JSON.stringify(data, null, 2));
           return;
@@ -163,10 +163,10 @@ export const PkgAdminCommand: CommandModule<Record<string, unknown>, PkgAdminArg
         }
         const data =
           action === "accept-transfer"
-            ? await apiRequest(apiUrl, "post", "/api/v1/libraries/transfers/{id}/accept", {
+            ? await apiRequest(apiUrl, "post", "/api/v1/packages/transfers/{id}/accept", {
                 params: { id: transferId },
               })
-            : await apiRequest(apiUrl, "post", "/api/v1/libraries/transfers/{id}/cancel", {
+            : await apiRequest(apiUrl, "post", "/api/v1/packages/transfers/{id}/cancel", {
                 params: { id: transferId },
               });
         if (asJson) {
@@ -187,10 +187,10 @@ export const PkgAdminCommand: CommandModule<Record<string, unknown>, PkgAdminArg
 
       if (action === "collaborators") {
         const data = pkgParts.scope
-          ? await apiRequest(apiUrl, "get", "/api/v1/libraries/{scope}/{name}/collaborators", {
+          ? await apiRequest(apiUrl, "get", "/api/v1/packages/{scope}/{name}/collaborators", {
               params: { scope: pkgParts.scope, name: pkgParts.name },
             })
-          : await apiRequest(apiUrl, "get", "/api/v1/libraries/{name}/collaborators", {
+          : await apiRequest(apiUrl, "get", "/api/v1/packages/{name}/collaborators", {
               params: { scope: "", name: pkgParts.name },
             });
         if (asJson) {
@@ -231,11 +231,11 @@ export const PkgAdminCommand: CommandModule<Record<string, unknown>, PkgAdminArg
         if (permission !== undefined) body.permission = permission;
 
         const data = pkgParts.scope
-          ? await apiRequest(apiUrl, "post", "/api/v1/libraries/{scope}/{name}/collaborators", {
+          ? await apiRequest(apiUrl, "post", "/api/v1/packages/{scope}/{name}/collaborators", {
               params: { scope: pkgParts.scope, name: pkgParts.name },
               body,
             })
-          : await apiRequest(apiUrl, "post", "/api/v1/libraries/{name}/collaborators", {
+          : await apiRequest(apiUrl, "post", "/api/v1/packages/{name}/collaborators", {
               params: { scope: "", name: pkgParts.name },
               body,
             });
@@ -260,10 +260,10 @@ export const PkgAdminCommand: CommandModule<Record<string, unknown>, PkgAdminArg
           return;
         }
         const data = pkgParts.scope
-          ? await apiRequest(apiUrl, "delete", "/api/v1/libraries/{scope}/{name}/collaborators/{userId}", {
+          ? await apiRequest(apiUrl, "delete", "/api/v1/packages/{scope}/{name}/collaborators/{userId}", {
               params: { scope: pkgParts.scope, name: pkgParts.name, userId: rawUserId },
             })
-          : await apiRequest(apiUrl, "delete", "/api/v1/libraries/{name}/collaborators/{userId}", {
+          : await apiRequest(apiUrl, "delete", "/api/v1/packages/{name}/collaborators/{userId}", {
               params: { scope: "", name: pkgParts.name, userId: rawUserId },
             });
         if (asJson) {
@@ -282,11 +282,11 @@ export const PkgAdminCommand: CommandModule<Record<string, unknown>, PkgAdminArg
           return;
         }
         const data = pkgParts.scope
-          ? await apiRequest(apiUrl, "post", "/api/v1/libraries/{scope}/{name}/transfer-ownership", {
+          ? await apiRequest(apiUrl, "post", "/api/v1/packages/{scope}/{name}/transfer-ownership", {
               params: { scope: pkgParts.scope, name: pkgParts.name },
               body: { targetUsername },
             })
-          : await apiRequest(apiUrl, "post", "/api/v1/libraries/{name}/transfer-ownership", {
+          : await apiRequest(apiUrl, "post", "/api/v1/packages/{name}/transfer-ownership", {
               params: { scope: "", name: pkgParts.name },
               body: { targetUsername },
             });

@@ -15,7 +15,6 @@ try {
   // May fail in non-webview test environments
 }
 
-console.log("[ModelScript Preview] Script loaded!");
 document.title = "[MS] " + document.title;
 
 let isProcessing = false;
@@ -53,28 +52,57 @@ function processDirectives() {
 }
 
 /**
- * Process {{ variable }} placeholders by operating on the body's innerHTML directly.
- * This bypasses all issues with text nodes being split across DOM nodes by the
- * markdown renderer, because we operate on the serialized HTML string.
+ * Process {{ variable }} placeholders via TreeWalker text-node replacement so HTML
+ * attributes and existing DOM listeners remain intact.
  */
 function processVariables() {
   const body = document.body;
   if (!body) return;
 
-  const html = body.innerHTML;
-  if (!html.includes("{{")) return;
-  if (html.includes("modelscript-var")) return;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent) return NodeFilter.FILTER_REJECT;
+      if (parent.closest("script, style, code, pre, textarea, .modelscript-var, .modelscript-var-editable")) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return node.nodeValue && node.nodeValue.includes("{{") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    },
+  });
 
-  const varRegex = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
-  const replaced = html.replace(
-    varRegex,
-    '<span class="modelscript-var" data-name="$1" ' +
-      'style="font-family:monospace;color:var(--vscode-textPreformat-foreground,#d16969)">' +
-      "&#123;&#123; $1 &#125;&#125;</span>",
-  );
+  const textNodes: Text[] = [];
+  let current = walker.nextNode();
+  while (current) {
+    textNodes.push(current as Text);
+    current = walker.nextNode();
+  }
 
-  if (replaced !== html) {
-    body.innerHTML = replaced;
+  for (const textNode of textNodes) {
+    const raw = textNode.nodeValue ?? "";
+    const varRegex = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+    let lastIndex = 0;
+    let match = varRegex.exec(raw);
+    if (!match) continue;
+
+    const fragment = document.createDocumentFragment();
+    while (match) {
+      if (match.index > lastIndex) {
+        fragment.appendChild(document.createTextNode(raw.slice(lastIndex, match.index)));
+      }
+      const varName = match[1] ?? "";
+      const span = document.createElement("span");
+      span.className = "modelscript-var";
+      span.setAttribute("data-name", varName);
+      span.style.cssText = "font-family:monospace;color:var(--vscode-textPreformat-foreground,#d16969)";
+      span.textContent = `{{ ${varName} }}`;
+      fragment.appendChild(span);
+      lastIndex = match.index + match[0].length;
+      match = varRegex.exec(raw);
+    }
+    if (lastIndex < raw.length) {
+      fragment.appendChild(document.createTextNode(raw.slice(lastIndex)));
+    }
+    textNode.parentNode?.replaceChild(fragment, textNode);
   }
 }
 

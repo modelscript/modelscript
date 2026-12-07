@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -20,13 +19,15 @@ import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
 import { generateSlsaProvenance } from "../src/util/slsa-provenance.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createZipWithFiles(files: Record<string, string | Buffer>): Buffer {
-  const zip = new AdmZip();
-  for (const [name, content] of Object.entries(files)) {
-    zip.addFile(name, typeof content === "string" ? Buffer.from(content, "utf-8") : content);
-  }
-  return zip.toBuffer();
+async function createZipWithFiles(files: Record<string, string | Buffer>): Promise<Buffer> {
+  return createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === "string" ? Buffer.from(content, "utf-8") : content,
+    })),
+  );
 }
 
 test("SLSA Level 3 Provenance & in-toto Build Attestation Generator", async (t) => {
@@ -125,7 +126,7 @@ test("SLSA Level 3 Provenance & in-toto Build Attestation Generator", async (t) 
       expiresIn: "1h",
     });
 
-    const pkgZip = createZipWithFiles({
+    const pkgZip = await createZipWithFiles({
       "package.json": JSON.stringify({
         name: "@carol/SensorKit",
         version: "1.0.0",

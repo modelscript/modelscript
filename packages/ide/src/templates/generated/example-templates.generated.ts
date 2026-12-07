@@ -92,6 +92,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["acsl", "autopilot", "aerospace", "table", "multi-file"],
   },
   {
+    id: "ada-01-imu-filter",
+    languageId: "ada",
+    title: "Avionics IMU Complementary Filter",
+    summary:
+      "Ada 95 package body implementing a complementary attitude filter combining gyroscope rate integration with accelerometer pitch.",
+    difficulty: 1,
+    ext: ".adb",
+    primaryFile: "imu_filter.adb",
+    files: {
+      "imu_filter.adb":
+        "-- Ada 95 Avionics Attitude Filter\npackage body IMU_Filter is\n  Alpha : constant Float := 0.98;\n  Dt    : constant Float := 0.01;\n  Pitch : Float := 0.0;\n  procedure Update (Gyro_Rate : in Float; Accel_Angle : in Float) is\n  begin\n    Pitch := Alpha * (Pitch + Gyro_Rate * Dt) + (1.0 - Alpha) * Accel_Angle;\n  end Update;\nend IMU_Filter;\n",
+    },
+    tags: ["ada"],
+  },
+  {
+    id: "ada-02-flight-control",
+    languageId: "ada",
+    title: "Flight Control Roll Spec",
+    summary:
+      "Ada 83/95 package specification defining precision digits, bounded roll angle ranges, and autopilot step interface.",
+    difficulty: 2,
+    ext: ".ads",
+    primaryFile: "flight_ctrl.ads",
+    files: {
+      "flight_ctrl.ads":
+        "package Flight_Ctrl is\n  type Angle_Deg is digits 6 range -180.0 .. 180.0;\n  Max_Roll : constant Angle_Deg := 45.0;\n  procedure Step_Autopilot (Target_Roll : in Angle_Deg);\nend Flight_Ctrl;\n",
+    },
+    tags: ["ada"],
+  },
+  {
     id: "adams-01-planar-pendulum",
     languageId: "adams",
     title: "Simple Planar Pendulum",
@@ -169,6 +199,35 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "! Adams/Solver Command File (.acf)\n! 6-DOF Manipulator Pick-and-Place Trajectory Inverse Dynamics\nFILE/MODEL=robot6dof.adm\nINTEGRATOR/GSTIFF, SI2, ERROR=1.0E-5, HMAX=0.005\nSIMULATE/KINEMATIC, END=4.0, DTOUT=0.01\nSIMULATE/DYNAMIC, END=4.0, DTOUT=0.01\nSTOP\n",
     },
     tags: ["robotics", "6-dof", "manipulator", "inverse-dynamics", "multi-file"],
+  },
+  {
+    id: "algol60-01-euler-ode",
+    languageId: "algol60",
+    title: "ALGOL 60 Euler ODE Stepper",
+    summary: "First-order linear decay ODE integrated with an explicit Euler for-step-until loop in ALGOL 60.",
+    difficulty: 1,
+    ext: ".alg",
+    primaryFile: "euler.alg",
+    files: {
+      "euler.alg":
+        "begin\n  comment ALGOL 60 Euler Stepper;\n  real y, dy, dt, t;\n  integer n, i;\n  y := 1.0;\n  dt := 0.05;\n  n := 20;\n  for i := 1 step 1 until n do\n  begin\n    dy := -0.5 * y;\n    y := y + dt * dy;\n  end;\nend\n",
+    },
+    tags: ["algol60"],
+  },
+  {
+    id: "algol60-02-newton-sqrt",
+    languageId: "algol60",
+    title: "ALGOL 60 Newton-Raphson Square Root",
+    summary:
+      "Typed real procedure computing square root via Newton-Raphson iteration using ALGOL 60 call-by-value parameters.",
+    difficulty: 2,
+    ext: ".a60",
+    primaryFile: "newton.a60",
+    files: {
+      "newton.a60":
+        "begin\n  real procedure sqrt_nr(x);\n  value x; real x;\n  begin\n    real g;\n    g := x / 2.0;\n    g := 0.5 * (g + x / g);\n    sqrt_nr := g;\n  end;\nend\n",
+    },
+    tags: ["algol60"],
   },
   {
     id: "ampl-01-production-mix-lp",
@@ -418,6 +477,35 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["apdl", "pressure-vessel", "macro", "multi-file"],
   },
   {
+    id: "apl-01-mean-variance",
+    languageId: "apl",
+    title: "Vector Mean, Variance & Standard Deviation",
+    summary:
+      "Computes arithmetic mean, population variance, and standard deviation over a numeric vector using APL shape (⍴), sum reduction (+/), and right-to-left array arithmetic.",
+    difficulty: 1,
+    ext: ".apl",
+    primaryFile: "stats.apl",
+    files: {
+      "stats.apl":
+        "⍝ APL Vector Statistics\nX ← 2.5 4.0 3.5 6.0 4.0\nN ← ⍴X\nMEAN ← (+/X) ÷ N\nVAR ← (+/(X - MEAN) ⋆ 2) ÷ N\nSTD ← VAR ⋆ 0.5\n⎕ ← MEAN\n",
+    },
+    tags: ["apl", "statistics", "vector-reduction"],
+  },
+  {
+    id: "apl-02-euler-decay",
+    languageId: "apl",
+    title: "Exponential Radioactive Decay Step",
+    summary:
+      "Traditional APL del-function (∇) computing single-step exponential decay using dyadic arguments LAMBDA and N0.",
+    difficulty: 2,
+    ext: ".aplf",
+    primaryFile: "decay.aplf",
+    files: {
+      "decay.aplf": "∇ R ← LAMBDA DECAY N0\n  DT ← 0.1\n  R ← N0 × ⋆ (-LAMBDA × DT)\n∇\n",
+    },
+    tags: ["apl", "tradfn", "exponential-decay"],
+  },
+  {
     id: "apt-01-point-to-point-drilling",
     languageId: "apt",
     title: "Point-to-Point Bolt-Circle Drilling Pattern",
@@ -566,6 +654,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "# Integrated Primary Flight Display (PFD) High-Speed ARINC 429 Bus Capture (FL350 Cruise)\nBUS PFD_EFIS_BUS_A\nRATE HIGH\nLABEL 203 BARO_ALTITUDE ENCODING BNR SDI 0 RANGE 131072 RESOLUTION 0.5 UNITS ft RATE 20 EQUIPMENT ADC\nLABEL 205 MACH_NUMBER ENCODING BNR SDI 0 RANGE 4.096 RESOLUTION 0.0000625 UNITS Mach RATE 20 EQUIPMENT ADC\nLABEL 212 ALTITUDE_RATE ENCODING BNR SDI 0 RANGE 32768 RESOLUTION 0.25 UNITS fpm RATE 20 EQUIPMENT ADC\nLABEL 324 PITCH_ANGLE ENCODING BNR SDI 1 RANGE 180 RESOLUTION 0.0054931640625 UNITS deg RATE 50 EQUIPMENT IRS\nLABEL 325 ROLL_ANGLE ENCODING BNR SDI 1 RANGE 180 RESOLUTION 0.0054931640625 UNITS deg RATE 50 EQUIPMENT IRS\nLABEL 312 GROUND_SPEED ENCODING BNR SDI 1 RANGE 4096 RESOLUTION 0.015625 UNITS kt RATE 20 EQUIPMENT IRS\nLABEL 270 AFCS_STATUS ENCODING DISCRETE SDI 0 UNITS bits RATE 10 EQUIPMENT FCC\nFRAME 0.000 WORD 0x6445C0C1 # FL350\nFRAME 0.004 WORD 0x60C440A1 # M 0.785\nFRAME 0.008 WORD 0x60078051 # +120 fpm\nFRAME 0.012 WORD 0xE005F92B # Pitch +2.1 deg\nFRAME 0.016 WORD 0x600125AB # Roll +0.4 deg\nFRAME 0.020 WORD 0xE1D40153 # GS 468.0 kt\nFRAME 0.024 WORD 0x0000541D # AP CMD A + LNAV + VNAV engaged\nFRAME 0.050 WORD 0x6445E8C1 # 35005 ft\nFRAME 0.054 WORD 0x61D48153 # GS 468.5 kt\n",
     },
     tags: ["arinc429", "pfd", "glass-cockpit", "discrete", "bnr", "mach"],
+  },
+  {
+    id: "ascend-01-flash-drum",
+    languageId: "ascend",
+    title: "Isothermal Flash Drum Balance",
+    summary:
+      "Classic ASCEND chemical engineering flash separator mass balance and equilibrium relation with FIX specifications.",
+    difficulty: 1,
+    ext: ".a4c",
+    primaryFile: "flash.a4c",
+    files: {
+      "flash.a4c":
+        "(* ASCEND Isothermal Flash Balance *)\nMODEL flash_drum;\n  F, V, L IS_A molar_rate;\n  z, y, x, K IS_A factor;\n  F = V + L;\n  F * z = V * y + L * x;\n  y = K * x;\nMETHODS\n  METHOD specify;\n    FIX F;\n    FIX z;\n    FIX K;\n  END specify;\nEND flash_drum;\n",
+    },
+    tags: ["ascend"],
+  },
+  {
+    id: "ascend-02-cstr-reactor",
+    languageId: "ascend",
+    title: "Steady-State CSTR Reactor",
+    summary:
+      "Continuous stirred-tank reactor (CSTR) first-order reaction balance with initial parameter assignments in METHODS.",
+    difficulty: 2,
+    ext: ".a4c",
+    primaryFile: "cstr.a4c",
+    files: {
+      "cstr.a4c":
+        "MODEL cstr;\n  Ca, Ca0, V, Q, k IS_A real;\n  Q * (Ca0 - Ca) = V * k * Ca;\nMETHODS\n  METHOD values;\n    Ca0 := 2.0;\n    Q := 0.5;\n    V := 10.0;\n    k := 0.25;\n  END values;\nEND cstr;\n",
+    },
+    tags: ["ascend"],
   },
   {
     id: "asm-01-aerobic-cstr-bod",
@@ -1160,6 +1278,63 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["ev-gateway", "can-fd", "pdu-mapping", "autosar", "multi-file"],
   },
   {
+    id: "avl-01-rectangular-wing",
+    languageId: "avl",
+    title: "Rectangular Wing (AVL)",
+    summary:
+      "Subsonic rectangular wing with NACA 2412 airfoil sections and spanwise YDUPLICATE symmetry in Athena Vortex Lattice format.",
+    difficulty: 1,
+    ext: ".avl",
+    primaryFile: "wing.avl",
+    files: {
+      "wing.avl":
+        "Rectangular Wing\n0.15\n0 0 0.0\n12.0 1.5 8.0\n0.375 0.0 0.0\nSURFACE\nMain Wing\n8 1.0 12 -2.0\nYDUPLICATE\n0.0\nSECTION\n0.0 0.0 0.0 1.5 0.0\nNACA\n2412\nSECTION\n0.0 4.0 0.0 1.5 0.0\nNACA\n2412\n",
+    },
+    tags: ["avl"],
+  },
+  {
+    id: "avl-02-naca0012-airfoil",
+    languageId: "avl",
+    title: "NACA 0012 Symmetric Airfoil (XFOIL)",
+    summary: "XFOIL-compatible Selig coordinate distribution for the classic NACA 0012 symmetric airfoil.",
+    difficulty: 2,
+    ext: ".airfoil",
+    primaryFile: "naca0012.airfoil",
+    files: {
+      "naca0012.airfoil":
+        "NACA 0012 Symmetric Airfoil\n  1.0000  0.00126\n  0.5000  0.05294\n  0.2500  0.05941\n  0.0000  0.00000\n  0.2500 -0.05941\n  0.5000 -0.05294\n  1.0000 -0.00126\n",
+    },
+    tags: ["avl"],
+  },
+  {
+    id: "blif-01-full-adder",
+    languageId: "blif",
+    title: "1-Bit Full Adder",
+    summary: "Combinational 1-bit full adder in Berkeley BLIF using PLA truth-table cubes for sum and carry-out.",
+    difficulty: 1,
+    ext: ".blif",
+    primaryFile: "full_adder.blif",
+    files: {
+      "full_adder.blif":
+        "# Berkeley BLIF 1-bit Full Adder\n.model full_adder\n.inputs a b cin\n.outputs sum cout\n.names a b cin sum\n100 1\n010 1\n001 1\n111 1\n.names a b cin cout\n11- 1\n1-1 1\n-11 1\n.end\n",
+    },
+    tags: ["blif"],
+  },
+  {
+    id: "blif-02-toggle-latch",
+    languageId: "blif",
+    title: "Edge-Triggered Toggle Flip-Flop",
+    summary: "Sequential toggle flip-flop with rising-edge clocked latch and XOR next-state feedback logic.",
+    difficulty: 2,
+    ext: ".blif",
+    primaryFile: "toggle.blif",
+    files: {
+      "toggle.blif":
+        ".model toggle\n.inputs clk en\n.outputs q\n.clock clk\n.latch d q re clk 0\n.names q en d\n01 1\n10 1\n.end\n",
+    },
+    tags: ["blif"],
+  },
+  {
     id: "bngl-01-ligand-receptor-binding",
     languageId: "bngl",
     title: "Reversible Ligand-Receptor Binding",
@@ -1235,6 +1410,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "scaffold_nM,active_mek_ss,active_erk_ss\n10,24.1,31.5\n50,62.4,88.2\n100,78.9,112.4\n250,64.2,91.0\n500,39.5,52.8\n1000,19.8,24.1\n",
     },
     tags: ["bngl", "scaffold", "mapk", "combinatorial-complexity", "multi-file"],
+  },
+  {
+    id: "bondgraph-01-rlc-oscillator",
+    languageId: "bondgraph",
+    title: "Series RLC Circuit Bond Graph",
+    summary:
+      "Series RLC electrical oscillator modeled as an acausal 1-junction (common flow / current) connecting an effort source, resistor, inertance (inductor), and compliance (capacitor).",
+    difficulty: 1,
+    ext: ".bg",
+    primaryFile: "rlc.bg",
+    files: {
+      "rlc.bg":
+        "# Series RLC Circuit Bond Graph (1-junction)\nSYSTEM SeriesRLC\nSE Vin = 10.0\nR R1 = 2.0\nI L1 = 0.05\nC C1 = 0.001\nJUNCTION 1 J1\nBOND Vin -> J1\nBOND J1 -> R1\nBOND J1 -> L1\nBOND J1 -> C1\nEND\n",
+    },
+    tags: ["bondgraph"],
+  },
+  {
+    id: "bondgraph-02-dc-transducer",
+    languageId: "bondgraph",
+    title: "Electromechanical DC Motor Transducer",
+    summary:
+      "Multi-domain DC motor drive coupling electrical armature dynamics and mechanical rotor inertia through a power-conserving gyrator (GY) transducer.",
+    difficulty: 2,
+    ext: ".enp",
+    primaryFile: "transducer.enp",
+    files: {
+      "transducer.enp":
+        "SYSTEM MotorDrive\nSE Vsrc = 24.0\nR Ra = 1.5\nI La = 0.02\nGY Km = 0.65\nI Jm = 0.04\nR Bm = 0.08\nJUNCTION 1 Elec\nJUNCTION 1 Mech\nBOND Vsrc -> Elec\nBOND Elec -> Ra\nBOND Elec -> La\nBOND Elec -> Km\nBOND Km -> Mech\nBOND Mech -> Jm\nBOND Mech -> Bm\nEND\n",
+    },
+    tags: ["bondgraph"],
   },
   {
     id: "bufr-01-synop-surface-station",
@@ -1790,6 +1995,21 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         '<?xml version="1.0" encoding="UTF-8"?>\n<model name="electrophysiology_units_lib" xmlns="http://www.cellml.org/cellml/1.1#">\n  <units name="millisecond">\n    <unit units="second" prefix="milli"/>\n  </units>\n  <units name="per_millisecond">\n    <unit units="second" prefix="milli" exponent="-1"/>\n  </units>\n  <units name="millivolt">\n    <unit units="volt" prefix="milli"/>\n  </units>\n  <units name="microfarad_per_cmsq">\n    <unit units="farad" prefix="micro"/>\n    <unit units="metre" prefix="centi" exponent="-2"/>\n  </units>\n  <units name="millisiemens_per_cmsq">\n    <unit units="siemens" prefix="milli"/>\n    <unit units="metre" prefix="centi" exponent="-2"/>\n  </units>\n  <units name="microampere_per_cmsq">\n    <unit units="ampere" prefix="micro"/>\n    <unit units="metre" prefix="centi" exponent="-2"/>\n  </units>\n</model>\n',
     },
     tags: ["cellml", "noble1962", "purkinje", "sedml", "multi-file"],
+  },
+  {
+    id: "cellml-06-cardiac-ventricular-myocyte",
+    languageId: "cellml",
+    title: "Cardiac Ventricular Myocyte Action Potential",
+    summary:
+      "CellML 1.1 ventricular cardiac myocyte transmembrane potential (V_m) model coupled to an external pacing stimulus for stiff TR-BDF2 electrophysiology simulation.",
+    difficulty: 3,
+    ext: ".cellml",
+    primaryFile: "cardiac_myocyte.cellml",
+    files: {
+      "cardiac_myocyte.cellml":
+        '<?xml version="1.0" encoding="UTF-8"?>\n<model name="cardiac_ventricular_myocyte" xmlns="http://www.cellml.org/cellml/1.1#">\n  <units name="millisecond">\n    <unit units="second" prefix="milli"/>\n  </units>\n  <units name="millivolt">\n    <unit units="volt" prefix="milli"/>\n  </units>\n  <units name="microfarad_per_cmsq">\n    <unit units="farad" prefix="micro"/>\n    <unit units="metre" prefix="centi" exponent="-2"/>\n  </units>\n  <units name="microampere_per_cmsq">\n    <unit units="ampere" prefix="micro"/>\n    <unit units="metre" prefix="centi" exponent="-2"/>\n  </units>\n\n  <component name="environment">\n    <variable name="time" units="millisecond" public_interface="out"/>\n  </component>\n\n  <component name="cardiac_membrane">\n    <variable name="time" units="millisecond" public_interface="in"/>\n    <variable name="V_m" units="millivolt" initial_value="-85.0" public_interface="out"/>\n    <variable name="Cm" units="microfarad_per_cmsq" initial_value="1.0"/>\n    <variable name="i_Stim" units="microampere_per_cmsq"/>\n    <math xmlns="http://www.w3.org/1998/Math/MathML">\n      <apply>\n        <eq/>\n        <ci>i_Stim</ci>\n        <piecewise>\n          <piece>\n            <cn>-25.0</cn>\n            <apply>\n              <and/>\n              <apply><geq/><ci>time</ci><cn>5.0</cn></apply>\n              <apply><leq/><ci>time</ci><cn>7.0</cn></apply>\n            </apply>\n          </piece>\n          <otherwise>\n            <cn>0.0</cn>\n          </otherwise>\n        </piecewise>\n      </apply>\n      <apply>\n        <eq/>\n        <apply>\n          <diff/>\n          <bvar><ci>time</ci></bvar>\n          <ci>V_m</ci>\n        </apply>\n        <apply>\n          <divide/>\n          <apply><minus/><ci>i_Stim</ci></apply>\n          <ci>Cm</ci>\n        </apply>\n      </apply>\n    </math>\n  </component>\n\n  <connection>\n    <map_components component_1="environment" component_2="cardiac_membrane"/>\n    <map_variables variable_1="time" variable_2="time"/>\n  </connection>\n</model>\n',
+    },
+    tags: ["cellml", "anatomy", "cardiac", "myocyte", "trbdf2", "fma"],
   },
   {
     id: "cfd-01-channel-poiseuille-flow",
@@ -2385,6 +2605,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["csmp", "hydraulic", "afgen", "macro", "procedure"],
   },
   {
+    id: "csound-01-sine-synth",
+    languageId: "csound",
+    title: "Sine Wave Unit-Generator Orchestra",
+    summary:
+      "Classic MUSIC-N / Csound orchestra defining sample/control rates and a linen-enveloped sine oscillator instrument.",
+    difficulty: 1,
+    ext: ".orc",
+    primaryFile: "sine.orc",
+    files: {
+      "sine.orc":
+        "; Csound Unit-Generator Orchestra\nsr = 44100\nkr = 4410\nksmps = 10\nnchnls = 1\n\ninstr 1\n  iamp = p4\n  icps = p5\n  aenv linen iamp, 0.05, p3, 0.1\n  asig oscil aenv, icps, 1\n  out asig\nendin\n",
+    },
+    tags: ["csound", "music-n", "dsp", "oscillator"],
+  },
+  {
+    id: "csound-02-melody-score",
+    languageId: "csound",
+    title: "GEN10 Sine Table & Melody Score",
+    summary:
+      "Csound numeric score declaring a GEN10 sine wavetable, 120 BPM tempo card, and three arpeggiated note events.",
+    difficulty: 2,
+    ext: ".sco",
+    primaryFile: "melody.sco",
+    files: {
+      "melody.sco":
+        "; Function table 1: sine wave\nf 1 0 4096 10 1\nt 0 120\ni 1 0.0 1.5 10000 440.0\ni 1 1.5 1.5 10000 554.37\ni 1 3.0 2.0 12000 659.25\ne\n",
+    },
+    tags: ["csound", "score", "wavetable"],
+  },
+  {
     id: "csv-01-rc-step-response",
     languageId: "csv",
     title: "RC Low-Pass Filter Step-Response Time-Series",
@@ -2705,6 +2955,21 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         '{\n  "00080060": { "vr": "CS", "Value": ["RTDOSE"] },\n  "00100020": { "vr": "LO", "Value": ["PT-50932"] },\n  "00200052": { "vr": "UI", "Value": ["1.2.840.10008.5.1.4.1.1.481.3.505"] },\n  "30040002": { "vr": "CS", "Value": ["GY"] },\n  "30040004": { "vr": "CS", "Value": ["PHYSICAL"] },\n  "3004000A": { "vr": "CS", "Value": ["PLAN"] },\n  "3004000E": { "vr": "DS", "Value": [0.001] },\n  "30040050": {\n    "vr": "SQ",\n    "Value": [\n      {\n        "30040058": { "vr": "DS", "Value": [22.6] },\n        "30040072": { "vr": "DS", "Value": [19.1] },\n        "30040074": { "vr": "DS", "Value": [25.0] }\n      }\n    ]\n  }\n}\n',
     },
     tags: ["dicom-rt", "srs", "cranial", "multi-isocenter", "multi-file"],
+  },
+  {
+    id: "dicom-rt-06-thorax-heart-lung-dvh",
+    languageId: "dicom-rt",
+    title: "Thoracic Lung SBRT Plan with Heart & Cord OARs",
+    summary:
+      "Clinical thoracic radiation oncology plan in LPS coordinates linking PTV_Lung_L (FMA:7195), Heart (FMA:7088), and SpinalCord (FMA:7647) with QUANTEC DVH verification.",
+    difficulty: 3,
+    ext: ".rtplan",
+    primaryFile: "thorax_anatomy_rtplan.rtplan",
+    files: {
+      "thorax_anatomy_rtplan.rtplan":
+        '<?xml version="1.0" encoding="UTF-8"?>\n<DicomRtPlan\n  planId="THORAX-ANAT-01"\n  planLabel="Thoracic_Heart_Lung_60Gy_30Fx"\n  patientId="HUMAN-ANATOMY-TWIN"\n  frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"\n  structFrameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"\n  doseFrameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"\n  prescribedDoseGy="60.0"\n  fractions="30"\n>\n  <StructureSet frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088">\n    <ROI roiNumber="1" name="PTV_Lung_L" interpretedType="PTV" volumeCc="96.0" color="255,60,60">\n      <Contour z="410.0" geometricType="CLOSED_PLANAR" points="45,-15,410; 85,-15,410; 85,25,410; 45,25,410" />\n      <Contour z="430.0" geometricType="CLOSED_PLANAR" points="45,-15,430; 85,-15,430; 85,25,430; 45,25,430" />\n      <Contour z="450.0" geometricType="CLOSED_PLANAR" points="45,-15,450; 85,-15,450; 85,25,450; 45,25,450" />\n    </ROI>\n    <ROI roiNumber="2" name="Heart_FMA7088" interpretedType="ORGAN" volumeCc="540.0" maxDoseLimitGy="30.0" meanDoseLimitGy="20.0" color="239,68,68">\n      <Contour z="380.0" geometricType="CLOSED_PLANAR" points="-10,-25,380; 50,-25,380; 50,35,380; -10,35,380" />\n      <Contour z="400.0" geometricType="CLOSED_PLANAR" points="-10,-25,400; 50,-25,400; 50,35,400; -10,35,400" />\n      <Contour z="420.0" geometricType="CLOSED_PLANAR" points="-10,-25,420; 50,-25,420; 50,35,420; -10,35,420" />\n    </ROI>\n    <ROI roiNumber="3" name="SpinalCord_FMA7647" interpretedType="ORGAN" volumeCc="28.0" maxDoseLimitGy="45.0" meanDoseLimitGy="25.0" color="250,204,21">\n      <Contour z="380.0" geometricType="CLOSED_PLANAR" points="-8,45,380; 8,45,380; 8,61,380; -8,61,380" />\n      <Contour z="420.0" geometricType="CLOSED_PLANAR" points="-8,45,420; 8,45,420; 8,61,420; -8,61,420" />\n    </ROI>\n  </StructureSet>\n  <BeamSequence>\n    <Beam beamNumber="1" name="RAO_6MV" modality="PHOTON" treatmentDeliveryType="TREATMENT" energyMeV="6.0" metersetMu="280.0" doseRateMuPerMin="600.0">\n      <ControlPoint index="0" cumulativeMetersetWeight="0.0" gantryAngleDeg="320.0" collimatorAngleDeg="0.0" couchAngleDeg="0.0" jawX_mm="-30,30" jawY_mm="-30,30">\n        <MLCLeafPair pairIndex="1" bankA_mm="-25.0" bankB_mm="25.0" />\n        <MLCLeafPair pairIndex="2" bankA_mm="-25.0" bankB_mm="25.0" />\n      </ControlPoint>\n      <ControlPoint index="1" cumulativeMetersetWeight="1.0" gantryAngleDeg="320.0" collimatorAngleDeg="0.0" couchAngleDeg="0.0" jawX_mm="-30,30" jawY_mm="-30,30">\n        <MLCLeafPair pairIndex="1" bankA_mm="-25.0" bankB_mm="25.0" />\n        <MLCLeafPair pairIndex="2" bankA_mm="-25.0" bankB_mm="25.0" />\n      </ControlPoint>\n    </Beam>\n  </BeamSequence>\n  <DoseDistribution frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088">\n    <DVH roiNumber="1" roiName="PTV_Lung_L" d98Gy="57.6" d95Gy="58.4" d50Gy="60.2" d2Gy="62.1" meanDoseGy="60.1" maxDoseGy="62.8" minDoseGy="56.5" v20GyPercent="100.0" />\n    <DVH roiNumber="2" roiName="Heart_FMA7088" d98Gy="2.1" d95Gy="3.2" d50Gy="11.4" d2Gy="24.5" meanDoseGy="12.2" maxDoseGy="26.4" minDoseGy="1.4" v20GyPercent="14.5" />\n    <DVH roiNumber="3" roiName="SpinalCord_FMA7647" d98Gy="0.8" d95Gy="1.1" d50Gy="4.8" d2Gy="14.2" meanDoseGy="5.6" maxDoseGy="16.0" minDoseGy="0.5" v20GyPercent="0.0" />\n  </DoseDistribution>\n</DicomRtPlan>\n',
+    },
+    tags: ["dicom-rt", "anatomy", "heart", "lung", "dvh", "fma"],
   },
   {
     id: "dnp3-01-substation-integrity-poll",
@@ -3643,6 +3908,66 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["esterel", "avionics", "cockpit", "run", "multi-file"],
   },
   {
+    id: "excellon-01-pcb-vias",
+    languageId: "excellon",
+    title: "PCB Via Drill Array (Imperial TZ)",
+    summary:
+      "Standard imperial Excellon Format 2 NC drill file defining two carbide drill bits (15 mil vias and 35 mil mounting holes) with trailing-zero preservation.",
+    difficulty: 1,
+    ext: ".drl",
+    primaryFile: "vias.drl",
+    files: {
+      "vias.drl":
+        "; Excellon NC Drill File\nM48\nINCH,TZ\nFMAT,2\nT01C0.015\nT02C0.035\n%\nG90\nG05\nT01\nX01250Y02500\nX01750Y02500\nT02\nX00500Y00500\nM30\n",
+    },
+    tags: ["excellon"],
+  },
+  {
+    id: "excellon-02-metric-slots",
+    languageId: "excellon",
+    title: "Metric Mounting Holes & G85 Slot",
+    summary:
+      "Metric Excellon NC drill program with leading-zero suppression, a 0.800 mm alignment hole, and a 3.200 mm G85 milled slot.",
+    difficulty: 2,
+    ext: ".xln",
+    primaryFile: "mount.xln",
+    files: {
+      "mount.xln":
+        "M48\nMETRIC,LZ\nT01C0.800\nT02C3.200\n%\nT01\nX10000Y15000\nT02\nX05000Y05000G85X05000Y08000\nM30\n",
+    },
+    tags: ["excellon"],
+  },
+  {
+    id: "fasta-01-ecoli-gene",
+    languageId: "fasta",
+    title: "E. coli lacZ Gene Fragment (FASTA)",
+    summary:
+      "Classic Lipman & Pearson FASTA nucleotide sequence record for an Escherichia coli NC_000913 beta-galactosidase (lacZ) coding fragment.",
+    difficulty: 1,
+    ext: ".fasta",
+    primaryFile: "lacz.fasta",
+    files: {
+      "lacz.fasta":
+        ">NC_000913_lacZ E. coli beta-galactosidase fragment\nATGACCATGATTACGGATTCACTGGCCGTCGTTTTACAACGTCGTGACTGGGAAAACCCT\nGGCGTTACCCAACTTAATCGCCTTGCAGCACATCCCCCTTTCGCCAGCTGGCGTAATAGC\nGAAGAGGCCCGCACCGATCGCCCTTCCCAACAGTTGCGCAGCCTGAATGGCGAATGGCGC\n",
+    },
+    tags: ["fasta"],
+  },
+  {
+    id: "fasta-02-reads-fastq",
+    languageId: "fasta",
+    title: "Paired Sequencing Reads (FASTQ)",
+    summary:
+      "Sanger Phred+33 FASTQ sequencing reads with nucleotide base calls and per-base ASCII quality score strings.",
+    difficulty: 2,
+    ext: ".fastq",
+    primaryFile: "reads.fastq",
+    files: {
+      "reads.fastq":
+        "@READ_0001 length=36\nGATTTGGGGTTCAAAGCAGTATCGATCAAATAGTAA\n+\n!''*((((***+))%%%++)(%%%%).1***-+*''\n@READ_0002 length=36\nCGTAGCTAGCTAGCATCGATCGATCGATCGTAGCTA\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\n",
+    },
+    tags: ["fasta", "fastq"],
+  },
+  {
     id: "fea-01-axial-rod-tension",
     languageId: "fea",
     title: "Three-Element Axial Rod Tension Test (CalculiX)",
@@ -3807,6 +4132,21 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["febio", "biphasic", "meniscus", "contact", "multi-file"],
   },
   {
+    id: "febio-06-heart-myocardium-hgo",
+    languageId: "febio",
+    title: "Ventricular Myocardium Hyperelastic Wall (FMA:7088)",
+    summary:
+      "FEBio 4.0 Mooney-Rivlin ventricular myocardium tet4 model with fixed valve-ring base and intraventricular pressure load on the endocardial surface.",
+    difficulty: 3,
+    ext: ".feb",
+    primaryFile: "heart_myocardium.feb",
+    files: {
+      "heart_myocardium.feb":
+        '<?xml version="1.0" encoding="ISO-8859-1"?>\n<febio_spec version="4.0">\n  <Module type="solid"/>\n  <Control>\n    <analysis>STATIC</analysis>\n    <time_steps>20</time_steps>\n    <step_size>0.05</step_size>\n  </Control>\n  <Material>\n    <material id="1" name="Heart_Myocardium_FMA7088" type="Mooney-Rivlin">\n      <c1>2.5</c1>\n      <c2>0.5</c2>\n      <k>100.0</k>\n      <density>1.06</density>\n    </material>\n  </Material>\n  <Mesh>\n    <Nodes name="MyocardiumNodes">\n      <node id="1">0.0, 0.0, 0.0</node>\n      <node id="2">0.04, 0.0, 0.0</node>\n      <node id="3">0.0, 0.04, 0.0</node>\n      <node id="4">0.0, 0.0, 0.04</node>\n    </Nodes>\n    <Elements type="tet4" name="VentricleWall">\n      <elem id="1">1, 2, 3, 4</elem>\n    </Elements>\n    <NodeSet name="ValveRingBase">\n      <node id="1"/>\n      <node id="2"/>\n      <node id="3"/>\n    </NodeSet>\n    <Surface name="EndocardiumSurface">\n      <tri3 id="1">2, 3, 4</tri3>\n    </Surface>\n  </Mesh>\n  <MeshDomains>\n    <SolidDomain name="VentricleWall" mat="1"/>\n  </MeshDomains>\n  <Boundary>\n    <bc name="FixValveRing" type="zero displacement" node_set="ValveRingBase">\n      <x_dof>1</x_dof>\n      <y_dof>1</y_dof>\n      <z_dof>1</z_dof>\n    </bc>\n  </Boundary>\n  <Loads>\n    <surface_load name="IntraventricularPressure" type="pressure" surface="EndocardiumSurface">\n      <pressure>12.6</pressure>\n    </surface_load>\n  </Loads>\n</febio_spec>\n',
+    },
+    tags: ["febio", "anatomy", "heart", "myocardium", "mooney-rivlin", "fma"],
+  },
+  {
     id: "fiber-01-campus-duct-p2p",
     languageId: "fiber",
     title: "Point-to-Point Campus Fiber Duct",
@@ -3959,6 +4299,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["fits", "jwst", "bintable", "astrometry"],
   },
   {
+    id: "forth-01-telescope-stepper",
+    languageId: "forth",
+    title: "Telescope Azimuth Stepper Slewing",
+    summary:
+      "Chuck Moore's classic telescope azimuth control loop in Forth using CONSTANT limits, VARIABLE state registers, and clamped proportional slewing.",
+    difficulty: 1,
+    ext: ".fth",
+    primaryFile: "slew.fth",
+    files: {
+      "slew.fth":
+        "\\ Forth Telescope Azimuth Slewing\n1000 CONSTANT MAX-RATE\n25 CONSTANT GAIN\nVARIABLE TARGET-AZ\nVARIABLE CURR-AZ\n: ERR-AZ ( -- n ) TARGET-AZ @ CURR-AZ @ - ;\n: SLEW-STEP ( -- ) ERR-AZ GAIN * MAX-RATE MIN CURR-AZ +! ;\n",
+    },
+    tags: ["forth"],
+  },
+  {
+    id: "forth-02-pid-loop",
+    languageId: "forth",
+    title: "Stack-Based Integer PI Controller",
+    summary:
+      "Embedded Forth PI control loop accumulating error into an INTEGRAL variable via +! and computing weighted proportional-integral output on the data stack.",
+    difficulty: 2,
+    ext: ".4th",
+    primaryFile: "pid.4th",
+    files: {
+      "pid.4th":
+        "( Stack-based Integer PID )\n4 CONSTANT KP\n1 CONSTANT KI\nVARIABLE INTEGRAL\n: PID-OUT ( err -- u ) DUP INTEGRAL +! INTEGRAL @ KI * SWAP KP * + ;\n",
+    },
+    tags: ["forth"],
+  },
+  {
     id: "fortran-01-rk4-damped-oscillator",
     languageId: "fortran",
     title: "RK4 Damped Harmonic Oscillator",
@@ -4044,6 +4414,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["fortran", "cfd", "navier-stokes", "poisson", "multi-file"],
   },
   {
+    id: "gamess-01-water-rhf",
+    languageId: "gamess",
+    title: "GAMESS Water RHF Single-Point Energy",
+    summary:
+      "Restricted Hartree-Fock 6-31G(d) energy calculation on H2O using C2v (CNV 2) molecular point-group symmetry in GAMESS.",
+    difficulty: 1,
+    ext: ".gms",
+    primaryFile: "water.gms",
+    files: {
+      "water.gms":
+        "! GAMESS Water RHF Input\n $CONTRL SCFTYP=RHF RUNTYP=ENERGY ICHARG=0 MULT=1 $END\n $SYSTEM TIMLIM=10 MEMORY=1000000 $END\n $BASIS GBASIS=N31 NGAUSS=6 NDFUNC=1 $END\n $DATA\nWater molecule\nCNV 2\n\nO  8.0  0.00000  0.00000  0.11730\nH  1.0  0.00000  0.75720 -0.46920\n $END\n",
+    },
+    tags: ["gamess"],
+  },
+  {
+    id: "gamess-02-methane-pm3",
+    languageId: "gamess",
+    title: "MOPAC Methane PM3 Z-Matrix Optimization",
+    summary:
+      "Semi-empirical PM3 Eigenvector Following geometry optimization specified with internal Z-matrix coordinates in MOPAC.",
+    difficulty: 2,
+    ext: ".mop",
+    primaryFile: "methane.mop",
+    files: {
+      "methane.mop":
+        "PM3 EF PRECISE\nMethane Geometry Optimization\n\nC   0.0000  1   0.0000  1   0.0000  1\nH   1.0900  1   0.0000  1   0.0000  1  1 0 0\nH   1.0900  1 109.4712  1   0.0000  1  1 2 0\n",
+    },
+    tags: ["gamess"],
+  },
+  {
     id: "gams-01-dantzig-transportation-lp",
     languageId: "gams",
     title: "Dantzig Transportation Problem LP (TRNSPORT)",
@@ -4123,6 +4523,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "* Companion Regional Resource Availability Notes\n* north: High wind corridor (CF=0.38), lower solar insolation (CF=0.16)\n* south: High solar insolation (CF=0.26), moderate wind resource (CF=0.28)\n",
     },
     tags: ["gams", "capacity-expansion", "decarbonization", "multi-file"],
+  },
+  {
+    id: "gasp4-01-soaking-pit",
+    languageId: "gasp4",
+    title: "Steel Ingot Soaking Pit Thermal Model",
+    summary:
+      "Classic Pritsker GASP IV combined continuous/discrete soaking pit heating model with state variable SS(1), derivative DD(1), and threshold state-event detection in SUBROUTINE SCOND.",
+    difficulty: 1,
+    ext: ".gasp",
+    primaryFile: "soaking_pit.gasp",
+    files: {
+      "soaking_pit.gasp":
+        "C GASP IV COMBINED CONTINUOUS/DISCRETE MODEL\n      SUBROUTINE STATE\n      PARAM TA = 1800.0, KHEAT = 0.08\n      SS(1) = 400.0\n      DD(1) = KHEAT * (TA - SS(1))\n      RETURN\n      END\n      SUBROUTINE SCOND\n      IF (SS(1) .GE. 1650.0) CALL EVNTS(1)\n      RETURN\n      END\n      FIN\n",
+    },
+    tags: ["gasp4", "thermal", "combined", "scond"],
+  },
+  {
+    id: "gasp4-02-tanker-fleet",
+    languageId: "gasp4",
+    title: "Oil Tanker Storage Level Dynamics",
+    summary:
+      "Pritsker GASP IV continuous tank inventory model with inflow/outflow parameters QIN and QOUT and time-persistent statistics collection via TIMST.",
+    difficulty: 2,
+    ext: ".g4",
+    primaryFile: "tanker.g4",
+    files: {
+      "tanker.g4":
+        "C GASP IV TANKER LEVEL MODEL\n      SUBROUTINE STATE\n      PARAM QIN = 120.0, QOUT = 95.0\n      SS(1) = 5000.0\n      DD(1) = QIN - QOUT\n      TIMST SS(1)\n      RETURN\n      END\n      FIN\n",
+    },
+    tags: ["gasp4", "tanker", "inventory", "timst"],
   },
   {
     id: "gaussian-01-water-single-point-hf",
@@ -5573,6 +6003,34 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["hec2", "floodway", "multi-profile", "100-year"],
   },
   {
+    id: "hpgl-01-plotter-box",
+    languageId: "hpgl",
+    title: "Plotter Calibration Box & Circle",
+    summary: "Classic HP-GL calibration square with centered circle using IN, SP, PU, PD, CI, and PG commands.",
+    difficulty: 1,
+    ext: ".hpgl",
+    primaryFile: "box.hpgl",
+    files: {
+      "box.hpgl": "IN;SP1;\nPU0,0;\nPD1000,0,1000,1000,0,1000,0,0;\nPU500,500;\nCI250;\nSP0;PG;\n",
+    },
+    tags: ["hpgl"],
+  },
+  {
+    id: "hpgl-02-bode-grid",
+    languageId: "hpgl",
+    title: "Bode Plot Axes & Label Grid",
+    summary:
+      "Scaled Bode magnitude grid using VS velocity selection, IP physical reference window, SC user scaling, and LB text annotation.",
+    difficulty: 2,
+    ext: ".plt",
+    primaryFile: "bode.plt",
+    files: {
+      "bode.plt":
+        "IN;VS10;SP2;\nIP0,0,10000,7500;\nSC0,100,-60,20;\nPU0,0;PD100,0;\nPU0,-60;PD0,20;\nLBGAIN (dB);\nSP0;\n",
+    },
+    tags: ["hpgl"],
+  },
+  {
     id: "ibis-01-cmos-single-ended-driver",
     languageId: "ibis",
     title: "3.3V LVCMOS Single-Ended Output Driver & Receiver",
@@ -5648,6 +6106,35 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "[IBIS Ver] 6.1\n[File Name] bga_package.pkg\n[File Rev] 1.0\n[Date] November 24, 2026\n[Define Package Model] BGA484_SUBSTRATE\n[Manufacturer] Editor Silicon Corp\n[OEM] Editor Packaging Lab\n[Description] Coupled RLC Package Parasitic Model for BGA484 High-Speed Pins\n[Number Of Pins] 4\n[Pin Numbers]\nB1\nB2\nC1\nC2\n[Model Data]\n[Resistance Matrix] Banded_matrix\n[Bandwidth] 1\n[Row] B1\n0.115  0.004\n[Row] B2\n0.118  0.003\n[Row] C1\n0.088  0.005\n[Row] C2\n0.089\n[Inductance Matrix] Banded_matrix\n[Bandwidth] 1\n[Row] B1\n1.82e-9  2.40e-10\n[Row] B2\n1.85e-9  1.90e-10\n[Row] C1\n1.42e-9  3.10e-10\n[Row] C2\n1.44e-9\n[Capacitance Matrix] Banded_matrix\n[Bandwidth] 1\n[Row] B1\n0.78e-12 -0.09e-12\n[Row] B2\n0.80e-12 -0.07e-12\n[Row] C1\n0.64e-12 -0.14e-12\n[Row] C2\n0.65e-12\n[End Model Data]\n[End Package Model]\n[End]\n",
     },
     tags: ["ibis", "pkg", "bga", "soc", "multi-file"],
+  },
+  {
+    id: "idl-01-blackbody-planck",
+    languageId: "idl",
+    title: "Planck Blackbody Radiance Spectrum",
+    summary:
+      "Computes spectral blackbody radiance across wavelength and temperature using Planck's radiation law in IDL.",
+    difficulty: 1,
+    ext: ".pro",
+    primaryFile: "planck.pro",
+    files: {
+      "planck.pro":
+        "; IDL Planck Blackbody Curve\nPRO planck_spectrum, temp, lambda_um, rad\n  h = 6.626e-34\n  c = 2.998e8\n  k = 1.381e-23\n  wl = lambda_um * 1.0e-6\n  rad = (2.0 * h * c^2) / (wl^5 * (EXP((h * c) / (wl * k * temp)) - 1.0))\nEND\n",
+    },
+    tags: ["idl", "astronomy", "planck", "blackbody"],
+  },
+  {
+    id: "idl-02-ndvi-grid",
+    languageId: "idl",
+    title: "Remote-Sensing NDVI Spectral Index",
+    summary: "Computes the Normalized Difference Vegetation Index (NDVI) from Red and Near-Infrared reflectance bands.",
+    difficulty: 2,
+    ext: ".idl",
+    primaryFile: "ndvi.idl",
+    files: {
+      "ndvi.idl":
+        "FUNCTION compute_ndvi, red, nir\n  denom = nir + red\n  ndvi = (nir - red) / denom\n  RETURN, ndvi\nEND\n",
+    },
+    tags: ["idl", "remote-sensing", "ndvi"],
   },
   {
     id: "iec104-01-startdt-testfr-supervision",
@@ -6666,6 +7153,65 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["las", "correlation", "stratigraphy", "multi-well", "multi-file"],
   },
   {
+    id: "lef-def-01-inv-cell",
+    languageId: "lef-def",
+    title: "Standard Cell Inverter Abstract (LEF)",
+    summary:
+      "Cadence LEF 5.8 technology layer rules (metal1 pitch/width) and INVX1 standard-cell macro abstract with input/output pins.",
+    difficulty: 1,
+    ext: ".lef",
+    primaryFile: "inv.lef",
+    files: {
+      "inv.lef":
+        "# Cadence LEF Standard Cell\nVERSION 5.8 ;\nUNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\nLAYER metal1\n  TYPE ROUTING ;\n  WIDTH 0.14 ;\n  PITCH 0.28 ;\nEND metal1\nMACRO INVX1\n  CLASS CORE ;\n  SIZE 0.56 BY 2.80 ;\n  PIN A\n    DIRECTION INPUT ;\n  END A\n  PIN Y\n    DIRECTION OUTPUT ;\n  END Y\nEND INVX1\nEND LIBRARY\n",
+    },
+    tags: ["lef-def"],
+  },
+  {
+    id: "lef-def-02-top-floorplan",
+    languageId: "lef-def",
+    title: "Top-Level Chip Floorplan (DEF)",
+    summary:
+      "Cadence DEF 5.8 floorplan with DIEAREA bounding box, placed standard-cell COMPONENTS, and signal NETS connectivity.",
+    difficulty: 2,
+    ext: ".def",
+    primaryFile: "chip.def",
+    files: {
+      "chip.def":
+        "VERSION 5.8 ;\nDESIGN mini_alu ;\nUNITS DISTANCE MICRONS 1000 ;\nDIEAREA ( 0 0 ) ( 50000 50000 ) ;\nCOMPONENTS 2 ;\n  - u0 INVX1 + PLACED ( 1000 2000 ) N ;\n  - u1 NAND2X1 + PLACED ( 4000 2000 ) N ;\nEND COMPONENTS\nNETS 1 ;\n  - n_mid ( u0 Y ) ( u1 A ) ;\nEND NETS\nEND DESIGN\n",
+    },
+    tags: ["lef-def"],
+  },
+  {
+    id: "lisp-01-horner-poly",
+    languageId: "lisp",
+    title: "LISP 1.5 Horner Polynomial Evaluation",
+    summary: "Evaluates a quadratic polynomial in Horner's nested form using LISP 1.5 SETQ bindings and DEFUN.",
+    difficulty: 1,
+    ext: ".lsp",
+    primaryFile: "poly.lsp",
+    files: {
+      "poly.lsp":
+        "; LISP 1.5 Horner Polynomial Evaluation\n(SETQ A0 1.5)\n(SETQ A1 -2.0)\n(SETQ A2 0.75)\n(DEFUN EVAL-POLY (X)\n  (+ A0 (* X (+ A1 (* X A2)))))\n",
+    },
+    tags: ["lisp"],
+  },
+  {
+    id: "lisp-02-macsyma-ode",
+    languageId: "lisp",
+    title: "Macsyma Symbolic Harmonic Oscillator ODE",
+    summary:
+      "Formulates a second-order harmonic oscillator differential equation in Macsyma using quoted 'diff and ode2.",
+    difficulty: 2,
+    ext: ".mac",
+    primaryFile: "harmonic.mac",
+    files: {
+      "harmonic.mac":
+        "/* Macsyma Symbolic Differential Equation */\nomega : 2.5;\nz0 : 1.0;\neq : 'diff(x, t, 2) + omega^2 * x = 0;\nsol : ode2(eq, x, t);\n",
+    },
+    tags: ["lisp"],
+  },
+  {
     id: "lps-01-single-pipe-gas-segment",
     languageId: "lps",
     title: "Single-Pipe Steady-State Natural Gas Segment",
@@ -6986,6 +7532,34 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["magicdraw", "cameo", "ev", "multi-file", "mbse"],
   },
   {
+    id: "matlab-01-lorenz-rhs",
+    languageId: "matlab",
+    title: "Lorenz Attractor ODE Right-Hand Side",
+    summary: "Classic 1984 MATLAB M-file function defining the chaotic Lorenz attractor differential system.",
+    difficulty: 1,
+    ext: ".m",
+    primaryFile: "lorenz_rhs.m",
+    files: {
+      "lorenz_rhs.m":
+        "% Classic MATLAB Lorenz ODE Right-Hand Side\nfunction dxdt = lorenz_rhs(t, x)\n  sigma = 10.0;\n  rho = 28.0;\n  beta = 2.6667;\n  dx = sigma * (x2 - x1);\n  dy = x1 * (rho - x3) - x2;\n  dz = x1 * x2 - beta * x3;\n  dxdt = [dx; dy; dz];\nend\n",
+    },
+    tags: ["matlab", "ode", "lorenz"],
+  },
+  {
+    id: "matlab-02-pid-step",
+    languageId: "matlab",
+    title: "Proportional Step Response Script",
+    summary: "Classic MATLAB M-file script iterating a discrete Euler proportional feedback control step.",
+    difficulty: 2,
+    ext: ".m",
+    primaryFile: "pid_step.m",
+    files: {
+      "pid_step.m":
+        "% Classic Control System Script\nwn = 4.0;\nzeta = 0.5;\nkp = 1.8;\ndt = 0.01;\ny = 0.0;\nfor k = 1:100\n  u = kp * (1.0 - y);\n  y = y + dt * u;\nend\n",
+    },
+    tags: ["matlab", "control", "for-loop"],
+  },
+  {
     id: "matpower-01-three-bus-dc-opf",
     languageId: "matpower",
     title: "3-Bus Economic Dispatch DC-OPF",
@@ -7217,6 +7791,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["melcor", "hydrogen", "radionuclides", "rn1", "multi-file"],
   },
   {
+    id: "mimic-01-van-der-pol",
+    languageId: "mimic",
+    title: "Van der Pol Oscillator",
+    summary:
+      "Classic nonlinear relaxation oscillator written in MIDAS/MIMIC operational block cards (CON, PAR, MPY, SUB, INT, FIN, OUT).",
+    difficulty: 1,
+    ext: ".mim",
+    primaryFile: "vanderpol.mim",
+    files: {
+      "vanderpol.mim":
+        "* MIMIC VAN DER POL OSCILLATOR\n  CON(MU, 1.5)\n  PAR(X0, 2.0, Y0, 0.0)\n  DX    X     Y\n  DY1   MPY   X, X\n  DY2   SUB   1.0, DY1\n  DY3   MPY   MU, DY2\n  DY4   MPY   DY3, Y\n  DY    SUB   DY4, X\n  X     INT   DX, X0\n  Y     INT   DY, Y0\n  FIN(T, 20.0)\n  OUT(T, X, Y)\n  END\n",
+    },
+    tags: ["mimic"],
+  },
+  {
+    id: "mimic-02-damped-spring",
+    languageId: "mimic",
+    title: "Damped Spring-Mass System",
+    summary:
+      "Second-order damped harmonic oscillator expressed in MIMIC algebraic equation form with CON, PAR, INT, FIN, HDR, and OUT cards.",
+    difficulty: 2,
+    ext: ".mimic",
+    primaryFile: "spring.mimic",
+    files: {
+      "spring.mimic":
+        "* MIMIC DAMPED SPRING MASS\n  CON(M, 2.0, K, 8.0, C, 0.4)\n  PAR(X0, 1.0, V0, 0.0)\n  XDD = (-C * V - K * X) / M\n  V = INT(XDD, V0)\n  X = INT(V, X0)\n  FIN(T, 10.0)\n  HDR(T, X, V)\n  OUT(T, X, V)\n  END\n",
+    },
+    tags: ["mimic"],
+  },
+  {
     id: "mlxtran-01-iv-bolus-1cmt",
     languageId: "mlxtran",
     title: "Single-Dose One-Compartment IV Bolus PK",
@@ -7383,6 +7987,21 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         '// Simulation script for 5 MW Wind Turbine Drivetrain Package\nloadFile("package.mo");\nsimulate(WindDrivetrain.WindTurbine, startTime=0.0, stopTime=30.0, numberOfIntervals=600, tolerance=1e-6);\nplot({omega_rotor, generator.omega_gen, generator.P_elec});\n',
     },
     tags: ["modelica", "wind-turbine", "drivetrain", "package", "multi-file"],
+  },
+  {
+    id: "modelica-06-pulsatile-cardio-respiratory",
+    languageId: "modelica",
+    title: "Pulsatile Suga-Sagawa Heart & Tidal Lung Mechanics",
+    summary:
+      "Whole-body pulsatile Modelica model coupling time-varying left-ventricular elastance (FMA:7088), diode heart valves, Windkessel aorta (FMA:3734), and tidal lung mechanics (FMA:7195).",
+    difficulty: 3,
+    ext: ".mo",
+    primaryFile: "PulsatileCardioRespiratory.mo",
+    files: {
+      "PulsatileCardioRespiratory.mo":
+        'model PulsatileCardioRespiratory\n  "Time-varying Suga-Sagawa elastance left ventricle, diode valves, Windkessel aorta, and tidal lung mechanics (FMA:7088, FMA:3734, FMA:7195, FMA:13295)"\n\n  // Cardiovascular parameters (Heart FMA:7088, Aorta FMA:3734)\n  parameter Real HR = 72.0 "Heart rate [beats/min]";\n  parameter Real E_min = 0.06 "Diastolic ventricular elastance [mmHg/mL]";\n  parameter Real E_max = 2.50 "End-systolic ventricular elastance [mmHg/mL]";\n  parameter Real V0 = 10.0 "Unstressed ventricular volume [mL]";\n  parameter Real P_LA = 7.8 "Left atrial filling pressure [mmHg]";\n  parameter Real P_ven = 5.0 "Central venous pressure [mmHg]";\n  parameter Real R_mv = 0.008 "Mitral valve resistance [mmHg*s/mL]";\n  parameter Real R_av = 0.015 "Aortic valve resistance [mmHg*s/mL]";\n  parameter Real R_sys = 1.09 "Systemic vascular resistance [mmHg*s/mL]";\n  parameter Real C_art = 1.40 "Arterial compliance [mL/mmHg]";\n\n  // Respiratory parameters (Lung FMA:7195, Diaphragm FMA:13295)\n  parameter Real RR = 14.0 "Respiratory rate [breaths/min]";\n  parameter Real V_FRC = 2.40 "Functional residual capacity [L]";\n  parameter Real V_T = 0.50 "Tidal volume [L]";\n  parameter Real SpO2_mean = 97.8 "Baseline arterial oxygen saturation [%]";\n\n  // Dynamic physiological states\n  Real V_LV(start = 120.0) "Left ventricular volume [mL]";\n  Real P_aorta(start = 82.0) "Aortic root pressure [mmHg]";\n  Real V_lung(start = 2.40) "Total lung gas volume [L]";\n\n  // Algebraic outputs\n  Real phi "Cardiac cycle phase in [0, 1)";\n  Real E_LV "Time-varying ventricular elastance [mmHg/mL]";\n  Real P_LV "Left ventricular pressure [mmHg]";\n  Real Q_mitral "Mitral inflow [mL/s]";\n  Real Q_aorta "Aortic ejection flow [mL/s]";\n  Real Q_sys "Systemic capillary outflow [mL/s]";\n  Real SpO2 "Arterial oxygen saturation [%]";\n\nprotected\n  constant Real pi = 3.141592653589793;\n  Real T_beat;\n  Real act;\n\nequation\n  T_beat = 60.0 / HR;\n  phi = mod(time, T_beat) / T_beat;\n  act = if phi < 0.35 then sin(pi * phi / 0.35) ^ 2 else 0.0;\n  E_LV = E_min + (E_max - E_min) * act;\n  P_LV = E_LV * max(0.0, V_LV - V0);\n\n  Q_mitral = if P_LA > P_LV then (P_LA - P_LV) / R_mv else 0.0;\n  Q_aorta = if P_LV > P_aorta then (P_LV - P_aorta) / R_av else 0.0;\n  Q_sys = (P_aorta - P_ven) / R_sys;\n\n  der(V_LV) = Q_mitral - Q_aorta;\n  der(P_aorta) = (Q_aorta - Q_sys) / C_art;\n  der(V_lung) = (V_T * 0.5) * (2.0 * pi * RR / 60.0) * sin(2.0 * pi * (RR / 60.0) * time);\n\n  SpO2 = SpO2_mean + 0.3 * sin(2.0 * pi * (RR / 60.0) * time);\n\n  annotation(\n    experiment(StartTime = 0, StopTime = 4.0, Interval = 0.002),\n    __modelscript(\n      fmaIds = {"FMA:7088", "FMA:3734", "FMA:7195", "FMA:13295"},\n      coordinateFrame = "threejs"\n    )\n  );\nend PulsatileCardioRespiratory;\n',
+    },
+    tags: ["modelica", "anatomy", "cardiovascular", "respiratory", "windkessel", "fma"],
   },
   {
     id: "modelscript-01-typed-beam-stress",
@@ -8058,6 +8677,21 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["nifti", "segmentation", "neuro-oncology", "registration", "multi-file"],
   },
   {
+    id: "nifti-06-full-body-heart-segmentation",
+    languageId: "nifti",
+    title: "Full-Body Thoracic Heart Segmentation (FMA:7088)",
+    summary:
+      "NIfTI-2 volumetric segmentation header anchored to the full-body thoracic heart origin in RAS+ coordinates for Taubin-smoothed 3D mesh extraction.",
+    difficulty: 3,
+    ext: ".json",
+    primaryFile: "heart_fma7088.nii.json",
+    files: {
+      "heart_fma7088.nii.json":
+        '{\n  "nifti_version": 2,\n  "sizeof_hdr": 540,\n  "magic": "n+2",\n  "descrip": "Full-Body Thoracic Heart Segmentation (FMA:7088, RAS+)",\n  "intent_code": 1002,\n  "dim": [3, 64, 64, 64, 1, 1, 1, 1],\n  "pixdim": [1.0, 2.0, 2.0, 2.0, 1.0, 0.0, 0.0, 0.0],\n  "datatype": "INT16",\n  "scl_slope": 1.0,\n  "scl_inter": 0.0,\n  "qform_code": 1,\n  "sform_code": 1,\n  "quatern_b": 0.0,\n  "quatern_c": 0.0,\n  "quatern_d": 0.0,\n  "qoffset_x": -50.0,\n  "qoffset_y": 20.0,\n  "qoffset_z": 380.0,\n  "srow_x": [2.0, 0.0, 0.0, -50.0],\n  "srow_y": [0.0, 2.0, 0.0, 20.0],\n  "srow_z": [0.0, 0.0, 2.0, 380.0]\n}\n',
+    },
+    tags: ["nifti", "anatomy", "heart", "segmentation", "ras", "fma"],
+  },
+  {
     id: "nmea0183-01-static-gps-fix",
     languageId: "nmea0183",
     title: "Static GPS Position Fix ($GPGGA & $GPRMC)",
@@ -8534,6 +9168,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         'TITLE = "Deepwater Black Oil Subsea Fluid"\nPRESSURE = 20, 50, 100, 200 BAR\nTEMPERATURE = 4, 30, 60, 90 C\nCOLUMNS = PRESSURE, TEMPERATURE, ROG, ROL, VISG, VISL, STG\n20, 4, 17.8, 842.0, 1.22e-5, 0.0031, 0.027\n20, 30, 16.2, 825.0, 1.32e-5, 0.0023, 0.025\n20, 60, 14.7, 804.0, 1.44e-5, 0.0016, 0.022\n20, 90, 13.5, 782.0, 1.56e-5, 0.0012, 0.019\n50, 4, 46.5, 838.0, 1.35e-5, 0.0029, 0.025\n50, 30, 42.1, 820.0, 1.46e-5, 0.0021, 0.023\n50, 60, 37.9, 798.0, 1.59e-5, 0.0015, 0.020\n50, 90, 34.4, 776.0, 1.72e-5, 0.0011, 0.017\n100, 4, 101.2, 830.0, 1.58e-5, 0.0026, 0.022\n100, 30, 91.8, 811.0, 1.71e-5, 0.0019, 0.020\n100, 60, 82.5, 789.0, 1.85e-5, 0.0013, 0.018\n100, 90, 74.6, 767.0, 1.98e-5, 0.0010, 0.015\n200, 4, 210.4, 818.0, 2.05e-5, 0.0022, 0.018\n200, 30, 192.0, 799.0, 2.18e-5, 0.0016, 0.016\n200, 60, 174.5, 777.0, 2.32e-5, 0.0011, 0.014\n200, 90, 159.0, 755.0, 2.45e-5, 0.0008, 0.012\n',
     },
     tags: ["olga", "pvt-table", "restart-ramp", "multi-file", "deepwater"],
+  },
+  {
+    id: "omola-01-thermal-tank",
+    languageId: "omola",
+    title: "First-Order Thermal Tank",
+    summary:
+      "Classic 1989 Lund University OMOLA first-order thermal energy balance using PARAMETER, VARIABLE, EQUATION, and derivative prime notation (T').",
+    difficulty: 1,
+    ext: ".om",
+    primaryFile: "tank.om",
+    files: {
+      "tank.om":
+        "% OMOLA First-Order Thermal Tank\nThermalTank ISA Model;\n  PARAMETER C = 4200.0;\n  PARAMETER G = 12.0;\n  PARAMETER Tamb = 293.15;\n  VARIABLE T, Qin;\n  EQUATION\n    C * T' = Qin - G * (T - Tamb);\n    Qin = 1500.0;\nEND ThermalTank;\n",
+    },
+    tags: ["omola"],
+  },
+  {
+    id: "omola-02-dc-motor",
+    languageId: "omola",
+    title: "Electromechanical DC Motor",
+    summary:
+      "Coupled electrical and mechanical OMOLA model featuring multi-item PARAMETER lists, an Input TERMINAL, and coupled differential equations (i', omega').",
+    difficulty: 2,
+    ext: ".omola",
+    primaryFile: "motor.omola",
+    files: {
+      "motor.omola":
+        "DCMotor ISA Model;\n  PARAMETER R = 1.2, L = 0.05, Kt = 0.8, J = 0.02, B = 0.01;\n  TERMINAL Vin ISA Input;\n  VARIABLE i, omega;\n  EQUATION\n    L * i' = Vin - R * i - Kt * omega;\n    J * omega' = Kt * i - B * omega;\nEND DCMotor;\n",
+    },
+    tags: ["omola"],
   },
   {
     id: "oneliner-01-radial-short-circuit",
@@ -9030,6 +9694,21 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["opensim", "gait10dof18musc", "inverse-kinematics", "mocap", "multi-file"],
   },
   {
+    id: "opensim-06-full-body-walking-gait",
+    languageId: "opensim",
+    title: "Full-Body Bilateral Walking Gait Rig",
+    summary:
+      "12-body bilateral musculoskeletal OpenSim 4.x walking model with pelvis progression, hip/knee/ankle joints, arm swing, and bilateral Hill-type leg muscles.",
+    difficulty: 3,
+    ext: ".osim",
+    primaryFile: "full_body_walking.osim",
+    files: {
+      "full_body_walking.osim":
+        '<?xml version="1.0" encoding="UTF-8" ?>\n<OpenSimDocument Version="40000">\n  <Model name="human_full_body_walking">\n    <gravity>0 -9.80665 0</gravity>\n    <BodySet>\n      <objects>\n        <Body name="pelvis">\n          <mass>11.777</mass>\n          <mass_center>-0.0707 0 0</mass_center>\n          <inertia>0.1028 0.0871 0.0579 0 0 0</inertia>\n        </Body>\n        <Body name="torso">\n          <mass>34.236</mass>\n          <mass_center>-0.03 0.32 0</mass_center>\n          <inertia>1.4745 0.7555 1.4314 0 0 0</inertia>\n        </Body>\n        <Body name="femur_r">\n          <mass>9.301</mass>\n          <mass_center>0 -0.17 0</mass_center>\n          <inertia>0.1339 0.0351 0.1412 0 0 0</inertia>\n        </Body>\n        <Body name="tibia_r">\n          <mass>3.707</mass>\n          <mass_center>0 -0.1867 0</mass_center>\n          <inertia>0.0504 0.0051 0.0511 0 0 0</inertia>\n        </Body>\n        <Body name="foot_r">\n          <mass>1.25</mass>\n          <mass_center>0.08 -0.02 0</mass_center>\n          <inertia>0.0014 0.0039 0.0041 0 0 0</inertia>\n        </Body>\n        <Body name="femur_l">\n          <mass>9.301</mass>\n          <mass_center>0 -0.17 0</mass_center>\n          <inertia>0.1339 0.0351 0.1412 0 0 0</inertia>\n        </Body>\n        <Body name="tibia_l">\n          <mass>3.707</mass>\n          <mass_center>0 -0.1867 0</mass_center>\n          <inertia>0.0504 0.0051 0.0511 0 0 0</inertia>\n        </Body>\n        <Body name="foot_l">\n          <mass>1.25</mass>\n          <mass_center>0.08 -0.02 0</mass_center>\n          <inertia>0.0014 0.0039 0.0041 0 0 0</inertia>\n        </Body>\n        <Body name="humerus_r">\n          <mass>2.03</mass>\n          <mass_center>0 -0.14 0</mass_center>\n          <inertia>0.015 0.004 0.014 0 0 0</inertia>\n        </Body>\n        <Body name="forearm_r">\n          <mass>1.55</mass>\n          <mass_center>0 -0.12 0</mass_center>\n          <inertia>0.011 0.002 0.011 0 0 0</inertia>\n        </Body>\n        <Body name="humerus_l">\n          <mass>2.03</mass>\n          <mass_center>0 -0.14 0</mass_center>\n          <inertia>0.015 0.004 0.014 0 0 0</inertia>\n        </Body>\n        <Body name="forearm_l">\n          <mass>1.55</mass>\n          <mass_center>0 -0.12 0</mass_center>\n          <inertia>0.011 0.002 0.011 0 0 0</inertia>\n        </Body>\n      </objects>\n    </BodySet>\n    <JointSet>\n      <objects>\n        <CustomJoint name="ground_pelvis">\n          <socket_parent_frame>ground</socket_parent_frame>\n          <socket_child_frame>pelvis</socket_child_frame>\n          <coordinates>\n            <Coordinate name="pelvis_tx">\n              <motion_type>translational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-100 100</range>\n              <clamped>false</clamped>\n              <locked>false</locked>\n            </Coordinate>\n            <Coordinate name="pelvis_ty">\n              <motion_type>translational</motion_type>\n              <default_value>0.95</default_value>\n              <range>0.0 2.0</range>\n              <clamped>false</clamped>\n              <locked>false</locked>\n            </Coordinate>\n            <Coordinate name="pelvis_tilt">\n              <motion_type>rotational</motion_type>\n              <default_value>-0.05</default_value>\n              <range>-1.57 1.57</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </CustomJoint>\n        <PinJoint name="back">\n          <socket_parent_frame>pelvis</socket_parent_frame>\n          <socket_child_frame>torso</socket_child_frame>\n          <location_in_parent>-0.1007 0.0815 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="lumbar_extension">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-1.57 1.57</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="hip_r">\n          <socket_parent_frame>pelvis</socket_parent_frame>\n          <socket_child_frame>femur_r</socket_child_frame>\n          <location_in_parent>-0.0707 -0.0661 0.0835</location_in_parent>\n          <coordinates>\n            <Coordinate name="hip_flexion_r">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-0.52 2.09</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="knee_r">\n          <socket_parent_frame>femur_r</socket_parent_frame>\n          <socket_child_frame>tibia_r</socket_child_frame>\n          <location_in_parent>0 -0.396 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="knee_angle_r">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-2.09 0.17</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="ankle_r">\n          <socket_parent_frame>tibia_r</socket_parent_frame>\n          <socket_child_frame>foot_r</socket_child_frame>\n          <location_in_parent>0 -0.43 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="ankle_angle_r">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-0.87 0.87</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="hip_l">\n          <socket_parent_frame>pelvis</socket_parent_frame>\n          <socket_child_frame>femur_l</socket_child_frame>\n          <location_in_parent>-0.0707 -0.0661 -0.0835</location_in_parent>\n          <coordinates>\n            <Coordinate name="hip_flexion_l">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-0.52 2.09</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="knee_l">\n          <socket_parent_frame>femur_l</socket_parent_frame>\n          <socket_child_frame>tibia_l</socket_child_frame>\n          <location_in_parent>0 -0.396 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="knee_angle_l">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-2.09 0.17</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="ankle_l">\n          <socket_parent_frame>tibia_l</socket_parent_frame>\n          <socket_child_frame>foot_l</socket_child_frame>\n          <location_in_parent>0 -0.43 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="ankle_angle_l">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-0.87 0.87</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="shoulder_r">\n          <socket_parent_frame>torso</socket_parent_frame>\n          <socket_child_frame>humerus_r</socket_child_frame>\n          <location_in_parent>0.0 0.42 0.20</location_in_parent>\n          <coordinates>\n            <Coordinate name="arm_flex_r">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-1.57 2.61</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="elbow_r">\n          <socket_parent_frame>humerus_r</socket_parent_frame>\n          <socket_child_frame>forearm_r</socket_child_frame>\n          <location_in_parent>0 -0.29 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="elbow_flex_r">\n              <motion_type>rotational</motion_type>\n              <default_value>0.35</default_value>\n              <range>0.0 2.61</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="shoulder_l">\n          <socket_parent_frame>torso</socket_parent_frame>\n          <socket_child_frame>humerus_l</socket_child_frame>\n          <location_in_parent>0.0 0.42 -0.20</location_in_parent>\n          <coordinates>\n            <Coordinate name="arm_flex_l">\n              <motion_type>rotational</motion_type>\n              <default_value>0.0</default_value>\n              <range>-1.57 2.61</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n        <PinJoint name="elbow_l">\n          <socket_parent_frame>humerus_l</socket_parent_frame>\n          <socket_child_frame>forearm_l</socket_child_frame>\n          <location_in_parent>0 -0.29 0</location_in_parent>\n          <coordinates>\n            <Coordinate name="elbow_flex_l">\n              <motion_type>rotational</motion_type>\n              <default_value>0.35</default_value>\n              <range>0.0 2.61</range>\n              <clamped>true</clamped>\n              <locked>false</locked>\n            </Coordinate>\n          </coordinates>\n        </PinJoint>\n      </objects>\n    </JointSet>\n    <ForceSet>\n      <objects>\n        <Thelen2003Muscle name="rect_fem_r">\n          <max_isometric_force>1169.0</max_isometric_force>\n          <optimal_fiber_length>0.114</optimal_fiber_length>\n          <tendon_slack_length>0.31</tendon_slack_length>\n          <pennation_angle_at_optimal>0.087</pennation_angle_at_optimal>\n          <activation_time_constant>0.01</activation_time_constant>\n          <deactivation_time_constant>0.04</deactivation_time_constant>\n          <max_contraction_velocity>10.0</max_contraction_velocity>\n          <GeometryPath>\n            <PathPointSet>\n              <objects>\n                <PathPoint name="rf_r_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.03 -0.03 0.09</location></PathPoint>\n                <PathPoint name="rf_r_2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0.04 -0.04 0.0</location></PathPoint>\n              </objects>\n            </PathPointSet>\n          </GeometryPath>\n        </Thelen2003Muscle>\n        <Thelen2003Muscle name="rect_fem_l">\n          <max_isometric_force>1169.0</max_isometric_force>\n          <optimal_fiber_length>0.114</optimal_fiber_length>\n          <tendon_slack_length>0.31</tendon_slack_length>\n          <pennation_angle_at_optimal>0.087</pennation_angle_at_optimal>\n          <activation_time_constant>0.01</activation_time_constant>\n          <deactivation_time_constant>0.04</deactivation_time_constant>\n          <max_contraction_velocity>10.0</max_contraction_velocity>\n          <GeometryPath>\n            <PathPointSet>\n              <objects>\n                <PathPoint name="rf_l_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.03 -0.03 -0.09</location></PathPoint>\n                <PathPoint name="rf_l_2"><socket_parent_frame>/bodyset/tibia_l</socket_parent_frame><location>0.04 -0.04 0.0</location></PathPoint>\n              </objects>\n            </PathPointSet>\n          </GeometryPath>\n        </Thelen2003Muscle>\n        <Thelen2003Muscle name="bicep_fem_lh_r">\n          <max_isometric_force>896.0</max_isometric_force>\n          <optimal_fiber_length>0.109</optimal_fiber_length>\n          <tendon_slack_length>0.326</tendon_slack_length>\n          <pennation_angle_at_optimal>0.0</pennation_angle_at_optimal>\n          <activation_time_constant>0.01</activation_time_constant>\n          <deactivation_time_constant>0.04</deactivation_time_constant>\n          <max_contraction_velocity>10.0</max_contraction_velocity>\n          <GeometryPath>\n            <PathPointSet>\n              <objects>\n                <PathPoint name="bf_r_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.12 -0.10 0.07</location></PathPoint>\n                <PathPoint name="bf_r_2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>-0.02 -0.05 0.03</location></PathPoint>\n              </objects>\n            </PathPointSet>\n          </GeometryPath>\n        </Thelen2003Muscle>\n        <Thelen2003Muscle name="bicep_fem_lh_l">\n          <max_isometric_force>896.0</max_isometric_force>\n          <optimal_fiber_length>0.109</optimal_fiber_length>\n          <tendon_slack_length>0.326</tendon_slack_length>\n          <pennation_angle_at_optimal>0.0</pennation_angle_at_optimal>\n          <activation_time_constant>0.01</activation_time_constant>\n          <deactivation_time_constant>0.04</deactivation_time_constant>\n          <max_contraction_velocity>10.0</max_contraction_velocity>\n          <GeometryPath>\n            <PathPointSet>\n              <objects>\n                <PathPoint name="bf_l_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.12 -0.10 -0.07</location></PathPoint>\n                <PathPoint name="bf_l_2"><socket_parent_frame>/bodyset/tibia_l</socket_parent_frame><location>-0.02 -0.05 -0.03</location></PathPoint>\n              </objects>\n            </PathPointSet>\n          </GeometryPath>\n        </Thelen2003Muscle>\n        <Thelen2003Muscle name="gastroc_r">\n          <max_isometric_force>1558.0</max_isometric_force>\n          <optimal_fiber_length>0.06</optimal_fiber_length>\n          <tendon_slack_length>0.39</tendon_slack_length>\n          <pennation_angle_at_optimal>0.29</pennation_angle_at_optimal>\n          <activation_time_constant>0.01</activation_time_constant>\n          <deactivation_time_constant>0.04</deactivation_time_constant>\n          <max_contraction_velocity>10.0</max_contraction_velocity>\n          <GeometryPath>\n            <PathPointSet>\n              <objects>\n                <PathPoint name="gas_r_1"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>-0.02 -0.37 0.0</location></PathPoint>\n                <PathPoint name="gas_r_2"><socket_parent_frame>/bodyset/foot_r</socket_parent_frame><location>-0.03 0.03 0.0</location></PathPoint>\n              </objects>\n            </PathPointSet>\n          </GeometryPath>\n        </Thelen2003Muscle>\n        <Thelen2003Muscle name="gastroc_l">\n          <max_isometric_force>1558.0</max_isometric_force>\n          <optimal_fiber_length>0.06</optimal_fiber_length>\n          <tendon_slack_length>0.39</tendon_slack_length>\n          <pennation_angle_at_optimal>0.29</pennation_angle_at_optimal>\n          <activation_time_constant>0.01</activation_time_constant>\n          <deactivation_time_constant>0.04</deactivation_time_constant>\n          <max_contraction_velocity>10.0</max_contraction_velocity>\n          <GeometryPath>\n            <PathPointSet>\n              <objects>\n                <PathPoint name="gas_l_1"><socket_parent_frame>/bodyset/femur_l</socket_parent_frame><location>-0.02 -0.37 0.0</location></PathPoint>\n                <PathPoint name="gas_l_2"><socket_parent_frame>/bodyset/foot_l</socket_parent_frame><location>-0.03 0.03 0.0</location></PathPoint>\n              </objects>\n            </PathPointSet>\n          </GeometryPath>\n        </Thelen2003Muscle>\n      </objects>\n    </ForceSet>\n  </Model>\n</OpenSimDocument>\n',
+    },
+    tags: ["opensim", "full-body", "anatomy", "walking", "gait", "fma"],
+  },
+  {
     id: "optical-01-smf28-otdr-trace",
     languageId: "optical",
     title: "Single-Span SMF-28 OTDR Trace (.sor)",
@@ -9107,6 +9786,35 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "Map\u0000�\u0000f\u0000\u0000\u0000\u0006\u0000GenParams\u0000d\u0000�\u0000\u0000\u0000SupParams\u0000d\u0000X\u0000\u0000\u0000FxdParams\u0000d\u0000:\u0000\u0000\u0000DataPts\u0000d\u00000\u0003\u0000\u0000KeyEvents\u0000d\u0000N\u0000\u0000\u0000Cksum\u0000d\u0000\b\u0000\u0000\u0000GenParams\u0000ENSPAN-BC-TRUNK\u0000F01\u0000G.65\u000e\u0006ROADM-B\u0000ROADM-C\u0000OSP-SMF28-48F\u0000BCModelScript Optical Lab\u0000Synthesized Telcordia GR-196 v2.0 OTDR trace\u0000SupParams\u0000ModelScript Photonics\u0000ANS-OTDR-5000\u0000SN-2026-001\u0000SM-1550-HD\u0000MOD-1550-04\u0000v4.2.0\u0000FxdParams\u0000@|\u0005kkm�<\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000d\u0000��\u001e\u0000�\u0001\u0000\u0000�=\u0002\u0000��\u0000 \u0000\u0000\u000f\u0000\u0000�\u0004\u0000�\u0000\u0000\u0000DataPts\u0000�\u0001\u0000\u0000\u0001\u0000�\u0003$|\u0014|\u0004|�{�{�{�{�{�{�{�{t{d{T{D{4{${\u0014{\u0004{�z�z�z�z�z�z�z�ztzdzTzDz4z$z\u0014z\u0004z�y�y�y�y�y�y�y�ytydyTyDy4y$y\u0014y\u0004y�x�x�x�x�x�x�x�xtxdxTxDx4x$x\u0014x\u0004x�w�w�w�w�w�w�w�wtwdwTwDw4w$w\u0014w\u0004w�v�v�v�v�v�v�v�vtvdvTvDv4v$v\u0014v\u0004v�u�u�u�u�u�u�u�utuduTuDu4u$u\u0014u\u0004u�t�t�t�t�t�t�t�tttdtTtDt4t$t\u0014t\u0004t�s�s�s�s�s�s�s�stsdsTsDs4s$s\u0014s\u0004s�r�r�r�r�r�r�r�rtrdrTrDr4r$r\u0014r\u0004r�q�q�q�q�q�q�q�qtqdqTqDq4q$q\u0014q\u0004q�p�p�p�p�p�p�p�ptpdpTpDp4p$p\u0014p\u0004p�o�o�o�o�o�o�o�otodoToDo4o$o\u0014o\u0004o�n�n�n�n�n�n�n�ntndnTnDn4n$n\u0014n\u0004n�m�m�m�m�m�m�m�mtmdmTmDm4m$m\u0014m\u0004m�l�l�l�l�l�l�l�ltldlTlDl4l$l\u0014l\u0004l�k�k�k�k�k�k�k�ktkdkTkDk4k$k\u0014k\u0004k�j�j�j�j�j�j�j�jtjdjTjDj4j$j\u0014j\u0004j�i�i�i�i�i�i�i�itidiTiDi4i$i\u0014i\u0004i�h�h�h�h�h�h�h�hthdhThDh4h$h\u0014h\u0004h�g�g�g�g�g�g�g�gtgdgTgDg4g$g\u0014g\u0004g�f�f�f�f�f�f�f�ftfdfTfDf4f$f\u0014f\u0004f�e�e�e�e�e�e�e�etedeTeDe4e$e\u0014e\u0004e�d�d�d�d�d�d�d�dtdddTdDd4d$d\u0014d\u0004d�c�c�c�c�c�c�c�ctcdcTcDc4cKeyEvents\u0000\u0002\u0000\u0001\u0000\u0000\u0000\u0000\u0000�\u0000�\u0000PL19992P�\u0000\u0000\u0000Site B ODF\u0000\u0002\u0000x�/\u0000�\u0000�\u0007Њ29992P�\u0019\u0000\u0000Site C ODF\u0000Cksum\u0000�\u0010",
     },
     tags: ["optical", "openroadm", "sor", "otdr", "multi-file"],
+  },
+  {
+    id: "origen-01-u235-burnup",
+    languageId: "origen",
+    title: "U-235 PWR Burnup and 10-Year Decay",
+    summary:
+      "Pressurized water reactor (PWR) LEU fuel irradiation and 10-year spent-fuel cooling deck in ORNL ORIGEN2 (TIT, BAS, LIB, INP, IRP, DEC, OUT, END).",
+    difficulty: 1,
+    ext: ".ori",
+    primaryFile: "u235.ori",
+    files: {
+      "u235.ori":
+        "TIT  U-235 PWR Burnup and 10-Year Decay\nBAS  1.0 Metric Ton Initial Heavy Metal\nLIB  0 1 2 3 204 205 206 0 1 0\nINP  1 1 0 0 1 1\n922350 35000.0\n922380 965000.0\nIRP  300.0 37.5 1 2 4 2\nDEC  3650.0 2 3 4 2\nOUT  3 1 0 0\nEND\n",
+    },
+    tags: ["origen"],
+  },
+  {
+    id: "origen-02-co60-decay",
+    languageId: "origen",
+    title: "Co-60 Isotope Decay",
+    summary:
+      "Single-half-life (1925 days / 5.27 years) radioactive decay of Cobalt-60 (ZAI 270600) modeled as a Bateman decay deck in ORNL ORIGEN2.",
+    difficulty: 2,
+    ext: ".o2",
+    primaryFile: "co60.o2",
+    files: {
+      "co60.o2": "TIT  Co-60 Isotope Decay\nDEC  1925.0 1 2 4 0\n270600 100.0\nOUT  1 1 0 0\nEND\n",
+    },
+    tags: ["origen"],
   },
   {
     id: "oscal-01-security-control-catalog",
@@ -9279,6 +9987,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["owl2", "digital-twin", "fault-diagnosis", "sparql", "multi-file"],
   },
   {
+    id: "palasm-01-pal16l8-decoder",
+    languageId: "palasm",
+    title: "PAL16L8 Address Decoder",
+    summary:
+      "Classic PALASM2 combinational address decoder generating active-low RAM and ROM chip-select signals on a PAL16L8.",
+    difficulty: 1,
+    ext: ".pal",
+    primaryFile: "decoder.pal",
+    files: {
+      "decoder.pal":
+        "; PALASM2 Address Decoder for PAL16L8\nCHIP DECODER PAL16L8\nPIN 1 A15\nPIN 2 A14\nPIN 3 A13\nPIN 19 /CS_RAM\nPIN 18 /CS_ROM\nEQUATIONS\n/CS_RAM = A15 * /A14\n/CS_ROM = /A15 * /A14 * /A13\n",
+    },
+    tags: ["palasm"],
+  },
+  {
+    id: "palasm-02-abel-counter",
+    languageId: "palasm",
+    title: "2-Bit Synchronous ABEL Counter",
+    summary:
+      "Data I/O ABEL registered 2-bit binary synchronous counter using ISTYPE 'reg' outputs and D-flip-flop (:=) equations.",
+    difficulty: 2,
+    ext: ".abl",
+    primaryFile: "counter.abl",
+    files: {
+      "counter.abl":
+        "MODULE counter2\nTITLE '2-bit synchronous counter'\nCLK, RST PIN 1, 2;\nQ0, Q1 PIN 19, 18 ISTYPE 'reg';\nEQUATIONS\nQ0 := !RST & !Q0;\nQ1 := !RST & (Q1 $ Q0);\nEND\n",
+    },
+    tags: ["palasm"],
+  },
+  {
     id: "pdb-01-agv-tripeptide",
     languageId: "pdb",
     title: "Alanine-Glycine-Valine Tripeptide",
@@ -9357,6 +10095,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["pdb", "protein-ligand", "docking", "binding-affinity", "multi-file"],
   },
   {
+    id: "pds3-01-viking-image",
+    languageId: "pds3",
+    title: "Viking Orbiter 1 Mars Image Label",
+    summary:
+      "Planetary Data System (PDS3) ODL detached/attached label describing a Viking Orbiter 1 Mars image frame, spacecraft slant geometry, and raster dimensions.",
+    difficulty: 1,
+    ext: ".lbl",
+    primaryFile: "viking.lbl",
+    files: {
+      "viking.lbl":
+        "PDS_VERSION_ID = PDS3\nRECORD_TYPE = FIXED_LENGTH\nRECORD_BYTES = 1204\nTARGET_NAME = MARS\nSPACECRAFT_NAME = VIKING_ORBITER_1\nSLANT_DISTANCE = 1850.5 <KM>\nEXPOSURE_DURATION = 0.045 <S>\nOBJECT = IMAGE\n  LINES = 1056\n  LINE_SAMPLES = 1204\n  SAMPLE_BITS = 8\nEND_OBJECT = IMAGE\nEND\n",
+    },
+    tags: ["pds3", "viking", "mars", "imagery"],
+  },
+  {
+    id: "pds3-02-mgs-mola",
+    languageId: "pds3",
+    title: "Mars Global Surveyor MOLA Calibration",
+    summary:
+      "PDS3 ODL instrument label for the Mars Orbiter Laser Altimeter (MOLA) recording spacecraft orbital altitude and laser calibration parameters.",
+    difficulty: 2,
+    ext: ".odl",
+    primaryFile: "mola.odl",
+    files: {
+      "mola.odl":
+        "PDS_VERSION_ID = PDS3\nINSTRUMENT_ID = MOLA\nSPACECRAFT_ALTITUDE = 378.2 <KM>\nGROUP = CALIBRATION\n  LASER_WAVELENGTH = 1064.0 <NM>\n  PULSE_RATE = 10.0 <HZ>\nEND_GROUP = CALIBRATION\nEND\n",
+    },
+    tags: ["pds3", "mola", "lidar", "calibration"],
+  },
+  {
     id: "phreeqc-01-seawater-speciation",
     languageId: "phreeqc",
     title: "Seawater Aqueous Speciation and Saturation Indices",
@@ -9432,6 +10200,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "# Custom Geothermal Mineral Thermodynamic Database\nPHASES\nQuartz\n    SiO2 + 2 H2O = H4SiO4\n    log_k       -3.98\n    delta_h     5.99 kcal\nSiO2(a)\n    SiO2 + 2 H2O = H4SiO4\n    log_k       -2.71\n    delta_h     3.34 kcal\nCalcite\n    CaCO3 = CO3-2 + Ca+2\n    log_k       -8.48\n    delta_h     -2.297 kcal\nEND\n",
     },
     tags: ["phreeqc", "geothermal", "silica-scaling", "thermodynamics", "multi-file"],
+  },
+  {
+    id: "plankalkul-01-max-of-two",
+    languageId: "plankalkul",
+    title: "Plankalkul Maximum of Two Values",
+    summary:
+      "Computes the maximum of two 16-bit inputs V0 and V1 into result R0 using guarded Plankalkul conditional arrows.",
+    difficulty: 1,
+    ext: ".pk",
+    primaryFile: "max2.pk",
+    files: {
+      "max2.pk":
+        "# Konrad Zuse Plankalkul (linearized)\nP1 max2(V0[:S1.16], V1[:S1.16]) => R0[:S1.16]\n  W\n  (V0 > V1) -> V0 => R0\n  (V0 <= V1) -> V1 => R0\nFin\n",
+    },
+    tags: ["plankalkul"],
+  },
+  {
+    id: "plankalkul-02-factorial",
+    languageId: "plankalkul",
+    title: "Plankalkul Iterative Factorial",
+    summary:
+      "Computes V0! in Plankalkul using intermediate variables Z0 and Z1 inside a counted W(V0) repetition block.",
+    difficulty: 2,
+    ext: ".plk",
+    primaryFile: "fact.plk",
+    files: {
+      "fact.plk":
+        "P2 factorial(V0[:S1.16]) => R0[:S1.16]\n  1 => Z0\n  1 => Z1\n  W(V0) [ Z0 * Z1 => Z0; Z1 + 1 => Z1 ]\n  Z0 => R0\nFin\n",
+    },
+    tags: ["plankalkul"],
   },
   {
     id: "plcopen-01-motor-seal-in-latch",
@@ -10709,6 +11507,35 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["rtds", "microgrid", "closed-loop-hil", "relay-testing", "multi-file"],
   },
   {
+    id: "sap-01-cantilever-beam",
+    languageId: "sap",
+    title: "Cantilever Beam (.s2k)",
+    summary:
+      "5 m steel cantilever beam in SAP2000 text input format with joint coordinates, frame connectivity, and elastic material properties.",
+    difficulty: 1,
+    ext: ".s2k",
+    primaryFile: "cantilever.s2k",
+    files: {
+      "cantilever.s2k":
+        '$ SAP2000 Text Input Model\nTABLE:  "PROGRAM CONTROL"\n   ProgramName=SAP2000   CurrUnits="KN, m, C"\n\nTABLE:  "JOINT COORDINATES"\n   Joint=1   XorR=0   Y=0   Z=0\n   Joint=2   XorR=5   Y=0   Z=0\n\nTABLE:  "CONNECTIVITY - FRAME"\n   Frame=1   JointI=1   JointJ=2\n\nTABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"\n   Material=STEEL   E1=2.0E8   U12=0.3\nEND TABLE DATA\n',
+    },
+    tags: ["sap"],
+  },
+  {
+    id: "sap-02-two-story-frame",
+    languageId: "sap",
+    title: "Portal Frame (.sap)",
+    summary: "6 m x 3.5 m structural portal frame with four joints and three connected beam-column frame elements.",
+    difficulty: 2,
+    ext: ".sap",
+    primaryFile: "frame.sap",
+    files: {
+      "frame.sap":
+        'TABLE:  "JOINT COORDINATES"\n   Joint=1   XorR=0   Y=0   Z=0\n   Joint=2   XorR=0   Y=0   Z=3.5\n   Joint=3   XorR=6   Y=0   Z=3.5\n   Joint=4   XorR=6   Y=0   Z=0\n\nTABLE:  "CONNECTIVITY - FRAME"\n   Frame=1   JointI=1   JointJ=2\n   Frame=2   JointI=2   JointJ=3\n   Frame=3   JointI=3   JointJ=4\nEND TABLE DATA\n',
+    },
+    tags: ["sap"],
+  },
+  {
     id: "sbml-01-reversible-isomerization",
     languageId: "sbml",
     title: "First-Order Reversible Isomerization",
@@ -11110,6 +11937,65 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         '<?xml version="1.0" encoding="UTF-8"?>\n<SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">\n  <Header id="DIGI_SUB_400_SSD" version="1.0" revision="1.0" toolID="Editor"/>\n  <Substation name="DIGI_SUB_400" desc="400 kV Primary Specification">\n    <VoltageLevel name="VL_400">\n      <Voltage unit="V" multiplier="k">400.0</Voltage>\n      <Bay name="BAY_T1">\n        <ConductingEquipment name="QA1" type="CBR" desc="400 kV Breaker">\n          <Terminal name="T1" connectivityNode="DIGI_SUB_400/VL_400/BAY_T1/CN1"/>\n          <Terminal name="T2" connectivityNode="DIGI_SUB_400/VL_400/BAY_T1/CN2"/>\n        </ConductingEquipment>\n        <ConnectivityNode name="CN1" pathName="DIGI_SUB_400/VL_400/BAY_T1/CN1"/>\n        <ConnectivityNode name="CN2" pathName="DIGI_SUB_400/VL_400/BAY_T1/CN2"/>\n      </Bay>\n    </VoltageLevel>\n  </Substation>\n</SCL>\n',
     },
     tags: ["scl", "sampled-values", "goose", "merging-unit", "multi-file"],
+  },
+  {
+    id: "scpi-01-dmm-sweep",
+    languageId: "scpi",
+    title: "Automated DMM Bench Sweep",
+    summary:
+      "IEEE-488.2 reset and clear sequence configuring a programmable DC voltage source, current compliance limit, and digital multimeter measurement.",
+    difficulty: 1,
+    ext: ".scpi",
+    primaryFile: "sweep.scpi",
+    files: {
+      "sweep.scpi":
+        "# SCPI Automated Bench Test\n*RST\n*CLS\n:SOURce:VOLTage 5.0\n:SOURce:CURRent:LIMit 0.5\n:CONFigure:VOLTage:DC 10, 0.001\n:TRIGger:SOURce IMMediate\n:MEASure:VOLTage:DC?\n*OPC?\n",
+    },
+    tags: ["scpi", "ieee-488.2", "gpib", "dmm"],
+  },
+  {
+    id: "scpi-02-scope-capture",
+    languageId: "scpi",
+    title: "Oscilloscope Edge-Triggered Capture",
+    summary:
+      "GPIB oscilloscope acquisition sequence setting horizontal timebase scale, channel 1 vertical sensitivity, edge trigger level, and waveform digitization.",
+    difficulty: 2,
+    ext: ".gpib",
+    primaryFile: "scope.gpib",
+    files: {
+      "scope.gpib": "*IDN?\n:TIMebase:SCALe 0.001\n:CHANnel1:SCALe 2.0\n:TRIGger:EDGE:LEVel 1.25\n:DIGitize CHANnel1\n",
+    },
+    tags: ["scpi", "gpib", "oscilloscope", "trigger"],
+  },
+  {
+    id: "sdf-01-alu-timing",
+    languageId: "sdf",
+    title: "ALU NAND2X1 Combinational Timing",
+    summary:
+      "IEEE 1497 SDF 3.0 back-annotated absolute IOPATH rise/fall delay triples for a NAND2X1 gate inside alu_core.",
+    difficulty: 1,
+    ext: ".sdf",
+    primaryFile: "alu.sdf",
+    files: {
+      "alu.sdf":
+        '(DELAYFILE\n  (SDFVERSION "3.0")\n  (DESIGN "alu_core")\n  (TIMESCALE 1ns)\n  (CELL\n    (CELLTYPE "NAND2X1")\n    (INSTANCE u_nand0)\n    (DELAY\n      (ABSOLUTE\n        (IOPATH A Y (0.12:0.15:0.19) (0.11:0.14:0.18))\n        (IOPATH B Y (0.13:0.16:0.20) (0.12:0.15:0.19))\n      )\n    )\n  )\n)\n',
+    },
+    tags: ["sdf"],
+  },
+  {
+    id: "sdf-02-dff-setup-hold",
+    languageId: "sdf",
+    title: "Flip-Flop Setup & Hold Timing Checks",
+    summary:
+      "IEEE 1497 SDF 3.0 clock-to-Q propagation delays and synchronous posedge SETUP/HOLD timing checks for a DFFPOSX1 register.",
+    difficulty: 2,
+    ext: ".sdf3",
+    primaryFile: "dff.sdf3",
+    files: {
+      "dff.sdf3":
+        '(DELAYFILE\n  (SDFVERSION "3.0")\n  (DESIGN "regfile")\n  (TIMESCALE 1ps)\n  (CELL\n    (CELLTYPE "DFFPOSX1")\n    (INSTANCE u_reg0)\n    (DELAY\n      (ABSOLUTE\n        (IOPATH CLK Q (110:140:180) (120:150:190))\n      )\n    )\n    (TIMINGCHECK\n      (SETUP D (posedge CLK) (45:55:70))\n      (HOLD D (posedge CLK) (15:20:30))\n    )\n  )\n)\n',
+    },
+    tags: ["sdf"],
   },
   {
     id: "sdl-01-ping-pong-protocol",
@@ -11665,6 +12551,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["simscript", "supply-chain", "logistics", "multi-echelon", "multi-file"],
   },
   {
+    id: "simula67-01-single-server-queue",
+    languageId: "simula67",
+    title: "Single-Server Queue (M/M/1)",
+    summary:
+      "Classic SIMULA 67 discrete-event M/M/1 queueing model using PROCESS CLASS Customer, ACTIVATE NEW, and HOLD.",
+    difficulty: 1,
+    ext: ".sim67",
+    primaryFile: "queue.sim67",
+    files: {
+      "queue.sim67":
+        "SIMULATION BEGIN\n  COMMENT M/M/1 Discrete-Event Queue in SIMULA 67;\n  REAL arrival_rate, service_rate, util;\n  INTEGER queue_len;\n  arrival_rate := 0.8;\n  service_rate := 1.0;\n  util := arrival_rate / service_rate;\n  PROCESS CLASS Customer;\n  BEGIN\n    HOLD(1.25);\n  END;\n  ACTIVATE NEW Customer AT 0.0;\n  HOLD(100.0);\nEND;\n",
+    },
+    tags: ["simula67"],
+  },
+  {
+    id: "simula67-02-predator-prey-process",
+    languageId: "simula67",
+    title: "Object-Oriented Reactor Process",
+    summary:
+      "SIMULA 67 class encapsulation, typed REF(Reactor) pointers, :- reference assignment, and INSPECT DO attribute access.",
+    difficulty: 2,
+    ext: ".sim67",
+    primaryFile: "process.sim67",
+    files: {
+      "process.sim67":
+        "SIMULATION BEGIN\n  CLASS Reactor;\n  BEGIN\n    REAL temp, coolant_flow, gain;\n    temp := 300.0;\n    coolant_flow := 2.5;\n    gain := 0.15;\n    HOLD(10.0);\n  END;\n  REF(Reactor) r1;\n  r1 :- NEW Reactor;\n  INSPECT r1 DO temp := 325.0;\nEND;\n",
+    },
+    tags: ["simula67"],
+  },
+  {
     id: "simulink-01-first-order-lag",
     languageId: "simulink",
     title: "Step-Driven First-Order Lag System",
@@ -12145,6 +13061,36 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["spice", "buck-converter", "mosfet", "smps", "multi-file"],
   },
   {
+    id: "spice-kernels-01-earth-pck",
+    languageId: "spice-kernels",
+    title: "Earth Planetary Constants Kernel (PCK)",
+    summary:
+      "NASA JPL SPICE Text PCK defining Earth's gravitational parameter GM, triaxial ellipsoid radii, and J2 zonal harmonic.",
+    difficulty: 1,
+    ext: ".tpc",
+    primaryFile: "earth.tpc",
+    files: {
+      "earth.tpc":
+        "KPL/PCK\nEarth Planetary Constants Kernel\n\\begindata\nBODY399_GM = ( 398600.435436 )\nBODY399_RADII = ( 6378.1366 6378.1366 6356.7519 )\nBODY399_J2 = ( 1.0826269e-3 )\n\\begintext\n",
+    },
+    tags: ["spice-kernels"],
+  },
+  {
+    id: "spice-kernels-02-spacecraft-frame",
+    languageId: "spice-kernels",
+    title: "Spacecraft Bus Reference Frame Kernel (FK)",
+    summary:
+      "NASA JPL SPICE Frame Kernel declaring a spacecraft CK-based attitude reference frame ID, name, class, and center body.",
+    difficulty: 2,
+    ext: ".tf",
+    primaryFile: "bus.tf",
+    files: {
+      "bus.tf":
+        "KPL/FK\nSpacecraft Frame Definition\n\\begindata\nFRAME_SC_BUS = -100001\nFRAME_-100001_NAME = 'SC_BUS'\nFRAME_-100001_CLASS = 3\nFRAME_-100001_CENTER = -100\n\\begintext\n",
+    },
+    tags: ["spice-kernels"],
+  },
+  {
     id: "srec-01-m6800-s19-minimal",
     languageId: "srec",
     title: "Motorola 6800 16-Bit Minimal Firmware (S19)",
@@ -12488,6 +13434,35 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["stl", "flange", "housing", "revolved", "watertight"],
   },
   {
+    id: "strudl-01-portal-frame",
+    languageId: "strudl",
+    title: "2D Steel Portal Frame",
+    summary:
+      "MIT ICES STRUDL deck analyzing a 2D steel portal frame under lateral wind loading using the direct stiffness method.",
+    difficulty: 1,
+    ext: ".strudl",
+    primaryFile: "portal.strudl",
+    files: {
+      "portal.strudl":
+        "STRUDL 'PORTAL' '2D STEEL PORTAL FRAME'\nUNITS KIPS FEET\nTYPE PLANE FRAME\nJOINT COORDINATES\n  1 0.0 0.0 SUPPORT\n  2 0.0 12.0\n  3 20.0 12.0\n  4 20.0 0.0 SUPPORT\nMEMBER INCIDENCES\n  1 1 2\n  2 2 3\n  3 3 4\nCONSTANTS\n  E 29000.0 ALL\nLOADING 1 'WIND LOAD'\n  JOINT LOADS\n    2 FORCE X 10.0\nSTIFFNESS ANALYSIS\nLIST DISPLACEMENTS FORCES\nFINISH\n",
+    },
+    tags: ["strudl"],
+  },
+  {
+    id: "strudl-02-warren-truss",
+    languageId: "strudl",
+    title: "Warren Truss",
+    summary: "GT STRUDL (.gti) plane truss deck in SI units (kN, meters) with triangular Warren truss topology.",
+    difficulty: 2,
+    ext: ".gti",
+    primaryFile: "truss.gti",
+    files: {
+      "truss.gti":
+        "STRUDL 'TRUSS1' 'WARREN TRUSS'\nUNITS KN METERS\nTYPE PLANE TRUSS\nJOINT COORDINATES\n  1 0.0 0.0 SUPPORT\n  2 4.0 3.0\n  3 8.0 0.0 SUPPORT\nMEMBER INCIDENCES\n  1 1 2\n  2 2 3\n  3 1 3\nCONSTANTS\n  E 2.1E8 ALL\nSTIFFNESS ANALYSIS\nFINISH\n",
+    },
+    tags: ["strudl"],
+  },
+  {
     id: "swmm-01-urban-catchment-storm-drain",
     languageId: "swmm",
     title: "Single Urban Catchment & Circular Storm Drain",
@@ -12725,6 +13700,50 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         '<?xml version="1.0" encoding="UTF-8"?>\n<QIFDocument xmlns="http://qifstandards.org/xsd/qif3" versionQIF="3.0.0">\n  <Header>\n    <Application>\n      <Name>Editor Medical AM Metrology QA</Name>\n    </Application>\n    <Description>Dimensional verification plan for MandibleCuttingGuide (ISO 13485)</Description>\n  </Header>\n  <Characteristics>\n    <CharacteristicDefinitions>\n      <DiameterCharacteristicDefinition id="1">\n        <Name>FixationSleeveProx_ID</Name>\n        <Tolerance>\n          <MaxValue>2.08</MaxValue>\n          <MinValue>1.95</MinValue>\n        </Tolerance>\n      </DiameterCharacteristicDefinition>\n      <LinearCharacteristicDefinition id="2">\n        <Name>OsteotomySlotWidth</Name>\n        <Tolerance>\n          <MaxValue>1.28</MaxValue>\n          <MinValue>1.15</MinValue>\n        </Tolerance>\n      </LinearCharacteristicDefinition>\n    </CharacteristicDefinitions>\n  </Characteristics>\n</QIFDocument>\n',
     },
     tags: ["three-mf", "craniofacial", "osteotomy-guide", "qif-qa", "multi-file"],
+  },
+  {
+    id: "three-mf-06-thoracic-cardiopulmonary-anatomy",
+    languageId: "three-mf",
+    title: "Thoracic Cardiopulmonary & Surgical Anatomy 3MF Twin",
+    summary:
+      "Multi-organ biocompatible 3MF package (Heart FMA:7088, Aorta FMA:3734, Vena Cava, translucent Left/Right Lungs, Trachea, Thoracic Spine) with Euler-Poincare chi = 2 watertight manifold verification and pericardiocentesis guide.",
+    difficulty: 4,
+    ext: ".3mf",
+    primaryFile: "ThoracicAnatomyTwin.3mf",
+    files: {
+      "ThoracicAnatomyTwin.3mf":
+        '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:medical="http://schemas.modelscript.org/3mf/medical/2026/01">\n  <metadata name="Title">Thoracic_Cardiopulmonary_Anatomy_Digital_Twin</metadata>\n  <metadata name="Designer">ModelScript Medical Engineering &amp; FMA/Uberon Atlas</metadata>\n  <resources>\n    <basematerials id="10">\n      <base name="BioMed Amber" displaycolor="#DC2626"/>\n      <base name="Surgical Guide Resin" displaycolor="#EF4444"/>\n      <base name="BioMed Clear" displaycolor="#3B82F6"/>\n      <base name="Dental LT Clear" displaycolor="#FDA4AF48"/>\n      <base name="BioMed White" displaycolor="#CBD5E1"/>\n      <base name="PEEK" displaycolor="#E2D9C8"/>\n    </basematerials>\n    <object id="1" name="Heart_FMA7088" type="model" pid="10" pindex="0" wallThickness="2.4">\n      <mesh>\n        <vertices>\n          <vertex x="4" y="-38" z="324"/> <vertex x="10.12" y="-36.75" z="328.26"/> <vertex x="9.11" y="-32.83" z="328.26"/>\n          <vertex x="5.79" y="-29.96" z="328.26"/> <vertex x="1.25" y="-29.09" z="328.26"/> <vertex x="-2.96" y="-30.45" z="328.26"/>\n          <vertex x="-6.05" y="-33.11" z="328.26"/> <vertex x="-7.62" y="-36.75" z="328.26"/> <vertex x="-6.61" y="-40.67" z="328.26"/>\n          <vertex x="-3.29" y="-43.54" z="328.26"/> <vertex x="1.25" y="-44.41" z="328.26"/> <vertex x="5.46" y="-43.05" z="328.26"/>\n          <vertex x="8.55" y="-40.39" z="328.26"/> <vertex x="22.98" y="-35.5" z="340.4"/> <vertex x="19.79" y="-24.88" z="340.4"/>\n          <vertex x="10.79" y="-17.11" z="340.4"/> <vertex x="-1.5" y="-14.36" z="340.4"/> <vertex x="-12.99" y="-18.32" z="340.4"/>\n          <vertex x="-21.39" y="-25.58" z="340.4"/> <vertex x="-25.98" y="-35.5" z="340.4"/> <vertex x="-22.79" y="-46.12" z="340.4"/>\n          <vertex x="-13.79" y="-53.89" z="340.4"/> <vertex x="-1.5" y="-56.64" z="340.4"/> <vertex x="9.99" y="-52.68" z="340.4"/>\n          <vertex x="18.39" y="-45.42" z="340.4"/> <vertex x="35.54" y="-34.25" z="358.57"/> <vertex x="30.22" y="-17.06" z="358.57"/>\n          <vertex x="15.65" y="-4.48" z="358.57"/> <vertex x="-4.25" y="0.11" z="358.57"/> <vertex x="-23.18" y="-5.93" z="358.57"/>\n          <vertex x="-37.04" y="-17.9" z="358.57"/> <vertex x="-44.04" y="-34.25" z="358.57"/> <vertex x="-38.72" y="-51.44" z="358.57"/>\n          <vertex x="-24.15" y="-64.02" z="358.57"/> <vertex x="-4.25" y="-68.61" z="358.57"/> <vertex x="14.68" y="-62.57" z="358.57"/>\n          <vertex x="28.54" y="-50.6" z="358.57"/> <vertex x="41.23" y="-33" z="380"/> <vertex x="34.77" y="-12.17" z="380"/>\n          <vertex x="17.12" y="3.08" z="380"/> <vertex x="-7" y="8.65" z="380"/> <vertex x="-30.07" y="1.51" z="380"/>\n          <vertex x="-46.96" y="-13.07" z="380"/> <vertex x="-55.23" y="-33" z="380"/> <vertex x="-48.77" y="-53.83" z="380"/>\n          <vertex x="-31.12" y="-69.08" z="380"/> <vertex x="-7" y="-74.65" z="380"/> <vertex x="16.07" y="-67.51" z="380"/>\n          <vertex x="32.96" y="-52.93" z="380"/> <vertex x="36.14" y="-31.75" z="401.43"/> <vertex x="30.01" y="-11.93" z="401.43"/>\n          <vertex x="13.2" y="2.59" z="401.43"/> <vertex x="-9.75" y="7.88" z="401.43"/> <vertex x="-31.58" y="0.91" z="401.43"/>\n          <vertex x="-47.56" y="-12.9" z="401.43"/> <vertex x="-55.64" y="-31.75" z="401.43"/> <vertex x="-49.51" y="-51.57" z="401.43"/>\n          <vertex x="-32.7" y="-66.09" z="401.43"/> <vertex x="-9.75" y="-71.38" z="401.43"/> <vertex x="12.08" y="-64.41" z="401.43"/>\n          <vertex x="28.06" y="-50.6" z="401.43"/> <vertex x="20.8" y="-30.5" z="419.6"/> <vertex x="16.46" y="-16.06" z="419.6"/>\n          <vertex x="4.22" y="-5.49" z="419.6"/> <vertex x="-12.5" y="-1.74" z="419.6"/> <vertex x="-28.12" y="-7.13" z="419.6"/>\n          <vertex x="-39.56" y="-17.01" z="419.6"/> <vertex x="-45.8" y="-30.5" z="419.6"/> <vertex x="-41.46" y="-44.94" z="419.6"/>\n          <vertex x="-29.22" y="-55.51" z="419.6"/> <vertex x="-12.5" y="-59.26" z="419.6"/> <vertex x="3.12" y="-53.87" z="419.6"/>\n          <vertex x="14.56" y="-43.99" z="419.6"/> <vertex x="-0.07" y="-29.25" z="431.74"/> <vertex x="-1.8" y="-22.55" z="431.74"/>\n          <vertex x="-7.49" y="-17.64" z="431.74"/> <vertex x="-15.25" y="-16.14" z="431.74"/> <vertex x="-22.46" y="-18.47" z="431.74"/>\n          <vertex x="-27.73" y="-23.03" z="431.74"/> <vertex x="-30.43" y="-29.25" z="431.74"/> <vertex x="-28.7" y="-35.95" z="431.74"/>\n          <vertex x="-23.01" y="-40.86" z="431.74"/> <vertex x="-15.25" y="-42.36" z="431.74"/> <vertex x="-8.04" y="-40.03" z="431.74"/>\n          <vertex x="-2.77" y="-35.47" z="431.74"/> <vertex x="-18" y="-28" z="436"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="9" v3="8"/> <triangle v1="0" v2="10" v3="9"/>\n          <triangle v1="0" v2="11" v3="10"/> <triangle v1="0" v2="12" v3="11"/> <triangle v1="0" v2="1" v3="12"/>\n          <triangle v1="1" v2="2" v3="14"/> <triangle v1="1" v2="14" v3="13"/> <triangle v1="2" v2="3" v3="15"/>\n          <triangle v1="2" v2="15" v3="14"/> <triangle v1="3" v2="4" v3="16"/> <triangle v1="3" v2="16" v3="15"/>\n          <triangle v1="4" v2="5" v3="17"/> <triangle v1="4" v2="17" v3="16"/> <triangle v1="5" v2="6" v3="18"/>\n          <triangle v1="5" v2="18" v3="17"/> <triangle v1="6" v2="7" v3="19"/> <triangle v1="6" v2="19" v3="18"/>\n          <triangle v1="7" v2="8" v3="20"/> <triangle v1="7" v2="20" v3="19"/> <triangle v1="8" v2="9" v3="21"/>\n          <triangle v1="8" v2="21" v3="20"/> <triangle v1="9" v2="10" v3="22"/> <triangle v1="9" v2="22" v3="21"/>\n          <triangle v1="10" v2="11" v3="23"/> <triangle v1="10" v2="23" v3="22"/> <triangle v1="11" v2="12" v3="24"/>\n          <triangle v1="11" v2="24" v3="23"/> <triangle v1="12" v2="1" v3="13"/> <triangle v1="12" v2="13" v3="24"/>\n          <triangle v1="13" v2="14" v3="26"/> <triangle v1="13" v2="26" v3="25"/> <triangle v1="14" v2="15" v3="27"/>\n          <triangle v1="14" v2="27" v3="26"/> <triangle v1="15" v2="16" v3="28"/> <triangle v1="15" v2="28" v3="27"/>\n          <triangle v1="16" v2="17" v3="29"/> <triangle v1="16" v2="29" v3="28"/> <triangle v1="17" v2="18" v3="30"/>\n          <triangle v1="17" v2="30" v3="29"/> <triangle v1="18" v2="19" v3="31"/> <triangle v1="18" v2="31" v3="30"/>\n          <triangle v1="19" v2="20" v3="32"/> <triangle v1="19" v2="32" v3="31"/> <triangle v1="20" v2="21" v3="33"/>\n          <triangle v1="20" v2="33" v3="32"/> <triangle v1="21" v2="22" v3="34"/> <triangle v1="21" v2="34" v3="33"/>\n          <triangle v1="22" v2="23" v3="35"/> <triangle v1="22" v2="35" v3="34"/> <triangle v1="23" v2="24" v3="36"/>\n          <triangle v1="23" v2="36" v3="35"/> <triangle v1="24" v2="13" v3="25"/> <triangle v1="24" v2="25" v3="36"/>\n          <triangle v1="25" v2="26" v3="38"/> <triangle v1="25" v2="38" v3="37"/> <triangle v1="26" v2="27" v3="39"/>\n          <triangle v1="26" v2="39" v3="38"/> <triangle v1="27" v2="28" v3="40"/> <triangle v1="27" v2="40" v3="39"/>\n          <triangle v1="28" v2="29" v3="41"/> <triangle v1="28" v2="41" v3="40"/> <triangle v1="29" v2="30" v3="42"/>\n          <triangle v1="29" v2="42" v3="41"/> <triangle v1="30" v2="31" v3="43"/> <triangle v1="30" v2="43" v3="42"/>\n          <triangle v1="31" v2="32" v3="44"/> <triangle v1="31" v2="44" v3="43"/> <triangle v1="32" v2="33" v3="45"/>\n          <triangle v1="32" v2="45" v3="44"/> <triangle v1="33" v2="34" v3="46"/> <triangle v1="33" v2="46" v3="45"/>\n          <triangle v1="34" v2="35" v3="47"/> <triangle v1="34" v2="47" v3="46"/> <triangle v1="35" v2="36" v3="48"/>\n          <triangle v1="35" v2="48" v3="47"/> <triangle v1="36" v2="25" v3="37"/> <triangle v1="36" v2="37" v3="48"/>\n          <triangle v1="37" v2="38" v3="50"/> <triangle v1="37" v2="50" v3="49"/> <triangle v1="38" v2="39" v3="51"/>\n          <triangle v1="38" v2="51" v3="50"/> <triangle v1="39" v2="40" v3="52"/> <triangle v1="39" v2="52" v3="51"/>\n          <triangle v1="40" v2="41" v3="53"/> <triangle v1="40" v2="53" v3="52"/> <triangle v1="41" v2="42" v3="54"/>\n          <triangle v1="41" v2="54" v3="53"/> <triangle v1="42" v2="43" v3="55"/> <triangle v1="42" v2="55" v3="54"/>\n          <triangle v1="43" v2="44" v3="56"/> <triangle v1="43" v2="56" v3="55"/> <triangle v1="44" v2="45" v3="57"/>\n          <triangle v1="44" v2="57" v3="56"/> <triangle v1="45" v2="46" v3="58"/> <triangle v1="45" v2="58" v3="57"/>\n          <triangle v1="46" v2="47" v3="59"/> <triangle v1="46" v2="59" v3="58"/> <triangle v1="47" v2="48" v3="60"/>\n          <triangle v1="47" v2="60" v3="59"/> <triangle v1="48" v2="37" v3="49"/> <triangle v1="48" v2="49" v3="60"/>\n          <triangle v1="49" v2="50" v3="62"/> <triangle v1="49" v2="62" v3="61"/> <triangle v1="50" v2="51" v3="63"/>\n          <triangle v1="50" v2="63" v3="62"/> <triangle v1="51" v2="52" v3="64"/> <triangle v1="51" v2="64" v3="63"/>\n          <triangle v1="52" v2="53" v3="65"/> <triangle v1="52" v2="65" v3="64"/> <triangle v1="53" v2="54" v3="66"/>\n          <triangle v1="53" v2="66" v3="65"/> <triangle v1="54" v2="55" v3="67"/> <triangle v1="54" v2="67" v3="66"/>\n          <triangle v1="55" v2="56" v3="68"/> <triangle v1="55" v2="68" v3="67"/> <triangle v1="56" v2="57" v3="69"/>\n          <triangle v1="56" v2="69" v3="68"/> <triangle v1="57" v2="58" v3="70"/> <triangle v1="57" v2="70" v3="69"/>\n          <triangle v1="58" v2="59" v3="71"/> <triangle v1="58" v2="71" v3="70"/> <triangle v1="59" v2="60" v3="72"/>\n          <triangle v1="59" v2="72" v3="71"/> <triangle v1="60" v2="49" v3="61"/> <triangle v1="60" v2="61" v3="72"/>\n          <triangle v1="61" v2="62" v3="74"/> <triangle v1="61" v2="74" v3="73"/> <triangle v1="62" v2="63" v3="75"/>\n          <triangle v1="62" v2="75" v3="74"/> <triangle v1="63" v2="64" v3="76"/> <triangle v1="63" v2="76" v3="75"/>\n          <triangle v1="64" v2="65" v3="77"/> <triangle v1="64" v2="77" v3="76"/> <triangle v1="65" v2="66" v3="78"/>\n          <triangle v1="65" v2="78" v3="77"/> <triangle v1="66" v2="67" v3="79"/> <triangle v1="66" v2="79" v3="78"/>\n          <triangle v1="67" v2="68" v3="80"/> <triangle v1="67" v2="80" v3="79"/> <triangle v1="68" v2="69" v3="81"/>\n          <triangle v1="68" v2="81" v3="80"/> <triangle v1="69" v2="70" v3="82"/> <triangle v1="69" v2="82" v3="81"/>\n          <triangle v1="70" v2="71" v3="83"/> <triangle v1="70" v2="83" v3="82"/> <triangle v1="71" v2="72" v3="84"/>\n          <triangle v1="71" v2="84" v3="83"/> <triangle v1="72" v2="61" v3="73"/> <triangle v1="72" v2="73" v3="84"/>\n          <triangle v1="85" v2="73" v3="74"/> <triangle v1="85" v2="74" v3="75"/> <triangle v1="85" v2="75" v3="76"/>\n          <triangle v1="85" v2="76" v3="77"/> <triangle v1="85" v2="77" v3="78"/> <triangle v1="85" v2="78" v3="79"/>\n          <triangle v1="85" v2="79" v3="80"/> <triangle v1="85" v2="80" v3="81"/> <triangle v1="85" v2="81" v3="82"/>\n          <triangle v1="85" v2="82" v3="83"/> <triangle v1="85" v2="83" v3="84"/> <triangle v1="85" v2="84" v3="73"/>\n        </triangles>\n      </mesh>\n      <medical:SurgicalGuide patientId="PT-CARDIO-2026-01" anatomicalSite="PericardialWindow_FMA7088" wallThickness="2.4" material="BioMed Amber" sterilization="EtO">\n        <medical:DrillSleeve id="PericardialAccessCannula" entry="-14 -72 332" axis="0.18 0.82 0.54" innerDiameter="2.2" outerDiameter="5.0" wallThickness="1.4" length="24.0"/>\n      </medical:SurgicalGuide>\n    </object>\n    <object id="2" name="Aorta_FMA3734" type="model" pid="10" pindex="1" wallThickness="2">\n      <mesh>\n        <vertices>\n          <vertex x="-12.61" y="-25.08" z="400.41"/> <vertex x="1.38" y="-26" z="403.22"/> <vertex x="-2.29" y="-16.64" z="405.58"/>\n          <vertex x="-11.65" y="-12.76" z="407.6"/> <vertex x="-21.22" y="-16.64" z="408.1"/> <vertex x="-25.38" y="-26" z="406.78"/>\n          <vertex x="-21.71" y="-35.36" z="404.42"/> <vertex x="-12.35" y="-39.24" z="402.4"/> <vertex x="-2.78" y="-35.36" z="401.9"/>\n          <vertex x="4.76" y="-31.97" z="432.49"/> <vertex x="1.06" y="-22.79" z="433.52"/> <vertex x="-7.94" y="-19.01" z="435.42"/>\n          <vertex x="-16.98" y="-22.83" z="437.07"/> <vertex x="-20.76" y="-32.03" z="437.51"/> <vertex x="-17.06" y="-41.21" z="436.48"/>\n          <vertex x="-8.06" y="-44.99" z="434.58"/> <vertex x="0.98" y="-41.17" z="432.93"/> <vertex x="11.72" y="-29.04" z="460.96"/>\n          <vertex x="7.63" y="-20.32" z="459.16"/> <vertex x="-0.93" y="-16.1" z="461.37"/> <vertex x="-8.95" y="-18.85" z="466.29"/>\n          <vertex x="-11.72" y="-26.96" z="471.04"/> <vertex x="-7.63" y="-35.68" z="472.84"/> <vertex x="0.93" y="-39.9" z="470.63"/>\n          <vertex x="8.95" y="-37.15" z="465.71"/> <vertex x="23.78" y="-16.45" z="476.23"/> <vertex x="18.01" y="-11.89" z="470.48"/>\n          <vertex x="9.88" y="-7.4" z="471.48"/> <vertex x="4.17" y="-5.6" z="478.64"/> <vertex x="4.22" y="-7.55" z="487.77"/>\n          <vertex x="9.99" y="-12.11" z="493.52"/> <vertex x="18.12" y="-16.6" z="492.52"/> <vertex x="23.83" y="-18.4" z="485.36"/>\n          <vertex x="31.06" y="4.45" z="469.61"/> <vertex x="23.56" y="2.44" z="465.47"/> <vertex x="15.14" y="4.86" z="466.34"/>\n          <vertex x="10.74" y="10.29" z="471.69"/> <vertex x="12.94" y="15.55" z="478.39"/> <vertex x="20.44" y="17.56" z="482.53"/>\n          <vertex x="28.86" y="15.14" z="481.66"/> <vertex x="33.26" y="9.71" z="476.31"/> <vertex x="30.66" y="22.23" z="445.11"/>\n          <vertex x="23.58" y="18.14" z="443.89"/> <vertex x="15.58" y="19.82" z="445.08"/> <vertex x="11.34" y="26.3" z="447.97"/>\n          <vertex x="13.34" y="33.77" z="450.89"/> <vertex x="20.42" y="37.86" z="452.11"/> <vertex x="28.42" y="36.18" z="450.92"/>\n          <vertex x="32.66" y="29.7" z="448.03"/> <vertex x="26.37" y="30.36" z="408.51"/> <vertex x="19.85" y="26.06" z="408.62"/>\n          <vertex x="12.25" y="27.59" z="409.54"/> <vertex x="8.02" y="34.04" z="410.73"/> <vertex x="9.63" y="41.64" z="411.49"/>\n          <vertex x="16.15" y="45.94" z="411.38"/> <vertex x="23.75" y="44.41" z="410.46"/> <vertex x="27.98" y="37.96" z="409.27"/>\n          <vertex x="22.1" y="32.55" z="364.16"/> <vertex x="15.88" y="28.39" z="364.62"/> <vertex x="8.56" y="29.85" z="365.3"/>\n          <vertex x="4.42" y="36.09" z="365.81"/> <vertex x="5.9" y="43.45" z="365.84"/> <vertex x="12.12" y="47.61" z="365.38"/>\n          <vertex x="19.44" y="46.15" z="364.7"/> <vertex x="23.58" y="39.91" z="364.19"/> <vertex x="17.8" y="32.78" z="319.42"/>\n          <vertex x="11.85" y="28.78" z="320.04"/> <vertex x="4.82" y="30.18" z="320.63"/> <vertex x="0.82" y="36.16" z="320.86"/>\n          <vertex x="2.2" y="43.22" z="320.58"/> <vertex x="8.15" y="47.22" z="319.96"/> <vertex x="15.18" y="45.82" z="319.37"/>\n          <vertex x="19.18" y="39.84" z="319.14"/> <vertex x="13.48" y="31.01" z="274.56"/> <vertex x="7.79" y="27.18" z="275.23"/>\n          <vertex x="1.05" y="28.52" z="275.77"/> <vertex x="-2.78" y="34.24" z="275.86"/> <vertex x="-1.48" y="40.99" z="275.44"/>\n          <vertex x="4.21" y="44.82" z="274.77"/> <vertex x="10.95" y="43.48" z="274.23"/> <vertex x="14.78" y="37.76" z="274.14"/>\n          <vertex x="5.72" y="35.86" z="271.87"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="1" v3="8"/> <triangle v1="1" v2="2" v3="10"/>\n          <triangle v1="1" v2="10" v3="9"/> <triangle v1="2" v2="3" v3="11"/> <triangle v1="2" v2="11" v3="10"/>\n          <triangle v1="3" v2="4" v3="12"/> <triangle v1="3" v2="12" v3="11"/> <triangle v1="4" v2="5" v3="13"/>\n          <triangle v1="4" v2="13" v3="12"/> <triangle v1="5" v2="6" v3="14"/> <triangle v1="5" v2="14" v3="13"/>\n          <triangle v1="6" v2="7" v3="15"/> <triangle v1="6" v2="15" v3="14"/> <triangle v1="7" v2="8" v3="16"/>\n          <triangle v1="7" v2="16" v3="15"/> <triangle v1="8" v2="1" v3="9"/> <triangle v1="8" v2="9" v3="16"/>\n          <triangle v1="9" v2="10" v3="18"/> <triangle v1="9" v2="18" v3="17"/> <triangle v1="10" v2="11" v3="19"/>\n          <triangle v1="10" v2="19" v3="18"/> <triangle v1="11" v2="12" v3="20"/> <triangle v1="11" v2="20" v3="19"/>\n          <triangle v1="12" v2="13" v3="21"/> <triangle v1="12" v2="21" v3="20"/> <triangle v1="13" v2="14" v3="22"/>\n          <triangle v1="13" v2="22" v3="21"/> <triangle v1="14" v2="15" v3="23"/> <triangle v1="14" v2="23" v3="22"/>\n          <triangle v1="15" v2="16" v3="24"/> <triangle v1="15" v2="24" v3="23"/> <triangle v1="16" v2="9" v3="17"/>\n          <triangle v1="16" v2="17" v3="24"/> <triangle v1="17" v2="18" v3="26"/> <triangle v1="17" v2="26" v3="25"/>\n          <triangle v1="18" v2="19" v3="27"/> <triangle v1="18" v2="27" v3="26"/> <triangle v1="19" v2="20" v3="28"/>\n          <triangle v1="19" v2="28" v3="27"/> <triangle v1="20" v2="21" v3="29"/> <triangle v1="20" v2="29" v3="28"/>\n          <triangle v1="21" v2="22" v3="30"/> <triangle v1="21" v2="30" v3="29"/> <triangle v1="22" v2="23" v3="31"/>\n          <triangle v1="22" v2="31" v3="30"/> <triangle v1="23" v2="24" v3="32"/> <triangle v1="23" v2="32" v3="31"/>\n          <triangle v1="24" v2="17" v3="25"/> <triangle v1="24" v2="25" v3="32"/> <triangle v1="25" v2="26" v3="34"/>\n          <triangle v1="25" v2="34" v3="33"/> <triangle v1="26" v2="27" v3="35"/> <triangle v1="26" v2="35" v3="34"/>\n          <triangle v1="27" v2="28" v3="36"/> <triangle v1="27" v2="36" v3="35"/> <triangle v1="28" v2="29" v3="37"/>\n          <triangle v1="28" v2="37" v3="36"/> <triangle v1="29" v2="30" v3="38"/> <triangle v1="29" v2="38" v3="37"/>\n          <triangle v1="30" v2="31" v3="39"/> <triangle v1="30" v2="39" v3="38"/> <triangle v1="31" v2="32" v3="40"/>\n          <triangle v1="31" v2="40" v3="39"/> <triangle v1="32" v2="25" v3="33"/> <triangle v1="32" v2="33" v3="40"/>\n          <triangle v1="33" v2="34" v3="42"/> <triangle v1="33" v2="42" v3="41"/> <triangle v1="34" v2="35" v3="43"/>\n          <triangle v1="34" v2="43" v3="42"/> <triangle v1="35" v2="36" v3="44"/> <triangle v1="35" v2="44" v3="43"/>\n          <triangle v1="36" v2="37" v3="45"/> <triangle v1="36" v2="45" v3="44"/> <triangle v1="37" v2="38" v3="46"/>\n          <triangle v1="37" v2="46" v3="45"/> <triangle v1="38" v2="39" v3="47"/> <triangle v1="38" v2="47" v3="46"/>\n          <triangle v1="39" v2="40" v3="48"/> <triangle v1="39" v2="48" v3="47"/> <triangle v1="40" v2="33" v3="41"/>\n          <triangle v1="40" v2="41" v3="48"/> <triangle v1="41" v2="42" v3="50"/> <triangle v1="41" v2="50" v3="49"/>\n          <triangle v1="42" v2="43" v3="51"/> <triangle v1="42" v2="51" v3="50"/> <triangle v1="43" v2="44" v3="52"/>\n          <triangle v1="43" v2="52" v3="51"/> <triangle v1="44" v2="45" v3="53"/> <triangle v1="44" v2="53" v3="52"/>\n          <triangle v1="45" v2="46" v3="54"/> <triangle v1="45" v2="54" v3="53"/> <triangle v1="46" v2="47" v3="55"/>\n          <triangle v1="46" v2="55" v3="54"/> <triangle v1="47" v2="48" v3="56"/> <triangle v1="47" v2="56" v3="55"/>\n          <triangle v1="48" v2="41" v3="49"/> <triangle v1="48" v2="49" v3="56"/> <triangle v1="49" v2="50" v3="58"/>\n          <triangle v1="49" v2="58" v3="57"/> <triangle v1="50" v2="51" v3="59"/> <triangle v1="50" v2="59" v3="58"/>\n          <triangle v1="51" v2="52" v3="60"/> <triangle v1="51" v2="60" v3="59"/> <triangle v1="52" v2="53" v3="61"/>\n          <triangle v1="52" v2="61" v3="60"/> <triangle v1="53" v2="54" v3="62"/> <triangle v1="53" v2="62" v3="61"/>\n          <triangle v1="54" v2="55" v3="63"/> <triangle v1="54" v2="63" v3="62"/> <triangle v1="55" v2="56" v3="64"/>\n          <triangle v1="55" v2="64" v3="63"/> <triangle v1="56" v2="49" v3="57"/> <triangle v1="56" v2="57" v3="64"/>\n          <triangle v1="57" v2="58" v3="66"/> <triangle v1="57" v2="66" v3="65"/> <triangle v1="58" v2="59" v3="67"/>\n          <triangle v1="58" v2="67" v3="66"/> <triangle v1="59" v2="60" v3="68"/> <triangle v1="59" v2="68" v3="67"/>\n          <triangle v1="60" v2="61" v3="69"/> <triangle v1="60" v2="69" v3="68"/> <triangle v1="61" v2="62" v3="70"/>\n          <triangle v1="61" v2="70" v3="69"/> <triangle v1="62" v2="63" v3="71"/> <triangle v1="62" v2="71" v3="70"/>\n          <triangle v1="63" v2="64" v3="72"/> <triangle v1="63" v2="72" v3="71"/> <triangle v1="64" v2="57" v3="65"/>\n          <triangle v1="64" v2="65" v3="72"/> <triangle v1="65" v2="66" v3="74"/> <triangle v1="65" v2="74" v3="73"/>\n          <triangle v1="66" v2="67" v3="75"/> <triangle v1="66" v2="75" v3="74"/> <triangle v1="67" v2="68" v3="76"/>\n          <triangle v1="67" v2="76" v3="75"/> <triangle v1="68" v2="69" v3="77"/> <triangle v1="68" v2="77" v3="76"/>\n          <triangle v1="69" v2="70" v3="78"/> <triangle v1="69" v2="78" v3="77"/> <triangle v1="70" v2="71" v3="79"/>\n          <triangle v1="70" v2="79" v3="78"/> <triangle v1="71" v2="72" v3="80"/> <triangle v1="71" v2="80" v3="79"/>\n          <triangle v1="72" v2="65" v3="73"/> <triangle v1="72" v2="73" v3="80"/> <triangle v1="81" v2="73" v3="74"/>\n          <triangle v1="81" v2="74" v3="75"/> <triangle v1="81" v2="75" v3="76"/> <triangle v1="81" v2="76" v3="77"/>\n          <triangle v1="81" v2="77" v3="78"/> <triangle v1="81" v2="78" v3="79"/> <triangle v1="81" v2="79" v3="80"/>\n          <triangle v1="81" v2="80" v3="73"/>\n        </triangles>\n      </mesh>\n    </object>\n    <object id="3" name="VenaCava_FMA10952" type="model" pid="10" pindex="2" wallThickness="2">\n      <mesh>\n        <vertices>\n          <vertex x="-27.83" y="-3.65" z="271.52"/> <vertex x="-18.01" y="-4" z="275.5"/> <vertex x="-20.97" y="3.04" z="276.05"/>\n          <vertex x="-28.05" y="5.95" z="275.99"/> <vertex x="-35.1" y="3.04" z="275.35"/> <vertex x="-37.99" y="-4" z="274.5"/>\n          <vertex x="-35.03" y="-11.04" z="273.95"/> <vertex x="-27.95" y="-13.95" z="274.01"/> <vertex x="-20.9" y="-11.04" z="274.65"/>\n          <vertex x="-19.51" y="-8" z="315.52"/> <vertex x="-22.62" y="-0.61" z="316.11"/> <vertex x="-30.05" y="2.45" z="316.04"/>\n          <vertex x="-37.45" y="-0.61" z="315.37"/> <vertex x="-40.49" y="-8" z="314.48"/> <vertex x="-37.38" y="-15.39" z="313.89"/>\n          <vertex x="-29.95" y="-18.45" z="313.96"/> <vertex x="-22.55" y="-15.39" z="314.63"/> <vertex x="-20.5" y="-11.95" z="355"/>\n          <vertex x="-23.9" y="-3.86" z="355.65"/> <vertex x="-32.05" y="-0.54" z="355.92"/> <vertex x="-40.16" y="-3.93" z="355.65"/>\n          <vertex x="-43.5" y="-12.05" z="355"/> <vertex x="-40.1" y="-20.14" z="354.35"/> <vertex x="-31.95" y="-23.46" z="354.08"/>\n          <vertex x="-23.84" y="-20.07" z="354.35"/> <vertex x="-18.02" y="-13.93" z="389.32"/> <vertex x="-21.56" y="-5.47" z="389.76"/>\n          <vertex x="-30.05" y="-2.01" z="390.35"/> <vertex x="-38.51" y="-5.57" z="390.73"/> <vertex x="-41.98" y="-14.07" z="390.68"/>\n          <vertex x="-38.44" y="-22.53" z="390.24"/> <vertex x="-29.95" y="-25.99" z="389.65"/> <vertex x="-21.49" y="-22.43" z="389.27"/>\n          <vertex x="-17.52" y="-13.94" z="424.38"/> <vertex x="-20.64" y="-6.54" z="424.35"/> <vertex x="-28.08" y="-3.5" z="424.7"/>\n          <vertex x="-35.47" y="-6.62" z="425.22"/> <vertex x="-38.48" y="-14.06" z="425.62"/> <vertex x="-35.36" y="-21.46" z="425.65"/>\n          <vertex x="-27.92" y="-24.5" z="425.3"/> <vertex x="-20.53" y="-21.38" z="424.78"/> <vertex x="-16.22" y="-11.95" z="457.38"/>\n          <vertex x="-19.15" y="-5.05" z="457.12"/> <vertex x="-26.09" y="-2.22" z="457.38"/> <vertex x="-32.98" y="-5.12" z="458.01"/>\n          <vertex x="-35.78" y="-12.05" z="458.62"/> <vertex x="-32.85" y="-18.95" z="458.88"/> <vertex x="-25.91" y="-21.78" z="458.62"/>\n          <vertex x="-19.02" y="-18.88" z="457.99"/> <vertex x="-15.02" y="-9.95" z="487.4"/> <vertex x="-17.71" y="-3.62" z="487.16"/>\n          <vertex x="-24.09" y="-1.02" z="487.41"/> <vertex x="-30.41" y="-3.68" z="488.01"/> <vertex x="-32.98" y="-10.05" z="488.6"/>\n          <vertex x="-30.29" y="-16.38" z="488.84"/> <vertex x="-23.91" y="-18.98" z="488.59"/> <vertex x="-17.59" y="-16.32" z="487.99"/>\n          <vertex x="-23.79" y="-9.79" z="491.14"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="1" v3="8"/> <triangle v1="1" v2="2" v3="10"/>\n          <triangle v1="1" v2="10" v3="9"/> <triangle v1="2" v2="3" v3="11"/> <triangle v1="2" v2="11" v3="10"/>\n          <triangle v1="3" v2="4" v3="12"/> <triangle v1="3" v2="12" v3="11"/> <triangle v1="4" v2="5" v3="13"/>\n          <triangle v1="4" v2="13" v3="12"/> <triangle v1="5" v2="6" v3="14"/> <triangle v1="5" v2="14" v3="13"/>\n          <triangle v1="6" v2="7" v3="15"/> <triangle v1="6" v2="15" v3="14"/> <triangle v1="7" v2="8" v3="16"/>\n          <triangle v1="7" v2="16" v3="15"/> <triangle v1="8" v2="1" v3="9"/> <triangle v1="8" v2="9" v3="16"/>\n          <triangle v1="9" v2="10" v3="18"/> <triangle v1="9" v2="18" v3="17"/> <triangle v1="10" v2="11" v3="19"/>\n          <triangle v1="10" v2="19" v3="18"/> <triangle v1="11" v2="12" v3="20"/> <triangle v1="11" v2="20" v3="19"/>\n          <triangle v1="12" v2="13" v3="21"/> <triangle v1="12" v2="21" v3="20"/> <triangle v1="13" v2="14" v3="22"/>\n          <triangle v1="13" v2="22" v3="21"/> <triangle v1="14" v2="15" v3="23"/> <triangle v1="14" v2="23" v3="22"/>\n          <triangle v1="15" v2="16" v3="24"/> <triangle v1="15" v2="24" v3="23"/> <triangle v1="16" v2="9" v3="17"/>\n          <triangle v1="16" v2="17" v3="24"/> <triangle v1="17" v2="18" v3="26"/> <triangle v1="17" v2="26" v3="25"/>\n          <triangle v1="18" v2="19" v3="27"/> <triangle v1="18" v2="27" v3="26"/> <triangle v1="19" v2="20" v3="28"/>\n          <triangle v1="19" v2="28" v3="27"/> <triangle v1="20" v2="21" v3="29"/> <triangle v1="20" v2="29" v3="28"/>\n          <triangle v1="21" v2="22" v3="30"/> <triangle v1="21" v2="30" v3="29"/> <triangle v1="22" v2="23" v3="31"/>\n          <triangle v1="22" v2="31" v3="30"/> <triangle v1="23" v2="24" v3="32"/> <triangle v1="23" v2="32" v3="31"/>\n          <triangle v1="24" v2="17" v3="25"/> <triangle v1="24" v2="25" v3="32"/> <triangle v1="25" v2="26" v3="34"/>\n          <triangle v1="25" v2="34" v3="33"/> <triangle v1="26" v2="27" v3="35"/> <triangle v1="26" v2="35" v3="34"/>\n          <triangle v1="27" v2="28" v3="36"/> <triangle v1="27" v2="36" v3="35"/> <triangle v1="28" v2="29" v3="37"/>\n          <triangle v1="28" v2="37" v3="36"/> <triangle v1="29" v2="30" v3="38"/> <triangle v1="29" v2="38" v3="37"/>\n          <triangle v1="30" v2="31" v3="39"/> <triangle v1="30" v2="39" v3="38"/> <triangle v1="31" v2="32" v3="40"/>\n          <triangle v1="31" v2="40" v3="39"/> <triangle v1="32" v2="25" v3="33"/> <triangle v1="32" v2="33" v3="40"/>\n          <triangle v1="33" v2="34" v3="42"/> <triangle v1="33" v2="42" v3="41"/> <triangle v1="34" v2="35" v3="43"/>\n          <triangle v1="34" v2="43" v3="42"/> <triangle v1="35" v2="36" v3="44"/> <triangle v1="35" v2="44" v3="43"/>\n          <triangle v1="36" v2="37" v3="45"/> <triangle v1="36" v2="45" v3="44"/> <triangle v1="37" v2="38" v3="46"/>\n          <triangle v1="37" v2="46" v3="45"/> <triangle v1="38" v2="39" v3="47"/> <triangle v1="38" v2="47" v3="46"/>\n          <triangle v1="39" v2="40" v3="48"/> <triangle v1="39" v2="48" v3="47"/> <triangle v1="40" v2="33" v3="41"/>\n          <triangle v1="40" v2="41" v3="48"/> <triangle v1="41" v2="42" v3="50"/> <triangle v1="41" v2="50" v3="49"/>\n          <triangle v1="42" v2="43" v3="51"/> <triangle v1="42" v2="51" v3="50"/> <triangle v1="43" v2="44" v3="52"/>\n          <triangle v1="43" v2="52" v3="51"/> <triangle v1="44" v2="45" v3="53"/> <triangle v1="44" v2="53" v3="52"/>\n          <triangle v1="45" v2="46" v3="54"/> <triangle v1="45" v2="54" v3="53"/> <triangle v1="46" v2="47" v3="55"/>\n          <triangle v1="46" v2="55" v3="54"/> <triangle v1="47" v2="48" v3="56"/> <triangle v1="47" v2="56" v3="55"/>\n          <triangle v1="48" v2="41" v3="49"/> <triangle v1="48" v2="49" v3="56"/> <triangle v1="57" v2="49" v3="50"/>\n          <triangle v1="57" v2="50" v3="51"/> <triangle v1="57" v2="51" v3="52"/> <triangle v1="57" v2="52" v3="53"/>\n          <triangle v1="57" v2="53" v3="54"/> <triangle v1="57" v2="54" v3="55"/> <triangle v1="57" v2="55" v3="56"/>\n          <triangle v1="57" v2="56" v3="49"/>\n        </triangles>\n      </mesh>\n    </object>\n    <object id="4" name="LeftLung_FMA7310" type="model" pid="10" pindex="3" wallThickness="2.2">\n      <mesh>\n        <vertices>\n          <vertex x="78" y="8" z="295"/> <vertex x="97.96" y="8" z="305.4"/> <vertex x="94.15" y="23.81" z="305.4"/>\n          <vertex x="84.17" y="33.58" z="305.4"/> <vertex x="74.42" y="33.58" z="305.4"/> <vertex x="68.63" y="23.81" z="305.4"/>\n          <vertex x="66.42" y="8" z="305.4"/> <vertex x="68.63" y="-7.81" z="305.4"/> <vertex x="74.42" y="-17.58" z="305.4"/>\n          <vertex x="84.17" y="-17.58" z="305.4"/> <vertex x="94.15" y="-7.81" z="305.4"/> <vertex x="112.17" y="8" z="334.53"/>\n          <vertex x="105.64" y="35.07" z="334.53"/> <vertex x="88.56" y="51.8" z="334.53"/> <vertex x="71.88" y="51.8" z="334.53"/>\n          <vertex x="61.97" y="35.07" z="334.53"/> <vertex x="58.18" y="8" z="334.53"/> <vertex x="61.97" y="-19.07" z="334.53"/>\n          <vertex x="71.88" y="-35.8" z="334.53"/> <vertex x="88.56" y="-35.8" z="334.53"/> <vertex x="105.64" y="-19.07" z="334.53"/>\n          <vertex x="118.36" y="8" z="376.64"/> <vertex x="110.65" y="39.98" z="376.64"/> <vertex x="90.47" y="59.74" z="376.64"/>\n          <vertex x="70.77" y="59.74" z="376.64"/> <vertex x="59.06" y="39.98" z="376.64"/> <vertex x="54.59" y="8" z="376.64"/>\n          <vertex x="59.06" y="-23.98" z="376.64"/> <vertex x="70.77" y="-43.74" z="376.64"/> <vertex x="90.47" y="-43.74" z="376.64"/>\n          <vertex x="110.65" y="-23.98" z="376.64"/> <vertex x="116.12" y="8" z="423.36"/> <vertex x="108.84" y="38.2" z="423.36"/>\n          <vertex x="89.78" y="56.86" z="423.36"/> <vertex x="71.17" y="56.86" z="423.36"/> <vertex x="60.11" y="38.2" z="423.36"/>\n          <vertex x="55.89" y="8" z="423.36"/> <vertex x="60.11" y="-22.2" z="423.36"/> <vertex x="71.17" y="-40.86" z="423.36"/>\n          <vertex x="89.78" y="-40.86" z="423.36"/> <vertex x="108.84" y="-22.2" z="423.36"/> <vertex x="106.77" y="8" z="465.47"/>\n          <vertex x="101.28" y="30.79" z="465.47"/> <vertex x="86.89" y="44.88" z="465.47"/> <vertex x="69.11" y="44.88" z="465.47"/>\n          <vertex x="54.72" y="30.79" z="465.47"/> <vertex x="49.23" y="8" z="465.47"/> <vertex x="54.72" y="-14.79" z="465.47"/>\n          <vertex x="69.11" y="-28.88" z="465.47"/> <vertex x="86.89" y="-28.88" z="465.47"/> <vertex x="101.28" y="-14.79" z="465.47"/>\n          <vertex x="92.97" y="8" z="494.6"/> <vertex x="90.11" y="19.86" z="494.6"/> <vertex x="82.63" y="27.19" z="494.6"/>\n          <vertex x="73.37" y="27.19" z="494.6"/> <vertex x="65.89" y="19.86" z="494.6"/> <vertex x="63.03" y="8" z="494.6"/>\n          <vertex x="65.89" y="-3.86" z="494.6"/> <vertex x="73.37" y="-11.19" z="494.6"/> <vertex x="82.63" y="-11.19" z="494.6"/>\n          <vertex x="90.11" y="-3.86" z="494.6"/> <vertex x="78" y="8" z="505"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="9" v3="8"/> <triangle v1="0" v2="10" v3="9"/>\n          <triangle v1="0" v2="1" v3="10"/> <triangle v1="1" v2="2" v3="12"/> <triangle v1="1" v2="12" v3="11"/>\n          <triangle v1="2" v2="3" v3="13"/> <triangle v1="2" v2="13" v3="12"/> <triangle v1="3" v2="4" v3="14"/>\n          <triangle v1="3" v2="14" v3="13"/> <triangle v1="4" v2="5" v3="15"/> <triangle v1="4" v2="15" v3="14"/>\n          <triangle v1="5" v2="6" v3="16"/> <triangle v1="5" v2="16" v3="15"/> <triangle v1="6" v2="7" v3="17"/>\n          <triangle v1="6" v2="17" v3="16"/> <triangle v1="7" v2="8" v3="18"/> <triangle v1="7" v2="18" v3="17"/>\n          <triangle v1="8" v2="9" v3="19"/> <triangle v1="8" v2="19" v3="18"/> <triangle v1="9" v2="10" v3="20"/>\n          <triangle v1="9" v2="20" v3="19"/> <triangle v1="10" v2="1" v3="11"/> <triangle v1="10" v2="11" v3="20"/>\n          <triangle v1="11" v2="12" v3="22"/> <triangle v1="11" v2="22" v3="21"/> <triangle v1="12" v2="13" v3="23"/>\n          <triangle v1="12" v2="23" v3="22"/> <triangle v1="13" v2="14" v3="24"/> <triangle v1="13" v2="24" v3="23"/>\n          <triangle v1="14" v2="15" v3="25"/> <triangle v1="14" v2="25" v3="24"/> <triangle v1="15" v2="16" v3="26"/>\n          <triangle v1="15" v2="26" v3="25"/> <triangle v1="16" v2="17" v3="27"/> <triangle v1="16" v2="27" v3="26"/>\n          <triangle v1="17" v2="18" v3="28"/> <triangle v1="17" v2="28" v3="27"/> <triangle v1="18" v2="19" v3="29"/>\n          <triangle v1="18" v2="29" v3="28"/> <triangle v1="19" v2="20" v3="30"/> <triangle v1="19" v2="30" v3="29"/>\n          <triangle v1="20" v2="11" v3="21"/> <triangle v1="20" v2="21" v3="30"/> <triangle v1="21" v2="22" v3="32"/>\n          <triangle v1="21" v2="32" v3="31"/> <triangle v1="22" v2="23" v3="33"/> <triangle v1="22" v2="33" v3="32"/>\n          <triangle v1="23" v2="24" v3="34"/> <triangle v1="23" v2="34" v3="33"/> <triangle v1="24" v2="25" v3="35"/>\n          <triangle v1="24" v2="35" v3="34"/> <triangle v1="25" v2="26" v3="36"/> <triangle v1="25" v2="36" v3="35"/>\n          <triangle v1="26" v2="27" v3="37"/> <triangle v1="26" v2="37" v3="36"/> <triangle v1="27" v2="28" v3="38"/>\n          <triangle v1="27" v2="38" v3="37"/> <triangle v1="28" v2="29" v3="39"/> <triangle v1="28" v2="39" v3="38"/>\n          <triangle v1="29" v2="30" v3="40"/> <triangle v1="29" v2="40" v3="39"/> <triangle v1="30" v2="21" v3="31"/>\n          <triangle v1="30" v2="31" v3="40"/> <triangle v1="31" v2="32" v3="42"/> <triangle v1="31" v2="42" v3="41"/>\n          <triangle v1="32" v2="33" v3="43"/> <triangle v1="32" v2="43" v3="42"/> <triangle v1="33" v2="34" v3="44"/>\n          <triangle v1="33" v2="44" v3="43"/> <triangle v1="34" v2="35" v3="45"/> <triangle v1="34" v2="45" v3="44"/>\n          <triangle v1="35" v2="36" v3="46"/> <triangle v1="35" v2="46" v3="45"/> <triangle v1="36" v2="37" v3="47"/>\n          <triangle v1="36" v2="47" v3="46"/> <triangle v1="37" v2="38" v3="48"/> <triangle v1="37" v2="48" v3="47"/>\n          <triangle v1="38" v2="39" v3="49"/> <triangle v1="38" v2="49" v3="48"/> <triangle v1="39" v2="40" v3="50"/>\n          <triangle v1="39" v2="50" v3="49"/> <triangle v1="40" v2="31" v3="41"/> <triangle v1="40" v2="41" v3="50"/>\n          <triangle v1="41" v2="42" v3="52"/> <triangle v1="41" v2="52" v3="51"/> <triangle v1="42" v2="43" v3="53"/>\n          <triangle v1="42" v2="53" v3="52"/> <triangle v1="43" v2="44" v3="54"/> <triangle v1="43" v2="54" v3="53"/>\n          <triangle v1="44" v2="45" v3="55"/> <triangle v1="44" v2="55" v3="54"/> <triangle v1="45" v2="46" v3="56"/>\n          <triangle v1="45" v2="56" v3="55"/> <triangle v1="46" v2="47" v3="57"/> <triangle v1="46" v2="57" v3="56"/>\n          <triangle v1="47" v2="48" v3="58"/> <triangle v1="47" v2="58" v3="57"/> <triangle v1="48" v2="49" v3="59"/>\n          <triangle v1="48" v2="59" v3="58"/> <triangle v1="49" v2="50" v3="60"/> <triangle v1="49" v2="60" v3="59"/>\n          <triangle v1="50" v2="41" v3="51"/> <triangle v1="50" v2="51" v3="60"/> <triangle v1="61" v2="51" v3="52"/>\n          <triangle v1="61" v2="52" v3="53"/> <triangle v1="61" v2="53" v3="54"/> <triangle v1="61" v2="54" v3="55"/>\n          <triangle v1="61" v2="55" v3="56"/> <triangle v1="61" v2="56" v3="57"/> <triangle v1="61" v2="57" v3="58"/>\n          <triangle v1="61" v2="58" v3="59"/> <triangle v1="61" v2="59" v3="60"/> <triangle v1="61" v2="60" v3="51"/>\n        </triangles>\n      </mesh>\n    </object>\n    <object id="5" name="RightLung_FMA7309" type="model" pid="10" pindex="3" wallThickness="2.2">\n      <mesh>\n        <vertices>\n          <vertex x="-78" y="8" z="294"/> <vertex x="-57.17" y="8" z="304.7"/> <vertex x="-61.15" y="24.32" z="304.7"/>\n          <vertex x="-71.56" y="34.41" z="304.7"/> <vertex x="-84.44" y="34.41" z="304.7"/> <vertex x="-94.85" y="24.32" z="304.7"/>\n          <vertex x="-98.83" y="8" z="304.7"/> <vertex x="-94.85" y="-8.32" z="304.7"/> <vertex x="-84.44" y="-18.41" z="304.7"/>\n          <vertex x="-71.56" y="-18.41" z="304.7"/> <vertex x="-61.15" y="-8.32" z="304.7"/> <vertex x="-42.35" y="8" z="334.66"/>\n          <vertex x="-49.16" y="35.94" z="334.66"/> <vertex x="-66.98" y="53.21" z="334.66"/> <vertex x="-89.02" y="53.21" z="334.66"/>\n          <vertex x="-106.84" y="35.94" z="334.66"/> <vertex x="-113.65" y="8" z="334.66"/> <vertex x="-106.84" y="-19.94" z="334.66"/>\n          <vertex x="-89.02" y="-37.21" z="334.66"/> <vertex x="-66.98" y="-37.21" z="334.66"/> <vertex x="-49.16" y="-19.94" z="334.66"/>\n          <vertex x="-35.88" y="8" z="377.97"/> <vertex x="-43.93" y="41.01" z="377.97"/> <vertex x="-64.99" y="61.41" z="377.97"/>\n          <vertex x="-91.01" y="61.41" z="377.97"/> <vertex x="-112.07" y="41.01" z="377.97"/> <vertex x="-120.12" y="8" z="377.97"/>\n          <vertex x="-112.07" y="-25.01" z="377.97"/> <vertex x="-91.01" y="-45.41" z="377.97"/> <vertex x="-64.99" y="-45.41" z="377.97"/>\n          <vertex x="-43.93" y="-25.01" z="377.97"/> <vertex x="-38.22" y="8" z="426.03"/> <vertex x="-45.82" y="39.17" z="426.03"/>\n          <vertex x="-65.71" y="58.44" z="426.03"/> <vertex x="-90.29" y="58.44" z="426.03"/> <vertex x="-110.18" y="39.17" z="426.03"/>\n          <vertex x="-117.78" y="8" z="426.03"/> <vertex x="-110.18" y="-23.17" z="426.03"/> <vertex x="-90.29" y="-42.44" z="426.03"/>\n          <vertex x="-65.71" y="-42.44" z="426.03"/> <vertex x="-45.82" y="-23.17" z="426.03"/> <vertex x="-47.98" y="8" z="469.34"/>\n          <vertex x="-53.71" y="31.53" z="469.34"/> <vertex x="-68.72" y="46.07" z="469.34"/> <vertex x="-87.28" y="46.07" z="469.34"/>\n          <vertex x="-102.29" y="31.53" z="469.34"/> <vertex x="-108.02" y="8" z="469.34"/> <vertex x="-102.29" y="-15.53" z="469.34"/>\n          <vertex x="-87.28" y="-30.07" z="469.34"/> <vertex x="-68.72" y="-30.07" z="469.34"/> <vertex x="-53.71" y="-15.53" z="469.34"/>\n          <vertex x="-62.38" y="8" z="499.3"/> <vertex x="-65.36" y="20.24" z="499.3"/> <vertex x="-73.17" y="27.81" z="499.3"/>\n          <vertex x="-82.83" y="27.81" z="499.3"/> <vertex x="-90.64" y="20.24" z="499.3"/> <vertex x="-93.62" y="8" z="499.3"/>\n          <vertex x="-90.64" y="-4.24" z="499.3"/> <vertex x="-82.83" y="-11.81" z="499.3"/> <vertex x="-73.17" y="-11.81" z="499.3"/>\n          <vertex x="-65.36" y="-4.24" z="499.3"/> <vertex x="-78" y="8" z="510"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="9" v3="8"/> <triangle v1="0" v2="10" v3="9"/>\n          <triangle v1="0" v2="1" v3="10"/> <triangle v1="1" v2="2" v3="12"/> <triangle v1="1" v2="12" v3="11"/>\n          <triangle v1="2" v2="3" v3="13"/> <triangle v1="2" v2="13" v3="12"/> <triangle v1="3" v2="4" v3="14"/>\n          <triangle v1="3" v2="14" v3="13"/> <triangle v1="4" v2="5" v3="15"/> <triangle v1="4" v2="15" v3="14"/>\n          <triangle v1="5" v2="6" v3="16"/> <triangle v1="5" v2="16" v3="15"/> <triangle v1="6" v2="7" v3="17"/>\n          <triangle v1="6" v2="17" v3="16"/> <triangle v1="7" v2="8" v3="18"/> <triangle v1="7" v2="18" v3="17"/>\n          <triangle v1="8" v2="9" v3="19"/> <triangle v1="8" v2="19" v3="18"/> <triangle v1="9" v2="10" v3="20"/>\n          <triangle v1="9" v2="20" v3="19"/> <triangle v1="10" v2="1" v3="11"/> <triangle v1="10" v2="11" v3="20"/>\n          <triangle v1="11" v2="12" v3="22"/> <triangle v1="11" v2="22" v3="21"/> <triangle v1="12" v2="13" v3="23"/>\n          <triangle v1="12" v2="23" v3="22"/> <triangle v1="13" v2="14" v3="24"/> <triangle v1="13" v2="24" v3="23"/>\n          <triangle v1="14" v2="15" v3="25"/> <triangle v1="14" v2="25" v3="24"/> <triangle v1="15" v2="16" v3="26"/>\n          <triangle v1="15" v2="26" v3="25"/> <triangle v1="16" v2="17" v3="27"/> <triangle v1="16" v2="27" v3="26"/>\n          <triangle v1="17" v2="18" v3="28"/> <triangle v1="17" v2="28" v3="27"/> <triangle v1="18" v2="19" v3="29"/>\n          <triangle v1="18" v2="29" v3="28"/> <triangle v1="19" v2="20" v3="30"/> <triangle v1="19" v2="30" v3="29"/>\n          <triangle v1="20" v2="11" v3="21"/> <triangle v1="20" v2="21" v3="30"/> <triangle v1="21" v2="22" v3="32"/>\n          <triangle v1="21" v2="32" v3="31"/> <triangle v1="22" v2="23" v3="33"/> <triangle v1="22" v2="33" v3="32"/>\n          <triangle v1="23" v2="24" v3="34"/> <triangle v1="23" v2="34" v3="33"/> <triangle v1="24" v2="25" v3="35"/>\n          <triangle v1="24" v2="35" v3="34"/> <triangle v1="25" v2="26" v3="36"/> <triangle v1="25" v2="36" v3="35"/>\n          <triangle v1="26" v2="27" v3="37"/> <triangle v1="26" v2="37" v3="36"/> <triangle v1="27" v2="28" v3="38"/>\n          <triangle v1="27" v2="38" v3="37"/> <triangle v1="28" v2="29" v3="39"/> <triangle v1="28" v2="39" v3="38"/>\n          <triangle v1="29" v2="30" v3="40"/> <triangle v1="29" v2="40" v3="39"/> <triangle v1="30" v2="21" v3="31"/>\n          <triangle v1="30" v2="31" v3="40"/> <triangle v1="31" v2="32" v3="42"/> <triangle v1="31" v2="42" v3="41"/>\n          <triangle v1="32" v2="33" v3="43"/> <triangle v1="32" v2="43" v3="42"/> <triangle v1="33" v2="34" v3="44"/>\n          <triangle v1="33" v2="44" v3="43"/> <triangle v1="34" v2="35" v3="45"/> <triangle v1="34" v2="45" v3="44"/>\n          <triangle v1="35" v2="36" v3="46"/> <triangle v1="35" v2="46" v3="45"/> <triangle v1="36" v2="37" v3="47"/>\n          <triangle v1="36" v2="47" v3="46"/> <triangle v1="37" v2="38" v3="48"/> <triangle v1="37" v2="48" v3="47"/>\n          <triangle v1="38" v2="39" v3="49"/> <triangle v1="38" v2="49" v3="48"/> <triangle v1="39" v2="40" v3="50"/>\n          <triangle v1="39" v2="50" v3="49"/> <triangle v1="40" v2="31" v3="41"/> <triangle v1="40" v2="41" v3="50"/>\n          <triangle v1="41" v2="42" v3="52"/> <triangle v1="41" v2="52" v3="51"/> <triangle v1="42" v2="43" v3="53"/>\n          <triangle v1="42" v2="53" v3="52"/> <triangle v1="43" v2="44" v3="54"/> <triangle v1="43" v2="54" v3="53"/>\n          <triangle v1="44" v2="45" v3="55"/> <triangle v1="44" v2="55" v3="54"/> <triangle v1="45" v2="46" v3="56"/>\n          <triangle v1="45" v2="56" v3="55"/> <triangle v1="46" v2="47" v3="57"/> <triangle v1="46" v2="57" v3="56"/>\n          <triangle v1="47" v2="48" v3="58"/> <triangle v1="47" v2="58" v3="57"/> <triangle v1="48" v2="49" v3="59"/>\n          <triangle v1="48" v2="59" v3="58"/> <triangle v1="49" v2="50" v3="60"/> <triangle v1="49" v2="60" v3="59"/>\n          <triangle v1="50" v2="41" v3="51"/> <triangle v1="50" v2="51" v3="60"/> <triangle v1="61" v2="51" v3="52"/>\n          <triangle v1="61" v2="52" v3="53"/> <triangle v1="61" v2="53" v3="54"/> <triangle v1="61" v2="54" v3="55"/>\n          <triangle v1="61" v2="55" v3="56"/> <triangle v1="61" v2="56" v3="57"/> <triangle v1="61" v2="57" v3="58"/>\n          <triangle v1="61" v2="58" v3="59"/> <triangle v1="61" v2="59" v3="60"/> <triangle v1="61" v2="60" v3="51"/>\n        </triangles>\n      </mesh>\n    </object>\n    <object id="6" name="Trachea_FMA7394" type="model" pid="10" pindex="4" wallThickness="2">\n      <mesh>\n        <vertices>\n          <vertex x="0" y="12.26" z="438.68"/> <vertex x="9.5" y="12" z="442"/> <vertex x="6.72" y="18.7" z="442.52"/>\n          <vertex x="0" y="21.47" z="442.73"/> <vertex x="-6.72" y="18.7" z="442.52"/> <vertex x="-9.5" y="12" z="442"/>\n          <vertex x="-6.72" y="5.3" z="441.48"/> <vertex x="0" y="2.53" z="441.27"/> <vertex x="6.72" y="5.3" z="441.48"/>\n          <vertex x="9.2" y="10" z="468"/> <vertex x="6.51" y="16.49" z="468.49"/> <vertex x="0" y="19.17" z="468.69"/>\n          <vertex x="-6.51" y="16.49" z="468.49"/> <vertex x="-9.2" y="10" z="468"/> <vertex x="-6.51" y="3.51" z="467.51"/>\n          <vertex x="0" y="0.83" z="467.31"/> <vertex x="6.51" y="3.51" z="467.51"/> <vertex x="9" y="8" z="495"/>\n          <vertex x="6.36" y="14.35" z="495.49"/> <vertex x="0" y="16.97" z="495.69"/> <vertex x="-6.36" y="14.35" z="495.49"/>\n          <vertex x="-9" y="8" z="495"/> <vertex x="-6.36" y="1.65" z="494.51"/> <vertex x="0" y="-0.97" z="494.31"/>\n          <vertex x="6.36" y="1.65" z="494.51"/> <vertex x="9" y="6" z="520"/> <vertex x="6.36" y="12.34" z="520.51"/>\n          <vertex x="0" y="14.97" z="520.72"/> <vertex x="-6.36" y="12.34" z="520.51"/> <vertex x="-9" y="6" z="520"/>\n          <vertex x="-6.36" y="-0.34" z="519.49"/> <vertex x="0" y="-2.97" z="519.28"/> <vertex x="6.36" y="-0.34" z="519.49"/>\n          <vertex x="9" y="4" z="545"/> <vertex x="6.36" y="10.34" z="545.51"/> <vertex x="0" y="12.97" z="545.72"/>\n          <vertex x="-6.36" y="10.34" z="545.51"/> <vertex x="-9" y="4" z="545"/> <vertex x="-6.36" y="-2.34" z="544.49"/>\n          <vertex x="0" y="-4.97" z="544.28"/> <vertex x="6.36" y="-2.34" z="544.49"/> <vertex x="0" y="3.75" z="548.14"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="1" v3="8"/> <triangle v1="1" v2="2" v3="10"/>\n          <triangle v1="1" v2="10" v3="9"/> <triangle v1="2" v2="3" v3="11"/> <triangle v1="2" v2="11" v3="10"/>\n          <triangle v1="3" v2="4" v3="12"/> <triangle v1="3" v2="12" v3="11"/> <triangle v1="4" v2="5" v3="13"/>\n          <triangle v1="4" v2="13" v3="12"/> <triangle v1="5" v2="6" v3="14"/> <triangle v1="5" v2="14" v3="13"/>\n          <triangle v1="6" v2="7" v3="15"/> <triangle v1="6" v2="15" v3="14"/> <triangle v1="7" v2="8" v3="16"/>\n          <triangle v1="7" v2="16" v3="15"/> <triangle v1="8" v2="1" v3="9"/> <triangle v1="8" v2="9" v3="16"/>\n          <triangle v1="9" v2="10" v3="18"/> <triangle v1="9" v2="18" v3="17"/> <triangle v1="10" v2="11" v3="19"/>\n          <triangle v1="10" v2="19" v3="18"/> <triangle v1="11" v2="12" v3="20"/> <triangle v1="11" v2="20" v3="19"/>\n          <triangle v1="12" v2="13" v3="21"/> <triangle v1="12" v2="21" v3="20"/> <triangle v1="13" v2="14" v3="22"/>\n          <triangle v1="13" v2="22" v3="21"/> <triangle v1="14" v2="15" v3="23"/> <triangle v1="14" v2="23" v3="22"/>\n          <triangle v1="15" v2="16" v3="24"/> <triangle v1="15" v2="24" v3="23"/> <triangle v1="16" v2="9" v3="17"/>\n          <triangle v1="16" v2="17" v3="24"/> <triangle v1="17" v2="18" v3="26"/> <triangle v1="17" v2="26" v3="25"/>\n          <triangle v1="18" v2="19" v3="27"/> <triangle v1="18" v2="27" v3="26"/> <triangle v1="19" v2="20" v3="28"/>\n          <triangle v1="19" v2="28" v3="27"/> <triangle v1="20" v2="21" v3="29"/> <triangle v1="20" v2="29" v3="28"/>\n          <triangle v1="21" v2="22" v3="30"/> <triangle v1="21" v2="30" v3="29"/> <triangle v1="22" v2="23" v3="31"/>\n          <triangle v1="22" v2="31" v3="30"/> <triangle v1="23" v2="24" v3="32"/> <triangle v1="23" v2="32" v3="31"/>\n          <triangle v1="24" v2="17" v3="25"/> <triangle v1="24" v2="25" v3="32"/> <triangle v1="25" v2="26" v3="34"/>\n          <triangle v1="25" v2="34" v3="33"/> <triangle v1="26" v2="27" v3="35"/> <triangle v1="26" v2="35" v3="34"/>\n          <triangle v1="27" v2="28" v3="36"/> <triangle v1="27" v2="36" v3="35"/> <triangle v1="28" v2="29" v3="37"/>\n          <triangle v1="28" v2="37" v3="36"/> <triangle v1="29" v2="30" v3="38"/> <triangle v1="29" v2="38" v3="37"/>\n          <triangle v1="30" v2="31" v3="39"/> <triangle v1="30" v2="39" v3="38"/> <triangle v1="31" v2="32" v3="40"/>\n          <triangle v1="31" v2="40" v3="39"/> <triangle v1="32" v2="25" v3="33"/> <triangle v1="32" v2="33" v3="40"/>\n          <triangle v1="41" v2="33" v3="34"/> <triangle v1="41" v2="34" v3="35"/> <triangle v1="41" v2="35" v3="36"/>\n          <triangle v1="41" v2="36" v3="37"/> <triangle v1="41" v2="37" v3="38"/> <triangle v1="41" v2="38" v3="39"/>\n          <triangle v1="41" v2="39" v3="40"/> <triangle v1="41" v2="40" v3="33"/>\n        </triangles>\n      </mesh>\n    </object>\n    <object id="7" name="ThoracicSpine_FMA9139" type="model" pid="10" pindex="5" wallThickness="4">\n      <mesh>\n        <vertices>\n          <vertex x="0" y="72.94" z="262.73"/> <vertex x="21" y="74" z="270"/> <vertex x="14.85" y="88.69" z="267.86"/>\n          <vertex x="0" y="94.78" z="266.98"/> <vertex x="-14.85" y="88.69" z="267.86"/> <vertex x="-21" y="74" z="270"/>\n          <vertex x="-14.85" y="59.31" z="272.14"/> <vertex x="0" y="53.22" z="273.02"/> <vertex x="14.85" y="59.31" z="272.14"/>\n          <vertex x="20" y="82" z="325"/> <vertex x="14.14" y="96.06" z="323.47"/> <vertex x="0" y="101.88" z="322.83"/>\n          <vertex x="-14.14" y="96.06" z="323.47"/> <vertex x="-20" y="82" z="325"/> <vertex x="-14.14" y="67.94" z="326.53"/>\n          <vertex x="0" y="62.12" z="327.17"/> <vertex x="14.14" y="67.94" z="326.53"/> <vertex x="19" y="86" z="380"/>\n          <vertex x="13.44" y="99.43" z="379.76"/> <vertex x="0" y="105" z="379.65"/> <vertex x="-13.44" y="99.43" z="379.76"/>\n          <vertex x="-19" y="86" z="380"/> <vertex x="-13.44" y="72.57" z="380.24"/> <vertex x="0" y="67" z="380.35"/>\n          <vertex x="13.44" y="72.57" z="380.24"/> <vertex x="18.5" y="84" z="435"/> <vertex x="13.08" y="97.02" z="436.24"/>\n          <vertex x="0" y="102.42" z="436.75"/> <vertex x="-13.08" y="97.02" z="436.24"/> <vertex x="-18.5" y="84" z="435"/>\n          <vertex x="-13.08" y="70.98" z="433.76"/> <vertex x="0" y="65.58" z="433.25"/> <vertex x="13.08" y="70.98" z="433.76"/>\n          <vertex x="17.5" y="76" z="485"/> <vertex x="12.37" y="88.16" z="487.3"/> <vertex x="0" y="93.19" z="488.26"/>\n          <vertex x="-12.37" y="88.16" z="487.3"/> <vertex x="-17.5" y="76" z="485"/> <vertex x="-12.37" y="63.84" z="482.7"/>\n          <vertex x="0" y="58.81" z="481.74"/> <vertex x="12.37" y="63.84" z="482.7"/> <vertex x="16.5" y="66" z="530"/>\n          <vertex x="11.67" y="77.39" z="532.53"/> <vertex x="0" y="82.11" z="533.58"/> <vertex x="-11.67" y="77.39" z="532.53"/>\n          <vertex x="-16.5" y="66" z="530"/> <vertex x="-11.67" y="54.61" z="527.47"/> <vertex x="0" y="49.89" z="526.42"/>\n          <vertex x="11.67" y="54.61" z="527.47"/> <vertex x="0" y="64.75" z="535.64"/>\n        </vertices>\n        <triangles>\n          <triangle v1="0" v2="2" v3="1"/> <triangle v1="0" v2="3" v3="2"/> <triangle v1="0" v2="4" v3="3"/>\n          <triangle v1="0" v2="5" v3="4"/> <triangle v1="0" v2="6" v3="5"/> <triangle v1="0" v2="7" v3="6"/>\n          <triangle v1="0" v2="8" v3="7"/> <triangle v1="0" v2="1" v3="8"/> <triangle v1="1" v2="2" v3="10"/>\n          <triangle v1="1" v2="10" v3="9"/> <triangle v1="2" v2="3" v3="11"/> <triangle v1="2" v2="11" v3="10"/>\n          <triangle v1="3" v2="4" v3="12"/> <triangle v1="3" v2="12" v3="11"/> <triangle v1="4" v2="5" v3="13"/>\n          <triangle v1="4" v2="13" v3="12"/> <triangle v1="5" v2="6" v3="14"/> <triangle v1="5" v2="14" v3="13"/>\n          <triangle v1="6" v2="7" v3="15"/> <triangle v1="6" v2="15" v3="14"/> <triangle v1="7" v2="8" v3="16"/>\n          <triangle v1="7" v2="16" v3="15"/> <triangle v1="8" v2="1" v3="9"/> <triangle v1="8" v2="9" v3="16"/>\n          <triangle v1="9" v2="10" v3="18"/> <triangle v1="9" v2="18" v3="17"/> <triangle v1="10" v2="11" v3="19"/>\n          <triangle v1="10" v2="19" v3="18"/> <triangle v1="11" v2="12" v3="20"/> <triangle v1="11" v2="20" v3="19"/>\n          <triangle v1="12" v2="13" v3="21"/> <triangle v1="12" v2="21" v3="20"/> <triangle v1="13" v2="14" v3="22"/>\n          <triangle v1="13" v2="22" v3="21"/> <triangle v1="14" v2="15" v3="23"/> <triangle v1="14" v2="23" v3="22"/>\n          <triangle v1="15" v2="16" v3="24"/> <triangle v1="15" v2="24" v3="23"/> <triangle v1="16" v2="9" v3="17"/>\n          <triangle v1="16" v2="17" v3="24"/> <triangle v1="17" v2="18" v3="26"/> <triangle v1="17" v2="26" v3="25"/>\n          <triangle v1="18" v2="19" v3="27"/> <triangle v1="18" v2="27" v3="26"/> <triangle v1="19" v2="20" v3="28"/>\n          <triangle v1="19" v2="28" v3="27"/> <triangle v1="20" v2="21" v3="29"/> <triangle v1="20" v2="29" v3="28"/>\n          <triangle v1="21" v2="22" v3="30"/> <triangle v1="21" v2="30" v3="29"/> <triangle v1="22" v2="23" v3="31"/>\n          <triangle v1="22" v2="31" v3="30"/> <triangle v1="23" v2="24" v3="32"/> <triangle v1="23" v2="32" v3="31"/>\n          <triangle v1="24" v2="17" v3="25"/> <triangle v1="24" v2="25" v3="32"/> <triangle v1="25" v2="26" v3="34"/>\n          <triangle v1="25" v2="34" v3="33"/> <triangle v1="26" v2="27" v3="35"/> <triangle v1="26" v2="35" v3="34"/>\n          <triangle v1="27" v2="28" v3="36"/> <triangle v1="27" v2="36" v3="35"/> <triangle v1="28" v2="29" v3="37"/>\n          <triangle v1="28" v2="37" v3="36"/> <triangle v1="29" v2="30" v3="38"/> <triangle v1="29" v2="38" v3="37"/>\n          <triangle v1="30" v2="31" v3="39"/> <triangle v1="30" v2="39" v3="38"/> <triangle v1="31" v2="32" v3="40"/>\n          <triangle v1="31" v2="40" v3="39"/> <triangle v1="32" v2="25" v3="33"/> <triangle v1="32" v2="33" v3="40"/>\n          <triangle v1="33" v2="34" v3="42"/> <triangle v1="33" v2="42" v3="41"/> <triangle v1="34" v2="35" v3="43"/>\n          <triangle v1="34" v2="43" v3="42"/> <triangle v1="35" v2="36" v3="44"/> <triangle v1="35" v2="44" v3="43"/>\n          <triangle v1="36" v2="37" v3="45"/> <triangle v1="36" v2="45" v3="44"/> <triangle v1="37" v2="38" v3="46"/>\n          <triangle v1="37" v2="46" v3="45"/> <triangle v1="38" v2="39" v3="47"/> <triangle v1="38" v2="47" v3="46"/>\n          <triangle v1="39" v2="40" v3="48"/> <triangle v1="39" v2="48" v3="47"/> <triangle v1="40" v2="33" v3="41"/>\n          <triangle v1="40" v2="41" v3="48"/> <triangle v1="49" v2="41" v3="42"/> <triangle v1="49" v2="42" v3="43"/>\n          <triangle v1="49" v2="43" v3="44"/> <triangle v1="49" v2="44" v3="45"/> <triangle v1="49" v2="45" v3="46"/>\n          <triangle v1="49" v2="46" v3="47"/> <triangle v1="49" v2="47" v3="48"/> <triangle v1="49" v2="48" v3="41"/>\n        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid="1" partnumber="HEART_FMA7088"/>\n    <item objectid="2" partnumber="AORTA_FMA3734"/>\n    <item objectid="3" partnumber="VENACAVA_FMA10952"/>\n    <item objectid="4" partnumber="LEFTLUNG_FMA7310"/>\n    <item objectid="5" partnumber="RIGHTLUNG_FMA7309"/>\n    <item objectid="6" partnumber="TRACHEA_FMA7394"/>\n    <item objectid="7" partnumber="THORACICSPINE_FMA9139"/>\n  </build>\n</model>\n',
+    },
+    tags: ["three-mf", "anatomy", "cardiopulmonary", "fma", "surgical-guide"],
+  },
+  {
+    id: "tle-01-iss-zarya",
+    languageId: "tle",
+    title: "ISS (ZARYA) LEO Orbit",
+    summary: "NORAD Three-Line Element Set for the International Space Station (NORAD #25544) in Low Earth Orbit.",
+    difficulty: 1,
+    ext: ".tle",
+    primaryFile: "iss.tle",
+    files: {
+      "iss.tle":
+        "ISS (ZARYA)\n1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9009\n2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537\n",
+    },
+    tags: ["tle"],
+  },
+  {
+    id: "tle-02-noaa19",
+    languageId: "tle",
+    title: "NOAA 19 Sun-Synchronous Polar Orbit",
+    summary:
+      "NORAD Three-Line Element Set for the NOAA 19 meteorological satellite (NORAD #33591) in sun-synchronous polar orbit.",
+    difficulty: 2,
+    ext: ".3le",
+    primaryFile: "noaa19.3le",
+    files: {
+      "noaa19.3le":
+        "NOAA 19\n1 33591U 09005A   24001.42100000  .00000112  00000-0  86420-4 0  9997\n2 33591  99.1850  42.3100 0014200 215.4000 144.6000 14.12450000765431\n",
+    },
+    tags: ["tle"],
   },
   {
     id: "topas-01-proton-bragg-peak",
@@ -13717,6 +14736,34 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
     tags: ["vhdl", "alu", "regfile", "pipeline", "multi-file"],
   },
   {
+    id: "vtk-01-quad-plate",
+    languageId: "vtk",
+    title: "2D Quad Plate Mesh",
+    summary: "Legacy ASCII VTK POLYDATA quad mesh with per-point temperature scalar field.",
+    difficulty: 1,
+    ext: ".vtk",
+    primaryFile: "plate.vtk",
+    files: {
+      "plate.vtk":
+        "# vtk DataFile Version 3.0\n2D Quad Plate Mesh\nASCII\nDATASET POLYDATA\nPOINTS 4 float\n0.0 0.0 0.0\n1.0 0.0 0.0\n1.0 1.0 0.0\n0.0 1.0 0.0\nPOLYGONS 1 5\n4 0 1 2 3\nPOINT_DATA 4\nSCALARS temperature float 1\nLOOKUP_TABLE default\n300.0 310.0 320.0 305.0\n",
+    },
+    tags: ["vtk"],
+  },
+  {
+    id: "vtk-02-uniform-grid",
+    languageId: "vtk",
+    title: "Uniform Thermal Grid",
+    summary: "Legacy ASCII VTK STRUCTURED_POINTS 2x2x2 voxel grid with point pressure scalar field.",
+    difficulty: 2,
+    ext: ".vtk",
+    primaryFile: "grid.vtk",
+    files: {
+      "grid.vtk":
+        "# vtk DataFile Version 2.0\nUniform Thermal Grid\nASCII\nDATASET STRUCTURED_POINTS\nDIMENSIONS 2 2 2\nORIGIN 0.0 0.0 0.0\nSPACING 1.0 1.0 1.0\nPOINT_DATA 8\nSCALARS pressure float 1\nLOOKUP_TABLE default\n101.3 101.4 101.5 101.6 101.2 101.3 101.4 101.5\n",
+    },
+    tags: ["vtk"],
+  },
+  {
     id: "waterml-01-stream-gage-stage",
     languageId: "waterml",
     title: "Single Stream Gage Stage Hydrograph",
@@ -13792,5 +14839,34 @@ export const GENERATED_IDE_TEMPLATES: readonly GeneratedIdeTemplateEntry[] = [
         "stage_m,discharge_cms,flood_status\n0.50,12.5,normal\n1.00,42.0,normal\n1.50,92.0,normal\n2.00,165.0,action\n2.50,262.0,action\n3.00,385.0,minor_flood\n3.50,535.0,moderate_flood\n4.00,715.0,major_flood\n4.50,925.0,major_flood\n",
     },
     tags: ["waterml", "flood-warning", "rating-curve", "multi-station", "multi-file"],
+  },
+  {
+    id: "zemax-01-biconvex-singlet",
+    languageId: "zemax",
+    title: "Biconvex Singlet (Zemax)",
+    summary:
+      "Symmetric N-BK7 biconvex singlet lens (f ≈ 100 mm, ENPD 25 mm) in sequential Zemax .zmx prescription format.",
+    difficulty: 1,
+    ext: ".zmx",
+    primaryFile: "singlet.zmx",
+    files: {
+      "singlet.zmx":
+        "! Zemax Lens Prescription\nVERS 190513\nNAME Biconvex Singlet f=100mm\nUNIT MM X W UM\nENPD 25.0\nWAVM 1 0.58756 1.0\nSURF 0\n  TYPE STANDARD\n  CURV 0.0\n  DISZ INFINITY\nSURF 1\n  TYPE STANDARD\n  CURV 0.01\n  DISZ 6.0\n  GLAS N-BK7\n  DIAM 15.0\nSURF 2\n  TYPE STANDARD\n  CURV -0.01\n  DISZ 98.0\n  DIAM 15.0\nSURF 3\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0.0\n",
+    },
+    tags: ["zemax"],
+  },
+  {
+    id: "zemax-02-codev-doublet",
+    languageId: "zemax",
+    title: "Achromatic Doublet (CODE V)",
+    summary: "Cemented BK7/SF2 achromatic doublet lens prescription in Optical Research Associates CODE V .seq format.",
+    difficulty: 2,
+    ext: ".seq",
+    primaryFile: "doublet.seq",
+    files: {
+      "doublet.seq":
+        "LEN NEW\nTITLE 'Achromatic Doublet'\nEPD 20.0\nWL 587.6\nS 1\n  RDY 50.0\n  THI 5.0\n  GLA BK7_SCHOTT\nS 2\n  RDY -40.0\n  THI 2.5\n  GLA SF2_SCHOTT\nS 3\n  RDY -120.0\n  THI 95.0\nGO\n",
+    },
+    tags: ["zemax", "codev"],
   },
 ];

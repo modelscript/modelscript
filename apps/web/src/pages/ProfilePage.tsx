@@ -9,6 +9,7 @@ import { blockUser, getUserProfile, muteUser, reportUser, unblockUser, unmuteUse
 import { resolveNamespacePrincipal } from "../api/spaces";
 import { useAuth } from "../AuthContext";
 import ProfileArticles from "../components/ProfileArticles";
+import ProfileCorpus from "../components/ProfileCorpus";
 import ProfilePackages from "../components/ProfilePackages";
 import ProfilePosts from "../components/ProfilePosts";
 import ProfileRepos from "../components/ProfileRepos";
@@ -20,7 +21,7 @@ import { formatProfileTitle, usePageTitle } from "../util/title";
 import OrganizationPage from "./OrganizationPage";
 import { ProfileHeader, ReportModal, Tab, TabBar, UnblockModal, type LinkedAccount, type ProfileData } from "./profile";
 
-const PROFILE_TABS = ["Posts", "Replies", "Reposts", "Packages", "Articles", "Repos"];
+const PROFILE_TABS = ["Posts", "Replies", "Reposts", "Packages", "Articles", "Corpus", "Repos"];
 
 const ProfilePage: React.FC = () => {
   const { username: rawUsername } = useParams();
@@ -278,7 +279,7 @@ const ProfilePage: React.FC = () => {
               ...(profile.account_type === "rss"
                 ? []
                 : [
-                    ...["Replies", "Reposts", "Packages", "Articles", ...(hasRepos ? ["Repos"] : [])],
+                    ...["Replies", "Reposts", "Packages", "Articles", "Corpus", ...(hasRepos ? ["Repos"] : [])],
                     ...(hasSpaces ? ["Spaces"] : []),
                   ]),
             ].map((tab) => (
@@ -323,6 +324,8 @@ const ProfilePage: React.FC = () => {
             <ProfilePackages username={profile.username} isOwnProfile={isOwnProfile} />
           ) : activeTab === "Articles" ? (
             <ProfileArticles username={profile.username} isOwnProfile={isOwnProfile} />
+          ) : activeTab === "Corpus" ? (
+            <ProfileCorpus username={profile.username} isOwnProfile={isOwnProfile} />
           ) : (
             <Box p={4} textAlign="center">
               <Heading as="h2" style={{ fontSize: "20px" }}>

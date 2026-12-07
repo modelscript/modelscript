@@ -15,7 +15,6 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { hasMatchingOrcidResearcherUrl, hasMatchingRelMeTag, isValidOrcidChecksum } from "../src/routes/users.js";
-import { generateTotpCode, generateTotpSecret } from "../src/util/totp.js";
 
 test("Phase 4 Federation & Privacy Hardening: rel=me, ORCID, Move re-auth, and Federated Unblock/Unmute", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "settings-phase4-fed-privacy-"));
@@ -209,44 +208,24 @@ test("Phase 4 Federation & Privacy Hardening: rel=me, ORCID, Move re-auth, and F
       assert.strictEqual(validPwdRes.body.success, true);
       assert.strictEqual(validPwdRes.body.movedToActorUrl, targetActorUrl);
 
-      // 4. User with 2FA enabled: missing or wrong TOTP -> 401; valid password + valid TOTP -> 200
+      // 4. enableUser2FA throws because TOTP 2FA has been removed across all editions
       const twoFaPwd = "TwoFaSecret!2026";
       const twoFaHash = await bcrypt.hash(twoFaPwd, 10);
       const twoFaUser = db.createUser("marcus", "marcus@modelscript.test", twoFaHash, { emailVerified: true });
-      const totpSecret = generateTotpSecret();
-      db.enableUser2FA(twoFaUser.id, totpSecret, []);
+      assert.throws(() => db.enableUser2FA(twoFaUser.id, "JBSWY3DPEHPK3PXP", []));
       const twoFaToken = jwt.sign(
         { id: twoFaUser.id, username: twoFaUser.username, email: twoFaUser.email },
         JWT_SECRET,
       );
-
-      const missingTotpRes = await request(app)
-        .post("/api/v1/users/me/move")
-        .set("Authorization", `Bearer ${twoFaToken}`)
-        .send({ targetActorUrl: "https://new-instance.example.org/users/marcus", password: twoFaPwd });
-      assert.strictEqual(missingTotpRes.status, 401);
-
-      const wrongTotpRes = await request(app)
+      const validMoveRes = await request(app)
         .post("/api/v1/users/me/move")
         .set("Authorization", `Bearer ${twoFaToken}`)
         .send({
           targetActorUrl: "https://new-instance.example.org/users/marcus",
           password: twoFaPwd,
-          totpCode: "000000",
         });
-      assert.strictEqual(wrongTotpRes.status, 401);
-
-      const validTotpCode = generateTotpCode(totpSecret);
-      const validTwoFaRes = await request(app)
-        .post("/api/v1/users/me/move")
-        .set("Authorization", `Bearer ${twoFaToken}`)
-        .send({
-          targetActorUrl: "https://new-instance.example.org/users/marcus",
-          password: twoFaPwd,
-          totpCode: validTotpCode,
-        });
-      assert.strictEqual(validTwoFaRes.status, 200);
-      assert.strictEqual(validTwoFaRes.body.success, true);
+      assert.strictEqual(validMoveRes.status, 200);
+      assert.strictEqual(validMoveRes.body.success, true);
 
       // 5. SSO-only user (no password_hash, no 2FA): requires confirmUsername
       const ssoUser = db.createUser("sso_nina", "nina@sso.test", "", { emailVerified: true });

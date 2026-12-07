@@ -12,7 +12,7 @@ const pillars: { icon: IconName; title: string; body: string; href: string }[] =
   {
     icon: "terminal",
     title: "Headless CI/CD gates",
-    body: "Block pull requests on lint, safety-invariant, and grid-code failures, with SARIF and JUnit output and signed evidence.",
+    body: "Block pull requests on lint, safety-invariant, and grid-code failures, with SARIF, JUnit, and signed evidence.",
     href: "/enterprise#showcase",
   },
   {
@@ -22,14 +22,20 @@ const pillars: { icon: IconName; title: string; body: string; href: string }[] =
     href: "/enterprise#showcase",
   },
   {
+    icon: "bot",
+    title: "Sovereign AI & RLVR factory",
+    body: "Compile 4-gate pre-train datasets and run 22-oracle RLVR rollouts over internal vaults with zero data egress.",
+    href: "/enterprise#showcase",
+  },
+  {
     icon: "shield",
     title: "Zero-egress appliance",
-    body: "Run the full stack on-premises or air-gapped, with offline Ed25519 licensing, SSO, and RBAC.",
-    href: "/enterprise#showcase",
+    body: "Run the full stack air-gapped with offline Ed25519 licensing, SHA-256 stdlib bundles, SSO, and RBAC.",
+    href: "/guide/air-gapped-appliance",
   },
 ];
 
-const regimes = ["NERC CIP", "FERC CEII", "FDA 21 CFR Part 11", "ITAR / EAR", "DO-178C workflows"];
+const regimes = ["NERC CIP", "FERC CEII", "ITAR / EAR", "FDA 21 CFR Part 11", "National Labs & DoD"];
 </script>
 
 <template>
@@ -39,11 +45,13 @@ const regimes = ["NERC CIP", "FERC CEII", "FDA 21 CFR Part 11", "ITAR / EAR", "D
         <div class="ent-glow" aria-hidden="true" />
         <div class="ent-head">
           <div>
-            <span class="ms-eyebrow">For regulated &amp; enterprise teams</span>
-            <h2 id="home-ent-title" class="ent-title">Keep your incumbent tools. Add gates, sweeps, and evidence.</h2>
+            <span class="ms-eyebrow">For corporate, defense &amp; government labs</span>
+            <h2 id="home-ent-title" class="ent-title">
+              Keep your incumbent tools. Add gates, sweeps, and sovereign Physical AI.
+            </h2>
             <p class="ent-lead">
-              ModelScript wraps the Modelica, SysML v2, PSS/E, PSCAD, SPICE, and KiCad workflows you already run with
-              deterministic verification and auditable outputs, on your own infrastructure.
+              ModelScript wraps the Modelica, SysML v2, PSS/E, PSCAD, STEP, and SPICE archives you already own—powering
+              deterministic verification, 100k-case sweeps, and private RLVR &amp; dataset factories inside your enclave.
             </p>
           </div>
           <div class="ent-actions">
@@ -136,7 +144,7 @@ const regimes = ["NERC CIP", "FERC CEII", "FDA 21 CFR Part 11", "ITAR / EAR", "D
 .ent-grid {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-top: 32px;
 }
@@ -212,12 +220,18 @@ const regimes = ["NERC CIP", "FERC CEII", "FDA 21 CFR Part 11", "ITAR / EAR", "D
   background: var(--vp-c-bg);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1040px) {
   .ent-head {
     grid-template-columns: 1fr;
     align-items: start;
   }
 
+  .ent-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
   .ent-grid {
     grid-template-columns: 1fr;
   }

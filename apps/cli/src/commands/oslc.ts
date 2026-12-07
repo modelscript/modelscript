@@ -5,6 +5,8 @@ import { ReqIfParser } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
+import { registerShutdownHandler } from "../util/signals.js";
 
 interface OslcExportArgs {
   input?: string | undefined;
@@ -53,8 +55,10 @@ const OslcExportCommand: CommandModule<{}, OslcExportArgs> = {
     if (args.input) {
       const inputPath = path.resolve(process.cwd(), args.input);
       if (!fs.existsSync(inputPath)) {
-        console.error(`Error: input file not found: ${inputPath}`);
-        process.exit(1);
+        throw new CliError(`Error: input file not found: ${inputPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const content = fs.readFileSync(inputPath, "utf-8");
@@ -136,7 +140,20 @@ const OslcServeCommand: CommandModule<{}, OslcServeArgs> = {
     console.log(`  OSLC-AM (Architecture):  http://${args.host}:${port}/oslc/am/elements`);
     console.log("Press Ctrl+C to stop server.");
 
-    await new Promise(() => {}); // Keep alive until interrupted
+    let unregisterShutdown: (() => void) | undefined;
+    try {
+      await new Promise<void>((resolve) => {
+        unregisterShutdown = registerShutdownHandler(async () => {
+          try {
+            await gateway.stopServer();
+          } finally {
+            resolve();
+          }
+        });
+      });
+    } finally {
+      unregisterShutdown?.();
+    }
   },
 };
 

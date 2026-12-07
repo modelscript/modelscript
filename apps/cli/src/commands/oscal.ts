@@ -10,6 +10,7 @@ import {
   serializeOscal,
 } from "@modelscript/oscal";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -138,8 +139,10 @@ export const OscalCommand: CommandModule<Record<string, unknown>, Record<string,
         }
 
         default:
-          console.error(`Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

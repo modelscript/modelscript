@@ -18,7 +18,6 @@ export interface User {
   isAdmin?: boolean | undefined;
   has_password?: boolean | undefined;
   token_version?: number | undefined;
-  totp_enabled?: boolean | undefined;
   email_verified?: boolean | number | undefined;
   onboarding_completed?: boolean | number | undefined;
   engineering_persona?: string | null | undefined;
@@ -44,11 +43,7 @@ interface AuthContextType {
   justLoggedOut: boolean;
   lastLoggedOutUser: LoggedOutUserSnapshot | null;
   clearJustLoggedOut: () => void;
-  login: (
-    email: string,
-    password: string,
-  ) => Promise<{ requires2FA?: boolean | undefined; tempToken?: string | undefined; user?: User | undefined }>;
-  complete2FALogin: (tempToken: string, code: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<{ user?: User | undefined }>;
   register: (
     username: string,
     email: string,
@@ -130,7 +125,6 @@ function getFallbackAuthContext(): AuthContextType {
     lastLoggedOutUser: readLastLoggedOutUser(),
     clearJustLoggedOut: () => {},
     login: async () => ({}),
-    complete2FALogin: async () => {},
     register: async () => ({}),
     updateToken: () => {},
     setSession: () => {},
@@ -364,9 +358,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       const { data } = await api.post("/auth/login", { email, password }, { withCredentials: true });
-      if (data.requires2FA) {
-        return { requires2FA: true, tempToken: data.tempToken };
-      }
       clearLoggedOutState();
       scrubLegacyAuthTokens();
       setToken(data.user || data.token ? COOKIE_SESSION_MARKER : null);
@@ -374,21 +365,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof data.user?.credit_balance === "number") {
         setCreditBalance(data.user.credit_balance);
       }
-      return { requires2FA: false, user: data.user };
-    },
-    [clearLoggedOutState],
-  );
-
-  const complete2FALogin = useCallback(
-    async (tempToken: string, code: string) => {
-      const { data } = await api.post("/auth/2fa/challenge", { tempToken, code }, { withCredentials: true });
-      clearLoggedOutState();
-      scrubLegacyAuthTokens();
-      setToken(data.user || data.token ? COOKIE_SESSION_MARKER : null);
-      setUser(data.user ?? null);
-      if (typeof data.user?.credit_balance === "number") {
-        setCreditBalance(data.user.credit_balance);
-      }
+      return { user: data.user };
     },
     [clearLoggedOutState],
   );
@@ -534,7 +511,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         lastLoggedOutUser,
         clearJustLoggedOut,
         login,
-        complete2FALogin,
         register,
         updateToken,
         setSession,

@@ -9,6 +9,33 @@ export {
   type AdjointSensitivityResult,
   type CadParameterSensitivity,
 } from "./AdjointSensitivityPanel";
+export {
+  buildAnatomyAnimationBindings,
+  evaluateAnatomyAnimationFrame,
+  simulatePulsatileCardioRespiratory,
+  type AnatomyAnimationFrame,
+  type BloodFlowParticleState,
+  type CardioRespiratorySample,
+  type OrganFrameTransform,
+  type PulsatileSimOptions,
+} from "./anatomy-animator";
+export {
+  ANATOMY_SUBSYSTEMS,
+  classifyAnatomyPartSystem,
+  createBodyParts3dManifest,
+  getAnatomicalFrameMatrix4,
+  inferAnatomySubsystemsFromParts,
+  mapPhysiologyTelemetryToColor,
+  resolveAnatomyMeshUrl,
+  transformAnatomicalPoint,
+  type AnatomicalCoordFrame,
+  type AnatomicalSystemLayerId,
+  type AnatomyAtlasManifest,
+  type AnatomyMeshAsset,
+  type PhysiologyTelemetryChannel,
+  type TelemetryColorResult,
+} from "./anatomy-atlas";
+export { AnatomyStudioPanel, type AnatomyStudioPanelProps } from "./AnatomyStudioPanel";
 export { AnimationController } from "./animation-controller";
 export type {
   AnimationBinding,
@@ -65,6 +92,7 @@ export {
   type CadMeasurePoint,
   type DistanceMeasurementResult,
 } from "./CadMeasureOverlay";
+export { CadParametersDrawer, type CadParameterItem, type CadParametersDrawerProps } from "./CadParametersDrawer";
 export { CadSelectionRibbon, type CadSelectionRibbonProps } from "./CadSelectionRibbon";
 export {
   CadStudyWizardModal,
@@ -91,11 +119,21 @@ export type {
   CadSourceMetadata,
   CadViewerProps,
   CommitAssemblyJointPayload,
+  CommitDeleteFacePayload,
   CommitDimensionPayload,
+  CommitEdgeBlendPayload,
   CommitFaceTagPayload,
+  CommitPatternPayload,
+  CommitPushPullPayload,
+  CommitShellPayload,
+  CommitSketchPayload,
+  FeatureTimelineEntry,
   GizmoCommitPayload,
   GizmoMode,
   ProceduralMeshData,
+  SelectedSubShape,
+  SelectionFilter,
+  SketchToolId,
 } from "./CadViewer";
 export * from "./cae-local-runner";
 export {
@@ -147,6 +185,28 @@ export {
 } from "./camera-tour";
 export { CfdDomainGizmo, type CfdDomainGizmoProps, type CfdRefinementBox } from "./CfdDomainGizmo";
 export {
+  CANONICAL_SURGICAL_OBSTACLES,
+  CANONICAL_VASCULAR_GRAPH,
+  CLINICAL_SCENARIO_PRESETS,
+  evaluateSurgicalTrajectoryClearance,
+  evaluateVascularResectionRisk,
+  simulateClosedLoopClinicalIntervention,
+  type AffectedOrganRisk,
+  type ClinicalDeviceTelemetry,
+  type ClinicalMetricsSummary,
+  type ClinicalSafetyInvariant,
+  type ClinicalScenarioId,
+  type ClinicalScenarioPreset,
+  type ClinicalSimulationOptions,
+  type ClinicalSimulationSummary,
+  type MedicalDeviceKind,
+  type ResectionRiskReport,
+  type SurgicalClearanceItem,
+  type SurgicalClearanceObstacle,
+  type SurgicalClearanceResult,
+  type VascularSupplyEdge,
+} from "./clinical-twin";
+export {
   DEFAULT_NASA_CFD_2030_VV_CASES,
   DigitalThreadCaePanel,
   type DigitalThreadCaePanelProps,
@@ -158,8 +218,21 @@ export {
   type PodRomBridgeSummary,
   type VvCaseStatus,
 } from "./DigitalThreadCaePanel";
+export { DrawingSheetModal, type DrawingSheetModalProps } from "./DrawingSheetModal";
 export { DynamicClearanceVector, type DynamicClearanceVectorProps } from "./DynamicClearanceVector";
 export { EnsembleGhostAssembly, type EnsembleGhostAssemblyProps } from "./EnsembleGhostAssembly";
+export { FeatureTimelineBar, type FeatureTimelineBarProps } from "./FeatureTimelineBar";
+export {
+  buildCoupledWalkingPhysiologyOptions,
+  buildGaitAnimationBindings,
+  convertOsimPoseToThree,
+  rotationMatrix3ToQuaternion,
+  type GaitBonePoseInput,
+  type GaitMuscleStateInput,
+  type GaitVisualFrame,
+  type ThreeBoneTransform,
+  type ThreeMuscleVisualState,
+} from "./gait-animator";
 export {
   disposeGeometryPrepWorker,
   extractCreaseEdgesAsync,
@@ -168,10 +241,39 @@ export {
   sliceSectionContoursAsync,
 } from "./geometry-prep-runner";
 export * from "./gltf-cache-guard";
-export { buildCleanCreaseEdgeGeometry } from "./HeroCadMaterials";
+export {
+  buildCleanCreaseEdgeGeometry,
+  createCurvatureInspectionMaterial,
+  createZebraInspectionMaterial,
+  type CadInspectionShaderMode,
+} from "./HeroCadMaterials";
 export * from "./hypergraph-types";
 export { InstancedCadAssembly, type InstancedCadAssemblyProps } from "./InstancedCadAssembly";
 export { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
+export {
+  MateOverlay3D,
+  collectMateConnectorsFromTopology,
+  type CommitMatePayload,
+  type MateOverlay3DProps,
+} from "./MateOverlay3D";
+export {
+  buildMujocoAnimationBindings,
+  buildMujocoGhostSamples,
+  buildSpaceKeepOutBarrierShells,
+  convertMujocoPoseToThree,
+  extractMujocoClearanceHistory,
+  runLocalMujocoRollout,
+  toMujocoVerification3DOverlay,
+  type MujocoGhostCornerInput,
+  type ThreeMujocoPose,
+} from "./mujoco-animator";
+export {
+  forkMujocoRolloutWithWrench,
+  runMujocoRolloutAsync,
+  type MujocoRolloutBundleResult,
+  type MujocoWrenchForkOptions,
+  type MujocoWrenchForkResult,
+} from "./mujoco-local-runner";
 export {
   oddTubeToReachabilitySegments,
   type OddReachabilityAdapterOptions,
@@ -205,6 +307,18 @@ export {
 } from "./ScadParametricPanel";
 export * from "./SharedScissor3DHost";
 export { SimulatorTelemetryHud, type SimulatorTelemetryHudProps } from "./SimulatorTelemetryHud";
+export {
+  Sketch3DCanvas,
+  SketchToolbarHUD,
+  type Sketch3DCanvasProps,
+  type SketchToolbarHUDProps,
+} from "./SketchOverlay3D";
+export {
+  SubShape3DOverlay,
+  SubShapeDimensionPill,
+  type SubShape3DOverlayProps,
+  type SubShapeDimensionPillProps,
+} from "./SubShapeOverlay";
 export {
   SurrogateLiveExplorer,
   reconstructSurrogate,

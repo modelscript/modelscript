@@ -1,0 +1,31 @@
+[
+  {
+    "id": "algol60-01-euler-ode",
+    "lang": "algol60",
+    "subFormats": ["algol60"],
+    "difficulty": 1,
+    "title": "ALGOL 60 Euler ODE Stepper",
+    "description": "First-order linear decay ODE integrated with an explicit Euler for-step-until loop in ALGOL 60.",
+    "category": "Retro Engineering",
+    "tags": ["algol60"],
+    "activeFile": "euler.alg",
+    "fileNames": ["euler.alg"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "begin\n  comment ALGOL 60 Euler Stepper;\n  real y, dy, dt, t;\n  integer n, i;\n  y := 1.0;\n  dt := 0.05;\n  n := 20;\n  for i := 1 step 1 until n do\n  begin\n    dy := -0.5 * y;\n    y := y + dt * dy;\n  end;\nend\n"
+  },
+  {
+    "id": "algol60-02-newton-sqrt",
+    "lang": "algol60",
+    "subFormats": ["algol60"],
+    "difficulty": 2,
+    "title": "ALGOL 60 Newton-Raphson Square Root",
+    "description": "Typed real procedure computing square root via Newton-Raphson iteration using ALGOL 60 call-by-value parameters.",
+    "category": "Retro Engineering",
+    "tags": ["algol60"],
+    "activeFile": "newton.a60",
+    "fileNames": ["newton.a60"],
+    "fileCount": 1,
+    "code": "begin\n  real procedure sqrt_nr(x);\n  value x; real x;\n  begin\n    real g;\n    g := x / 2.0;\n    g := 0.5 * (g + x / g);\n    sqrt_nr := g;\n  end;\nend\n"
+  }
+]

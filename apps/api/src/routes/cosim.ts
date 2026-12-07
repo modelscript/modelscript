@@ -22,6 +22,7 @@ import { registerTypedRoute } from "../middleware/typed-route.js";
 import { calculateCostCredits, getComputeProfile } from "../services/hpc/compute-profiles.js";
 import { checkComputeQuota } from "../services/hpc/quota-guard.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const sessionManager = new SessionManager();
@@ -137,11 +138,9 @@ export function cosimRouter(
     const user = req.user;
     if (ownerId === undefined) {
       if (process.env["NODE_ENV"] !== "test" && !isAdminUser(user)) {
-        res
-          .status(403)
-          .json({
-            error: "Forbidden: only the session owner or an administrator can access this co-simulation session",
-          });
+        res.status(403).json({
+          error: "Forbidden: only the session owner or an administrator can access this co-simulation session",
+        });
         return false;
       }
       return true;
@@ -523,13 +522,13 @@ export function cosimRouter(
       void historianRecorder
         .startRecording(session.sessionId, { site: "default", area: "default" })
         .catch((err: unknown) => {
-          console.warn(`[cosim] Historian startRecording failed for ${session.sessionId}:`, err);
+          logger.warn(`[cosim] Historian startRecording failed for ${session.sessionId}`, { error: err });
         });
     }
 
     const orchestrator = new Orchestrator(session, mqttClient, {
       onComplete: () => {
-        console.log(`[cosim] Session ${session.sessionId} completed`);
+        logger.info(`[cosim] Session ${session.sessionId} completed`);
         orchestrators.delete(session.sessionId);
         const billingCtx = cosimBillingContext.get(session.sessionId);
         if (database && billingCtx) {
@@ -555,7 +554,7 @@ export function cosimRouter(
         }
       },
       onError: (err: Error) => {
-        console.error(`[cosim] Session ${session.sessionId} error:`, err.message);
+        logger.error(`[cosim] Session ${session.sessionId} error: ${err.message}`);
         orchestrators.delete(session.sessionId);
         const billingCtx = cosimBillingContext.get(session.sessionId);
         if (database && billingCtx) {
@@ -568,24 +567,24 @@ export function cosimRouter(
         }
       },
       onJacobianConvergence: (stats) => {
-        console.log(
+        logger.info(
           `[cosim] Session ${session.sessionId} Jacobian convergence: method=${stats.method}, iter=${stats.iterations}, residual=${stats.residual.toExponential(3)}`,
         );
       },
       onDeadReckoning: (event) => {
-        console.warn(
+        logger.warn(
           `[cosim] Session ${session.sessionId} DeadReckoning: participant=${event.participantId}, var=${event.variableName}, val=${event.extrapolatedValue}, steps=${event.consecutiveSteps}`,
         );
       },
       onAlgebraicLoop: (report) => {
-        console.log(`[cosim] Session ${session.sessionId} AlgebraicLoops: detected ${report.loops.length} loop(s)`);
+        logger.info(`[cosim] Session ${session.sessionId} AlgebraicLoops: detected ${report.loops.length} loop(s)`);
       },
     });
 
     orchestrators.set(session.sessionId, orchestrator);
 
     // Run asynchronously — don't await
-    void orchestrator.run().catch((err: unknown) => console.error("[cosim] Orchestrator run failed:", err));
+    void orchestrator.run().catch((err: unknown) => logger.error("[cosim] Orchestrator run failed", { error: err }));
 
     res.json({ ok: true, state: "initializing", sessionId: session.sessionId });
     return;
@@ -816,7 +815,7 @@ export function cosimRouter(
 
         res.status(400).json({ error: "Provide either 'sessionId' or 'fmuId' to evaluate co-simulation objective." });
       } catch (err: unknown) {
-        console.error("[CosimRouter] Objective evaluation error:", err);
+        logger.error("[CosimRouter] Objective evaluation error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to evaluate co-simulation objective") });
       }
     },

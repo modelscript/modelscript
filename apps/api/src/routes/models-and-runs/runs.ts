@@ -16,14 +16,23 @@ import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
 import type {
   LivingRecipeTriggerKind,
+  ModelRegistryKind,
+  ModelRegistryRow,
   TrainingRunBackend,
+  TrainingRunRow,
   TrainingRunStatus,
 } from "../../database/repositories/models-and-runs.js";
-import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { JWT_SECRET, optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { checkLivingRecipeTriggers } from "../../services/chat-harvest-pipeline.js";
+import {
+  resolveTrainingOrchestratorFromEnv,
+  verifyTrainingCallbackSignature,
+  type TrainingRunOrchestrator,
+} from "../../services/training-orchestrator.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import {
+  mapModelRegistryRow,
   mapTrainingRunMetricRow,
   mapTrainingRunRow,
   optionalFiniteNumber,
@@ -32,6 +41,7 @@ import {
   TRAINING_RUN_METRIC_SCHEMA,
   TRAINING_RUN_SCHEMA,
   VALID_BACKENDS,
+  VALID_MODEL_KINDS,
   VALID_RUN_STATUSES,
   VALID_STATUS_TRANSITIONS,
 } from "./attestation-helpers.js";
@@ -42,7 +52,26 @@ function isAdminUser(req: Request): boolean {
   );
 }
 
-export function runsRouter(database: LibraryDatabase): Router {
+const TRAINING_RUN_WITH_SPACE_SCHEMA = {
+  ...TRAINING_RUN_SCHEMA,
+  properties: {
+    ...TRAINING_RUN_SCHEMA.properties,
+    spaceId: { type: "string", required: true, nullable: true },
+  },
+} as const;
+
+function serializeTrainingRun(row: TrainingRunRow) {
+  return {
+    ...mapTrainingRunRow(row),
+    spaceId: row.space_id ?? null,
+  };
+}
+
+export interface TrainingRunsRouterOptions {
+  orchestrator?: TrainingRunOrchestrator | undefined;
+}
+
+export function runsRouter(database: LibraryDatabase, options: TrainingRunsRouterOptions = {}): Router {
   const router = createRouter();
 
   /**
@@ -89,6 +118,9 @@ export function runsRouter(database: LibraryDatabase): Router {
       const modelNameRaw = body["modelName"] ?? body["model_name"];
       const modelName = typeof modelNameRaw === "string" && modelNameRaw.trim() ? modelNameRaw.trim() : null;
 
+      const spaceIdRaw = body["spaceId"] ?? body["space_id"];
+      const spaceId = typeof spaceIdRaw === "string" && spaceIdRaw.trim() ? spaceIdRaw.trim() : null;
+
       const hyperparams =
         body["hyperparams"] && typeof body["hyperparams"] === "object" && !Array.isArray(body["hyperparams"])
           ? (body["hyperparams"] as Record<string, unknown>)
@@ -120,6 +152,7 @@ export function runsRouter(database: LibraryDatabase): Router {
 
       const inserted = database.modelsAndRuns.createTrainingRun({
         runUid,
+        spaceId,
         recipeName,
         recipeVersion,
         modelName,
@@ -135,7 +168,7 @@ export function runsRouter(database: LibraryDatabase): Router {
         createdBy: req.user?.id ?? null,
       });
 
-      return res.status(201).json({ run: mapTrainingRunRow(inserted) });
+      return res.status(201).json({ run: serializeTrainingRun(inserted) });
     } catch (err) {
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to create training run") });
     }
@@ -157,6 +190,8 @@ export function runsRouter(database: LibraryDatabase): Router {
       query: {
         type: "object",
         properties: {
+          spaceId: { type: "string", description: "Filter by Space ID." },
+          space_id: { type: "string", description: "Snake-case alias for spaceId." },
           status: {
             type: "string",
             description: "Filter by run status (queued, running, paused, completed, failed, cancelled).",
@@ -174,7 +209,7 @@ export function runsRouter(database: LibraryDatabase): Router {
           schema: {
             type: "object",
             properties: {
-              runs: { type: "array", required: true, items: TRAINING_RUN_SCHEMA },
+              runs: { type: "array", required: true, items: TRAINING_RUN_WITH_SPACE_SCHEMA },
               total: { type: "number", required: true },
             },
           } as const,
@@ -183,6 +218,12 @@ export function runsRouter(database: LibraryDatabase): Router {
     },
     ({ query, res, send }) => {
       try {
+        const spaceId =
+          typeof query.spaceId === "string"
+            ? query.spaceId.trim()
+            : typeof query.space_id === "string"
+              ? query.space_id.trim()
+              : undefined;
         const status = typeof query.status === "string" ? query.status.trim().toLowerCase() : undefined;
         const recipeName =
           typeof query.recipeName === "string"
@@ -207,6 +248,7 @@ export function runsRouter(database: LibraryDatabase): Router {
         }
 
         const { rows, total } = database.modelsAndRuns.listTrainingRuns({
+          spaceId: spaceId || undefined,
           status: status ? (status as TrainingRunStatus) : undefined,
           recipeName: recipeName || undefined,
           backend: backend ? (backend as TrainingRunBackend) : undefined,
@@ -215,7 +257,7 @@ export function runsRouter(database: LibraryDatabase): Router {
         });
 
         send(200, {
-          runs: rows.map(mapTrainingRunRow),
+          runs: rows.map(serializeTrainingRun),
           total,
         });
       } catch (err) {
@@ -473,10 +515,16 @@ export function runsRouter(database: LibraryDatabase): Router {
 
       const runUid = `slm_${sanitizedId.slice(0, 32)}_${crypto.randomBytes(4).toString("hex")}`;
       const modelName = recipe.model.mode === "qlora-base" ? recipe.model.baseModelUri : recipe.id;
+      const slmSpaceIdRaw = envelope["spaceId"] ?? envelope["space_id"] ?? bodyObj["spaceId"] ?? bodyObj["space_id"];
+      const slmSpaceId = typeof slmSpaceIdRaw === "string" && slmSpaceIdRaw.trim() ? slmSpaceIdRaw.trim() : null;
+      const dispatched = submissionMode === "sbatch-submitted";
+      const slmRunStatus: TrainingRunStatus = dispatched ? "running" : "queued";
       database.modelsAndRuns.createSlmDispatchRun({
         runUid,
+        spaceId: slmSpaceId,
         recipeName: recipe.name,
         modelName,
+        status: slmRunStatus,
         slurmJobId: slurmJobId ?? null,
         hyperparamsJson: JSON.stringify({
           recipeId: recipe.id,
@@ -489,10 +537,13 @@ export function runsRouter(database: LibraryDatabase): Router {
 
       return res.status(201).json({
         runUid,
+        ...(slmSpaceId ? { spaceId: slmSpaceId } : {}),
         recipeId: recipe.id,
-        status: "queued",
+        status: slmRunStatus,
         backend: "slurm",
         submissionMode,
+        dryRun: !dispatched,
+        dispatched,
         ...(slurmJobId !== undefined ? { slurmJobId } : {}),
         command,
         slurmScript,
@@ -528,7 +579,7 @@ export function runsRouter(database: LibraryDatabase): Router {
           schema: {
             type: "object",
             properties: {
-              run: { ...TRAINING_RUN_SCHEMA, required: true },
+              run: { ...TRAINING_RUN_WITH_SPACE_SCHEMA, required: true },
               metrics: { type: "array", required: true, items: TRAINING_RUN_METRIC_SCHEMA },
             },
           } as const,
@@ -552,7 +603,7 @@ export function runsRouter(database: LibraryDatabase): Router {
         const metricRows = database.modelsAndRuns.listTrainingRunMetrics(row.id);
 
         send(200, {
-          run: mapTrainingRunRow(row),
+          run: serializeTrainingRun(row),
           metrics: metricRows.map(mapTrainingRunMetricRow),
         });
       } catch (err) {
@@ -686,7 +737,7 @@ export function runsRouter(database: LibraryDatabase): Router {
         finishedAt,
       });
 
-      return res.json({ run: mapTrainingRunRow(updated) });
+      return res.json({ run: serializeTrainingRun(updated) });
     } catch (err) {
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to update training run status") });
     }
@@ -694,10 +745,11 @@ export function runsRouter(database: LibraryDatabase): Router {
 
   /**
    * POST /api/v1/runs/:runUid/dispatch
-   * Compiles an executable dispatch plan (Slurm sbatch script, PyTorch CLI command, or Browser WebGPU OPFS bundle)
-   * and transitions the run to `running`.
+   * Compiles an executable dispatch plan (Slurm sbatch script, PyTorch CLI command, or Browser WebGPU OPFS bundle).
+   * Submits to a configured live orchestrator (`WebhookTrainingOrchestrator` or custom `TrainingRunOrchestrator`)
+   * or Slurm `sbatch` when active and `dryRun !== true`; otherwise keeps status `queued` (`dryRun: true, dispatched: false`).
    */
-  router.post("/:runUid/dispatch", requireAuth, (req: Request, res: Response) => {
+  router.post("/:runUid/dispatch", requireAuth, async (req: Request, res: Response) => {
     try {
       const runUid = String(req.params["runUid"] ?? "").trim();
       if (!runUid) return res.status(400).json({ error: "runUid is required." });
@@ -712,6 +764,18 @@ export function runsRouter(database: LibraryDatabase): Router {
         });
       }
 
+      const reqBody = (req.body ?? {}) as Record<string, unknown>;
+      const wantsSubmit = (reqBody["submit"] === true || reqBody["submitSlurm"] === true) && reqBody["dryRun"] !== true;
+      if (wantsSubmit && run.backend === "slurm") {
+        const isAdmin =
+          isAdminUser(req) && (!req.tokenScopes || req.tokenScopes.includes("*") || req.tokenScopes.includes("admin"));
+        if (!isAdmin) {
+          return res.status(403).json({
+            error: "Forbidden: Administrator privileges are required to submit Slurm jobs.",
+          });
+        }
+      }
+
       const hyperparams = parseJsonSafe<Record<string, unknown>>(run.hyperparams_json, {});
       const shardIds = parseJsonSafe<string[]>(run.shard_ids_json, []);
       const baseModel =
@@ -720,8 +784,8 @@ export function runsRouter(database: LibraryDatabase): Router {
           : run.model_name || "Qwen/Qwen2.5-Coder-1.5B";
       const loraRank = Math.max(2, Number(hyperparams["loraRank"] ?? 16) || 16);
       const apiBaseUrl =
-        typeof (req.body as { apiBaseUrl?: unknown })?.apiBaseUrl === "string"
-          ? String((req.body as { apiBaseUrl: string }).apiBaseUrl).trim()
+        typeof reqBody["apiBaseUrl"] === "string"
+          ? String(reqBody["apiBaseUrl"]).trim()
           : `${req.protocol}://${req.get("host") || "localhost:3001"}`;
 
       const slurmExport = generatePyTorchSlurmRecipeExport({
@@ -741,7 +805,7 @@ export function runsRouter(database: LibraryDatabase): Router {
         shardIds,
       });
 
-      const dispatchPlan =
+      const dispatchPlan: Record<string, unknown> =
         run.backend === "webgpu"
           ? {
               backend: "webgpu" as const,
@@ -760,16 +824,361 @@ export function runsRouter(database: LibraryDatabase): Router {
               metricsIngestUrl: `${apiBaseUrl}/api/v1/runs/${encodeURIComponent(runUid)}/metrics`,
             };
 
-      const nowIso = new Date().toISOString();
-      const updated = database.modelsAndRuns.markTrainingRunRunning(run.id, nowIso);
+      if (wantsSubmit && run.backend === "slurm" && process.env["MODELSCRIPT_SLURM_SUBMIT_ENABLED"] === "1") {
+        let slurmJobId: string | undefined;
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-run-sbatch-"));
+        try {
+          const sbatchPath = path.join(tmpDir, "run.sbatch");
+          fs.writeFileSync(sbatchPath, slurmExport.slurmScript, "utf8");
+          const sbatchRes = spawnSync("sbatch", [sbatchPath], {
+            cwd: tmpDir,
+            encoding: "utf8",
+            timeout: 15_000,
+          });
+          if (sbatchRes.error) {
+            throw sbatchRes.error;
+          }
+          if (sbatchRes.status !== 0) {
+            const detail = `${sbatchRes.stderr ?? ""}\n${sbatchRes.stdout ?? ""}`.trim();
+            throw new Error(`sbatch exited with status ${String(sbatchRes.status)}${detail ? `: ${detail}` : ""}`);
+          }
+          const fullOut = `${sbatchRes.stdout ?? ""}\n${sbatchRes.stderr ?? ""}`;
+          const jobMatch = fullOut.match(/Submitted batch job\s+(\d+)/i) ?? fullOut.match(/^\s*(\d+)(?:;[^\s]+)?\s*$/m);
+          if (jobMatch?.[1]) {
+            slurmJobId = jobMatch[1];
+          }
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+
+        const nowIso = new Date().toISOString();
+        const updated = database.modelsAndRuns.updateTrainingRunStatus({
+          runId: run.id,
+          status: "running",
+          latestCheckpointKey: run.latest_checkpoint_key,
+          slurmJobId: slurmJobId ?? run.slurm_job_id,
+          evalReportJson: run.eval_report_json,
+          startedAt: run.started_at ?? nowIso,
+          finishedAt: run.finished_at,
+        });
+
+        return res.json({
+          success: true,
+          dryRun: false,
+          dispatched: true,
+          ...(slurmJobId !== undefined ? { slurmJobId } : {}),
+          run: serializeTrainingRun(updated),
+          dispatchPlan,
+        });
+      }
+
+      const orchestrator = options.orchestrator ?? resolveTrainingOrchestratorFromEnv();
+      if (reqBody["dryRun"] !== true && orchestrator.name !== "dry-run") {
+        const result = await orchestrator.submit(run, dispatchPlan);
+        if (result.externalJobId) {
+          dispatchPlan["externalJobId"] = result.externalJobId;
+        }
+        dispatchPlan["orchestrator"] = result.orchestratorName;
+
+        const nowIso = new Date().toISOString();
+        const updatedHyperparams = {
+          ...hyperparams,
+          ...(result.externalJobId ? { externalJobId: result.externalJobId } : {}),
+          orchestrator: result.orchestratorName,
+        };
+        database.db
+          .prepare(`UPDATE training_runs SET hyperparams_json = ?, updated_at = datetime('now') WHERE id = ?`)
+          .run(JSON.stringify(updatedHyperparams), run.id);
+
+        const updatedRunRow =
+          result.status === "queued"
+            ? database.modelsAndRuns.getTrainingRunByUid(runUid)!
+            : database.modelsAndRuns.updateTrainingRunStatus({
+                runId: run.id,
+                status: result.status,
+                latestCheckpointKey: run.latest_checkpoint_key,
+                slurmJobId: run.backend === "slurm" && result.externalJobId ? result.externalJobId : run.slurm_job_id,
+                evalReportJson: run.eval_report_json,
+                startedAt: run.started_at ?? (result.status === "running" ? nowIso : null),
+                finishedAt: run.finished_at,
+              });
+
+        return res.status(200).json({
+          success: true,
+          dryRun: result.dryRun,
+          dispatched: result.dispatched,
+          externalJobId: result.externalJobId,
+          orchestrator: result.orchestratorName,
+          run: serializeTrainingRun(updatedRunRow),
+          dispatchPlan,
+        });
+      }
 
       return res.json({
         success: true,
-        run: mapTrainingRunRow(updated),
+        dryRun: true,
+        dispatched: false,
+        orchestrator: orchestrator.name,
+        run: serializeTrainingRun(run),
         dispatchPlan,
       });
     } catch (err) {
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch training run") });
+    }
+  });
+
+  /**
+   * POST /api/v1/runs/:runUid/worker-callback
+   * Receives signed worker heartbeats, step metrics, completion/failure transitions,
+   * and optional final checkpoint auto-registration into `model_registry_entries`.
+   */
+  router.post("/:runUid/worker-callback", optionalAuth, (req: Request, res: Response) => {
+    try {
+      const runUid = String(req.params["runUid"] ?? "").trim();
+      if (!runUid) {
+        return res.status(400).json({ error: "runUid is required." });
+      }
+
+      const sigHeader =
+        typeof req.headers["x-training-signature"] === "string" ? req.headers["x-training-signature"] : undefined;
+      const callbackSecret =
+        process.env["TRAINING_CALLBACK_SECRET"]?.trim() || process.env["JWT_SECRET"]?.trim() || JWT_SECRET;
+      const rawPayload = Buffer.isBuffer(req.rawBody)
+        ? req.rawBody.toString("utf8")
+        : typeof req.rawBody === "string"
+          ? req.rawBody
+          : JSON.stringify(req.body ?? {});
+      const hasValidSignature = verifyTrainingCallbackSignature(rawPayload, sigHeader, callbackSecret);
+
+      if (!hasValidSignature && !req.user) {
+        return res.status(401).json({
+          error: "Unauthorized: valid X-Training-Signature or authenticated user required.",
+        });
+      }
+
+      const run = database.modelsAndRuns.getTrainingRunByUid(runUid);
+      if (!run) {
+        return res.status(404).json({ error: `Training run '${runUid}' not found.` });
+      }
+
+      if (!hasValidSignature && req.user && run.created_by !== req.user.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the run owner, an administrator, or a signed worker may post callbacks.",
+        });
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+
+      // Validate status if provided
+      const statusRaw = body["status"];
+      let nextStatus: "running" | "completed" | "failed" | null = null;
+      if (statusRaw !== undefined && statusRaw !== null) {
+        const normalized = typeof statusRaw === "string" ? statusRaw.trim().toLowerCase() : "";
+        if (normalized !== "running" && normalized !== "completed" && normalized !== "failed") {
+          return res.status(400).json({ error: "status must be one of: running, completed, failed." });
+        }
+        nextStatus = normalized;
+      }
+
+      const metricsRaw = body["metrics"];
+      const metricsObj =
+        metricsRaw && typeof metricsRaw === "object" && !Array.isArray(metricsRaw)
+          ? (metricsRaw as Record<string, unknown>)
+          : {};
+
+      const stepRaw = body["step"] ?? metricsObj["step"];
+      const lossVal = optionalFiniteNumber(metricsObj["centerLoss"] ?? metricsObj["center_loss"] ?? body["loss"]);
+      const evalPassRateVal = optionalFiniteNumber(
+        metricsObj["gate1To4PassRate"] ??
+          metricsObj["gate1_to_4_pass_rate"] ??
+          body["evalPassRate"] ??
+          body["eval_pass_rate"],
+      );
+
+      const hasAnyMetricPayload =
+        stepRaw !== undefined || lossVal !== null || evalPassRateVal !== null || Object.keys(metricsObj).length > 0;
+
+      let stepVal = 0;
+      if (hasAnyMetricPayload && stepRaw !== undefined && stepRaw !== null) {
+        const parsedStep = optionalFiniteNumber(stepRaw);
+        if (parsedStep === null || !Number.isInteger(parsedStep) || parsedStep < 0) {
+          return res.status(400).json({ error: "step must be a non-negative integer." });
+        }
+        stepVal = parsedStep;
+      }
+
+      // Validate checkpoint before mutating database state
+      const checkpointRaw = body["checkpoint"];
+      const checkpointObj =
+        checkpointRaw && typeof checkpointRaw === "object" && !Array.isArray(checkpointRaw)
+          ? (checkpointRaw as Record<string, unknown>)
+          : null;
+
+      const hyperparams = parseJsonSafe<Record<string, unknown>>(run.hyperparams_json, {});
+      let validatedCheckpoint: {
+        name: string;
+        version: string;
+        kind: ModelRegistryKind;
+        artifactUri: string | null;
+        sha256: string | null;
+        parameterScale: string | null;
+        loraRank: number | null;
+      } | null = null;
+
+      if (nextStatus === "completed" && checkpointObj) {
+        const cpName = typeof checkpointObj["name"] === "string" ? checkpointObj["name"].trim() : "";
+        const cpVersion = typeof checkpointObj["version"] === "string" ? checkpointObj["version"].trim() : "";
+        if (!cpName || !cpVersion) {
+          return res.status(400).json({ error: "checkpoint.name and checkpoint.version are required." });
+        }
+
+        const rawKind =
+          typeof checkpointObj["kind"] === "string" && checkpointObj["kind"].trim()
+            ? checkpointObj["kind"].trim().toLowerCase()
+            : hyperparams["mode"] === "projection-head-align"
+              ? "projection-head"
+              : hyperparams["mode"] === "nano-scratch" || hyperparams["kind"] === "model-core"
+                ? "model-core"
+                : "lora-adapter";
+        if (!VALID_MODEL_KINDS.has(rawKind as ModelRegistryKind)) {
+          return res.status(400).json({
+            error: "checkpoint.kind must be one of: model-core, lora-adapter, projection-head.",
+          });
+        }
+        const kind = rawKind as ModelRegistryKind;
+
+        const artifactUri =
+          typeof checkpointObj["artifactUri"] === "string" && checkpointObj["artifactUri"].trim()
+            ? checkpointObj["artifactUri"].trim()
+            : null;
+        const sha256 =
+          typeof checkpointObj["sha256"] === "string" && checkpointObj["sha256"].trim()
+            ? checkpointObj["sha256"].trim()
+            : null;
+        const parameterScale =
+          typeof checkpointObj["parameterCount"] === "string" && checkpointObj["parameterCount"].trim()
+            ? checkpointObj["parameterCount"].trim()
+            : typeof hyperparams["parameterScale"] === "string" && hyperparams["parameterScale"].trim()
+              ? hyperparams["parameterScale"].trim()
+              : null;
+        const loraRankVal =
+          kind === "lora-adapter" &&
+          typeof hyperparams["loraRank"] === "number" &&
+          Number.isInteger(hyperparams["loraRank"])
+            ? (hyperparams["loraRank"] as number)
+            : null;
+
+        validatedCheckpoint = {
+          name: cpName,
+          version: cpVersion,
+          kind,
+          artifactUri,
+          sha256,
+          parameterScale,
+          loraRank: loraRankVal,
+        };
+      }
+
+      // Persist streamed step metric
+      let recordedMetricRow = null;
+      if (hasAnyMetricPayload) {
+        const mActiveNum = optionalFiniteNumber(metricsObj["mActive"] ?? metricsObj["m_active"]);
+        recordedMetricRow = database.modelsAndRuns.recordTrainingRunMetric({
+          runId: run.id,
+          step: stepVal,
+          epoch: optionalFiniteNumber(metricsObj["epoch"] ?? body["epoch"]),
+          centerLoss: lossVal,
+          worstCaseLoss: optionalFiniteNumber(metricsObj["worstCaseLoss"] ?? metricsObj["worst_case_loss"]),
+          mActive: mActiveNum !== null ? Math.floor(mActiveNum) : null,
+          maxSpreadDeltaT: optionalFiniteNumber(metricsObj["maxSpreadDeltaT"] ?? metricsObj["max_spread_delta_t"]),
+          prunedCount: optionalNonNegInt(metricsObj["prunedCount"] ?? metricsObj["pruned_count"], 0),
+          mergedCount: optionalNonNegInt(metricsObj["mergedCount"] ?? metricsObj["merged_count"], 0),
+          expandedCount: optionalNonNegInt(metricsObj["expandedCount"] ?? metricsObj["expanded_count"], 0),
+          girardCapCount: optionalNonNegInt(metricsObj["girardCapCount"] ?? metricsObj["girard_cap_count"], 0),
+          gate1To4PassRate: evalPassRateVal,
+          ece: optionalFiniteNumber(metricsObj["ece"]),
+          wqRecallAtK: optionalFiniteNumber(metricsObj["wqRecallAtK"] ?? metricsObj["wq_recall_at_k"]),
+          extraJson: JSON.stringify(metricsObj),
+        });
+      }
+
+      // Update run status & latest checkpoint key
+      let latestCheckpointKey = run.latest_checkpoint_key;
+      if (checkpointObj && typeof checkpointObj["artifactUri"] === "string" && checkpointObj["artifactUri"].trim()) {
+        latestCheckpointKey = checkpointObj["artifactUri"].trim();
+      }
+
+      let currentRun = run;
+      if (nextStatus !== null || latestCheckpointKey !== run.latest_checkpoint_key) {
+        const effectiveStatus: Exclude<TrainingRunStatus, "queued"> =
+          nextStatus ?? (run.status === "queued" ? "running" : run.status);
+        const nowIso = new Date().toISOString();
+        const startedAt = run.started_at ?? nowIso;
+        const finishedAt = effectiveStatus === "completed" || effectiveStatus === "failed" ? nowIso : run.finished_at;
+        currentRun = database.modelsAndRuns.updateTrainingRunStatus({
+          runId: run.id,
+          status: effectiveStatus,
+          latestCheckpointKey,
+          slurmJobId: run.slurm_job_id,
+          evalReportJson: run.eval_report_json,
+          startedAt,
+          finishedAt,
+        });
+      }
+
+      // Auto-register checkpoint on completion
+      let registeredModel: ModelRegistryRow | null = null;
+      if (validatedCheckpoint) {
+        let modelEntry = database.modelsAndRuns.getModelByNameAndVersion(
+          validatedCheckpoint.name,
+          validatedCheckpoint.version,
+        );
+        if (!modelEntry) {
+          modelEntry = database.modelsAndRuns.createModelEntry({
+            name: validatedCheckpoint.name,
+            version: validatedCheckpoint.version,
+            kind: validatedCheckpoint.kind,
+            spaceId: currentRun.space_id ?? null,
+            baseModelRef: currentRun.model_name ?? null,
+            recipeName: currentRun.recipe_name,
+            recipeVersion: currentRun.recipe_version,
+            parameterScale: validatedCheckpoint.parameterScale,
+            loraRank: validatedCheckpoint.loraRank,
+            projectionLayerIndex: null,
+            retrieverEmbeddingDim: null,
+            memoryContractJson: null,
+            evalReportJson: currentRun.eval_report_json,
+            zonotopeCertJson: null,
+            createdBy: currentRun.created_by ?? req.user?.id ?? null,
+          });
+        }
+
+        if (validatedCheckpoint.sha256 || validatedCheckpoint.artifactUri) {
+          modelEntry = database.modelsAndRuns.updateModelWeights({
+            modelId: modelEntry.id,
+            weightSha256: validatedCheckpoint.sha256 ?? modelEntry.weight_sha256 ?? "",
+            weightBytes: modelEntry.weight_bytes ?? 0,
+            storageKey: validatedCheckpoint.artifactUri ?? modelEntry.storage_key ?? "",
+          });
+        }
+        registeredModel = modelEntry;
+      }
+
+      return res.status(200).json({
+        success: true,
+        run: serializeTrainingRun(currentRun),
+        ...(recordedMetricRow ? { metric: mapTrainingRunMetricRow(recordedMetricRow) } : {}),
+        ...(registeredModel
+          ? {
+              registeredModel: {
+                ...mapModelRegistryRow(registeredModel),
+                spaceId: registeredModel.space_id ?? null,
+              },
+            }
+          : {}),
+      });
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to process training worker callback") });
     }
   });
 

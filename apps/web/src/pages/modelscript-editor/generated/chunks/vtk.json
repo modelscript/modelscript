@@ -1,0 +1,31 @@
+[
+  {
+    "id": "vtk-01-quad-plate",
+    "lang": "vtk",
+    "subFormats": ["vtk"],
+    "difficulty": 1,
+    "title": "2D Quad Plate Mesh",
+    "description": "Legacy ASCII VTK POLYDATA quad mesh with per-point temperature scalar field.",
+    "category": "Retro Engineering",
+    "tags": ["vtk"],
+    "activeFile": "plate.vtk",
+    "fileNames": ["plate.vtk"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "# vtk DataFile Version 3.0\n2D Quad Plate Mesh\nASCII\nDATASET POLYDATA\nPOINTS 4 float\n0.0 0.0 0.0\n1.0 0.0 0.0\n1.0 1.0 0.0\n0.0 1.0 0.0\nPOLYGONS 1 5\n4 0 1 2 3\nPOINT_DATA 4\nSCALARS temperature float 1\nLOOKUP_TABLE default\n300.0 310.0 320.0 305.0\n"
+  },
+  {
+    "id": "vtk-02-uniform-grid",
+    "lang": "vtk",
+    "subFormats": ["vtk"],
+    "difficulty": 2,
+    "title": "Uniform Thermal Grid",
+    "description": "Legacy ASCII VTK STRUCTURED_POINTS 2x2x2 voxel grid with point pressure scalar field.",
+    "category": "Retro Engineering",
+    "tags": ["vtk"],
+    "activeFile": "grid.vtk",
+    "fileNames": ["grid.vtk"],
+    "fileCount": 1,
+    "code": "# vtk DataFile Version 2.0\nUniform Thermal Grid\nASCII\nDATASET STRUCTURED_POINTS\nDIMENSIONS 2 2 2\nORIGIN 0.0 0.0 0.0\nSPACING 1.0 1.0 1.0\nPOINT_DATA 8\nSCALARS pressure float 1\nLOOKUP_TABLE default\n101.3 101.4 101.5 101.6 101.2 101.3 101.4 101.5\n"
+  }
+]

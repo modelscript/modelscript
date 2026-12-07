@@ -118,6 +118,16 @@ export interface GenericDirective {
   computed?: ThreadComputedRef | undefined;
 }
 
+export interface GenericLocalIssue {
+  code: string;
+  message: string;
+  line: number;
+  startCol: number;
+  endCol: number;
+  theoryName: string;
+  culprit: string;
+}
+
 export interface GenericExtractedArtifact {
   index: number;
   uri?: string | undefined;
@@ -131,6 +141,7 @@ export interface GenericExtractedArtifact {
   requirements: SysmlRequirement[];
   ports: GenericArtifactPort[];
   directives: GenericDirective[];
+  localIssues?: GenericLocalIssue[] | undefined;
   owlAxioms: Array<
     | { kind: "subClassOf"; sub: string; sup: string; line: number }
     | { kind: "disjoint"; clsA: string; clsB: string; line: number }
@@ -296,6 +307,9 @@ const EXT_TO_LANG: Array<{ ext: string; lang: string; domain: ThreadDomain }> = 
   { ext: ".cellml", lang: "cellml", domain: ThreadDomain.Modelica },
   { ext: ".c", lang: "c", domain: ThreadDomain.Software },
   { ext: ".h", lang: "c", domain: ThreadDomain.Software },
+  { ext: ".kicad_sch", lang: "kicad", domain: ThreadDomain.CAD },
+  { ext: ".kicad_pcb", lang: "kicad", domain: ThreadDomain.CAD },
+  { ext: ".dbc", lang: "can-dbc", domain: ThreadDomain.Telemetry },
   { ext: ".threads", lang: "threads", domain: ThreadDomain.Verification },
 ];
 
@@ -305,6 +319,9 @@ const LANG_DISPLAY_DOMAIN: Record<string, string> = {
   sbml: "SBML",
   cellml: "CellML",
   threads: "DigitalThread",
+  c: "C99",
+  kicad: "KiCad",
+  "can-dbc": "CAN-DBC",
 };
 
 export function classifyWorkspaceFile(f: GenericWorkspaceFile): {
@@ -346,6 +363,7 @@ const UNIT_TABLE: Record<string, UnitSpec> = {
   s: { baseUnit: "s", scale: 1, dim: [0, 0, 1, 0, 0, 0, 0] },
   ms: { baseUnit: "s", scale: 1e-3, dim: [0, 0, 1, 0, 0, 0, 0] },
   us: { baseUnit: "s", scale: 1e-6, dim: [0, 0, 1, 0, 0, 0, 0] },
+  ns: { baseUnit: "s", scale: 1e-9, dim: [0, 0, 1, 0, 0, 0, 0] },
   a: { baseUnit: "A", scale: 1, dim: [0, 0, 0, 1, 0, 0, 0] },
   ma: { baseUnit: "A", scale: 1e-3, dim: [0, 0, 0, 1, 0, 0, 0] },
   ka: { baseUnit: "A", scale: 1e3, dim: [0, 0, 0, 1, 0, 0, 0] },
@@ -631,6 +649,7 @@ function extractGenericArtifact(
   const equations: GenericExtractedArtifact["equations"] = [];
   const ports: GenericArtifactPort[] = [];
   const owlAxioms: GenericExtractedArtifact["owlAxioms"] = [];
+  const localIssues: GenericLocalIssue[] = [];
   let requirements: SysmlRequirement[] = [];
   let scadEval: GenericExtractedArtifact["scadEval"];
   let feaDoc: GenericExtractedArtifact["feaDoc"];
@@ -1321,6 +1340,300 @@ function extractGenericArtifact(
       });
       if (built) directives.push(built);
     }
+  } else if (lang === "c") {
+    const masked = maskCommentsPreservingOffsets(file.content);
+    const maskedLines = masked.split("\n");
+    const rawLines = file.content.split("\n");
+    let offset = 0;
+
+    const inferUnitFromComment = (rawLine: string, name: string): string => {
+      const hint = unitHints.get(name);
+      if (hint) return hint;
+      const commentMatch = /(?:\/\/|\/\*)\s*\[?([A-Za-z0-9*·]+)\]?\s*(?:\*\/)?$/.exec(rawLine.trim());
+      if (commentMatch) {
+        const cand = commentMatch[1]!;
+        if (UNIT_TABLE[cand.toLowerCase()]) return cand;
+      }
+      return "";
+    };
+
+    for (let i = 0; i < maskedLines.length; i++) {
+      const line = maskedLines[i]!;
+      const rawLine = rawLines[i] ?? line;
+      const defMatch =
+        /^\s*#define\s+([A-Za-z_][A-Za-z0-9_]*)\s+(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?:[fFuUlL]*)\b/.exec(line);
+      const constMatch =
+        !defMatch &&
+        /^\s*(?:static\s+)?const\s+(?:double|float|int(?:8|16|32|64)?_t|uint(?:8|16|32|64)?_t|int|long|unsigned)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?:[fFuUlL]*)\s*;/.exec(
+          line,
+        );
+      const m = defMatch || constMatch;
+      if (m) {
+        const name = m[1]!;
+        const numStr = m[2]!;
+        const val = Number.parseFloat(numStr);
+        if (Number.isFinite(val) && !parameters.has(name)) {
+          const nameCol = Math.max(1, line.indexOf(name) + 1);
+          const valIdx = line.indexOf(numStr, nameCol - 1 + name.length);
+          const vStart = valIdx >= 0 ? offset + valIdx : undefined;
+          const vEnd = vStart !== undefined ? vStart + numStr.length : undefined;
+          parameters.set(name, {
+            name,
+            fqn: `${namespaceFqn}::${name}`,
+            value: val,
+            rawValueText: numStr,
+            unit: inferUnitFromComment(rawLine, name),
+            line: i + 1,
+            startCol: nameCol,
+            endCol: nameCol + name.length,
+            valueStart: vStart,
+            valueEnd: vEnd,
+          });
+        }
+      }
+      offset += line.length + 1;
+    }
+
+    // Formal bit-vector & hardware-interlock checks for C firmware safety shields
+    const deadTime = parameters.get("DEADTIME_NS");
+    if (deadTime && deadTime.value <= 0) {
+      localIssues.push({
+        code: "C_HBRIDGE_SHOOT_THROUGH",
+        message: `H-bridge shoot-through hazard: 'DEADTIME_NS' is ${deadTime.value} ns (must be > 0 ns).`,
+        line: deadTime.line,
+        startCol: deadTime.startCol,
+        endCol: deadTime.endCol,
+        theoryName: "ConstraintTheoryOracle",
+        culprit: deadTime.fqn,
+      });
+    }
+    const tauMaxRaw = parameters.get("TAU_MAX_RAW");
+    if (tauMaxRaw && /\(\s*int16_t\s*\)/.test(masked) && tauMaxRaw.value > 32767) {
+      localIssues.push({
+        code: "BITVECTOR_INT16_OVERFLOW",
+        message: `Signed 16-bit torque wraparound: 'TAU_MAX_RAW' (${tauMaxRaw.value}) exceeds INT16_MAX (32767) before (int16_t) cast.`,
+        line: tauMaxRaw.line,
+        startCol: tauMaxRaw.startCol,
+        endCol: tauMaxRaw.endCol,
+        theoryName: "BitVectorTheoryOracle",
+        culprit: tauMaxRaw.fqn,
+      });
+    }
+    addCommentMaskedAssignments();
+  } else if (lang === "kicad") {
+    const parseKiCadValue = (ref: string, rawVal: string): { value: number; unit: string } | undefined => {
+      const trimmed = rawVal.trim();
+      const m =
+        /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*(meg|M|k|m|u|n|p)?\s*(Ohm|V|A|F|H|ns|us|ms|s|Hz|kHz|MHz)?$/i.exec(
+          trimmed,
+        );
+      if (!m) return undefined;
+      const base = Number.parseFloat(m[1]!);
+      if (!Number.isFinite(base)) return undefined;
+      const prefix = m[2] ?? "";
+      const rawUnit = m[3] ?? "";
+      const prefixLower = prefix.toLowerCase();
+      // Handle explicit time units like "500ns" without double-scaling
+      if (rawUnit && /^(ns|us|ms|s|khz|mhz|hz)$/i.test(rawUnit) && !prefix) {
+        return { value: base, unit: rawUnit };
+      }
+      const scale =
+        prefix === "M" || prefixLower === "meg"
+          ? 1e6
+          : prefixLower === "k"
+            ? 1e3
+            : prefix === "m"
+              ? 1e-3
+              : prefixLower === "u"
+                ? 1e-6
+                : prefixLower === "n"
+                  ? 1e-9
+                  : prefixLower === "p"
+                    ? 1e-12
+                    : 1;
+      let unit = rawUnit;
+      if (!unit) {
+        const rUpper = ref.toUpperCase();
+        if (rUpper.startsWith("R")) unit = "Ohm";
+        else if (rUpper.startsWith("C")) unit = "F";
+        else if (rUpper.startsWith("L")) unit = "H";
+        else if (rUpper.startsWith("V")) unit = "V";
+      }
+      return { value: Number((base * scale).toPrecision(12)), unit };
+    };
+
+    // Walk `(symbol ...)` and `(footprint ...)` blocks to extract (Reference, Value) pairs
+    const blockStartRe = /\(\s*(?:symbol|footprint)\b/g;
+    let bm: RegExpExecArray | null;
+    while ((bm = blockStartRe.exec(file.content)) !== null) {
+      let depth = 0;
+      let endIdx = bm.index;
+      for (let k = bm.index; k < file.content.length; k++) {
+        const ch = file.content[k];
+        if (ch === "(") depth++;
+        else if (ch === ")") {
+          depth--;
+          if (depth === 0) {
+            endIdx = k + 1;
+            break;
+          }
+        }
+      }
+      const block = file.content.slice(bm.index, endIdx);
+      const refMatch = /\(property\s+"Reference"\s+"([^"]+)"/.exec(block);
+      const valMatch = /\(property\s+"Value"\s+"([^"]+)"/.exec(block);
+      if (refMatch && valMatch) {
+        const refName = refMatch[1]!.trim();
+        const rawVal = valMatch[1]!.trim();
+        const parsed = parseKiCadValue(refName, rawVal);
+        if (parsed && !parameters.has(refName)) {
+          const valLiteralOffset = bm.index + valMatch.index + valMatch[0].lastIndexOf(`"${valMatch[1]!}"`) + 1;
+          const lc = lineColAtOffset(file.content, valLiteralOffset);
+          parameters.set(refName, {
+            name: refName,
+            fqn: `${namespaceFqn}::${refName}`,
+            value: parsed.value,
+            rawValueText: rawVal,
+            unit: unitHints.get(refName) ?? parsed.unit,
+            line: lc.line,
+            startCol: lc.col,
+            endCol: lc.col + rawVal.length,
+            valueStart: valLiteralOffset,
+            valueEnd: valLiteralOffset + rawVal.length,
+          });
+        }
+      }
+    }
+  } else if (lang === "can-dbc" || lang === "dbc") {
+    const lines = file.content.split("\n");
+    let offset = 0;
+    const sgRegex =
+      /^\s*SG_\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(\s*([^,)\s]+)\s*,\s*([^)\s]+)\s*\)\s*\[\s*([^|\s]+)\s*\|\s*([^\]]+)\s*\]\s*"([^"]*)"/;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      const m = sgRegex.exec(line);
+      if (m) {
+        const sigName = m[1]!;
+        const bits = Number.parseInt(m[3]!, 10);
+        const isSigned = m[5] === "-";
+        const scaleStr = m[6]!;
+        const offsetStr = m[7]!;
+        const minStr = m[8]!;
+        const maxStr = m[9]!;
+        const unit = m[10] ?? "";
+        const scaleVal = Number.parseFloat(scaleStr);
+        const offsetVal = Number.parseFloat(offsetStr);
+        const minVal = Number.parseFloat(minStr);
+        const maxVal = Number.parseFloat(maxStr);
+
+        const sigCol = Math.max(1, line.indexOf(sigName) + 1);
+        const scaleRel = line.indexOf(`(${scaleStr}`);
+        const scaleStart = scaleRel >= 0 ? offset + scaleRel + 1 : undefined;
+        const scaleEnd = scaleStart !== undefined ? scaleStart + scaleStr.length : undefined;
+        const scaleCol = scaleRel >= 0 ? scaleRel + 2 : sigCol;
+
+        if (Number.isFinite(scaleVal)) {
+          parameters.set(`${sigName}_scale`, {
+            name: `${sigName}_scale`,
+            fqn: `${namespaceFqn}::${sigName}_scale`,
+            value: scaleVal,
+            rawValueText: scaleStr,
+            unit: "",
+            line: i + 1,
+            startCol: scaleCol,
+            endCol: scaleCol + scaleStr.length,
+            valueStart: scaleStart,
+            valueEnd: scaleEnd,
+          });
+        }
+        if (Number.isFinite(offsetVal)) {
+          parameters.set(`${sigName}_offset`, {
+            name: `${sigName}_offset`,
+            fqn: `${namespaceFqn}::${sigName}_offset`,
+            value: offsetVal,
+            rawValueText: offsetStr,
+            unit,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
+          });
+        }
+        if (Number.isFinite(minVal)) {
+          parameters.set(`${sigName}_min`, {
+            name: `${sigName}_min`,
+            fqn: `${namespaceFqn}::${sigName}_min`,
+            value: minVal,
+            rawValueText: minStr,
+            unit,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
+          });
+        }
+        if (Number.isFinite(maxVal)) {
+          parameters.set(`${sigName}_max`, {
+            name: `${sigName}_max`,
+            fqn: `${namespaceFqn}::${sigName}_max`,
+            value: maxVal,
+            rawValueText: maxStr,
+            unit,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
+          });
+          parameters.set(sigName, {
+            name: sigName,
+            fqn: `${namespaceFqn}::${sigName}`,
+            value: maxVal,
+            rawValueText: maxStr,
+            unit,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
+          });
+        }
+        parameters.set(`${sigName}_bits`, {
+          name: `${sigName}_bits`,
+          fqn: `${namespaceFqn}::${sigName}_bits`,
+          value: bits,
+          rawValueText: String(bits),
+          unit: "",
+          line: i + 1,
+          startCol: sigCol,
+          endCol: sigCol + sigName.length,
+        });
+
+        // Validate DBC bit-width representability and physical range ordering
+        if (Number.isFinite(minVal) && Number.isFinite(maxVal) && minVal > maxVal) {
+          localIssues.push({
+            code: "DBC_INVERTED_RANGE",
+            message: `CAN signal '${sigName}' has inverted physical range [${minVal}|${maxVal}].`,
+            line: i + 1,
+            startCol: sigCol,
+            endCol: sigCol + sigName.length,
+            theoryName: "ConstraintTheoryOracle",
+            culprit: `${namespaceFqn}::${sigName}`,
+          });
+        } else if (Number.isFinite(scaleVal) && scaleVal > 0 && Number.isFinite(minVal) && Number.isFinite(maxVal)) {
+          const rawMin = (minVal - (Number.isFinite(offsetVal) ? offsetVal : 0)) / scaleVal;
+          const rawMax = (maxVal - (Number.isFinite(offsetVal) ? offsetVal : 0)) / scaleVal;
+          const bitMin = isSigned ? -Math.pow(2, bits - 1) : 0;
+          const bitMax = isSigned ? Math.pow(2, bits - 1) - 1 : Math.pow(2, bits) - 1;
+          if (rawMin < bitMin - 1e-6 || rawMax > bitMax + 1e-6) {
+            localIssues.push({
+              code: "BITVECTOR_DBC_OVERFLOW",
+              message: `CAN signal '${sigName}' physical range [${minVal}|${maxVal}] at scale ${scaleVal} requires raw [${rawMin.toFixed(1)}, ${rawMax.toFixed(1)}], exceeding ${bits}-bit ${isSigned ? "signed" : "unsigned"} bounds [${bitMin}, ${bitMax}].`,
+              line: i + 1,
+              startCol: scaleCol,
+              endCol: scaleCol + scaleStr.length,
+              theoryName: "BitVectorTheoryOracle",
+              culprit: `${namespaceFqn}::${sigName}_scale`,
+            });
+          }
+        }
+      }
+      offset += line.length + 1;
+    }
   } else {
     addCommentMaskedAssignments();
   }
@@ -1357,6 +1670,7 @@ function extractGenericArtifact(
     requirements,
     ports,
     directives,
+    ...(localIssues.length > 0 ? { localIssues } : {}),
     owlAxioms,
     scadEval,
     feaDoc,
@@ -1664,6 +1978,74 @@ export function evaluateGenericDigitalThread(
   const pendingEdits = new Map<number, Array<{ start: number; end: number; text: string }>>();
   const suggestedEdits: GenericSuggestedEdit[] = [];
   let componentSlotIdx = 0;
+
+  // 3b. Record domain-local formal safety issues (C BitVector/shoot-through, CAN-DBC overflow)
+  for (const art of artifacts) {
+    for (const issue of art.localIssues ?? []) {
+      const conflict: ConflictClause = {
+        literals: [],
+        explanation: issue.message,
+        culpritEntities: [issue.culprit],
+        theoryName: issue.theoryName,
+      };
+      conflicts.push(conflict);
+      conflictedFiles.add(art.index);
+      paneDiagnostics[art.index]!.push({
+        startLine: issue.line,
+        startCol: issue.startCol,
+        endLine: issue.line,
+        endCol: issue.endCol,
+        severity: "error",
+        code: issue.code,
+        message: issue.message,
+      });
+    }
+  }
+
+  // 3c. KiCad Schematic-to-PCB component value consistency when both .kicad_sch and .kicad_pcb exist
+  const kicadSchArts = artifacts.filter((a) => a.lang === "kicad" && a.fileName.toLowerCase().endsWith(".kicad_sch"));
+  const kicadPcbArts = artifacts.filter((a) => a.lang === "kicad" && a.fileName.toLowerCase().endsWith(".kicad_pcb"));
+  for (const sch of kicadSchArts) {
+    for (const pcb of kicadPcbArts) {
+      for (const [ref, schParam] of sch.parameters.entries()) {
+        const pcbParam = pcb.parameters.get(ref);
+        if (!pcbParam) continue;
+        const schNorm = normalizeValueToBaseUnit(schParam.value, schParam.unit);
+        const pcbNorm = normalizeValueToBaseUnit(pcbParam.value, pcbParam.unit);
+        const diff = Math.abs(schNorm.value - pcbNorm.value);
+        const tol = 1e-3 * Math.max(1e-9, Math.abs(schNorm.value), Math.abs(pcbNorm.value));
+        if (diff > tol) {
+          const msg = `KiCad schematic/PCB drift on '${ref}': '${sch.fileName}' (${schParam.rawValueText}) != '${pcb.fileName}' (${pcbParam.rawValueText}).`;
+          conflicts.push({
+            literals: [],
+            explanation: msg,
+            culpritEntities: [schParam.fqn, pcbParam.fqn],
+            theoryName: "ConstraintTheoryOracle",
+          });
+          conflictedFiles.add(sch.index);
+          conflictedFiles.add(pcb.index);
+          paneDiagnostics[sch.index]!.push({
+            startLine: schParam.line,
+            startCol: schParam.startCol,
+            endLine: schParam.line,
+            endCol: schParam.endCol,
+            severity: "error",
+            code: "POLYGLOT_KICAD_SCH_PCB_DRIFT",
+            message: msg,
+          });
+          paneDiagnostics[pcb.index]!.push({
+            startLine: pcbParam.line,
+            startCol: pcbParam.startCol,
+            endLine: pcbParam.line,
+            endCol: pcbParam.endCol,
+            severity: "error",
+            code: "POLYGLOT_KICAD_SCH_PCB_DRIFT",
+            message: msg,
+          });
+        }
+      }
+    }
+  }
 
   // 4a-pre: Ingest declarative TGG parameter/attribute correspondences from `options?.symbolIndex`
   const tggIdx = options?.symbolIndex as

@@ -14,13 +14,13 @@ CANONICAL URL: https://modelscript.org/guide/introduction
 
 # Introduction
 
-Welcome to **ModelScript**, the open-core **computable digital thread** platform and polyglot engineering compiler designed for multi-domain physical modeling, formal verification, and AI-assisted systems engineering.
+Welcome to **ModelScript**—the open-core, clean-room polyglot compiler, **computable digital thread**, and **Physical AI verification & dataset engine** spanning **251 documented engineering formats**—from browser tabs and campus research labs to zero-egress corporate and government enclaves.
 
 ---
 
 ## What is the Computable Digital Thread?
 
-Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **250 documented engineering formats** (**0 Beta, 24 Alpha, 226 Pre-Alpha**) spanning **12 industry verticals**:
+Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **251 documented engineering formats** (**0 Beta, 24 Alpha, 227 Pre-Alpha**) spanning **12 industry verticals**:
 
 - **System Architecture, Requirements, Security & Ontologies** (`SysML v2`, `KerML`, `ReqIF`, `NIST OSCAL`, `OSLC 3.0`, `OWL2`, `AAS / DDP`)
 - **Multi-Domain Acausal, Optimization & Block-Diagram Simulation** (`Modelica 3.x`, `ModelScript .msx`, `AMPL`, `MATLAB Simulink`, `EASY5`, `FMI 2.0/3.0 FMU`, `SSP 1.0/2.0`)
@@ -50,7 +50,7 @@ flowchart LR
 | :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
 | **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
-| **Static Analysis**          | Checked manually during design reviews                      | **3,236 static lint rules** across **250 formats** evaluated on every keystroke and CI push |
+| **Static Analysis**          | Checked manually during design reviews                      | **3,244 static lint rules** across **251 formats** evaluated on every keystroke and CI push |
 | **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
 | **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
 | **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |
@@ -59,7 +59,7 @@ flowchart LR
 
 ## Core Pillars of ModelScript
 
-### 1. Code-First Engineering Across 250 Documented Formats (0 Beta, 24 Alpha, 226 Pre-Alpha)
+### 1. Code-First Engineering Across 251 Documented Formats (0 Beta, 24 Alpha, 227 Pre-Alpha)
 
 Every model, schematic, requirement, netlist, and mesh configuration lives as clean text in Git. Engineers diff, review, merge, and gate physical hardware designs using standard pull requests, SARIF code scanning, and reproducible CI/CD pipelines.
 
@@ -78,8 +78,8 @@ Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson
 1. **Ontology Theory (`OntologyTheoryOracle`)** — OWL2 Description Logic ($\mathcal{SROIQ}$) subsumption and disjointness
 2. **Interval Constraint Theory (`ConstraintTheoryOracle`)** — SysML v2 / KerML HC4 revise and $\delta$-complete contractors
 3. **Abstract Interpretation (`AbstractDomainOracle`)** — Relational Zone (Difference-Bound Matrix) and Octagon invariants
-4. **Continuous Safety (`ContinuousSafetyOracle`)** — Sum-of-Squares (SOS) barrier certificates and Picard Taylor-model flowpipes
-5. **Dynamic Simulation (`DynamicSimulationOracle`)** — DAE trajectory evaluation and Signal Temporal Logic (STL) robustness $\rho(\phi, \mathbf{x}, t)$
+4. **Continuous Safety (`SafetyTheoryOracle`)** — Control Barrier Functions (CBF) and Picard Taylor-model flowpipes
+5. **Uncertainty & Reliability (`UqTheoryOracle`, `ProbabilisticModelCheckingOracle`)** — Polynomial Chaos Expansion, split conformal prediction intervals, ROBDD fault trees, and CTMC uniformization
 6. **3D Spatial Physics (`SpatialPhysicsOracle`)** — OpenCASCADE B-Rep minimum clearance, collision, and mass-property bounds
 7. **CAE Contracts (`CaeContractOracle`)** — Structural FEA von Mises yield margins and CFD aerodynamic envelope contracts
 8. **Causalization & Structural Matching (`CausalizationTheoryOracle`)** — Hopcroft-Karp matching, Pantelides DAE index, and algebraic loops
@@ -87,29 +87,33 @@ Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson
 10. **Assume-Guarantee Refinement (`EntailmentTheoryOracle`)** — Compositional contract refinement ($\mathcal{A}_2 \subseteq \mathcal{A}_1 \land \mathcal{G}_1 \subseteq \mathcal{G}_2$)
 11. **Flow Conservation (`FlowAlgebraOracle`)** — Kirchhoff and fluid stream conservation ($\sum f_i = 0$) across connector graphs
 12. **GD&T Tolerance Stack-Up (`ToleranceStackOracle`)** — Worst-case and RSS geometric tolerance stack-up from STEP AP242 PMI
-13. **Uncertainty Quantification (`UqTheoryOracle`)** — Split conformal prediction intervals and First-Order Reliability Method (FORM) $\beta$ indices
-14. **SMT Core Theories (`ArrayTheoryOracle`, `BitVectorTheoryOracle`, `StringTheoryOracle`)** — McCarthy read-over-write arrays, modular fixed-width bitvectors, and regex/string length reasoning
-15. **Motion Safety (`MotionSafetyOracle`)** — Trajectory waypoint and disturbance tube obstacle clearance for robotics/autonomy
-16. **Passivity & Immittance (`PassivityTheoryOracle`)** — Scattering passivity ($\sigma_{\max}(S(j\omega)) \le 1$) and positive-realness checks
-17. **Probabilistic Model Checking (`ProbabilisticModelCheckingOracle`)** — Exact ROBDD fault trees and CTMC uniformization
-18. **Domain Infrastructure & Safety (`PowerGridTheoryOracle`, `MarineMooringTheoryOracle`, `PressureVesselOracle`, `TelecomTheoryOracle`, `SafetyTheoryOracle`)** — Grid $N-1$/thermal limits, DNV mooring safety factors, ASME vessel burst/buckling, DWDM/RF link budgets, and safety-gate invariants
+13. **SMT Core Theories (`ArrayTheoryOracle`, `BitVectorTheoryOracle`, `StringTheoryOracle`)** — McCarthy read-over-write arrays, modular fixed-width bitvectors, and regex/string length reasoning
+14. **Motion Safety (`MotionSafetyOracle`)** — Trajectory waypoint and disturbance tube obstacle clearance for robotics/autonomy
+15. **Passivity & Immittance (`PassivityTheoryOracle`)** — Scattering passivity ($\sigma_{\max}(S(j\omega)) \le 1$) and positive-realness checks
+16. **Domain Infrastructure (`PowerGridTheoryOracle`, `MarineMooringTheoryOracle`, `PressureVesselOracle`, `TelecomTheoryOracle`)** — Grid $N-1$/IEEE 2800 ride-through, DNV mooring safety factors, ASME vessel burst/buckling, and DWDM/5G timing budgets
 
-### 5. Unified Multi-Language LSP & Incrementally Memoized Salsa Engine
+### 5. 93 Built-In Clean-Room Standard Libraries
+
+Parsing legacy engineering syntax is not enough if models depend on dongle-locked vendor component blocks. ModelScript ships **[93 zero-I/O clean-room standard libraries](./cleanroom-standard-libraries.md)** derived from open IEEE, IEC, WECC, NIST, IAPWS-IF97, and OMG specifications—covering **366 IEEE/WECC PSS/E dynamic models**, PSCAD EMT, **90 Simulink/Simscape blocks**, **69 Aspen unit operations**, MSC Adams, SPICE, RELAP5, and Modelica Standard Library—executing identically in browsers, CLI, and stateless RL workers.
+
+### 6. Unified Multi-Language LSP & Incrementally Memoized Salsa Engine
 
 A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces through an incremental Salsa query engine (`fetch → deep_verify → execute → backdate`). Engineers get cross-language go-to-definition, hover equations, unit checking, schematic rendering, and suspect-link diagnostics in VS Code and the browser Studio.
 
-### 6. AI-Native Closed-Loop Engineering (`@modelscript/mcp`)
+### 7. Democratized Physical AI: Cross-Format RLVR, Certified Datasets & Sovereign Enclaves
 
-Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **242 static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
+- **Anti-Hack RLVR (`@modelscript/rlvr-core` & `modelscript-rlvr`):** Turns 22-oracle cross-format verification and hidden-corner Relational Zonotopes into deterministic rewards (`8.2×–22.9×` faster rollouts) for `veRL`, `TRL`, and `GRPO`.
+- **4-Gate Pre-Train & Post-Train Datasets (`msx dataset`):** Compiles multi-format repositories into decontaminated Relational Zonotope shards with **MLCommons Croissant** metadata and explicit `allowPretrain` / `allowPosttrain` nutrition labels—powering both **ModelScript Commons** *(entering preview for public & university labs)* and **sovereign internal training** inside the zero-egress **[Air-Gapped Enterprise Appliance](./air-gapped-appliance.md)**.
+- **Closed-Loop Agentic Engineering (`@modelscript/mcp`):** Exposes **281 deterministic compiler, simulation, CAD, ECAD, TGG, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP).
 
 ---
 
 ## Ready to Get Started?
 
-- **[Installation](./installation.md)** — Explore zero-install ModelScript Editor and ModelScript Studio, or set up the VS Code extension, `msx` CLI, or `@modelscript/mcp` AI agent server.
+- **[Installation](./installation.md)** — Explore zero-install ModelScript Editor and ModelScript Studio, or set up the VS Code extension, `msx` CLI, or `@modelscript/mcp` server.
 - **[Getting Started Tutorial](./getting-started.md)** — Build, verify, bind to 3D CAD, simulate, and export your first end-to-end computable digital thread.
-- **[AI Agents & MCP Workflows](./ai-agents.md)** — Connect Claude Code, Cursor, or custom LLM orchestrators to the deterministic compiler and solver loop.
-- **[CI/CD & GitHub Actions](./ci-cd.md)** — Gate pull requests with polyglot linting, SARIF formal verification reports, visual schematic diffs, and FDA/ISO compliance dossiers.
+- **[RLVR, Certified Datasets & SLMs](./rlvr-and-slm.md)** — Train Physical AI models with multi-oracle verifiable rewards, 4-gate datasets, and WebGPU/PyTorch SLMs.
+- **[Air-Gapped Enterprise Appliance](./air-gapped-appliance.md)** — Deploy zero-egress verification, 100k-case sweeps, and sovereign AI training inside ITAR, CEII, and NERC CIP enclaves.
 
 ================================================================================
 DOCUMENT: Installation
@@ -164,11 +168,11 @@ The official extension turns VS Code or Cursor into a complete multi-domain mode
 1. Open VS Code and open the Extensions view (`Ctrl+Shift+X` or `Cmd+Shift+X`).
 2. Search for **`ModelScript`** (`modelscript.modelscript`) and click **Install**.
 
-The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`), real-time diagnostics across all 250 documented engineering formats, interactive schematic and Bode plot panels, the 3D WebGL CAD viewer with formal verification overlays, and the DAP time-travel simulation debugger.
+The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`), real-time diagnostics across all 251 documented engineering formats, interactive schematic and Bode plot panels, the 3D WebGL CAD viewer with formal verification overlays, and the DAP time-travel simulation debugger.
 
 ### 4. AI Coding Assistants & MCP Server (`@modelscript/mcp`)
 
-Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **242 static deterministic engineering tools** over the Model Context Protocol:
+Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **281 static deterministic engineering tools** over the Model Context Protocol:
 
 ```bash
 # Register @modelscript/mcp in Claude Code with a single command
@@ -248,7 +252,7 @@ pnpm run dev           # Start API backend (@modelscript/api) and Web SPA (@mode
 ## Next Steps
 
 - Follow the **[Getting Started Tutorial](./getting-started.md)** to build, verify, simulate, and export your first connected multi-domain model.
-- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 189 registered `msx` commands.
+- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 190 registered `msx` commands.
 
 ================================================================================
 DOCUMENT: Getting Started
@@ -473,7 +477,7 @@ msx dhf status drone_specs.sysml DroneSimulation.mo
 
 ## Next Steps
 
-- **[Polyglot Languages Overview](../languages/overview.md)** — Explore all 250 documented engineering formats and cross-domain projections.
+- **[Polyglot Languages Overview](../languages/overview.md)** — Explore all 251 documented engineering formats and cross-domain projections.
 - **[AI Agents & MCP Workflows](./ai-agents.md)** — Automate closed-loop synthesis, TGG reconciliation, and RTM auditing with AI agents.
 - **[CI/CD & GitHub Actions](./ci-cd.md)** — Gate pull requests with `msx lint`, `msx verify --format sarif`, `msx pr-diff`, and `msx dhf export`.
 - **[Triple Graph Grammar (TGG) Engine](../architecture/tgg.md)** — Learn how bidirectional synchronization keeps SysML v2 and Modelica aligned.
@@ -487,7 +491,7 @@ CANONICAL URL: https://modelscript.org/guide/ai-agents
 
 Large language models excel at generating structure and exploring design spaces, but when asked to write differential equations, power-grid topologies, or safety-critical requirements in free text, they frequently hallucinate mismatched units, structurally singular DAEs, or violated physical conservation laws.
 
-ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **242 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
+ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **281 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
 
 ---
 
@@ -517,7 +521,7 @@ Or add it directly from your terminal via the VS Code CLI:
 code --add-mcp '{"name":"modelscript","command":"npx","args":["-y","@modelscript/mcp"]}'
 ```
 
-Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 242 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
+Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 281 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
 
 ### Claude Code (`stdio`)
 
@@ -573,12 +577,12 @@ When prompting an LLM outside of MCP (or seeding system prompts for custom agent
 ```mermaid
 sequenceDiagram
     participant Agent as AI Agent (Claude / Cursor)
-    participant MCP as @modelscript/mcp (242 Tools)
+    participant MCP as @modelscript/mcp (281 Tools)
     participant Core as WASM GLR + Salsa + DAE Arena
     participant Verify as 22 Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
-    MCP->>Core: Parse CST & evaluate 3,236 static lint rules
+    MCP->>Core: Parse CST & evaluate 3,244 static lint rules
     Core-->>Agent: Structured diagnostics (line, col, rule, fix)
     Agent->>MCP: 2. modelscript_closed_loop_synthesize
     MCP->>Verify: Flatten DAE -> Integrate -> Check STL robustness
@@ -704,7 +708,7 @@ Use these prompt templates with Claude Code or Cursor when working in a ModelScr
 
 ## Next Steps
 
-- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 242 static MCP tools, IDE copilot tiers, and autonomous social bots.
+- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 281 static MCP tools, IDE copilot tiers, and autonomous social bots.
 - **[CI/CD & GitHub Actions](./ci-cd.md)** — Automate headless linting, SARIF verification, visual PR diffs, and DHF compliance dossiers on every commit.
 
 ================================================================================
@@ -733,7 +737,7 @@ flowchart LR
 
 | Stage                      | Command                                        | Output Format                             | Purpose                                                                                                                         |
 | :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 3,236 static syntax, type, unit, and structural rules across 250 documented formats. |
+| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 3,244 static syntax, type, unit, and structural rules across 251 documented formats. |
 | **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                                             |
 | **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                                         |
 | **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab.                         |
@@ -1049,7 +1053,7 @@ curl -fsSL -X POST "https://modelscript.internal.corp/api/v1/grid-gatekeeper/eva
 ## Next Steps
 
 - **[CLI Overview](../cli/overview.md)** — Global flags (`--daemon`), environment variables, and exit code conventions.
-- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 189 registered `msx` commands.
+- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 190 registered `msx` commands.
 - **[Standards & Export Formats](../reference/export-formats.md)** — Details on SARIF 2.1.0, FMI 2.0/3.0, SSP, ReqIF, OSLC 3.0, and FDA/ISO DHF bundles.
 
 ================================================================================
@@ -1616,7 +1620,7 @@ msx dhf audit release_v1.dhf.md
 Enterprise teams can connect cloud AI agents and internal copilot orchestrators directly to the Hub's **Hosted Model Context Protocol (MCP) Gateway**:
 
 - **`GET /api/v1/mcp/sse`**: Authenticates via Bearer token (`JWT` or `ms_bot_*`) and opens a server-sent events transport session.
-- **`POST /api/v1/mcp/messages`**: Dispatches any of the [242 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
+- **`POST /api/v1/mcp/messages`**: Dispatches any of the [281 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
 
 ---
 
@@ -1644,7 +1648,7 @@ _(Release builds in `.github/workflows/release.yml` also publish specialized HPC
 For individual engineers, universities, and open-source teams running under **GNU AGPLv3** without a commercial license key:
 
 - Uses `ghcr.io/modelscript/api-ce:latest` (which physically excludes `/app/ee`) or sets `MSX_EDITION=ce`.
-- Includes the full 250-format polyglot compiler, browser-side WebAssembly DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
+- Includes the full 251-format polyglot compiler, browser-side WebAssembly DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
 - Enterprise-only and server-side HPC endpoints (`/api/v1/ee/*`, `/api/v1/admin/stats`, `/api/v1/admin/ee/*`, `/api/v1/organizations`, `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/hpc`, `/api/v1/simulate`, `/api/v1/physics`, `/api/v1/jobs`, `/api/v1/billing`, `/api/v1/twins`, `/api/v1/cosim`, `/api/v1/threads`, `/api/v1/sysml2`, `/api/v1/mcp`, `/api/v1/webhooks`, etc.) return `501 Not Implemented`.
 
 ```bash
@@ -1965,23 +1969,27 @@ DOCUMENT: ModelScript Network Overview
 CANONICAL URL: https://modelscript.org/network/overview
 ================================================================================
 
-# ModelScript Network Overview
+# ModelScript Commons & Network Overview
 
-**ModelScript Network** (`modelscript.net`) is a federated engineering network and cloud computational platform powered by **ModelScript**. It extends the local ModelScript compiler and numerical solvers into a collaborative, web-native environment for systems engineers, dynamicists, researchers, and CAE practitioners.
+**ModelScript Network** (`modelscript.net`) is the collaborative web workspace and **ModelScript Commons** layer built on top of ModelScript's clean-room WebAssembly compiler, 93 standard libraries, and 22-oracle formal verifier.
+
+> [!NOTE]
+> **Research Preview & Air-Gapped Separation:**
+> Community, Wikipedia-style class encyclopedia, and open dataset/RLVR benchmark surfaces on `modelscript.net` are **entering research preview** for public, academic, and open-source teams (`ModelScript Editor` and `ModelScript Studio` are live today). Regulated corporate, utility, aerospace, and government teams requiring strict zero-egress isolation deploy the **[Air-Gapped Enterprise Appliance](/guide/air-gapped-appliance)** (`AIRGAP_ENFORCED=true`, `FEDERATION_MODE=disabled`), where external federation and outbound network calls are disabled at startup.
 
 ---
 
-## What is ModelScript Network?
+## What is ModelScript Commons & Network?
 
-While **ModelScript** provides the core command-line toolchain (`msx`), WebAssembly GLR parsers, and linear-memory DAE simulation engine, **ModelScript Network** serves as the collaborative platform layer. It provides:
+While **ModelScript** provides the headless command-line toolchain (`msx`), WebAssembly GLR parsers, linear-memory DAE solvers, and `modelscript-rlvr` / `msx dataset` SDKs, **ModelScript Network** provides the web-hosted collaboration and open-science commons layer:
 
-1. **A Polyglot Package Registry:** A centralized and federated index for publishing and versioning Modelica, SysML v2, STEP, SBML, and ModelScript libraries with SPDX license auditing and polyglot standard library discovery (`msx stdlib`).
-2. **Federated Engineering Feeds:** W3C ActivityPub-powered social collaboration where engineers share reproducible models and simulation runs across 250 documented engineering formats, 3D CAD/FEA/CFD snapshots, and schematic diffs across independent nodes.
-3. **Scholarly Citations & Literature Graph (`/references`):** Integrated OpenAlex, Crossref, BibTeX, and RIS bibliographic hub linking peer-reviewed literature (`[@cite_key]`) directly to executable models, parameters, and verification cases.
-4. **Personal Activity Git Vault:** Every user account is backed by a cryptographically signed, user-owned Git repository vault that versions posts, model snapshots, citations, and annotations for complete data sovereignty and offline Git portability.
-5. **Cloud HPC Simulation Dispatcher:** An orchestration gateway bridging browser-based design with remote Slurm HPC clusters and continuum CAE solvers.
-6. **Interactive Browser Runtime:** Monaco-powered code editing, WebAssembly client-side simulation, equation-level DAP debugging, SVG schematic layout, and Three.js 3D CAD visualization.
-7. **Digital Thread Explorer:** Cross-domain hypergraph navigation connecting requirements (`@satisfies`), tests (`@verifies`), scholarly references, and multi-physics artifacts.
+1. **Wikipedia-Style Package & Class Encyclopedia *(Preview)*:** Browsable registry and class explorer rendering inheritance trees, typed ports, flattened equations, parametric SVG schematics, and 3D previews across [93 clean-room standard libraries](/guide/cleanroom-standard-libraries) and published packages (`msx stdlib`).
+2. **Certified Pre-Train & Post-Train Dataset Commons *(Preview)*:** Packaging open and crowdsourced `dataset-pretrain` and `dataset-posttrain` shards audited through 4 formal compiler gates, `sealed_test` decontamination, **MLCommons Croissant** metadata, and explicit `allowPretrain` / `allowPosttrain` nutrition labels.
+3. **Scholarly Citations & Literature Graph (`/references`):** Integrated OpenAlex, Crossref, BibTeX, and RIS bibliographic links tying peer-reviewed literature (`[@cite_key]`) directly to executable models, parameters, and verification cases.
+4. **Interactive Browser Workbenches (`/editor`, `/studio`):** Zero-install Monaco editing, client-side WebAssembly simulation, equation-level DAP debugging, SVG schematic layout, and Three.js 3D CAD visualization.
+5. **Digital Thread Explorer:** Cross-domain hypergraph navigation connecting requirements (`@satisfies`), tests (`@verifies`), scholarly references, and multi-physics artifacts.
+6. **Personal Activity Git Vault & Reproducible Snapshots:** User-owned signed Git vaults and verifiable SHA-256 public commons SQLite snapshots for data sovereignty and offline Git portability.
+7. **Cloud HPC & Optional ActivityPub Federation:** Optional Slurm HPC dispatch and W3C ActivityPub peer collaboration across independent research nodes (completely disabled in Air-Gapped Enterprise Appliances).
 
 ---
 
@@ -2002,7 +2010,7 @@ The monorepo maintains a clear boundary between the engine and the platform:
 │   • packages/runtime: SoA DAE arena, BLT, Salsa query engine           │
 │   • packages/simulate: SUNDIALS CVODE/IDA, WebGPU solver               │
 │   • packages/dsl: WASM GLR parser compiler, TGG graph rewriting        │
-│   • languages/*: 250 engineering & scientific domain parsers  │
+│   • languages/*: 251 engineering & scientific domain parsers  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -2041,7 +2049,7 @@ CANONICAL URL: https://modelscript.org/network/workflow-replacement
 
 **ModelScript Network** (`modelscript.net`) is designed to displace the fragmented, desktop-bound workflows of legacy first-party engineering tools—including Dassault Systèmes Dymola, Cameo / MagicDraw, MathWorks MATLAB/Simulink, Manitoba Hydro PSCAD, and SLB OLGA.
 
-Rather than functioning as a generic consumer social network, ModelScript Network serves as the **Collaborative Systems Engineering Cloud**: uniting the zero-install accessibility of web-native CAD/vector tools, the branching and review rigor of modern software version control, and the model distribution capabilities of contemporary package registries for 250 physical and mathematical engineering domains.
+Rather than functioning as a generic consumer social network, ModelScript Network serves as the **Collaborative Systems Engineering Cloud**: uniting the zero-install accessibility of web-native CAD/vector tools, the branching and review rigor of modern software version control, and the model distribution capabilities of contemporary package registries for 251 physical and mathematical engineering domains.
 
 ---
 
@@ -2068,7 +2076,7 @@ Practicing engineers in automotive, aerospace, energy, defense, and biomedical s
 ├────────────────────┼─────────────────────────────┼─────────────────────┤
 │ Interoperability   │ Isolated disciplinary silos │ Cross-domain Salsa  │
 │                    │ bridged only by static      │ hypergraph linking  │
-│                    │ PowerPoint screenshots      │ 250 format parsers  │
+│                    │ PowerPoint screenshots      │ 251 format parsers  │
 └────────────────────┴─────────────────────────────┴─────────────────────┘
 ```
 
@@ -2247,7 +2255,7 @@ ModelScript Network implements the **W3C ActivityPub** standard (Server-to-Serve
 
 In conventional social networks, posts consist of plain text, raster images, or static video. In **ModelScript Network**, posts carry **reproducible models**—compact, self-contained model, simulation, and experiment payloads embedded directly inside ActivityStreams 2.0 `Note` or `Article` objects:
 
-1. **Executable Multi-Physics Models**: Deflate-compressed (`#m=...`) or content-addressed source bundles across any of the 250 documented engineering formats (`Modelica`, `SysML v2`, `PSCAD`, `CIM/CGMES`, `OLGA`, `SPICE`, `URDF`, `OpenSCAD`, `DICOM-RT`).
+1. **Executable Multi-Physics Models**: Deflate-compressed (`#m=...`) or content-addressed source bundles across any of the 251 documented engineering formats (`Modelica`, `SysML v2`, `PSCAD`, `CIM/CGMES`, `OLGA`, `SPICE`, `URDF`, `OpenSCAD`, `DICOM-RT`).
 2. **Reproducible Simulation Trajectories**: Encapsulated DAE/ODE time-series datasets (`Vega-Lite` / Arrow binary attachments) paired with exact solver tolerances, Pantelides index metrics, and initial conditions.
 3. **Interactive 3D CAD, FEA & CFD Views**: Compressed STEP B-Rep geometries, 3MF surgical guides, or VTK Unstructured Grid (`.vtu`) von Mises stress fields rendered directly in the feed via Three.js and `CanvasContextPool`.
 4. **Semantic Architecture & Schematic Diffs**: Structural AST/DAE diffs (`PolyglotVersionDiffView`) highlighting added, modified, or deleted components and equations across Git revisions.
@@ -2453,7 +2461,7 @@ Engineering simulations for safety-critical aerospace, nuclear, and medical syst
 - **Content-Addressable Storage (SHA-256)**: Every published archive is indexed by its SHA-256 Merkle digest. Modifying a single byte of an equation or parameter table alters the digest and fails lockfile verification.
 - **Detached Ed25519 Publisher Signatures (`--signature`)**: Publishers sign package digests using their registered Ed25519 keys (`msx keys`). During `msx install`, the CLI verifies both the SHA-256 integrity hash and the publisher's cryptographic signature.
 - **SPDX License Compatibility Auditing**: During upload and installation, the registry parses SPDX license expressions (`AGPL-3.0-or-later`, `MPL-2.0`, `Apache-2.0`, `MIT`, or commercial licenses) and warns when a dependency tree mixes incompatible copyleft and proprietary terms.
-- **Polyglot Standard Library Sync (`msx stdlib`)**: Built-in standard libraries across all 250 documented engineering formats can be inspected and synchronized offline via `msx stdlib`.
+- **Polyglot Standard Library Sync (`msx stdlib`)**: Built-in standard libraries across all 251 documented engineering formats can be inspected and synchronized offline via `msx stdlib`.
 
 ---
 
@@ -2554,6 +2562,10 @@ CANONICAL URL: https://modelscript.org/network/self-hosting
 ================================================================================
 
 # Self-Hosting ModelScript & ModelScript Network
+
+> [!TIP]
+> **Deploying Inside a Regulated, ITAR/EAR, FERC CEII, or NERC CIP Air-Gapped Enclave?**
+> Go directly to the **[Air-Gapped Enterprise Appliance](/guide/air-gapped-appliance)** runbook and **[InfoSec, Compliance & Procurement Pack](/guide/security-and-procurement)** for strict zero-egress Kubernetes/Docker manifests (`AIRGAP_ENFORCED=true`, `FEDERATION_MODE=disabled`), offline Ed25519 licensing, SHA-256 stdlib bundles, and sovereign Slurm HPC / RLVR worker setup.
 
 ModelScript Network can be deployed as an independent federated instance, a public flagship cluster, or a private corporate intranet appliance using **Docker Compose**, **Cloudflare Tunnels (Zero Open Ports)**, or **Caddy** for automated TLS certificate provisioning.
 
@@ -2804,7 +2816,7 @@ ModelScript is built on a **data-oriented, WebAssembly-first compiler architectu
 
 ```mermaid
 flowchart TB
-    subgraph Languages["Polyglot Source Languages (250 Documented Formats — 0 Beta, 24 Alpha, 226 Pre-Alpha)"]
+    subgraph Languages["Polyglot Source Languages (251 Documented Formats — 0 Beta, 24 Alpha, 227 Pre-Alpha)"]
         direction TB
         MO[".mo (Modelica 3.x) / .mod (AMPL)"]
         SYS[".sysml / .kerml / .reqif / .oscal.json"]
@@ -2895,13 +2907,13 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/eda`           | `packages/eda`           | Unified Digital EDA IR, 2D Schematic & FSM diagram builders, 4-state VCD/STL waveform monitor, and IC3 formal verification (Verilog/VHDL/EDIF)                                                                                                                                                                              |
 | `@modelscript/pdk`           | `packages/pdk`           | Thin streamable manifest & cell mapping package (`sky130`, `gf180mcu`, `ihp-sg13g2`) for open-source PDKs                                                                                                                                                                                                                   |
 | `@modelscript/diagram`       | `packages/diagram`       | Polyglot schematic layout engine, orthogonal Manhattan router, TCC / R-X / P-Q / Water Diff specialized builders, SVG/Canvas renderer                                                                                                                                                                                       |
-| `@modelscript/canvas`        | `packages/canvas`        | Polyglot Infinite Spatial Canvas — zoomable multiplayer whiteboard for all 250 languages with live Digital Thread & FMI/SSP wiring                                                                                                                                                                        |
+| `@modelscript/canvas`        | `packages/canvas`        | Polyglot Infinite Spatial Canvas — zoomable multiplayer whiteboard for all 251 languages with live Digital Thread & FMI/SSP wiring                                                                                                                                                                        |
 | `@modelscript/rotunda`       | `packages/rotunda`       | WebXR Engineering Rotunda, 3D spatial diagram editor, drafting podium, and component showcase                                                                                                                                                                                                                               |
 | `@modelscript/exchange`      | `packages/exchange`      | FMI 2.0/3.0 FMU import/export, SSP 1.0/2.0 container toolkit, Co-Simulation Master Orchestrator, MISRA-C / Q8.24 fixed-point firmware synthesizer, WebSerial HIL                                                                                                                                                            |
-| `@modelscript/manufacturing` | `packages/manufacturing` | Unit Manufacturing Process (UMP) engine, CAPP synthesis, process graph/SSP composition, DES & hybrid L0–L3 simulation, generative factory layout/routing/USD export, G-code/PLC/QIF/AASX codegen, and shadow twin calibration                                                                                             |
+| `@modelscript/manufacturing` | `packages/manufacturing` | Unit Manufacturing Process (UMP) engine, CAPP synthesis, process graph/SSP composition, DES & hybrid L0–L3 simulation, generative factory layout/routing/USD export, G-code/PLC/QIF/AASX codegen, and shadow twin calibration                                                                                               |
 | `@modelscript/scada`         | `packages/scada`         | Dual-Mode Electric Verified Cognitive SCADA — persistent ISA-95 UNS, zero-touch Auto-SCADA compiler, formal safety shield, ISA-18.2 alarms, IEC 61850/DNP3/OPC-UA/Sparkplug-B drivers, and air-gapped Zonotope copilot                                                                                                      |
-| `@modelscript/lsp`           | `packages/lsp`           | Multi-language LSP server across all 250 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                                                                                                                                             |
-| `@modelscript/mcp`           | `packages/mcp`           | Unified Model Context Protocol server exposing 242 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                                                                                                                                            |
+| `@modelscript/lsp`           | `packages/lsp`           | Multi-language LSP server across all 251 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                                                                                                                                             |
+| `@modelscript/mcp`           | `packages/mcp`           | Unified Model Context Protocol server exposing 281 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                                                                                                                                            |
 | `@modelscript/ml`            | `packages/ml`            | Relational hypergraph compilation, dynamic-m zonotope geometric certification, RLVR evaluation harness, recipe debugging, and sandboxed rollout execution                                                                                                                                                                   |
 | `@modelscript/rlvr-core`     | `packages/rlvr-core`     | Verifiable RLVR environment runtime, multi-gate engineering rubrics, and procedural starter workspaces                                                                                                                                                                                                                      |
 | `modelscript-rlvr`           | `python/rlvr-py`         | Python-first RLVR SDK (HTTP/UDS client, GRPO `RolloutPool`, and Gymnasium/verifiers adapters)                                                                                                                                                                                                                               |
@@ -2910,13 +2922,15 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/sdk`           | `packages/sdk`           | TypeScript and AssemblyScript SDK for authoring user-defined ModelScript capabilities, visual artifacts, and WASM kernels                                                                                                                                                                                                   |
 | `modelscript-sysml`          | `python/python-sdk`      | Python SDK and OMG SysML v2 Systems Modeling REST API (ptc/2024-02-03) stdlib client                                                                                                                                                                                                                                        |
 | `@modelscript/editor`        | `packages/editor`        | Host-agnostic visual modeling & code editor core, LSP transport abstraction, and host context adapter for web, embed, and single-language editor environments                                                                                                                                                               |
+| `@modelscript/editor-dev`    | `packages/editor-dev`    | Interactive ModelScript DSL grammar workbench and lightweight language editor dev server                                                                                                                                                                                                                                   |
+| `@modelscript/api-types`     | `packages/api-types`     | Generated OpenAPI TypeScript contract types shared across ModelScript clients                                                                                                                                                                                                                                              |
 | `@modelscript/ide-client`    | `packages/ide`           | Reusable WebAssembly IDE client components, Monaco/CodeMirror language bindings, and dockable engineering viewports with 3D verification overlays                                                                                                                                                                           |
 | `@modelscript/ide-packager`  | `packages/ide-packager`  | VS Code extension packager, workspace language discovery, manifest generator, and esbuild bundler                                                                                                                                                                                                                           |
 | `@modelscript/react`         | `packages/react`         | ModelScript & ModelScript Network React SDK and widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges                                                                                                                                                                                              |
 | `@modelscript/embed`         | `packages/embed`         | ModelScript & ModelScript Network embed client SDK — iframe bridge, Web Component custom elements, and permalink codec                                                                                                                                                                                                      |
 | `@modelscript/design-tokens` | `packages/design-tokens` | Shared CSS design tokens and primitive component styles for the documentation site, web application, and IDE webviews                                                                                                                                                                                                       |
 | _(workspace dir)_            | `packages/examples`      | Curated multi-domain reference workspaces (`alm-gitops`, `asme-bpvc-viii-1`, `drone-chassis`, `drone-reachability`, `emt-screening-pack`, `pscad-microgrid`, `rlvr-acsl-migration`, `rlvr-active-filter`, `rlvr-buck-controller`, `rlvr-grid-redispatch`, `rlvr-sensor-bracket`, `sysml-wasm-pack`, `telecom-co-microgrid`) |
-| `@modelscript/cli` (`msx`)   | `apps/cli`               | Unified command-line interface (189 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)                                                                                                                          |
+| `@modelscript/cli` (`msx`)   | `apps/cli`               | Unified command-line interface (190 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)                                                                                                                          |
 | `@modelscript/api`           | `apps/api`               | REST, GraphQL, SPARQL, Regulatory Dossier, Grid Gatekeeper, and WebSocket simulation backend server                                                                                                                                                                                                                         |
 | `@modelscript/docs`          | `apps/docs`              | Unified `modelscript.org` website and VitePress documentation portal                                                                                                                                                                                                                                                        |
 | `@modelscript/ide`           | `apps/ide`               | ModelScript Studio (VS Code Web) with GitHub/GitLab repository integration                                                                                                                                                                                                                                                  |
@@ -2956,7 +2970,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### Layer 1: Core Engine & Languages
 
-- **Directories:** `languages/*` (250 documented domain formats across `Beta` [0], `Alpha` [24], and `Pre-Alpha` [226] tiers), `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk,diagram,exchange,lsp,mcp,rlvr-core,webgpu-slm,sdk}`, and `python/{ml-trainer,rlvr-py,python-sdk}`.
+- **Directories:** `languages/*` (251 documented domain formats across `Beta` [0], `Alpha` [24], and `Pre-Alpha` [227] tiers), `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk,diagram,exchange,lsp,mcp,rlvr-core,webgpu-slm,sdk}`, and `python/{ml-trainer,rlvr-py,python-sdk}`.
 - **Rule:** Pure computation, formal theory, parsers, PDK manifests, RLVR rubrics, ML kernels, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
 - **Independence:** Can be compiled and embedded in any JavaScript, Node.js, Python, WebAssembly, or native runtime.
 
@@ -6396,7 +6410,7 @@ When `--daemon` is passed, `msx` connects to the local Unix domain socket (`~/.m
 
 ## Complete Command Reference by Category
 
-The `msx` CLI registers **189 commands** organized across **250 documented engineering formats** (0 Beta, 24 Alpha, 226 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
+The `msx` CLI registers **190 commands** organized across **251 documented engineering formats** (0 Beta, 24 Alpha, 227 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
 
 ### 1. Compilation, Simulation & Optimization
 
@@ -6453,7 +6467,7 @@ The `msx` CLI registers **189 commands** organized across **250 documented engin
 | [`fmu`](./commands.md#fmu)                            | `export-fmu`           | Package models into FMI 2.0/3.0 Functional Mock-up Units (`.fmu`) or inspect/import existing FMUs.                                                          |
 | [`import-fmu`](./commands.md#import-fmu)              | `fmu-import`           | Unpack an external `.fmu` archive and generate typed Modelica wrapper blocks and SSP bindings.                                                              |
 | [`cosim`](./commands.md#cosim)                        | —                      | Orchestrate and inspect distributed FMI/SSP Co-Simulation sessions, participants, and adaptive step optimizers.                                             |
-| [`polyglot`](./commands.md#polyglot)                  | —                      | Query cross-language symbol indices, verify digital thread links, and check operational digital twin drift across 250 documented formats. |
+| [`polyglot`](./commands.md#polyglot)                  | —                      | Query cross-language symbol indices, verify digital thread links, and check operational digital twin drift across 251 documented formats. |
 | [`align`](./commands.md#align)                        | —                      | Reconcile Triple Graph Grammar (TGG) correspondences across SysML v2, Modelica, Spice, and STEP artifacts.                                                  |
 | [`sysml`](./commands.md#sysml)                        | —                      | Export, import, check, inspect, and bi-directionally synchronize SysML v2 `.sysml` and Modelica `.mo` models.                                               |
 | [`magicdraw`](./commands.md#magicdraw)                | —                      | Inspect, lint, diff, render diagrams, and migrate MagicDraw / Cameo (`.mdzip`, `.mdxml`, `.xmi`) models to SysML v2, ReqIF, or Modelica.                    |
@@ -6571,7 +6585,7 @@ The `msx` CLI registers **189 commands** organized across **250 documented engin
 | [`token`](./commands.md#token)                            | —                     | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
 | [`install`](./commands.md#install)                        | `i`, `add`            | Resolve, verify, and install versioned dependencies from the ModelScript Package Registry into `.modelscript/packages/`.   |
 | [`search`](./commands.md#search)                          | —                     | Search packages in the ModelScript Package Registry.                                                                       |
-| [`stdlib`](./commands.md#stdlib)                          | —                     | Browse, search, and bootstrap official standard libraries across all 250 documented engineering formats. |
+| [`stdlib`](./commands.md#stdlib)                          | —                     | Browse, search, and bootstrap official standard libraries across all 251 documented engineering formats. |
 | [`pack`](./commands.md#pack-publish-unpublish)            | —                     | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
 | [`publish`](./commands.md#pack-publish-unpublish)         | —                     | Sign (Ed25519) and publish a package archive to the ModelScript Package Registry.                                          |
 | [`unpublish`](./commands.md#pack-publish-unpublish)       | —                     | Retract or deprecate a published package version from the ModelScript Package Registry.                                    |
@@ -6617,7 +6631,7 @@ CANONICAL URL: https://modelscript.org/cli/commands
 
 # CLI Commands Reference
 
-This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **189 registered commands** across **250 documented engineering formats** (0 Beta, 24 Alpha, 226 Pre-Alpha) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
+This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **190 registered commands** across **251 documented engineering formats** (0 Beta, 24 Alpha, 227 Pre-Alpha) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
 
 ---
 
@@ -6761,7 +6775,6 @@ Options:
 Executes the hydraulic fracturing digital twin simulator (`@modelscript/simulate`), solving coupled PKN/KGD fracture geometry, Carter leak-off, proppant slurry transport, and Nolte-Smith pressure diagnostics.
 
 ### CLI Command: `frac <action> [files..]`
-Real-time hydraulic completions, slurry hydraulics, perforation erosion, fracture compliance, and screen-out analytics
 
 Options:
   - `--well <string>`: Path to wellbore geometry JSON file
@@ -7355,7 +7368,6 @@ Options:
 Provides full lifecycle tooling for Manitoba Hydro **PSCAD** electromagnetic transient (EMT) workspaces (`.pscx` cases and `.pswx` workspaces), including domain-specific electrical linting, Single-Line Diagram (SLD) generation, EMT simulation, **IEEE Std 2800-2022** grid interconnection verification, and conversion to Modelica/SSP.
 
 ### CLI Command: `pscad <action> [files..]`
-Inspect, lint, diff, and simulate PSCAD-compatible projects (.pscx, .pslx)
 
 Options:
   - `--out, -o, --output <string>`: Output file or directory path
@@ -7390,7 +7402,7 @@ msx pscad verify-ieee2800 SolarPlant_250MW.pscx --tstop 3.0 --step 20us -o ieee2
 
 ### `polyglot`
 
-Queries the unified multi-language `WorkspaceIndex`, verifies cross-domain traceability links (`@satisfies`, `@verifies`, `@allocates`), inspects digital threads, and monitors operational digital twin drift across all 250 documented engineering formats.
+Queries the unified multi-language `WorkspaceIndex`, verifies cross-domain traceability links (`@satisfies`, `@verifies`, `@allocates`), inspects digital threads, and monitors operational digital twin drift across all 251 documented engineering formats.
 
 ### CLI Command: `polyglot <action>`
 Multi-domain TGG projection, formal verification, and digital thread tracking
@@ -7458,7 +7470,6 @@ OSLC Core 3.0 enterprise coexistence gateway for Teamcenter-, Windchill-, and DO
 Imports and exports **OMG ReqIF 1.2** (Requirements Interchange Format `.reqif` XML and `.reqifz` archives), translating specification hierarchies and attributes directly to and from SysML v2 `requirement def` blocks.
 
 ### CLI Command: `reqif <action>`
-Lossless OMG ReqIF 1.2 requirements interchange with DOORS-, Polarion-, and Teamcenter-compatible files
 
 ---
 
@@ -7504,7 +7515,6 @@ Options:
 Inspects, lints, compiles into linear DAEs, and projects MATLAB Simulink control block diagrams (`.slx` zip packages and `.mdl` structured text).
 
 ### CLI Command: `simulink <action> [files..]`
-Inspect, lint, lower to DAE, and project Simulink-compatible control models (.slx, .mdl)
 
 Options:
   - `--from-modelica <string>`: Path to modified Modelica file for bidirectional synchronization
@@ -7531,7 +7541,6 @@ msx simulink to-modelica Suspension.slx --out=Suspension.mo
 Inspects, lints, projects, and simulates AUTOSAR Classic and Adaptive (`.arxml`) software component architectures and Virtual Run-Time Environment (RTE) runnables.
 
 ### CLI Command: `autosar <action> [files..]`
-Inspect, lint, simulate Virtual RTE, lower to DAE, and project AUTOSAR Classic and Adaptive architectures (.arxml)
 
 Options:
   - `--out, -o, --output <string>`: Output file path for generated code or export
@@ -7561,7 +7570,6 @@ msx autosar simulate-rte PowertrainSystem.arxml --duration=0.5 --step=0.01 --out
 Provides complete command-line tooling for OLGA-compatible transient multiphase flow models (`.opi`, `.key`, `.genkey`, `.tab`, `.tpl`, `.ppl`), including drift-flux hydrodynamic simulation, severe slugging analysis, PVT flash, autonomous history matching, and flow assurance verification.
 
 ### CLI Command: `olga <action> [files..]`
-Simulate, lint, verify, and visualize OLGA-compatible multiphase flow models (.opi, .key, .genkey)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for trajectory CSV, SVG diagram, or .fmu archive)
@@ -7631,7 +7639,6 @@ msx olga flash --comp="C1:0.75,C2:0.10,C3:0.08,nC4:0.04,C7:0.03" --p=50 --t=295.
 Tooling for SIMPACK-compatible multibody dynamics (`.spck` XML and `.sim` ASCII decks), including Grübler mobility analysis, 3D kinematic joint evaluation, Berg elastomeric bushings, and Craig-Bampton flexible body lowering.
 
 ### CLI Command: `simpack <action> [files..]`
-Inspect, analyze, and lower SIMPACK-compatible multibody models (.spck, .sim, .mbs)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -7661,7 +7668,6 @@ msx simpack to-modelica Mechanism.sim --out=Mechanism.mo
 Tooling for **GENSYS** railway vehicle dynamics (`.calc`, `.geom`, `.track`), including FASTSIM wheel-rail contact mechanics, Polach non-linear creep, ERRI B176 track irregularities, Sperling ride comfort, and **EN 14363 / UIC 518** running safety homologation.
 
 ### CLI Command: `gensys <action> [files..]`
-Inspect, lint, and verify GENSYS-compatible railway vehicle models (.calc, .run, .sub)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -7698,7 +7704,6 @@ msx gensys report ManchesterBenchmark.calc --format html --out homologation.html
 Analog circuit simulation and netlist analysis for **SPICE** (`.cir`, `.sp`, `.net`, `.lib`), including DC operating point, transient, and AC analyses (AC sweep parameters come from the netlist `.AC` directive), and ECAD graph generation.
 
 ### CLI Command: `spice <action>`
-SPICE netlist (.cir, .sp, .net) analog & mixed-signal simulation and translation
 
 ```bash
 msx spice simulate LowPassFilter.cir --analysis op
@@ -7713,7 +7718,6 @@ msx spice simulate AudioAmplifier.sp --analysis ac --format csv --out bode.csv
 Tooling for **Adams-compatible** mechanism datasets (`.adm`) and command files (`.cmd`), including 3D Euler/Cardan kinematics, Grübler spatial mobility analysis, and cross-domain SIMPACK / Modelica projections.
 
 ### CLI Command: `adams <action> [files..]`
-Inspect, analyze, solve, and project Adams-compatible multibody models (.adm, .cmd, .acf)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -7742,7 +7746,6 @@ msx adams to-simpack RobotArm.adm --out=RobotArm.spck
 Robotics compiler tooling for **ROS URDF** (`.urdf`) and **Xacro** (`.xacro`) descriptions, featuring Featherstone recursive dynamics (ABA forward dynamics, RNEA inverse dynamics), joint limit verification, and 3D CAD projections.
 
 ### CLI Command: `urdf <action> [files..]`
-Inspect, validate, solve kinematics, and project ROS URDF & SDFormat robot models (.urdf, .sdf, .xacro)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -7774,7 +7777,6 @@ msx urdf to-modelica PandaArm.urdf --out=PandaArm.mo
 Tooling for **EASY5-compatible** dynamic models (`.ez5`, `.ezm`, `.ezd`), including linear state-space analysis, User General (UG) Fortran routines, tabular map interpolation, and Modelica/SSP projections.
 
 ### CLI Command: `easy5 <action> [files..]`
-Inspect, lint, linearize, and project EASY5 continuous simulation models (.ez5, .ezm, .ezd, .eas)
 
 Options:
   - `--from-modelica <string>`: Path to modified Modelica file for bidirectional synchronization
@@ -7803,7 +7805,6 @@ Options:
 Tooling for **GT-SUITE-compatible** powertrain and engine models (`.gtm`, `.gtd`), including crank-slider kinematics, Wiebe combustion, Woschni heat transfer, Zeldovich NOx emissions, and DAE lowering.
 
 ### CLI Command: `gtsuite <action> [files..]`
-Inspect, lint, simulate, diagram, and project GT-SUITE / GT-POWER-compatible engine models (.gtm, .gtd, .gtx)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (for code generation, trajectories, or SVG diagrams)
@@ -7831,7 +7832,6 @@ Options:
 Tooling for **SIMA-compatible** marine systems (`.inp`, `.sima`, `.sys`, `.hyd`), including Cummins equation 6-DOF floater dynamics, catenary mooring solvers, and DNV-OS-E301 station-keeping verification.
 
 ### CLI Command: `sima <action> [files..]`
-Inspect, lint, verify, and project SIMO/RIFLEX-compatible offshore marine models (.inp, .sima, .hyd)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (for code generation or exported manifests)
@@ -7856,7 +7856,6 @@ Options:
 Tooling for NASA **ROCETS** liquid rocket engine transient decks (`.roc`, `.deck`, `.map`), including turbopump flow balance, CEA equilibrium combustion, supersonic nozzle expansion, and Bartz throat heat transfer.
 
 ### CLI Command: `rocets <action> [files..]`
-Inspect, lint, balance, simulate, and project NASA ROCETS liquid propulsion models (.roc, .deck)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (for code generation or SVG diagram)
@@ -7881,7 +7880,6 @@ Options:
 Tooling for Siemens **PSS/E** power transmission cases (`.raw`, `.dyr`, `.sav`), including bus/branch netlist extraction, Full-Newton AC power flow solving, and Modelica / PSCAD EMT projections.
 
 ### CLI Command: `psse <action> [files..]`
-Inspect, lint, and visualize PSS/E-compatible RAW power flow cases (.raw)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for SVG diagram or report)
@@ -7922,7 +7920,6 @@ Options:
 Tooling for Energy Solutions **PipelineStudio** gas and liquid pipeline networks (`.lps`, `.tgx`, `.tlx`, `.psg`), including AGA-8 / GERG-2008 natural gas compressibility, hydrogen blending ($H_2 \le 20\%$), open-channel slack line flow, water hammer liquid surge, and transient line pack accounting.
 
 ### CLI Command: `lps <action> [files..]`
-Inspect, lint, simulate, and verify PipelineStudio-compatible gas & liquid networks (.lps, .tgx, .tlx, .tgn, .tln)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for SysML or Modelica export)
@@ -7955,7 +7952,6 @@ Options:
 Tooling for **ENTSO-E CIM / CGMES** (IEC 61970-600-1/2) European transmission grid RDF/XML profiles (`Equipment`, `Topology`, `SteadyStateHypothesis`, `StateVariables`), including bus-branch Union-Find topology consolidation, `C1001`–`C1010` static linting, AC/DC OPF solving, and projections to Siemens PSS/E and Modelica.
 
 ### CLI Command: `cgmes <action> [files..]`
-Inspect, lint, convert and solve ENTSO-E CIM / CGMES European grid models
 
 Options:
   - `--out, -o, --output <string>`: Target output file path
@@ -7983,7 +7979,6 @@ msx cgmes solve Grid_EQ.xml Grid_SSH.xml --alg ac-opf
 Tooling for **ISO 23952 Quality Information Framework (QIF)** digital metrology documents (`.qif`), including ASME Y14.5 GD&T and NIST QIF semantic validation (`Q1001`–`Q1010`), Statistical Process Control ($C_p$, $C_{pk}$, Test Uncertainty Ratio, MMC/LMC bonus tolerance), STEP AP242 reconciliation, and SysML v2 / Modelica projections.
 
 ### CLI Command: `qif <action> [files..]`
-Inspect, validate ASME Y14.5 GD&T & NIST QIF rules, compute SPC capability, and project ISO 23952 QIF models (.qif)
 
 Options:
   - `--step <string>`: Companion STEP AP242 file for 'reconcile-step'
@@ -8014,7 +8009,6 @@ msx qif reconcile-step TurbineBlade.qif --step=TurbineBlade.step
 Tooling for **NIST OSCAL** (Open Security Controls Assessment Language `.oscal.json`, `.oscal.yaml`, `.oscal.xml`), including profile baseline resolution, **NIST SP 800-53 Rev 5** and **NIST SP 800-82 Rev 3** OT/ICS cyber-physical architecture compliance auditing, lossless format conversion, and SysML v2 / ReqIF projections.
 
 ### CLI Command: `oscal <action> [files..]`
-Inspect, resolve profiles, verify NIST SP 800-53 / SP 800-82 CPS compliance, and project NIST OSCAL models (.oscal.json, .oscal.yaml, .oscal.xml)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -8044,7 +8038,6 @@ msx oscal to-sysml SubstationSSP.oscal.json --out=SecurityReqs.sysml
 Tooling for **IEC 62714 AutomationML / CAEX** industrial plant topologies (`.aml`, `.caex`, `.amlx`), including Product-Process-Resource (PPR) semantic validation (`A1001`–`A1010`), closed-loop Virtual PLC commissioning, and SSP / SysML v2 / Modelica projections (`automationml` and `caex` are aliases for `aml`).
 
 ### CLI Command: `aml <action> [files..]`
-Inspect, validate, virtually commission, lower to DAE, and project IEC 62714 AutomationML / CAEX models (.aml, .caex, .amlx)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -8075,7 +8068,6 @@ msx aml to-sysml RoboticWorkcell.aml --out=Workcell.sysml
 Tooling for **OpenSim** musculoskeletal biomechanics models (`.osim`), including anatomical joint and Hill-type muscle-tendon equilibrium validation (`M9101`–`M9110`), activation-contraction dynamics simulation, and Modelica / ROS URDF projections.
 
 ### CLI Command: `opensim <action> [files..]`
-Inspect, validate musculoskeletal kinematics & Hill-type muscles (M9101–M9110), simulate muscle activation, and project OpenSim models (.osim)
 
 | Action        | Description                                                                                                           |
 | :------------ | :-------------------------------------------------------------------------------------------------------------------- |
@@ -8099,7 +8091,6 @@ msx opensim simulate Arm26.osim
 Tooling for **DICOM-RT** radiation oncology treatment plans (`.rtplan`, `.rtstruct`, `.rtdose`), including QUANTEC Organ-at-Risk (OAR) dose-volume constraint verification, Multi-Leaf Collimator (MLC) leaf kinematics and gantry collision checks (`M9201`–`M9210`), DVH / BED / $\text{EQD}_2$ dosimetry evaluation, and OpenSCAD / SysML v2 projections.
 
 ### CLI Command: `dicom-rt <action> [files..]`
-Inspect, verify QUANTEC OAR dose constraints & MLC leaf kinematics (M9201–M9210), compute DVH/BED/EQD2, and project DICOM-RT plans (.rtplan, .rtstruct, .rtdose)
 
 | Action      | Description                                                                                                        |
 | :---------- | :----------------------------------------------------------------------------------------------------------------- |
@@ -8123,7 +8114,6 @@ msx dicom-rt dosimetry HeadNeckVMAT.rtplan
 Tooling for **CellML 1.0 / 1.1 / 2.0** cellular electrophysiology and physiological models (`.cellml`), including SI dimensional unit consistency (`M9301`–`M9310`), Hodgkin-Huxley / Noble / Ten Tusscher cardiac action-potential integration, and Modelica / SBML projections.
 
 ### CLI Command: `cellml <action> [files..]`
-Inspect, validate SI dimensional units & component connections (M9301–M9310), integrate electrophysiology ODEs, and project CellML models (.cellml)
 
 | Action        | Description                                                                                                         |
 | :------------ | :------------------------------------------------------------------------------------------------------------------ |
@@ -8147,7 +8137,6 @@ msx cellml simulate HodgkinHuxley1952.cellml
 Tooling for **FEBio** nonlinear soft-tissue biomechanics (`.feb`) and **SOFA** interactive surgical simulation scenes (`.scn`), including hyperelastic/biphasic material stability and mesh Jacobian checks (`M9401`–`M9410`), strain-energy evaluation, and CalculiX `.inp` / Modelica projections (`sofa` is an alias for `febio`).
 
 ### CLI Command: `febio <action> [files..]`
-Inspect, validate hyperelastic/biphasic tissue mechanics & SOFA surgical scenes (M9401–M9410), solve strain energy, and project FEBio/SOFA models (.feb, .scn)
 
 | Action        | Description                                                                                                                  |
 | :------------ | :--------------------------------------------------------------------------------------------------------------------------- |
@@ -8171,7 +8160,6 @@ msx febio solve LiverDeformation.scn
 Tooling for **NIfTI-1 / NIfTI-2** (`.nii`) and **NRRD** (`.nrrd`, `.nhdr`) volumetric medical imaging headers and segmentation masks, including `qform`/`sform` RAS+ affine orientation validation (`M9501`–`M9510`), marching-cubes iso-surface mesh extraction, and OpenSCAD / STEP projections (`nrrd` is an alias for `nifti`).
 
 ### CLI Command: `nifti <action> [files..]`
-Inspect, validate qform/sform RAS affine transforms (M9501–M9510), extract iso-surface meshes, and project NIfTI/NRRD volumes (.nii, .nrrd, .nhdr)
 
 | Action     | Description                                                                                                            |
 | :--------- | :--------------------------------------------------------------------------------------------------------------------- |
@@ -8195,7 +8183,6 @@ msx nifti mesh MandibleSegmentation.nii
 Tooling for **TOPAS** (`.topas`) and **GATE** (`.mac`) Monte Carlo proton, carbon-ion, and photon radiation transport parameter files, including Geant4 geometry overlap and beamline validation (`M9601`–`M9610`), analytical Bortfeld Bragg-peak depth-dose calculation, and OpenSCAD / Modelica projections (`gate` is an alias for `topas`).
 
 ### CLI Command: `topas <action> [files..]`
-Inspect, validate TOPAS/GATE hadrontherapy beamlines (M9601–M9610), compute analytical Bragg peak depth-dose curves, and project to OpenSCAD/Modelica (.topas, .mac)
 
 | Action        | Description                                                                                                          |
 | :------------ | :------------------------------------------------------------------------------------------------------------------- |
@@ -8219,7 +8206,6 @@ msx topas bragg-peak ProtonPencilBeam.topas
 Tooling for **ISO/ASTM 52915 3MF Medical** additive manufacturing archives (`.3mf`) for patient-specific surgical cutting guides, cranial plates, and orthopedic implants, including 2-manifold Euler-Poincaré topology verification (`M9701`–`M9710`) and STEP / OpenSCAD projections (`3mf` is an alias for `three-mf`).
 
 ### CLI Command: `three-mf <action> [files..]`
-Inspect, verify 2-manifold topology, wall thickness & osteotomy guides (M9701–M9710), and project 3MF Medical surgical guides & implants (.3mf)
 
 | Action     | Description                                                                                                             |
 | :--------- | :---------------------------------------------------------------------------------------------------------------------- |
@@ -8243,7 +8229,6 @@ msx three-mf topology CranialImplant_Ti6Al4V.3mf
 Tooling for **OpenIGTLink** and **PLUS Toolkit** surgical navigation configurations (`.igtl`, `.plus.xml`), including $SE(3)$ rotation matrix orthogonality and coordinate-frame tree validation (`M9801`–`M9810`), stylus pivot calibration and Fitzpatrick Target Registration Error (TRE) solving, and ROS URDF / Modelica projections (`openigtlink` is an alias for `igtl`).
 
 ### CLI Command: `igtl <action> [files..]`
-Inspect, validate SE(3) transforms & surgical navigation chains (M9801–M9810), solve stylus pivot calibration & TRE, and project OpenIGTLink/PLUS configs (.igtl, .plus.xml)
 
 | Action        | Description                                                                                                            |
 | :------------ | :--------------------------------------------------------------------------------------------------------------------- |
@@ -8267,7 +8252,6 @@ msx igtl calibrate StylusPivotConfig.igtl
 Tooling for **AMPL** algebraic mathematical programming models (`.mod`, `.dat`, `.run`), including domain linting (`M9801`–`M9810`), linear/mixed-integer/nonlinear optimization solving (`COIN-OR CLP/CBC`, interior-point NLP), Gay `.nl` / `.sol` ASL bridge, and Modelica / DAE lowering.
 
 ### CLI Command: `ampl <action> [files..]`
-Inspect, lint, solve, and lower AMPL mathematical programming models (.mod, .dat)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -8287,7 +8271,6 @@ Options:
 Tooling for **MATPOWER** transmission power flow and optimal power flow cases (`.m`), including pre-flight electrical and topological linting (`MP2001`–`MP4001`), DC and AC Optimal Power Flow dispatch, Siemens PSS/E (`.raw`) projection, and linear WebAssembly DAE lowering.
 
 ### CLI Command: `matpower <action> [files..]`
-Inspect, lint, solve, and convert MATPOWER power network cases (.m)
 
 Options:
   - `--formulation <string>`: OPF formulation for solve action: 'dc' or 'ac' (default: "dc")
@@ -8345,7 +8328,6 @@ msx opf to-exago case14.m --app=scopflow --mpi-ranks=16 --out=./case14_exago
 Tooling for **DIgSILENT PowerFactory** archives (`.dz`, `.pfd`), XML models (`.xml`), and DSL control blocks (`.dsl`), including static linting (`PF1001`–`PF1008`), AC Newton-Raphson power flow, short-circuit, modal stability, and projections to Siemens PSS/E and Modelica (`pf` is also registered as a top-level alias).
 
 ### CLI Command: `powerfactory <action> [files..]`
-Inspect, solve, lint, and visualize DIgSILENT PowerFactory models (.dz, .pfd, .xml)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for SVG diagram, PSS/E RAW, or Modelica code)
@@ -8364,7 +8346,6 @@ Options:
 Tooling for **GE PSLF** Western Electricity Coordinating Council (WECC) power flow decks (`.epc`) and dynamic model libraries (`.dyd`), including static diagnostics (`PSLF-E001`–`PSLF-W003`), AC power flow, dynamic DAE compilation, and bidirectional PSS/E `.raw` / Modelica conversion.
 
 ### CLI Command: `pslf <action> [files..]`
-Inspect, lint, solve, and convert GE PSLF transmission cases (.epc, .dyd)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for converted .raw or .epc)
@@ -8377,7 +8358,6 @@ Options:
 Tooling for **EPRI OpenDSS** unbalanced multi-phase distribution feeders (`.dss`), including Carson's equations primitive impedance, Z-Bus power flow, harmonic distortion (`IEEE 519`), Quasi-Static Time-Series (`QSTS`), `IEEE 1547-2018` volt-var/volt-watt hosting capacity, and FLISR reconfiguration.
 
 ### CLI Command: `opendss <action> [files..]`
-Inspect, lint, solve power flow, and lower EPRI OpenDSS distribution circuits (.dss)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -8391,14 +8371,12 @@ Options:
 Tooling for **OCPP 1.6J / 2.0.1** electric vehicle smart-charging transcripts (`.ocpp`) and **OpenADR 2.0b / 3.0** automated demand-response events (`.openadr`).
 
 ### CLI Command: `ocpp <action> [files..]`
-Inspect, lint, solve priority smart charging schedules, and lower OCPP 2.0.1/1.6J EV charging networks (.ocpp)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
   - `--min-power <number>`: Minimum session charging power in kW (default: 6)
 
 ### CLI Command: `openadr <action> [files..]`
-Inspect, lint, evaluate curtailment shed, and lower OpenADR 2.0b/3.0 demand response events (.oadr, .xml, .json)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
@@ -8411,7 +8389,6 @@ Options:
 Telecommunications engineering commands for **ITU-T DWDM Optical** networks & Telcordia SR-4731 OTDR traces (`.optical`, `.sor`), **3GPP 5G NR / LTE RAN** RF coverage & NSMA antenna patterns (`.ran`, `.adf`, `.msi`), and **TIA-598-D Outside-Plant Fiber** cables & splice closures (`.fiber`).
 
 ### CLI Command: `optical <action> [files..]`
-Inspect Telcordia .sor OTDR traces, solve DWDM GSNR transmission budgets, and lint optical networks
 
 Options:
   - `--distance, -d <number>`: Total link distance in kilometers for GSNR solver (default: 320)
@@ -8423,7 +8400,6 @@ Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE or summary export)
 
 ### CLI Command: `ran <action> [files..]`
-Solve microwave link budgets, parse NSMA/Planet antenna patterns, and compute Fresnel clearance
 
 Options:
   - `--freq, -f <number>`: Carrier frequency in GHz (e.g. 6.0, 11.0, 18.0) or MHz for MPE (default: 11)
@@ -8447,7 +8423,6 @@ Options:
   - `--lon <number>`: Longitude in decimal degrees (default: -74.006)
 
 ### CLI Command: `fiber <action> [files..]`
-Locate OTDR faults along GIS cable paths, trace strand continuity, and audit SRLG diversity
 
 Options:
   - `--distance, -d <number>`: Optical distance to event in meters from OTDR launch
@@ -8476,7 +8451,6 @@ Options:
 Civil & municipal water network commands for **US EPA EPANET 2.2** pressurized water distribution & AWWA M36 audits (`.inp`), **EPA SWMM 5.x** 1D Saint-Venant dynamic wave stormwater routing (`.inp`), and **USACE HEC-RAS** 1D standard-step river hydraulics (`.prj`, `.g01`).
 
 ### CLI Command: `epanet <action> [files..]`
-Inspect, validate, solve hydraulics, lower to DAE, and project US EPA EPANET water networks (.inp)
 
 Options:
   - `--screening-mode <string>`: Parallel screening mode: ALL_N1_OUTAGES | ALL_FIRE_HYDRANTS | COMBINED (default: "COMBINED")
@@ -8496,7 +8470,6 @@ Options:
   - `--tolerance <number>`: Relative flow convergence tolerance (default: 0.001)
 
 ### CLI Command: `swmm <action> [files..]`
-Inspect, lint, route, and lower US EPA SWMM 5.x stormwater networks (.inp)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export or compiled network .inp)
@@ -8511,7 +8484,6 @@ Options:
   - `--title <string>`: Model deck title
 
 ### CLI Command: `hec-ras <action> [files..]`
-Inspect, lint, solve 1D backwater surface profiles, and lower USACE HEC-RAS river hydraulic geometry (.g01, .g02, .rasgeo)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
@@ -8525,25 +8497,21 @@ Options:
 Subsurface, environmental, and transit commands for **TOUGH2/TOUGH3** multiphase geothermal reservoirs (`.tough`), **USGS MODFLOW 6** 3D groundwater flow (`.nam`, `.dis`), **US EPA LandGEM** landfill methane kinetics (`.landgem`), and **GTFS** transit schedule feeds (`.gtfs`).
 
 ### CLI Command: `tough <action> [files..]`
-Inspect, lint, solve geothermal wellbore flashing thermodynamics, and lower LBNL TOUGH2/3 reservoir decks (.tgh, .dat, .tough)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
 
 ### CLI Command: `modflow <action> [files..]`
-Inspect, lint, solve 3D Darcy groundwater balances, and lower USGS MODFLOW 6 aquifer packages (.dis, .dis6, .npf, .wel, .riv)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
 
 ### CLI Command: `landgem <action> [files..]`
-Inspect, lint, solve first-order methane decay kinetics & ADM1 digestion, and lower LandGEM biogas models (.landgem, .lfg, .biogas)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
 
 ### CLI Command: `gtfs <action> [files..]`
-Inspect, lint, solve electric transit kinematic traction power, depot charging, and lower GTFS feeds (.gtfs, .zip)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for DAE dump)
@@ -8720,15 +8688,20 @@ Options:
 
 Relational Zonotope dataset compilation, DiskANN vector memory queries, Dynamic-m LoRA training & Formal Eval promotion gates, Model Registry management, and training run telemetry inspection.
 
-### CLI Command: `dataset <action> [paths..]`
-Compile engineering corpora into m_init-bucketed 4-column Relational Zonotope shards or inspect shards
+### CLI Command: `dataset <action> [target]`
+List, preview, and pull verified ModelScript corpus releases (list, preview, pull)
 
 Options:
-  - `--out-dir, -o <string>`: Output directory for compiled m_init-bucketed shards (default: ".modelscript/datasets")
-  - `--shard-size <number>`: Maximum examples per m_init-bucketed shard (default: 256)
-  - `--batch-size <number>`: Batch size used for Dynamic-m bucketing efficiency audit (default: 8)
-  - `--m-cap <number>`: Hard Dynamic-m generator safety ceiling (default: 32)
-  - `--recipe-name <string>`: Logical recipe name written into dataset-manifest.json (default: "@local/engineering-dataset")
+  - `--phase <string>`: Corpus phase: pretrain | sft | dpo | rlvr-train | rlvr-eval
+  - `--domains <string>`: Comma-separated domain filter (for preview)
+  - `--licenses <string>`: Comma-separated allowed license filter (for preview)
+  - `--exclude-models <string>`: Comma-separated source model IDs to exclude (for preview)
+  - `--format <string>`: Export format for pull: jsonl | webdataset | columnar | manifest | lockfile (default: "jsonl")
+  - `--split <string>`: Corpus split for pull: canonical | variants | dpo
+  - `--out <string>`: Output directory for pulled dataset artifacts (default: ./datasets/<safeName>)
+  - `--registry, -r <string>`: ModelScript registry / API server URL
+  - `--api-url <string>`: ModelScript API server URL
+  - `--json <boolean>`: Output result as JSON (default: false)
 
 ### CLI Command: `memory <action> [query]`
 Query or inspect the federated/local DiskANN NVMe Vector Memory API
@@ -8863,7 +8836,7 @@ Options:
 
 ### `stdlib`
 
-Browses, searches, and bootstraps official standard libraries across all 250 documented engineering formats.
+Browses, searches, and bootstraps official standard libraries across all 251 documented engineering formats.
 
 ### CLI Command: `stdlib [action] [pack]`
 Manage, list, and synchronize polyglot standard libraries across supported ModelScript languages
@@ -9219,7 +9192,6 @@ Manage granular personal access tokens (create, list, revoke)
 Inspect, lint, simulate, and convert ATP-EMTP transient card decks (`.atp`, `.dat`).
 
 ### CLI Command: `atp <action> [files..]`
-Inspect, lint, simulate, and convert ATP-EMTP transient card decks (.atp, .dat)
 
 Options:
   - `--out, -o <string>`: Output destination path
@@ -9231,7 +9203,6 @@ Options:
 Inspect, lint, analyze, and convert IEEE C37.111 COMTRADE fault recordings (`.cfg`, `.dat`, `.cff`).
 
 ### CLI Command: `comtrade <action> [files..]`
-Inspect, lint, analyze, and convert COMTRADE fault recordings (.cfg, .dat, .cff)
 
 Options:
   - `--channel, -c <number>`: Analog channel index for phasor extraction (default: 0)
@@ -9244,7 +9215,6 @@ Options:
 Inspect, lint, audit, and convert IEC 61850 Substation Configuration files (`.scd`, `.cid`, `.ssd`).
 
 ### CLI Command: `scl <action> [files..]`
-Inspect, lint, audit, and convert IEC 61850 Substation Configuration files (.scd, .cid, .ssd)
 
 Options:
   - `--out, -o <string>`: Output destination path
@@ -9256,7 +9226,6 @@ Options:
 Inspect, lint, process telemetry, and convert IEEE 1815 / DNP3 device profiles (`.dnp3`, `.xml`, `.json`).
 
 ### CLI Command: `dnp3 <action> [files..]`
-Inspect, lint, process telemetry, and convert IEEE 1815 / DNP3 device profiles (.dnp3, .xml, .json)
 
 Options:
   - `--out, -o <string>`: Output destination path
@@ -9269,7 +9238,6 @@ Options:
 Inspect, lint, solve short-circuit faults, and convert ASPEN OneLiner / CAPE cases (`.olx`, `.dxt`).
 
 ### CLI Command: `oneliner <action> [files..]`
-Inspect, lint, solve short-circuit faults, and convert ASPEN OneLiner / CAPE cases (.olx, .dxt)
 
 Options:
   - `--bus, -b <string>`: Bus ID or number to fault
@@ -9282,7 +9250,6 @@ Options:
 Inspect, lint, evaluate protection, and convert SEL relay settings (`.rcf`, `.rdb`, `.sel`, `.txt`).
 
 ### CLI Command: `sel <action> [files..]`
-Inspect, lint, evaluate protection, and convert SEL relay settings (.rcf, .rdb, .sel, .txt)
 
 Options:
   - `--current, -i <number>`: Phase current in amperes to evaluate (default: 20)
@@ -9296,7 +9263,6 @@ Options:
 Inspect, validate, lower to DAE, and project Verilog-A / Verilog-AMS compact models (`.va`, `.vams`).
 
 ### CLI Command: `verilog-a <action> [files..]`
-Inspect, validate, lower to DAE, and project Verilog-A / Verilog-AMS compact models (.va, .vams)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -9308,7 +9274,6 @@ Options:
 Inspect, lint, evaluate, and lower ANSI/EIA-656-B IBIS buffer models (`.ibs`).
 
 ### CLI Command: `ibis <action> [files..]`
-Inspect, lint, evaluate, and lower ANSI/EIA-656-B IBIS buffer models (.ibs)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9320,7 +9285,6 @@ Options:
 Inspect, lint, verify passivity, and lower Touchstone N-Port models (`.s1p` ... `.sNp`, `.ts`).
 
 ### CLI Command: `touchstone <action> [files..]`
-Inspect, lint, verify passivity, and lower Touchstone N-Port models (.s1p ... .sNp, .ts)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9333,7 +9297,6 @@ Options:
 Inspect, lint, solve reservoir depletion, and lower ECLIPSE-format reservoir decks (`.data`, `.dat`, `.inc`).
 
 ### CLI Command: `eclipse <action> [files..]`
-Inspect, lint, solve reservoir depletion, and lower ECLIPSE-format reservoir decks (.data, .dat, .inc)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9346,7 +9309,6 @@ Options:
 Inspect, lint, solve, and lower Aspen-compatible chemical process flowsheets (`.in`, `.inp`, `.bkp`).
 
 ### CLI Command: `aspen <action> [files..]`
-Inspect, lint, solve, and lower Aspen-compatible chemical process flowsheets (.in, .inp, .bkp)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9359,7 +9321,6 @@ Options:
 Inspect, lint, solve kinetics, and lower RELAP5-3D thermal-hydraulic reactor decks (`.i`, `.inp`, `.r5`).
 
 ### CLI Command: `relap5 <action> [files..]`
-Inspect, lint, solve kinetics, and lower RELAP5-3D thermal-hydraulic reactor decks (.i, .inp, .r5)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9372,7 +9333,6 @@ Options:
 Inspect, validate, lower to DAE, and project US DOE EnergyPlus building models (`.idf`, `.epJSON`).
 
 ### CLI Command: `energyplus <action> [files..]`
-Inspect, validate, lower to DAE, and project US DOE EnergyPlus building models (.idf, .epJSON)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (Modelica model, JSON metadata, or synchronized EnergyPlus file)
@@ -9389,7 +9349,6 @@ Options:
 Inspect, lint, simulate runoff, and convert USACE HEC-HMS hydrologic basin models (`.basin`, `.hms`).
 
 ### CLI Command: `hec-hms <action> [files..]`
-Inspect, lint, simulate runoff, and convert HEC-HMS hydrologic basin models (.basin, .hms)
 
 Options:
   - `--rain <number>`: Design storm precipitation depth in millimeters (default: 50)
@@ -9402,7 +9361,6 @@ Options:
 Inspect, lint, fit rating curves, and convert OGC WaterML 2.0 timeseries (`.waterml`, `.wml2`, `.xml`, `.json`).
 
 ### CLI Command: `waterml <action> [files..]`
-Inspect, lint, fit rating curves, and convert OGC WaterML timeseries (.waterml, .wml2, .xml, .json)
 
 Options:
   - `--out, -o <string>`: Output destination path
@@ -9414,7 +9372,6 @@ Options:
 Inspect, lint, simulate biokinetics, and convert IWA Activated Sludge Models (`.asm`, `.bsm`, `.wrrf`).
 
 ### CLI Command: `asm <action> [files..]`
-Inspect, lint, simulate biokinetics, and convert IWA Activated Sludge Models (.asm, .bsm, .wrrf)
 
 Options:
   - `--days <number>`: Simulation horizon in days (default: 10)
@@ -9427,7 +9384,6 @@ Options:
 Inspect, validate, sample clothoids, lower to DAE, and project ASAM OpenDRIVE road networks (`.xodr`, `.xml`).
 
 ### CLI Command: `opendrive <action> [files..]`
-Inspect, validate, sample clothoids, lower to DAE, and project OpenDRIVE road networks (.xodr, .xml)
 
 Options:
   - `--out, -o, --output <string>`: Output file path for generated track or SVG diagram
@@ -9441,7 +9397,6 @@ Options:
 Inspect, lint, simulate, and lower ASAM OpenSCENARIO scenario files (`.xosc`, `.osc`).
 
 ### CLI Command: `openscenario <action> [files..]`
-Inspect, lint, simulate, and lower ASAM OpenSCENARIO scenario files (.xosc, .osc)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export, counterexample .xosc, or proof manifest JSON)
@@ -9460,7 +9415,6 @@ Options:
 Inspect, validate, simulate, and project IEC 61131-3 PLCopen XML & Structured Text models (`.xml`, `.plcopen`, `.st`).
 
 ### CLI Command: `plcopen <action> [files..]`
-Inspect, validate, simulate, and project IEC 61131-3 PLCopen XML & Structured Text models (.xml, .plcopen, .st)
 
 Options:
   - `--out, -o, --output <string>`: Output file path
@@ -9474,7 +9428,6 @@ Options:
 Inspect, lint, simulate 6-DOF flight dynamics, and lower JSBSim models (`.xml`).
 
 ### CLI Command: `jsbsim <action> [files..]`
-Inspect, lint, simulate 6-DOF flight dynamics, and lower JSBSim models (.xml)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9489,7 +9442,6 @@ Options:
 Inspect, validate, propagate, lower to DAE, and project CCSDS and XTCE spacecraft data (`.oem`, `.opm`, `.omm`, `.xtce`).
 
 ### CLI Command: `ccsds <action> [files..]`
-Inspect, validate, propagate, lower to DAE, and project CCSDS and XTCE spacecraft data (.oem, .opm, .omm, .xtce)
 
 Options:
   - `--out, -o, --output <string>`: Output file path for generated Modelica or SysML v2 code
@@ -9505,7 +9457,6 @@ Options:
 Inspect, lint, solve, and project CFD aerodynamic models (`.cfg`, `.foam`, `.su2`).
 
 ### CLI Command: `cfd <action> [files..]`
-Inspect, lint, solve, and project CFD aerodynamic models (.cfg, .foam, .su2)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (for code generation or DAE metadata)
@@ -9517,7 +9468,6 @@ Options:
 Inspect, lint, solve, and project FEA structural models (`.inp`, `.bdf`, `.dat`).
 
 ### CLI Command: `fea <action> [files..]`
-Inspect, lint, solve, and project FEA structural models (.inp, .bdf, .dat)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (for code generation or DAE metadata)
@@ -9529,7 +9479,6 @@ Options:
 Inspect, lint, and bridge C99/ANSI C files and headers (`.c`, `.h`).
 
 ### CLI Command: `c <action> [files..]`
-Inspect, lint, and bridge C99/ANSI C files and headers (.c, .h)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export or simulation JSON)
@@ -9546,7 +9495,6 @@ Options:
 Inspect, lint, simulate biochemical networks, and lower SBML models (`.sbml`, `.xml`).
 
 ### CLI Command: `sbml <action> [files..]`
-Inspect, lint, simulate biochemical networks, and lower SBML models (.sbml, .xml)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
@@ -9608,7 +9556,6 @@ msx sysml-run system.sysml --def ThermalVerification --timeout 10000 --json
 Inspect, lint, semantically diff (by stable `xmi:id`), render diagrams, and migrate Dassault MagicDraw / Cameo (`.mdzip`, `.mdxml`, `.xmi`) SysML 1.x models into multi-file OMG SysML v2, ReqIF, or Modelica workspaces.
 
 ### CLI Command: `magicdraw <action> <file>`
-MagicDraw / Cameo (.mdzip, .mdxml, .xmi) inspection, linting, diagramming, and SysML v2/ReqIF/Modelica migration
 
 Options:
   - `--compare, -c <string>`: Target .mdzip/.mdxml file to compare against (for the diff action)
@@ -9630,7 +9577,6 @@ msx magicdraw migrate spacecraft.mdzip --out ./sysml2-workspace
 Lint KiCad `.kicad_pcb` and `.kicad_sch` designs, run ERC/DRC checks, extract trace RLGC/$Z_0$/IPC-2221 parasitics, verify schematic-to-PCB consistency, and translate to/from IPC-2581C, IDX, Specctra, and SPICE.
 
 ### CLI Command: `kicad <action>`
-KiCad ECAD (.kicad_pcb, .kicad_sch) linting, ERC, DRC, RLGC parasitics, consistency, and IPC-2581 translation
 
 ```bash
 # Run KiCad DRC/ERC lints and extract trace RLGC parasitics
@@ -9645,7 +9591,6 @@ msx kicad parasitics controller.kicad_pcb --temp-rise 10 --format json
 Lint Atopile (`.ato`) code-first hardware designs, verify worst-case tolerance `assert` bounds, run Monte Carlo tolerance UQ, elaborate canonical `NetlistGraph` + BOM JSON, and export IPC-2581C XML.
 
 ### CLI Command: `atopile <action>`
-atopile (.ato) code-first hardware linting, tolerance verification, netlist elaboration, and IPC-2581 export
 
 ```bash
 # Lint an atopile hardware design and run tolerance UQ
@@ -9708,7 +9653,6 @@ msx sync status --json
 Inspect, lint (SCAP causality), simulate, render SVG, and lower 20-sim Bond Graph & SIDOPS models (`.emx`, `.emxz`, `.sid`).
 
 ### CLI Command: `twentysim <action> [files..]`
-Inspect, lint (SCAP causality), simulate, render SVG, and lower 20-sim Bond Graph & SIDOPS models (.emx, .emxz, .sid)
 
 Options:
   - `--out, -o, --output <string>`: Output file path (SVG, Modelica, DAE, or JSON trajectory)
@@ -9805,19 +9749,19 @@ CANONICAL URL: https://modelscript.org/languages/overview
 
 # Polyglot Language Ecosystem
 
-ModelScript is not a single-language compiler—it is a **polyglot systems engineering framework**. All **250 documented engineering, scientific, and clinical formats** share the same WebAssembly GLR parser compiler (`@modelscript/dsl`), the same `SymbolIndex` and `WorkspaceIndex` architecture, and the same Triple Graph Grammar (TGG) synchronization engine.
+ModelScript is not a single-language compiler—it is a **polyglot systems engineering framework**. All **251 documented engineering, scientific, and clinical formats** share the same WebAssembly GLR parser compiler (`@modelscript/dsl`), the same `SymbolIndex` and `WorkspaceIndex` architecture, and the same Triple Graph Grammar (TGG) synchronization engine.
 
 ---
 
 ## Language Maturity Tiers
 
-Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **24 Alpha**, **226 Pre-Alpha** across **250 documented formats**):
+Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **24 Alpha**, **227 Pre-Alpha** across **251 documented formats**):
 
 | Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | :------------ | :---------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Beta**      |   `Beta`    | Production-ready (**0 visible documented formats**) requiring external conformance certification (`modelscript.betaCertified: true`), $\ge 100$ test files, $\ge 500$ test cases, Ahead-of-Time WASM GLR parser, static domain linter, and `DAEBuilder` / solver lowering.                                                                                                                                                                                                                                                                                              |
 | **Alpha**     |   `Alpha`   | Domain-complete (**24 documented formats**: Modelica, SysML v2, KiCad, OWL 2, Verilog, PSS/E, PSCAD, C, Fortran, AMPL, OLGA, OpenSCAD, GDSII, URDF, STEP, SPICE, USD, QIF, and ReqIF) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, $\ge 10\text{k}$ LOC implementation depth (or curated priority coverage), and $\ge 8$–$10$ unit and integration test suites (`audit-language-maturity.ts`).                                                                                                 |
-| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**226 documented formats**, including Simulink, VHDL, SSP, OpenDSS, DIgSILENT PowerFactory, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, RELAP5, EPANET, SWMM, Cantera, ADAMS, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha promotion. |
+| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**227 documented formats**, including Simulink, VHDL, SSP, OpenDSS, DIgSILENT PowerFactory, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, RELAP5, EPANET, SWMM, Cantera, ADAMS, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha promotion. |
 
 ---
 
@@ -9830,7 +9774,7 @@ Search by name, file extension, maturity tier, or engineering domain, or filter 
 Filter by platform group, maturity tier (`Beta`, `Alpha`, `Pre-Alpha`), industry, or capability across all engineering languages to inspect simulation engines, linear-memory DAE lowering, and polyglot projections:
 
 ### Polyglot Language Capability Matrix
-ModelScript supports 250 modeling, simulation, and engineering formats across 5 pipeline capabilities:
+ModelScript supports 251 modeling, simulation, and engineering formats across 5 pipeline capabilities:
 | Language | Tier | Extension | Role | Parse | Lint | DAE Arena | Simulate | Projections |
 | :--- | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | Modelica | `alpha` | `.mo` | Acausal multi-domain physics | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -9896,18 +9840,19 @@ ModelScript supports 250 modeling, simulation, and engineering formats across 5 
 | OLGA | `alpha` | `.opi, .genkey` | Transient multiphase flow assurance | ✓ | ✓ | ✓ | ✓ | ✓ |
 | PipelineStudio | `pre-alpha` | `.lps` | Gas & liquid pipeline hydraulics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ECLIPSE | `pre-alpha` | `.data` | Reservoir engineering | ✓ | ✓ | ✓ | ✓ | ✓ |
-| CWLS LAS Well Logs | `pre-alpha` | `.las` | Petrophysical wireline well-log curves & formation evaluation | ✓ | ✓ | — | ✓ | — |
+| CWLS LAS Well Logs | `pre-alpha` | `.las` | Petrophysical wireline well-log curves & formation evaluation | ✓ | ✓ | — | — | — |
 | RELAP5-3D | `pre-alpha` | `.r5, .inp` | Reactor thermal-hydraulics & kinetics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SIMA / SIMO / RIFLEX | `pre-alpha` | `.sima` | Marine operations & riser dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SPICE | `alpha` | `.cir` | Analog circuit simulation | ✓ | ✓ | ✓ | ✓ | ✓ |
 | atopile | `pre-alpha` | `.ato` | Code-first electronic hardware & PCB design | ✓ | ✓ | ✓ | — | — |
+| Zener | `pre-alpha` | `.zen` | Diode Zener code-first electronic hardware & PCB design | ✓ | ✓ | ✓ | — | — |
 | KiCad ECAD | `alpha` | `.kicad_pcb, .kicad_sch, .kicad_sym, .kicad_mod` | PCB layouts, schematics, footprints & DRC/DFM verification | ✓ | ✓ | ✓ | — | ✓ |
 | Verilog-A / AMS | `pre-alpha` | `.va, .vams` | Analog compact device models | ✓ | ✓ | ✓ | — | ✓ |
 | IBIS | `pre-alpha` | `.ibs` | I/O buffer behavioral models | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Touchstone | `pre-alpha` | `.sNp` | RF & signal-integrity S-parameters | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenROADM & Telcordia .sor | `pre-alpha` | `.sor` | OTDR trace analytics & DWDM transmission | ✓ | ✓ | ✓ | ✓ | ✓ |
-| NSMA WG16 & Planet Antenna | `pre-alpha` | `.adf, .pat` | Antenna 3D patterns, RF MPE safety & microwave links | ✓ | ✓ | ✓ | ✓ | ✓ |
-| TIA-598-D Outside Plant | `pre-alpha` | `.geojson` | Fiber strand tracing, NESC pole loading & OTDR GIS fault location | ✓ | ✓ | ✓ | ✓ | ✓ |
+| NSMA WG16 & Planet Antenna | `pre-alpha` | `.adf, .pat` | Antenna 3D patterns, RF MPE safety & microwave links | ✓ | ✓ | ✓ | — | ✓ |
+| TIA-598-D Outside Plant | `pre-alpha` | `.geojson` | Fiber strand tracing, NESC pole loading & OTDR GIS fault location | ✓ | ✓ | ✓ | — | ✓ |
 | URDF / Xacro | `alpha` | `.urdf` | Robot kinematics & dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | PLCopen / IEC 61131-3 | `pre-alpha` | `.st` | PLC control software | ✓ | ✓ | ✓ | ✓ | ✓ |
 | AutomationML (IEC 62714) | `pre-alpha` | `.aml` | CAEX mechatronic plant hierarchy & virtual commissioning | ✓ | ✓ | ✓ | — | ✓ |
@@ -9991,7 +9936,7 @@ ModelScript supports 250 modeling, simulation, and engineering formats across 5 
 | APT (ISO 4342) | `pre-alpha` | `.apt` | Automatically Programmed Tools analytic CLDATA toolpath solver | ✓ | ✓ | ✓ | — | — |
 | LS-DYNA / DYNA3D | `pre-alpha` | `.k` | Explicit dynamics finite-element keyword deck & CFL solver | ✓ | ✓ | ✓ | ✓ | — |
 | ANSYS APDL | `pre-alpha` | `.apdl` | Parametric Design Language macro expander & static/modal FEA | ✓ | ✓ | ✓ | ✓ | — |
-| NASA PLOT3D | `pre-alpha` | `.xyz` | Multi-block structured CFD grid & conservative solution format | ✓ | ✓ | ✓ | ✓ | — |
+| NASA PLOT3D | `pre-alpha` | `.xyz` | Multi-block structured CFD grid & conservative solution format | ✓ | ✓ | ✓ | — | — |
 | TRNSYS | `pre-alpha` | `.dck` | Transient solar, thermal storage & building component decks | ✓ | ✓ | ✓ | ✓ | — |
 | DOE-2 BDL | `pre-alpha` | `.bdl` | LBNL Building Description Language envelope & HVAC load solver | ✓ | ✓ | ✓ | ✓ | — |
 | CHEMKIN | `pre-alpha` | `.ck` | Sandia gas-phase chemical kinetics & NASA-7 combustion solver | ✓ | ✓ | ✓ | ✓ | — |
@@ -10000,27 +9945,27 @@ ModelScript supports 250 modeling, simulation, and engineering formats across 5 
 | IEEE CDF & BPA IPF | `pre-alpha` | `.cdf` | IEEE Common Data Format AC Newton-Raphson power flow | ✓ | ✓ | ✓ | ✓ | — |
 | USACE HEC-1 | `pre-alpha` | `.hc1` | Flood hydrograph SCS CN, unit hydrograph & Muskingum routing | ✓ | ✓ | ✓ | ✓ | — |
 | USACE HEC-2 | `pre-alpha` | `.hc2` | 1D Standard Step open-channel water surface profile solver | ✓ | ✓ | ✓ | ✓ | — |
-| SEG-Y | `pre-alpha` | `.sgy` | Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver | ✓ | ✓ | ✓ | ✓ | — |
-| FITS 4.0 | `pre-alpha` | `.fits` | NASA/IAU Flexible Image Transport System HDU & WCS astrometry | ✓ | ✓ | ✓ | ✓ | — |
-| NetCDF Classic / CDL | `pre-alpha` | `.cdl` | Unidata self-describing scientific arrays, CF linting & heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
-| NASA CDF | `pre-alpha` | `.skt` | Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart viewer | ✓ | ✓ | ✓ | ✓ | — |
-| WMO GRIB Ed. 1 | `pre-alpha` | `.grb` | Gridded binary meteorology, geostrophic wind & geographic heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
-| WMO BUFR | `pre-alpha` | `.bufr` | Table-driven synoptic weather bit-streams & upper-air sounding viewer | ✓ | ✓ | ✓ | ✓ | — |
-| USGS DEM | `pre-alpha` | `.dem` | Digital Elevation Model slope/aspect, D8 flow & topographic map viewer | ✓ | ✓ | ✓ | ✓ | — |
-| NCSA HDF4 | `pre-alpha` | `.hdf` | Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
-| ARINC 429 | `pre-alpha` | `.a429` | Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument viewer | ✓ | ✓ | ✓ | ✓ | — |
-| NMEA 0183 | `pre-alpha` | `.nmea` | Marine/GPS ASCII telemetry, WGS-84 geodesy & track/skyplot viewer | ✓ | ✓ | ✓ | ✓ | — |
+| SEG-Y | `pre-alpha` | `.sgy` | Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver | ✓ | ✓ | ✓ | — | — |
+| FITS 4.0 | `pre-alpha` | `.fits` | NASA/IAU Flexible Image Transport System HDU & WCS astrometry | ✓ | ✓ | ✓ | — | — |
+| NetCDF Classic / CDL | `pre-alpha` | `.cdl` | Unidata self-describing scientific arrays, CF linting & heatmap viewer | ✓ | ✓ | ✓ | — | — |
+| NASA CDF | `pre-alpha` | `.skt` | Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart viewer | ✓ | ✓ | ✓ | — | — |
+| WMO GRIB Ed. 1 | `pre-alpha` | `.grb` | Gridded binary meteorology, geostrophic wind & geographic heatmap viewer | ✓ | ✓ | ✓ | — | — |
+| WMO BUFR | `pre-alpha` | `.bufr` | Table-driven synoptic weather bit-streams & upper-air sounding viewer | ✓ | ✓ | ✓ | — | — |
+| USGS DEM | `pre-alpha` | `.dem` | Digital Elevation Model slope/aspect, D8 flow & topographic map viewer | ✓ | ✓ | ✓ | — | — |
+| NCSA HDF4 | `pre-alpha` | `.hdf` | Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap viewer | ✓ | ✓ | ✓ | — | — |
+| ARINC 429 | `pre-alpha` | `.a429` | Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument viewer | ✓ | ✓ | ✓ | — | — |
+| NMEA 0183 | `pre-alpha` | `.nmea` | Marine/GPS ASCII telemetry, WGS-84 geodesy & track/skyplot viewer | ✓ | ✓ | ✓ | — | — |
 | RINEX v2 | `pre-alpha` | `.obs` | GNSS OBS/NAV Keplerian ephemeris, 3D pseudorange fix & skyplot viewer | ✓ | ✓ | ✓ | ✓ | — |
-| IRIG 106 / TMATS | `pre-alpha` | `.tmats` | Flight-test PCM telemetry commutator & major/minor frame grid viewer | ✓ | ✓ | ✓ | ✓ | — |
-| ENDF-6 | `pre-alpha` | `.endf` | Evaluated nuclear cross-sections, Breit-Wigner resonances & log-log plot | ✓ | ✓ | ✓ | ✓ | — |
-| JCAMP-DX | `pre-alpha` | `.jdx` | IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum viewer | ✓ | ✓ | ✓ | ✓ | — |
-| IUCr Crystallographic CIF | `pre-alpha` | `.mcif` | STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer | ✓ | ✓ | ✓ | ✓ | — |
-| 3D Systems STL | `pre-alpha` | `.stl` | ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer | ✓ | ✓ | ✓ | ✓ | — |
-| Wavefront OBJ / MTL | `pre-alpha` | `.obj` | 3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer | ✓ | ✓ | ✓ | ✓ | — |
-| Intel HEX | `pre-alpha` | `.hex` | I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer | ✓ | ✓ | ✓ | ✓ | — |
-| Motorola S-Record | `pre-alpha` | `.srec` | Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer | ✓ | ✓ | ✓ | ✓ | — |
-| JEDEC JESD3 | `pre-alpha` | `.jed` | PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer | ✓ | ✓ | ✓ | ✓ | — |
-| ASN.1 (X.208 / X.680) | `pre-alpha` | `.asn1` | ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer | ✓ | ✓ | ✓ | ✓ | — |
+| IRIG 106 / TMATS | `pre-alpha` | `.tmats` | Flight-test PCM telemetry commutator & major/minor frame grid viewer | ✓ | ✓ | ✓ | — | — |
+| ENDF-6 | `pre-alpha` | `.endf` | Evaluated nuclear cross-sections, Breit-Wigner resonances & log-log plot | ✓ | ✓ | ✓ | — | — |
+| JCAMP-DX | `pre-alpha` | `.jdx` | IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum viewer | ✓ | ✓ | ✓ | — | — |
+| IUCr Crystallographic CIF | `pre-alpha` | `.mcif` | STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer | ✓ | ✓ | ✓ | — | — |
+| 3D Systems STL | `pre-alpha` | `.stl` | ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer | ✓ | ✓ | ✓ | — | — |
+| Wavefront OBJ / MTL | `pre-alpha` | `.obj` | 3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer | ✓ | ✓ | ✓ | — | — |
+| Intel HEX | `pre-alpha` | `.hex` | I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer | ✓ | ✓ | ✓ | — | — |
+| Motorola S-Record | `pre-alpha` | `.srec` | Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer | ✓ | ✓ | ✓ | — | — |
+| JEDEC JESD3 | `pre-alpha` | `.jed` | PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer | ✓ | ✓ | ✓ | — | — |
+| ASN.1 (X.208 / X.680) | `pre-alpha` | `.asn1` | ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer | ✓ | ✓ | ✓ | — | — |
 | Ada 83/2012 | `pre-alpha` | `.adb` | Safety-critical Ada packages, tasks, contracts & DAE lowering | ✓ | ✓ | ✓ | — | — |
 | ALGOL 60 | `pre-alpha` | `.alg` | Historical ALGOL 60 block-structured numerical algorithms | ✓ | ✓ | ✓ | — | — |
 | APL | `pre-alpha` | `.apl` | Interactive array-oriented mathematical notation & tensor kernels | ✓ | ✓ | ✓ | — | — |
@@ -19282,6 +19227,80 @@ Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 | Canonical Fixture Parse | micro | ModelScript Native Parser | `ast-pass-rate <= 1` | `0` | PASS |
 
 Reproduce: `npm run bench:languages -- --lang=atopile`
+
+================================================================================
+DOCUMENT: Zener (.zen) Language Reference
+CANONICAL URL: https://modelscript.org/languages/zener
+================================================================================
+
+# Zener Code-First Hardware Design (`.zen`)
+
+The `@modelscript/zener` package (`languages/zener`) provides native support for **Diode Zener** (`.zen`) Starlark code-first electronic hardware and PCB design files. It parses indentation-aware Starlark modules, elaborates hierarchical component instantiations and signal nets inside a budgeted sandbox, compiles netlists to PCB layouts, and lowers passive and rail topologies directly into linear-memory `DAEBuilder` circuit equations.
+
+---
+
+## Supported File Formats
+
+| Extension | Format       | Description                                                                                                          |
+| :-------- | :----------- | :------------------------------------------------------------------------------------------------------------------- |
+| `.zen`    | Zener Source | Starlark-based hardware modules with `load()`, `def`, `for`, `if`, component calls, `Net()` bindings, and `check()` |
+
+---
+
+## Capabilities
+
+- **Native Indentation-Aware Parser (`parseZener`)**: Parses `.zen` Starlark statements (`load()`, `def`, `for`, `if/elif/else`), list comprehensions, dicts, tuples, and keyword-argument component instantiations using the WASM GLR tokenizer.
+- **Budgeted Starlark Elaboration (`evaluateZener`)**: Evaluates hierarchical module graphs, physical component values, and inline `check()` design assertions inside a deterministic execution budget (`Z3001`–`Z4003`).
+- **Linear-Memory DAE Lowering (`lowerZenerToDAE`)**: Lowers elaborated passive circuits and power rails directly into `DAEBuilder` Modified Nodal Analysis (MNA) equations.
+- **PCB Netlist Compilation (`compileZenerToPcb`)**: Compiles elaborated `.zen` modules into PCB board/netlist representations with footprint and connectivity verification.
+- **Static Diagnostics (`lintZener`)**: Validates syntax (`Z1001`), unresolved loads (`Z2001`), duplicate components (`Z2002`), sandbox/eval errors (`Z3001`–`Z3002`), failed `check()` assertions (`Z4001`), dangling nets (`Z4002`), and physical values (`Z4003`).
+- **Workspace Indexing (`indexZenerFile`)**: Indexes `.zen` modules, functions, nets, and component symbols into ModelScript's unified `WorkspaceIndex`.
+
+---
+
+## Programmatic TypeScript API
+
+```typescript
+import {
+  compileZenerToPcb,
+  evaluateZener,
+  lintZener,
+  lowerZenerToDAE,
+  parseZener,
+} from "@modelscript/zener";
+
+const zenAst = parseZener(sourceText);
+const diagnostics = lintZener(sourceText);
+const elaborated = evaluateZener(sourceText);
+const daeResult = lowerZenerToDAE(sourceText);
+const pcbResult = compileZenerToPcb(sourceText);
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+### Diagnostics for Zener (8 rules)
+| Code | Severity | Identifier | Summary |
+| :--- | :--- | :--- | :--- |
+| `Z1001` | error | `zener-parse-error` | Syntax error in Zener (.zen) source: <detail>. |
+| `Z2001` | error | `zener-unresolved-load` | Unable to resolve Zener load/module path '<target>'. |
+| `Z2002` | error | `zener-duplicate-component` | Component '<name>' is instantiated more than once in the same module scope. |
+| `Z3001` | error | `zener-sandbox-budget` | Sandboxed Starlark elaboration aborted: <reason>. |
+| `Z3002` | error | `zener-eval-error` | Zener Starlark evaluation error: <detail>. |
+| `Z4001` | error | `zener-check-failed` | Zener design check failed: <msg>. |
+| `Z4002` | warning | `zener-dangling-net` | Net '<net>' is connected to fewer than 2 component pins. |
+| `Z4003` | warning | `zener-invalid-physical-value` | Component '<comp>' has unrecognized physical value '<raw>'. |
+
+## Verification, Maturity & Benchmarks
+
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.97 ms (p95: 2.89 ms)
+
+| Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| Canonical Fixture Parse | micro | ModelScript Native Parser | `ast-pass-rate <= 1` | `0` | PASS |
+
+Reproduce: `npm run bench:languages -- --lang=zener`
 
 ================================================================================
 DOCUMENT: KiCad ECAD (.kicad_pcb, .kicad_sch, .kicad_sym, .kicad_mod) Language Reference
@@ -34642,7 +34661,7 @@ CANONICAL URL: https://modelscript.org/reference/linter-rules
 
 # Linter Rules Reference
 
-ModelScript ships **3247 diagnostic rules** across **251 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **3257 diagnostic rules** across **252 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -34731,6 +34750,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [SIMA / SIMO / RIFLEX](#sima)             | `@modelscript/sima`          |    15 | `msx lint`              |
 | [SPICE](#spice)                           | `@modelscript/spice`         |    13 | `msx lint`              |
 | [atopile](#atopile)                       | `@modelscript/atopile`       |     4 | `msx atopile lint`      |
+| [Zener](#zener)                           | `@modelscript/zener`         |     8 | Language server / API   |
 | [KiCad ECAD](#kicad)                      | `@modelscript/kicad`         |    21 | `msx kicad lint`        |
 | [Verilog-A / AMS](#verilog-a)             | `@modelscript/verilog-a`     |    10 | `msx verilog-a lint`    |
 | [IBIS](#ibis)                             | `@modelscript/ibis`          |     9 | `msx ibis lint`         |
@@ -34913,7 +34933,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [Harris Matrix](#harris-matrix)           | `@modelscript/harris-matrix` |     6 | Language server / API   |
 | [IIIF Presentation](#iiif)                | `@modelscript/iiif`          |     7 | Language server / API   |
 | [Linked Places (LPF)](#lpf)               | `@modelscript/lpf`           |     5 | Language server / API   |
-| [modelscript](#modelscript)               | `@modelscript/modelscript`   |    11 | `msx hub`               |
+| [modelscript](#modelscript)               | `@modelscript/modelscript`   |    13 | `msx hub`               |
 
 ## Modelica {#modelica}
 
@@ -36740,6 +36760,21 @@ Code-first electronic hardware & PCB design. **4 rules** · `@modelscript/atopil
 | <span id="atopile-a2001"></span>`A2001` | `duplicate-declaration`        | [error] | Duplicate atopile declaration '<code>&lt;name&gt;</code>'.                                                                                                                                                                                                         |
 | <span id="atopile-a2002"></span>`A2002` | `unresolved-type`              | [error] | Unresolved type '<code>&lt;typeName&gt;</code>' for instance '<code>&lt;instanceName&gt;</code>' in '<code>&lt;blockName&gt;</code>'.                                                                                                                              |
 | <span id="atopile-a3001"></span>`A3001` | `physical-constraint-violated` | [error] | Physical constraint violated: '<code>&lt;target&gt;</code>' (<code>&lt;raw&gt;</code>, range &#91;<code>&lt;min&gt;</code>, <code>&lt;max&gt;</code>&#93;) fails 'assert <code>&lt;target&gt;</code> <code>&lt;operator&gt;</code> <code>&lt;boundRaw&gt;</code>'. |
+
+## Zener {#zener}
+
+Diode Zener code-first electronic hardware & PCB design. **8 rules** · `@modelscript/zener` · Source: `languages/zener/src/errors.ts` · [Language guide](../languages/zener.md)
+
+| Code                                  | Rule                           | Severity                                | Message                                                                                           |
+| :------------------------------------ | :----------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------ |
+| <span id="zener-z1001"></span>`Z1001` | `zener-parse-error`            | [error]    | Syntax error in Zener (.zen) source: <code>&lt;detail&gt;</code>.                                 |
+| <span id="zener-z2001"></span>`Z2001` | `zener-unresolved-load`        | [error]    | Unable to resolve Zener load/module path '<code>&lt;target&gt;</code>'.                           |
+| <span id="zener-z2002"></span>`Z2002` | `zener-duplicate-component`    | [error]    | Component '<code>&lt;name&gt;</code>' is instantiated more than once in the same module scope.    |
+| <span id="zener-z3001"></span>`Z3001` | `zener-sandbox-budget`         | [error]    | Sandboxed Starlark elaboration aborted: <code>&lt;reason&gt;</code>.                              |
+| <span id="zener-z3002"></span>`Z3002` | `zener-eval-error`             | [error]    | Zener Starlark evaluation error: <code>&lt;detail&gt;</code>.                                     |
+| <span id="zener-z4001"></span>`Z4001` | `zener-check-failed`           | [error]    | Zener design check failed: <code>&lt;msg&gt;</code>.                                              |
+| <span id="zener-z4002"></span>`Z4002` | `zener-dangling-net`           | [warning] | Net '<code>&lt;net&gt;</code>' is connected to fewer than 2 component pins.                       |
+| <span id="zener-z4003"></span>`Z4003` | `zener-invalid-physical-value` | [warning] | Component '<code>&lt;comp&gt;</code>' has unrecognized physical value '<code>&lt;raw&gt;</code>'. |
 
 ## KiCad ECAD {#kicad}
 
@@ -39068,7 +39103,7 @@ ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer. **17 rules**
 
 ## Ada 83/2012 {#ada}
 
-Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `@modelscript/ada` · Source: `languages/ada/src/errors.ts`
+Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `@modelscript/ada` · Source: `languages/ada/src/errors.ts` · [Language guide](../languages/ada.md)
 
 | Code                                | Rule                    | Severity                                | Message                                                                                                   |
 | :---------------------------------- | :---------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
@@ -39085,7 +39120,7 @@ Safety-critical Ada packages, tasks, contracts & DAE lowering. **10 rules** · `
 
 ## ALGOL 60 {#algol60}
 
-Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@modelscript/algol60` · Source: `languages/algol60/src/errors.ts`
+Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@modelscript/algol60` · Source: `languages/algol60/src/errors.ts` · [Language guide](../languages/algol60.md)
 
 | Code                                    | Rule                       | Severity                                | Message                                                                                                                                         |
 | :-------------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39100,7 +39135,7 @@ Historical ALGOL 60 block-structured numerical algorithms. **8 rules** · `@mode
 
 ## APL {#apl}
 
-Interactive array-oriented mathematical notation & tensor kernels. **7 rules** · `@modelscript/apl` · Source: `languages/apl/src/errors.ts`
+Interactive array-oriented mathematical notation & tensor kernels. **7 rules** · `@modelscript/apl` · Source: `languages/apl/src/errors.ts` · [Language guide](../languages/apl.md)
 
 | Code                                | Rule               | Severity                                | Message                                                                                                    |
 | :---------------------------------- | :----------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -39114,7 +39149,7 @@ Interactive array-oriented mathematical notation & tensor kernels. **7 rules** �
 
 ## ASCEND {#ascend}
 
-Declarative equation-based process & engineering modeling. **8 rules** · `@modelscript/ascend` · Source: `languages/ascend/src/errors.ts`
+Declarative equation-based process & engineering modeling. **8 rules** · `@modelscript/ascend` · Source: `languages/ascend/src/errors.ts` · [Language guide](../languages/ascend.md)
 
 | Code                                   | Rule                    | Severity                                | Message                                                                                                                                |
 | :------------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39129,7 +39164,7 @@ Declarative equation-based process & engineering modeling. **8 rules** · `@mode
 
 ## MIT AVL {#avl}
 
-Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@modelscript/avl` · Source: `languages/avl/src/errors.ts`
+Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@modelscript/avl` · Source: `languages/avl/src/errors.ts` · [Language guide](../languages/avl.md)
 
 | Code                                | Rule                         | Severity                                | Message                                                                                                                                                               |
 | :---------------------------------- | :--------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39148,7 +39183,7 @@ Athena Vortex Lattice aerodynamic stability & trim analysis. **12 rules** · `@m
 
 ## Berkeley BLIF {#blif}
 
-Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@modelscript/blif` · Source: `languages/blif/src/errors.ts`
+Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@modelscript/blif` · Source: `languages/blif/src/errors.ts` · [Language guide](../languages/blif.md)
 
 | Code                                 | Rule                  | Severity                                | Message                                                                                                                                               |
 | :----------------------------------- | :-------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39166,7 +39201,7 @@ Berkeley Logic Interchange Format gate-level netlists & FSMs. **11 rules** · `@
 
 ## Bond Graph {#bondgraph}
 
-Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `@modelscript/bondgraph` · Source: `languages/bondgraph/src/errors.ts`
+Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `@modelscript/bondgraph` · Source: `languages/bondgraph/src/errors.ts` · [Language guide](../languages/bondgraph.md)
 
 | Code                                      | Rule                      | Severity                                | Message                                                                                                |
 | :---------------------------------------- | :------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------- |
@@ -39181,7 +39216,7 @@ Multi-domain power-port bond graph causality & state-space DAE. **8 rules** · `
 
 ## Csound {#csound}
 
-Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@modelscript/csound` · Source: `languages/csound/src/errors.ts`
+Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@modelscript/csound` · Source: `languages/csound/src/errors.ts` · [Language guide](../languages/csound.md)
 
 | Code                                   | Rule                         | Severity                                | Message                                                                                                                               |
 | :------------------------------------- | :--------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
@@ -39196,7 +39231,7 @@ Audio synthesis & signal-processing orchestra/score DSL. **8 rules** · `@models
 
 ## Excellon NC Drill {#excellon}
 
-PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelscript/excellon` · Source: `languages/excellon/src/errors.ts`
+PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelscript/excellon` · Source: `languages/excellon/src/errors.ts` · [Language guide](../languages/excellon.md)
 
 | Code                                     | Rule                       | Severity                                | Message                                                                                                     |
 | :--------------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
@@ -39212,7 +39247,7 @@ PCB CNC drill & routing coordinate files & tool tables. **9 rules** · `@modelsc
 
 ## FASTA {#fasta}
 
-Nucleotide & protein sequence alignment and bioinformatics records. **11 rules** · `@modelscript/fasta` · Source: `languages/fasta/src/errors.ts`
+Nucleotide & protein sequence alignment and bioinformatics records. **11 rules** · `@modelscript/fasta` · Source: `languages/fasta/src/errors.ts` · [Language guide](../languages/fasta.md)
 
 | Code                                  | Rule                    | Severity                                | Message                                                                                                                                              |
 | :------------------------------------ | :---------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39230,7 +39265,7 @@ Nucleotide & protein sequence alignment and bioinformatics records. **11 rules**
 
 ## ANS Forth {#forth}
 
-Stack-based embedded control & real-time instrumentation language. **7 rules** · `@modelscript/forth` · Source: `languages/forth/src/errors.ts`
+Stack-based embedded control & real-time instrumentation language. **7 rules** · `@modelscript/forth` · Source: `languages/forth/src/errors.ts` · [Language guide](../languages/forth.md)
 
 | Code                                  | Rule                      | Severity                                | Message                                                                                                        |
 | :------------------------------------ | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
@@ -39244,7 +39279,7 @@ Stack-based embedded control & real-time instrumentation language. **7 rules** �
 
 ## GAMESS-US {#gamess}
 
-Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@modelscript/gamess` · Source: `languages/gamess/src/errors.ts`
+Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@modelscript/gamess` · Source: `languages/gamess/src/errors.ts` · [Language guide](../languages/gamess.md)
 
 | Code                                   | Rule                     | Severity                                | Message                                                                                                          |
 | :------------------------------------- | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
@@ -39259,7 +39294,7 @@ Ab-initio quantum chemistry deck parsing & molecular geometry. **8 rules** · `@
 
 ## GASP IV {#gasp4}
 
-Combined continuous and discrete-event simulation language. **7 rules** · `@modelscript/gasp4` · Source: `languages/gasp4/src/errors.ts`
+Combined continuous and discrete-event simulation language. **7 rules** · `@modelscript/gasp4` · Source: `languages/gasp4/src/errors.ts` · [Language guide](../languages/gasp4.md)
 
 | Code                                  | Rule                       | Severity                                | Message                                                                        |
 | :------------------------------------ | :------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------- |
@@ -39273,7 +39308,7 @@ Combined continuous and discrete-event simulation language. **7 rules** · `@mod
 
 ## HP-GL / HP-GL/2 {#hpgl}
 
-Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@modelscript/hpgl` · Source: `languages/hpgl/src/errors.ts`
+Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@modelscript/hpgl` · Source: `languages/hpgl/src/errors.ts` · [Language guide](../languages/hpgl.md)
 
 | Code                                 | Rule                      | Severity                                | Message                                                                                                                                |
 | :----------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39292,7 +39327,7 @@ Vector plotter & CNC pen-movement graphics command stream. **12 rules** · `@mod
 
 ## OMG IDL / Interactive Data {#idl}
 
-Interface definition & scientific array data analysis language. **8 rules** · `@modelscript/idl` · Source: `languages/idl/src/errors.ts`
+Interface definition & scientific array data analysis language. **8 rules** · `@modelscript/idl` · Source: `languages/idl/src/errors.ts` · [Language guide](../languages/idl.md)
 
 | Code                                | Rule                  | Severity                                | Message                                                                                                    |
 | :---------------------------------- | :-------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -39307,7 +39342,7 @@ Interface definition & scientific array data analysis language. **8 rules** · `
 
 ## Cadence LEF / DEF {#lef-def}
 
-IC physical design library exchange & routed netlist layout. **8 rules** · `@modelscript/lef-def` · Source: `languages/lef-def/src/errors.ts`
+IC physical design library exchange & routed netlist layout. **8 rules** · `@modelscript/lef-def` · Source: `languages/lef-def/src/errors.ts` · [Language guide](../languages/lef-def.md)
 
 | Code                                    | Rule                 | Severity                                | Message                                                                                                                                         |
 | :-------------------------------------- | :------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39322,7 +39357,7 @@ IC physical design library exchange & routed netlist layout. **8 rules** · `@mo
 
 ## Common Lisp {#lisp}
 
-Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@modelscript/lisp` · Source: `languages/lisp/src/errors.ts`
+Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@modelscript/lisp` · Source: `languages/lisp/src/errors.ts` · [Language guide](../languages/lisp.md)
 
 | Code                                 | Rule                    | Severity                                | Message                                                                                                                         |
 | :----------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
@@ -39338,7 +39373,7 @@ Symbolic computation, S-expression macros & CAD/AI scripting. **9 rules** · `@m
 
 ## MATLAB / Octave {#matlab}
 
-Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `@modelscript/matlab` · Source: `languages/matlab/src/errors.ts`
+Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `@modelscript/matlab` · Source: `languages/matlab/src/errors.ts` · [Language guide](../languages/matlab.md)
 
 | Code                                   | Rule                         | Severity                                | Message                                                                                                                             |
 | :------------------------------------- | :--------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
@@ -39355,7 +39390,7 @@ Matrix-oriented numerical computing, control & signal scripts. **10 rules** · `
 
 ## MIMIC {#mimic}
 
-Early continuous-system differential equation simulation language. **7 rules** · `@modelscript/mimic` · Source: `languages/mimic/src/errors.ts`
+Early continuous-system differential equation simulation language. **7 rules** · `@modelscript/mimic` · Source: `languages/mimic/src/errors.ts` · [Language guide](../languages/mimic.md)
 
 | Code                                  | Rule                  | Severity                                | Message                                                                                                                                       |
 | :------------------------------------ | :-------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39369,7 +39404,7 @@ Early continuous-system differential equation simulation language. **7 rules** �
 
 ## Omola {#omola}
 
-Object-oriented modeling language precursor to Modelica. **9 rules** · `@modelscript/omola` · Source: `languages/omola/src/errors.ts`
+Object-oriented modeling language precursor to Modelica. **9 rules** · `@modelscript/omola` · Source: `languages/omola/src/errors.ts` · [Language guide](../languages/omola.md)
 
 | Code                                  | Rule                     | Severity                                | Message                                                                                                    |
 | :------------------------------------ | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -39385,7 +39420,7 @@ Object-oriented modeling language precursor to Modelica. **9 rules** · `@models
 
 ## ORNL ORIGEN {#origen}
 
-Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · `@modelscript/origen` · Source: `languages/origen/src/errors.ts`
+Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · `@modelscript/origen` · Source: `languages/origen/src/errors.ts` · [Language guide](../languages/origen.md)
 
 | Code                                   | Rule                     | Severity                                | Message                                                                                                            |
 | :------------------------------------- | :----------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
@@ -39400,7 +39435,7 @@ Isotope generation, radioactive decay & nuclear depletion decks. **8 rules** · 
 
 ## PALASM {#palasm}
 
-Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@modelscript/palasm` · Source: `languages/palasm/src/errors.ts`
+Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@modelscript/palasm` · Source: `languages/palasm/src/errors.ts` · [Language guide](../languages/palasm.md)
 
 | Code                                   | Rule                                | Severity                                | Message                                                                                                                                     |
 | :------------------------------------- | :---------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -39415,7 +39450,7 @@ Programmable Array Logic Boolean equation & pinout compiler. **8 rules** · `@mo
 
 ## NASA PDS3 {#pds3}
 
-Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** · `@modelscript/pds3` · Source: `languages/pds3/src/errors.ts`
+Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** · `@modelscript/pds3` · Source: `languages/pds3/src/errors.ts` · [Language guide](../languages/pds3.md)
 
 | Code                                 | Rule                      | Severity                                | Message                                                                                                                                                |
 | :----------------------------------- | :------------------------ | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39432,7 +39467,7 @@ Planetary Data System v3 ODL metadata labels & spacecraft tables. **10 rules** �
 
 ## Plankalkül {#plankalkul}
 
-Konrad Zuse's historical algorithmic & relational specification. **8 rules** · `@modelscript/plankalkul` · Source: `languages/plankalkul/src/errors.ts`
+Konrad Zuse's historical algorithmic & relational specification. **8 rules** · `@modelscript/plankalkul` · Source: `languages/plankalkul/src/errors.ts` · [Language guide](../languages/plankalkul.md)
 
 | Code                                       | Rule                      | Severity                                | Message                                                                                                                          |
 | :----------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
@@ -39447,7 +39482,7 @@ Konrad Zuse's historical algorithmic & relational specification. **8 rules** · 
 
 ## SAP IV / SAP2000 {#sap}
 
-Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@modelscript/sap` · Source: `languages/sap/src/errors.ts`
+Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@modelscript/sap` · Source: `languages/sap/src/errors.ts` · [Language guide](../languages/sap.md)
 
 | Code                                | Rule                       | Severity                                | Message                                                                                                                                         |
 | :---------------------------------- | :------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39467,7 +39502,7 @@ Structural Analysis Program frame/shell finite-element decks. **13 rules** · `@
 
 ## SCPI (IEEE 488.2) {#scpi}
 
-Standard Commands for Programmable Instruments test sequences. **9 rules** · `@modelscript/scpi` · Source: `languages/scpi/src/errors.ts`
+Standard Commands for Programmable Instruments test sequences. **9 rules** · `@modelscript/scpi` · Source: `languages/scpi/src/errors.ts` · [Language guide](../languages/scpi.md)
 
 | Code                                 | Rule                       | Severity                                | Message                                                                                                                                 |
 | :----------------------------------- | :------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39483,7 +39518,7 @@ Standard Commands for Programmable Instruments test sequences. **9 rules** · `@
 
 ## SDFormat (Gazebo) {#sdf}
 
-Simulation Description Format robots, sensors & physics worlds. **9 rules** · `@modelscript/sdf` · Source: `languages/sdf/src/errors.ts`
+Simulation Description Format robots, sensors & physics worlds. **9 rules** · `@modelscript/sdf` · Source: `languages/sdf/src/errors.ts` · [Language guide](../languages/sdf.md)
 
 | Code                                | Rule                   | Severity                                | Message                                                                                                                   |
 | :---------------------------------- | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
@@ -39499,7 +39534,7 @@ Simulation Description Format robots, sensors & physics worlds. **9 rules** · `
 
 ## Simula 67 {#simula67}
 
-Object-oriented discrete-event process simulation language. **11 rules** · `@modelscript/simula67` · Source: `languages/simula67/src/errors.ts`
+Object-oriented discrete-event process simulation language. **11 rules** · `@modelscript/simula67` · Source: `languages/simula67/src/errors.ts` · [Language guide](../languages/simula67.md)
 
 | Code                                     | Rule                             | Severity                                | Message                                                                                                                                      |
 | :--------------------------------------- | :------------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39517,7 +39552,7 @@ Object-oriented discrete-event process simulation language. **11 rules** · `@mo
 
 ## NAIF SPICE Kernels {#spice-kernels}
 
-NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `@modelscript/spice-kernels` · Source: `languages/spice-kernels/src/errors.ts`
+NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `@modelscript/spice-kernels` · Source: `languages/spice-kernels/src/errors.ts` · [Language guide](../languages/spice-kernels.md)
 
 | Code                                          | Rule                   | Severity                                | Message                                                                                                               |
 | :-------------------------------------------- | :--------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
@@ -39533,7 +39568,7 @@ NASA/JPL spacecraft ephemeris, frame & leapsecond text kernels. **9 rules** · `
 
 ## ICES STRUDL {#strudl}
 
-MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@modelscript/strudl` · Source: `languages/strudl/src/errors.ts`
+MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@modelscript/strudl` · Source: `languages/strudl/src/errors.ts` · [Language guide](../languages/strudl.md)
 
 | Code                                   | Rule                        | Severity                                | Message                                                                                                                     |
 | :------------------------------------- | :-------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
@@ -39550,7 +39585,7 @@ MIT Structural Design Language truss, frame & load analysis. **10 rules** · `@m
 
 ## NORAD TLE / 3LE {#tle}
 
-Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@modelscript/tle` · Source: `languages/tle/src/errors.ts`
+Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@modelscript/tle` · Source: `languages/tle/src/errors.ts` · [Language guide](../languages/tle.md)
 
 | Code                                | Rule                         | Severity                                | Message                                                                                                                                             |
 | :---------------------------------- | :--------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39565,7 +39600,7 @@ Two-Line Element orbital ephemeris & SGP4 propagation checks. **8 rules** · `@m
 
 ## VTK Legacy {#vtk}
 
-Visualization Toolkit unstructured/structured grids & field data. **8 rules** · `@modelscript/vtk` · Source: `languages/vtk/src/errors.ts`
+Visualization Toolkit unstructured/structured grids & field data. **8 rules** · `@modelscript/vtk` · Source: `languages/vtk/src/errors.ts` · [Language guide](../languages/vtk.md)
 
 | Code                                | Rule                   | Severity                                | Message                                                                                                                    |
 | :---------------------------------- | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -39580,7 +39615,7 @@ Visualization Toolkit unstructured/structured grids & field data. **8 rules** ·
 
 ## Zemax ZMX {#zemax}
 
-Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** · `@modelscript/zemax` · Source: `languages/zemax/src/errors.ts`
+Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** · `@modelscript/zemax` · Source: `languages/zemax/src/errors.ts` · [Language guide](../languages/zemax.md)
 
 | Code                                  | Rule                       | Severity                                | Message                                                                                                                                                 |
 | :------------------------------------ | :------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -39597,7 +39632,7 @@ Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** 
 
 ## OGC CityGML {#citygml}
 
-3D urban & heritage BIM semantic city modeling and CAD projection. **6 rules** · `@modelscript/citygml` · Source: `languages/citygml/src/errors.ts`
+3D urban & heritage BIM semantic city modeling and CAD projection. **6 rules** · `@modelscript/citygml` · Source: `languages/citygml/src/errors.ts` · [Language guide](../languages/citygml.md)
 
 | Code                                    | Rule                       | Severity                             | Message                                                                                                                                                                 |
 | :-------------------------------------- | :------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39610,7 +39645,7 @@ Sequential optical prescription, paraxial ray tracing & lens data. **10 rules** 
 
 ## CIDOC-CRM {#cidoc-crm}
 
-ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · `@modelscript/cidoc-crm` · Source: `languages/cidoc-crm/src/errors.ts`
+ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · `@modelscript/cidoc-crm` · Source: `languages/cidoc-crm/src/errors.ts` · [Language guide](../languages/cidoc-crm.md)
 
 | Code                                          | Rule                   | Severity                                | Message                                                                                                                                                                                               |
 | :-------------------------------------------- | :--------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39626,7 +39661,7 @@ ISO 21127 cultural heritage conceptual reference model & events. **9 rules** · 
 
 ## CoNLL-U {#conllu}
 
-Universal Dependencies morphological & syntactic treebank format. **7 rules** · `@modelscript/conllu` · Source: `languages/conllu/src/errors.ts`
+Universal Dependencies morphological & syntactic treebank format. **7 rules** · `@modelscript/conllu` · Source: `languages/conllu/src/errors.ts` · [Language guide](../languages/conllu.md)
 
 | Code                                   | Rule                 | Severity                             | Message                                                                                                                                  |
 | :------------------------------------- | :------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39640,7 +39675,7 @@ Universal Dependencies morphological & syntactic treebank format. **7 rules** ·
 
 ## TEI P5 / EpiDoc {#tei}
 
-Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@modelscript/tei` · Source: `languages/tei/src/errors.ts`
+Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@modelscript/tei` · Source: `languages/tei/src/errors.ts` · [Language guide](../languages/tei.md)
 
 | Code                                | Rule                    | Severity                             | Message                                                                                                                                    |
 | :---------------------------------- | :---------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39654,7 +39689,7 @@ Text Encoding Initiative scholarly editions & standoff markup. **7 rules** · `@
 
 ## MEI XML {#mei}
 
-Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** · `@modelscript/mei` · Source: `languages/mei/src/errors.ts`
+Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** · `@modelscript/mei` · Source: `languages/mei/src/errors.ts` · [Language guide](../languages/mei.md)
 
 | Code                                    | Rule                        | Severity                                | Message                                                                                                                                                                                                                 |
 | :-------------------------------------- | :-------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39669,7 +39704,7 @@ Music Encoding Initiative XML scores, meter & counterpoint lints. **8 rules** ·
 
 ## ABC Notation {#abc}
 
-Compact text music notation with rational barline balance checks. **5 rules** · `@modelscript/abc` · Source: `languages/abc/src/errors.ts`
+Compact text music notation with rational barline balance checks. **5 rules** · `@modelscript/abc` · Source: `languages/abc/src/errors.ts` · [Language guide](../languages/abc.md)
 
 | Code                                    | Rule                      | Severity                             | Message                                                                                                                                       |
 | :-------------------------------------- | :------------------------ | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39681,7 +39716,7 @@ Compact text music notation with rational barline balance checks. **5 rules** ·
 
 ## Humdrum **kern {#humdrum}
 
-Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@modelscript/humdrum` · Source: `languages/humdrum/src/errors.ts`
+Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@modelscript/humdrum` · Source: `languages/humdrum/src/errors.ts` · [Language guide](../languages/humdrum.md)
 
 | Code                                    | Rule                       | Severity                                | Message                                                                                                                                                                                       |
 | :-------------------------------------- | :------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39693,7 +39728,7 @@ Symbolic music analysis spines, voice-leading & counterpoint. **5 rules** · `@m
 
 ## GNU LilyPond {#lilypond}
 
-Music engraving DSL with rational meter and bar-check validation. **5 rules** · `@modelscript/lilypond` · Source: `languages/lilypond/src/errors.ts`
+Music engraving DSL with rational meter and bar-check validation. **5 rules** · `@modelscript/lilypond` · Source: `languages/lilypond/src/errors.ts` · [Language guide](../languages/lilypond.md)
 
 | Code                                       | Rule                     | Severity                                | Message                                                                                                                                        |
 | :----------------------------------------- | :----------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39705,7 +39740,7 @@ Music engraving DSL with rational meter and bar-check validation. **5 rules** ·
 
 ## MusicXML {#musicxml}
 
-Standard sheet-music interchange with exact rational measure checks. **6 rules** · `@modelscript/musicxml` · Source: `languages/musicxml/src/errors.ts`
+Standard sheet-music interchange with exact rational measure checks. **6 rules** · `@modelscript/musicxml` · Source: `languages/musicxml/src/errors.ts` · [Language guide](../languages/musicxml.md)
 
 | Code                                           | Rule                        | Severity                             | Message                                                                                                                                                                                                                                                                          |
 | :--------------------------------------------- | :-------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39718,7 +39753,7 @@ Standard sheet-music interchange with exact rational measure checks. **6 rules**
 
 ## ANNIS Query Language {#annisql}
 
-Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@modelscript/annisql` · Source: `languages/annisql/src/errors.ts`
+Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@modelscript/annisql` · Source: `languages/annisql/src/errors.ts` · [Language guide](../languages/annisql.md)
 
 | Code                                        | Rule                 | Severity                             | Message                                                                                                         |
 | :------------------------------------------ | :------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
@@ -39729,7 +39764,7 @@ Multilevel linguistic corpus query DSL & span evaluator. **4 rules** · `@models
 
 ## CQP Corpus Query {#cqp}
 
-Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@modelscript/cqp` · Source: `languages/cqp/src/errors.ts`
+Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@modelscript/cqp` · Source: `languages/cqp/src/errors.ts` · [Language guide](../languages/cqp.md)
 
 | Code                                    | Rule                 | Severity                             | Message                                                                                                             |
 | :-------------------------------------- | :------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
@@ -39741,7 +39776,7 @@ Corpus Query Processor token-sequence pattern matching DSL. **5 rules** · `@mod
 
 ## CLDF {#cldf}
 
-Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `@modelscript/cldf` · Source: `languages/cldf/src/errors.ts`
+Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `@modelscript/cldf` · Source: `languages/cldf/src/errors.ts` · [Language guide](../languages/cldf.md)
 
 | Code                                       | Rule                  | Severity                             | Message                                                         |
 | :----------------------------------------- | :-------------------- | :----------------------------------- | :-------------------------------------------------------------- |
@@ -39753,7 +39788,7 @@ Cross-Linguistic Data Format frictionless comparative datasets. **5 rules** · `
 
 ## ELAN EAF {#elan}
 
-Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@modelscript/elan` · Source: `languages/elan/src/errors.ts`
+Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@modelscript/elan` · Source: `languages/elan/src/errors.ts` · [Language guide](../languages/elan.md)
 
 | Code                                       | Rule                       | Severity                             | Message                                                                                                                                                                            |
 | :----------------------------------------- | :------------------------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39768,7 +39803,7 @@ Multimodal linguistic annotation XML with time-aligned tiers. **8 rules** · `@m
 
 ## Praat TextGrid {#textgrid}
 
-Phonetic speech interval and point-tier annotation format. **5 rules** · `@modelscript/textgrid` · Source: `languages/textgrid/src/errors.ts`
+Phonetic speech interval and point-tier annotation format. **5 rules** · `@modelscript/textgrid` · Source: `languages/textgrid/src/errors.ts` · [Language guide](../languages/textgrid.md)
 
 | Code                                       | Rule                        | Severity                             | Message                                                                                                                                                                                                           |
 | :----------------------------------------- | :-------------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39780,7 +39815,7 @@ Phonetic speech interval and point-tier annotation format. **5 rules** · `@mode
 
 ## OntoLex-Lemon {#ontolex}
 
-W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@modelscript/ontolex` · Source: `languages/ontolex/src/errors.ts`
+W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@modelscript/ontolex` · Source: `languages/ontolex/src/errors.ts` · [Language guide](../languages/ontolex.md)
 
 | Code                                        | Rule                     | Severity                             | Message                                                                              |
 | :------------------------------------------ | :----------------------- | :----------------------------------- | :----------------------------------------------------------------------------------- |
@@ -39793,7 +39828,7 @@ W3C lexical-ontology interface & OWL 2 semantic projection. **6 rules** · `@mod
 
 ## LMNL {#lmnl}
 
-Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@modelscript/lmnl` · Source: `languages/lmnl/src/errors.ts`
+Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@modelscript/lmnl` · Source: `languages/lmnl/src/errors.ts` · [Language guide](../languages/lmnl.md)
 
 | Code                                 | Rule                   | Severity                             | Message                                                                                                                                         |
 | :----------------------------------- | :--------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39804,7 +39839,7 @@ Layered Markup and Annotation Language for overlapping ranges. **4 rules** · `@
 
 ## TAGML {#tagml}
 
-Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@modelscript/tagml` · Source: `languages/tagml/src/errors.ts`
+Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@modelscript/tagml` · Source: `languages/tagml/src/errors.ts` · [Language guide](../languages/tagml.md)
 
 | Code                                  | Rule                | Severity                             | Message                                                                                                                                      |
 | :------------------------------------ | :------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39817,7 +39852,7 @@ Text-As-Graph markup for overlapping document hierarchies. **6 rules** · `@mode
 
 ## CITE / CTS Exchange {#cts}
 
-Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@modelscript/cts` · Source: `languages/cts/src/errors.ts`
+Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@modelscript/cts` · Source: `languages/cts/src/errors.ts` · [Language guide](../languages/cts.md)
 
 | Code                                | Rule                    | Severity                                | Message                                                                    |
 | :---------------------------------- | :---------------------- | :-------------------------------------- | :------------------------------------------------------------------------- |
@@ -39829,7 +39864,7 @@ Canonical Text Services URNs, corpora and scholarly catalogs. **5 rules** · `@m
 
 ## BibTeX / BibLaTeX {#bibtex}
 
-Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@modelscript/bibtex` · Source: `languages/bibtex/src/errors.ts`
+Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@modelscript/bibtex` · Source: `languages/bibtex/src/errors.ts` · [Language guide](../languages/bibtex.md)
 
 | Code                                   | Rule                     | Severity                             | Message                                                                                                                              |
 | :------------------------------------- | :----------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
@@ -39841,7 +39876,7 @@ Bibliographic citation database linting & CSL-JSON projection. **5 rules** · `@
 
 ## RIS Citations {#ris}
 
-Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** · `@modelscript/ris` · Source: `languages/ris/src/errors.ts`
+Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** · `@modelscript/ris` · Source: `languages/ris/src/errors.ts` · [Language guide](../languages/ris.md)
 
 | Code                                | Rule                 | Severity                             | Message                                                                                                                 |
 | :---------------------------------- | :------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
@@ -39853,7 +39888,7 @@ Tagged bibliographic reference interchange & CSL-JSON projection. **5 rules** ·
 
 ## LOC MODS XML {#mods}
 
-Library of Congress bibliographic metadata schema & validation. **5 rules** · `@modelscript/mods` · Source: `languages/mods/src/errors.ts`
+Library of Congress bibliographic metadata schema & validation. **5 rules** · `@modelscript/mods` · Source: `languages/mods/src/errors.ts` · [Language guide](../languages/mods.md)
 
 | Code                                 | Rule                 | Severity                             | Message                                                                                                                   |
 | :----------------------------------- | :------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
@@ -39865,7 +39900,7 @@ Library of Congress bibliographic metadata schema & validation. **5 rules** · `
 
 ## EAC-CPF {#eac-cpf}
 
-Encoded Archival Context for corporate bodies, persons & families. **7 rules** · `@modelscript/eac-cpf` · Source: `languages/eac-cpf/src/errors.ts`
+Encoded Archival Context for corporate bodies, persons & families. **7 rules** · `@modelscript/eac-cpf` · Source: `languages/eac-cpf/src/errors.ts` · [Language guide](../languages/eac-cpf.md)
 
 | Code                                    | Rule                      | Severity                             | Message                                                                                                                                                                                |
 | :-------------------------------------- | :------------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39879,7 +39914,7 @@ Encoded Archival Context for corporate bodies, persons & families. **7 rules** �
 
 ## EAD3 {#ead3}
 
-Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@modelscript/ead3` · Source: `languages/ead3/src/errors.ts`
+Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@modelscript/ead3` · Source: `languages/ead3/src/errors.ts` · [Language guide](../languages/ead3.md)
 
 | Code                                 | Rule                | Severity                             | Message                                                                                                                               |
 | :----------------------------------- | :------------------ | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
@@ -39893,7 +39928,7 @@ Encoded Archival Description v3 hierarchical finding aids. **7 rules** · `@mode
 
 ## ISO 8601-2 EDTF {#edtf}
 
-Extended Date/Time Format for uncertain & historical chronology. **5 rules** · `@modelscript/edtf` · Source: `languages/edtf/src/errors.ts`
+Extended Date/Time Format for uncertain & historical chronology. **5 rules** · `@modelscript/edtf` · Source: `languages/edtf/src/errors.ts` · [Language guide](../languages/edtf.md)
 
 | Code                                 | Rule                  | Severity                             | Message                                                                                                  |
 | :----------------------------------- | :-------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------- |
@@ -39905,7 +39940,7 @@ Extended Date/Time Format for uncertain & historical chronology. **5 rules** · 
 
 ## Fountain {#fountain}
 
-Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** · `@modelscript/fountain` · Source: `languages/fountain/src/errors.ts`
+Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** · `@modelscript/fountain` · Source: `languages/fountain/src/errors.ts` · [Language guide](../languages/fountain.md)
 
 | Code                                     | Rule                      | Severity                                | Message                                                                                                 |
 | :--------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------ |
@@ -39916,7 +39951,7 @@ Plain-text screenplay & drama markup with speaker graph extraction. **4 rules** 
 
 ## GEDCOM 5.5/7.0 {#gedcom}
 
-Genealogical data interchange with kinship & chronology checks. **5 rules** · `@modelscript/gedcom` · Source: `languages/gedcom/src/errors.ts`
+Genealogical data interchange with kinship & chronology checks. **5 rules** · `@modelscript/gedcom` · Source: `languages/gedcom/src/errors.ts` · [Language guide](../languages/gedcom.md)
 
 | Code                                   | Rule                        | Severity                             | Message                                                                                                                                                                                                 |
 | :------------------------------------- | :-------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -39928,7 +39963,7 @@ Genealogical data interchange with kinship & chronology checks. **5 rules** · `
 
 ## Harris Matrix {#harris-matrix}
 
-Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · `@modelscript/harris-matrix` · Source: `languages/harris-matrix/src/errors.ts`
+Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · `@modelscript/harris-matrix` · Source: `languages/harris-matrix/src/errors.ts` · [Language guide](../languages/harris-matrix.md)
 
 | Code                                            | Rule                      | Severity                             | Message                                                                                                                                                                                                                                                            |
 | :---------------------------------------------- | :------------------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39941,7 +39976,7 @@ Archaeological stratigraphy DAG, cycle & EDTF chronology checks. **6 rules** · 
 
 ## IIIF Presentation {#iiif}
 
-International Image Interoperability Framework manifests & canvases. **7 rules** · `@modelscript/iiif` · Source: `languages/iiif/src/errors.ts`
+International Image Interoperability Framework manifests & canvases. **7 rules** · `@modelscript/iiif` · Source: `languages/iiif/src/errors.ts` · [Language guide](../languages/iiif.md)
 
 | Code                                       | Rule                     | Severity                             | Message                                                                                                       |
 | :----------------------------------------- | :----------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------ |
@@ -39955,7 +39990,7 @@ International Image Interoperability Framework manifests & canvases. **7 rules**
 
 ## Linked Places (LPF) {#lpf}
 
-GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** · `@modelscript/lpf` · Source: `languages/lpf/src/errors.ts`
+GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** · `@modelscript/lpf` · Source: `languages/lpf/src/errors.ts` · [Language guide](../languages/lpf.md)
 
 | Code                                | Rule                         | Severity                             | Message                                                                                                                                                         |
 | :---------------------------------- | :--------------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39967,14 +40002,16 @@ GeoJSON-T historical gazetteer & spatio-temporal place validation. **5 rules** �
 
 ## modelscript {#modelscript}
 
-**11 rules** · `@modelscript/modelscript` · Source: `languages/modelscript/src/errors.ts`
+**13 rules** · `@modelscript/modelscript` · Source: `languages/modelscript/src/errors.ts`
 
 | Code                                        | Rule                      | Severity                             | Message                                                                                                                      |
 | :------------------------------------------ | :------------------------ | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | <span id="modelscript-m1001"></span>`M1001` | `parse-error`             | [error] | Parse error.                                                                                                                 |
+| <span id="modelscript-m1002"></span>`M1002` | `invalid-break-continue`  | [error] | '<code>&lt;stmt&gt;</code>' statement is not allowed outside of a loop or switch.                                            |
 | <span id="modelscript-m2001"></span>`M2001` | `undefined-variable`      | [error] | Variable '<code>&lt;name&gt;</code>' is not declared in current scope.                                                       |
 | <span id="modelscript-m2002"></span>`M2002` | `duplicate-declaration`   | [error] | Identifier '<code>&lt;name&gt;</code>' is already declared in this scope.                                                    |
 | <span id="modelscript-m2003"></span>`M2003` | `unknown-type`            | [error] | Type '<code>&lt;typeName&gt;</code>' is not recognized.                                                                      |
+| <span id="modelscript-m2004"></span>`M2004` | `unresolved-import`       | [error] | Cannot resolve imported symbol '<code>&lt;name&gt;</code>' from '<code>&lt;source&gt;</code>'.                               |
 | <span id="modelscript-m3001"></span>`M3001` | `type-mismatch`           | [error] | Type mismatch: cannot assign '<code>&lt;sourceType&gt;</code>' to '<code>&lt;targetType&gt;</code>'.                         |
 | <span id="modelscript-m3002"></span>`M3002` | `invalid-binary-operand`  | [error] | Operator '<code>&lt;op&gt;</code>' cannot be applied to operands of type '<code>&lt;type&gt;</code>'.                        |
 | <span id="modelscript-m3003"></span>`M3003` | `const-reassignment`      | [error] | Cannot assign to '<code>&lt;name&gt;</code>' because it is a constant.                                                       |
@@ -40319,9 +40356,9 @@ In browser workers and edge sandboxes (`packages/mcp/src/polyglot-server.ts`), `
 
 ---
 
-### 2. Complete Reference of All 242 Static MCP Tools
+### 2. Complete Reference of All 281 Static MCP Tools
 
-The canonical MCP server (`packages/mcp/src/tools.ts`, `tools/*.ts`, `alm-tools.ts`, `magicdraw-tools.ts`, `uq-tools.ts`, `canvas-tools.ts`, and `advanced-algorithm-tools.ts`) registers **242 static engineering tools** grouped across twenty functional domains.
+The canonical MCP server (`packages/mcp/src/tools.ts`, `tools/*.ts`, `alm-tools.ts`, `magicdraw-tools.ts`, `uq-tools.ts`, `canvas-tools.ts`, and `advanced-algorithm-tools.ts`) registers **281 static engineering tools** grouped across twenty functional domains.
 
 Environment variables recognized by `@modelscript/mcp`:
 
@@ -40662,9 +40699,9 @@ The official ModelScript extension (`modelscript.modelscript`, source in `apps/i
 
 ### 1. Polyglot Language Server (`@modelscript/lsp`)
 
-A single unified Language Server Protocol instance provides incremental language intelligence across all 250 documented engineering formats (`.mo`, `.sysml`, `.kerml`, `.msx`, `.mod`, `.pscx`, `.pswx`, `.raw`, `.dyr`, `.dsl`, `.dgs`, `.epc`, `.dyd`, `.dss`, `.ocpp`, `.oadr`, `.opt`, `.ran`, `.fbr`, `.inp`, `.ras`, `.tough`, `.nam`, `.lgm`, `.gtfs`, `.scad`, `.stp`, `.step`, `.usda`, `.owl`, `.ssp`, `.ssd`, `.ssv`, `.csv`, `.su2`, `.cfg`, `.gbr`, `.qif`, `.oscal.json`, `.aml`, `.osim`, `.rtplan`, `.cellml`, `.mlxtran`, `.3mf`, `.igtl`, and more):
+A single unified Language Server Protocol instance provides incremental language intelligence across all 251 documented engineering formats (`.mo`, `.sysml`, `.kerml`, `.msx`, `.mod`, `.pscx`, `.pswx`, `.raw`, `.dyr`, `.dsl`, `.dgs`, `.epc`, `.dyd`, `.dss`, `.ocpp`, `.oadr`, `.opt`, `.ran`, `.fbr`, `.inp`, `.ras`, `.tough`, `.nam`, `.lgm`, `.gtfs`, `.scad`, `.stp`, `.step`, `.usda`, `.owl`, `.ssp`, `.ssd`, `.ssv`, `.csv`, `.su2`, `.cfg`, `.gbr`, `.qif`, `.oscal.json`, `.aml`, `.osim`, `.rtplan`, `.cellml`, `.mlxtran`, `.3mf`, `.igtl`, and more):
 
-- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 3,236 static diagnostic rules.
+- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 3,244 static diagnostic rules.
 - **Navigation & Refactoring**: Go-to-Definition, Find All References (across `.sysml` $\leftrightarrow$ `.mo` $\leftrightarrow$ `.msx` boundaries), Workspace Symbol Search, Rename Symbol, and Document Outline.
 - **Code Lenses & Inlay Hints**: Inline equation/variable balance badges (`[Balanced: 14 vars / 14 eqs]`), inferred SI unit inlay hints, and one-click `▶ Simulate`, `⚡ Verify`, and `📐 Render Diagram` CodeLenses above every `model`, `part def`, and `verification def`.
 

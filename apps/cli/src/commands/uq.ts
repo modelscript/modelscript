@@ -19,6 +19,7 @@ import {
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { NodeFileSystem } from "../util/filesystem.js";
 
 const require = createRequire(import.meta.url);
@@ -166,8 +167,10 @@ export const UQ: CommandModule<{}, UqArgs> = {
     for (const p of args.paths) await context.addLibrary(p);
     const arena = context.flattenArena(args.name);
     if (!arena) {
-      console.error(`'${args.name}' not found or had flattening errors.`);
-      process.exit(1);
+      throw new CliError(`'${args.name}' not found or had flattening errors.`, {
+        exitCode: 1,
+        code: "FLATTEN_FAILED",
+      });
     }
 
     const exp = arena.experiment;
@@ -298,8 +301,10 @@ export const UQ: CommandModule<{}, UqArgs> = {
       case "sorm":
       case "subset": {
         if (!args.limit) {
-          console.error(`--limit is required for method '${args.method}' (e.g. --limit 'x<=0.25').`);
-          process.exit(1);
+          throw new CliError(`--limit is required for method '${args.method}' (e.g. --limit 'x<=0.25').`, {
+            exitCode: 1,
+            code: "MISSING_OPTION",
+          });
         }
         const limitFn = parseLimitState(args.limit);
         if (args.method === "form") {
@@ -368,8 +373,10 @@ export const UQ: CommandModule<{}, UqArgs> = {
           requirements: pboxReqs,
         });
         if (!res.ok) {
-          console.error(`P-box arena propagation failed: ${res.reason}`);
-          process.exit(1);
+          throw new CliError(`P-box arena propagation failed: ${res.reason}`, {
+            exitCode: 1,
+            code: "PBOX_PROPAGATION_FAILED",
+          });
         }
         const finalSummary = Array.from(res.finalPBoxes.entries()).map(([state, pb]) => ({
           state,

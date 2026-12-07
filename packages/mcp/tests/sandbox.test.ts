@@ -14,6 +14,7 @@ import {
   MIN_SANDBOX_TIMEOUT_MS,
   runInSandbox,
   SANDBOX_ERROR_CATALOG,
+  SANDBOXED_TOOL_SYMBOL,
   withSandbox,
 } from "../src/sandbox.js";
 
@@ -220,6 +221,33 @@ describe("Deterministic MCP Execution Sandbox Suite", () => {
       assert.equal(diag.rule, "negative-metacentric-height");
     });
 
+    it("honors explicit structured error codes and avoids false-positive substring matches", () => {
+      // Explicit .code property matching SANDBOX_ERROR_CATALOG
+      const codedErr = Object.assign(new Error("Custom line delay failure"), { code: "M6006" });
+      const codedDiag = classifyDiagnostic(codedErr, "pscad_simulate", 4);
+      assert.equal(codedDiag.code, "M6006");
+      assert.equal(codedDiag.rule, "line-travel-time-underflow");
+
+      // Non-catalog system error codes fall back to M6000 instead of misclassifying
+      const enoentErr = Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+      assert.equal(classifyDiagnostic(enoentErr).code, "M6000");
+
+      // Generic JS / syntax errors containing "floating", "underflow", "mobility" do NOT misclassify
+      assert.equal(classifyDiagnostic(new SyntaxError("Unexpected floating-point literal at line 4")).code, "M6000");
+      assert.equal(classifyDiagnostic(new RangeError("Buffer underflow while decoding payload")).code, "M6000");
+      assert.equal(classifyDiagnostic(new Error("Urban mobility script failed syntax check")).code, "M6000");
+
+      // Stack trace filenames containing diagnostic keywords do NOT misclassify generic errors
+      const stackErr = new Error("Unexpected token in input");
+      stackErr.stack =
+        "Error: Unexpected token in input\n    at parseFloating (src/timeout-mobility-underflow.ts:12:5)";
+      assert.equal(classifyDiagnostic(stackErr).code, "M6000");
+
+      // Domain-qualified messages still classify accurately
+      assert.equal(classifyDiagnostic(new Error("Kinematic mobility <= 0 detected in linkage")).code, "M6012");
+      assert.equal(classifyDiagnostic(new Error("Transmission line underflow in Bergeron model")).code, "M6006");
+    });
+
     it("catalog has definitions for all pre-flight and runtime codes", () => {
       const expectedCodes = [
         "M6001",
@@ -360,6 +388,27 @@ describe("Deterministic MCP Execution Sandbox Suite", () => {
           process.env["MSX_MCP_MAX_TIMEOUT_MS"] = prevEnv;
         }
       }
+    });
+
+    it("marks wrapped handler with SANDBOXED_TOOL_SYMBOL and chains extra.signal", async () => {
+      let innerAborted = false;
+      const handler = withSandbox("abort_chain_tool", async (_args: Record<string, unknown>, signal) => {
+        signal.addEventListener("abort", () => {
+          innerAborted = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return { content: [{ type: "text" as const, text: "done" }] };
+      });
+
+      assert.equal(handler[SANDBOXED_TOOL_SYMBOL], true);
+
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 20);
+      const res = await handler({}, { signal: controller.signal });
+      assert.equal(res.isError, true);
+      assert.equal(res.diagnostic?.code, "M6017");
+      assert.equal(res.diagnostic?.rule, "execution-aborted");
+      assert.equal(innerAborted, true);
     });
   });
 });

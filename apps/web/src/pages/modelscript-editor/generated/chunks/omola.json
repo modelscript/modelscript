@@ -1,0 +1,31 @@
+[
+  {
+    "id": "omola-01-thermal-tank",
+    "lang": "omola",
+    "subFormats": ["omola"],
+    "difficulty": 1,
+    "title": "First-Order Thermal Tank",
+    "description": "Classic 1989 Lund University OMOLA first-order thermal energy balance using PARAMETER, VARIABLE, EQUATION, and derivative prime notation (T').",
+    "category": "Retro Engineering",
+    "tags": ["omola"],
+    "activeFile": "tank.om",
+    "fileNames": ["tank.om"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "% OMOLA First-Order Thermal Tank\nThermalTank ISA Model;\n  PARAMETER C = 4200.0;\n  PARAMETER G = 12.0;\n  PARAMETER Tamb = 293.15;\n  VARIABLE T, Qin;\n  EQUATION\n    C * T' = Qin - G * (T - Tamb);\n    Qin = 1500.0;\nEND ThermalTank;\n"
+  },
+  {
+    "id": "omola-02-dc-motor",
+    "lang": "omola",
+    "subFormats": ["omola"],
+    "difficulty": 2,
+    "title": "Electromechanical DC Motor",
+    "description": "Coupled electrical and mechanical OMOLA model featuring multi-item PARAMETER lists, an Input TERMINAL, and coupled differential equations (i', omega').",
+    "category": "Retro Engineering",
+    "tags": ["omola"],
+    "activeFile": "motor.omola",
+    "fileNames": ["motor.omola"],
+    "fileCount": 1,
+    "code": "DCMotor ISA Model;\n  PARAMETER R = 1.2, L = 0.05, Kt = 0.8, J = 0.02, B = 0.01;\n  TERMINAL Vin ISA Input;\n  VARIABLE i, omega;\n  EQUATION\n    L * i' = Vin - R * i - Kt * omega;\n    J * omega' = Kt * i - B * omega;\nEND DCMotor;\n"
+  }
+]

@@ -262,6 +262,11 @@ export function computeSolidAcousticGeometry(solid: Solid): SolidAcousticGeometr
     case SolidKind.TaggedPatch:
     case SolidKind.Fillet:
     case SolidKind.Chamfer:
+    case SolidKind.Shell:
+    case SolidKind.OffsetFace:
+    case SolidKind.DeleteFaces:
+    case SolidKind.LinearPattern:
+    case SolidKind.CircularPattern:
       return computeSolidAcousticGeometry(solid.child);
     default: {
       throw new RangeError(

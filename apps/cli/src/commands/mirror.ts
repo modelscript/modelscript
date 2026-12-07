@@ -5,8 +5,9 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { DependencySolver, type PackageVersionProvider } from "../solver/solver.js";
-import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { apiRequest, buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { computeBufferIntegrity } from "../util/lockfile.js";
 import { defaultPackageStore, type GlobalPackageStore } from "../util/store.js";
 
@@ -306,10 +307,13 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
     if (!importBundlePath && rawPackages[0] === "import") {
       importBundlePath = rawPackages[1];
       if (!importBundlePath) {
-        console.error(
+        throw new CliError(
           "Error: Mirror bundle path must be specified after 'import'. Example: msx mirror import ./mirror.zip",
+          {
+            exitCode: 1,
+            code: "MISSING_BUNDLE_PATH",
+          },
         );
-        process.exit(1);
       }
     }
 
@@ -320,15 +324,21 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
           json: args.json,
         });
       } catch (err) {
-        console.error(`\n❌ Failed to import mirror bundle: ${err instanceof Error ? err.message : String(err)}\n`);
-        process.exit(1);
+        if (isCliError(err)) throw err;
+        throw new CliError(`Failed to import mirror bundle: ${err instanceof Error ? err.message : String(err)}`, {
+          exitCode: 1,
+          code: "MIRROR_IMPORT_FAILED",
+          cause: err,
+        });
       }
       return;
     }
 
     if (rawPackages.length === 0) {
-      console.error("Error: At least one package name must be specified (or use 'msx mirror import <bundle>').");
-      process.exit(1);
+      throw new CliError("Error: At least one package name must be specified (or use 'msx mirror import <bundle>').", {
+        exitCode: 1,
+        code: "NO_PACKAGES_SPECIFIED",
+      });
     }
 
     const outTarget = path.resolve(args.out || "modelscript-mirror");
@@ -397,8 +407,10 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
 
     const solution = await solver.solve(rootRequirements);
     if (!solution.success) {
-      console.error(`\n❌ Dependency resolution failed:\n${solution.error}\n`);
-      process.exit(1);
+      throw new CliError(`❌ Dependency resolution failed:\n${solution.error}`, {
+        exitCode: 1,
+        code: "DEPENDENCY_RESOLUTION_FAILED",
+      });
     }
 
     mkdirSync(outDir, { recursive: true });
@@ -423,7 +435,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
         ? pkgName.split("/").map(encodeURIComponent).join("/")
         : encodeURIComponent(pkgName);
       const downloadUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/download`;
-      const dlRes = await fetch(downloadUrl, { headers });
+      const dlRes = await fetchWithTimeout(downloadUrl, { headers });
       if (!dlRes.ok) throw new Error(`Download failed for ${pkgName}@${resolvedVersion}: ${dlRes.statusText}`);
       const ab = await dlRes.arrayBuffer();
       const buffer = Buffer.from(ab);
@@ -441,7 +453,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
       if (includeSalsa) {
         try {
           const msidxUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/index.msidx`;
-          const msidxRes = await fetch(msidxUrl, { headers });
+          const msidxRes = await fetchWithTimeout(msidxUrl, { headers });
           if (msidxRes.ok) {
             const msidxBuf = Buffer.from(await msidxRes.arrayBuffer());
             const msidxFilename = `${sanitizedName}-${resolvedVersion}.index.msidx`;
@@ -454,7 +466,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
         }
         try {
           const salsaUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/salsa-index.db`;
-          const salsaRes = await fetch(salsaUrl, { headers });
+          const salsaRes = await fetchWithTimeout(salsaUrl, { headers });
           if (salsaRes.ok) {
             const salsaBuf = Buffer.from(await salsaRes.arrayBuffer());
             const salsaFilename = `${sanitizedName}-${resolvedVersion}.salsa-index.db`;

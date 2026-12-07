@@ -3,6 +3,7 @@
 import { DecisionTableVerifier } from "@modelscript/sysml2";
 import fs from "node:fs";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 export interface VerifyDecisionsArgs {
   paths: string[];
@@ -41,8 +42,10 @@ export const VerifyDecisions: CommandModule<{}, VerifyDecisionsArgs> = {
 
     for (const filePath of args.paths) {
       if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
+        throw new CliError(`Error: File not found: ${filePath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const content = fs.readFileSync(filePath, "utf-8");

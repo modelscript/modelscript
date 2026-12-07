@@ -1,0 +1,31 @@
+[
+  {
+    "id": "excellon-01-pcb-vias",
+    "lang": "excellon",
+    "subFormats": ["excellon"],
+    "difficulty": 1,
+    "title": "PCB Via Drill Array (Imperial TZ)",
+    "description": "Standard imperial Excellon Format 2 NC drill file defining two carbide drill bits (15 mil vias and 35 mil mounting holes) with trailing-zero preservation.",
+    "category": "Retro Engineering",
+    "tags": ["excellon"],
+    "activeFile": "vias.drl",
+    "fileNames": ["vias.drl"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "; Excellon NC Drill File\nM48\nINCH,TZ\nFMAT,2\nT01C0.015\nT02C0.035\n%\nG90\nG05\nT01\nX01250Y02500\nX01750Y02500\nT02\nX00500Y00500\nM30\n"
+  },
+  {
+    "id": "excellon-02-metric-slots",
+    "lang": "excellon",
+    "subFormats": ["excellon"],
+    "difficulty": 2,
+    "title": "Metric Mounting Holes & G85 Slot",
+    "description": "Metric Excellon NC drill program with leading-zero suppression, a 0.800 mm alignment hole, and a 3.200 mm G85 milled slot.",
+    "category": "Retro Engineering",
+    "tags": ["excellon"],
+    "activeFile": "mount.xln",
+    "fileNames": ["mount.xln"],
+    "fileCount": 1,
+    "code": "M48\nMETRIC,LZ\nT01C0.800\nT02C3.200\n%\nT01\nX10000Y15000\nT02\nX05000Y05000G85X05000Y08000\nM30\n"
+  }
+]

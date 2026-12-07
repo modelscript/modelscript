@@ -183,16 +183,6 @@ export interface SocialRepoRecord {
   [key: string]: unknown;
 }
 
-export interface RepoWebhookRecord {
-  id: number;
-  url: string;
-  events?: string[] | string | undefined;
-  active?: boolean | number | undefined;
-  secret?: string | undefined;
-  created_at?: string | undefined;
-  [key: string]: unknown;
-}
-
 export interface SearchCompletionItem {
   id?: string | number | undefined;
   type?: string | undefined;
@@ -695,33 +685,6 @@ export const deleteRepo = async (id: string | number): Promise<SocialMutationRes
   });
 };
 
-export const getRepoWebhooks = async (id: string | number): Promise<{ webhooks: RepoWebhookRecord[] }> => {
-  const data = await typedApiRequest("get", "/api/v1/repos/{id}/webhooks", {
-    params: { id: String(id) },
-  });
-  return data as unknown as { webhooks: RepoWebhookRecord[] };
-};
-
-export const createRepoWebhook = async (
-  id: string | number,
-  payload: Record<string, unknown>,
-): Promise<{ webhook?: RepoWebhookRecord | undefined; [key: string]: unknown }> => {
-  const data = await typedApiRequest("post", "/api/v1/repos/{id}/webhooks", {
-    params: { id: String(id) },
-    body: payload as TypedApiOptions<"/api/v1/repos/{id}/webhooks", "post">["body"],
-  });
-  return data as unknown as { webhook?: RepoWebhookRecord | undefined; [key: string]: unknown };
-};
-
-export const deleteRepoWebhook = async (
-  repoId: string | number,
-  webhookId: number,
-): Promise<SocialMutationResponse> => {
-  return typedApiRequest("delete", "/api/v1/repos/{id}/webhooks/{webhookId}", {
-    params: { id: String(repoId), webhookId: String(webhookId) },
-  });
-};
-
 export const getSearchCompletions = async (
   query: string,
   limit = 6,
@@ -729,6 +692,8 @@ export const getSearchCompletions = async (
   suggestions?: SearchCompletionItem[] | undefined;
   completions?: SearchCompletionItem[] | undefined;
   posts?: SocialPostRecord[] | undefined;
+  wikiArticles?: Array<{ slug: string; title: string; domain: string; tier: string }> | undefined;
+  qaThreads?: Array<{ id: string; title: string; domain: string; status: string; upvotes: number }> | undefined;
 }> => {
   const data = await typedApiRequest("get", "/api/v1/search/completions", {
     query: { q: query, limit },
@@ -737,6 +702,8 @@ export const getSearchCompletions = async (
     suggestions?: SearchCompletionItem[] | undefined;
     completions?: SearchCompletionItem[] | undefined;
     posts?: SocialPostRecord[] | undefined;
+    wikiArticles?: Array<{ slug: string; title: string; domain: string; tier: string }> | undefined;
+    qaThreads?: Array<{ id: string; title: string; domain: string; status: string; upvotes: number }> | undefined;
   };
 };
 

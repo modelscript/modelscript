@@ -1465,35 +1465,33 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Program = 16,
-  DeckBody = 17,
-  DeckCard = 18,
-  TitleCard = 19,
-  BasisCard = 20,
-  LibCard = 21,
-  PhoCard = 22,
-  InpCard = 23,
-  IrpCard = 24,
-  DecCard = 25,
-  OutCard = 26,
-  OptlCard = 27,
-  EndCard = 28,
-  NuclideCard = 29,
-  START = 30,
-  _START = 30,
-  NumberLiteral = 39,
-  Comment = 40,
-  LineBreak = 41,
+  Program = 15,
+  DeckBody = 16,
+  DeckCard = 17,
+  LibCard = 18,
+  PhoCard = 19,
+  InpCard = 20,
+  IrpCard = 21,
+  DecCard = 22,
+  OutCard = 23,
+  OptlCard = 24,
+  EndCard = 25,
+  NuclideCard = 26,
+  START = 27,
+  _START = 27,
+  TitleCard = 33,
+  BasisCard = 34,
+  NumberLiteral = 37,
+  Comment = 38,
+  LineBreak = 39,
   EOF = 1023,
 }
 
 export declare enum FieldId {
-  Text = 1,
-  text = 1,
-  Zai = 2,
-  zai = 2,
-  Amount = 3,
-  amount = 3,
+  Zai = 1,
+  zai = 1,
+  Amount = 2,
+  amount = 2,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1513,14 +1511,6 @@ export interface DeckCardNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckCard;
 }
 export declare function isDeckCard(node: SyntaxNode | null | undefined): node is DeckCardNode;
-export interface TitleCardNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.TitleCard;
-}
-export declare function isTitleCard(node: SyntaxNode | null | undefined): node is TitleCardNode;
-export interface BasisCardNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.BasisCard;
-}
-export declare function isBasisCard(node: SyntaxNode | null | undefined): node is BasisCardNode;
 export interface LibCardNode extends SyntaxNode {
   readonly typeId: SyntaxKind.LibCard;
 }
@@ -1557,6 +1547,14 @@ export interface NuclideCardNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NuclideCard;
 }
 export declare function isNuclideCard(node: SyntaxNode | null | undefined): node is NuclideCardNode;
+export interface TitleCardNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TitleCard;
+}
+export declare function isTitleCard(node: SyntaxNode | null | undefined): node is TitleCardNode;
+export interface BasisCardNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BasisCard;
+}
+export declare function isBasisCard(node: SyntaxNode | null | undefined): node is BasisCardNode;
 export interface NumberLiteralNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NumberLiteral;
 }
@@ -1586,20 +1584,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckCardNode;
-  };
-  export const TitleCard: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TitleCardNode;
-    text(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    textList(node: SyntaxNode | null | undefined): SyntaxNode[];
-  };
-  export const BasisCard: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is BasisCardNode;
-    text(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    textList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const LibCard: {
     readonly typeId: number;
@@ -1649,6 +1633,16 @@ export declare namespace Cst {
     zaiList(node: SyntaxNode | null | undefined): SyntaxNode[];
     amount(node: SyntaxNode | null | undefined): SyntaxNode | null;
     amountList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TitleCard: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TitleCardNode;
+  };
+  export const BasisCard: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BasisCardNode;
   };
   export const NumberLiteral: {
     readonly typeId: number;

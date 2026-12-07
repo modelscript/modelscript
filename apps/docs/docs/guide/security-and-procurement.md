@@ -115,3 +115,7 @@ ModelScript uses a strict **open-core** boundary:
 ### 6. How do security teams verify air-gap integrity after artifact transfer?
 
 Run the automated deployment manifest and `--network=none` container smoke test (`npx tsx scripts/ops/verify-airgap-zero-egress.ts --docker`), then query `GET /api/v1/compliance/airgap/self-test` with an `airgap:verify`-scoped token. Any missing or altered file in the offline stdlib/PDK bundle triggers an immediate HTTP `503` fail-closed response listing the exact affected file paths.
+
+### 7. Do internal models, RLVR rollouts, or compiled datasets ever train external AI models or exit our enclave?
+
+**Never.** When organizations use `msx dataset compile` and `msx rlvr-serve` inside the Air-Gapped Enterprise Appliance (`AIRGAP_ENFORCED=true`, `FEDERATION_MODE=disabled`), all pre-training shards, post-training RLVR trajectories, model checkpoints, and Croissant JSON-LD lineage manifests remain strictly inside your enclave storage (`modelscript-ceii-vault-pvc` or internal Slurm shared volumes). Package and dataset manifests enforce explicit tenant-scoped `allowRag`, `allowPretrain`, and `allowPosttrain` governance flags recorded in the hash-chained audit ledger. See [RLVR, Certified Datasets & Compact SLMs](/guide/rlvr-and-slm).

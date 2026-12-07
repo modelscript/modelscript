@@ -27,7 +27,7 @@ import path from "node:path";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
 
 const EMPTY_MESH: ManifoldSurfaceMesh = {
   vertices: new Float32Array(0),
@@ -147,24 +147,13 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
     withSandbox("cad_scad_evaluate", async (args) => {
       try {
         const res = await parseAndEvaluateScad(args.source, args.variables);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  hasGeometry: res.solid !== null && res.metrics.triangleCount > 0,
-                  diagnostics: res.diagnostics,
-                  parameters: res.parameters.map((p) => ({ name: p.name, value: p.value, line: p.line })),
-                  featureTree: res.featureTree,
-                  metrics: res.metrics,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          hasGeometry: res.solid !== null && res.metrics.triangleCount > 0,
+          diagnostics: res.diagnostics,
+          parameters: res.parameters.map((p) => ({ name: p.name, value: p.value, line: p.line })),
+          featureTree: res.featureTree,
+          metrics: res.metrics,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `cad_scad_evaluate error: ${getErrorMessage(err)}` }],
@@ -227,24 +216,13 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
         }
 
         const evalRes = await parseAndEvaluateScad(currentSource);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  patchedSource: currentSource,
-                  patchReport,
-                  parameters: evalRes.parameters.map((p) => ({ name: p.name, value: p.value, line: p.line })),
-                  diagnostics: evalRes.diagnostics,
-                  metrics: evalRes.metrics,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          patchedSource: currentSource,
+          patchReport,
+          parameters: evalRes.parameters.map((p) => ({ name: p.name, value: p.value, line: p.line })),
+          diagnostics: evalRes.diagnostics,
+          metrics: evalRes.metrics,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `cad_scad_patch_params error: ${getErrorMessage(err)}` }],
@@ -299,24 +277,16 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
             ? [...requestedViews]
             : ["iso", "front", "top", "right"];
 
+        const base = jsonToolResult({
+          format,
+          metrics,
+          diagnostics: res.diagnostics,
+          viewNames,
+          ...(svgRender ? { svg: svgRender.svg } : {}),
+          ...(pngRes ? { pngWidth: pngRes.width, pngHeight: pngRes.height } : {}),
+        });
         const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: "image/png" }> =
-          [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  format,
-                  metrics,
-                  diagnostics: res.diagnostics,
-                  viewNames,
-                  ...(svgRender ? { svg: svgRender.svg } : {}),
-                  ...(pngRes ? { pngWidth: pngRes.width, pngHeight: pngRes.height } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ];
+          [...base.content];
 
         if (pngRes) {
           content.push({
@@ -326,7 +296,7 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
           });
         }
 
-        return { content };
+        return { content, structuredContent: base.structuredContent };
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `cad_scad_render_views error: ${getErrorMessage(err)}` }],
@@ -389,28 +359,16 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
             ? textContent.slice(0, 4000)
             : Buffer.from(payloadBytes).toString("base64").slice(0, 4000);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  format: args.format,
-                  name: partName,
-                  byteLength: payloadBytes.byteLength,
-                  encoding,
-                  writtenPath,
-                  metrics: res.metrics,
-                  content: args.outputPath ? undefined : preview,
-                  truncated:
-                    !args.outputPath && (textContent ? textContent.length > 4000 : payloadBytes.byteLength > 3000),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          format: args.format,
+          name: partName,
+          byteLength: payloadBytes.byteLength,
+          encoding,
+          writtenPath,
+          metrics: res.metrics,
+          content: args.outputPath ? undefined : preview,
+          truncated: !args.outputPath && (textContent ? textContent.length > 4000 : payloadBytes.byteLength > 3000),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `cad_scad_export error: ${getErrorMessage(err)}` }],
@@ -519,23 +477,12 @@ export function registerCadScadTools(server: McpServer, _ctx: ServerContext): vo
         }
 
         const passed = checks.every((c) => c.passed);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  passed,
-                  checks,
-                  metrics: m,
-                  diagnosticErrorCount: res.diagnostics.filter((d) => d.severity === "error").length,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          passed,
+          checks,
+          metrics: m,
+          diagnosticErrorCount: res.diagnostics.filter((d) => d.severity === "error").length,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `cad_scad_verify_dfm error: ${getErrorMessage(err)}` }],

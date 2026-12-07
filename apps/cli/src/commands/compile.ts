@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Context } from "@modelscript/modelica/context";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import {
   printArenaDAE,
   type LanguageWorkspaceIndex,
@@ -14,15 +13,16 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { inferPrimaryModelName, resolveLanguageOption, resolveOutputPath } from "../util/cli-options.js";
 import { dispatchDomainAction } from "../util/domain-dispatcher.js";
 import { NodeFileSystem } from "../util/filesystem.js";
 import { LanguageResolver } from "../util/language-registry.js";
+import { ensureModelicaParser } from "../util/parser-bootstrap.js";
 import { Profiler } from "../util/timing.js";
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 export interface CompileArgs {
   name: string;
@@ -146,18 +146,19 @@ export const Compile: CommandModule<{}, CompileArgs> = {
     }
 
     if (paths.length === 0) {
-      console.error("Error: Please provide at least one source file path.");
-      process.exitCode = 1;
-      return;
+      throw new CliError("Error: Please provide at least one source file path.", {
+        exitCode: 1,
+        code: "MISSING_SOURCE_PATH",
+      });
     }
 
     const hasSysML = paths.some((p) => p.endsWith(".sysml"));
 
-    const { parser } = await createWasmParser(modelicaWasmPath);
-    Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+    await ensureModelicaParser();
 
     const needsStdlib = args.name.startsWith("ModelScript.") || paths.some((p) => p.includes("modelscript-"));
     const context = Context.createBatch(new NodeFileSystem(), { loadStdlib: needsStdlib });
+    const parser = context.getParser(".mo");
 
     if (args["modelica-path"]) {
       context.modelicaPath = args["modelica-path"] as string;
@@ -327,9 +328,11 @@ export const Compile: CommandModule<{}, CompileArgs> = {
     }
 
     if (!arena) {
-      console.error(`'${args.name}' not found or had flattening errors.`);
-      process.exitCode = 1;
-      return;
+      throw new CliError(`'${args.name}' not found or had flattening errors.`, {
+        exitCode: 1,
+        code: "FLATTEN_FAILED",
+        details: { model: args.name },
+      });
     }
 
     // Print or write flattened output

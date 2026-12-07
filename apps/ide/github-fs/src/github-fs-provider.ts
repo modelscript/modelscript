@@ -181,14 +181,12 @@ async function fetchTreeWithFallback(owner: string, repo: string, ref: string): 
   let resolvedRef = ref;
   let response: Response;
   try {
-    console.log(`[github-fs] Fetching tree: ${owner}/${repo}@${ref}`);
     response = await githubFetch(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
     );
   } catch (err) {
     const fallbackRef = ref === "main" ? "master" : ref === "master" ? "main" : null;
     if (fallbackRef && err instanceof vscode.FileSystemError) {
-      console.log(`[github-fs] Branch '${ref}' not found for ${owner}/${repo}, falling back to '${fallbackRef}'`);
       resolvedRef = fallbackRef;
       response = await githubFetch(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(fallbackRef)}?recursive=1`,
@@ -208,7 +206,6 @@ async function fetchTreeWithFallback(owner: string, repo: string, ref: string): 
     entries.set("/" + entry.path, entry);
   }
 
-  console.log(`[github-fs] Tree loaded: ${entries.size} entries (${owner}/${repo}@${resolvedRef})`);
   const cached: CachedTree = { entries, timestamp: Date.now(), resolvedRef };
   TREE_CACHE.set(key, cached);
   if (resolvedRef !== ref) {

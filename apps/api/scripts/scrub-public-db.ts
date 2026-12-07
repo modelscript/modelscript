@@ -5,46 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  FORBIDDEN_NON_EMPTY_TABLES,
   assertPublicDbSafe,
   isPublicPlaceholderEmail,
   makePublicPlaceholderEmail,
   type PublicDbAuditReport,
 } from "../src/util/public-db-mode.js";
-
-const FORBIDDEN_TABLES = [
-  "pending_totp_secrets",
-  "api_tokens",
-  "persistent_signing_keys",
-  "staff_notes",
-  "dmca_notices",
-  "content_reports",
-  "account_warnings",
-  "ip_blocks",
-  "canonical_email_blocks",
-  "stripe_processed_events",
-  "credit_transactions",
-  "credit_escrow_holds",
-  "waitlist_submissions",
-  "user_account_locations",
-  "push_subscriptions",
-  "repo_webhooks",
-  "webhook_deliveries",
-  "user_blocks",
-  "user_mutes",
-  "bookmarks",
-  "notifications",
-  "audit_logs",
-  "instance_invites",
-  "federated_oauth_clients",
-  "content_filters",
-  "quarantined_resources",
-  "user_referrals",
-  "space_channel_reads",
-  "ai_interaction_traces",
-  "ai_retrieval_receipts",
-  "user_rss_subscriptions",
-  "reference_library_items",
-] as const;
 
 export interface ScrubPublicDbResult {
   clearedTables: Record<string, number>;
@@ -89,7 +55,7 @@ export function scrubDatabaseForPublicMode(
   let removedSecretSettings = 0;
 
   const tx = db.transaction(() => {
-    for (const table of FORBIDDEN_TABLES) {
+    for (const table of FORBIDDEN_NON_EMPTY_TABLES) {
       if (!existingTables.has(table)) continue;
       const res = db.prepare(`DELETE FROM "${table}"`).run();
       if (res.changes > 0) {
@@ -237,7 +203,7 @@ export function scrubDatabaseForPublicMode(
     const prevFk = db.pragma("foreign_keys", { simple: true }) as number;
     db.pragma("foreign_keys = OFF");
     try {
-      for (const table of FORBIDDEN_TABLES) {
+      for (const table of FORBIDDEN_NON_EMPTY_TABLES) {
         if (!existingTables.has(table)) continue;
         db.exec(`DROP TABLE IF EXISTS main."${table}";`);
         droppedTables.push(table);

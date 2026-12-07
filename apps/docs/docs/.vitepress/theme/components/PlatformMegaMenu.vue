@@ -14,16 +14,16 @@ const networkHref = computed(() => withThemeParam(`${networkOrigin.value}/explor
 const networkLabel = computed(() => {
   try {
     const host = new URL(networkOrigin.value).host;
-    return `ModelScript Network (${host})`;
+    return `ModelScript Commons (${host})`;
   } catch {
-    return "ModelScript Network (modelscript.net)";
+    return "ModelScript Commons (modelscript.net)";
   }
 });
 
 const columns = computed<MegaMenuColumn[]>(() => [
   {
     id: "surfaces",
-    label: "Workbenches & Surfaces",
+    label: "Workbenches & Appliances",
     items: [
       {
         name: "ModelScript Editor",
@@ -50,17 +50,17 @@ const columns = computed<MegaMenuColumn[]>(() => [
         target: "_blank",
       },
       {
-        name: "Self-Hosted & Air-Gapped",
-        tagline: "Docker & Kubernetes builds for offline environments",
-        href: "/network/self-hosting",
-        icon: "download",
+        name: "Air-Gapped Appliance",
+        tagline: "Zero-egress Docker & K8s for ITAR, CEII & NERC CIP",
+        href: "/guide/air-gapped-appliance",
+        icon: "shield",
         accent: "#34d399",
       },
     ],
   },
   {
     id: "engine",
-    label: "Engine & Math Core",
+    label: "Compiler, Stdlibs & Proofs",
     items: [
       {
         name: "Compiler Architecture",
@@ -70,10 +70,10 @@ const columns = computed<MegaMenuColumn[]>(() => [
         accent: "#818cf8",
       },
       {
-        name: "Algorithms & Solvers",
-        tagline: "Pantelides index reduction, BLT, tearing & IDA/CVODE",
-        href: "/algorithms/overview",
-        icon: "activity",
+        name: "Clean-Room Libraries (93)",
+        tagline: "Zero-dongle WASM physics for PSS/E, Simulink & Aspen",
+        href: "/guide/cleanroom-standard-libraries",
+        icon: "box",
         accent: "#2dd4bf",
       },
       {
@@ -84,8 +84,8 @@ const columns = computed<MegaMenuColumn[]>(() => [
         accent: "#38bdf8",
       },
       {
-        name: "Formal Verification & SMT",
-        tagline: "22 Nelson-Oppen theories, CHC/IC3 & abstract domains",
+        name: "22-Oracle Formal Verifier",
+        tagline: "Nelson-Oppen theories, Zonotopes & abstract domains",
         href: "/architecture/theory-coordinator",
         icon: "shield",
         accent: "#34d399",
@@ -93,15 +93,29 @@ const columns = computed<MegaMenuColumn[]>(() => [
     ],
   },
   {
-    id: "cloud-hil",
-    label: "HIL, Cloud & Network",
+    id: "physical-ai-hpc",
+    label: "Physical AI, HPC & Commons",
     items: [
+      {
+        name: "RLVR, Datasets & SLMs",
+        tagline: "Anti-hack RLVR gyms, 4-gate datasets & WebGPU SLMs",
+        href: "/guide/rlvr-and-slm",
+        icon: "bot",
+        accent: "#22d3ee",
+      },
       {
         name: `MCP Tool Server (${METRICS.mcpTools} Tools)`,
         tagline: "Closed-loop tool calling for Claude, Cursor & agents",
         href: "/reference/mcp-and-ide",
         icon: "sparkles",
         accent: "#a78bfa",
+      },
+      {
+        name: "100k-Case HPC Sweeps",
+        tagline: "Slurm & Kubernetes sharded sweeps and RL rollouts",
+        href: "/guide/hpc-batch-sweeps",
+        icon: "zap",
+        accent: "#fbbf24",
       },
       {
         name: "SIL & Real-Time HIL",
@@ -111,46 +125,31 @@ const columns = computed<MegaMenuColumn[]>(() => [
         accent: "#fb7185",
       },
       {
-        name: "ModelScript Network & Hub",
-        tagline: "Federated engineering network, registry & CAS",
+        name: "Commons & Registry (Preview)",
+        tagline: "Browsable class encyclopedia, datasets & citations",
         href: "/network/overview",
         icon: "globe",
         accent: "#38bdf8",
-      },
-      {
-        name: "Cloud HPC Simulation",
-        tagline: "Slurm cluster offload & batched parameter sweeps",
-        href: "/network/cloud-hpc",
-        icon: "zap",
-        accent: "#fbbf24",
-      },
-      {
-        name: "ActivityPub Federation",
-        tagline: "Decentralized model graphs, peer remotes & follow",
-        href: "/network/federation",
-        icon: "link",
-        accent: "#34d399",
       },
     ],
   },
 ]);
 
 const feature: MegaMenuFeature = {
-  eyebrow: "Agentic Engineering",
-  title: "Ground AI agents in physics & proofs",
-  body: `Expose ${METRICS.mcpTools} compiler, solver, and SMT verification tools to AI assistants over the Model Context Protocol.`,
-  code: "npx -y @modelscript/mcp",
-  ctaLabel: "Explore MCP & IDE Workbench",
-  ctaHref: "/reference/mcp-and-ide",
+  eyebrow: "Physical AI & RLVR",
+  title: "Turn physics into verifiable rewards",
+  body: `Run 22-oracle formal RLVR rollouts, compile 4-gate certified datasets, and expose ${METRICS.mcpTools} MCP tools across ${METRICS.languages} formats.`,
+  code: "msx rlvr-serve --port 8765 --workers 8",
+  ctaLabel: "Explore RLVR, Datasets & SLMs",
+  ctaHref: "/guide/rlvr-and-slm",
 };
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
-  { label: "Enterprise & Regulated Teams", href: "/enterprise", icon: "shield" },
+  { label: "Enterprise & Sovereign Labs", href: "/enterprise", icon: "shield" },
+  { label: "Air-Gapped Appliance", href: "/guide/air-gapped-appliance", icon: "database" },
+  { label: "93 Clean-Room Libraries", href: "/guide/cleanroom-standard-libraries", icon: "box" },
   { label: networkLabel.value, href: networkHref.value, icon: "globe", target: "_blank" },
-  { label: "Self-Hosting Guide", href: "/network/self-hosting", icon: "database" },
-  { label: "Package Registry", href: "/network/package-registry", icon: "box" },
-  { label: "Compiler Architecture", href: "/architecture/overview", icon: "cpu" },
-  { label: "Algorithms Catalog (15 engines)", href: "/algorithms/overview", icon: "activity" },
+  { label: "Algorithms Catalog", href: "/algorithms/overview", icon: "activity" },
 ]);
 </script>
 
@@ -166,4 +165,3 @@ const footerLinks = computed<MegaMenuFooterLink[]>(() => [
     :screen-menu="props.screenMenu"
   />
 </template>
-

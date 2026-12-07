@@ -15,6 +15,11 @@
  */
 
 import type { OpenSimBody, OpenSimCoordinate, OpenSimDocument, OpenSimJoint, OpenSimMuscle } from "../types.js";
+import { computeMuscleMomentArms, computeMuscleTendonLength, computeOpenSimForwardDynamics } from "./multibody.js";
+
+export * from "./gait.js";
+export * from "./ik-id.js";
+export * from "./multibody.js";
 
 export interface OpenSimSimulationOptions {
   duration?: number | undefined;
@@ -22,6 +27,7 @@ export interface OpenSimSimulationOptions {
   excitations?: Record<string, number> | undefined;
   initialActivations?: Record<string, number> | undefined;
   damping?: number | undefined;
+  dynamicsMode?: "coupled" | "uncoupled" | undefined;
 }
 
 export interface OpenSimCoordinateTrajectory {
@@ -197,6 +203,7 @@ export function simulateMuscleDynamics(
 
   const baseMtl = doc.muscles.map((m) => estimateBasePathLength(m));
   const momentArms: number[][] = doc.muscles.map((m) => coordMetas.map((cm) => estimateMomentArm(m, cm.joint)));
+  const useCoupled = (options?.dynamicsMode ?? "coupled") === "coupled" && numCoords > 0 && doc.bodies.length > 0;
 
   // State vectors:
   // q[i], u[i] for coordinates; a[m], lM[m] for muscles
@@ -236,6 +243,11 @@ export function simulateMuscleDynamics(
     const activeForces = new Array<number>(numMuscles).fill(0);
     const passiveForces = new Array<number>(numMuscles).fill(0);
 
+    const qMap = useCoupled
+      ? new Map<string, number>(coordMetas.map((cm, idx) => [cm.coord.name, qState[idx]!]))
+      : undefined;
+    const dynamicMomentArms = useCoupled && qMap ? computeMuscleMomentArms(doc, qMap) : momentArms;
+
     for (let mIdx = 0; mIdx < numMuscles; mIdx++) {
       const m = doc.muscles[mIdx]!;
       const act = Math.max(0.01, Math.min(1.0, aState[mIdx]!));
@@ -250,10 +262,14 @@ export function simulateMuscleDynamics(
 
       // Muscle-tendon length l^MT(q)
       let lMT = baseMtl[mIdx]!;
-      for (let cIdx = 0; cIdx < numCoords; cIdx++) {
-        const r = momentArms[mIdx]?.[cIdx] ?? 0;
-        const q0 = coordMetas[cIdx]!.coord.defaultValue;
-        lMT -= r * (qState[cIdx]! - q0);
+      if (useCoupled && qMap) {
+        lMT = computeMuscleTendonLength(doc, m, qMap);
+      } else {
+        for (let cIdx = 0; cIdx < numCoords; cIdx++) {
+          const r = dynamicMomentArms[mIdx]?.[cIdx] ?? 0;
+          const q0 = coordMetas[cIdx]!.coord.defaultValue;
+          lMT -= r * (qState[cIdx]! - q0);
+        }
       }
 
       const currLM = Math.max(0.2 * lOpt, lMState[mIdx]!);
@@ -286,28 +302,51 @@ export function simulateMuscleDynamics(
       tendonForces[mIdx] = fTendon;
     }
 
-    for (let cIdx = 0; cIdx < numCoords; cIdx++) {
-      const cm = coordMetas[cIdx]!;
-      if (cm.coord.locked) {
-        dq[cIdx] = 0;
-        du[cIdx] = 0;
-        continue;
+    if (useCoupled) {
+      const appliedTorques = new Array<number>(numCoords).fill(0);
+      for (let cIdx = 0; cIdx < numCoords; cIdx++) {
+        const cm = coordMetas[cIdx]!;
+        if (cm.coord.locked) {
+          dq[cIdx] = 0;
+          continue;
+        }
+        dq[cIdx] = uState[cIdx]!;
+        let tauMuscle = 0;
+        for (let mIdx = 0; mIdx < numMuscles; mIdx++) {
+          const r = dynamicMomentArms[mIdx]?.[cIdx] ?? 0;
+          tauMuscle += r * tendonForces[mIdx]!;
+        }
+        appliedTorques[cIdx] = tauMuscle - damping * uState[cIdx]!;
       }
 
-      dq[cIdx] = uState[cIdx]!;
-      let tauMuscle = 0;
-      for (let mIdx = 0; mIdx < numMuscles; mIdx++) {
-        const r = momentArms[mIdx]?.[cIdx] ?? 0;
-        tauMuscle += r * tendonForces[mIdx]!;
+      const fd = computeOpenSimForwardDynamics(doc, qState, uState, appliedTorques);
+      for (let cIdx = 0; cIdx < numCoords; cIdx++) {
+        du[cIdx] = coordMetas[cIdx]!.coord.locked ? 0 : (fd.qdd[cIdx] ?? 0);
       }
+    } else {
+      for (let cIdx = 0; cIdx < numCoords; cIdx++) {
+        const cm = coordMetas[cIdx]!;
+        if (cm.coord.locked) {
+          dq[cIdx] = 0;
+          du[cIdx] = 0;
+          continue;
+        }
 
-      const mass = cm.childBody && cm.childBody.mass > 0 ? cm.childBody.mass : 1.0;
-      const tauGravity =
-        cm.coord.motionType === "translational"
-          ? mass * doc.gravity[1]
-          : -mass * gMag * cm.comDistance * Math.sin(qState[cIdx]!);
+        dq[cIdx] = uState[cIdx]!;
+        let tauMuscle = 0;
+        for (let mIdx = 0; mIdx < numMuscles; mIdx++) {
+          const r = dynamicMomentArms[mIdx]?.[cIdx] ?? 0;
+          tauMuscle += r * tendonForces[mIdx]!;
+        }
 
-      du[cIdx] = (tauMuscle - damping * uState[cIdx]! + tauGravity) / cm.effInertia;
+        const mass = cm.childBody && cm.childBody.mass > 0 ? cm.childBody.mass : 1.0;
+        const tauGravity =
+          cm.coord.motionType === "translational"
+            ? mass * doc.gravity[1]
+            : -mass * gMag * cm.comDistance * Math.sin(qState[cIdx]!);
+
+        du[cIdx] = (tauMuscle - damping * uState[cIdx]! + tauGravity) / cm.effInertia;
+      }
     }
 
     return { dq, du, da, dlM, tendonForces, activeForces, passiveForces };

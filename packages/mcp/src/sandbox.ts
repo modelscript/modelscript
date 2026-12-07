@@ -95,6 +95,7 @@ export interface McpToolErrorResponse {
   content: { type: "text"; text: string }[];
   isError: true;
   diagnostic?: McpStructuredDiagnostic | undefined;
+  structuredContent?: Record<string, unknown> | undefined;
 }
 
 /**
@@ -310,6 +311,12 @@ export function getSandboxMemoryBytes(): number {
 }
 
 /**
+ * Symbol attached to handlers returned by {@link withSandbox} so global wrappers
+ * in `factory.ts` do not double-wrap already-sandboxed tool handlers.
+ */
+export const SANDBOXED_TOOL_SYMBOL: unique symbol = Symbol.for("modelscript.mcp.sandboxed") as unknown as never;
+
+/**
  * Classifies an arbitrary runtime or simulation error into a structured ModelScript diagnostic.
  *
  * @param error - The error caught during execution.
@@ -327,14 +334,64 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
   }
 
   const msg = error instanceof Error ? error.message : String(error ?? "Unknown error");
-  const stack = error instanceof Error ? (error.stack ?? "") : "";
-  const combined = `${msg} ${stack}`.toLowerCase();
+
+  // 0. Check explicit structured diagnostic or error code on thrown errors first
+  if (typeof error === "object" && error !== null) {
+    if ("diagnostic" in error) {
+      const diag = (error as { diagnostic?: unknown }).diagnostic;
+      if (diag && typeof diag === "object" && "code" in diag && typeof (diag as { code?: unknown }).code === "string") {
+        const diagObj = diag as McpStructuredDiagnostic;
+        return {
+          ...diagObj,
+          ...(toolName && !diagObj.tool ? { tool: toolName } : {}),
+          ...(elapsedMs !== undefined && diagObj.durationMs === undefined ? { durationMs: elapsedMs } : {}),
+        };
+      }
+    }
+    if ("code" in error) {
+      const rawCode = (error as { code?: unknown }).code;
+      if (typeof rawCode === "string" && Object.prototype.hasOwnProperty.call(SANDBOX_ERROR_CATALOG, rawCode)) {
+        const code = rawCode as McpDiagnosticCode;
+        const cat = SANDBOX_ERROR_CATALOG[code];
+        return {
+          code,
+          rule: cat.rule,
+          severity: cat.severity,
+          message: msg,
+          remediation: cat.remediation,
+          tool: toolName,
+          durationMs: elapsedMs,
+        };
+      }
+    }
+  }
+
+  const explicitBracketCode = /^\[(M[67]\d{3})\]/.exec(msg.trim());
+  const rawCode = explicitBracketCode?.[1];
+  if (rawCode !== undefined) {
+    if (Object.prototype.hasOwnProperty.call(SANDBOX_ERROR_CATALOG, rawCode)) {
+      const code = rawCode as McpDiagnosticCode;
+      const cat = SANDBOX_ERROR_CATALOG[code];
+      return {
+        code,
+        rule: cat.rule,
+        severity: cat.severity,
+        message: msg,
+        remediation: cat.remediation,
+        tool: toolName,
+        durationMs: elapsedMs,
+      };
+    }
+  }
+
+  // Classify only against the error message (never stack frames) to avoid false matches on file/function names
+  const msgLower = msg.toLowerCase();
 
   // 1. Timeout detection
   if (
-    combined.includes("timed out") ||
-    combined.includes("timeout") ||
-    combined.includes("deadline") ||
+    msgLower.includes("timed out") ||
+    /\btimeout\b/.test(msgLower) ||
+    /\bdeadline\b/.test(msgLower) ||
     (typeof error === "object" &&
       error !== null &&
       "name" in error &&
@@ -354,10 +411,10 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
 
   // 2. Memory exhaustion
   if (
-    combined.includes("out of memory") ||
-    combined.includes("heap limit") ||
-    combined.includes("allocation failed") ||
-    combined.includes("memory-arena-exceeded")
+    msgLower.includes("out of memory") ||
+    msgLower.includes("heap limit") ||
+    msgLower.includes("allocation failed") ||
+    msgLower.includes("memory-arena-exceeded")
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M7014;
     return {
@@ -371,11 +428,13 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
     };
   }
 
-  // 3. Electrical floating node
+  // 3. Electrical floating node (require electrical/topology context so generic "floating-point" errors do not match)
   if (
-    combined.includes("floating") ||
-    (combined.includes("node") && combined.includes("unconnected")) ||
-    combined.includes("no closed connections")
+    /\bfloating\s+(?:electrical\s+)?(?:node|bus|terminal|pin|neutral|ground|subnetwork|island)\b/.test(msgLower) ||
+    /(?:electrical\s+)?(?:node|bus|terminal|pin)\b[^\n]*\bis\s+floating\b/.test(msgLower) ||
+    msgLower.includes("floating-electrical-node") ||
+    (msgLower.includes("node") && msgLower.includes("unconnected")) ||
+    msgLower.includes("no closed connections")
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6001;
     return {
@@ -391,8 +450,8 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
 
   // 4. Transformer winding mismatch
   if (
-    combined.includes("transformer") &&
-    (combined.includes("mismatch") || combined.includes("winding") || combined.includes("base kv"))
+    msgLower.includes("transformer") &&
+    (msgLower.includes("mismatch") || msgLower.includes("winding") || msgLower.includes("base kv"))
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6002;
     return {
@@ -407,7 +466,7 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
   }
 
   // 5. Weak grid / SCR
-  if (combined.includes("weak grid") || combined.includes("short-circuit ratio") || combined.includes("scr <")) {
+  if (msgLower.includes("weak grid") || msgLower.includes("short-circuit ratio") || msgLower.includes("scr <")) {
     const cat = SANDBOX_ERROR_CATALOG.M6004;
     return {
       code: "M6004",
@@ -420,11 +479,12 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
     };
   }
 
-  // 6. Travel time / delay underflow
+  // 6. Travel time / delay underflow (require line/Bergeron/travel-time context so stack/buffer underflow does not match)
   if (
-    combined.includes("travel time") ||
-    (combined.includes("bergeron") && combined.includes("dt >")) ||
-    combined.includes("underflow")
+    msgLower.includes("line-travel-time-underflow") ||
+    msgLower.includes("travel time") ||
+    (msgLower.includes("bergeron") && (msgLower.includes("dt >") || msgLower.includes("underflow"))) ||
+    (msgLower.includes("transmission line") && msgLower.includes("underflow"))
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6006;
     return {
@@ -440,9 +500,9 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
 
   // 7. Parallel ideal sources
   if (
-    combined.includes("parallel ideal") ||
-    (combined.includes("ideal source") && combined.includes("loop")) ||
-    combined.includes("parallel-ideal-sources")
+    msgLower.includes("parallel ideal") ||
+    (msgLower.includes("ideal source") && msgLower.includes("loop")) ||
+    msgLower.includes("parallel-ideal-sources")
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6013;
     return {
@@ -456,14 +516,17 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
     };
   }
 
-  // 8. Singular matrix / kinematic loop / mobility / algebraic loop
+  // 8. Singular matrix / kinematic loop / algebraic loop
   if (
-    combined.includes("singular matrix") ||
-    combined.includes("singular jacobian") ||
-    combined.includes("algebraic loop") ||
-    combined.includes("pivot is zero") ||
-    combined.includes("unconstrained dof") ||
-    combined.includes("mobility")
+    msgLower.includes("singular matrix") ||
+    msgLower.includes("singular jacobian") ||
+    msgLower.includes("algebraic loop") ||
+    msgLower.includes("pivot is zero") ||
+    msgLower.includes("unconstrained dof") ||
+    msgLower.includes("algebraic-loop-singular-system") ||
+    /\b(?:kinematic|gruebler|kutzbach|dof)\b[^\n]*\bmobility\b|\bmobility\s*(?:<=|=\s*0|is\s+zero|deficit|violation)\b/.test(
+      msgLower,
+    )
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6012;
     return {
@@ -479,10 +542,10 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
 
   // 9. Wheel-rail derailment / Nadal / Prud'homme
   if (
-    combined.includes("derailment") ||
-    combined.includes("nadal") ||
-    combined.includes("prud'homme") ||
-    combined.includes("y/q")
+    msgLower.includes("derailment") ||
+    msgLower.includes("nadal") ||
+    msgLower.includes("prud'homme") ||
+    msgLower.includes("y/q")
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6015;
     return {
@@ -497,7 +560,7 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
   }
 
   // 10. Harmonic distortion / IEEE 2800 THD
-  if (combined.includes("thd") || combined.includes("harmonic distortion") || combined.includes("ieee 2800")) {
+  if (/\bthd\b/.test(msgLower) || msgLower.includes("harmonic distortion") || msgLower.includes("ieee 2800")) {
     const cat = SANDBOX_ERROR_CATALOG.M6016;
     return {
       code: "M6016",
@@ -511,7 +574,7 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
   }
 
   // 11. Courant / CFL violation
-  if (combined.includes("courant") || combined.includes("cfl") || combined.includes("acoustic-courant")) {
+  if (msgLower.includes("courant") || /\bcfl\b/.test(msgLower) || msgLower.includes("acoustic-courant")) {
     const cat = SANDBOX_ERROR_CATALOG.M7003;
     return {
       code: "M7003",
@@ -525,7 +588,11 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
   }
 
   // 12. Hydrostatic instability
-  if (combined.includes("metacentric") || combined.includes("negative gm") || combined.includes("hydrostatic")) {
+  if (
+    msgLower.includes("metacentric") ||
+    msgLower.includes("negative gm") ||
+    (msgLower.includes("hydrostatic") && msgLower.includes("instability"))
+  ) {
     const cat = SANDBOX_ERROR_CATALOG.M7001;
     return {
       code: "M7001",
@@ -540,10 +607,10 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
 
   // 13. Invalid parameter bounds
   if (
-    combined.includes("invalid parameter") ||
-    combined.includes("must be positive") ||
-    combined.includes("non-negative") ||
-    combined.includes("parameter-bounds")
+    msgLower.includes("invalid parameter") ||
+    msgLower.includes("must be positive") ||
+    msgLower.includes("non-negative") ||
+    msgLower.includes("parameter-bounds")
   ) {
     const cat = SANDBOX_ERROR_CATALOG.M6003;
     return {
@@ -558,7 +625,7 @@ export function classifyDiagnostic(error: unknown, toolName?: string, elapsedMs?
   }
 
   // 14. Mass matrix asymmetry
-  if (combined.includes("mass matrix") && (combined.includes("asymmetric") || combined.includes("positive-definite"))) {
+  if (msgLower.includes("mass matrix") && (msgLower.includes("asymmetric") || msgLower.includes("positive-definite"))) {
     const cat = SANDBOX_ERROR_CATALOG.M7013;
     return {
       code: "M7013",
@@ -795,8 +862,10 @@ export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
   toolName: string,
   handler: (args: TArgs, signal: AbortSignal, extra?: unknown) => Promise<TResult>,
   getLimits?: (args: TArgs) => McpExecutionLimits | undefined,
-): (args: TArgs, extra?: unknown) => Promise<TResult | McpToolErrorResponse> {
-  return async (args: TArgs, extra?: unknown): Promise<TResult | McpToolErrorResponse> => {
+): ((args: TArgs, extra?: unknown) => Promise<TResult | McpToolErrorResponse>) & {
+  [SANDBOXED_TOOL_SYMBOL]?: boolean | undefined;
+} {
+  const wrapped = async (args: TArgs, extra?: unknown): Promise<TResult | McpToolErrorResponse> => {
     const startTime = Date.now();
     const contextLimits = getLimits ? getLimits(args) : undefined;
     const rawDynamicTimeout =
@@ -807,9 +876,24 @@ export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
           : undefined;
     const dynamicTimeout = rawDynamicTimeout !== undefined ? clampSandboxTimeoutMs(rawDynamicTimeout) : undefined;
 
+    const extraSignal =
+      extra &&
+      typeof extra === "object" &&
+      "signal" in extra &&
+      (extra as { signal?: unknown }).signal instanceof AbortSignal
+        ? (extra as { signal: AbortSignal }).signal
+        : undefined;
+    const combinedSignal =
+      contextLimits?.signal && extraSignal
+        ? contextLimits.signal === extraSignal
+          ? contextLimits.signal
+          : AbortSignal.any([contextLimits.signal, extraSignal])
+        : (contextLimits?.signal ?? extraSignal);
+
     const limits: McpExecutionLimits = {
       ...contextLimits,
       ...(dynamicTimeout !== undefined ? { timeoutMs: dynamicTimeout } : {}),
+      ...(combinedSignal !== undefined ? { signal: combinedSignal } : {}),
     };
 
     try {
@@ -824,6 +908,7 @@ export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
           isError?: unknown;
           content?: { text?: unknown }[] | unknown;
           diagnostic?: unknown;
+          structuredContent?: unknown;
         };
         if (
           resRecord.isError &&
@@ -834,7 +919,15 @@ export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
           const firstItem = resRecord.content[0] as { text?: unknown } | undefined;
           const text = String(firstItem?.text ?? "");
           const diag = classifyDiagnostic(new Error(text), toolName, Date.now() - startTime);
-          return formatMcpDiagnosticResponse(diag);
+          const formatted = formatMcpDiagnosticResponse(diag);
+          if (
+            resRecord.structuredContent !== null &&
+            typeof resRecord.structuredContent === "object" &&
+            !Array.isArray(resRecord.structuredContent)
+          ) {
+            formatted.structuredContent = resRecord.structuredContent as Record<string, unknown>;
+          }
+          return formatted;
         }
       }
 
@@ -845,4 +938,6 @@ export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
       return formatMcpDiagnosticResponse(diag);
     }
   };
+  (wrapped as unknown as Record<symbol, unknown>)[SANDBOXED_TOOL_SYMBOL] = true;
+  return wrapped;
 }

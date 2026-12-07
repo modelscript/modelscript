@@ -36,8 +36,8 @@ import { createHash, sign as cryptoSign } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CommandModule } from "yargs";
-import { runFmiKernel } from "./sysml-fmi-runner.js";
-import { createSysmlHostHandlers, resolveConfinedPath, type RecordedHostArtifact } from "./sysml-host.js";
+import { runFmiKernel } from "../lib/sysml-fmi-runner.js";
+import { createSysmlHostHandlers, resolveConfinedPath, type RecordedHostArtifact } from "../lib/sysml-host.js";
 
 export interface SysmlRunArgs {
   file: string;

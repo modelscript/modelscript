@@ -21,6 +21,7 @@ import {
 import { printArenaDAE } from "@modelscript/runtime";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -100,8 +101,10 @@ export const HecHmsCommand: CommandModule<Record<string, unknown>, Record<string
       if (action === "simulate-runoff") {
         const firstSub = model.subbasins.values().next().value;
         if (!firstSub) {
-          console.error("Error: No subbasins found in model to simulate runoff.");
-          process.exit(1);
+          throw new CliError("Error: No subbasins found in model to simulate runoff.", {
+            exitCode: 1,
+            code: "NO_SUBBASINS",
+          });
         }
         const rainMm = Number(argv["rain"] ?? 50.0);
         const hydrograph = simulateSubbasinRunoff(firstSub, {
@@ -132,8 +135,10 @@ export const HecHmsCommand: CommandModule<Record<string, unknown>, Record<string
       if (action === "to-ras") {
         const firstSub = model.subbasins.values().next().value;
         if (!firstSub) {
-          console.error("Error: No subbasins found in model to project to HEC-RAS.");
-          process.exit(1);
+          throw new CliError("Error: No subbasins found in model to project to HEC-RAS.", {
+            exitCode: 1,
+            code: "NO_SUBBASINS",
+          });
         }
         const rainMm = Number(argv["rain"] ?? 50.0);
         const hydrograph = simulateSubbasinRunoff(firstSub, {

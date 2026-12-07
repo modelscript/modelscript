@@ -9,7 +9,6 @@ import {
 } from "@modelscript/dsl";
 import { createModelicaWorkspaceIndex } from "@modelscript/modelica/factory";
 import modelicaLangFallback from "@modelscript/modelica/language";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import { PhysicsSimplexReconciler, QueryEngine, type QueryHooks } from "@modelscript/runtime";
 import { createSysML2WorkspaceIndex } from "@modelscript/sysml2/factory";
 import sysml2LangFallback from "@modelscript/sysml2/language";
@@ -18,7 +17,9 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { LanguageResolver } from "../util/language-registry.js";
+import { getModelicaParser } from "../util/parser-bootstrap.js";
 
 const require = createRequire(import.meta.url);
 
@@ -80,8 +81,7 @@ async function buildIndexedDb(
   const isModelica = detectedLang === "modelica" || filePath.endsWith(".mo") || !isSysml;
 
   if (isModelica && !isSysml) {
-    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
-    const { parser } = await createWasmParser(modelicaWasmPath);
+    const { parser } = await getModelicaParser();
     const ast = parser.parse(sourceText)?.rootNode;
     const wIdx = createModelicaWorkspaceIndex();
     wIdx.register(filePath, () => ast);
@@ -177,8 +177,13 @@ export const Merge: CommandModule<{}, MergeArgs> = {
     }
 
     if (!args.base || !args.ours || !args.theirs) {
-      console.error("Error: <base>, <ours>, and <theirs> file paths are required unless --install-git-driver is used.");
-      process.exit(1);
+      throw new CliError(
+        "Error: <base>, <ours>, and <theirs> file paths are required unless --install-git-driver is used.",
+        {
+          exitCode: 1,
+          code: "MISSING_ARGUMENTS",
+        },
+      );
     }
 
     const basePath = path.resolve(process.cwd(), args.base);
@@ -191,8 +196,10 @@ export const Merge: CommandModule<{}, MergeArgs> = {
       ["Theirs", theirsPath],
     ] as const) {
       if (!fs.existsSync(p)) {
-        console.error(`Error: ${label} file not found at ${p}`);
-        process.exit(1);
+        throw new CliError(`Error: ${label} file not found at ${p}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
     }
 
@@ -271,7 +278,8 @@ export const Merge: CommandModule<{}, MergeArgs> = {
     if (isGitDriver) {
       fs.writeFileSync(oursPath, sourceMerge.mergedText, "utf8");
       if (sourceMerge.hasConflicts) {
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
       return;
     }

@@ -13,6 +13,7 @@ import { getClientIp } from "../../util/client-ip.js";
 import { isDisposableEmail } from "../../util/email-filter.js";
 import { signEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isEmailDomainAllowed, resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -313,7 +314,7 @@ export function createAccountAndProfileRouter(database: LibraryDatabase): Router
             database.setUserEmailVerified(userId, autoVerifiedByAirgap);
             const verificationToken = signEmailVerificationToken(userId, e);
             void defaultMailer.sendVerificationEmail(e, u, verificationToken, { instanceName }).catch((err) => {
-              console.error("[Auth] Failed to dispatch verification email on email change:", err);
+              logger.error("[Auth] Failed to dispatch verification email on email change", { error: err });
             });
 
             database.createNotification(userId, userId, "security_alert", null, {
@@ -343,7 +344,7 @@ export function createAccountAndProfileRouter(database: LibraryDatabase): Router
 
         send(200, { success: true, emailChanged, verificationRequired });
       } catch (err) {
-        console.error("[AuthAccount] Update failed:", err);
+        logger.error("[AuthAccount] Update failed", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Update failed") });
       }
     },

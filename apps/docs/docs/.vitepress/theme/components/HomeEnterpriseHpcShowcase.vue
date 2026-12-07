@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import type { IconName } from "../data/icons";
 import MsIcon from "./MsIcon.vue";
 
-type TabId = "ci-cd" | "hpc-sweeps" | "zero-egress";
+type TabId = "ci-cd" | "hpc-sweeps" | "sovereign-ai" | "zero-egress";
 
 interface ShowcaseTab {
   id: TabId;
@@ -30,6 +30,14 @@ const tabs: ShowcaseTab[] = [
     icon: "grid",
     summary:
       "Fan out Monte Carlo and N-1 contingency sweeps across Slurm job arrays or Kubernetes Indexed Jobs with SHA-256 bundle aggregation.",
+  },
+  {
+    id: "sovereign-ai",
+    label: "Sovereign AI & RLVR factory",
+    badge: "4-Gate Datasets · GRPO",
+    icon: "bot",
+    summary:
+      "Compile decades of locked ITAR, CEII, and proprietary archives into 4-gate pre-train shards and 22-oracle Slurm RLVR workers inside your enclave.",
   },
   {
     id: "zero-egress",
@@ -83,6 +91,9 @@ const shardGrid: ShardCell[] = Array.from({ length: 40 }, (_, index) => ({
 }));
 
 const airgapVerifyCommand = "npx tsx scripts/ops/verify-airgap-zero-egress.ts";
+
+const sovereignAiCommand =
+  "msx ml-dataset compile ./vault --out-dir ./shards --shard-size 256 --recipe-name @enclave/multiphysics-v1";
 
 const parityCommand = "npx tsx scripts/bench/generate-parity-report.ts";
 
@@ -357,7 +368,90 @@ async function copyText(key: string, value: string): Promise<void> {
           </div>
         </div>
 
-        <!-- Tab 3: Zero-Egress Appliance -->
+        <!-- Tab 3: Sovereign Physical AI & RLVR Factory -->
+        <div
+          v-show="activeTab === 'sovereign-ai'"
+          id="ehpc-panel-sovereign-ai"
+          role="tabpanel"
+          aria-labelledby="ehpc-tab-sovereign-ai"
+          class="ehpc-panel"
+        >
+          <div class="ehpc-panel-top">
+            <div>
+              <h3>Sovereign Physical AI &amp; RLVR factory</h3>
+              <p>{{ tabs[2].summary }}</p>
+            </div>
+            <a class="ehpc-guide-link" href="/guide/rlvr-and-slm">
+              RLVR &amp; dataset guide <MsIcon name="arrowRight" :size="14" :stroke="2" />
+            </a>
+          </div>
+
+          <div class="ehpc-cmd-bar">
+            <span class="ehpc-cmd-prompt" aria-hidden="true">$</span>
+            <code class="ehpc-cmd-text">{{ sovereignAiCommand }}</code>
+            <button type="button" class="ehpc-copy-btn" @click="copyText('sovereign-ai', sovereignAiCommand)">
+              <MsIcon :name="copiedKey === 'sovereign-ai' ? 'check' : 'copy'" :size="13" />
+              {{ copiedKey === "sovereign-ai" ? "Copied" : "Copy" }}
+            </button>
+          </div>
+
+          <div class="ehpc-two-col">
+            <div class="ehpc-subcard">
+              <div class="ehpc-subcard-head">
+                <span class="ehpc-subcard-title">4-Gate Dataset Certification &amp; Governance</span>
+                <span class="ehpc-status-pill pass">Croissant JSON-LD</span>
+              </div>
+
+              <div class="ehpc-selftest-rows">
+                <div class="ehpc-selftest-row">
+                  <span class="ehpc-http-badge pass">G1–G2</span>
+                  <div>
+                    <strong>WASM GLR Syntax &amp; 7-D SI/QUDV Units</strong>
+                    <p>Rejects malformed legacy decks and dimensional mismatches before tokenization.</p>
+                  </div>
+                </div>
+                <div class="ehpc-selftest-row">
+                  <span class="ehpc-http-badge pass">G3–G4</span>
+                  <div>
+                    <strong>22-Oracle Nelson-Oppen &amp; DAE Balance</strong>
+                    <p>Audits cross-file contracts, quarantines eval leaks, and stamps tenant allowPretrain / allowPosttrain flags.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ehpc-subcard">
+              <div class="ehpc-subcard-head">
+                <span class="ehpc-subcard-title">Enclave Slurm RLVR Pool (msx rlvr-serve)</span>
+                <code class="ehpc-inline-badge">8.2×–22.9× faster</code>
+              </div>
+
+              <div class="ehpc-scheduler-row">
+                <span class="ehpc-sched-chip">veRL / TRL / GRPO: <code>modelscript-rlvr</code></span>
+                <span class="ehpc-sched-chip">Egress: <code>AIRGAP_ENFORCED=true</code></span>
+              </div>
+
+              <div class="ehpc-selftest-rows">
+                <div class="ehpc-selftest-row">
+                  <span class="ehpc-http-badge pass">Anti-Hack</span>
+                  <div>
+                    <strong>Hidden-Corner Zonotope &amp; Multi-File Verdicts</strong>
+                    <p>Catches nominal trajectory overfitting and cross-domain violations across .mo, .sysml, .raw, .step &amp; .c.</p>
+                  </div>
+                </div>
+                <div class="ehpc-selftest-row">
+                  <span class="ehpc-http-badge pass">0 Bytes Out</span>
+                  <div>
+                    <strong>Sovereign Weights &amp; Signed Audit Evidence</strong>
+                    <p>Weights, rollouts, and telemetry stay inside ITAR / EAR / FERC CEII / NERC CIP boundaries.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Zero-Egress Appliance -->
         <div
           v-show="activeTab === 'zero-egress'"
           id="ehpc-panel-zero-egress"
@@ -368,7 +462,7 @@ async function copyText(key: string, value: string): Promise<void> {
           <div class="ehpc-panel-top">
             <div>
               <h3>Zero-egress appliance</h3>
-              <p>{{ tabs[2].summary }}</p>
+              <p>{{ tabs[3].summary }}</p>
             </div>
             <a class="ehpc-guide-link" href="/guide/air-gapped-appliance">
               Air-gapped appliance guide <MsIcon name="arrowRight" :size="14" :stroke="2" />
@@ -514,7 +608,7 @@ async function copyText(key: string, value: string): Promise<void> {
 /* ── Tabs ── */
 .ehpc-tablist {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   padding: 10px;
   border-bottom: 1px solid var(--vp-c-divider);
@@ -1347,12 +1441,20 @@ async function copyText(key: string, value: string): Promise<void> {
   color: var(--ms-tier-alpha);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1120px) {
   .ehpc-tablist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .ehpc-two-col {
     grid-template-columns: 1fr;
   }
+}
 
-  .ehpc-two-col {
+@media (max-width: 600px) {
+  .ehpc-tablist {
     grid-template-columns: 1fr;
   }
 }

@@ -72,7 +72,24 @@ const XML_DIALECTS = new Set([
   "waterml",
   "three-mf",
   "jsbsim",
+  "magicdraw",
+  "dexpi",
+  "batchml",
+  "dwsim",
+  "thermoml",
+  "pharmml",
+  "physicell",
+  "citygml",
+  "tei",
+  "mei",
+  "musicxml",
+  "elan",
+  "mods",
+  "eac-cpf",
+  "ead3",
 ]);
+
+const JSON_DIALECTS = new Set(["cobra", "autoprotocol", "allotrope", "iiif", "lpf", "cldf", "optical", "fiber"]);
 
 function mapSlugToMonacoLang(slug: string): string {
   const s = slug.toLowerCase();
@@ -87,7 +104,14 @@ function mapSlugToMonacoLang(slug: string): string {
   if (s === "cfd") return "msx-cfd";
   if (s === "step") return "msx-step";
   if (s === "qif") return "msx-qif";
+  if (s === "pypsa") return "msx-pypsa";
+  if (s === "dnp3") return "msx-dnp3";
+  if (s === "oneliner") return "msx-oneliner";
+  if (s === "sel") return "msx-sel";
+  if (s === "c37118") return "msx-c37118";
+  if (s === "cyme") return "msx-cyme";
   if (XML_DIALECTS.has(s)) return "xml";
+  if (JSON_DIALECTS.has(s)) return "json";
   if (s === "c" || s === "verilog-a") return "c";
   if (s === "cantera") return "yaml";
   if (s === "epanet" || s === "swmm" || s === "ibis") return "ini";
@@ -592,6 +616,314 @@ function registerMonarchForLang(monaco: typeof import("monaco-editor"), langId: 
     return;
   }
 
+  const xmlQualifiedName = /(?:[\w.-]+:)?[\w.-]+/;
+  const blockCommentRules: import("monaco-editor").languages.IMonarchLanguageRule[] = [
+    [/[^/*]+/, "comment"],
+    [/\*\//, "comment", "@pop"],
+    [/[/*]/, "comment"],
+  ];
+  const xmlCommentRules: import("monaco-editor").languages.IMonarchLanguageRule[] = [
+    [/[^<-]+/, "comment"],
+    [/-->/, "comment", "@pop"],
+    [/[<-]/, "comment"],
+  ];
+  const xmlTagRules: import("monaco-editor").languages.IMonarchLanguageRule[] = [
+    [/[ \t\r\n]+/, ""],
+    [/(@qualifiedName)(\s*=\s*)("[^"]*"|'[^']*')/, ["attribute.name", "", "attribute.value"]],
+    [/(@qualifiedName)(\s*=\s*)("[^">?/]*|'[^'>?/]*)(?=[?/]>)/, ["attribute.name", "", "attribute.value"]],
+    [/(@qualifiedName)(\s*=\s*)("[^">]*|'[^'>]*)/, ["attribute.name", "", "attribute.value"]],
+    [/@qualifiedName/, "attribute.name"],
+    [/\?>/, { token: "delimiter", next: "@pop" }],
+    [/(\/)(>)/, [{ token: "tag" }, { token: "delimiter", next: "@pop" }]],
+    [/>/, { token: "delimiter", next: "@pop" }],
+  ];
+
+  if (langId === "xml") {
+    monaco.languages.setLanguageConfiguration("xml", {
+      comments: { blockComment: ["<!--", "-->"] },
+      brackets: [["<", ">"]],
+      autoClosingPairs: [
+        { open: "<", close: ">" },
+        { open: "'", close: "'" },
+        { open: '"', close: '"' },
+      ],
+    });
+    monaco.languages.setMonarchTokensProvider("xml", {
+      ignoreCase: true,
+      qualifiedName: xmlQualifiedName,
+      tokenizer: {
+        root: [
+          [/[^<&]+/, ""],
+          [/[ \t\r\n]+/, ""],
+          [/<!--/, "comment", "@xmlComment"],
+          [/(<)(@qualifiedName)/, [{ token: "delimiter" }, { token: "tag", next: "@xmlTag" }]],
+          [/(<\/)(@qualifiedName)(\s*)(>)/, [{ token: "delimiter" }, { token: "tag" }, "", { token: "delimiter" }]],
+          [/(<\?)(@qualifiedName)/, [{ token: "delimiter" }, { token: "metatag", next: "@xmlTag" }]],
+          [/(<!)(@qualifiedName)/, [{ token: "delimiter" }, { token: "metatag", next: "@xmlTag" }]],
+          [/<!\[CDATA\[/, { token: "delimiter.cdata", next: "@cdata" }],
+          [/&\w+;/, "string.escape"],
+        ],
+        cdata: [
+          [/[^\]]+/, ""],
+          [/\]\]>/, { token: "delimiter.cdata", next: "@pop" }],
+          [/\]/, ""],
+        ],
+        xmlTag: xmlTagRules,
+        xmlComment: xmlCommentRules,
+      },
+    });
+    return;
+  }
+
+  if (langId === "json") {
+    monaco.languages.setLanguageConfiguration("json", {
+      brackets: [
+        ["{", "}"],
+        ["[", "]"],
+      ],
+      autoClosingPairs: [
+        { open: "{", close: "}" },
+        { open: "[", close: "]" },
+        { open: '"', close: '"' },
+      ],
+    });
+    monaco.languages.setMonarchTokensProvider("json", {
+      tokenizer: {
+        root: [
+          [/[ \t\r\n]+/, ""],
+          [/\/\/.*$/, "comment"],
+          [/\/\*/, "comment", "@comment"],
+          [/"([^"\\]|\\.)*"(?=\s*:)/, "string.key.json"],
+          [/"([^"\\]|\\.)*"/, "string.value.json"],
+          [/\b(true|false|null)\b/, "keyword.json"],
+          [/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number"],
+          [/[{}[\],:]/, "delimiter"],
+        ],
+        comment: blockCommentRules,
+      },
+    });
+    return;
+  }
+
+  if (langId === "msx-pypsa") {
+    monaco.languages.setMonarchTokensProvider("msx-pypsa", {
+      keywords: [
+        "network",
+        "bus",
+        "generator",
+        "load",
+        "line",
+        "link",
+        "storage_unit",
+        "shunt_impedance",
+        "transformer",
+        "store",
+        "carrier",
+        "snapshots",
+        "true",
+        "false",
+        "null",
+      ],
+      tokenizer: {
+        root: [
+          [/#.*$|\/\/.*$/, "comment"],
+          [/"([^"\\]|\\.)*"(?=\s*:)/, "property"],
+          [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
+          [/([a-zA-Z_]\w*)(\s*=)/, ["property", "operator"]],
+          [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
+          [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
+          [/[=+\-*/<>!]/, "operator"],
+          [/[{}()[\],.;:]/, "delimiter"],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (langId === "msx-dnp3") {
+    monaco.languages.setMonarchTokensProvider("msx-dnp3", {
+      qualifiedName: xmlQualifiedName,
+      keywords: [
+        "OUTSTATION",
+        "MASTER",
+        "ADDRESS",
+        "MASTER_ADDRESS",
+        "POINT",
+        "CLASS",
+        "SCALE",
+        "DEADBAND",
+        "OFFSET",
+        "UNITS",
+        "MIN",
+        "MAX",
+        "NORMAL",
+        "CROB",
+        "TIMEOUT",
+        "RETRIES",
+        "POLL",
+        "INTEGRITY",
+        "UNSOLICITED",
+        "true",
+        "false",
+        "null",
+      ],
+      typeKeywords: ["BI", "BO", "AI", "AO", "COUNTER", "FROZEN_COUNTER", "DI", "OCTET_STRING"],
+      tokenizer: {
+        root: [
+          [/\/\/.*$|#.*$/, "comment"],
+          [/\/\*/, "comment", "@comment"],
+          [/<!--/, "comment", "@xmlComment"],
+          [/(<\/)(@qualifiedName)(\s*)(>)/, [{ token: "delimiter" }, { token: "tag" }, "", { token: "delimiter" }]],
+          [/(<\?)(@qualifiedName)/, [{ token: "delimiter" }, { token: "metatag", next: "@xmlTag" }]],
+          [/(<)(@qualifiedName)/, [{ token: "delimiter" }, { token: "tag", next: "@xmlTag" }]],
+          [/"([^"\\]|\\.)*"(?=\s*:)/, "property"],
+          [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
+          [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
+          [
+            /[a-zA-Z_]\w*/,
+            {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            },
+          ],
+          [/[{}()[\],.;:=]/, "delimiter"],
+        ],
+        comment: blockCommentRules,
+        xmlTag: xmlTagRules,
+        xmlComment: xmlCommentRules,
+      },
+    });
+    return;
+  }
+
+  if (langId === "msx-oneliner") {
+    monaco.languages.setMonarchTokensProvider("msx-oneliner", {
+      typeKeywords: [
+        "IEEE_Very_Inverse",
+        "IEEE_Moderately_Inverse",
+        "IEEE_Extremely_Inverse",
+        "IEC_Standard_Inverse",
+        "IEC_Very_Inverse",
+        "IEC_Extremely_Inverse",
+        "true",
+        "false",
+        "null",
+      ],
+      tokenizer: {
+        root: [
+          [/\/\/.*$|#.*$|;.*$/, "comment"],
+          [/\[[A-Za-z0-9_ \t/-]+\]/, "keyword"],
+          [/"([^"\\]|\\.)*"(?=\s*:)/, "property"],
+          [/([A-Za-z_]\w*)(\s*=)/, ["property", "operator"]],
+          [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
+          [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
+          [/[a-zA-Z_]\w*/, { cases: { "@typeKeywords": "type", "@default": "identifier" } }],
+          [/[=+\-*/<>!]/, "operator"],
+          [/[{}()[\],.;:]/, "delimiter"],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (langId === "msx-sel") {
+    monaco.languages.setMonarchTokensProvider("msx-sel", {
+      keywords: ["GROUP", "OR", "AND", "NOT", "true", "false", "null"],
+      typeKeywords: ["U1", "U2", "U3", "U4", "U5", "C1", "C2", "C3", "C4", "C5", "ABC", "ACB", "Y", "N", "ON", "OFF"],
+      tokenizer: {
+        root: [
+          [/\/\/.*$|#.*$|^\s*\*.*$/, "comment"],
+          [/^=>>?.*$/, "metatag"],
+          [/\[?\s*GROUP\s+\d+\s*\]?/i, "keyword"],
+          [/"([^"\\]|\\.)*"(?=\s*:)/, "property"],
+          [/^(\s*)([A-Za-z0-9_]+)(\s*[=:])/, ["", "property", "operator"]],
+          [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
+          [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
+          [
+            /[a-zA-Z_]\w*/,
+            {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            },
+          ],
+          [/[=+\-*/<>!]/, "operator"],
+          [/[{}()[\],.;:]/, "delimiter"],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (langId === "msx-c37118") {
+    monaco.languages.setMonarchTokensProvider("msx-c37118", {
+      keywords: ["pmu", "phasor", "analog", "digital", "frame", "true", "false", "null"],
+      typeKeywords: ["polar", "rectangular", "V", "I", "MW", "MVAR", "Hz", "pct", "kV", "deg", "rad"],
+      tokenizer: {
+        root: [
+          [/#.*$|\/\/.*$/, "comment"],
+          [/"([^"\\]|\\.)*"(?=\s*:)/, "property"],
+          [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
+          [/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?/, "string"],
+          [/([a-zA-Z_]\w*)(\s*=)/, ["property", "operator"]],
+          [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
+          [
+            /[a-zA-Z_]\w*/,
+            {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            },
+          ],
+          [/[{}()[\],.;:=]/, "delimiter"],
+        ],
+      },
+    });
+    return;
+  }
+
+  if (langId === "msx-cyme") {
+    monaco.languages.setMonarchTokensProvider("msx-cyme", {
+      qualifiedName: xmlQualifiedName,
+      typeKeywords: [
+        "ABC",
+        "AB",
+        "BC",
+        "CA",
+        "OverheadLine",
+        "UndergroundCable",
+        "Transformer",
+        "Switch",
+        "Fuse",
+        "OH_ACSR",
+      ],
+      tokenizer: {
+        root: [
+          [/\/\/.*$|;.*$|#.*$/, "comment"],
+          [/<!--/, "comment", "@xmlComment"],
+          [/(<\/)(@qualifiedName)(\s*)(>)/, [{ token: "delimiter" }, { token: "tag" }, "", { token: "delimiter" }]],
+          [/(<\?)(@qualifiedName)/, [{ token: "delimiter" }, { token: "metatag", next: "@xmlTag" }]],
+          [/(<)(@qualifiedName)/, [{ token: "delimiter" }, { token: "tag", next: "@xmlTag" }]],
+          [/\[[A-Za-z0-9_ ]+\]/, "keyword"],
+          [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
+          [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
+          [/[a-zA-Z_]\w*/, { cases: { "@typeKeywords": "type", "@default": "identifier" } }],
+          [/[{}()[\],.;:=]/, "delimiter"],
+        ],
+        xmlTag: xmlTagRules,
+        xmlComment: xmlCommentRules,
+      },
+    });
+    return;
+  }
+
   if (langId.startsWith("msx-")) {
     const slug = langId.slice(4);
     const spec = GENERATED_MONARCH_SPECS[slug];
@@ -726,6 +1058,9 @@ function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId
   registeredLanguages.add(langId);
 
   if (langId.startsWith("msx-")) {
+    monaco.languages.register({ id: langId });
+    registerMonarchForLang(monaco, langId);
+  } else if ((langId === "xml" || langId === "json") && !monaco.languages.getLanguages().some((l) => l.id === langId)) {
     monaco.languages.register({ id: langId });
     registerMonarchForLang(monaco, langId);
   }

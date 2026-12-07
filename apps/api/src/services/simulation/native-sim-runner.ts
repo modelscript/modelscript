@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { NodeFileSystem } from "../../util/filesystem.js";
+import { logger } from "../../util/logger.js";
 
 let wasmParserInitialized = false;
 
@@ -217,7 +218,7 @@ ${shellQuote(binFile)} > ${shellQuote(csvFile)}
       arena,
     };
   } catch (err) {
-    console.error("Native ModelScript simulation prep failed, falling back:", err);
+    logger.error("Native ModelScript simulation prep failed, falling back", { error: err });
     return null;
   }
 }

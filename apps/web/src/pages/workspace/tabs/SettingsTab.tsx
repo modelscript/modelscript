@@ -4,19 +4,9 @@ import Box from "@modelscript/editor/internal/Box";
 import { ActionList, Button, Dialog, Flash, Heading, Label, Text, TextInput, Textarea } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  createRepo,
-  createRepoWebhook,
-  deleteRepo,
-  deleteRepoWebhook,
-  getRepoWebhooks,
-  updateRepo,
-  type GitlabProject,
-  type RepoWebhookRecord,
-} from "../../../api";
+import { createRepo, deleteRepo, updateRepo, type GitlabProject } from "../../../api";
 import { getApiErrorMessage } from "../../../util/error";
 import { StyledBox } from "../styles";
-import { normalizeWebhookEvents } from "../utils";
 
 export interface SettingsTabProps {
   repo: GitlabProject;
@@ -24,30 +14,11 @@ export interface SettingsTabProps {
   onRepoUpdated?: ((patch: Partial<GitlabProject>) => void) | undefined;
 }
 
-type SettingsSection = "general" | "access" | "branches" | "tags" | "webhooks" | "pages";
+type SettingsSection = "general" | "access" | "branches" | "tags" | "pages";
 
 interface CollaboratorEntry {
   username: string;
   role: "Maintainer" | "Contributor" | "Viewer";
-}
-
-interface RepoWebhook {
-  id: number;
-  url: string;
-  events: string[] | string;
-  active: boolean;
-  createdAt?: string | undefined;
-}
-
-function toRepoWebhook(w: RepoWebhookRecord | RepoWebhook): RepoWebhook {
-  const rawCreatedAt = "createdAt" in w ? w.createdAt : (w as { created_at?: unknown }).created_at;
-  return {
-    id: w.id,
-    url: w.url,
-    events: normalizeWebhookEvents(w.events),
-    active: w.active !== undefined ? Boolean(w.active) : true,
-    createdAt: typeof rawCreatedAt === "string" ? rawCreatedAt : undefined,
-  };
 }
 
 interface ExtendedRepoFields {
@@ -87,11 +58,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
   const [tagPattern, setTagPattern] = useState("v*.*.*");
   const [requireSignedTags, setRequireSignedTags] = useState(true);
 
-  // Webhooks state
-  const [webhooks, setWebhooks] = useState<RepoWebhook[]>([]);
-  const [newWebhookUrl, setNewWebhookUrl] = useState("");
-  const [newWebhookEvents, setNewWebhookEvents] = useState("push,merge_request,simulation");
-
   // Pages state
   const [pagesBranch, setPagesBranch] = useState(repo.default_branch || "main");
   const [pagesEnabled, setPagesEnabled] = useState(Boolean(extendedRepo.pagesEnabled));
@@ -122,32 +88,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
         if (parsed.socialPreviewUrl !== undefined) setSocialPreviewUrl(parsed.socialPreviewUrl);
         if (parsed.defaultBranch) setDefaultBranch(parsed.defaultBranch);
         if (Array.isArray(parsed.collaborators)) setCollaborators(parsed.collaborators);
-        if (Array.isArray(parsed.webhooks)) {
-          setWebhooks(
-            parsed.webhooks.map((w: RepoWebhook) => ({
-              ...w,
-              events: normalizeWebhookEvents(w.events),
-            })),
-          );
-        }
       }
     } catch {
       // Ignore malformed local state
     }
   }, [storageKey]);
-
-  useEffect(() => {
-    if (activeSection !== "webhooks") return;
-    getRepoWebhooks(repoSlug)
-      .then((res) => {
-        if (Array.isArray(res?.webhooks)) {
-          setWebhooks(res.webhooks.map(toRepoWebhook));
-        }
-      })
-      .catch(() => {
-        // Keep local fallback webhooks
-      });
-  }, [activeSection, repoSlug]);
 
   const ensureLinkedAndUpdate = async (updates: Record<string, unknown>) => {
     try {
@@ -232,43 +177,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
     await saveRepoUpdates({ collaborators: next }, `Added ${trimmed} as ${newCollaboratorRole}.`);
   };
 
-  const handleAddWebhook = async () => {
-    const trimmedUrl = newWebhookUrl.trim();
-    if (!trimmedUrl) return;
-    const events = normalizeWebhookEvents(newWebhookEvents);
-    setSaveError(null);
-    try {
-      const created = await createRepoWebhook(repoSlug, { url: trimmedUrl, events, active: true }).catch(() => null);
-      const rawHook = created?.webhook || {
-        id: Date.now(),
-        url: trimmedUrl,
-        events,
-        active: true,
-      };
-      const hook: RepoWebhook = toRepoWebhook(rawHook);
-      const next = [...webhooks, hook];
-      setWebhooks(next);
-      persistLocalSettings({ webhooks: next });
-      setNewWebhookUrl("");
-      showSuccess("Webhook registered.");
-    } catch (err: unknown) {
-      setSaveError(getApiErrorMessage(err, "Failed to register webhook."));
-    }
-  };
-
-  const handleDeleteWebhook = async (webhookId: number) => {
-    setSaveError(null);
-    try {
-      await deleteRepoWebhook(repoSlug, webhookId).catch(() => {});
-      const next = webhooks.filter((w) => w.id !== webhookId);
-      setWebhooks(next);
-      persistLocalSettings({ webhooks: next });
-      showSuccess("Webhook removed.");
-    } catch (err: unknown) {
-      setSaveError(getApiErrorMessage(err, "Failed to remove webhook."));
-    }
-  };
-
   const publishedDocsUrl =
     typeof extendedRepo.pagesUrl === "string" && extendedRepo.pagesUrl.trim().length > 0
       ? extendedRepo.pagesUrl.trim()
@@ -289,9 +197,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
           </ActionList.Item>
           <ActionList.Item selected={activeSection === "tags"} onClick={() => setActiveSection("tags")}>
             Tags
-          </ActionList.Item>
-          <ActionList.Item selected={activeSection === "webhooks"} onClick={() => setActiveSection("webhooks")}>
-            Webhooks
           </ActionList.Item>
           <ActionList.Item selected={activeSection === "pages"} onClick={() => setActiveSection("pages")}>
             Pages
@@ -599,80 +504,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
                 />
                 <Text>Require cryptographic signature verification on release tags</Text>
               </label>
-            </Box>
-          </Box>
-        )}
-
-        {activeSection === "webhooks" && (
-          <Box>
-            <Heading
-              as="h2"
-              style={{
-                fontSize: "24px",
-                borderBottom: "1px solid var(--color-border-default)",
-                paddingBottom: "8px",
-                marginBottom: "16px",
-              }}
-            >
-              Webhooks
-            </Heading>
-            <Box display="flex" flexDirection="column" gap={3}>
-              <StyledBox p={3}>
-                <Text style={{ fontWeight: "bold", display: "block", marginBottom: "8px" }}>Add webhook</Text>
-                <Box display="flex" flexDirection="column" gap={2}>
-                  <TextInput
-                    placeholder="https://example.com/webhooks/modelscript"
-                    value={newWebhookUrl}
-                    onChange={(e) => setNewWebhookUrl(e.target.value)}
-                    block
-                  />
-                  <TextInput
-                    placeholder="Events (comma-separated: push,merge_request,simulation)"
-                    value={newWebhookEvents}
-                    onChange={(e) => setNewWebhookEvents(e.target.value)}
-                    block
-                  />
-                  <Box>
-                    <Button variant="primary" onClick={handleAddWebhook}>
-                      Add webhook
-                    </Button>
-                  </Box>
-                </Box>
-              </StyledBox>
-
-              <StyledBox>
-                {webhooks.length === 0 ? (
-                  <Box p={3}>
-                    <Text color="var(--color-fg-muted)">No webhooks configured for this repository yet.</Text>
-                  </Box>
-                ) : (
-                  webhooks.map((hook, idx) => {
-                    const eventList = normalizeWebhookEvents(hook.events);
-                    return (
-                      <Box
-                        key={hook.id}
-                        p={3}
-                        display="flex"
-                        justifyContent="space-between"
-                        alignItems="center"
-                        style={{
-                          borderBottom: idx < webhooks.length - 1 ? "1px solid var(--color-border-muted)" : undefined,
-                        }}
-                      >
-                        <Box>
-                          <Text style={{ fontWeight: "bold", display: "block" }}>{hook.url}</Text>
-                          <Text color="var(--color-fg-muted)" style={{ fontSize: "12px" }}>
-                            Events: {eventList.join(", ")}
-                          </Text>
-                        </Box>
-                        <Button size="small" variant="danger" onClick={() => handleDeleteWebhook(hook.id)}>
-                          Delete
-                        </Button>
-                      </Box>
-                    );
-                  })
-                )}
-              </StyledBox>
             </Box>
           </Box>
         )}

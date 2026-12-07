@@ -3,11 +3,20 @@
 import type { DynamicBindingConfig, GdtOverlayPayload } from "@modelscript/cad";
 import type {
   CadComponent,
+  CadParameterItem,
   CalloutPin3D,
   CameraTour,
   CommitAssemblyJointPayload,
+  CommitDeleteFacePayload,
   CommitDimensionPayload,
+  CommitEdgeBlendPayload,
   CommitFaceTagPayload,
+  CommitMatePayload,
+  CommitPatternPayload,
+  CommitPushPullPayload,
+  CommitShellPayload,
+  CommitSketchPayload,
+  FeatureTimelineEntry,
   GizmoCommitPayload,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
@@ -193,6 +202,34 @@ export interface Cad3DVisualizerSectionProps {
   handleCommitCadDimensionDelta?: ((payload: CommitDimensionPayload) => void) | undefined;
   handleCommitCadFaceTag?: ((payload: CommitFaceTagPayload) => void) | undefined;
   handleCommitCadAssemblyJoint?: ((payload: CommitAssemblyJointPayload) => void) | undefined;
+  handleCommitCadPushPull?: ((payload: CommitPushPullPayload) => void) | undefined;
+  handleCommitCadEdgeBlend?: ((payload: CommitEdgeBlendPayload) => void) | undefined;
+  handleCommitCadShell?: ((payload: CommitShellPayload) => void) | undefined;
+  handleCommitCadDeleteFace?: ((payload: CommitDeleteFacePayload) => void) | undefined;
+  handlePromoteStepToMsx?: (() => void) | undefined;
+  handleCommitCadSketch?: ((payload: CommitSketchPayload) => void) | undefined;
+  handleCommitCadPattern?: ((payload: CommitPatternPayload) => void) | undefined;
+  handleToggleSuppressCadFeature?: ((featureId: string) => void) | undefined;
+  handleEditCadFeature?: ((featureId: string) => void) | undefined;
+  cadParameters?: readonly CadParameterItem[] | undefined;
+  handleUpdateCadParameter?: ((name: string, value: number | boolean | string) => void) | undefined;
+  handleCommitCadMate?: ((payload: CommitMatePayload) => void) | undefined;
+  handleCommitCadHole?:
+    | ((payload: { diameter?: number | undefined; depth?: number | undefined; holeKind?: string | undefined }) => void)
+    | undefined;
+  handleCommitCadMirror?: ((plane: "XY" | "XZ" | "YZ") => void) | undefined;
+  handleCommitCadDraft?: ((angleDeg: number) => void) | undefined;
+  cadRollbackIndex?: number | undefined;
+  onChangeCadRollbackIndex?: ((index: number | undefined) => void) | undefined;
+  cadFeatureTree?:
+    | ReadonlyArray<{
+        id: string;
+        label: string;
+        op: string;
+        line: number;
+        suppressed?: boolean | undefined;
+      }>
+    | undefined;
   editorValue: string;
   editor: editor.ICodeEditor | null;
   editorRef: React.RefObject<editor.ICodeEditor | null>;
@@ -261,6 +298,8 @@ export interface Cad3DVisualizerSectionProps {
   onScadReset?: (() => void) | undefined;
   ensembleResult?: EnsembleResult | null | undefined;
   onSelectEnsembleTime?: ((time: number) => void) | undefined;
+  verificationOverlay?: React.ComponentProps<typeof CadViewerPanel>["verificationOverlay"];
+  ghostPoseSamples?: React.ComponentProps<typeof CadViewerPanel>["ghostPoseSamples"];
 }
 
 export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
@@ -309,6 +348,24 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   handleCommitCadDimensionDelta,
   handleCommitCadFaceTag,
   handleCommitCadAssemblyJoint,
+  handleCommitCadPushPull,
+  handleCommitCadEdgeBlend,
+  handleCommitCadShell,
+  handleCommitCadDeleteFace,
+  handlePromoteStepToMsx,
+  handleCommitCadSketch,
+  handleCommitCadPattern,
+  handleToggleSuppressCadFeature,
+  handleEditCadFeature,
+  cadParameters,
+  handleUpdateCadParameter,
+  handleCommitCadMate,
+  handleCommitCadHole,
+  handleCommitCadMirror,
+  handleCommitCadDraft,
+  cadRollbackIndex: controlledCadRollbackIndex,
+  onChangeCadRollbackIndex,
+  cadFeatureTree,
   editorValue,
   editor,
   editorRef,
@@ -362,6 +419,8 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onScadReset,
   ensembleResult,
   onSelectEnsembleTime,
+  verificationOverlay,
+  ghostPoseSamples,
 }) => {
   const hasCadVariableBindings = useEditorFeatureFlag("cad_variable_bindings");
   const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
@@ -449,6 +508,20 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
     [enqueueDiagramAction, handleCommitCadGizmoDelta, handleCommitPcbVrSource],
   );
 
+  const [localCadRollbackIndex, setLocalCadRollbackIndex] = useState<number | undefined>(undefined);
+  const cadRollbackIndex = controlledCadRollbackIndex ?? localCadRollbackIndex;
+  const setCadRollbackIndex = onChangeCadRollbackIndex ?? setLocalCadRollbackIndex;
+  const mappedFeatureTimeline = useMemo<FeatureTimelineEntry[] | undefined>(() => {
+    if (!cadFeatureTree || cadFeatureTree.length === 0) return undefined;
+    return cadFeatureTree.map((f) => ({
+      id: f.id,
+      name: f.label,
+      op: f.op,
+      line: f.line,
+      suppressed: f.suppressed,
+    }));
+  }, [cadFeatureTree]);
+
   return (
     <>
       {/* 3D CAD Viewer pane */}
@@ -519,6 +592,36 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onCommitDimensionDelta={handleCommitCadDimensionDelta}
               onCommitFaceTag={handleCommitCadFaceTag}
               onCommitAssemblyJoint={handleCommitCadAssemblyJoint}
+              onCommitPushPull={handleCommitCadPushPull}
+              onCommitEdgeBlend={handleCommitCadEdgeBlend}
+              onCommitShell={handleCommitCadShell}
+              onCommitDeleteFace={handleCommitCadDeleteFace}
+              onPromoteStepToMsx={handlePromoteStepToMsx}
+              onCommitSketch={handleCommitCadSketch}
+              onCommitPattern={handleCommitCadPattern}
+              onToggleSuppressFeature={handleToggleSuppressCadFeature}
+              onEditFeature={
+                handleEditCadFeature ??
+                ((featureId) => {
+                  const hit = mappedFeatureTimeline?.find((f) => f.id === featureId);
+                  if (hit) onRevealLine?.(hit.line, hit.name);
+                })
+              }
+              cadParameters={cadParameters}
+              onUpdateParameter={handleUpdateCadParameter}
+              onCommitMate={handleCommitCadMate}
+              onCommitHole={handleCommitCadHole}
+              onCommitMirror={handleCommitCadMirror}
+              onCommitDraft={handleCommitCadDraft}
+              featureTimeline={mappedFeatureTimeline}
+              rollbackIndex={cadRollbackIndex}
+              onChangeRollbackIndex={setCadRollbackIndex}
+              onSyncMassToModelica={(snippet) => {
+                if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(snippet).catch(() => {});
+                }
+              }}
+              isStepDocument={Boolean(activeFileName && /\.(step|stp)$/i.test(activeFileName))}
               sourceCode={editorValue}
               activeFileName={activeFileName}
               vtkBuffer={vtkBuffer ?? undefined}
@@ -576,11 +679,12 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onScadReset={onScadReset}
               ensembleTubes={visibleEnsembleTubes}
               ensembleTubeColorMode={ensembleTubeColorMode}
-              ghostPoseSamples={ensembleResult?.ghostPoseSamples}
+              ghostPoseSamples={ghostPoseSamples ?? ensembleResult?.ghostPoseSamples}
               ensembleStates={ensembleResult?.states}
               showEnsembleTubes={showEnsembleTubes}
-              showGhostPoses={showGhostPoses}
+              showGhostPoses={showGhostPoses || Boolean(ghostPoseSamples && ghostPoseSamples.length > 0)}
               onSelectEnsembleTime={onSelectEnsembleTime}
+              verificationOverlay={verificationOverlay}
               renderPartIcon={(comp, { dark }) => (
                 <CadPartIcon
                   partName={comp.name}

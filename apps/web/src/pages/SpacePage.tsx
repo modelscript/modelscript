@@ -17,11 +17,12 @@ import {
   PackageIcon,
   PlayIcon,
   PlusIcon,
+  SparkleIcon,
   StarFillIcon,
   StarIcon,
 } from "@primer/octicons-react";
 import { Button, CounterLabel, Label } from "@primer/react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import {
@@ -40,22 +41,34 @@ import {
   type SpaceChannelRecord,
   type SpaceDetailResponse,
   type SpaceEcoProposalRecord,
+  type SpaceIssueRecord,
   type SpaceMessageRecord,
   type SpacePageRecord,
 } from "../api";
 import { useAuth } from "../AuthContext";
 import { PostMarkdownContent } from "../components/post/PostMarkdownContent";
 import { useToast } from "../components/ToastContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
-import { SpaceCanvasTab } from "./space/SpaceCanvasTab";
-import { SpaceChangeControlTab } from "./space/SpaceChangeControlTab";
-import { SpaceCodeTab } from "./space/SpaceCodeTab";
-import { SpaceIssuesTab } from "./space/SpaceIssuesTab";
-import { SpacePackagesTab } from "./space/SpacePackagesTab";
-import { SpaceSettingsTab } from "./space/SpaceSettingsTab";
+import { SpacePhysicalAiAnchorCard } from "./space/SpacePhysicalAiAnchorCard";
 
-type SpaceTab = "overview" | "canvas" | "code" | "issues" | "chat" | "docs" | "changes" | "plm" | "repos" | "settings";
+const SpaceAiTab = React.lazy(() => import("./space/SpaceAiTab"));
+const SpaceCanvasTab = React.lazy(() => import("./space/SpaceCanvasTab").then((m) => ({ default: m.SpaceCanvasTab })));
+const SpaceChangeControlTab = React.lazy(() =>
+  import("./space/SpaceChangeControlTab").then((m) => ({ default: m.SpaceChangeControlTab })),
+);
+const SpaceCodeTab = React.lazy(() => import("./space/SpaceCodeTab").then((m) => ({ default: m.SpaceCodeTab })));
+const SpaceIssuesTab = React.lazy(() => import("./space/SpaceIssuesTab").then((m) => ({ default: m.SpaceIssuesTab })));
+const SpacePackagesTab = React.lazy(() =>
+  import("./space/SpacePackagesTab").then((m) => ({ default: m.SpacePackagesTab })),
+);
+const SpaceSettingsTab = React.lazy(() =>
+  import("./space/SpaceSettingsTab").then((m) => ({ default: m.SpaceSettingsTab })),
+);
+
+type SpaceTab =
+  "overview" | "ai" | "canvas" | "code" | "issues" | "chat" | "docs" | "changes" | "plm" | "repos" | "settings";
 
 const SpaceCockpitGrid = styled.div`
   display: grid;
@@ -66,7 +79,28 @@ const SpaceCockpitGrid = styled.div`
   box-sizing: border-box;
 
   @media (max-width: 900px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+`;
+
+const SpaceEmbeddedChatGrid = styled.div<{ $hasInspector?: boolean }>`
+  display: grid;
+  grid-template-columns: ${(props) => (props.$hasInspector ? "210px minmax(0, 1fr) 300px" : "210px minmax(0, 1fr)")};
+  min-height: 620px;
+  border-bottom: 1px solid var(--borderColor-default, var(--color-border));
+
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+`;
+
+const SpaceDocsGrid = styled.div`
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 560px;
+
+  @media (max-width: 860px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
@@ -76,6 +110,10 @@ const SpaceInspectorPanel = styled.aside`
   gap: 16px;
   position: sticky;
   top: 24px;
+
+  @media (max-width: 900px) {
+    position: static;
+  }
 `;
 
 const SpaceCardPanel = styled.div`
@@ -188,18 +226,29 @@ export const SpacePage: React.FC = () => {
   const spaceSlug = (params.spaceSlug || params.slug || "").replace(/^@+/, "");
 
   const { user } = useAuth();
+  const hasSpaceChat = useFeatureFlag("space_chat");
   const toast = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamsRef = useRef(searchParams);
+  useEffect(() => {
+    searchParamsRef.current = searchParams;
+  }, [searchParams]);
 
   const [detail, setDetail] = useState<SpaceDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const rawTabParam = (searchParams.get("tab") || "overview").toLowerCase();
+  const urlTabParam = searchParams.get("tab");
+  const defaultLandingTab =
+    typeof detail?.space?.settings?.["landingTab"] === "string"
+      ? String(detail.space.settings["landingTab"]).toLowerCase()
+      : "overview";
+  const rawTabParam = (urlTabParam || defaultLandingTab || "overview").toLowerCase();
   const tabParam: SpaceTab = rawTabParam === "plm" || rawTabParam === "pulls" ? "changes" : (rawTabParam as SpaceTab);
-  const activeTab: SpaceTab = [
+  const activeTabRaw: SpaceTab = [
     "overview",
+    "ai",
     "canvas",
     "code",
     "issues",
@@ -212,18 +261,24 @@ export const SpacePage: React.FC = () => {
   ].includes(tabParam)
     ? tabParam
     : "overview";
+  const activeTab: SpaceTab =
+    activeTabRaw === "settings" && detail && !detail.viewerState.canAdmin ? "overview" : activeTabRaw;
 
-  const setActiveTab = (tab: SpaceTab, extra?: Record<string, string>) => {
+  const handleTabChange = (tab: SpaceTab, extra?: Record<string, string>) => {
     const next: Record<string, string> = tab === "overview" ? {} : { tab };
     if (extra) Object.assign(next, extra);
     setSearchParams(next);
   };
+  const setActiveTab = handleTabChange;
 
   usePageTitle(detail ? `${detail.space.name} (@${detail.space.owner_namespace}/${detail.space.slug})` : "Space");
 
   // Chat state
+  const CHAT_HISTORY_LIMIT = 50;
   const [activeChannelSlug, setActiveChannelSlug] = useState<string>("general");
   const [messages, setMessages] = useState<SpaceMessageRecord[]>([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [sendingMsg, setSendingMsg] = useState(false);
   const [suggestions, setSuggestions] = useState<
@@ -232,6 +287,7 @@ export const SpacePage: React.FC = () => {
   const [inspectorTarget, setInspectorTarget] = useState<
     | { type: "doc"; doc: SpacePageRecord }
     | { type: "eco"; eco: SpaceEcoProposalRecord }
+    | { type: "issue"; issue: SpaceIssueRecord }
     | { type: "code"; language: string; code: string }
     | null
   >(null);
@@ -247,13 +303,99 @@ export const SpacePage: React.FC = () => {
   const [editDocContent, setEditDocContent] = useState("");
 
   // Packages tab state
-  const [packagesCount, setPackagesCount] = useState<number>(1);
+  const [packagesCount, setPackagesCount] = useState<number>(0);
 
   // Settings & Organizations state
   const [myOrgs, setMyOrgs] = useState<Organization[]>([]);
   const [showNewMenu, setShowNewMenu] = useState(false);
+  const newMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showNewMenu) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowNewMenu(false);
+      }
+    };
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (newMenuRef.current && !newMenuRef.current.contains(e.target as Node)) {
+        setShowNewMenu(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, [showNewMenu]);
 
   const wsRef = useRef<WebSocket | null>(null);
+
+  const visibleTabs = useMemo(() => {
+    const space = detail?.space;
+    const issuesList = detail?.issues || [];
+    const ecosList = detail?.ecos || [];
+    const channelsList = detail?.channels || [];
+    const pagesList = detail?.pages || [];
+    const membersList = detail?.members || [];
+    const canAdmin = Boolean(detail?.viewerState.canAdmin);
+
+    const allTabs: { id: SpaceTab; label: string; icon: React.ComponentType<{ size?: number }>; count?: number }[] = [
+      { id: "overview", label: "Overview", icon: BookIcon },
+      { id: "ai", label: "AI & RLVR", icon: SparkleIcon },
+      { id: "canvas", label: "Canvas", icon: PackageIcon },
+      { id: "code", label: "Code", icon: CodeIcon },
+      {
+        id: "issues",
+        label: "Issues",
+        icon: IssueOpenedIcon,
+        count: issuesList.filter((i) => i.status === "open").length,
+      },
+      { id: "changes", label: "Pull Requests", icon: GitPullRequestIcon, count: ecosList.length },
+      { id: "chat", label: "Channels", icon: CommentDiscussionIcon, count: channelsList.length },
+      { id: "docs", label: "Docs", icon: FileCodeIcon, count: pagesList.length },
+      { id: "repos", label: "Packages", icon: PackageIcon, count: packagesCount },
+      { id: "settings", label: "Settings", icon: GearIcon, count: membersList.length },
+    ];
+
+    const rawEnabled = space?.enabled_tabs;
+    const isLegacyPreset =
+      !Array.isArray(rawEnabled) ||
+      rawEnabled.length === 0 ||
+      rawEnabled.some((id) => id === "feed" || id === "articles" || id === "twins");
+
+    const enabledSet = new Set<string>(["overview"]);
+    if (Array.isArray(rawEnabled)) {
+      for (const rawId of rawEnabled) {
+        const lower = String(rawId).toLowerCase();
+        if (lower === "plm" || lower === "pulls") enabledSet.add("changes");
+        else if (lower === "packages") enabledSet.add("repos");
+        else enabledSet.add(lower);
+      }
+    }
+    if (isLegacyPreset) {
+      enabledSet.add("ai");
+      enabledSet.add("canvas");
+      enabledSet.add("code");
+      enabledSet.add("issues");
+      if (!Array.isArray(rawEnabled) || rawEnabled.length === 0) {
+        enabledSet.add("changes");
+        enabledSet.add("chat");
+        enabledSet.add("docs");
+        enabledSet.add("repos");
+      }
+    }
+    if (canAdmin) {
+      enabledSet.add("settings");
+    } else {
+      enabledSet.delete("settings");
+    }
+
+    return allTabs.filter((t) => enabledSet.has(t.id));
+  }, [detail, packagesCount]);
 
   const loadSpace = useCallback(async () => {
     if (!namespace || !spaceSlug) return;
@@ -262,14 +404,14 @@ export const SpacePage: React.FC = () => {
     try {
       const data = await getSpaceDetail(namespace, spaceSlug);
       setDetail(data);
-      const chParam = searchParams.get("channel");
+      const chParam = searchParamsRef.current.get("channel");
       if (chParam && data.channels.some((c) => c.slug === chParam)) {
         setActiveChannelSlug(chParam);
       } else if (data.channels.length > 0) {
         const gen = data.channels.find((c) => c.slug === "general") || data.channels[0]!;
         setActiveChannelSlug(gen.slug);
       }
-      const docParam = searchParams.get("doc");
+      const docParam = searchParamsRef.current.get("doc");
       if (docParam && data.pages.some((p) => p.slug === docParam)) {
         setSelectedDocSlug(docParam);
       } else if (data.pages.length > 0) {
@@ -280,7 +422,7 @@ export const SpacePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [namespace, spaceSlug, searchParams]);
+  }, [namespace, spaceSlug]);
 
   useEffect(() => {
     void loadSpace();
@@ -304,12 +446,44 @@ export const SpacePage: React.FC = () => {
   // Load messages when active channel changes
   useEffect(() => {
     if (!detailOwnerNamespace || !detailSpaceSlug || !activeChannelSlug) return;
-    void getSpaceChannelMessages(detailOwnerNamespace, detailSpaceSlug, activeChannelSlug)
+    setHasOlderMessages(false);
+    void getSpaceChannelMessages(detailOwnerNamespace, detailSpaceSlug, activeChannelSlug, {
+      limit: CHAT_HISTORY_LIMIT,
+    })
       .then((res) => {
         setMessages(res.messages);
+        setHasOlderMessages(res.messages.length >= CHAT_HISTORY_LIMIT);
       })
       .catch(() => {});
   }, [detailOwnerNamespace, detailSpaceSlug, activeChannelSlug]);
+
+  const handleLoadOlderMessages = async () => {
+    const oldestCreatedAt = messages[0]?.created_at;
+    if (!detailOwnerNamespace || !detailSpaceSlug || !activeChannelSlug || !oldestCreatedAt || loadingOlderMessages) {
+      return;
+    }
+    setLoadingOlderMessages(true);
+    try {
+      const res = await getSpaceChannelMessages(detailOwnerNamespace, detailSpaceSlug, activeChannelSlug, {
+        limit: CHAT_HISTORY_LIMIT,
+        before: messages[0]?.created_at,
+      });
+      const existingIds = new Set(messages.map((m) => m.id));
+      const older = res.messages.filter((m) => !existingIds.has(m.id));
+      if (older.length > 0) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const deduped = res.messages.filter((m) => !seen.has(m.id));
+          return deduped.length > 0 ? [...deduped, ...prev] : prev;
+        });
+      }
+      setHasOlderMessages(res.messages.length >= CHAT_HISTORY_LIMIT && older.length > 0);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to load older messages"));
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
 
   // Real-time WebSocket subscription for instant Slack-speed chat
   useEffect(() => {
@@ -456,7 +630,7 @@ export const SpacePage: React.FC = () => {
     }
   };
 
-  const handlePromoteMessage = async (messageId: string, targetType: "doc" | "eco") => {
+  const handlePromoteMessage = async (messageId: string, targetType: "doc" | "eco" | "issue") => {
     if (!detail || !user) return;
     try {
       const res = await promoteSpaceMessage(
@@ -475,6 +649,10 @@ export const SpacePage: React.FC = () => {
         setDetail((prev) => (prev ? { ...prev, ecos: [res.eco!, ...prev.ecos] } : prev));
         setInspectorTarget({ type: "eco", eco: res.eco });
         toast.success(`Promoted chat thread to PLM Change Order ECO-${res.eco.eco_number}`);
+      } else if (res.issue) {
+        setDetail((prev) => (prev ? { ...prev, issues: [res.issue!, ...(prev.issues || [])] } : prev));
+        setInspectorTarget({ type: "issue", issue: res.issue });
+        toast.success(`Promoted chat thread to Issue #${res.issue.issue_number}: ${res.issue.title}`);
       }
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, "Failed to promote message"));
@@ -573,6 +751,7 @@ export const SpacePage: React.FC = () => {
             alignItems: "center",
             gap: "16px",
             minHeight: "36px",
+            flexWrap: "wrap",
           }}
         >
           {/* Left: Avatar + Namespace / Slug + Badges */}
@@ -622,16 +801,16 @@ export const SpacePage: React.FC = () => {
               <Label variant="accent" sx={{ ml: 1 }}>
                 {preset.shortLabel}
               </Label>
-              <Label variant="secondary">{space.visibility === "public" ? "Public" : "Private"}</Label>
+              <Label variant="secondary">{space.visibility.charAt(0).toUpperCase() + space.visibility.slice(1)}</Label>
               <Label variant="secondary" sx={{ fontFamily: "var(--font-mono, monospace)" }}>
                 <GitBranchIcon size={12} style={{ marginRight: 4, verticalAlign: "text-bottom" }} />
-                main
+                {space.default_branch || "main"}
               </Label>
             </div>
           </div>
 
           {/* Right: Unified Action Toolbar (Always docked top-right, aligned with breadcrumb) */}
-          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexShrink: 0 }}>
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexShrink: 0, flexWrap: "wrap" }}>
             {/* Follow Button */}
             <Button
               size="small"
@@ -663,15 +842,17 @@ export const SpacePage: React.FC = () => {
             </Button>
 
             {/* Direct Chat / Sidenav Link */}
-            <Link
-              to={`/chat?space=${encodeURIComponent(`${space.owner_namespace}/${space.slug}`)}`}
-              title="⚡ Dock in Chat Sidenav"
-              style={{ textDecoration: "none" }}
-            >
-              <Button size="small" variant="default" leadingVisual={CommentDiscussionIcon}>
-                Chat
-              </Button>
-            </Link>
+            {hasSpaceChat && (
+              <Link
+                to={`/chat?space=${encodeURIComponent(`${space.owner_namespace}/${space.slug}`)}`}
+                title="⚡ Dock in Chat Sidenav"
+                style={{ textDecoration: "none" }}
+              >
+                <Button size="small" variant="default" leadingVisual={CommentDiscussionIcon}>
+                  Chat
+                </Button>
+              </Link>
+            )}
 
             {/* Direct VS Code Web Workbench / Studio Launcher */}
             <Button
@@ -690,7 +871,7 @@ export const SpacePage: React.FC = () => {
 
             {/* Single Unified Primary + New Dropdown */}
             {viewerState.canWrite && (
-              <div style={{ position: "relative" }}>
+              <div ref={newMenuRef} style={{ position: "relative" }}>
                 <Button
                   size="small"
                   variant="primary"
@@ -698,12 +879,15 @@ export const SpacePage: React.FC = () => {
                   onClick={() => setShowNewMenu((prev) => !prev)}
                   title="+ New"
                   aria-label="+ New"
+                  aria-expanded={showNewMenu}
+                  aria-haspopup="menu"
                 >
                   <span>New</span>
                   <span style={{ fontSize: "10px", marginLeft: "4px" }}>▾</span>
                 </Button>
                 {showNewMenu && (
                   <div
+                    role="menu"
                     style={{
                       position: "absolute",
                       top: "calc(100% + 4px)",
@@ -712,8 +896,8 @@ export const SpacePage: React.FC = () => {
                       minWidth: "185px",
                       padding: "4px",
                       borderRadius: "6px",
-                      border: "1px solid var(--color-border-default, var(--color-border))",
-                      background: "var(--color-canvas-overlay, var(--color-bg-primary))",
+                      border: "1px solid var(--borderColor-default, var(--color-border-default, var(--color-border)))",
+                      background: "var(--bgColor-default, var(--color-canvas-overlay, var(--color-bg-primary)))",
                       boxShadow: "var(--color-overlay-shadow, 0 4px 12px rgba(0, 0, 0, 0.15))",
                       display: "flex",
                       flexDirection: "column",
@@ -722,6 +906,7 @@ export const SpacePage: React.FC = () => {
                   >
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         setShowNewMenu(false);
                         setEditDocSlug("");
@@ -756,6 +941,7 @@ export const SpacePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         setShowNewMenu(false);
                         setActiveTab("issues");
@@ -785,6 +971,7 @@ export const SpacePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         setShowNewMenu(false);
                         setActiveTab("changes");
@@ -814,6 +1001,7 @@ export const SpacePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         setShowNewMenu(false);
                         setShowNewChannelInput(true);
@@ -844,6 +1032,7 @@ export const SpacePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         setShowNewMenu(false);
                         setActiveTab("repos");
@@ -908,24 +1097,7 @@ export const SpacePage: React.FC = () => {
 
         {/* Navigation Tabs */}
         <SpaceTabsNav>
-          {(
-            [
-              { id: "overview", label: "Overview", icon: BookIcon },
-              { id: "canvas", label: "Canvas", icon: PackageIcon },
-              { id: "code", label: "Code", icon: CodeIcon },
-              {
-                id: "issues",
-                label: "Issues",
-                icon: IssueOpenedIcon,
-                count: (detail?.issues || []).filter((i) => i.status === "open").length,
-              },
-              { id: "changes", label: "Pull Requests", icon: GitPullRequestIcon, count: ecos.length },
-              { id: "chat", label: "Channels", icon: CommentDiscussionIcon, count: channels.length },
-              { id: "docs", label: "Docs", icon: FileCodeIcon, count: pages.length },
-              { id: "repos", label: "Packages", icon: PackageIcon, count: packagesCount },
-              { id: "settings", label: "Settings", icon: GearIcon, count: members.length },
-            ] as { id: SpaceTab; label: string; icon: React.ComponentType<{ size?: number }>; count?: number }[]
-          ).map((t) => {
+          {visibleTabs.map((t) => {
             const isActive = activeTab === t.id || (t.id === "changes" && activeTab === "plm");
             const Icon = t.icon;
             return (
@@ -943,8 +1115,6 @@ export const SpacePage: React.FC = () => {
       {activeTab === "overview" && (
         <div
           style={{
-            maxWidth: "1280px",
-            margin: "0 auto",
             padding: "24px 20px 48px",
             width: "100%",
             boxSizing: "border-box",
@@ -1022,6 +1192,12 @@ export const SpacePage: React.FC = () => {
                   )}
                 </CockpitBoxBody>
               </CockpitBox>
+
+              <SpacePhysicalAiAnchorCard
+                namespace={space.owner_namespace}
+                slug={space.slug}
+                canWrite={viewerState.canWrite}
+              />
 
               {/* Baseline Verification Model Preview */}
               <CockpitBox>
@@ -1589,23 +1765,17 @@ export const SpacePage: React.FC = () => {
 
       {/* ── Tab 2: Real-Time Slack/Discord Chat with Split Artifact Drawer ── */}
       {activeTab === "chat" && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: inspectorTarget ? "210px 1fr 300px" : "210px 1fr",
-            minHeight: "620px",
-            borderBottom: "1px solid var(--color-border)",
-          }}
-        >
+        <SpaceEmbeddedChatGrid $hasInspector={Boolean(inspectorTarget)}>
           {/* Left Channel List */}
           <div
             style={{
-              borderRight: "1px solid var(--color-border)",
+              borderRight: "1px solid var(--borderColor-default, var(--color-border))",
               padding: "14px 10px",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              background: "var(--color-canvas-subtle, var(--ms-surface-hover))",
+              background: "var(--bgColor-muted, var(--color-canvas-subtle, var(--ms-surface-hover)))",
+              minWidth: 0,
             }}
           >
             <div>
@@ -1793,6 +1963,28 @@ export const SpacePage: React.FC = () => {
                 maxHeight: "480px",
               }}
             >
+              {hasOlderMessages && messages.length > 0 && (
+                <div style={{ display: "flex", justifyContent: "center", paddingBottom: "4px" }}>
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadOlderMessages()}
+                    disabled={loadingOlderMessages}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--color-border)",
+                      background: "var(--color-canvas-subtle, var(--ms-surface-hover))",
+                      color: "var(--color-text-secondary)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: loadingOlderMessages ? "wait" : "pointer",
+                    }}
+                  >
+                    {loadingOlderMessages ? "Loading older messages..." : "Load older messages"}
+                  </button>
+                </div>
+              )}
+
               {messages.map((m) => {
                 const isBot = m.sender_type !== "user";
                 const codeMatch = m.content.match(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/);
@@ -1802,8 +1994,13 @@ export const SpacePage: React.FC = () => {
                     style={{
                       padding: "10px 12px",
                       borderRadius: "10px",
-                      background: isBot ? "rgba(59, 130, 246, 0.08)" : "rgba(30, 41, 59, 0.35)",
-                      border: isBot ? "1px solid rgba(59, 130, 246, 0.3)" : "1px solid var(--color-border)",
+                      background: isBot
+                        ? "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.08))"
+                        : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                      border: isBot
+                        ? "1px solid var(--borderColor-accent-muted, rgba(59, 130, 246, 0.3))"
+                        : "1px solid var(--borderColor-default, var(--color-border))",
+                      color: "var(--fgColor-default, inherit)",
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
@@ -1828,7 +2025,7 @@ export const SpacePage: React.FC = () => {
                         <span style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>{m.created_at}</span>
                       </div>
 
-                      {user && (
+                      {user && viewerState.canWrite && (
                         <div style={{ display: "flex", gap: "6px" }}>
                           <button
                             type="button"
@@ -1861,6 +2058,22 @@ export const SpacePage: React.FC = () => {
                             }}
                           >
                             🔗 → PLM ECO
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePromoteMessage(m.id, "issue")}
+                            title="Promote thread to Engineering Issue (ECR)"
+                            style={{
+                              padding: "2px 7px",
+                              borderRadius: "5px",
+                              border: "1px solid var(--color-border)",
+                              background: "transparent",
+                              color: "var(--color-text-muted)",
+                              fontSize: "11px",
+                              cursor: "pointer",
+                            }}
+                          >
+                            🐛 → Issue
                           </button>
                         </div>
                       )}
@@ -1934,7 +2147,9 @@ export const SpacePage: React.FC = () => {
                         ✓ Promoted to{" "}
                         {m.promoted_target_type === "doc"
                           ? `Living Doc (docs/${m.promoted_target_id}.md)`
-                          : `PLM Change Order (ECO-${m.promoted_target_id})`}
+                          : m.promoted_target_type === "issue"
+                            ? `Engineering Issue (#${m.promoted_target_id})`
+                            : `PLM Change Order (ECO-${m.promoted_target_id})`}
                       </div>
                     )}
 
@@ -2025,11 +2240,12 @@ export const SpacePage: React.FC = () => {
                   onChange={(e) => handleChatInputChange(e.target.value)}
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     padding: "10px 14px",
                     borderRadius: "8px",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--ms-bg, #090d16)",
-                    color: "inherit",
+                    border: "1px solid var(--borderColor-default, var(--color-border))",
+                    background: "var(--bgColor-default, var(--ms-bg))",
+                    color: "var(--fgColor-default, inherit)",
                     fontSize: "13.5px",
                   }}
                 />
@@ -2144,6 +2360,37 @@ export const SpacePage: React.FC = () => {
                 </div>
               )}
 
+              {inspectorTarget.type === "issue" && (
+                <div>
+                  <h4 style={{ margin: "0 0 4px" }}>
+                    #{inspectorTarget.issue.issue_number}: {inspectorTarget.issue.title}
+                  </h4>
+                  <div style={{ fontSize: "12px", color: "var(--color-attention-fg, #9a6700)", marginBottom: "8px" }}>
+                    Status: {inspectorTarget.issue.status.toUpperCase()} • Severity: {inspectorTarget.issue.severity}
+                  </div>
+                  <div style={{ fontSize: "12.5px", whiteSpace: "pre-wrap", color: "var(--color-text-secondary)" }}>
+                    {inspectorTarget.issue.description}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange("issues")}
+                    style={{
+                      marginTop: "12px",
+                      padding: "6px 12px",
+                      borderRadius: "6px",
+                      border: "none",
+                      background: "var(--ms-brand)",
+                      color: "#fff",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Open in Issues Tab ↗
+                  </button>
+                </div>
+              )}
+
               {inspectorTarget.type === "code" && (
                 <div>
                   <h4 style={{ margin: "0 0 6px" }}>Executable Model Snippet ({inspectorTarget.language})</h4>
@@ -2180,17 +2427,18 @@ export const SpacePage: React.FC = () => {
               )}
             </div>
           )}
-        </div>
+        </SpaceEmbeddedChatGrid>
       )}
 
       {/* ── Tab 3: Living Docs (CMS / SharePoint / Confluence Replacement) ── */}
       {activeTab === "docs" && (
-        <div style={{ display: "grid", gridTemplateColumns: "240px 1fr", minHeight: "560px" }}>
+        <SpaceDocsGrid>
           <div
             style={{
-              borderRight: "1px solid var(--color-border)",
+              borderRight: "1px solid var(--borderColor-default, var(--color-border))",
               padding: "16px 12px",
-              background: "var(--color-canvas-subtle, var(--ms-surface-hover))",
+              background: "var(--bgColor-muted, var(--color-canvas-subtle, var(--ms-surface-hover)))",
+              minWidth: 0,
             }}
           >
             <div
@@ -2262,11 +2510,17 @@ export const SpacePage: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ padding: "24px" }}>
+          <div style={{ padding: "24px", minWidth: 0 }}>
             {isEditingDoc ? (
               <form onSubmit={handleSaveDoc} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 <h3 style={{ margin: 0 }}>Commit Living Doc to Space Git Vault</h3>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                    gap: "12px",
+                  }}
+                >
                   <input
                     type="text"
                     required
@@ -2276,9 +2530,10 @@ export const SpacePage: React.FC = () => {
                     style={{
                       padding: "8px 12px",
                       borderRadius: "8px",
-                      border: "1px solid var(--color-border)",
-                      background: "var(--ms-bg)",
-                      color: "inherit",
+                      border: "1px solid var(--borderColor-default, var(--color-border))",
+                      background: "var(--bgColor-default, var(--ms-bg))",
+                      color: "var(--fgColor-default, inherit)",
+                      minWidth: 0,
                     }}
                   />
                   <input
@@ -2290,9 +2545,10 @@ export const SpacePage: React.FC = () => {
                     style={{
                       padding: "8px 12px",
                       borderRadius: "8px",
-                      border: "1px solid var(--color-border)",
-                      background: "var(--ms-bg)",
-                      color: "inherit",
+                      border: "1px solid var(--borderColor-default, var(--color-border))",
+                      background: "var(--bgColor-default, var(--ms-bg))",
+                      color: "var(--fgColor-default, inherit)",
+                      minWidth: 0,
                     }}
                   />
                 </div>
@@ -2303,9 +2559,9 @@ export const SpacePage: React.FC = () => {
                   style={{
                     padding: "12px",
                     borderRadius: "8px",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--ms-bg, #090d16)",
-                    color: "inherit",
+                    border: "1px solid var(--borderColor-default, var(--color-border))",
+                    background: "var(--bgColor-default, var(--ms-bg))",
+                    color: "var(--fgColor-default, inherit)",
                     fontFamily: "monospace",
                     fontSize: "13px",
                   }}
@@ -2406,108 +2662,134 @@ export const SpacePage: React.FC = () => {
               <p>No Living Docs yet.</p>
             )}
           </div>
-        </div>
+        </SpaceDocsGrid>
       )}
 
-      {/* ── Tab: Issues & Problem Reports (ECR) ── */}
-      {activeTab === "issues" && (
-        <SpaceIssuesTab
-          detail={detail}
-          viewerState={viewerState}
-          user={user}
-          onIssueCreated={(_issue, issues) => {
-            setDetail((prev) => (prev ? { ...prev, issues } : prev));
-          }}
-          onIssueUpdated={(_issue, issues) => {
-            setDetail((prev) => (prev ? { ...prev, issues } : prev));
-          }}
-        />
-      )}
+      {/* ── Lazy-Loaded Engineering Tabs ── */}
+      <Suspense
+        fallback={
+          <div style={{ padding: "48px", display: "flex", justifyContent: "center" }}>
+            <Spinner />
+          </div>
+        }
+      >
+        {/* ── Tab: AI, Datasets & RLVR ── */}
+        {activeTab === "ai" && (
+          <div
+            style={{
+              padding: "20px 24px 48px",
+              width: "100%",
+              boxSizing: "border-box",
+            }}
+          >
+            <SpaceAiTab
+              space={detail.space}
+              viewerState={detail.viewerState}
+              onOpenIssuesTab={() => handleTabChange("issues")}
+            />
+          </div>
+        )}
 
-      {/* ── Tab 4: Change Control & Pull Requests (Formerly PLM) ── */}
-      {(activeTab === "changes" || activeTab === "plm") && (
-        <SpaceChangeControlTab
-          detail={detail}
-          viewerState={viewerState}
-          user={user}
-          onEcoCreated={(_eco, ecos) => {
-            setDetail((prev) => (prev ? { ...prev, ecos } : prev));
-          }}
-          onEcoReviewed={(_eco, ecos) => {
-            setDetail((prev) => (prev ? { ...prev, ecos } : prev));
-          }}
-        />
-      )}
-
-      {/* ── Tab: Code & Git Vault Explorer ── */}
-      {activeTab === "code" && (
-        <div
-          style={{
-            maxWidth: "1520px",
-            margin: "0 auto",
-            padding: "0 20px 48px",
-            width: "100%",
-            boxSizing: "border-box",
-          }}
-        >
-          <SpaceCodeTab detail={detail} viewerState={viewerState} />
-        </div>
-      )}
-
-      {/* ── Tab 5: Repositories, PDM & Packages ── */}
-      {activeTab === "canvas" && (
-        <div
-          style={{
-            maxWidth: "1280px",
-            margin: "0 auto",
-            padding: "16px 24px 48px",
-            width: "100%",
-            boxSizing: "border-box",
-          }}
-        >
-          <SpaceCanvasTab spaceSlug={detail?.space.slug || spaceSlug || "default"} spaceName={detail?.space.name} />
-        </div>
-      )}
-
-      {activeTab === "repos" && (
-        <div
-          style={{
-            maxWidth: "1280px",
-            margin: "0 auto",
-            padding: "0 0 48px",
-            width: "100%",
-            boxSizing: "border-box",
-          }}
-        >
-          <SpacePackagesTab detail={detail} viewerState={viewerState} onCountUpdated={(c) => setPackagesCount(c)} />
-        </div>
-      )}
-
-      {/* ── Tab 6: Space Settings (Two-Column Layout) ── */}
-      {activeTab === "settings" && (
-        <div
-          style={{
-            padding: "24px 28px 48px",
-            width: "100%",
-            maxWidth: "1280px",
-            margin: "0 auto",
-            boxSizing: "border-box",
-          }}
-        >
-          <SpaceSettingsTab
+        {/* ── Tab: Issues & Problem Reports (ECR) ── */}
+        {activeTab === "issues" && (
+          <SpaceIssuesTab
             detail={detail}
             viewerState={viewerState}
-            myOrgs={myOrgs}
-            onSpaceUpdated={(updated) => {
-              setDetail((prev) => (prev ? { ...prev, space: updated } : prev));
+            user={user}
+            onIssueCreated={(_issue, issues) => {
+              setDetail((prev) => (prev ? { ...prev, issues } : prev));
             }}
-            onMembersUpdated={(updatedMembers) => {
-              setDetail((prev) => (prev ? { ...prev, members: updatedMembers } : prev));
+            onIssueUpdated={(_issue, issues) => {
+              setDetail((prev) => (prev ? { ...prev, issues } : prev));
             }}
-            onRefresh={loadSpace}
           />
-        </div>
-      )}
+        )}
+
+        {/* ── Tab 4: Change Control & Pull Requests (Formerly PLM) ── */}
+        {(activeTab === "changes" || activeTab === "plm") && (
+          <SpaceChangeControlTab
+            detail={detail}
+            viewerState={viewerState}
+            user={user}
+            onEcoCreated={(_eco, ecos) => {
+              setDetail((prev) => (prev ? { ...prev, ecos } : prev));
+            }}
+            onEcoReviewed={(_eco, ecos) => {
+              setDetail((prev) => (prev ? { ...prev, ecos } : prev));
+            }}
+          />
+        )}
+
+        {/* ── Tab: Code & Git Vault Explorer ── */}
+        {activeTab === "code" && (
+          <div
+            style={{
+              maxWidth: "1520px",
+              margin: "0 auto",
+              padding: "0 20px 48px",
+              width: "100%",
+              boxSizing: "border-box",
+            }}
+          >
+            <SpaceCodeTab detail={detail} viewerState={viewerState} />
+          </div>
+        )}
+
+        {/* ── Tab 5: Repositories, PDM & Packages ── */}
+        {activeTab === "canvas" && (
+          <div
+            style={{
+              padding: "16px 24px 48px",
+              width: "100%",
+              boxSizing: "border-box",
+            }}
+          >
+            <SpaceCanvasTab
+              spaceSlug={detail?.space.slug || spaceSlug || "default"}
+              spaceName={detail?.space.name}
+              viewerState={viewerState}
+            />
+          </div>
+        )}
+
+        {activeTab === "repos" && (
+          <div
+            style={{
+              padding: "0 0 48px",
+              width: "100%",
+              boxSizing: "border-box",
+            }}
+          >
+            <SpacePackagesTab detail={detail} viewerState={viewerState} onCountUpdated={(c) => setPackagesCount(c)} />
+          </div>
+        )}
+
+        {/* ── Tab 6: Space Settings (Two-Column Layout) ── */}
+        {activeTab === "settings" && viewerState.canAdmin && (
+          <div
+            style={{
+              padding: "24px 28px 48px",
+              width: "100%",
+              maxWidth: "1280px",
+              margin: "0 auto",
+              boxSizing: "border-box",
+            }}
+          >
+            <SpaceSettingsTab
+              detail={detail}
+              viewerState={viewerState}
+              myOrgs={myOrgs}
+              onSpaceUpdated={(updated) => {
+                setDetail((prev) => (prev ? { ...prev, space: updated } : prev));
+              }}
+              onMembersUpdated={(updatedMembers) => {
+                setDetail((prev) => (prev ? { ...prev, members: updatedMembers } : prev));
+              }}
+              onRefresh={loadSpace}
+            />
+          </div>
+        )}
+      </Suspense>
     </div>
   );
 };

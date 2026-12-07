@@ -51,6 +51,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export type HumanitiesAction = "chronology" | "harris" | "stemma" | "standoff" | "quant";
@@ -984,8 +985,12 @@ export const HumanitiesCommand: CommandModule<Record<string, unknown>, Record<st
         process.exitCode = result.exitCode;
       }
     } catch (err: unknown) {
-      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        exitCode: 1,
+        code: "HUMANITIES_ERROR",
+        cause: err,
+      });
     }
   },
 };

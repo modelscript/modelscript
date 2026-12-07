@@ -126,27 +126,16 @@ export default function ComposeBox(props: ComposeBoxProps) {
     setShowCodeSnippetModal(true);
   }, []);
 
-  const [postVisibility, setPostVisibility] = useState<"public" | "unlisted" | "followers" | "direct">(() => {
-    const dv = user?.default_post_visibility;
-    if (dv === "public" || dv === "unlisted" || dv === "followers" || dv === "direct") {
-      return dv;
-    }
-    return "public";
-  });
-  const [replyVisibility, setReplyVisibility] = useState<"everyone" | "following" | "mentioned">(() => {
-    const dv = user?.default_post_visibility;
-    if (dv === "followers") return "following";
-    if (dv === "direct") return "mentioned";
-    return "everyone";
-  });
+  const coercePostVisibility = (dv?: string | null): "public" | "unlisted" =>
+    dv === "unlisted" ? "unlisted" : "public";
+
+  const [postVisibility, setPostVisibility] = useState<"public" | "unlisted">(() =>
+    coercePostVisibility(user?.default_post_visibility),
+  );
+  const [replyVisibility, setReplyVisibility] = useState<"everyone" | "following" | "mentioned">("everyone");
 
   useEffect(() => {
-    const dv = user?.default_post_visibility;
-    if (dv === "public" || dv === "unlisted" || dv === "followers" || dv === "direct") {
-      setPostVisibility(dv);
-      if (dv === "followers") setReplyVisibility("following");
-      else if (dv === "direct") setReplyVisibility("mentioned");
-    }
+    setPostVisibility(coercePostVisibility(user?.default_post_visibility));
   }, [user?.default_post_visibility]);
 
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);

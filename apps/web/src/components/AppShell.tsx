@@ -44,10 +44,32 @@ const ComposeModal = React.lazy(() => import("./compose-modal"));
 const DevModeBar = React.lazy(() => import("./DevModeBar"));
 const DevFlagsModal = React.lazy(() => import("./DevFlagsModal").then((m) => ({ default: m.DevFlagsModal })));
 
+const SkipLink = styled.a`
+  position: fixed;
+  top: -120px;
+  left: 12px;
+  z-index: 10000;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--ms-brand, #0969da);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+
+  &:focus {
+    top: 12px;
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+`;
+
 const ShellContainer = styled.div<{ $hasGuestBanner?: boolean | undefined; $isChatLayout?: boolean | undefined }>`
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
+  width: 100%;
   min-height: 100vh;
   min-height: 100dvh;
   ${(props) =>
@@ -78,8 +100,8 @@ const ShellContainer = styled.div<{ $hasGuestBanner?: boolean | undefined; $isCh
 const ContentWrapper = styled.div<{ $isFullScreenLayout?: boolean | undefined; $isChatLayout?: boolean | undefined }>`
   display: flex;
   width: 100%;
-  max-width: ${(props) => (props.$isFullScreenLayout ? "100%" : "1410px")};
-  justify-content: center;
+  max-width: 100%;
+  justify-content: flex-start;
   ${(props) =>
     props.$isChatLayout
       ? `
@@ -92,20 +114,41 @@ const ContentWrapper = styled.div<{ $isFullScreenLayout?: boolean | undefined; $
       : ""}
 `;
 
-/* Fixed basis (not flex: 1) so the sidebar sits at the same x-position on every
-   route, regardless of how wide the main column is. Sidebar itself is 272px
-   (76px rail at <=1280px), right-aligned in this column. */
+/* Pin the sidebar flush-left across all routes so navigation never shifts horizontally
+   between centered reading routes and full-width workspace routes (272px, 76px rail at <=1280px). */
 const SidebarWrapper = styled.div`
-  flex: 0 0 320px;
+  flex: 0 0 272px;
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  border-right: 1px solid var(--color-border);
 
   @media (max-width: 1280px) {
-    flex-basis: auto;
+    flex: 0 0 76px;
   }
 
   @media (max-width: 767px) {
     display: none;
+  }
+`;
+
+const WorkspaceArea = styled.div<{ $isFullScreenLayout?: boolean | undefined; $isChatLayout?: boolean | undefined }>`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: ${(props) => (props.$isFullScreenLayout ? "flex-start" : "center")};
+  padding: ${(props) => (props.$isFullScreenLayout ? "0" : "0 16px")};
+  box-sizing: border-box;
+  ${(props) =>
+    props.$isChatLayout
+      ? `
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  `
+      : ""}
+
+  @media (max-width: 767px) {
+    padding: 0;
   }
 `;
 
@@ -142,10 +185,9 @@ const MainColumn = styled.main<{
         : props.$isWideLayout
           ? "1091px"
           : "740px"};
-  margin-right: ${(props) => (props.$isInspectorLayout && !props.$isFullScreenLayout ? "24px" : "0px")};
   min-width: 0;
-  border-left: 1px solid var(--color-border);
-  border-right: 1px solid var(--color-border);
+  border-left: ${(props) => (props.$isFullScreenLayout ? "none" : "1px solid var(--color-border)")};
+  border-right: ${(props) => (props.$isFullScreenLayout ? "none" : "1px solid var(--color-border)")};
   min-height: calc(100vh - var(--dev-header-height, 0px));
   min-height: calc(100dvh - var(--dev-header-height, 0px));
   height: ${(props) =>
@@ -524,11 +566,10 @@ const AppShell: React.FC = () => {
 
   const isMlArenaRoute = isMlArenaPathname(location.pathname);
 
-  // Make wide layout for /settings/*, /admin/*, /inbox, /notifications, /bookmarks, /packages/* detail pages, ML & Arena hubs, and Spaces environment (no right rail, spans exactly across main + right rail width: 1066px inside 1410px centered container)
+  // Make wide layout for /settings/*, /admin/*, /notifications, /bookmarks, /packages/* detail pages, ML & Arena hubs, and Spaces environment (no right rail, spans exactly across main + right rail width: 1066px inside 1410px centered container)
   const isWideLayout =
     location.pathname.startsWith("/settings") ||
     location.pathname.startsWith("/admin") ||
-    location.pathname.startsWith("/inbox") ||
     location.pathname.startsWith("/notifications") ||
     location.pathname.startsWith("/bookmarks") ||
     isMlArenaRoute ||
@@ -559,9 +600,23 @@ const AppShell: React.FC = () => {
   // Make workbench layout only for multi-section Articles on /status/:id
   const isInspectorLayout = location.pathname.includes("/status/") && isNotebookInspector;
 
-  // Make full screen layout for /repos/* detail pages
+  // Make full-width workspace layout for repos, packages, references/sources, Spaces/Chat, ML & Arena, Studio, Wiki, Q&A, Jobs/HPC, Admin, Inbox/Notifications, and notebook inspector
   const isFullScreenLayout =
-    location.pathname.startsWith("/repos") && location.pathname !== "/repos" && location.pathname !== "/repos/";
+    location.pathname.startsWith("/repos") ||
+    location.pathname.startsWith("/packages") ||
+    location.pathname.startsWith("/references") ||
+    location.pathname.startsWith("/sources") ||
+    isSpaceRoute ||
+    isMlArenaRoute ||
+    location.pathname.startsWith("/studio") ||
+    location.pathname.startsWith("/wiki") ||
+    location.pathname.startsWith("/qa") ||
+    location.pathname.startsWith("/jobs") ||
+    location.pathname.startsWith("/hpc") ||
+    location.pathname.startsWith("/admin") ||
+    location.pathname.startsWith("/notifications") ||
+    location.pathname.startsWith("/bookmarks") ||
+    isInspectorLayout;
 
   const isChatLayout = location.pathname.startsWith("/chat");
 
@@ -751,32 +806,37 @@ const AppShell: React.FC = () => {
           </ErrorBoundary>
         ) : (
           <>
+            <SkipLink href="#main-content">Skip to main content</SkipLink>
             <ShellContainer $hasGuestBanner={hasGuestBanner} $isChatLayout={isChatLayout}>
               <ContentWrapper $isFullScreenLayout={isFullScreenLayout} $isChatLayout={isChatLayout}>
                 <SidebarWrapper>
                   <Sidebar onPostClick={() => setIsComposeOpen(true)} />
                 </SidebarWrapper>
-                <MainColumn
-                  $isWideLayout={isWideLayout}
-                  $isFullScreenLayout={isFullScreenLayout}
-                  $isInspectorLayout={isInspectorLayout}
-                  $isChatLayout={isChatLayout}
-                >
-                  {isMlArenaRoute && !isChatLayout && <MlArenaNavHeader />}
-                  <ErrorBoundary>
-                    <Outlet context={{ openCompose: handleOpenComposeContext }} />
-                  </ErrorBoundary>
-                </MainColumn>
-                {showsRightPanel && (
-                  <RightPanelWrapper data-tour-id="tour-right-panel">
-                    <RightPanel
-                      clusterInfo={clusterStatus}
-                      onOpenCommandPalette={() => {
-                        window.dispatchEvent(new CustomEvent("modelscript:open-command-palette"));
-                      }}
-                    />
-                  </RightPanelWrapper>
-                )}
+                <WorkspaceArea $isFullScreenLayout={isFullScreenLayout} $isChatLayout={isChatLayout}>
+                  <MainColumn
+                    id="main-content"
+                    tabIndex={-1}
+                    $isWideLayout={isWideLayout}
+                    $isFullScreenLayout={isFullScreenLayout}
+                    $isInspectorLayout={isInspectorLayout}
+                    $isChatLayout={isChatLayout}
+                  >
+                    {isMlArenaRoute && !isChatLayout && <MlArenaNavHeader />}
+                    <ErrorBoundary>
+                      <Outlet context={{ openCompose: handleOpenComposeContext }} />
+                    </ErrorBoundary>
+                  </MainColumn>
+                  {showsRightPanel && (
+                    <RightPanelWrapper data-tour-id="tour-right-panel">
+                      <RightPanel
+                        clusterInfo={clusterStatus}
+                        onOpenCommandPalette={() => {
+                          window.dispatchEvent(new CustomEvent("modelscript:open-command-palette"));
+                        }}
+                      />
+                    </RightPanelWrapper>
+                  )}
+                </WorkspaceArea>
               </ContentWrapper>
             </ShellContainer>
 
@@ -847,11 +907,12 @@ const AppShell: React.FC = () => {
               {hasSocial && (
                 <BottomBarButton
                   $active={
-                    location.pathname === "/inbox" ||
                     location.pathname === "/notifications" ||
-                    location.pathname === "/bookmarks"
+                    location.pathname.startsWith("/notifications/") ||
+                    location.pathname === "/bookmarks" ||
+                    location.pathname.startsWith("/bookmarks/")
                   }
-                  onClick={() => handleNavWithScroll(user ? "/inbox" : "/login")}
+                  onClick={() => handleNavWithScroll(user ? "/notifications" : "/login")}
                   style={{ position: "relative" }}
                   aria-label={unreadCount > 0 ? `Inbox (${unreadCount} unread)` : "Inbox"}
                 >

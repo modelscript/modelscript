@@ -10,6 +10,7 @@
     "build": "tsx scripts/build-docs.ts",
     "build:editor": "NODE_ENV=production NODE_OPTIONS='--max-old-space-size=6144' DOCS_EDITOR_OUT_DIR=${DOCS_EDITOR_OUT_DIR:-.cache/docs-editor} vite build --config vite.editor.config.ts",
     "build:pdf": "tsx scripts/generate-pdf.ts",
+    "capture:lang-thumbs": "tsx scripts/capture-lang-thumbs.ts",
     "check": "tsx scripts/gen-cli-data.ts --check && tsx scripts/gen-lint-rules.ts --check && tsx scripts/gen-language-data.ts --check && tsx scripts/gen-language-examples.ts --check && tsx scripts/gen-benchmark-data.ts --check && tsx scripts/gen-mcp-data.ts --check && tsx scripts/gen-llms-txt.ts --check && tsx scripts/gen-og.ts --check && tsx scripts/check-docs.ts && tsx scripts/check-blog.ts",
     "check:blog": "tsx scripts/check-blog.ts",
     "clean": "rimraf docs/.vitepress/dist",

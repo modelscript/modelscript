@@ -40,11 +40,12 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { NodeFileSystem } from "../util/filesystem.js";
+import { ensureModelicaParser, getModelicaParser } from "../util/parser-bootstrap.js";
 import { Profiler } from "../util/timing.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 interface VerifyArgs {
   target?: string | undefined;
@@ -396,9 +397,11 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
     if (args.compileCommands) {
       const ccPath = path.resolve(process.cwd(), args.compileCommands);
       if (!fs.existsSync(ccPath)) {
-        console.error(`Error: compile_commands.json not found: ${ccPath}`);
-        process.exitCode = 1;
-        return;
+        throw new CliError(`Error: compile_commands.json not found: ${ccPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+          details: { path: ccPath },
+        });
       }
       const { parseCompileCommands, resolveCompileCommandsTargets } = await import("@modelscript/c");
       const entries = parseCompileCommands(fs.readFileSync(ccPath, "utf-8"));
@@ -455,9 +458,11 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
       for (const p of paths) {
         const resolved = path.resolve(process.cwd(), p);
         if (!fs.existsSync(resolved)) {
-          console.error(`Error: File not found: ${resolved}`);
-          process.exitCode = 1;
-          return;
+          throw new CliError(`Error: File not found: ${resolved}`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+            details: { path: resolved },
+          });
         }
         collectAuditFiles(resolved);
       }
@@ -469,7 +474,7 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
 
         const source = fs.readFileSync(resolved, "utf-8");
         if (langId === "modelica") {
-          if (!moParser) moParser = (await createWasmParser(modelicaWasmPath)).parser;
+          if (!moParser) moParser = (await getModelicaParser()).parser;
           const ws = createModelicaWorkspaceIndex();
           const tree = moParser.parse(source);
           if (tree) {
@@ -646,16 +651,18 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
     // Mode A: Relational kernel equivalence (--equiv refFile targetFile [--eps 1e-4])
     if (args.equiv) {
       if (paths.length !== 2) {
-        console.error("Error: --equiv requires exactly 2 input files (reference and target).");
-        process.exitCode = 1;
-        return;
+        throw new CliError("Error: --equiv requires exactly 2 input files (reference and target).", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const refPath = path.resolve(process.cwd(), paths[0] ?? "");
       const targetPath = path.resolve(process.cwd(), paths[1] ?? "");
       if (!fs.existsSync(refPath) || !fs.existsSync(targetPath)) {
-        console.error(`Error: --equiv input file not found.`);
-        process.exitCode = 1;
-        return;
+        throw new CliError("Error: --equiv input file not found.", {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       const refSrc = fs.readFileSync(refPath, "utf-8");
       const targetSrc = fs.readFileSync(targetPath, "utf-8");
@@ -708,23 +715,32 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
     // Mode B: Closed-loop controller + plant verification (--closed-loop plant.mo|plant.mdl controller.c)
     if (args.closedLoop) {
       if (paths.length < 2) {
-        console.error("Error: --closed-loop requires a Modelica/Simulink plant (.mo/.mdl) and a controller.");
-        process.exitCode = 1;
-        return;
+        throw new CliError("Error: --closed-loop requires a Modelica/Simulink plant (.mo/.mdl) and a controller.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const resolvedFiles = paths.map((p) => {
         const abs = path.resolve(process.cwd(), p);
-        if (!fs.existsSync(abs)) throw new Error(`File not found: ${abs}`);
+        if (!fs.existsSync(abs)) {
+          throw new CliError(`File not found: ${abs}`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+            details: { path: abs },
+          });
+        }
         return { rel: p, abs, ext: path.extname(abs).toLowerCase(), source: fs.readFileSync(abs, "utf-8") };
       });
       const plantFile = resolvedFiles.find((f) => f.ext === ".mo" || f.ext === ".mdl");
       const ctrlFile = resolvedFiles.find((f) => f !== plantFile);
       if (!plantFile || !ctrlFile) {
-        console.error(
+        throw new CliError(
           "Error: --closed-loop requires one .mo/.mdl plant file and one controller (.c/.f90/.lus/.st) file.",
+          {
+            exitCode: 1,
+            code: "INVALID_ARGUMENTS",
+          },
         );
-        process.exitCode = 1;
-        return;
       }
 
       let closedLoopInput: import("@modelscript/formal").ClosedLoopVerificationInput;
@@ -815,9 +831,11 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
       for (const p of paths) {
         const resolved = path.resolve(process.cwd(), p);
         if (!fs.existsSync(resolved)) {
-          console.error(`Error: File not found: ${resolved}`);
-          process.exitCode = 1;
-          return;
+          throw new CliError(`Error: File not found: ${resolved}`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+            details: { path: resolved },
+          });
         }
         const source = fs.readFileSync(resolved, "utf-8");
         const language = inferPolyglotWorkspaceLanguage(resolved);
@@ -1262,9 +1280,9 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
     }
 
     // Load Modelica Parser
-    const { parser: modelicaParser } = await createWasmParser(modelicaWasmPath);
-    Context.registerParser(".mo", modelicaParser as unknown as Parameters<typeof Context.registerParser>[1]);
+    await ensureModelicaParser();
     const context = Context.createBatch(new NodeFileSystem());
+    const modelicaParser = context.getParser(".mo");
 
     const wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     const sysmlResult = await createWasmParser(wasmPath);

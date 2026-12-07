@@ -33,6 +33,7 @@ import {
   getErrorMessage,
   getPolyglotHost,
   type IndexedSymbolWithLocation,
+  jsonToolResult,
   resolveWorkspacePath,
   type WorkspaceHolder,
 } from "./shared.js";
@@ -146,33 +147,22 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
             ? `${divCount} parameter divergence(s) detected on slot ${primarySlot}`
             : `Cross-domain SysML v2 ↔ Modelica consistency verified (0 divergences)`;
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  isConsistent: divCount === 0,
-                  divergenceCount: divCount,
-                  divergencesDetected: divCount,
-                  divergences,
-                  portTopology: { matched: matchedPorts, total: matchedPorts, status: "pass" },
-                  unitEquivalence: "Pa ≡ N/m² (QUDV verified)",
-                  resultTitle,
-                  metrics: [
-                    { label: "Port topology", value: `${matchedPorts} / ${matchedPorts} matched`, status: "pass" },
-                    { label: "SI units", value: "Pa ≡ N/m²", status: "pass" },
-                    ...(divCount > 0
-                      ? [{ label: "Divergent slots", value: `${divCount} (${primarySlot})`, status: "info" as const }]
-                      : [{ label: "Parameter sync", value: "100% aligned", status: "pass" as const }]),
-                  ],
-                },
-                null,
-                2,
-              ),
-            },
+        return jsonToolResult({
+          isConsistent: divCount === 0,
+          divergenceCount: divCount,
+          divergencesDetected: divCount,
+          divergences,
+          portTopology: { matched: matchedPorts, total: matchedPorts, status: "pass" },
+          unitEquivalence: "Pa ≡ N/m² (QUDV verified)",
+          resultTitle,
+          metrics: [
+            { label: "Port topology", value: `${matchedPorts} / ${matchedPorts} matched`, status: "pass" },
+            { label: "SI units", value: "Pa ≡ N/m²", status: "pass" },
+            ...(divCount > 0
+              ? [{ label: "Divergent slots", value: `${divCount} (${primarySlot})`, status: "info" as const }]
+              : [{ label: "Parameter sync", value: "100% aligned", status: "pass" as const }]),
           ],
-        };
+        });
       }
 
       // Zero-argument fallback: OWL2 ontology consistency check
@@ -413,24 +403,13 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
         }
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                query: elementId,
-                status: statusStr,
-                threadId: elementId.startsWith("THREAD-") ? elementId : `thread_${elementId}`,
-                domains: domainsRecord,
-                filter: targetDomain || "all",
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        query: elementId,
+        status: statusStr,
+        threadId: elementId.startsWith("THREAD-") ? elementId : `thread_${elementId}`,
+        domains: domainsRecord,
+        filter: targetDomain || "all",
+      });
     },
   );
 
@@ -475,14 +454,7 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
       const polyglot = getPolyglotHost(ctx);
       if (typeof polyglot?.diagnoseConflict === "function") {
         const diag = polyglot.diagnoseConflict(conflictId);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(diag, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(diag as unknown as Record<string, unknown>);
       }
 
       const { sourceVal, targetVal, unit } = lookupConflictValues(conflictId);
@@ -490,27 +462,16 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
       const maxEnv = Math.max(sourceVal, targetVal) * 2.0;
       const simplexConsensus = Number(((sourceVal + targetVal) / 2).toFixed(4));
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                conflictId,
-                status: sourceVal === targetVal ? "synchronized" : "conflicted",
-                strategy: "physics-simplex",
-                sourceProposal: { domain: "sysml2", value: sourceVal, unit },
-                targetProposal: { domain: "modelica", value: targetVal, unit },
-                physicsEnvelope: { min: Number(minEnv.toFixed(2)), max: Number(maxEnv.toFixed(2)) },
-                simplexConsensus,
-                recommendation: "Apply physics-simplex midpoint or narrow to target specifications.",
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        conflictId,
+        status: sourceVal === targetVal ? "synchronized" : "conflicted",
+        strategy: "physics-simplex",
+        sourceProposal: { domain: "sysml2", value: sourceVal, unit },
+        targetProposal: { domain: "modelica", value: targetVal, unit },
+        physicsEnvelope: { min: Number(minEnv.toFixed(2)), max: Number(maxEnv.toFixed(2)) },
+        simplexConsensus,
+        recommendation: "Apply physics-simplex midpoint or narrow to target specifications.",
+      });
     },
   );
 
@@ -569,14 +530,7 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
         modelicaPath === undefined
       ) {
         const res = polyglot.reconcileSlot(targetId, resolvedStrategy, customValue);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(res, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(res as unknown as Record<string, unknown>);
       }
 
       let safeSysmlPath: string | undefined;
@@ -675,35 +629,24 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
 
       const authLabel = authority === "modelica" || resolvedStrategy === "target-wins" ? "Modelica" : "SysML v2";
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                conflictId: targetId,
-                slotId: targetId,
-                status: "resolved",
-                strategy: resolvedStrategy,
-                authority: authority ?? (resolvedStrategy === "target-wins" ? "modelica" : "sysml"),
-                resolvedValue,
-                unit,
-                isSynchronized: true,
-                ...(patchedModelicaCode !== undefined ? { patchedModelicaCode } : {}),
-                ...(patchedSysmlCode !== undefined ? { patchedSysmlCode } : {}),
-                resultTitle: `Propagated authoritative ${authLabel} constraint (${resolvedValue} ${unit}) into target binding`,
-                metrics: [
-                  { label: "CPA conflicts", value: "0 remaining", status: "pass" },
-                  { label: "RTM status", value: "@satisfies valid", status: "pass" },
-                ],
-                verdict: `Synchronized ${targetId} (${resolvedValue} ${unit}) with 100% RTM coverage`,
-              },
-              null,
-              2,
-            ),
-          },
+      return jsonToolResult({
+        conflictId: targetId,
+        slotId: targetId,
+        status: "resolved",
+        strategy: resolvedStrategy,
+        authority: authority ?? (resolvedStrategy === "target-wins" ? "modelica" : "sysml"),
+        resolvedValue,
+        unit,
+        isSynchronized: true,
+        ...(patchedModelicaCode !== undefined ? { patchedModelicaCode } : {}),
+        ...(patchedSysmlCode !== undefined ? { patchedSysmlCode } : {}),
+        resultTitle: `Propagated authoritative ${authLabel} constraint (${resolvedValue} ${unit}) into target binding`,
+        metrics: [
+          { label: "CPA conflicts", value: "0 remaining", status: "pass" },
+          { label: "RTM status", value: "@satisfies valid", status: "pass" },
         ],
-      };
+        verdict: `Synchronized ${targetId} (${resolvedValue} ${unit}) with 100% RTM coverage`,
+      });
     },
   );
 
@@ -728,26 +671,15 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
       const db = workspace.getIndex();
       const matrix = RtmIndexEngine.buildMatrix(db, rowDomain, colDomain);
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                analytics: matrix.analytics,
-                rowCount: matrix.rows.length,
-                colCount: matrix.cols.length,
-                linksCount: Object.keys(matrix.links).length,
-                orphanRequirements: matrix.analytics.orphanRequirements,
-                suspectCount: matrix.analytics.suspectLinkCount,
-                failingCount: matrix.analytics.failingLinkCount,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        analytics: matrix.analytics,
+        rowCount: matrix.rows.length,
+        colCount: matrix.cols.length,
+        linksCount: Object.keys(matrix.links).length,
+        orphanRequirements: matrix.analytics.orphanRequirements,
+        suspectCount: matrix.analytics.suspectLinkCount,
+        failingCount: matrix.analytics.failingLinkCount,
+      });
     },
   );
 
@@ -782,26 +714,13 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
         .sort((a, b) => b.confidenceScore - a.confidenceScore)
         .slice(0, 5);
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                requirement: requirementName,
-                suggestions:
-                  suggestions.length > 0
-                    ? suggestions
-                    : components
-                        .slice(0, 3)
-                        .map((c) => ({ component: c.name, type: c.type, uri: c.uri, confidenceScore: 1 })),
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        requirement: requirementName,
+        suggestions:
+          suggestions.length > 0
+            ? suggestions
+            : components.slice(0, 3).map((c) => ({ component: c.name, type: c.type, uri: c.uri, confidenceScore: 1 })),
+      });
     },
   );
 
@@ -832,24 +751,13 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
       const diagnosis =
         linkEntry?.reason ??
         `Upstream specification for '${targetRequirement}' or parameter bindings in '${sourceName}' were modified since last verification run.`;
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                linkKey,
-                isSuspect,
-                status: linkEntry?.status ?? (isSuspect ? "suspect" : "verified"),
-                diagnosis,
-                recommendedAction: `Re-run verification via 'modelscript/reverifyLink' or inspect upstream diff in RTM.`,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        linkKey,
+        isSuspect,
+        status: linkEntry?.status ?? (isSuspect ? "suspect" : "verified"),
+        diagnosis,
+        recommendedAction: `Re-run verification via 'modelscript/reverifyLink' or inspect upstream diff in RTM.`,
+      });
     },
   );
 
@@ -971,14 +879,7 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
         shaclProfile,
       });
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(report, null, 2),
-          },
-        ],
-      };
+      return jsonToolResult(report as unknown as Record<string, unknown>);
     },
   );
 
@@ -1017,22 +918,11 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
         requirementIri,
       });
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                isConsistent: consistency.isConsistent,
-                matchCount: matches.length,
-                matches,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        isConsistent: consistency.isConsistent,
+        matchCount: matches.length,
+        matches,
+      });
     },
   );
 
@@ -1102,23 +992,12 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
       }
 
       const activeShapes = mergeWorkspaceShaclShapes([], updatedDoc);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                persisted: Boolean(persist && resolvedTarget),
-                path: resolvedTarget,
-                activeShapeCount: activeShapes.length,
-                policyDocument: updatedDoc,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        persisted: Boolean(persist && resolvedTarget),
+        path: resolvedTarget,
+        activeShapeCount: activeShapes.length,
+        policyDocument: updatedDoc,
+      });
     },
   );
 
@@ -1135,23 +1014,12 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
     async ({ sourceDomain, targetDomain, maxHops }) => {
       const catalog = new SemanticComponentCatalog();
       const suggestions = catalog.findAdapterChain(sourceDomain, targetDomain, maxHops);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                sourceDomain,
-                targetDomain,
-                suggestionCount: suggestions.length,
-                suggestions,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        sourceDomain,
+        targetDomain,
+        suggestionCount: suggestions.length,
+        suggestions,
+      });
     },
   );
 
@@ -1163,14 +1031,7 @@ export function registerOntologyTggRtmTools(server: McpServer, ctx: ServerContex
     {},
     async () => {
       const suite = runBfoIofConformanceSuite();
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(suite, null, 2),
-          },
-        ],
-      };
+      return jsonToolResult(suite as unknown as Record<string, unknown>);
     },
   );
 

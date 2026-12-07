@@ -147,24 +147,73 @@ export interface CloudSimulationStatus {
   logs?: string[] | undefined;
 }
 
-export const submitCloudSimulation = async (req: CloudSimulationRequest): Promise<{ jobId: string }> => {
-  return typedApiRequest("post", "/api/v1/simulate", {
-    body: req as TypedApiOptions<"/api/v1/simulate", "post">["body"],
+async function fetchHpcJobStatus(jobId: string | number): Promise<CloudSimulationStatus> {
+  const data = await typedApiRequest("get", "/api/v1/hpc/jobs/{id}", {
+    params: { id: String(jobId) },
   });
-};
+  const maybeLogs = (data as { logs?: unknown })?.logs;
+  return {
+    id: String(data?.jobId ?? (data as { id?: string | number })?.id ?? jobId),
+    status: String(data?.status ?? "queued"),
+    profile: data?.profile,
+    usage: data?.usage
+      ? {
+          cpuSeconds: (data.usage as { cpuSeconds?: number }).cpuSeconds ?? data.usage.cpuCoreSeconds,
+          gpuSeconds: data.usage.gpuSeconds,
+          costCredits: data.usage.costCredits,
+          exitCode: data.usage.exitCode,
+        }
+      : undefined,
+    error: data?.error,
+    logs: Array.isArray(maybeLogs) ? (maybeLogs as string[]) : undefined,
+  };
+}
 
-export const getCloudSimulationStatus = async (jobId: string): Promise<CloudSimulationStatus> => {
-  const data = await typedApiRequest("get", "/api/v1/simulate/{jobId}", {
-    params: { jobId },
-  });
-  return { id: jobId, ...data };
-};
-
-export const getCloudSimulationResultCsv = async (jobId: string): Promise<string> => {
-  const { data } = await api.get<string>(`/simulate/${jobId}/result`, {
+async function fetchHpcJobResultText(jobId: string | number): Promise<string> {
+  const { data } = await api.get<string>(`/hpc/jobs/${encodeURIComponent(String(jobId))}/result`, {
     responseType: "text",
   });
   return data;
+}
+
+export const submitCloudSimulation = async (req: CloudSimulationRequest): Promise<{ jobId: string }> => {
+  const hasExperiment =
+    req.startTime !== undefined ||
+    req.stopTime !== undefined ||
+    req.numberOfIntervals !== undefined ||
+    req.tolerance !== undefined;
+  const body: TypedApiOptions<"/api/v1/hpc/jobs", "post">["body"] = {
+    domain: "modelica",
+    name: req.modelName,
+    modelName: req.modelName,
+    ...(req.profile !== undefined ? { profile: req.profile } : {}),
+    ...(req.modelSource !== undefined ? { sourceContent: req.modelSource } : {}),
+    ...(req.libraryName !== undefined ? { libraryName: req.libraryName } : {}),
+    ...(req.libraryVersion !== undefined ? { libraryVersion: req.libraryVersion } : {}),
+    ...(req.dependencies !== undefined ? { dependencies: req.dependencies } : {}),
+    ...(hasExperiment
+      ? {
+          experiment: {
+            ...(req.startTime !== undefined ? { startTime: req.startTime } : {}),
+            ...(req.stopTime !== undefined ? { stopTime: req.stopTime } : {}),
+            ...(req.numberOfIntervals !== undefined ? { numberOfIntervals: req.numberOfIntervals } : {}),
+            ...(req.tolerance !== undefined ? { tolerance: req.tolerance } : {}),
+          },
+        }
+      : {}),
+    ...(req.parameterOverrides !== undefined ? { parameters: req.parameterOverrides } : {}),
+    ...(req.solver !== undefined ? { config: { solver: req.solver } } : {}),
+  };
+  const data = await typedApiRequest("post", "/api/v1/hpc/jobs", { body });
+  return { jobId: data.jobId };
+};
+
+export const getCloudSimulationStatus = async (jobId: string): Promise<CloudSimulationStatus> => {
+  return fetchHpcJobStatus(jobId);
+};
+
+export const getCloudSimulationResultCsv = async (jobId: string): Promise<string> => {
+  return fetchHpcJobResultText(jobId);
 };
 
 // ── Cluster Health & Live HPC Queues ───────────────────────────────
@@ -402,7 +451,9 @@ export const getUnifiedUserJobs = async (limit = 50): Promise<UnifiedJob[]> => {
   const seenDbIds = new Set<string>();
 
   try {
-    const cloudRes = await typedApiRequest("get", "/api/v1/cloud/jobs");
+    const cloudRes = await typedApiRequest("get", "/api/v1/hpc/jobs", {
+      query: { limit: String(limit) },
+    });
     if (cloudRes?.jobs && Array.isArray(cloudRes.jobs)) {
       for (const j of cloudRes.jobs) {
         // Use canonical dbJobId when available so we never duplicate SQLite jobs
@@ -971,7 +1022,7 @@ export const getJob = async (id: string | number): Promise<ComputeJob> => {
   if (strId.startsWith("cloud-")) {
     const rawId = strId.slice("cloud-".length);
     try {
-      const data = await typedApiRequest("get", "/api/v1/cloud/jobs/{id}", { params: { id: rawId } });
+      const data = await typedApiRequest("get", "/api/v1/hpc/jobs/{id}", { params: { id: rawId } });
       return mapToComputeJob(data, rawId);
     } catch {
       const data = await typedApiRequest("get", "/api/v1/jobs/{id}", { params: { id: rawId } });
@@ -999,7 +1050,7 @@ export const getJobLogs = async (
   if (strId.startsWith("cloud-")) {
     const rawId = strId.slice("cloud-".length);
     try {
-      const data = await typedApiRequest("get", "/api/v1/cloud/jobs/{id}/logs", { params: { id: rawId } });
+      const data = await typedApiRequest("get", "/api/v1/hpc/jobs/{id}/logs", { params: { id: rawId } });
       return Array.isArray(data?.logs) ? data.logs.join("\n") : data;
     } catch {
       const data = await typedApiRequest("get", "/api/v1/jobs/{id}/logs", { params: { id: rawId } });
@@ -1029,7 +1080,7 @@ export const cancelJob = async (
   if (strId.startsWith("cloud-")) {
     const rawId = strId.slice("cloud-".length);
     try {
-      return await typedApiRequest("post", "/api/v1/cloud/jobs/{id}/cancel", { params: { id: rawId } });
+      return await typedApiRequest("post", "/api/v1/hpc/jobs/{id}/cancel", { params: { id: rawId } });
     } catch {
       return await typedApiRequest("post", "/api/v1/jobs/{id}/cancel", { params: { id: rawId } });
     }
@@ -1054,7 +1105,7 @@ export const retryJob = async (id: string | number): Promise<ComputeJob> => {
   if (strId.startsWith("cloud-")) {
     const rawId = strId.slice("cloud-".length);
     try {
-      const data = await typedApiRequest("post", "/api/v1/cloud/jobs/{id}/retry", { params: { id: rawId } });
+      const data = await typedApiRequest("post", "/api/v1/hpc/jobs/{id}/retry", { params: { id: rawId } });
       return mapToComputeJob(data, rawId);
     } catch {
       const data = await typedApiRequest("post", "/api/v1/jobs/{id}/retry", { params: { id: rawId } });
@@ -1153,42 +1204,30 @@ export const getMqttParticipants = async (
 
 // ── Cloud HPC & Simulation API ──────────────────────────────────────
 export const dispatchCloudJob = async (payload: Record<string, unknown>): Promise<{ jobId: string }> => {
-  return typedApiRequest("post", "/api/v1/cloud/dispatch", {
-    body: payload as TypedApiOptions<"/api/v1/cloud/dispatch", "post">["body"],
+  const data = await typedApiRequest("post", "/api/v1/hpc/jobs", {
+    body: payload as TypedApiOptions<"/api/v1/hpc/jobs", "post">["body"],
   });
+  return { jobId: data.jobId };
 };
 
 export const getCloudJobStatus = async (jobId: string | number): Promise<CloudSimulationStatus> => {
-  const data = await typedApiRequest("get", "/api/v1/cloud/jobs/{id}", {
-    params: { id: String(jobId) },
-  });
-  const maybeLogs = (data as { logs?: unknown })?.logs;
-  return {
-    id: String(data?.jobId ?? (data as { id?: string | number })?.id ?? jobId),
-    status: String(data?.status ?? "queued"),
-    profile: data?.profile,
-    usage: data?.usage,
-    error: data?.error,
-    logs: Array.isArray(maybeLogs) ? (maybeLogs as string[]) : undefined,
-  };
+  return fetchHpcJobStatus(jobId);
 };
 
 export const cancelCloudJob = async (
   jobId: string | number,
 ): Promise<{ success?: boolean; status?: string; message?: string; [key: string]: unknown }> => {
-  return typedApiRequest("post", "/api/v1/cloud/jobs/{id}/cancel", {
+  return typedApiRequest("post", "/api/v1/hpc/jobs/{id}/cancel", {
     params: { id: String(jobId) },
   });
 };
 
 export const getCloudJobResult = async (jobId: string | number): Promise<string> => {
-  const { data } = await api.get(`/cloud/jobs/${jobId}/result`, { responseType: "text" });
-  return data;
+  return fetchHpcJobResultText(jobId);
 };
 
 export const getSimulationJobResult = async (jobId: string | number): Promise<string> => {
-  const { data } = await api.get(`/simulate/${jobId}/result`, { responseType: "text" });
-  return data;
+  return fetchHpcJobResultText(jobId);
 };
 
 // ── Physics & CAD API ───────────────────────────────────────────────
@@ -1196,7 +1235,17 @@ export const runPhysicsJob = async (payload: {
   geometryHash: string;
   config: Record<string, unknown>;
 }): Promise<{ jobId: string }> => {
-  return typedApiRequest("post", "/api/v1/physics/run", { body: payload });
+  const data = await typedApiRequest("post", "/api/v1/hpc/jobs", {
+    body: {
+      domain: "physics",
+      name: String(
+        payload.config?.["workflowClass"] || payload.config?.["type"] || `physics_${payload.geometryHash.slice(0, 8)}`,
+      ),
+      geometryHash: payload.geometryHash,
+      config: payload.config,
+    },
+  });
+  return { jobId: data.jobId };
 };
 
 export const convertCadGeometry = async (url: string): Promise<Record<string, unknown>> => {

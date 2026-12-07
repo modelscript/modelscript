@@ -44,4 +44,6 @@ export * from "./uq/hmc-smc.js";
 export * from "./uq/index.js";
 export * from "./utils/index.js";
 export * from "./verification/index.js";
+export * from "./wasm/mujoco-wasm.js";
 export * from "./wasm/simulate-wasm.js";
+export * from "./wasm/space-anchor.js";

@@ -23,8 +23,23 @@ import {
   runPrepareNativeSimulationInWorker,
   type NativeSimPrepWorkerResult,
 } from "../../services/simulation/sim-worker-pool.js";
+import { logger } from "../../util/logger.js";
 
-export const ALLOWED_CLOUD_DOMAINS = new Set<string>(["modelica", "cfd", "fea", "monte-carlo"]);
+export const CLOUD_DOMAINS = [
+  "modelica",
+  "cfd",
+  "fea",
+  "monte-carlo",
+  "physics",
+  "polyglot",
+  "pscad",
+  "ifc",
+  "biochem",
+] as const;
+
+export type CloudDomain = (typeof CLOUD_DOMAINS)[number];
+
+export const ALLOWED_CLOUD_DOMAINS = new Set<string>(CLOUD_DOMAINS);
 export const MAX_RETAINED_CLOUD_JOBS = 500;
 export const MAX_CLOUD_JOB_LOGS = 2000;
 export const MAX_RETAINED_PAYLOAD_BYTES = 256 * 1024; // 256 KB cap for in-memory replay payload
@@ -32,8 +47,9 @@ export const MAX_SSE_SUBSCRIBERS_PER_JOB = 20;
 const NATIVE_SIM_PREP_TIMEOUT_MS = Number(process.env["NATIVE_SIM_PREP_TIMEOUT_MS"]) || 30_000;
 
 export interface CloudDispatchPayload {
-  domain: "modelica" | "cfd" | "fea" | "monte-carlo";
+  domain: CloudDomain;
   name: string;
+  modelName?: string | undefined;
   engine?: "modelscript" | "omc" | undefined;
   profile?: string | undefined;
   sourceContent?: string | undefined;
@@ -47,6 +63,8 @@ export interface CloudDispatchPayload {
       }
     | undefined;
   geometryPath?: string | undefined;
+  geometryHash?: string | undefined;
+  config?: Record<string, unknown> | undefined;
   experiment?:
     | {
         startTime?: number | undefined;
@@ -111,7 +129,8 @@ export function appendJobLog(jobRecord: CloudJobRecord, line: string): void {
 export function getRetainablePayload(payload: CloudDispatchPayload): CloudDispatchPayload | undefined {
   const sourceBytes = typeof payload.sourceContent === "string" ? Buffer.byteLength(payload.sourceContent, "utf8") : 0;
   const deckBytes = typeof payload.deck?.content === "string" ? Buffer.byteLength(payload.deck.content, "utf8") : 0;
-  if (sourceBytes + deckBytes > MAX_RETAINED_PAYLOAD_BYTES) {
+  const configBytes = payload.config ? Buffer.byteLength(JSON.stringify(payload.config), "utf8") : 0;
+  if (sourceBytes + deckBytes + configBytes > MAX_RETAINED_PAYLOAD_BYTES) {
     return undefined;
   }
   return payload;
@@ -143,19 +162,19 @@ async function prepareNativeSimulationGuarded(
   });
 
   if (workerResult.status === "timed-out") {
-    console.warn(
+    logger.warn(
       `[CloudRouter] prepareNativeSimulation timed out after ${NATIVE_SIM_PREP_TIMEOUT_MS}ms (worker ${workerResult.workerId} terminated); falling back.`,
     );
     return null;
   }
   if (workerResult.status === "oom") {
-    console.warn(
+    logger.warn(
       `[CloudRouter] prepareNativeSimulation exceeded worker memory limit (worker ${workerResult.workerId}); falling back.`,
     );
     return null;
   }
   if (workerResult.status === "error") {
-    console.warn(
+    logger.warn(
       `[CloudRouter] prepareNativeSimulation failed in worker: ${workerResult.error ?? "unknown error"}; falling back.`,
     );
     return null;
@@ -274,7 +293,7 @@ export function createDbJobAndHoldEscrow(
     try {
       dbJobId = database.createJob(jobName, "RUNNING", "ADHOC", triggerSource, null, jobMetadata, userId);
     } catch (err) {
-      console.error(`[CloudRouter] Failed to create DB job record${contextLabel}:`, err);
+      logger.error(`[CloudRouter] Failed to create DB job record${contextLabel}`, { error: err });
       if (billingActive) {
         res.status(503).json({
           error: "Compute billing service temporarily unavailable. Please try again later.",
@@ -300,7 +319,7 @@ export function createDbJobAndHoldEscrow(
         return { ok: false };
       }
     } catch (err) {
-      console.error(`[CloudRouter] Failed to hold compute escrow${contextLabel}:`, err);
+      logger.error(`[CloudRouter] Failed to hold compute escrow${contextLabel}`, { error: err });
       if (billingActive) {
         res.status(503).json({
           error: "Compute billing service temporarily unavailable. Please try again later.",
@@ -334,8 +353,16 @@ async function executeCaeCloudJob(
   const dbJobId = jobRecord.dbJobId ?? null;
   const userId = jobRecord.userId ?? null;
 
-  const format = payload.deck?.format || (domain === "cfd" ? "cfg" : "inp");
-  const solver: CaeSolverType = domain === "cfd" ? "su2" : "calculix";
+  const isPhysicsCfd =
+    domain === "physics" &&
+    (String(payload.config?.["workflowClass"] ?? "")
+      .toLowerCase()
+      .includes("cfd") ||
+      String(payload.config?.["type"] ?? "")
+        .toLowerCase()
+        .includes("cfd"));
+  const format = payload.deck?.format || (domain === "cfd" || isPhysicsCfd ? "cfg" : "inp");
+  const solver: CaeSolverType = domain === "cfd" || isPhysicsCfd ? "su2" : "calculix";
   const resultDir = path.join(caeCacheDir, jobId);
 
   const streamer = new CaeTelemetryStreamer(solver);
@@ -364,12 +391,29 @@ async function executeCaeCloudJob(
     } catch {
       safeGeometryPath = undefined;
     }
+  } else if (payload.geometryHash && typeof payload.geometryHash === "string") {
+    const safeHash = path.basename(payload.geometryHash).replace(/[^a-f0-9]/gi, "");
+    if (safeHash.length >= 8) {
+      const resolvedCacheRoot = path.resolve(caeCacheDir);
+      const hashDir = path.resolve(resolvedCacheRoot, safeHash);
+      if (hashDir.startsWith(resolvedCacheRoot + path.sep) && fs.existsSync(hashDir)) {
+        const files = fs.readdirSync(hashDir).filter((f) => !f.startsWith("."));
+        if (files[0]) {
+          try {
+            safeGeometryPath = getValidatedGeometryPath(path.join(hashDir, files[0]));
+          } catch {
+            safeGeometryPath = undefined;
+          }
+        }
+      }
+    }
   }
 
   const caeSpec: CaeJobSpec = {
     jobId,
     solver,
-    deckContent: payload.deck?.content || payload.sourceContent || "",
+    deckContent:
+      payload.deck?.content || payload.sourceContent || (payload.config ? JSON.stringify(payload.config) : ""),
     deckFormat: format,
     geometryPath: safeGeometryPath,
     cores: profile.cpus,
@@ -774,7 +818,7 @@ export function createCloudExecutionEnqueuer(
 
     jobEnqueueHandlers.set(jobRecord, enqueueCloudExecution);
     jobCancelHandlers.set(jobRecord, async () => {
-      if (jobRecord.domain === "cfd" || jobRecord.domain === "fea") {
+      if (jobRecord.domain === "cfd" || jobRecord.domain === "fea" || jobRecord.domain === "physics") {
         caeRunner.cancelJob(jobRecord.jobId);
       } else {
         await hpcEngine.cancel(jobRecord.nativeJobId || jobRecord.jobId);
@@ -799,7 +843,7 @@ export function createCloudExecutionEnqueuer(
       appendJobLog(jobRecord, `[Cloud] Job started running on compute cluster.`);
       broadcast({ type: "status", data: { status: "running" } });
 
-      if (domain === "cfd" || domain === "fea") {
+      if (domain === "cfd" || domain === "fea" || domain === "physics") {
         await executeCaeCloudJob(deps, jobRecord, payload, broadcast);
       } else {
         await executeModelicaCloudJob(deps, jobRecord, payload, broadcast);

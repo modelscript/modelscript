@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import rootPkg from "../../../../../../package.json";
 import { METRICS } from "../data/metrics";
 import { isHomePolyglotSandboxEnabled, isPricingEnabled } from "../data/feature-flags";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
+
+const appVersion = __APP_VERSION__;
 
 const { editorUrl } = useWorkbenchUrls();
 
@@ -86,17 +87,21 @@ onBeforeUnmount(() => {
       <a class="hero-announce" :href="LAUNCH_POST_URL">
         <span class="hero-announce-tag">
           <MsIcon name="sparkles" :size="12" :stroke="2" />
-          v{{ rootPkg.version }}
+          v{{ appVersion }}
         </span>
         <span class="hero-announce-text">
-          <span class="hero-announce-lead">Public preview is live.</span>
+          <span class="hero-announce-lead">Unlocking Physical AI across {{ METRICS.languages }} formats.</span>
           Read the launch post
         </span>
         <MsIcon name="arrowRight" :size="13" :stroke="2.1" class="hero-announce-arrow" />
       </a>
 
-      <h1 id="home-hero-title" class="hero-title" aria-label="One toolchain for every engineering model">
-        <span class="hero-title-lead" aria-hidden="true">One toolchain for every</span>
+      <h1
+        id="home-hero-title"
+        class="hero-title"
+        aria-label="One clean-room compiler for every engineering model — and verifiable Physical AI"
+      >
+        <span class="hero-title-lead" aria-hidden="true">One compiler for every</span>
         <span class="hero-rotator" aria-hidden="true">
           <Transition name="hero-roll">
             <span :key="phraseIndex" class="hero-rotator-word">
@@ -104,11 +109,13 @@ onBeforeUnmount(() => {
             </span>
           </Transition>
         </span>
+        <span class="hero-title-tail" aria-hidden="true">and verifiable Physical AI.</span>
       </h1>
 
       <p class="hero-subtitle">
-        Parse, lint, simulate, and formally verify {{ METRICS.languages }} engineering formats, right in your browser.
-        <strong>No install, no sign-up, and your models never leave your machine.</strong>
+        Parse, simulate, and formally verify {{ METRICS.languages }} engineering formats with 93 clean-room standard
+        libraries and 22 theory oracles—from zero-install browser tabs and RLVR training clusters to air-gapped
+        sovereign enclaves. <strong>No vendor dongles, no sign-up, and your models never leave your machine.</strong>
       </p>
 
       <div class="hero-actions">
@@ -138,8 +145,8 @@ onBeforeUnmount(() => {
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
 
-        <a class="hero-link" href="/guide/getting-started">
-          <span>Quickstart</span>
+        <a class="hero-link" href="/guide/rlvr-and-slm">
+          <span>RLVR &amp; Datasets</span>
           <MsIcon name="arrowRight" :size="14" :stroke="2.1" class="hero-btn-icon" />
         </a>
       </div>
@@ -149,17 +156,17 @@ onBeforeUnmount(() => {
           <MsIcon name="github" :size="14" :stroke="2" class="hero-meta-icon" />
           <span>
             Open source (AGPL-3.0) &amp;
-            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">Enterprise / Commercial</a>
-            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">Enterprise / Commercial</a>
+            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">Enterprise / Sovereign</a>
+            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">Enterprise / Sovereign</a>
           </span>
         </li>
         <li>
-          <MsIcon name="shield" :size="14" :stroke="2" class="hero-meta-icon" />
-          <span>Runs offline</span>
+          <MsIcon name="box" :size="14" :stroke="2" class="hero-meta-icon" />
+          <span>93 clean-room stdlibs · Zero vendor dongles</span>
         </li>
         <li>
-          <MsIcon name="terminal" :size="14" :stroke="2" class="hero-meta-icon" />
-          <span>Self-hostable &amp; air-gap ready</span>
+          <MsIcon name="shield" :size="14" :stroke="2" class="hero-meta-icon" />
+          <span>RLVR, certified datasets &amp; air-gap ready</span>
         </li>
       </ul>
     </div>
@@ -279,6 +286,16 @@ onBeforeUnmount(() => {
 
 .hero-title-lead {
   display: block;
+}
+
+.hero-title-tail {
+  display: block;
+  margin-top: 2px;
+  font-size: clamp(1.35rem, 2.8vw, 2.15rem);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--vp-c-text-2);
 }
 
 /* Fixed-height line so rotating phrases never shift content or flash blank. */

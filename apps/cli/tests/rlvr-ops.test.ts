@@ -6,14 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import yargs from "yargs";
+import { RlvrCommand } from "../src/commands/rlvr.js";
 import {
   formatCalibrationReport,
   formatIsolationReadinessReport,
   generateRlvrTrainingRecipe,
   runRlvrCalibrate,
   runRlvrIsolationCheck,
-} from "../src/commands/rlvr-ops.js";
-import { RlvrCommand } from "../src/commands/rlvr.js";
+} from "../src/lib/rlvr-ops.js";
 
 describe("CLI RLVR Operational Subcommands (rlvr-ops)", () => {
   it("runRlvrCalibrate evaluates starter vs reference solutions, pass@k, difficulty calibration, and zero-variance filtering", async () => {

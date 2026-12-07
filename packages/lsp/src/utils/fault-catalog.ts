@@ -4,7 +4,7 @@
  * Polyglot CST/Unparser multi-fault catalog and stacking engine.
  *
  * Exposes 3–4 domain-authentic faults (syntax, semantic, type, physics, topology,
- * digital-thread) for every one of the 169 supported engineering languages & formats.
+ * digital-thread) for every one of the 250 supported engineering & humanities languages & formats.
  *
  * Faults are designed to stack in ANY order:
  * - Edits are resolved against the clean original document using the parsed WASM GLR
@@ -19,10 +19,14 @@
 import type { SyntaxNode } from "@modelscript/dsl";
 import { CstDocumentSession, CstTransaction, CstUnparser } from "@modelscript/dsl/unparser";
 import type { AppliedFaultSummary, FaultDefinition, StackedFaultResult } from "./fault-catalog-types.js";
+import { ALPHA_AND_CORE_EXTRAS_FAULTS } from "./fault-catalogs/alpha-and-core-extras.js";
+import { BIO_CHEM_PROCESS_EXTRAS_FAULTS } from "./fault-catalogs/bio-chem-process-extras.js";
 import { BIO_MEDICAL_HERITAGE_SIM_FAULTS } from "./fault-catalogs/bio-medical-heritage-sim.js";
 import { CORE_AND_POWER_FAULTS } from "./fault-catalogs/core-and-power.js";
 import { FLUID_MULTIBODY_AERO_CAD_FAULTS } from "./fault-catalogs/fluid-multibody-aero-cad.js";
 import { HERITAGE_DATA_FORMATS_FAULTS } from "./fault-catalogs/heritage-data-formats.js";
+import { HERITAGE_SIM_CAD_EXTRAS_FAULTS } from "./fault-catalogs/heritage-sim-cad-extras.js";
+import { HUMANITIES_AND_SPATIAL_EXTRAS_FAULTS } from "./fault-catalogs/humanities-and-spatial-extras.js";
 
 export type {
   AppliedFaultSummary,
@@ -58,6 +62,20 @@ const XML_DIALECTS = new Set([
   "igtl",
   "simulink",
   "plcopen",
+  "tei",
+  "mei",
+  "dexpi",
+  "batchml",
+  "dwsim",
+  "thermoml",
+  "pharmml",
+  "physicell",
+  "citygml",
+  "musicxml",
+  "elan",
+  "mods",
+  "eac-cpf",
+  "ead3",
 ]);
 
 const SECTION_INI_DIALECTS = new Set(["epanet", "swmm", "ibis", "mlxtran", "nmtran"]);
@@ -67,6 +85,10 @@ const FAULT_CATALOG: Record<string, readonly FaultDefinition[]> = {
   ...FLUID_MULTIBODY_AERO_CAD_FAULTS,
   ...BIO_MEDICAL_HERITAGE_SIM_FAULTS,
   ...HERITAGE_DATA_FORMATS_FAULTS,
+  ...ALPHA_AND_CORE_EXTRAS_FAULTS,
+  ...BIO_CHEM_PROCESS_EXTRAS_FAULTS,
+  ...HERITAGE_SIM_CAD_EXTRAS_FAULTS,
+  ...HUMANITIES_AND_SPATIAL_EXTRAS_FAULTS,
 };
 
 function buildFallbackCatalog(langSlug: string): readonly FaultDefinition[] {
@@ -201,11 +223,101 @@ export function getRegisteredFaultCatalogSlugs(): string[] {
   return Object.keys(FAULT_CATALOG);
 }
 
+export interface ContextualFaultDefinition extends FaultDefinition {
+  whenPattern: RegExp;
+}
+
+const CONTEXTUAL_FAULT_CATALOG: Record<string, readonly ContextualFaultDefinition[]> = {
+  c: [
+    {
+      id: "hbridge-shoot-through",
+      title: "H-bridge shoot-through (DEADTIME_NS = 0)",
+      description: "Zeros hardware PWM dead-time, violating DeadTimeInterlockReq >= 500 ns (C_HBRIDGE_SHOOT_THROUGH)",
+      category: "physics",
+      code: "C_HBRIDGE_SHOOT_THROUGH",
+      whenPattern: /(?:static\s+const\s+int\s+DEADTIME_NS\s*=\s*500\b|#define\s+DEADTIME_NS\s+500\b)/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /(?:static\s+const\s+int\s+DEADTIME_NS\s*=\s*500|#define\s+DEADTIME_NS\s+500)\b/,
+        snippet: "static const int DEADTIME_NS = 0",
+      },
+    },
+    {
+      id: "int16-torque-wraparound",
+      title: "Signed int16 torque wraparound (TAU_MAX_RAW = 45000)",
+      description: "Exceeds INT16_MAX (32767) before (int16_t) cast, causing BitVectorTheoryOracle overflow",
+      category: "type",
+      code: "BITVECTOR_INT16_OVERFLOW",
+      whenPattern: /(?:static\s+const\s+int\s+TAU_MAX_RAW\s*=\s*4500\b|#define\s+TAU_MAX_RAW\s+4500\b)/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /(?:static\s+const\s+int\s+TAU_MAX_RAW\s*=\s*4500|#define\s+TAU_MAX_RAW\s+4500)\b/,
+        snippet: "static const int TAU_MAX_RAW = 45000",
+      },
+    },
+  ],
+  kicad: [
+    {
+      id: "shunt-value-drift",
+      title: "Current-sense shunt drift (5m → 50m)",
+      description: "Changes R_SHUNT from 5 mOhm to 50 mOhm, breaking firmware/PCB parity",
+      category: "digital-thread",
+      code: "POLYGLOT_KICAD_SCH_PCB_DRIFT",
+      whenPattern: /\(property\s+"Reference"\s+"R_SHUNT"[\s\S]*?\(property\s+"Value"\s+"5m"\)/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /\(property\s+"Value"\s+"5m"\)/,
+        snippet: '(property "Value" "50m")',
+      },
+    },
+  ],
+  "can-dbc": [
+    {
+      id: "can-scale-drift",
+      title: "CAN torque scale drift (0.01 → 0.1)",
+      description: "Changes TorqueCmd scaling from 0.01 to 0.1 Nm/LSB (10x actuator command mismatch)",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /SG_\s+TorqueCmd\s*:[^\n]*\(0\.01,0\)/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /\(0\.01,0\)/,
+        snippet: "(0.1,0)",
+      },
+    },
+  ],
+  modelica: [
+    {
+      id: "vla-torque-spike",
+      title: "Unclamped actuator torque envelope (45 → 65 Nm)",
+      description: "Raises SmartActuatorDrive.tau_max to 65.0 Nm, violating TorqueEnvelopeReq <= 45.0 Nm",
+      category: "digital-thread",
+      code: "POLYGLOT_THREAD_DRIFT",
+      whenPattern: /parameter\s+Real\s+tau_max\s*=\s*45\.0\b/,
+      anchor: {
+        position: "replace-match",
+        replacePattern: /parameter\s+Real\s+tau_max\s*=\s*45\.0\b/,
+        snippet: "parameter Real tau_max = 65.0",
+      },
+    },
+  ],
+};
+
 /**
  * Returns the ordered list of stackable faults available for a given language slug.
  */
 export function getFaultCatalogForLanguage(langSlug: string): readonly FaultDefinition[] {
   return FAULT_CATALOG[langSlug] ?? buildFallbackCatalog(langSlug);
+}
+
+/**
+ * Returns contextual document-matching Physical AI / digital-thread faults (when applicable)
+ * followed by the base language fault catalog.
+ */
+export function getFaultCatalogForDocument(langSlug: string, code: string): readonly FaultDefinition[] {
+  const base = getFaultCatalogForLanguage(langSlug);
+  const contextual = (CONTEXTUAL_FAULT_CATALOG[langSlug] ?? []).filter((f) => f.whenPattern.test(code));
+  return contextual.length > 0 ? [...contextual, ...base] : base;
 }
 
 /**
@@ -388,7 +500,7 @@ export function applyStackedFaults(
   faultIds: readonly string[],
   rootNode?: SyntaxNode | null,
 ): StackedFaultResult {
-  const catalog = getFaultCatalogForLanguage(langSlug);
+  const catalog = getFaultCatalogForDocument(langSlug, originalCode);
   const requestedSet = new Set(faultIds);
 
   // Preserve canonical catalog order so stacking order never alters output

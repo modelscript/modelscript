@@ -1,0 +1,31 @@
+[
+  {
+    "id": "bondgraph-01-rlc-oscillator",
+    "lang": "bondgraph",
+    "subFormats": ["bondgraph"],
+    "difficulty": 1,
+    "title": "Series RLC Circuit Bond Graph",
+    "description": "Series RLC electrical oscillator modeled as an acausal 1-junction (common flow / current) connecting an effort source, resistor, inertance (inductor), and compliance (capacitor).",
+    "category": "Retro Engineering",
+    "tags": ["bondgraph"],
+    "activeFile": "rlc.bg",
+    "fileNames": ["rlc.bg"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "# Series RLC Circuit Bond Graph (1-junction)\nSYSTEM SeriesRLC\nSE Vin = 10.0\nR R1 = 2.0\nI L1 = 0.05\nC C1 = 0.001\nJUNCTION 1 J1\nBOND Vin -> J1\nBOND J1 -> R1\nBOND J1 -> L1\nBOND J1 -> C1\nEND\n"
+  },
+  {
+    "id": "bondgraph-02-dc-transducer",
+    "lang": "bondgraph",
+    "subFormats": ["bondgraph"],
+    "difficulty": 2,
+    "title": "Electromechanical DC Motor Transducer",
+    "description": "Multi-domain DC motor drive coupling electrical armature dynamics and mechanical rotor inertia through a power-conserving gyrator (GY) transducer.",
+    "category": "Retro Engineering",
+    "tags": ["bondgraph"],
+    "activeFile": "transducer.enp",
+    "fileNames": ["transducer.enp"],
+    "fileCount": 1,
+    "code": "SYSTEM MotorDrive\nSE Vsrc = 24.0\nR Ra = 1.5\nI La = 0.02\nGY Km = 0.65\nI Jm = 0.04\nR Bm = 0.08\nJUNCTION 1 Elec\nJUNCTION 1 Mech\nBOND Vsrc -> Elec\nBOND Elec -> Ra\nBOND Elec -> La\nBOND Elec -> Km\nBOND Km -> Mech\nBOND Mech -> Jm\nBOND Mech -> Bm\nEND\n"
+  }
+]

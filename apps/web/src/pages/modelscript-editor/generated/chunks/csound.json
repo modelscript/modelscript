@@ -1,0 +1,31 @@
+[
+  {
+    "id": "csound-01-sine-synth",
+    "lang": "csound",
+    "subFormats": ["csound"],
+    "difficulty": 1,
+    "title": "Sine Wave Unit-Generator Orchestra",
+    "description": "Classic MUSIC-N / Csound orchestra defining sample/control rates and a linen-enveloped sine oscillator instrument.",
+    "category": "Retro Engineering",
+    "tags": ["csound", "music-n", "dsp", "oscillator"],
+    "activeFile": "sine.orc",
+    "fileNames": ["sine.orc"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "; Csound Unit-Generator Orchestra\nsr = 44100\nkr = 4410\nksmps = 10\nnchnls = 1\n\ninstr 1\n  iamp = p4\n  icps = p5\n  aenv linen iamp, 0.05, p3, 0.1\n  asig oscil aenv, icps, 1\n  out asig\nendin\n"
+  },
+  {
+    "id": "csound-02-melody-score",
+    "lang": "csound",
+    "subFormats": ["csound"],
+    "difficulty": 2,
+    "title": "GEN10 Sine Table & Melody Score",
+    "description": "Csound numeric score declaring a GEN10 sine wavetable, 120 BPM tempo card, and three arpeggiated note events.",
+    "category": "Retro Engineering",
+    "tags": ["csound", "score", "wavetable"],
+    "activeFile": "melody.sco",
+    "fileNames": ["melody.sco"],
+    "fileCount": 1,
+    "code": "; Function table 1: sine wave\nf 1 0 4096 10 1\nt 0 120\ni 1 0.0 1.5 10000 440.0\ni 1 1.5 1.5 10000 554.37\ni 1 3.0 2.0 12000 659.25\ne\n"
+  }
+]

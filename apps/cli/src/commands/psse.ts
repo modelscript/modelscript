@@ -43,13 +43,14 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 import { requireCliEnterpriseModule } from "../ee-loader.js";
+import { buildGatekeeperPackageFromInput } from "../lib/gatekeeper-package.js";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
   resolveCliInputFiles,
   writeOrPreviewTextOutput,
 } from "../util/language-command-helpers.js";
-import { buildGatekeeperPackageFromInput } from "./gatekeeper-package.js";
 
 export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "psse <action> [files...]",
@@ -231,8 +232,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
     }
 
     if (files.length === 0 && !(action === "gatekeeper" && argv["serve"])) {
-      console.error("[psse] No PSS/E or CGMES files specified.");
-      process.exit(1);
+      throw new CliError("[psse] No PSS/E or CGMES files specified.", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     if (action === "verify") {
@@ -298,8 +301,13 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const pmuFile = (argv["pmu"] as string | undefined) ?? files[2];
 
       if (!rawFile || !dyrFile || !pmuFile) {
-        console.error("[psse] 'calibrate' requires <rawFile>, <dyrFile>, and <pmuFile> (or --raw, --dyr, --pmu).");
-        process.exit(1);
+        throw new CliError(
+          "[psse] 'calibrate' requires <rawFile>, <dyrFile>, and <pmuFile> (or --raw, --dyr, --pmu).",
+          {
+            exitCode: 1,
+            code: "INVALID_ARGUMENTS",
+          },
+        );
       }
 
       const rawText = fs.readFileSync(path.resolve(process.cwd(), rawFile), "utf-8");
@@ -323,8 +331,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const gen =
         rawCase.generators.find((g) => g.i === busNumber && g.id.trim() === machineId.trim()) ?? rawCase.generators[0];
       if (!gen) {
-        console.error(`[psse] Generator not found at bus ${busNumber} ID '${machineId}'`);
-        process.exit(1);
+        throw new CliError(`[psse] Generator not found at bus ${busNumber} ID '${machineId}'`, {
+          exitCode: 1,
+          code: "GENERATOR_NOT_FOUND",
+        });
       }
 
       const pmuPlayback = {
@@ -372,8 +382,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const { buildCollectorEquivalent, writeRaw } = await import("@modelscript/psse");
       const inputFile = files[0];
       if (!inputFile) {
-        console.error("[psse] 'equiv' requires an input collector JSON file.");
-        process.exit(1);
+        throw new CliError("[psse] 'equiv' requires an input collector JSON file.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const absPath = path.resolve(process.cwd(), inputFile);
       const text = fs.readFileSync(absPath, "utf-8");
@@ -400,13 +412,17 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const { parseRaw, parseDyr, simulatePsseTransient, benchmarkIbrModels } = await import("@modelscript/psse");
       const rawFile = files[0];
       if (!rawFile) {
-        console.error("[psse] 'benchmark-ibr' requires an input PSS/E .raw base case file.");
-        process.exit(1);
+        throw new CliError("[psse] 'benchmark-ibr' requires an input PSS/E .raw base case file.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const rawAbsPath = path.resolve(process.cwd(), rawFile);
       if (!fs.existsSync(rawAbsPath)) {
-        console.error(`[psse] Base case file not found: ${rawAbsPath}`);
-        process.exit(1);
+        throw new CliError(`[psse] Base case file not found: ${rawAbsPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       const parsed = parseRaw(fs.readFileSync(rawAbsPath, "utf-8"));
       const dyrArg = (argv["dyr"] as string | undefined) ?? files.find((f) => f.toLowerCase().endsWith(".dyr"));
@@ -439,8 +455,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
 
       const numSteps = Math.min(rmsRun.t.length, emtRefRun.t.length);
       if (numSteps === 0) {
-        console.error("[psse] Transient simulation produced 0 trajectory steps.");
-        process.exit(1);
+        throw new CliError("[psse] Transient simulation produced 0 trajectory steps.", {
+          exitCode: 1,
+          code: "SIMULATION_FAILED",
+        });
       }
       const timeSec = new Float64Array(numSteps);
       const pRms = new Float64Array(numSteps);
@@ -515,8 +533,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       type RelaySettingArg = Parameters<typeof auditProtectionCoordination>[1][number];
       const rawFile = files[0];
       if (!rawFile) {
-        console.error("[psse] 'audit-protection' requires a PSS/E RAW base case file.");
-        process.exit(1);
+        throw new CliError("[psse] 'audit-protection' requires a PSS/E RAW base case file.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const rawAbsPath = path.resolve(process.cwd(), rawFile);
       const rawText = fs.readFileSync(rawAbsPath, "utf-8");
@@ -527,8 +547,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       if (relaysOpt) {
         const relaysAbsPath = path.resolve(process.cwd(), relaysOpt);
         if (!fs.existsSync(relaysAbsPath)) {
-          console.error(`[psse] Relay settings JSON file not found: ${relaysAbsPath}`);
-          process.exit(1);
+          throw new CliError(`[psse] Relay settings JSON file not found: ${relaysAbsPath}`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+          });
         }
         const loadedRelays = JSON.parse(fs.readFileSync(relaysAbsPath, "utf-8")) as RelaySettingArg[];
         if (Array.isArray(loadedRelays)) {
@@ -606,10 +628,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       }
 
       if (relays.length === 0) {
-        console.error(
+        throw new CliError(
           "[psse] 'audit-protection' failed: zero relay settings found. Supply --relays <settings.json> or a companion .dyr file containing protection relay records (FRQTPAT, VTGTPAT, OOSR1, LDSHBL, LVSHBL).",
+          { exitCode: 1, code: "NO_RELAYS_FOUND" },
         );
-        process.exit(1);
       }
 
       const report = auditProtectionCoordination(rawCase, relays);
@@ -630,13 +652,17 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       console.log(`[psse] Building automated NERC RSAW & NIST OSCAL regulatory dossier...`);
       const ee = await requireCliEnterpriseModule("msx psse dossier");
       if (typeof ee.buildRegulatoryDossier !== "function") {
-        console.error("[Enterprise Edition Required] 'msx psse dossier' is unavailable in this build.");
-        process.exit(1);
+        throw new CliError("[Enterprise Edition Required] 'msx psse dossier' is unavailable in this build.", {
+          exitCode: 1,
+          code: "ENTERPRISE_REQUIRED",
+        });
       }
       const manifestFile = files[0];
       if (!manifestFile) {
-        console.error("[psse] 'dossier' requires a manifest JSON file.");
-        process.exit(1);
+        throw new CliError("[psse] 'dossier' requires a manifest JSON file.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const manifestText = fs.readFileSync(path.resolve(process.cwd(), manifestFile), "utf-8");
       const manifestInput = JSON.parse(manifestText) as Record<string, unknown>;
@@ -667,8 +693,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
         console.log(`[psse] Starting Grid Code Gatekeeper CI/CD service on port ${port}...`);
         const ee = await requireCliEnterpriseModule("msx psse gatekeeper --serve");
         if (typeof ee.createGatekeeperRouter !== "function") {
-          console.error("[Enterprise Edition Required] 'msx psse gatekeeper --serve' is unavailable in this build.");
-          process.exit(1);
+          throw new CliError(
+            "[Enterprise Edition Required] 'msx psse gatekeeper --serve' is unavailable in this build.",
+            { exitCode: 1, code: "ENTERPRISE_REQUIRED" },
+          );
         }
         const expressMod = (await import("express")) as unknown as {
           default?: () => {
@@ -693,13 +721,17 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       console.log(`[psse] Running automated 5-stage grid code gatekeeper screening...`);
       const ee = await requireCliEnterpriseModule("msx psse gatekeeper");
       if (typeof ee.runGatekeeperScreeningPipeline !== "function") {
-        console.error("[Enterprise Edition Required] 'msx psse gatekeeper' is unavailable in this build.");
-        process.exit(1);
+        throw new CliError("[Enterprise Edition Required] 'msx psse gatekeeper' is unavailable in this build.", {
+          exitCode: 1,
+          code: "ENTERPRISE_REQUIRED",
+        });
       }
       const subFile = files[0];
       if (!subFile) {
-        console.error("[psse] 'gatekeeper' requires a submission package file or --serve.");
-        process.exit(1);
+        throw new CliError("[psse] 'gatekeeper' requires a submission package file or --serve.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const pkg = buildGatekeeperPackageFromInput(subFile);
 

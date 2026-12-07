@@ -2,6 +2,7 @@
 
 import type { CommandModule } from "yargs";
 import { isSocketAlive, startDaemon, stopDaemon } from "../daemon/daemon-client.js";
+import { CliError } from "../util/cli-error.js";
 
 interface DaemonArgs {
   action: "start" | "stop" | "status" | "restart";
@@ -37,8 +38,10 @@ export const Daemon: CommandModule<{}, DaemonArgs> = {
         const newStatus = await isSocketAlive();
         console.log(`[Daemon] Started successfully (PID: ${newStatus.pid})`);
       } else {
-        console.error("[Daemon] Failed to start background daemon.");
-        process.exit(1);
+        throw new CliError("[Daemon] Failed to start background daemon.", {
+          exitCode: 1,
+          code: "DAEMON_START_FAILED",
+        });
       }
     } else if (args.action === "stop") {
       const stopped = await stopDaemon();
@@ -55,8 +58,10 @@ export const Daemon: CommandModule<{}, DaemonArgs> = {
         const newStatus = await isSocketAlive();
         console.log(`[Daemon] Restarted successfully (PID: ${newStatus.pid})`);
       } else {
-        console.error("[Daemon] Failed to restart daemon.");
-        process.exit(1);
+        throw new CliError("[Daemon] Failed to restart daemon.", {
+          exitCode: 1,
+          code: "DAEMON_RESTART_FAILED",
+        });
       }
     }
   },

@@ -44,6 +44,7 @@
   },
   "files": [
     "dist/**",
+    "skills/**",
     "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
@@ -114,7 +115,8 @@
     "@modelscript/sel": "workspace:*",
     "@modelscript/swmm": "workspace:*",
     "@modelscript/three-mf": "workspace:*",
-    "@modelscript/waterml": "workspace:*"
+    "@modelscript/waterml": "workspace:*",
+    "@modelscript/zener": "workspace:*"
   },
   "engines": {
     "node": ">=24"

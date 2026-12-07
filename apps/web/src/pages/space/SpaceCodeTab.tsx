@@ -740,6 +740,8 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
     [searchParams, setSearchParams],
   );
 
+  const branchParam = searchParams.get("ref") || "";
+
   // Load branches
   useEffect(() => {
     let unmounted = false;
@@ -747,8 +749,7 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
       .then((b) => {
         if (unmounted || b.length === 0) return;
         setBranches(b);
-        const refParam = searchParams.get("ref");
-        if (!refParam) {
+        if (!branchParam) {
           const defaultB = b.find((x) => x.default)?.name || b[0]?.name;
           if (defaultB) {
             setActiveRef((prev) => (defaultB !== prev ? defaultB : prev));
@@ -759,7 +760,7 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
     return () => {
       unmounted = true;
     };
-  }, [space.owner_namespace, space.slug, searchParams]);
+  }, [space.owner_namespace, space.slug, branchParam]);
 
   const handleInitStarterModels = async () => {
     try {

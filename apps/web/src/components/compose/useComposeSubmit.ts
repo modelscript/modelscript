@@ -64,7 +64,7 @@ export interface UseComposeSubmitParams {
   contentWarning: string;
   setContentWarning: (val: string) => void;
   setShowContentWarning: (val: boolean) => void;
-  visibility?: "public" | "unlisted" | "followers" | "direct" | undefined;
+  visibility?: "public" | "unlisted" | undefined;
   replyVisibility: "everyone" | "following" | "mentioned";
   quotePost?: ComposePostRef | null | undefined;
   replyToPost?: ComposePostRef | null | undefined;

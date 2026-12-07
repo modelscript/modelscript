@@ -413,35 +413,22 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
     fetchLibraries();
   }, [fetchLibraries]);
 
-  // Primary synthetic Space package representing this Space's multi-model PDM repository
-  const primarySpacePackage = useMemo<LibraryListItem>(() => {
+  // Published primary Space package if present in the registry (no synthetic fallback)
+  const primarySpacePackage = useMemo<LibraryListItem | null>(() => {
     const spacePkgName = `@${space.owner_namespace}/${space.slug}`;
     const foundInDb = libraries.find(
       (l) => l.name.toLowerCase() === spacePkgName.toLowerCase() || l.name.toLowerCase() === space.slug.toLowerCase(),
     );
 
-    if (foundInDb) {
-      return {
-        ...foundInDb,
-        domains: foundInDb.domains?.length
-          ? foundInDb.domains
-          : inferDomainsFromPreset(space.domain_preset, preset.languages),
-      };
+    if (!foundInDb) {
+      return null;
     }
 
     return {
-      name: spacePkgName,
-      versions: ["1.0.0"],
-      latestVersion: "1.0.0",
-      description:
-        space.tagline || space.description || `Multi-domain flight dynamics & control model package for ${space.name}`,
-      author: space.owner_namespace,
-      scope: `@${space.owner_namespace}`,
-      license: "Apache-2.0",
-      domains: inferDomainsFromPreset(space.domain_preset, preset.languages),
-      totalDownloads: Math.max(38, (space.follower_count || 1) * 37 + (space.member_count || 1) * 14),
-      dependentsCount: Math.max(1, space.member_count),
-      publishedAt: space.updated_at || space.created_at,
+      ...foundInDb,
+      domains: foundInDb.domains?.length
+        ? foundInDb.domains
+        : inferDomainsFromPreset(space.domain_preset, preset.languages),
     };
   }, [space, preset, libraries]);
 
@@ -450,11 +437,11 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
     const spacePkgName = `@${space.owner_namespace}/${space.slug}`.toLowerCase();
     const ownerLower = space.owner_namespace.toLowerCase();
 
-    const result: LibraryListItem[] = [primarySpacePackage];
+    const result: LibraryListItem[] = primarySpacePackage ? [primarySpacePackage] : [];
 
     for (const lib of libraries) {
       const libNameLower = lib.name.toLowerCase();
-      if (libNameLower === spacePkgName) continue; // Already represented by primary
+      if (primarySpacePackage && libNameLower === spacePkgName) continue; // Already represented by primary
 
       const authorLower = lib.author?.replace(/^@/, "").toLowerCase();
       const scopeLower = lib.scope?.replace(/^@/, "").toLowerCase();
@@ -484,7 +471,9 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
     const source =
       scopeFilter === "space"
         ? spacePackages
-        : [primarySpacePackage, ...libraries.filter((l) => l.name !== primarySpacePackage.name)];
+        : primarySpacePackage
+          ? [primarySpacePackage, ...libraries.filter((l) => l.name !== primarySpacePackage.name)]
+          : libraries;
 
     const query = searchQuery.trim().toLowerCase();
 
@@ -514,8 +503,8 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
 
     // Sorting
     return filtered.sort((a, b) => {
-      if (a.name === primarySpacePackage.name) return -1;
-      if (b.name === primarySpacePackage.name) return 1;
+      if (primarySpacePackage && a.name === primarySpacePackage.name) return -1;
+      if (primarySpacePackage && b.name === primarySpacePackage.name) return 1;
 
       if (sortBy === "name") {
         return a.name.localeCompare(b.name);
@@ -690,12 +679,12 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
         <EmptyStateBox>
           <SearchIcon size={36} fill="var(--color-text-muted)" />
           <Heading as="h3" style={{ fontSize: "16px", margin: "6px 0 2px", color: "var(--color-text-heading)" }}>
-            No packages found
+            {searchQuery || domainFilter !== "all" ? "No packages found" : "No published packages yet"}
           </Heading>
           <Text as="p" style={{ fontSize: "13px", color: "var(--color-text-muted)", margin: "0 0 12px" }}>
             {searchQuery || domainFilter !== "all"
               ? "No packages match your search query or domain filter."
-              : "No published packages in this scope yet."}
+              : "Publish a package from this Space's Git Vault to distribute models and FMUs."}
           </Text>
           {searchQuery || domainFilter !== "all" ? (
             <Button

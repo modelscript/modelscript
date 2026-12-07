@@ -1,0 +1,12 @@
+{
+  "id": "dicom-rt-06-thorax-heart-lung-dvh",
+  "lang": "dicom-rt",
+  "subFormats": ["rtplan"],
+  "difficulty": 3,
+  "title": "Thoracic Lung SBRT Plan with Heart & Cord OARs",
+  "description": "Clinical thoracic radiation oncology plan in LPS coordinates linking PTV_Lung_L (FMA:7195), Heart (FMA:7088), and SpinalCord (FMA:7647) with QUANTEC DVH verification.",
+  "category": "Radiation Oncology & Dosimetry",
+  "tags": ["dicom-rt", "anatomy", "heart", "lung", "dvh", "fma"],
+  "activeFile": "thorax_anatomy_rtplan.rtplan",
+  "isDefaultStarter": true
+}

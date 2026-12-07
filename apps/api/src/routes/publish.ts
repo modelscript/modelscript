@@ -21,6 +21,7 @@ import type { FederationWorker } from "../services/federation-worker.js";
 import { ConflictError, type LibraryStorage } from "../storage.js";
 import { enforceExportCompliance } from "../util/compliance.js";
 import { indexDataPackageResources } from "../util/datapackage-indexer.js";
+import { logger } from "../util/logger.js";
 import { verifyOidcPackageAuthorization, verifyOidcToken, type OidcAttestation } from "../util/oidc-verifier.js";
 import { parsePackageMo } from "../util/package-mo.js";
 import { scanPackageArchive } from "../util/package-scanner.js";
@@ -743,7 +744,9 @@ export function publishRouter(
         try {
           await indexDataPackageResources(database, versionId, libraryPath, initialManifestStr);
         } catch (dpErr) {
-          console.warn("[publish] Non-fatal error indexing Data Package resources for %s@%s:", name, version, dpErr);
+          logger.warn(`[publish] Non-fatal error indexing Data Package resources for ${name}@${version}`, {
+            error: dpErr,
+          });
         }
 
         // 8.6 Synchronously index any declared manufacturing UMP/material/tool capability metadata
@@ -754,7 +757,9 @@ export function publishRouter(
             database.upsertManufacturingCapability(name, version, mfg);
           }
         } catch (mfgErr) {
-          console.warn("[publish] Non-fatal error indexing manufacturing capability for %s@%s:", name, version, mfgErr);
+          logger.warn(`[publish] Non-fatal error indexing manufacturing capability for ${name}@${version}`, {
+            error: mfgErr,
+          });
         }
 
         // 9. Enqueue background processing in a child process.
@@ -840,7 +845,7 @@ export function publishRouter(
               }
             }
           } catch (fedErr) {
-            console.error("Failed to broadcast package release activity:", fedErr);
+            logger.error("Failed to broadcast package release activity", { error: fedErr });
           }
         }
 
@@ -1020,7 +1025,7 @@ export function publishRouter(
             }
           }
         } catch (fedErr) {
-          console.error("Failed to broadcast package tombstone activity:", fedErr);
+          logger.error("Failed to broadcast package tombstone activity", { error: fedErr });
         }
       }
 

@@ -33,7 +33,6 @@ import { RepoCommand } from "../src/commands/repo.js";
 import { RlhfCommand } from "../src/commands/rlhf.js";
 import { RlvrHubCommand } from "../src/commands/rlvr-hub.js";
 import { Search } from "../src/commands/search.js";
-import { simulateCloud } from "../src/commands/simulate-cloud.js";
 import { SocialCommand } from "../src/commands/social.js";
 import { SpaceCommand } from "../src/commands/space.js";
 import { SshKeyCommand } from "../src/commands/ssh-key.js";
@@ -43,8 +42,10 @@ import { Unpublish } from "../src/commands/unpublish.js";
 import { Vendor } from "../src/commands/vendor.js";
 import { WhoAmI } from "../src/commands/whoami.js";
 import { Yank } from "../src/commands/yank.js";
+import { simulateCloud } from "../src/lib/simulate-cloud.js";
 import { ApiError } from "../src/util/api-client.js";
 import { clearToken, getApiUrl, getToken, saveApiUrl } from "../src/util/auth.js";
+import { isCliError } from "../src/util/cli-error.js";
 
 process.env["NODE_ENV"] = "test";
 
@@ -106,15 +107,21 @@ describe("CLI-to-API End-to-End Integration (@modelscript/cli <-> @modelscript/a
       .then(() => ({ stdout: out.join("\n"), stderr: err.join("\n") }));
   }
 
-  async function expectProcessExit(fn: () => Promise<void>): Promise<number> {
+  async function expectProcessExit(fn: () => Promise<void>, messagePattern?: RegExp): Promise<number> {
     const origExit = process.exit;
     process.exit = ((code?: number) => {
       throw new ProcessExitError(code ?? 0);
     }) as typeof process.exit;
     try {
       await fn();
-      assert.fail("Expected command to call process.exit()");
+      assert.fail("Expected command to throw CliError or call process.exit()");
     } catch (err: unknown) {
+      if (isCliError(err)) {
+        if (messagePattern) {
+          assert.match(err.message, messagePattern);
+        }
+        return err.exitCode;
+      }
       if (err instanceof ProcessExitError) {
         return err.code;
       }
@@ -876,7 +883,7 @@ describe("CLI-to-API End-to-End Integration (@modelscript/cli <-> @modelscript/a
     });
 
     try {
-      // RepoCommand: link -> list -> add-webhook -> webhooks -> rm-webhook -> unlink
+      // RepoCommand: link -> list -> unlink
       const repoLinkOut = await captureOutput(async () => {
         await (RepoCommand.handler as (a: Record<string, unknown>) => Promise<void>)({
           action: "link",
@@ -904,40 +911,7 @@ describe("CLI-to-API End-to-End Integration (@modelscript/cli <-> @modelscript/a
       const repoList = JSON.parse(repoListOut.stdout) as { repos: Array<{ id: number | string }> };
       assert.ok(repoList.repos.some((r) => String(r.id) === repoId));
 
-      const whAddOut = await captureOutput(async () => {
-        await (RepoCommand.handler as (a: Record<string, unknown>) => Promise<void>)({
-          action: "add-webhook",
-          target: repoId,
-          provider: "github",
-          events: "push,release",
-          tagPattern: "^v.*",
-          apiUrl: serverUrl,
-          json: true,
-        });
-      });
-      const addedWh = JSON.parse(whAddOut.stdout) as { webhook: { id: number } };
-      const webhookId = addedWh.webhook.id;
-      assert.ok(webhookId > 0);
-
-      const whListOut = await captureOutput(async () => {
-        await (RepoCommand.handler as (a: Record<string, unknown>) => Promise<void>)({
-          action: "webhooks",
-          target: repoId,
-          apiUrl: serverUrl,
-          json: true,
-        });
-      });
-      const whList = JSON.parse(whListOut.stdout) as { webhooks: Array<{ id: number }> };
-      assert.ok(whList.webhooks.some((w) => w.id === webhookId));
-
       await captureOutput(async () => {
-        await (RepoCommand.handler as (a: Record<string, unknown>) => Promise<void>)({
-          action: "rm-webhook",
-          target: repoId,
-          subtarget: String(webhookId),
-          apiUrl: serverUrl,
-          json: true,
-        });
         await (RepoCommand.handler as (a: Record<string, unknown>) => Promise<void>)({
           action: "unlink",
           target: repoId,

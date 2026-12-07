@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -17,24 +16,23 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { ConflictError, LibraryStorage, S3StorageDriver } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createPackageZip(name: string, version: string): Buffer {
-  const zip = new AdmZip();
-  zip.addFile(
-    "package.json",
-    Buffer.from(
-      JSON.stringify({ name, version, description: `Test package ${name}`, license: "MIT" }, null, 2),
-      "utf-8",
-    ),
-  );
-  zip.addFile(
-    "package.mo",
-    Buffer.from(
-      `package ${name.includes("/") ? name.split("/")[1] : name}\n  annotation(version="${version}");\nend ${name.includes("/") ? name.split("/")[1] : name};\n`,
-      "utf-8",
-    ),
-  );
-  return zip.toBuffer();
+async function createPackageZip(name: string, version: string): Promise<Buffer> {
+  const pkgShort = name.includes("/") ? name.split("/")[1] : name;
+  return createZipBuffer([
+    {
+      name: "package.json",
+      data: Buffer.from(
+        JSON.stringify({ name, version, description: `Test package ${name}`, license: "MIT" }, null, 2),
+        "utf-8",
+      ),
+    },
+    {
+      name: "package.mo",
+      data: Buffer.from(`package ${pkgShort}\n  annotation(version="${version}");\nend ${pkgShort};\n`, "utf-8"),
+    },
+  ]);
 }
 
 /**
@@ -43,36 +41,80 @@ function createPackageZip(name: string, version: string): Buffer {
  * to simulate a spoofed-header zip bomb targeting non-.mo entries.
  */
 function createSpoofedHeaderZipBomb(name: string, version: string, actualBytes: number): Buffer {
-  const zip = new AdmZip();
-  zip.addFile("package.json", Buffer.from(JSON.stringify({ name, version, description: "Bomb test" }), "utf-8"));
+  const pkgJson = Buffer.from(JSON.stringify({ name, version, description: "Bomb test" }), "utf-8");
   const rawPayload = Buffer.alloc(actualBytes, 0x41); // Highly compressible 'A's
-  const deflated = zlib.deflateRawSync(rawPayload);
+  const deflatedPayload = zlib.deflateRawSync(rawPayload);
 
-  // Use AdmZip to build a valid entry, then patch compressed/uncompressed bytes?
-  // Simpler: add the actual buffer via AdmZip (DEFLATE), then rewrite the 4-byte uncompressed size
-  // in both Local File Header (offset +22) and Central Directory Header (offset +24) to 16.
-  zip.addFile("payload.txt", rawPayload);
-  const buf = zip.toBuffer();
-  void deflated;
+  const rawEntries = [
+    { name: "package.json", raw: pkgJson, compressed: pkgJson, method: 0 },
+    {
+      name: "payload.txt",
+      raw: rawPayload,
+      compressed: deflatedPayload,
+      method: 8,
+      spoofUncompressedSize: 16,
+    },
+  ];
 
-  // Patch all occurrences of LE uint32(actualBytes) in the zip structure (LFH + CDH) to 16
-  const target = Buffer.alloc(4);
-  target.writeUInt32LE(actualBytes, 0);
-  const spoofed = Buffer.alloc(4);
-  spoofed.writeUInt32LE(16, 0);
+  const localParts: Buffer[] = [];
+  const cdParts: Buffer[] = [];
+  let offset = 0;
 
-  let patchedCount = 0;
-  for (let i = 0; i <= buf.length - 4; i++) {
-    if (buf[i] === target[0] && buf[i + 1] === target[1] && buf[i + 2] === target[2] && buf[i + 3] === target[3]) {
-      spoofed.copy(buf, i);
-      patchedCount++;
-    }
+  for (const entry of rawEntries) {
+    const nameBuf = Buffer.from(entry.name, "utf8");
+    const crc = zlib.crc32(entry.raw) >>> 0;
+    const compSize = entry.compressed.length;
+    const uncompSize = entry.spoofUncompressedSize ?? entry.raw.length;
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(0, 6);
+    lfh.writeUInt16LE(entry.method, 8);
+    lfh.writeUInt16LE(0, 10);
+    lfh.writeUInt16LE(0, 12);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(compSize, 18);
+    lfh.writeUInt32LE(uncompSize, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(0, 28);
+    localParts.push(lfh, nameBuf, entry.compressed);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(0, 8);
+    cdh.writeUInt16LE(entry.method, 10);
+    cdh.writeUInt16LE(0, 12);
+    cdh.writeUInt16LE(0, 14);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(compSize, 20);
+    cdh.writeUInt32LE(uncompSize, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt16LE(0, 30);
+    cdh.writeUInt16LE(0, 32);
+    cdh.writeUInt16LE(0, 34);
+    cdh.writeUInt16LE(0, 36);
+    cdh.writeUInt32LE(0, 38);
+    cdh.writeUInt32LE(offset, 42);
+    cdParts.push(cdh, nameBuf);
+
+    offset += lfh.length + nameBuf.length + entry.compressed.length;
   }
-  assert.ok(
-    patchedCount >= 2,
-    "Expected both Local File Header and Central Directory uncompressed sizes to be patched",
-  );
-  return buf;
+
+  const cdBuf = Buffer.concat(cdParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(rawEntries.length, 8);
+  eocd.writeUInt16LE(rawEntries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, cdBuf, eocd]);
 }
 
 test("Track D Launch Readiness: Package Management System", async (t) => {
@@ -103,7 +145,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
   await t.test("Scoped npm packument emits stripped tarball filename and both scoped URL forms download", async () => {
     const scopedName = "@myorg/thermo-lib";
     const version = "1.2.0";
-    const zipBuf = createPackageZip(scopedName, version);
+    const zipBuf = await createPackageZip(scopedName, version);
 
     const pubRes = await request(app)
       .post(`/api/v1/libraries/${scopedName}/${version}`)
@@ -139,7 +181,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
     async () => {
       const pkgName = "@myorg/atomic-pkg";
       const version = "1.0.0";
-      const zipBuf = createPackageZip(pkgName, version);
+      const zipBuf = await createPackageZip(pkgName, version);
 
       await storage.store(pkgName, version, zipBuf);
 
@@ -149,7 +191,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
       }, ConflictError);
 
       // Concurrent store race: at least one must throw ConflictError
-      const r1 = createPackageZip("@myorg/race-pkg", "1.0.0");
+      const r1 = await createPackageZip("@myorg/race-pkg", "1.0.0");
       const results = await Promise.allSettled([
         storage.store("@myorg/race-pkg", "1.0.0", r1),
         storage.store("@myorg/race-pkg", "1.0.0", r1),
@@ -193,7 +235,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
     async () => {
       const pkgName = "@myorg/tombstone-pkg";
       const version = "2.0.0";
-      const zipBuf = createPackageZip(pkgName, version);
+      const zipBuf = await createPackageZip(pkgName, version);
 
       const pub1 = await request(app)
         .post(`/api/v1/libraries/${pkgName}/${version}`)
@@ -367,7 +409,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
 
         const pkgName = "@myorg/s3-replica";
         const version = "3.0.0";
-        const zipBuf = createPackageZip(pkgName, version);
+        const zipBuf = await createPackageZip(pkgName, version);
 
         // Replica A publishes package + artifacts
         await replicaA.store(pkgName, version, zipBuf);
@@ -447,7 +489,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
   await t.test("Download counter deduplicates repeated fetches by (ip, name, version) within 1h TTL", async () => {
     const pkgName = "@myorg/dedup-pkg";
     const version = "1.0.0";
-    const zipBuf = createPackageZip(pkgName, version);
+    const zipBuf = await createPackageZip(pkgName, version);
 
     const pubRes = await request(app)
       .post(`/api/v1/libraries/${pkgName}/${version}`)
@@ -492,7 +534,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
       const res = await request(app)
         .post(`/api/v1/libraries/${p}/1.0.0`)
         .set("Authorization", `Bearer ${aliceToken}`)
-        .attach("file", createPackageZip(p, "1.0.0"), "pkg.zip");
+        .attach("file", await createPackageZip(p, "1.0.0"), "pkg.zip");
       assert.equal(res.status, 201);
     }
 
@@ -685,7 +727,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
 
         const pkgName = "@s3org/e2e-model";
         const version = "1.0.0";
-        const zipBuf = createPackageZip(pkgName, version);
+        const zipBuf = await createPackageZip(pkgName, version);
 
         // 1. Publish via HTTP POST to S3-backed app
         const pubRes = await request(s3App)
@@ -718,7 +760,7 @@ test("Track D Launch Readiness: Package Management System", async (t) => {
         assert.ok(fs.existsSync(path.join(extractedDir, "package.mo")));
 
         // 5. Bounded local cache eviction in S3 mode
-        const zip2 = createPackageZip("@s3org/evict-new", "1.0.0");
+        const zip2 = await createPackageZip("@s3org/evict-new", "1.0.0");
         const oldZipPath = path.join(s3CacheDir, "@s3org__e2e-model", "1.0.0.zip");
         const oldTime = new Date(Date.now() - 60_000);
         fs.utimesSync(oldZipPath, oldTime, oldTime);

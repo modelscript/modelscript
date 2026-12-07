@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import assert from "node:assert";
 import fs from "node:fs";
 import http from "node:http";
@@ -18,13 +17,15 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createZipWithFiles(files: Record<string, string | Buffer>): Buffer {
-  const zip = new AdmZip();
-  for (const [name, content] of Object.entries(files)) {
-    zip.addFile(name, typeof content === "string" ? Buffer.from(content, "utf-8") : content);
-  }
-  return zip.toBuffer();
+async function createZipWithFiles(files: Record<string, string | Buffer>): Promise<Buffer> {
+  return createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === "string" ? Buffer.from(content, "utf-8") : content,
+    })),
+  );
 }
 
 test("Multi-Tier Private Registry Proxy, Upstream Fallback & Write-Through Local CAS Caching", async (t) => {
@@ -45,7 +46,7 @@ test("Multi-Tier Private Registry Proxy, Upstream Fallback & Write-Through Local
     res.end(JSON.stringify({ error: "Not found on primary hub" }));
   });
 
-  const pkgZip = createZipWithFiles({
+  const pkgZip = await createZipWithFiles({
     "package.json": JSON.stringify({
       name: "UpstreamThermalLib",
       version: "3.2.0",

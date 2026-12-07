@@ -24,6 +24,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { hasErrorDiagnostics } from "../util/language-command-helpers.js";
 
 export const TwentySimCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
@@ -65,15 +66,19 @@ export const TwentySimCommand: CommandModule<Record<string, unknown>, Record<str
     const stepSize = argv["step"] as number | undefined;
 
     if (files.length === 0) {
-      console.error("[twentysim] No 20-sim model file(s) specified.");
-      process.exit(1);
+      throw new CliError("[twentysim] No 20-sim model file(s) specified.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     for (const file of files) {
       const absPath = path.resolve(process.cwd(), file);
       if (!fs.existsSync(absPath)) {
-        console.error(`[twentysim] File not found: ${absPath}`);
-        process.exit(1);
+        throw new CliError(`[twentysim] File not found: ${absPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const raw = file.toLowerCase().endsWith(".emxz") ? fs.readFileSync(absPath) : fs.readFileSync(absPath, "utf-8");

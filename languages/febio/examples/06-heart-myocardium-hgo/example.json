@@ -1,0 +1,12 @@
+{
+  "id": "febio-06-heart-myocardium-hgo",
+  "lang": "febio",
+  "subFormats": ["feb"],
+  "difficulty": 3,
+  "title": "Ventricular Myocardium Hyperelastic Wall (FMA:7088)",
+  "description": "FEBio 4.0 Mooney-Rivlin ventricular myocardium tet4 model with fixed valve-ring base and intraventricular pressure load on the endocardial surface.",
+  "category": "Soft-Tissue Biomechanics & FEA",
+  "tags": ["febio", "anatomy", "heart", "myocardium", "mooney-rivlin", "fma"],
+  "activeFile": "heart_myocardium.feb",
+  "isDefaultStarter": true
+}

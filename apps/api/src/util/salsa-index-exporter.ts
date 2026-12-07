@@ -4,6 +4,7 @@ import { serializeMemo, stableMemoCacheKey, type QueryEngine } from "@modelscrip
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { logger } from "./logger.js";
 
 /**
  * Serializes a QueryEngine's state (SymbolIndex and Memos) into a SQLite database.
@@ -85,7 +86,7 @@ export async function exportSalsaIndex(engine: QueryEngine, dbPath: string, libr
         }
       }
       if (skipped > 0) {
-        console.log(`[salsa-export] Exported ${exported} memos, skipped ${skipped} non-serializable`);
+        logger.info(`[salsa-export] Exported ${exported} memos, skipped ${skipped} non-serializable`);
       }
     });
 

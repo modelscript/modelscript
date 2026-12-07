@@ -24,6 +24,7 @@ import { printArenaDAE } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -117,8 +118,10 @@ export const ComtradeCommand: CommandModule<Record<string, unknown>, Record<stri
 
       if (action === "extract-phasor") {
         if (!datContent) {
-          console.error(`Error: Associated .dat file not found for phasor extraction: ${datPath}`);
-          process.exit(1);
+          throw new CliError(`Error: Associated .dat file not found for phasor extraction: ${datPath}`, {
+            exitCode: 1,
+            code: "DAT_FILE_NOT_FOUND",
+          });
         }
         const chIdx = Number(argv["channel"] ?? 0);
         const phasors = extractPhasorSeries(record, chIdx);
@@ -135,8 +138,10 @@ export const ComtradeCommand: CommandModule<Record<string, unknown>, Record<stri
 
       if (action === "ringdown") {
         if (!datContent) {
-          console.error(`Error: Associated .dat file not found for ringdown analysis: ${datPath}`);
-          process.exit(1);
+          throw new CliError(`Error: Associated .dat file not found for ringdown analysis: ${datPath}`, {
+            exitCode: 1,
+            code: "DAT_FILE_NOT_FOUND",
+          });
         }
         const { comtradeWaveformDiagnostics } = await import("@modelscript/simulate");
         const chIdx = Number(argv["channel"] ?? 0);
@@ -163,8 +168,10 @@ export const ComtradeCommand: CommandModule<Record<string, unknown>, Record<stri
 
       if (action === "to-cff") {
         if (!datContent) {
-          console.error(`Error: .dat file required for CFF bundling: ${datPath}`);
-          process.exit(1);
+          throw new CliError(`Error: .dat file required for CFF bundling: ${datPath}`, {
+            exitCode: 1,
+            code: "DAT_FILE_NOT_FOUND",
+          });
         }
         const cffText = writeComtradeCff(record);
         const outPath = argv["out"] ? String(argv["out"]) : path.join(path.dirname(filePath), `${baseName}.cff`);

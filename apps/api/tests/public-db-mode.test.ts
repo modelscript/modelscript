@@ -120,6 +120,24 @@ test("Flagship Public-Database Mode", async (t) => {
         .run("user", String(userId), userId, "internal mod note");
 
       db.db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)`).run("smtp_password", "hunter2");
+
+      // Simulate legacy space_secrets table with a row
+      db.db.exec(`
+        CREATE TABLE IF NOT EXISTS space_secrets (
+          space_id TEXT NOT NULL,
+          secret_key TEXT NOT NULL,
+          encrypted_value TEXT NOT NULL,
+          iv TEXT NOT NULL,
+          auth_tag TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (space_id, secret_key)
+        );
+      `);
+      db.db
+        .prepare(
+          `INSERT INTO space_secrets (space_id, secret_key, encrypted_value, iv, auth_tag) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run("spc_legacy", "jira_api_token", "cipher", "iv", "tag");
     });
 
     tx();
@@ -134,10 +152,12 @@ test("Flagship Public-Database Mode", async (t) => {
     assert.ok(reasons.includes("posts:visibility"));
     assert.ok(reasons.includes("spaces:visibility"));
     assert.ok(reasons.includes("staff_notes:*"));
+    assert.ok(reasons.includes("space_secrets:*"));
     assert.ok(reasons.includes("settings:key"));
 
     // Clean up injected rows so subsequent tests operate on a clean database
     db.db.exec(`
+      DROP TABLE IF EXISTS space_secrets;
       DELETE FROM staff_notes;
       DELETE FROM spaces;
       DELETE FROM posts;

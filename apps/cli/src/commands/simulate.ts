@@ -22,13 +22,15 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { simulateCloud } from "../lib/simulate-cloud.js";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { inferPrimaryModelName, resolveLanguageOption, resolveOutputPath } from "../util/cli-options.js";
 import { dispatchDomainAction } from "../util/domain-dispatcher.js";
 import { NodeFileSystem } from "../util/filesystem.js";
 import { LanguageResolver } from "../util/language-registry.js";
+import { registerShutdownHandler } from "../util/signals.js";
 import { Profiler } from "../util/timing.js";
 import { parseStartValueArgs } from "./fmu.js";
-import { simulateCloud } from "./simulate-cloud.js";
 
 const require = createRequire(import.meta.url);
 const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
@@ -123,6 +125,51 @@ export interface SimulateArgs {
   "api-url"?: string | undefined;
   /** Override base URL for the ModelScript Cloud API server. */
   apiUrl?: string | undefined;
+}
+
+interface SimulationCleanupTracker {
+  isAborted(): boolean;
+  registerCleanup(fn: () => void): () => void;
+}
+
+/**
+ * Spawns a compiled simulation subprocess (`node` or native binary) and registers it for
+ * signal-triggered termination.
+ */
+async function runSpawnedSimulation(
+  command: string,
+  args: string[],
+  label: string,
+  cleanupTracker?: SimulationCleanupTracker,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const unregisterChild = cleanupTracker?.registerCleanup(() => {
+      if (!child.killed) {
+        child.kill("SIGTERM");
+      }
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (data: Buffer) => {
+      stdout += data.toString();
+    });
+    child.stderr.on("data", (data: Buffer) => {
+      stderr += data.toString();
+    });
+    child.on("close", (code: number | null) => {
+      unregisterChild?.();
+      if (code !== 0) {
+        reject(new Error(`${label} exited with code ${code}: ${stderr}`));
+      } else {
+        resolve(stdout);
+      }
+    });
+    child.on("error", (err) => {
+      unregisterChild?.();
+      reject(err);
+    });
+  });
 }
 
 /**
@@ -328,230 +375,275 @@ export const Simulate: CommandModule<{}, SimulateArgs> = {
       });
   }) as CommandModule<{}, SimulateArgs>["builder"],
   handler: async (args) => {
-    const resolvedOut = resolveOutputPath(args as unknown as Record<string, unknown>);
-    if (resolvedOut) {
-      args.output = resolvedOut;
-    }
-
-    const fmuCandidate = args.name.endsWith(".fmu") ? args.name : args.paths?.find((p) => p.endsWith(".fmu"));
-    if (fmuCandidate) {
-      try {
-        const meSolver = args.solver === "euler" || args.solver === "cvode" ? args.solver : "rk4";
-        const simRes = await simulateFmuArchive(fmuCandidate, {
-          interfaceType: args.interfaceType ?? args["interface-type"] ?? "auto",
-          solver: meSolver,
-          startTime: args.startTime ?? args["start-time"],
-          stopTime: args.stopTime ?? args["stop-time"],
-          stepSize:
-            args.interval ?? args.stepSize ?? args["step-size"] ?? args.outputInterval ?? args["output-interval"],
-          tolerance: args.tolerance,
-          startValues: parseStartValueArgs(args.startValue ?? args["start-value"]),
-          inputFile: args.inputFile ?? args["input-file"],
-          outputVariables: args.outputVariable ?? args["output-variable"],
-          initialStateFile: args.initialFmuStateFile ?? args["initial-fmu-state-file"],
-          finalStateFile: args.finalFmuStateFile ?? args["final-fmu-state-file"],
-          logFmiCalls: Boolean(args.logFmiCalls ?? args["log-fmi-calls"]),
-        });
-        const formatted = formatFmuSimulateResult(simRes, (args.format as "csv" | "json" | "none") ?? "csv");
-        if (args.output) {
-          fs.writeFileSync(path.resolve(args.output), formatted, "utf-8");
-        } else if (formatted) {
-          process.stdout.write(formatted);
+    let aborted = false;
+    const activeCleanups = new Set<() => void>();
+    const unregisterShutdown = registerShutdownHandler(() => {
+      aborted = true;
+      for (const cleanup of activeCleanups) {
+        try {
+          cleanup();
+        } catch {
+          // ignore cleanup errors during signal shutdown
         }
-      } catch (err) {
-        console.error(`FMU simulation failed: ${err instanceof Error ? err.message : String(err)}`);
-        process.exitCode = 1;
       }
-      return;
-    }
+      activeCleanups.clear();
+    });
+    const cleanupTracker: SimulationCleanupTracker = {
+      isAborted: () => aborted,
+      registerCleanup: (fn: () => void) => {
+        activeCleanups.add(fn);
+        return () => {
+          activeCleanups.delete(fn);
+        };
+      },
+    };
 
-    if (args.cloud) {
-      await simulateCloud(args);
-      return;
-    }
+    try {
+      const resolvedOut = resolveOutputPath(args as unknown as Record<string, unknown>);
+      if (resolvedOut) {
+        args.output = resolvedOut;
+      }
 
-    let paths = args.paths ? [...args.paths] : [];
-    const langOverride = resolveLanguageOption(args as unknown as Record<string, unknown>);
-
-    // Support single-file and polyglot invocation: `msx simulate model.mo` or `msx simulate circuit.cir`
-    if (paths.length === 0 && fs.existsSync(path.resolve(args.name))) {
-      try {
-        const resolved = await LanguageResolver.resolve(args.name, langOverride);
-        const langId = resolved.manifest.id;
-        if (langId === "modelica" || langId === "sysml2" || langId === "modelscript") {
-          const filePath = args.name;
-          const sourceText = fs.readFileSync(path.resolve(filePath), "utf-8");
-          args.name = args.model ?? inferPrimaryModelName(filePath, sourceText);
-          paths = [filePath];
-          args.paths = paths;
-        } else {
-          await dispatchDomainAction({
-            language: langId,
-            action: "simulate",
-            files: [args.name],
-            output: args.output,
-            out: args.output,
-            format: args.format,
-            extraArgs: args as unknown as Record<string, unknown>,
+      const fmuCandidate = args.name.endsWith(".fmu") ? args.name : args.paths?.find((p) => p.endsWith(".fmu"));
+      if (fmuCandidate) {
+        try {
+          const meSolver = args.solver === "euler" || args.solver === "cvode" ? args.solver : "rk4";
+          const simRes = await simulateFmuArchive(fmuCandidate, {
+            interfaceType: args.interfaceType ?? args["interface-type"] ?? "auto",
+            solver: meSolver,
+            startTime: args.startTime ?? args["start-time"],
+            stopTime: args.stopTime ?? args["stop-time"],
+            stepSize:
+              args.interval ?? args.stepSize ?? args["step-size"] ?? args.outputInterval ?? args["output-interval"],
+            tolerance: args.tolerance,
+            startValues: parseStartValueArgs(args.startValue ?? args["start-value"]),
+            inputFile: args.inputFile ?? args["input-file"],
+            outputVariables: args.outputVariable ?? args["output-variable"],
+            initialStateFile: args.initialFmuStateFile ?? args["initial-fmu-state-file"],
+            finalStateFile: args.finalFmuStateFile ?? args["final-fmu-state-file"],
+            logFmiCalls: Boolean(args.logFmiCalls ?? args["log-fmi-calls"]),
           });
-          return;
-        }
-      } catch {
-        // Fall through to standard validation
-      }
-    }
-
-    if (paths.length === 0) {
-      console.error("Error: Please provide at least one Modelica/SysML file or a .fmu archive.");
-      process.exitCode = 1;
-      return;
-    }
-
-    const profiler = new Profiler();
-    const memProfiles: Record<string, unknown> = {};
-    let lastSnap = args.memoryProfile ? snapshotMemory(true) : null;
-
-    const isSysml = paths.some((p) => p.endsWith(".sysml") || p.endsWith(".kerml"));
-    let arena: DAEBuilder | null = null;
-
-    if (isSysml) {
-      profiler.start("parsing");
-      const { createSysML2WorkspaceIndex, createSysML2QueryEngine, getSysmlParser, SysML2DaeLowerer } =
-        await import("@modelscript/sysml2");
-      const ws = createSysML2WorkspaceIndex();
-      const parser = getSysmlParser();
-      let primarySource = "";
-      for (const p of paths) {
-        if (p.endsWith(".sysml") || p.endsWith(".kerml")) {
-          const content = fs.readFileSync(p, "utf-8");
-          const uri = "file://" + path.resolve(p);
-          if (parser) {
-            ws.register(uri, () => {
-              const tree = parser.parse(content);
-              return (tree?.rootNode ?? tree) as unknown as ReturnType<NonNullable<Parameters<typeof ws.register>[1]>>;
+          const formatted = formatFmuSimulateResult(simRes, (args.format as "csv" | "json" | "none") ?? "csv");
+          if (args.output) {
+            fs.writeFileSync(path.resolve(args.output), formatted, "utf-8");
+          } else if (formatted) {
+            process.stdout.write(formatted);
+          }
+        } catch (err) {
+          if (!aborted) {
+            throw new CliError(`FMU simulation failed: ${err instanceof Error ? err.message : String(err)}`, {
+              exitCode: 1,
+              code: "FMU_SIMULATION_FAILED",
+              cause: err,
             });
           }
-          if (!primarySource || (args.name && content.includes(args.name))) {
-            primarySource = content;
+        }
+        return;
+      }
+
+      if (args.cloud) {
+        await simulateCloud(args);
+        return;
+      }
+
+      let paths = args.paths ? [...args.paths] : [];
+      const langOverride = resolveLanguageOption(args as unknown as Record<string, unknown>);
+
+      // Support single-file and polyglot invocation: `msx simulate model.mo` or `msx simulate circuit.cir`
+      if (paths.length === 0 && fs.existsSync(path.resolve(args.name))) {
+        try {
+          const resolved = await LanguageResolver.resolve(args.name, langOverride);
+          const langId = resolved.manifest.id;
+          if (langId === "modelica" || langId === "sysml2" || langId === "modelscript") {
+            const filePath = args.name;
+            const sourceText = fs.readFileSync(path.resolve(filePath), "utf-8");
+            args.name = args.model ?? inferPrimaryModelName(filePath, sourceText);
+            paths = [filePath];
+            args.paths = paths;
+          } else {
+            await dispatchDomainAction({
+              language: langId,
+              action: "simulate",
+              files: [args.name],
+              output: args.output,
+              out: args.output,
+              format: args.format,
+              extraArgs: args as unknown as Record<string, unknown>,
+            });
+            return;
           }
+        } catch {
+          // Fall through to standard validation
         }
       }
-      const unified = await ws.getIndexAsync();
-      const qe = createSysML2QueryEngine(unified);
-      const queryDb = qe.toQueryDB();
-      profiler.end("parsing");
 
-      profiler.start("flattening");
-      arena = await SysML2DaeLowerer.lowerSystem(primarySource, undefined, {
-        queryDb,
-        workspaceIndex: ws,
-        rootComponentName: args.model || args.name,
-      });
-      profiler.end("flattening");
-    } else {
-      const { parser } = await createWasmParser(modelicaWasmPath);
-      Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
-      const context = Context.createBatch(new NodeFileSystem());
-
-      // Auto-load workspace `.modelscript/packages` and root package from MODELICAPATH if specified
-      await context.loadWorkspacePackages();
-      const rootName = args.name.split(".")[0];
-      if (rootName) {
-        await context.loadFromModelicaPath(rootName);
+      if (paths.length === 0) {
+        throw new CliError("Error: Please provide at least one Modelica/SysML file or a .fmu archive.", {
+          exitCode: 1,
+          code: "MISSING_SOURCE_PATH",
+        });
       }
 
-      // Build mapping from absolute resolved paths to user-provided paths
-      const pathMap = new Map<string, string>();
-      for (const p of paths) {
-        pathMap.set(path.resolve(p), p);
+      const profiler = new Profiler();
+      const memProfiles: Record<string, unknown> = {};
+      let lastSnap = args.memoryProfile ? snapshotMemory(true) : null;
+
+      const isSysml = paths.some((p) => p.endsWith(".sysml") || p.endsWith(".kerml"));
+      let arena: DAEBuilder | null = null;
+
+      if (isSysml) {
+        profiler.start("parsing");
+        const { createSysML2WorkspaceIndex, createSysML2QueryEngine, getSysmlParser, SysML2DaeLowerer } =
+          await import("@modelscript/sysml2");
+        const ws = createSysML2WorkspaceIndex();
+        const parser = getSysmlParser();
+        let primarySource = "";
+        for (const p of paths) {
+          if (p.endsWith(".sysml") || p.endsWith(".kerml")) {
+            const content = fs.readFileSync(p, "utf-8");
+            const uri = "file://" + path.resolve(p);
+            if (parser) {
+              ws.register(uri, () => {
+                const tree = parser.parse(content);
+                return (tree?.rootNode ?? tree) as unknown as ReturnType<
+                  NonNullable<Parameters<typeof ws.register>[1]>
+                >;
+              });
+            }
+            if (!primarySource || (args.name && content.includes(args.name))) {
+              primarySource = content;
+            }
+          }
+        }
+        const unified = await ws.getIndexAsync();
+        const qe = createSysML2QueryEngine(unified);
+        const queryDb = qe.toQueryDB();
+        profiler.end("parsing");
+
+        profiler.start("flattening");
+        arena = await SysML2DaeLowerer.lowerSystem(primarySource, undefined, {
+          queryDb,
+          workspaceIndex: ws,
+          rootComponentName: args.model || args.name,
+        });
+        profiler.end("flattening");
+      } else {
+        const { parser } = await createWasmParser(modelicaWasmPath);
+        Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+        const context = Context.createBatch(new NodeFileSystem());
+
+        // Auto-load workspace `.modelscript/packages` and root package from MODELICAPATH if specified
+        await context.loadWorkspacePackages();
+        const rootName = args.name.split(".")[0];
+        if (rootName) {
+          await context.loadFromModelicaPath(rootName);
+        }
+
+        // Build mapping from absolute resolved paths to user-provided paths
+        const pathMap = new Map<string, string>();
+        for (const p of paths) {
+          pathMap.set(path.resolve(p), p);
+        }
+
+        profiler.start("parsing");
+        for (const p of paths) await context.addLibrary(p);
+        profiler.end("parsing");
+
+        if (args.memoryProfile && lastSnap) {
+          const snap = snapshotMemory(true);
+          memProfiles["parsing"] = { before: lastSnap, after: snap };
+          lastSnap = snap;
+        }
+
+        // Flatten the model
+        profiler.start("flattening");
+        arena = context.flattenArena(args.name, undefined, undefined, {
+          backend: args.flattener,
+        });
+        profiler.end("flattening");
       }
 
-      profiler.start("parsing");
-      for (const p of paths) await context.addLibrary(p);
-      profiler.end("parsing");
+      if (aborted) return;
+
+      if (arena) {
+        let hasArrays = hasArrayEquations(arena);
+        if (!hasArrays) {
+          for (let i = 0; i < arena.varCount; i++) {
+            if (arena.getVarShape(i).length > 0) {
+              hasArrays = true;
+              break;
+            }
+          }
+        }
+        if (hasArrays) {
+          arena = scalarizeArena(arena, true);
+          foldArenaConstants(arena);
+        }
+      }
 
       if (args.memoryProfile && lastSnap) {
         const snap = snapshotMemory(true);
-        memProfiles["parsing"] = { before: lastSnap, after: snap };
+        memProfiles["flattening"] = { before: lastSnap, after: snap };
         lastSnap = snap;
       }
 
-      // Flatten the model
-      profiler.start("flattening");
-      arena = context.flattenArena(args.name, undefined, undefined, {
-        backend: args.flattener,
-      });
-      profiler.end("flattening");
-    }
+      await initBltWasm();
 
-    if (arena) {
-      let hasArrays = hasArrayEquations(arena);
-      if (!hasArrays) {
-        for (let i = 0; i < arena.varCount; i++) {
-          if (arena.getVarShape(i).length > 0) {
-            hasArrays = true;
-            break;
-          }
+      if (!arena) {
+        throw new CliError(`'${args.name}' not found or had flattening errors.`, {
+          exitCode: 1,
+          code: "FLATTEN_FAILED",
+          details: { model: args.name },
+        });
+      }
+
+      const exp = arena.experiment;
+      const startTime = args.startTime ?? exp.startTime ?? 0;
+      const stopTime = args.stopTime ?? exp.stopTime ?? 10;
+      const step = args.interval ?? exp.interval ?? (stopTime - startTime) / 1000;
+
+      try {
+        if (args.jit) {
+          args.engine = "jit";
         }
+        switch (args.engine) {
+          case "wasm":
+            await simulateWasm(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap, cleanupTracker);
+            break;
+          case "c":
+            await simulateC(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap, cleanupTracker);
+            break;
+          case "jit":
+            await simulateJit(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
+            break;
+          case "arena":
+            await simulateArenaEngine(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
+            break;
+          case "js":
+          default:
+            await simulateJs(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
+            break;
+        }
+      } catch (err: unknown) {
+        if (aborted) return;
+        if (isCliError(err)) throw err;
+        throw new CliError(`Simulation failed: ${err instanceof Error ? err.message : String(err)}`, {
+          exitCode: 1,
+          code: "SIMULATION_FAILED",
+          cause: err,
+        });
       }
-      if (hasArrays) {
-        arena = scalarizeArena(arena, true);
-        foldArenaConstants(arena);
+
+      if (aborted) return;
+
+      if (args.memoryProfile) {
+        console.error(JSON.stringify({ memory: memProfiles }, null, 2));
       }
+
+      if (args.timing) profiler.report();
+    } finally {
+      unregisterShutdown();
     }
-
-    if (args.memoryProfile && lastSnap) {
-      const snap = snapshotMemory(true);
-      memProfiles["flattening"] = { before: lastSnap, after: snap };
-      lastSnap = snap;
-    }
-
-    await initBltWasm();
-
-    if (!arena) {
-      console.error(`'${args.name}' not found or had flattening errors.`);
-      process.exitCode = 1;
-      return;
-    }
-
-    const exp = arena.experiment;
-    const startTime = args.startTime ?? exp.startTime ?? 0;
-    const stopTime = args.stopTime ?? exp.stopTime ?? 10;
-    const step = args.interval ?? exp.interval ?? (stopTime - startTime) / 1000;
-
-    try {
-      if (args.jit) {
-        args.engine = "jit";
-      }
-      switch (args.engine) {
-        case "wasm":
-          await simulateWasm(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
-          break;
-        case "c":
-          await simulateC(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
-          break;
-        case "jit":
-          await simulateJit(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
-          break;
-        case "arena":
-          await simulateArenaEngine(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
-          break;
-        case "js":
-        default:
-          await simulateJs(arena, args, profiler, startTime, stopTime, step, memProfiles, lastSnap);
-          break;
-      }
-    } catch (err: unknown) {
-      console.error(`Simulation failed: ${err instanceof Error ? err.message : String(err)}`);
-      process.exitCode = 1;
-      return;
-    }
-
-    if (args.memoryProfile) {
-      console.error(JSON.stringify({ memory: memProfiles }, null, 2));
-    }
-
-    if (args.timing) profiler.report();
   },
 };
 
@@ -653,6 +745,7 @@ async function simulateWasm(
   step: number,
   memProfiles: Record<string, unknown>,
   lastSnap: MemorySnapshot | null,
+  cleanupTracker?: SimulationCleanupTracker,
 ): Promise<void> {
   const modelIdentifier = args.name.replace(/\./g, "_");
   const fmuResult = generateFmu(arena, { modelIdentifier, generationTool: "ModelScript CLI" });
@@ -674,6 +767,9 @@ async function simulateWasm(
   // Compile with Emscripten
   profiler.start("compilation");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-wasm-"));
+  const unregisterTmpDir = cleanupTracker?.registerCleanup(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
   try {
     const cFile = path.join(tmpDir, `${modelIdentifier}_sim.c`);
     const jsFile = path.join(tmpDir, `${modelIdentifier}_sim.js`);
@@ -703,9 +799,11 @@ async function simulateWasm(
     } catch (e: unknown) {
       const stderr =
         e && typeof e === "object" && "stderr" in e ? String((e as { stderr: unknown }).stderr) : String(e);
-      console.error(`WASM compilation failed:\n${stderr}`);
-      process.exitCode = 1;
-      return;
+      throw new CliError(`WASM compilation failed:\n${stderr}`, {
+        exitCode: 1,
+        code: "WASM_COMPILATION_FAILED",
+        cause: e,
+      });
     }
     profiler.end("compilation");
 
@@ -719,25 +817,7 @@ async function simulateWasm(
 
     // Run simulation via Node
     profiler.start("simulation");
-    const output = await new Promise<string>((resolve, reject) => {
-      const child = spawn("node", [jsFile], { stdio: ["ignore", "pipe", "pipe"] });
-      let stdout = "";
-      let stderr = "";
-      child.stdout.on("data", (data: Buffer) => {
-        stdout += data.toString();
-      });
-      child.stderr.on("data", (data: Buffer) => {
-        stderr += data.toString();
-      });
-      child.on("close", (code: number | null) => {
-        if (code !== 0) {
-          reject(new Error(`WASM simulation exited with code ${code}: ${stderr}`));
-        } else {
-          resolve(stdout);
-        }
-      });
-      child.on("error", reject);
-    });
+    const output = await runSpawnedSimulation("node", [jsFile], "WASM simulation", cleanupTracker);
     profiler.end("simulation");
 
     if (args.memoryProfile && lastSnap) {
@@ -761,6 +841,7 @@ async function simulateWasm(
       process.stdout.write(output);
     }
   } finally {
+    unregisterTmpDir?.();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
@@ -836,6 +917,7 @@ async function simulateC(
   step: number,
   memProfiles: Record<string, unknown>,
   lastSnap: MemorySnapshot | null,
+  cleanupTracker?: SimulationCleanupTracker,
 ): Promise<void> {
   const modelIdentifier = args.name.replace(/\./g, "_");
   const fmuResult = generateFmu(arena, { modelIdentifier, generationTool: "ModelScript CLI" });
@@ -857,6 +939,9 @@ async function simulateC(
   // Compile
   profiler.start("compilation");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-sim-"));
+  const unregisterTmpDir = cleanupTracker?.registerCleanup(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
   try {
     const cFile = path.join(tmpDir, `${modelIdentifier}_sim.c`);
     const binFile = path.join(tmpDir, `${modelIdentifier}_sim`);
@@ -893,9 +978,11 @@ async function simulateC(
     if (ccRes.error || ccRes.status !== 0) {
       const stderr = ccRes.stderr ? ccRes.stderr.toString() : "";
       const errMsg = ccRes.error ? ccRes.error.message : stderr || `exit code ${ccRes.status ?? "unknown"}`;
-      console.error(`C compilation failed:\n${stderr || errMsg}`);
-      process.exitCode = 1;
-      return;
+      throw new CliError(`C compilation failed:\n${stderr || errMsg}`, {
+        exitCode: 1,
+        code: "C_COMPILATION_FAILED",
+        ...(ccRes.error ? { cause: ccRes.error } : {}),
+      });
     }
     profiler.end("compilation");
 
@@ -909,25 +996,7 @@ async function simulateC(
 
     // Execute the compiled binary and capture stdout
     profiler.start("simulation");
-    const output = await new Promise<string>((resolve, reject) => {
-      const child = spawn(binFile, [], { stdio: ["ignore", "pipe", "pipe"] });
-      let stdout = "";
-      let stderr = "";
-      child.stdout.on("data", (data: Buffer) => {
-        stdout += data.toString();
-      });
-      child.stderr.on("data", (data: Buffer) => {
-        stderr += data.toString();
-      });
-      child.on("close", (code: number | null) => {
-        if (code !== 0) {
-          reject(new Error(`Simulation binary exited with code ${code}: ${stderr}`));
-        } else {
-          resolve(stdout);
-        }
-      });
-      child.on("error", reject);
-    });
+    const output = await runSpawnedSimulation(binFile, [], "Simulation binary", cleanupTracker);
     profiler.end("simulation");
 
     if (args.memoryProfile && lastSnap) {
@@ -962,6 +1031,7 @@ async function simulateC(
       process.stdout.write(output);
     }
   } finally {
+    unregisterTmpDir?.();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }

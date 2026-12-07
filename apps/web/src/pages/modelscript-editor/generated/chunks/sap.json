@@ -1,0 +1,31 @@
+[
+  {
+    "id": "sap-01-cantilever-beam",
+    "lang": "sap",
+    "subFormats": ["sap"],
+    "difficulty": 1,
+    "title": "Cantilever Beam (.s2k)",
+    "description": "5 m steel cantilever beam in SAP2000 text input format with joint coordinates, frame connectivity, and elastic material properties.",
+    "category": "Retro Engineering",
+    "tags": ["sap"],
+    "activeFile": "cantilever.s2k",
+    "fileNames": ["cantilever.s2k"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "$ SAP2000 Text Input Model\nTABLE:  \"PROGRAM CONTROL\"\n   ProgramName=SAP2000   CurrUnits=\"KN, m, C\"\n\nTABLE:  \"JOINT COORDINATES\"\n   Joint=1   XorR=0   Y=0   Z=0\n   Joint=2   XorR=5   Y=0   Z=0\n\nTABLE:  \"CONNECTIVITY - FRAME\"\n   Frame=1   JointI=1   JointJ=2\n\nTABLE:  \"MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES\"\n   Material=STEEL   E1=2.0E8   U12=0.3\nEND TABLE DATA\n"
+  },
+  {
+    "id": "sap-02-two-story-frame",
+    "lang": "sap",
+    "subFormats": ["sap"],
+    "difficulty": 2,
+    "title": "Portal Frame (.sap)",
+    "description": "6 m x 3.5 m structural portal frame with four joints and three connected beam-column frame elements.",
+    "category": "Retro Engineering",
+    "tags": ["sap"],
+    "activeFile": "frame.sap",
+    "fileNames": ["frame.sap"],
+    "fileCount": 1,
+    "code": "TABLE:  \"JOINT COORDINATES\"\n   Joint=1   XorR=0   Y=0   Z=0\n   Joint=2   XorR=0   Y=0   Z=3.5\n   Joint=3   XorR=6   Y=0   Z=3.5\n   Joint=4   XorR=6   Y=0   Z=0\n\nTABLE:  \"CONNECTIVITY - FRAME\"\n   Frame=1   JointI=1   JointJ=2\n   Frame=2   JointI=2   JointJ=3\n   Frame=3   JointI=3   JointJ=4\nEND TABLE DATA\n"
+  }
+]

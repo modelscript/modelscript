@@ -1,0 +1,12 @@
+{
+  "id": "three-mf-06-thoracic-cardiopulmonary-anatomy",
+  "lang": "three-mf",
+  "subFormats": ["3mf"],
+  "difficulty": 4,
+  "title": "Thoracic Cardiopulmonary & Surgical Anatomy 3MF Twin",
+  "description": "Multi-organ biocompatible 3MF package (Heart FMA:7088, Aorta FMA:3734, Vena Cava, translucent Left/Right Lungs, Trachea, Thoracic Spine) with Euler-Poincare chi = 2 watertight manifold verification and pericardiocentesis guide.",
+  "category": "Medical Additive Manufacturing & 3MF",
+  "tags": ["three-mf", "anatomy", "cardiopulmonary", "fma", "surgical-guide"],
+  "activeFile": "ThoracicAnatomyTwin.3mf",
+  "isDefaultStarter": true
+}

@@ -9,6 +9,7 @@ export type ConsensusStatus = "pending" | "consensus_reached" | "needs_adjudicat
 export interface ChallengeDbRow {
   id: number;
   post_id: number | null;
+  space_id: string | null;
   created_by: number | null;
   challenge_type: RlhfChallengeType;
   dialect: string;
@@ -134,12 +135,14 @@ export interface ConsensusEvaluationResult {
 
 export interface GetNextQueueChallengeParams {
   userId: number;
+  spaceId?: string | null | undefined;
   dialect?: string | undefined;
   campaignId?: number | undefined;
   challengeType?: RlhfChallengeType | undefined;
 }
 
 export interface ListChallengesParams {
+  spaceId?: string | null | undefined;
   status?: string | undefined;
   dialect?: string | undefined;
   challengeType?: RlhfChallengeType | undefined;
@@ -159,6 +162,7 @@ export interface VerifiedCandidateInput {
 export interface CreateChallengeWithCandidatesInput {
   postId: number | null;
   campaignId: number | null;
+  spaceId?: string | null | undefined;
   createdBy: number;
   challengeType: RlhfChallengeType;
   dialect: string;
@@ -189,6 +193,7 @@ export interface SubmitAnnotationInput {
 }
 
 export interface ListAdjudicationChallengesParams {
+  spaceId?: string | null | undefined;
   dialect?: string | undefined;
   campaignId?: number | undefined;
   limit: number;
@@ -296,6 +301,10 @@ export class RlhfArenaRepository extends BaseRepository {
     ];
     const queryParams: unknown[] = [params.userId, params.userId];
 
+    if (params.spaceId) {
+      where.push("c.space_id = ?");
+      queryParams.push(params.spaceId);
+    }
     if (params.dialect) {
       where.push("c.dialect = ?");
       queryParams.push(params.dialect);
@@ -358,6 +367,10 @@ export class RlhfArenaRepository extends BaseRepository {
     if (params.status && params.status !== "all") {
       where.push("c.status = ?");
       queryParams.push(params.status);
+    }
+    if (params.spaceId) {
+      where.push("c.space_id = ?");
+      queryParams.push(params.spaceId);
     }
     if (params.dialect) {
       where.push("c.dialect = ?");
@@ -435,10 +448,10 @@ export class RlhfArenaRepository extends BaseRepository {
   } {
     const insertChallenge = this.prepare(`
       INSERT INTO rlhf_challenges (
-        post_id, campaign_id, created_by, challenge_type, dialect, title, prompt,
+        post_id, campaign_id, space_id, created_by, challenge_type, dialect, title, prompt,
         source_code, delta_t_trigger, priority_score, consensus_status,
         is_honeypot, gold_answer_json, ai_governance_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
     `);
 
     const insertCandidate = this.prepare(`
@@ -455,6 +468,7 @@ export class RlhfArenaRepository extends BaseRepository {
       const info = insertChallenge.run(
         input.postId,
         input.campaignId,
+        input.spaceId ?? null,
         input.createdBy,
         input.challengeType,
         input.dialect,
@@ -717,6 +731,10 @@ export class RlhfArenaRepository extends BaseRepository {
     const where: string[] = ["c.consensus_status = 'needs_adjudication'"];
     const queryParams: unknown[] = [];
 
+    if (params.spaceId) {
+      where.push("c.space_id = ?");
+      queryParams.push(params.spaceId);
+    }
     if (params.dialect) {
       where.push("c.dialect = ?");
       queryParams.push(params.dialect);

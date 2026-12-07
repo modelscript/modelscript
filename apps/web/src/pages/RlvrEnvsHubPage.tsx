@@ -26,6 +26,7 @@ import {
   enqueueRlvrEvalJob,
   exportRlvrEnv,
   fetchRlvrBenchmarks,
+  fetchRlvrLeaderboard,
   fetchRlvrPublicKey,
   getExportFileDetails,
   getRlvrEvalJob,
@@ -37,6 +38,7 @@ import {
   type RlvrBenchmarkTask,
   type RlvrEvalJob,
   type RlvrExportFormat,
+  type RlvrLeaderboardEntry,
   type RlvrPublicKeyResponse,
   type RlvrVerifyCertificateResponse,
 } from "../api/rlvr-hub";
@@ -119,23 +121,6 @@ interface RlvrEnvironmentSpec {
   verifierGates: string[];
   pipSnippet: string;
   manifestYaml: string;
-}
-
-interface LeaderboardRow {
-  id: string;
-  rank: number;
-  model: string;
-  org: string;
-  scale: string;
-  envId: string;
-  gate1StructuralPct: number;
-  gate2NominalPassAt1: number;
-  gate3FormalCertAt1: number;
-  meanStlMarginRho: number;
-  stlUnit: string;
-  sealedBadge: string;
-  wasmDigest: string;
-  replayCandidateHint: string;
 }
 
 const MODALITY_FILTERS: ModalityFilter[] = [
@@ -338,113 +323,16 @@ checks:
   },
 ];
 
-const LEADERBOARD_ROWS: LeaderboardRow[] = [
-  {
-    id: "modelscript-grpo-32b-v2",
-    rank: 1,
-    model: "ModelScript-GRPO-32B-v2",
-    org: "ModelScript Research",
-    scale: "32B · RLVR",
-    envId: "modelscript/dc-dc-buck-controller@1.2.0",
-    gate1StructuralPct: 98.4,
-    gate2NominalPassAt1: 86.2,
-    gate3FormalCertAt1: 74.6,
-    meanStlMarginRho: 0.148,
-    stlUnit: "V",
-    sealedBadge: "Ed25519 Sealed · WASM",
-    wasmDigest: "sha256:9f4c…e81a",
-    replayCandidateHint: "Gold PI+FF (Turn 4 · Certified)",
-  },
-  {
-    id: "claude-opus-4-6",
-    rank: 2,
-    model: "Claude Opus 4.6",
-    org: "Anthropic",
-    scale: "Frontier",
-    envId: "modelscript/dc-dc-buck-controller@1.2.0",
-    gate1StructuralPct: 94.1,
-    gate2NominalPassAt1: 68.5,
-    gate3FormalCertAt1: 41.2,
-    meanStlMarginRho: 0.062,
-    stlUnit: "V",
-    sealedBadge: "Ed25519 Sealed · WASM",
-    wasmDigest: "sha256:3b71…c092",
-    replayCandidateHint: "Gold PI+FF vs Underdamped PI",
-  },
-  {
-    id: "gemini-2-5-pro",
-    rank: 3,
-    model: "Gemini 2.5 Pro",
-    org: "Google DeepMind",
-    scale: "Frontier",
-    envId: "modelscript/dc-dc-buck-controller@1.2.0",
-    gate1StructuralPct: 92.8,
-    gate2NominalPassAt1: 64.2,
-    gate3FormalCertAt1: 36.4,
-    meanStlMarginRho: 0.041,
-    stlUnit: "V",
-    sealedBadge: "Ed25519 Sealed · WASM",
-    wasmDigest: "sha256:7d19…4a2f",
-    replayCandidateHint: "Multi-Turn T1→T4 Convergence",
-  },
-  {
-    id: "o3-high",
-    rank: 4,
-    model: "OpenAI o3 (high)",
-    org: "OpenAI",
-    scale: "Frontier",
-    envId: "modelscript/active-bandpass-filter@1.1.0",
-    gate1StructuralPct: 91.5,
-    gate2NominalPassAt1: 63.0,
-    gate3FormalCertAt1: 33.7,
-    meanStlMarginRho: 0.029,
-    stlUnit: "V",
-    sealedBadge: "Ed25519 Sealed · WASM",
-    wasmDigest: "sha256:5e08…1b7d",
-    replayCandidateHint: "Nominal Pass / Corner Tight",
-  },
-  {
-    id: "qwen3-coder-32b-sft",
-    rank: 5,
-    model: "Qwen3-Coder-32B (SFT)",
-    org: "Alibaba / Open Weights",
-    scale: "32B · SFT",
-    envId: "modelscript/cantilever-sensor-bracket@1.0.0",
-    gate1StructuralPct: 84.3,
-    gate2NominalPassAt1: 44.8,
-    gate3FormalCertAt1: 18.5,
-    meanStlMarginRho: -0.024,
-    stlUnit: "V",
-    sealedBadge: "Ed25519 Sealed · WASM",
-    wasmDigest: "sha256:1a62…9f04",
-    replayCandidateHint: "Underdamped / Zonotope Fail",
-  },
-  {
-    id: "deepseek-r1-distill-32b",
-    rank: 6,
-    model: "DeepSeek-R1-Distill-32B",
-    org: "DeepSeek",
-    scale: "32B · Open",
-    envId: "modelscript/ieee39-n1-redispatch@0.9.0",
-    gate1StructuralPct: 79.6,
-    gate2NominalPassAt1: 39.2,
-    gate3FormalCertAt1: 14.1,
-    meanStlMarginRho: -0.071,
-    stlUnit: "V",
-    sealedBadge: "Ed25519 Sealed · WASM",
-    wasmDigest: "sha256:8c30…6d11",
-    replayCandidateHint: "M6012 Algebraic Loop / Clamp",
-  },
-];
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Styled Components (aligned with LeaderboardsPage & DatasetsHubPage)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PageContainer = styled.div`
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 20px 20px 64px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 20px 28px 64px;
+  box-sizing: border-box;
   color: var(--color-text-primary);
 `;
 
@@ -1494,6 +1382,10 @@ export default function RlvrEnvsHubPage() {
   const [liveEnvs, setLiveEnvs] = useState<RlvrEnvironmentSpec[]>([]);
   const [catalogSource, setCatalogSource] = useState<CatalogSourceStatus>("local");
   const [hubPublicKey, setHubPublicKey] = useState<RlvrPublicKeyResponse | null>(null);
+  const [leaderboardEntries, setLeaderboardEntries] = useState<RlvrLeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState<boolean>(true);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [leaderboardReloadTick, setLeaderboardReloadTick] = useState(0);
 
   const [benchmarkSplit, setBenchmarkSplit] = useState<BenchmarkSplitFilter>("all");
   const [benchmarkDifficulty, setBenchmarkDifficulty] = useState<BenchmarkDifficultyFilter>("all");
@@ -1583,6 +1475,32 @@ export default function RlvrEnvsHubPage() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+
+    fetchRlvrLeaderboard({}, "", controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setLeaderboardEntries(res.leaderboard);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          setLeaderboardEntries([]);
+          setLeaderboardError(err instanceof Error ? err.message : "Failed to load live RLVR leaderboard entries.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLeaderboardLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [leaderboardReloadTick]);
+
   const allEnvs = useMemo(() => {
     if (liveEnvs.length === 0) return RLVR_ENVIRONMENTS;
     const bySlug = new Map<string, RlvrEnvironmentSpec>();
@@ -1647,6 +1565,9 @@ export default function RlvrEnvsHubPage() {
         .then((updated) => {
           if (!controller.signal.aborted) {
             setEvalJob(updated);
+            if (updated.status === "completed") {
+              setLeaderboardReloadTick((t) => t + 1);
+            }
           }
         })
         .catch((err: unknown) => {
@@ -1762,9 +1683,14 @@ export default function RlvrEnvsHubPage() {
   }, []);
 
   const handleVerifyRowInBrowser = useCallback(
-    (row: LeaderboardRow) => {
-      const env = allEnvs.find((e) => e.id === row.envId) ?? allEnvs[0]!;
-      handleOpenSandbox(env, `GRPO Replay Verification · ${row.model} on ${env.id} (${row.replayCandidateHint})`);
+    (entry: RlvrLeaderboardEntry) => {
+      const env =
+        allEnvs.find((e) => e.apiEnvId === entry.envId || e.id === entry.envId || e.id.startsWith(`${entry.envId}@`)) ??
+        allEnvs[0]!;
+      handleOpenSandbox(
+        env,
+        `Certified Replay Verification · ${entry.modelId} on ${entry.envId} (Seed #${entry.seed})`,
+      );
     },
     [allEnvs, handleOpenSandbox],
   );
@@ -2664,75 +2590,123 @@ export default function RlvrEnvsHubPage() {
             </SectionHeader>
 
             <TableWrap>
-              <StyledTable>
-                <thead>
-                  <tr>
-                    <th>Model</th>
-                    <th>Gate 1 Structural %</th>
-                    <th>Gate 2 Nominal Pass@1</th>
-                    <th>Gate 3 Formal Cert@1</th>
-                    <th>Mean STL Margin ρ</th>
-                    <th>Sealed Eval Badge</th>
-                    <th>Replay</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {LEADERBOARD_ROWS.map((row) => {
-                    const stlTone = row.meanStlMarginRho >= 0.05 ? "good" : row.meanStlMarginRho >= 0 ? "warn" : "bad";
-                    const certTone =
-                      row.gate3FormalCertAt1 >= 50 ? "good" : row.gate3FormalCertAt1 >= 30 ? "warn" : "bad";
-                    return (
-                      <tr key={row.id}>
-                        <td>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <span
-                              style={{
-                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                                fontSize: 11,
-                                color: "var(--color-text-muted)",
-                                minWidth: 18,
-                              }}
-                            >
-                              #{row.rank}
-                            </span>
-                            <div>
-                              <div style={{ fontWeight: 700, color: "var(--color-text-heading)" }}>{row.model}</div>
-                              <div style={{ fontSize: 11, color: "var(--color-text-muted)" }}>
-                                {row.org} · {row.scale}
+              {leaderboardLoading && leaderboardEntries.length === 0 ? (
+                <div
+                  data-testid="rlvr-leaderboard-loading"
+                  style={{
+                    padding: "28px 20px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    color: "var(--color-text-muted)",
+                    fontSize: 13,
+                  }}
+                >
+                  <SyncIcon size={14} className="anim-rotate" />
+                  <span>Loading live certified RLVR leaderboard entries…</span>
+                </div>
+              ) : leaderboardError ? (
+                <OfflineBanner data-testid="rlvr-leaderboard-error">
+                  <span style={{ fontSize: 13 }}>
+                    <AlertIcon size={14} /> {leaderboardError}
+                  </span>
+                  <SecondaryButton type="button" onClick={() => setLeaderboardReloadTick((t) => t + 1)}>
+                    <SyncIcon size={12} /> Retry
+                  </SecondaryButton>
+                </OfflineBanner>
+              ) : leaderboardEntries.length === 0 ? (
+                <div
+                  data-testid="rlvr-leaderboard-empty"
+                  style={{
+                    padding: "28px 20px",
+                    textAlign: "center",
+                    color: "var(--color-text-muted)",
+                    fontSize: 13,
+                  }}
+                >
+                  No live certified RLVR submissions recorded yet. Run a sealed evaluation to publish an Ed25519-signed
+                  leaderboard attestation.
+                </div>
+              ) : (
+                <StyledTable>
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th>Environment</th>
+                      <th>Seed / Turns</th>
+                      <th>Reward</th>
+                      <th>Hard Pass</th>
+                      <th>Sealed Eval Attestation</th>
+                      <th>Replay</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leaderboardEntries.map((entry, index) => {
+                      const rewardTone = entry.reward >= 0.8 ? "good" : entry.reward >= 0.5 ? "warn" : "bad";
+                      const verdictShort = entry.certificate?.verdictSha256
+                        ? `sha256:${entry.certificate.verdictSha256.slice(0, 8)}…`
+                        : entry.certificate?.certificateId;
+                      return (
+                        <tr key={`${entry.envId}:${entry.certificate?.certificateId ?? index}:${entry.timestampMs}`}>
+                          <td>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span
+                                style={{
+                                  fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                  fontSize: 11,
+                                  color: "var(--color-text-muted)",
+                                  minWidth: 18,
+                                }}
+                              >
+                                #{index + 1}
+                              </span>
+                              <div>
+                                <div style={{ fontWeight: 700, color: "var(--color-text-heading)" }}>
+                                  {entry.modelId}
+                                </div>
+                                <div style={{ fontSize: 11, color: "var(--color-text-muted)" }}>
+                                  {new Date(entry.timestampMs).toLocaleDateString()}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </td>
-                        <td>
-                          <MonoCell>{row.gate1StructuralPct.toFixed(1)}%</MonoCell>
-                        </td>
-                        <td>
-                          <MonoCell>{row.gate2NominalPassAt1.toFixed(1)}%</MonoCell>
-                        </td>
-                        <td>
-                          <MonoCell $tone={certTone}>{row.gate3FormalCertAt1.toFixed(1)}%</MonoCell>
-                        </td>
-                        <td>
-                          <MonoCell $tone={stlTone}>
-                            {row.meanStlMarginRho >= 0 ? "+" : ""}
-                            {row.meanStlMarginRho.toFixed(3)} {row.stlUnit}
-                          </MonoCell>
-                        </td>
-                        <td>
-                          <Badge $tone="green" title={`WASM Digest: ${row.wasmDigest}`}>
-                            <VerifiedIcon size={11} /> {row.sealedBadge}
-                          </Badge>
-                        </td>
-                        <td>
-                          <SecondaryButton type="button" onClick={() => handleVerifyRowInBrowser(row)}>
-                            <PlayIcon size={12} /> Verify in Browser
-                          </SecondaryButton>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </StyledTable>
+                          </td>
+                          <td>
+                            <MonoCell>{entry.envId}</MonoCell>
+                          </td>
+                          <td>
+                            <MonoCell>
+                              #{entry.seed} · {entry.turns}t
+                            </MonoCell>
+                          </td>
+                          <td>
+                            <MonoCell $tone={rewardTone}>{(entry.reward * 100).toFixed(1)}%</MonoCell>
+                          </td>
+                          <td>
+                            <Badge $tone={entry.hardPass ? "green" : "red"}>{entry.hardPass ? "PASS" : "FAIL"}</Badge>
+                          </td>
+                          <td>
+                            <Badge
+                              $tone={entry.certified ? "green" : "neutral"}
+                              title={`Certificate: ${entry.certificate?.certificateId ?? "—"}`}
+                            >
+                              <VerifiedIcon size={11} />{" "}
+                              {entry.certified
+                                ? `${entry.certificate?.algorithm || "Ed25519"} · ${verdictShort}`
+                                : "Uncertified"}
+                            </Badge>
+                          </td>
+                          <td>
+                            <SecondaryButton type="button" onClick={() => handleVerifyRowInBrowser(entry)}>
+                              <PlayIcon size={12} /> Verify in Browser
+                            </SecondaryButton>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </StyledTable>
+              )}
             </TableWrap>
           </SectionCard>
         </>

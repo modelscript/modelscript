@@ -10,6 +10,8 @@ import {
 } from "./expr_helpers.js";
 import { ASSOCIATIVE_OPS, binOpStr, HIGH_PREC_OPS, LOW_PREC_OPS, type PrinterState } from "./types.js";
 
+let comparisonDepth = 0;
+
 /**
  * Formats and prints a binary expression node, including precedence parenthesization,
  * OMC canonicalization, and algebraic identity rewrites.
@@ -787,6 +789,37 @@ export function printBinaryExpr(
       }
     }
 
+    if (
+      state.omcCompatibility &&
+      !state.isOldFrontend &&
+      !state.isInsideAlgorithm &&
+      comparisonDepth > 0 &&
+      op === BinOp.Add &&
+      !isStringConcat &&
+      operands.length >= 2
+    ) {
+      const isPositiveLit = (nid: number): boolean => {
+        if (nid < 0) return false;
+        const k = a.getExprKind(nid);
+        if (k === ExprKind.RealLiteral) return a.getExprRealValue(nid) >= 0;
+        if (k === ExprKind.IntLiteral) return a.getExprData1(nid) >= 0;
+        return false;
+      };
+      if (isPositiveLit(operands[0]!) && !operands.slice(1).every(isPositiveLit)) {
+        const leadingLits: number[] = [];
+        const rest: number[] = [];
+        for (const childId of operands) {
+          if (rest.length === 0 && isPositiveLit(childId)) {
+            leadingLits.push(childId);
+          } else {
+            rest.push(childId);
+          }
+        }
+        operands.length = 0;
+        operands.push(...rest, ...leadingLits);
+      }
+    }
+
     const printAddSubOperands = state.omcCompatibility && !state.isOldFrontend && op === BinOp.Add && !isStringConcat;
     for (let i = 0; i < operands.length; i++) {
       const childId = operands[i]!;
@@ -925,6 +958,7 @@ export function printBinaryExpr(
     }
   }
 
+  const isOrderedComparison = op === BinOp.Lt || op === BinOp.Lte || op === BinOp.Gt || op === BinOp.Gte;
   const prevDivLhs = state.insideDivLhs;
   if (op === BinOp.Div || op === BinOp.ElemDiv) {
     state.insideDivLhs = true;
@@ -974,12 +1008,17 @@ export function printBinaryExpr(
     }
   }
   if (!printedPowHalf) {
-    if (needsParens(finalRhs, true)) {
-      state.out.write("(");
-      printExprFn(state, finalRhs);
-      state.out.write(")");
-    } else {
-      printExprFn(state, finalRhs);
+    if (isOrderedComparison) comparisonDepth++;
+    try {
+      if (needsParens(finalRhs, true)) {
+        state.out.write("(");
+        printExprFn(state, finalRhs);
+        state.out.write(")");
+      } else {
+        printExprFn(state, finalRhs);
+      }
+    } finally {
+      if (isOrderedComparison) comparisonDepth--;
     }
   }
 }

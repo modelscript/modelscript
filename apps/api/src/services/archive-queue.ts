@@ -150,7 +150,7 @@ export class ArchiveQueue {
           const targetFile = path.join(this.storageDir, `${job.id}.${job.format}`);
 
           if (job.format === "zip") {
-            const zipBuffer = generateUserArchiveZip(database, job.userId);
+            const zipBuffer = await generateUserArchiveZip(database, job.userId);
             if (!zipBuffer) {
               throw new Error("Failed to generate archive: user record or data missing.");
             }

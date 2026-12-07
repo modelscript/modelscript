@@ -5,11 +5,23 @@
     "description": "Second-order linear mechanical oscillator with viscous damping and an ACSL PROCEDURAL block computing kinetic, potential, and total mechanical energy.",
     "code": "PROGRAM SPRING_MASS_OSCILLATOR\n  ! Damped spring-mass oscillator with energy conservation procedural block\n  INITIAL\n    CONSTANT m = 2.0         ! Mass (kg)\n    CONSTANT c = 0.6         ! Viscous damping coefficient (N*s/m)\n    CONSTANT k = 18.0        ! Spring stiffness (N/m)\n    CONSTANT x0 = 0.5        ! Initial displacement (m)\n    CONSTANT v0 = 0.0        ! Initial velocity (m/s)\n    CINTERVAL cint = 0.05\n    MAXTERVAL maxt = 0.01\n    ALGORITHM ialg = 5\n  END\n\n  DYNAMIC\n    DERIVATIVE\n      accel = (-k * x - c * v) / m\n      v = INTEG(accel, v0)\n      x = INTEG(v, x0)\n\n      PROCEDURAL(energy = x, v)\n        ke = 0.5 * m * v**2\n        pe = 0.5 * k * x**2\n        energy = ke + pe\n      END\n    END\n\n    TERMT(t .GE. 10.0, 'Oscillator simulation complete')\n  END\n\n  TERMINAL\n    final_energy = 0.5 * m * v**2 + 0.5 * k * x**2\n  END\nEND\n"
   },
+  "ada": {
+    "filename": "flight_ctrl.ads",
+    "title": "Flight Control Roll Spec",
+    "description": "Ada 83/95 package specification defining precision digits, bounded roll angle ranges, and autopilot step interface.",
+    "code": "package Flight_Ctrl is\n  type Angle_Deg is digits 6 range -180.0 .. 180.0;\n  Max_Roll : constant Angle_Deg := 45.0;\n  procedure Step_Autopilot (Target_Roll : in Angle_Deg);\nend Flight_Ctrl;\n"
+  },
   "adams": {
     "filename": "slider_crank.adm",
     "title": "Slider-Crank Reciprocating Mechanism",
     "description": "Single-cylinder reciprocating slider-crank mechanism with a constant-speed crank drive, spherical/universal connecting rod joints to prevent spatial overconstraint, and a translating piston.",
     "code": "!------------------------------------------------------------------\n! MSC Adams Dataset: Slider-Crank Reciprocating Mechanism\n! Spatial mobility: 3 moving bodies (18 DOF)\n! Joints: REVOLUTE(5) + SPHERICAL(3) + UNIVERSAL(4) + TRANSLATIONAL(5) = 17 => M = 1 DOF\n!------------------------------------------------------------------\nADAMS/\n!\n!----------------------------------- PARTS ------------------------\nPART/1, GROUND\n!\n! Crankshaft (radius = 0.10 m)\nPART/2, MASS = 1.8 &\n  , CM = 201 &\n  , IP = 0.012, 0.015, 0.018\n!\n! Connecting rod (length = 0.30 m)\nPART/3, MASS = 0.9 &\n  , CM = 301 &\n  , IP = 0.008, 0.010, 0.012\n!\n! Reciprocating piston\nPART/4, MASS = 0.65 &\n  , CM = 401 &\n  , IP = 0.004, 0.004, 0.005\n!\n!---------------------------------- MARKERS -----------------------\n! Ground crank bearing and cylinder bore axis\nMARKER/101, PART = 1, QP = 0.0, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\nMARKER/102, PART = 1, QP = 0.4, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\n!\n! Crank markers\nMARKER/201, PART = 2, QP = 0.05, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\nMARKER/202, PART = 2, QP = 0.0, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\nMARKER/203, PART = 2, QP = 0.1, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\n!\n! Connecting rod markers\nMARKER/301, PART = 3, QP = 0.25, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\nMARKER/302, PART = 3, QP = 0.1, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\nMARKER/303, PART = 3, QP = 0.4, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\n!\n! Piston markers\nMARKER/401, PART = 4, QP = 0.4, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\nMARKER/402, PART = 4, QP = 0.4, 0.0, 0.0, REULER = 0.0, 0.0, 0.0\n!\n!----------------------------------- JOINTS -----------------------\nJOINT/1, REVOLUTE, I = 101, J = 202\nJOINT/2, SPHERICAL, I = 203, J = 302\nJOINT/3, UNIVERSAL, I = 303, J = 402\nJOINT/4, TRANSLATIONAL, I = 102, J = 401\n!\n!----------------------------------- FORCES -----------------------\nSPRINGDAMPER/1, TRANSLATIONAL, I = 102, J = 401, K = 500.0, C = 12.0, LENGTH = 0.1\n!\n!---------------------------------- MOTIONS -----------------------\nMOTION/1, JOINT = 1, ROTATIONAL, FUNCTION = 360D * TIME\n!\n!--------------------------- SIMULATION CONTROL -------------------\nACCGRAV/JGRAV = -9.80665\nSIMULATE/DYNAMIC, END = 2.0, DTOUT = 0.005\nEND\n"
+  },
+  "algol60": {
+    "filename": "newton.a60",
+    "title": "ALGOL 60 Newton-Raphson Square Root",
+    "description": "Typed real procedure computing square root via Newton-Raphson iteration using ALGOL 60 call-by-value parameters.",
+    "code": "begin\n  real procedure sqrt_nr(x);\n  value x; real x;\n  begin\n    real g;\n    g := x / 2.0;\n    g := 0.5 * (g + x / g);\n    sqrt_nr := g;\n  end;\nend\n"
   },
   "ampl": {
     "filename": "transport.mod",
@@ -33,6 +45,12 @@
     "description": "Parametric 2D structural steel truss bridge built with APDL *DO loops and LINK180 spar elements, pinned-roller bridge abutment supports, and mid-span deck point loads.",
     "code": "! Parametric 2D Warren Truss Bridge with *DO Loops\n/TITLE, Parametric 2D Warren Truss Bridge\n/UNITS, SI\n/PREP7\n\nNBAY = 4\nBAYL = 3.0\nTRUS_H = 2.5\nAREA_TRUSS = 0.0025\n\nET, 1, LINK180\nMP, EX, 1, 200e9\nMP, PRXY, 1, 0.29\nMP, DENS, 1, 7850.0\nSECTYPE, 1, LINK\nSECDATA, AREA_TRUSS\n\n! Bottom chord nodes 1..5\n*DO, I, 1, NBAY + 1, 1\n  N, I, (I - 1) * BAYL, 0.0, 0.0\n*ENDDO\n\n! Top chord nodes 11..14\n*DO, J, 1, NBAY, 1\n  N, 10 + J, (J - 0.5) * BAYL, TRUS_H, 0.0\n*ENDDO\n\nTYPE, 1\nMAT, 1\n! Bottom chord elements\n*DO, K, 1, NBAY, 1\n  E, K, K + 1\n*ENDDO\n! Top chord elements\n*DO, M, 1, NBAY - 1, 1\n  E, 10 + M, 11 + M\n*ENDDO\n! Diagonal web members\n*DO, D1, 1, NBAY, 1\n  E, D1, 10 + D1\n  E, 10 + D1, D1 + 1\n*ENDDO\nFINISH\n\n/SOLU\nANTYPE, STATIC\nD, 1, UX, 0.0\nD, 1, UY, 0.0\nD, 5, UY, 0.0\nF, 2, FY, -45000.0\nF, 3, FY, -60000.0\nF, 4, FY, -45000.0\nSOLVE\nFINISH\n"
   },
+  "apl": {
+    "filename": "decay.aplf",
+    "title": "Exponential Radioactive Decay Step",
+    "description": "Traditional APL del-function (∇) computing single-step exponential decay using dyadic arguments LAMBDA and N0.",
+    "code": "∇ R ← LAMBDA DECAY N0\n  DT ← 0.1\n  R ← N0 × ⋆ (-LAMBDA × DT)\n∇\n"
+  },
   "apt": {
     "filename": "rect_pocket.apt",
     "title": "3-Axis Rectangular Pocket Milling Path",
@@ -44,6 +62,12 @@
     "title": "Inertial Reference System Pitch, Roll & True Heading Bus",
     "description": "High-speed (100 kbps) ARINC 429 Inertial Reference System bus transmitting 50 Hz pitch angle (324), roll angle (325), and true heading (314) during a shallow left bank.",
     "code": "# Inertial Reference System (IRS) High-Speed Attitude & Heading Bus (100 kbps)\nBUS IRS_ATTITUDE_BUS_1\nRATE HIGH\nLABEL 324 PITCH_ANGLE ENCODING BNR SDI 1 RANGE 180 RESOLUTION 0.0054931640625 UNITS deg RATE 50 EQUIPMENT IRS\nLABEL 325 ROLL_ANGLE ENCODING BNR SDI 1 RANGE 180 RESOLUTION 0.0054931640625 UNITS deg RATE 50 EQUIPMENT IRS\nLABEL 314 TRUE_HEADING ENCODING BNR SDI 1 RANGE 180 RESOLUTION 0.0054931640625 UNITS deg RATE 20 EQUIPMENT IRS\nFRAME 0.000 WORD 0x6009F42B # Pitch +3.5 deg\nFRAME 0.005 WORD 0xFFDD28AB # Roll -12.25 deg\nFRAME 0.010 WORD 0xE0F05C33 # Heading 084.5 deg\nFRAME 0.020 WORD 0x600AD02B # Pitch +3.8 deg\nFRAME 0.025 WORD 0x7FE390AB # Roll -10.0 deg\nFRAME 0.030 WORD 0xE0ECA833 # Heading 083.2 deg\n"
+  },
+  "ascend": {
+    "filename": "cstr.a4c",
+    "title": "Steady-State CSTR Reactor",
+    "description": "Continuous stirred-tank reactor (CSTR) first-order reaction balance with initial parameter assignments in METHODS.",
+    "code": "MODEL cstr;\n  Ca, Ca0, V, Q, k IS_A real;\n  Q * (Ca0 - Ca) = V * k * Ca;\nMETHODS\n  METHOD values;\n    Ca0 := 2.0;\n    Q := 0.5;\n    V := 10.0;\n    k := 0.25;\n  END values;\nEND cstr;\n"
   },
   "asm": {
     "filename": "mle_nitrification.asm",
@@ -92,11 +116,29 @@
     "description": "Two-component AUTOSAR composition connecting a WheelSpeedSensor SWC P-port to an AbsController SWC R-port over a typed Sender-Receiver interface with schedulable 5 ms and 10 ms runnables.",
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<AUTOSAR>\n  <AR-PACKAGES>\n    <AR-PACKAGE>\n      <SHORT-NAME>AbsSystem</SHORT-NAME>\n      <ELEMENTS>\n        <SENDER-RECEIVER-INTERFACE>\n          <SHORT-NAME>WheelSpeedIf</SHORT-NAME>\n          <DATA-ELEMENTS>\n            <VARIABLE-DATA-PROTOTYPE>\n              <SHORT-NAME>OmegaRadS</SHORT-NAME>\n            </VARIABLE-DATA-PROTOTYPE>\n          </DATA-ELEMENTS>\n        </SENDER-RECEIVER-INTERFACE>\n\n        <APPLICATION-SW-COMPONENT-TYPE>\n          <SHORT-NAME>WheelSensorSwc</SHORT-NAME>\n          <PORTS>\n            <P-PORT-PROTOTYPE>\n              <SHORT-NAME>SpeedOut</SHORT-NAME>\n              <PROVIDED-INTERFACE-TREF DEST=\"SENDER-RECEIVER-INTERFACE\">/AbsSystem/WheelSpeedIf</PROVIDED-INTERFACE-TREF>\n            </P-PORT-PROTOTYPE>\n          </PORTS>\n          <INTERNAL-BEHAVIORS>\n            <SWC-INTERNAL-BEHAVIOR>\n              <SHORT-NAME>WheelSensor_IB</SHORT-NAME>\n              <RUNNABLES>\n                <RUNNABLE-ENTITY>\n                  <SHORT-NAME>RE_ReadWheelPulse</SHORT-NAME>\n                  <EXECUTION-TIME-WCET>0.0008</EXECUTION-TIME-WCET>\n                </RUNNABLE-ENTITY>\n              </RUNNABLES>\n              <EVENTS>\n                <TIMING-EVENT>\n                  <SHORT-NAME>TE_5ms</SHORT-NAME>\n                  <START-ON-EVENT-REF>RE_ReadWheelPulse</START-ON-EVENT-REF>\n                  <PERIOD>0.005</PERIOD>\n                </TIMING-EVENT>\n              </EVENTS>\n            </SWC-INTERNAL-BEHAVIOR>\n          </INTERNAL-BEHAVIORS>\n        </APPLICATION-SW-COMPONENT-TYPE>\n\n        <APPLICATION-SW-COMPONENT-TYPE>\n          <SHORT-NAME>AbsControllerSwc</SHORT-NAME>\n          <PORTS>\n            <R-PORT-PROTOTYPE>\n              <SHORT-NAME>SpeedIn</SHORT-NAME>\n              <REQUIRED-INTERFACE-TREF DEST=\"SENDER-RECEIVER-INTERFACE\">/AbsSystem/WheelSpeedIf</REQUIRED-INTERFACE-TREF>\n            </R-PORT-PROTOTYPE>\n          </PORTS>\n          <INTERNAL-BEHAVIORS>\n            <SWC-INTERNAL-BEHAVIOR>\n              <SHORT-NAME>AbsController_IB</SHORT-NAME>\n              <RUNNABLES>\n                <RUNNABLE-ENTITY>\n                  <SHORT-NAME>RE_ComputeSlipControl</SHORT-NAME>\n                  <EXECUTION-TIME-WCET>0.0022</EXECUTION-TIME-WCET>\n                </RUNNABLE-ENTITY>\n              </RUNNABLES>\n              <EVENTS>\n                <TIMING-EVENT>\n                  <SHORT-NAME>TE_10ms</SHORT-NAME>\n                  <START-ON-EVENT-REF>RE_ComputeSlipControl</START-ON-EVENT-REF>\n                  <PERIOD>0.010</PERIOD>\n                </TIMING-EVENT>\n              </EVENTS>\n            </SWC-INTERNAL-BEHAVIOR>\n          </INTERNAL-BEHAVIORS>\n        </APPLICATION-SW-COMPONENT-TYPE>\n\n        <COMPOSITION-SW-COMPONENT-TYPE>\n          <SHORT-NAME>AbsTopComposition</SHORT-NAME>\n          <COMPONENTS>\n            <SW-COMPONENT-PROTOTYPE>\n              <SHORT-NAME>WheelSensor</SHORT-NAME>\n              <TYPE-TREF DEST=\"APPLICATION-SW-COMPONENT-TYPE\">/AbsSystem/WheelSensorSwc</TYPE-TREF>\n            </SW-COMPONENT-PROTOTYPE>\n            <SW-COMPONENT-PROTOTYPE>\n              <SHORT-NAME>AbsCtrl</SHORT-NAME>\n              <TYPE-TREF DEST=\"APPLICATION-SW-COMPONENT-TYPE\">/AbsSystem/AbsControllerSwc</TYPE-TREF>\n            </SW-COMPONENT-PROTOTYPE>\n          </COMPONENTS>\n          <CONNECTORS>\n            <ASSEMBLY-SW-CONNECTOR>\n              <SHORT-NAME>Conn_WheelSpeed</SHORT-NAME>\n              <PROVIDER-IREF>\n                <CONTEXT-COMPONENT-REF>WheelSensor</CONTEXT-COMPONENT-REF>\n                <TARGET-P-PORT-REF>SpeedOut</TARGET-P-PORT-REF>\n              </PROVIDER-IREF>\n              <REQUESTER-IREF>\n                <CONTEXT-COMPONENT-REF>AbsCtrl</CONTEXT-COMPONENT-REF>\n                <TARGET-R-PORT-REF>SpeedIn</TARGET-R-PORT-REF>\n              </REQUESTER-IREF>\n            </ASSEMBLY-SW-CONNECTOR>\n          </CONNECTORS>\n        </COMPOSITION-SW-COMPONENT-TYPE>\n      </ELEMENTS>\n    </AR-PACKAGE>\n  </AR-PACKAGES>\n</AUTOSAR>\n"
   },
+  "avl": {
+    "filename": "naca0012.airfoil",
+    "title": "NACA 0012 Symmetric Airfoil (XFOIL)",
+    "description": "XFOIL-compatible Selig coordinate distribution for the classic NACA 0012 symmetric airfoil.",
+    "code": "NACA 0012 Symmetric Airfoil\n  1.0000  0.00126\n  0.5000  0.05294\n  0.2500  0.05941\n  0.0000  0.00000\n  0.2500 -0.05941\n  0.5000 -0.05294\n  1.0000 -0.00126\n"
+  },
+  "blif": {
+    "filename": "toggle.blif",
+    "title": "Edge-Triggered Toggle Flip-Flop",
+    "description": "Sequential toggle flip-flop with rising-edge clocked latch and XOR next-state feedback logic.",
+    "code": ".model toggle\n.inputs clk en\n.outputs q\n.clock clk\n.latch d q re clk 0\n.names q en d\n01 1\n10 1\n.end\n"
+  },
   "bngl": {
     "filename": "phos_cycle.bngl",
     "title": "Enzymatic Phosphorylation-Dephosphorylation Cycle",
     "description": "Goldbeter-Koshland covalent modification switch modeled with explicit kinase and phosphatase binding rules and substrate site state transitions (~U to ~P).",
     "code": "begin model\nbegin parameters\n  S0 500\n  K0 25\n  P0 25\n  kf_k 0.01\n  kr_k 0.2\n  kcat_k 0.8\n  kf_p 0.01\n  kr_p 0.2\n  kcat_p 0.6\nend parameters\n\nbegin compartments\n  Cyt 3 1.0\nend compartments\n\nbegin molecule types\n  S(b,Y~U~P)\n  K(s)\n  P(s)\nend molecule types\n\nbegin seed species\n  S(b,Y~U) S0\n  K(s) K0\n  P(s) P0\nend seed species\n\nbegin observables\n  Molecules UnphosS S(Y~U)\n  Molecules PhosS S(Y~P)\n  Molecules KinaseComplex K(s!1).S(b!1)\n  Molecules PhosphataseComplex P(s!1).S(b!1)\nend observables\n\nbegin reaction rules\n  KinaseBind: K(s) + S(b,Y~U) <-> K(s!1).S(b!1,Y~U) kf_k, kr_k\n  KinaseCat: K(s!1).S(b!1,Y~U) -> K(s) + S(b,Y~P) kcat_k\n  PhosBind: P(s) + S(b,Y~P) <-> P(s!1).S(b!1,Y~P) kf_p, kr_p\n  PhosCat: P(s!1).S(b!1,Y~P) -> P(s) + S(b,Y~U) kcat_p\nend reaction rules\nend model\n\ngenerate_network({overwrite=>1,max_iter=>8})\nsimulate({method=>\"ode\",t_end=>40,n_steps=>200})\n"
+  },
+  "bondgraph": {
+    "filename": "transducer.enp",
+    "title": "Electromechanical DC Motor Transducer",
+    "description": "Multi-domain DC motor drive coupling electrical armature dynamics and mechanical rotor inertia through a power-conserving gyrator (GY) transducer.",
+    "code": "SYSTEM MotorDrive\nSE Vsrc = 24.0\nR Ra = 1.5\nI La = 0.02\nGY Km = 0.65\nI Jm = 0.04\nR Bm = 0.08\nJUNCTION 1 Elec\nJUNCTION 1 Mech\nBOND Vsrc -> Elec\nBOND Elec -> Ra\nBOND Elec -> La\nBOND Elec -> Km\nBOND Km -> Mech\nBOND Mech -> Jm\nBOND Mech -> Bm\nEND\n"
   },
   "bufr": {
     "filename": "kjfk_metar.bufr",
@@ -200,6 +242,12 @@
     "description": "Second-order linear spring-mass-damper mechanical oscillator using paired INTGRL integrators and a NOSORT energy balance calculation.",
     "code": "* IBM System/360 CSMP Damped Harmonic Oscillator\nTITLE DAMPED HARMONIC OSCILLATOR\nINITIAL\n  PARAM M = 1.5, C = 0.45, K = 12.0\n  INCON X0 = 0.25, V0 = 0.0\n  WN = SQRT(K / M)\nDYNAMIC\nSORT\n  XDD = (-C * XD - K * X) / M\n  XD = INTGRL(V0, XDD)\n  X = INTGRL(X0, XD)\nNOSORT\n  ENERGY = 0.5 * M * XD**2 + 0.5 * K * X**2\nTERMINAL\n  FINAL_E = ENERGY\nTIMER FINTIM = 10.0, DELT = 0.01, PRDEL = 0.5, OUTDEL = 0.5\nMETHOD RKSFX\nPRINT X, XD, ENERGY\nPRTPLT X(XD)\nEND\nSTOP\n"
   },
+  "csound": {
+    "filename": "melody.sco",
+    "title": "GEN10 Sine Table & Melody Score",
+    "description": "Csound numeric score declaring a GEN10 sine wavetable, 120 BPM tempo card, and three arpeggiated note events.",
+    "code": "; Function table 1: sine wave\nf 1 0 4096 10 1\nt 0 120\ni 1 0.0 1.5 10000 440.0\ni 1 1.5 1.5 10000 554.37\ni 1 3.0 2.0 12000 659.25\ne\n"
+  },
   "csv": {
     "filename": "harmonics.csv",
     "title": "Three-Phase Inverter Harmonic Spectrum",
@@ -300,6 +348,18 @@
     "description": "Digital chronometer modeled in Esterel using suspend/when for pause-resume control, parallel lap-freeze display handling, and strong abort reset preemption.",
     "code": "% Digital Stopwatch with Start/Stop, Lap Freeze, and Strong Reset Preemption\nmodule Stopwatch:\ninput TICK, START_STOP, LAP, RESET;\noutput DISPLAY_TICK, LAP_FROZEN, CLEARED;\nrelation START_STOP # RESET;\n\nloop\n  abort\n    [\n      loop\n        await START_STOP;\n        abort\n          every TICK do\n            emit DISPLAY_TICK\n          end\n        when START_STOP;\n        pause\n      end\n    ||\n      loop\n        await LAP;\n        abort\n          sustain LAP_FROZEN\n        when LAP;\n        pause\n      end\n    ]\n  when RESET do\n    emit CLEARED\n  end;\n  pause\nend\nend module\n"
   },
+  "excellon": {
+    "filename": "mount.xln",
+    "title": "Metric Mounting Holes & G85 Slot",
+    "description": "Metric Excellon NC drill program with leading-zero suppression, a 0.800 mm alignment hole, and a 3.200 mm G85 milled slot.",
+    "code": "M48\nMETRIC,LZ\nT01C0.800\nT02C3.200\n%\nT01\nX10000Y15000\nT02\nX05000Y05000G85X05000Y08000\nM30\n"
+  },
+  "fasta": {
+    "filename": "reads.fastq",
+    "title": "Paired Sequencing Reads (FASTQ)",
+    "description": "Sanger Phred+33 FASTQ sequencing reads with nucleotide base calls and per-base ASCII quality score strings.",
+    "code": "@READ_0001 length=36\nGATTTGGGGTTCAAAGCAGTATCGATCAAATAGTAA\n+\n!''*((((***+))%%%++)(%%%%).1***-+*''\n@READ_0002 length=36\nCGTAGCTAGCTAGCATCGATCGATCGATCGTAGCTA\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\n"
+  },
   "fea": {
     "filename": "beam_bending.inp",
     "title": "Solid Hexahedral Cantilever Beam Static Bending",
@@ -324,17 +384,35 @@
     "description": "Calibrated 2D floating-point V-band optical image of the M67 open star cluster featuring full ICRS gnomonic tangent-plane (RA---TAN / DEC--TAN) WCS astrometry and CD rotation matrix.",
     "code": "SIMPLE  =                    T / Conforms to FITS 4.0 standard\nBITPIX  =                  -32 / IEEE 32-bit floating-point flux\nNAXIS   =                    2 / 2D celestial image\nNAXIS1  =                 2048 / Image width [pixels]\nNAXIS2  =                 2048 / Image height [pixels]\nOBJECT  = 'M67_CLUSTER'        / Open star cluster target\nTELESCOP= 'KPNO-2.1M'          / Observatory telescope\nINSTRUME= 'DIRECT-CCD'         / Photometric imager\nFILTER  = 'JOHNSON-V'          / Photometric bandpass\nEXPTIME =                120.0 / Exposure time [s]\nAIRMASS =                1.142 / Mean airmass during exposure\nBUNIT   = 'ELECTRON/S'         / Physical pixel flux unit\nRADESYS = 'ICRS    '           / Equatorial coordinate reference frame\nEQUINOX =               2000.0 / Julian equinox of coordinates\nCTYPE1  = 'RA---TAN'           / Gnomonic tangent-plane Right Ascension\nCTYPE2  = 'DEC--TAN'           / Gnomonic tangent-plane Declination\nCUNIT1  = 'deg     '           / Axis 1 angle unit\nCUNIT2  = 'deg     '           / Axis 2 angle unit\nCRPIX1  =               1024.5 / Reference pixel along X\nCRPIX2  =               1024.5 / Reference pixel along Y\nCRVAL1  =             132.8250 / Right Ascension at reference [deg]\nCRVAL2  =              11.8167 / Declination at reference [deg]\nCD1_1   =         -0.000111111 / WCS Jacobian dRA/dx [deg/pix]\nCD1_2   =                  0.0 / WCS Jacobian dRA/dy [deg/pix]\nCD2_1   =                  0.0 / WCS Jacobian dDec/dx [deg/pix]\nCD2_2   =          0.000111111 / WCS Jacobian dDec/dy [deg/pix]\nEND\n"
   },
+  "forth": {
+    "filename": "pid.4th",
+    "title": "Stack-Based Integer PI Controller",
+    "description": "Embedded Forth PI control loop accumulating error into an INTEGRAL variable via +! and computing weighted proportional-integral output on the data stack.",
+    "code": "( Stack-based Integer PID )\n4 CONSTANT KP\n1 CONSTANT KI\nVARIABLE INTEGRAL\n: PID-OUT ( err -- u ) DUP INTEGRAL +! INTEGRAL @ KI * SWAP KP * + ;\n"
+  },
   "fortran": {
     "filename": "heat1d.f90",
     "title": "1D Explicit Heat Conduction Equation Solver",
     "description": "Finite-difference FTCS explicit parabolic PDE solver for one-dimensional transient heat diffusion along an aluminum rod with fixed Dirichlet boundaries.",
     "code": "subroutine heat1d_step(t_mid)\n  implicit none\n  real(8) :: t_mid\n  real(8) :: u(41), u_new(41)\n  real(8) :: r\n  integer :: i, n\n\n  r = 0.25d0\n\n  do i = 1, 41\n    u(i) = 20.0d0\n    u_new(i) = 20.0d0\n  end do\n  u(1) = 100.0d0\n  u(41) = 20.0d0\n\n  do n = 1, 200\n    u_new(1) = 100.0d0\n    u_new(41) = 20.0d0\n    do i = 2, 40\n      u_new(i) = u(i) + r * (u(i + 1) - 2.0d0 * u(i) + u(i - 1))\n    end do\n    do i = 1, 41\n      u(i) = u_new(i)\n    end do\n  end do\n\n  t_mid = u(21)\nend subroutine heat1d_step\n"
   },
+  "gamess": {
+    "filename": "methane.mop",
+    "title": "MOPAC Methane PM3 Z-Matrix Optimization",
+    "description": "Semi-empirical PM3 Eigenvector Following geometry optimization specified with internal Z-matrix coordinates in MOPAC.",
+    "code": "PM3 EF PRECISE\nMethane Geometry Optimization\n\nC   0.0000  1   0.0000  1   0.0000  1\nH   1.0900  1   0.0000  1   0.0000  1  1 0 0\nH   1.0900  1 109.4712  1   0.0000  1  1 2 0\n"
+  },
   "gams": {
     "filename": "diet.gms",
     "title": "Diet and Nutrition Cost-Minimization LP",
     "description": "Minimum-cost daily ration formulation selecting food servings to satisfy minimum calorie, protein, and calcium requirements with upper sodium limits.",
     "code": "$title Diet and Nutrition Cost-Minimization LP\nSets\n  f  foods     / oats, chicken, eggs, milk, beans /\n  n  nutrients / calories, protein, calcium / ;\n\nParameters\n  price(f)  cost per serving in USD\n    / oats     0.35\n      chicken  2.40\n      eggs     0.55\n      milk     0.65\n      beans    0.45 /\n  nmin(n)   minimum daily requirement\n    / calories 2000\n      protein  55\n      calcium  800 /\n  maxsrv(f) maximum servings per day\n    / oats     4\n      chicken  3\n      eggs     3\n      milk     5\n      beans    4 / ;\n\nTable nut(f,n)  nutrient content per serving\n             calories  protein  calcium\n  oats          300       10       40\n  chicken       280       32       15\n  eggs          160       13       55\n  milk          150        8      300\n  beans         260       15       80 ;\n\nVariables\n  x(f)   servings of food f\n  total  total daily food cost (USD) ;\nPositive Variable x ;\n\nx.up(f) = maxsrv(f) ;\n\nEquations\n  obj       total diet cost\n  req(n)    minimum daily nutrient requirement ;\n\nobj..     total =e= sum(f, price(f)*x(f)) ;\nreq(n)..  sum(f, nut(f,n)*x(f)) =g= nmin(n) ;\n\nModel diet / all / ;\nSolve diet using lp minimizing total ;\nDisplay x.l, total.l ;\n"
+  },
+  "gasp4": {
+    "filename": "tanker.g4",
+    "title": "Oil Tanker Storage Level Dynamics",
+    "description": "Pritsker GASP IV continuous tank inventory model with inflow/outflow parameters QIN and QOUT and time-persistent statistics collection via TIMST.",
+    "code": "C GASP IV TANKER LEVEL MODEL\n      SUBROUTINE STATE\n      PARAM QIN = 120.0, QOUT = 95.0\n      SS(1) = 5000.0\n      DD(1) = QIN - QOUT\n      TIMST SS(1)\n      RETURN\n      END\n      FIN\n"
   },
   "gaussian": {
     "filename": "methane_opt.gjf",
@@ -458,11 +536,23 @@
     "description": "Subcritical gradually varied flow M1 backwater profile computed upstream from a known high tailwater stage behind a control weir across four rectangular channel stations.",
     "code": "T1  MILD-SLOPE M1 BACKWATER CURVE BEHIND CONTROL WEIR\nJ1,0,0,0,0,0.0005,0,0,1200.0,112.0\nNC,0.045,0.045,0.025,0.1,0.3\nX1,1000,4,0,40,0,0,0\nGR,120.0,0,100.0,0,100.0,40,120.0,40\nX1,2000,4,0,40,1000,1000,1000\nGR,120.5,0,100.5,0,100.5,40,120.5,40\nX1,3000,4,0,40,1000,1000,1000\nGR,121.0,0,101.0,0,101.0,40,121.0,40\nX1,4000,4,0,40,1000,1000,1000\nGR,121.5,0,101.5,0,101.5,40,121.5,40\nEJ\n"
   },
+  "hpgl": {
+    "filename": "bode.plt",
+    "title": "Bode Plot Axes & Label Grid",
+    "description": "Scaled Bode magnitude grid using VS velocity selection, IP physical reference window, SC user scaling, and LB text annotation.",
+    "code": "IN;VS10;SP2;\nIP0,0,10000,7500;\nSC0,100,-60,20;\nPU0,0;PD100,0;\nPU0,-60;PD0,20;\nLBGAIN (dB);\nSP0;\n"
+  },
   "ibis": {
     "filename": "lvds_pair.ibs",
     "title": "LVDS 1.8V Differential Driver & Receiver Pair",
     "description": "High-speed LVDS differential transmitter and receiver IBIS model with 100 ohm differential load ramp characterization and matched pin parasitics.",
     "code": "[IBIS Ver] 5.0\n[File Name] lvds_pair.ibs\n[File Rev] 1.2\n[Date] November 24, 2026\n\n[Component] LVDS_XCVR_1V8\n[Manufacturer] Editor High-Speed IO\n[Package]\nR_pkg        0.0950       0.0550       0.1450\nL_pkg        1.650nH      0.950nH      2.400nH\nC_pkg        0.750pF      0.450pF      1.150pF\n\n[Pin] signal_name model_name R_pin L_pin C_pin\n1     VDD18       POWER\n2     VSS         GND\n3     TX_P        LVDS_TX\n4     TX_N        LVDS_TX\n5     RX_P        LVDS_RX\n6     RX_N        LVDS_RX\n\n[Model] LVDS_TX\nModel_type Output\nPolarity Non-Inverting\nC_comp 1.2pF 0.9pF 1.6pF\n[Voltage Range] 1.8V 1.71V 1.89V\n\n[Pulldown]\n-1.800      -0.0250      -0.0180      -0.0320\n 0.000       0.0000       0.0000       0.0000\n 0.900       0.0035       0.0030       0.0040\n 1.800       0.0038       0.0032       0.0044\n\n[Pullup]\n-1.800      -0.0240      -0.0170      -0.0310\n 0.000       0.0000       0.0000       0.0000\n 0.900       0.0035       0.0030       0.0040\n 1.800       0.0037       0.0031       0.0043\n\n[Ramp]\ndV/dt_r 0.28V/0.22ns 0.22V/0.28ns 0.34V/0.16ns\ndV/dt_f 0.28V/0.22ns 0.22V/0.28ns 0.34V/0.16ns\nR_load 100\n\n[Model] LVDS_RX\nModel_type Input\nC_comp 1.0pF 0.75pF 1.35pF\n[Voltage Range] 1.8V 1.71V 1.89V\nVinl = 0.85V\nVinh = 0.95V\n\n[End]\n"
+  },
+  "idl": {
+    "filename": "ndvi.idl",
+    "title": "Remote-Sensing NDVI Spectral Index",
+    "description": "Computes the Normalized Difference Vegetation Index (NDVI) from Red and Near-Infrared reflectance bands.",
+    "code": "FUNCTION compute_ndvi, red, nir\n  denom = nir + red\n  ndvi = (nir - red) / denom\n  RETURN, ndvi\nEND\n"
   },
   "iec104": {
     "filename": "interrogation.iec104",
@@ -547,6 +637,18 @@
     "description": "Standard petrophysical triple-combo LAS 2.0 suite combining gamma-ray, deep induction resistivity (ILD), bulk density (RHOB), and neutron porosity (NPHI) showing classic gas-effect crossover.",
     "code": "~VERSION INFORMATION\n VERS.                          2.0 : CWLS LOG ASCII STANDARD - VERSION 2.0\n WRAP.                          NO  : ONE LINE PER DEPTH STEP\n~WELL INFORMATION\n STRT.M                      2100.0 : START DEPTH\n STOP.M                      2103.5 : STOP DEPTH\n STEP.M                         0.5 : STEP\n NULL.                      -999.25 : NULL VALUE\n WELL.                   SAND-204   : WELL NAME\n~CURVE INFORMATION\n DEPT.M                             : MEASURED DEPTH\n GR  .GAPI                          : GAMMA RAY\n ILD .OHMM                          : DEEP INDUCTION RESISTIVITY\n RHOB.G/C3                          : BULK DENSITY\n NPHI.V/V                           : NEUTRON POROSITY\n~PARAMETER INFORMATION\n BHT .DEGC                     82.0 : BOTTOM HOLE TEMPERATURE\n~ASCII\n 2100.0  110.0    2.4   2.56   0.32\n 2100.5   92.0    3.1   2.52   0.29\n 2101.0   34.0   48.5   2.22   0.15\n 2101.5   26.5   74.2   2.18   0.13\n 2102.0   29.0   62.8   2.20   0.14\n 2102.5   38.5   18.4   2.28   0.22\n 2103.0   85.0    4.2   2.48   0.28\n 2103.5  108.0    2.6   2.55   0.31\n"
   },
+  "lef-def": {
+    "filename": "chip.def",
+    "title": "Top-Level Chip Floorplan (DEF)",
+    "description": "Cadence DEF 5.8 floorplan with DIEAREA bounding box, placed standard-cell COMPONENTS, and signal NETS connectivity.",
+    "code": "VERSION 5.8 ;\nDESIGN mini_alu ;\nUNITS DISTANCE MICRONS 1000 ;\nDIEAREA ( 0 0 ) ( 50000 50000 ) ;\nCOMPONENTS 2 ;\n  - u0 INVX1 + PLACED ( 1000 2000 ) N ;\n  - u1 NAND2X1 + PLACED ( 4000 2000 ) N ;\nEND COMPONENTS\nNETS 1 ;\n  - n_mid ( u0 Y ) ( u1 A ) ;\nEND NETS\nEND DESIGN\n"
+  },
+  "lisp": {
+    "filename": "harmonic.mac",
+    "title": "Macsyma Symbolic Harmonic Oscillator ODE",
+    "description": "Formulates a second-order harmonic oscillator differential equation in Macsyma using quoted 'diff and ode2.",
+    "code": "/* Macsyma Symbolic Differential Equation */\nomega : 2.5;\nz0 : 1.0;\neq : 'diff(x, t, 2) + omega^2 * x = 0;\nsol : ode2(eq, x, t);\n"
+  },
   "lps": {
     "filename": "compressor_boost.lps",
     "title": "Compressor Station Pressure Boost Loop",
@@ -571,6 +673,12 @@
     "description": "SysML 1.x Internal Block Diagram connecting a heat exchanger, circulation pump, and battery cold plate through typed Real flow properties and binding connectors.",
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xmi:XMI xmi:version=\"2.5\"\n  xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\"\n  xmlns:uml=\"http://www.omg.org/spec/UML/20131001\"\n  xmlns:sysml=\"http://www.omg.org/spec/SysML/20181001/SysML\">\n  <uml:Model xmi:id=\"m_thermal_ibd\" name=\"ThermalLoopIBD\">\n    <packagedElement xmi:type=\"uml:Class\" xmi:id=\"blk_loop\" name=\"LiquidCoolingLoop\">\n      <ownedAttribute xmi:type=\"uml:Property\" xmi:id=\"p_coldplate_out\" name=\"coldPlateOutletTempC\">\n        <type href=\"http://www.omg.org/spec/UML/20131001/PrimitiveTypes.xmi#Real\"/>\n      </ownedAttribute>\n      <ownedAttribute xmi:type=\"uml:Property\" xmi:id=\"p_radiator_in\" name=\"radiatorInletTempC\">\n        <type href=\"http://www.omg.org/spec/UML/20131001/PrimitiveTypes.xmi#Real\"/>\n      </ownedAttribute>\n      <ownedAttribute xmi:type=\"uml:Property\" xmi:id=\"p_radiator_out\" name=\"radiatorOutletTempC\">\n        <type href=\"http://www.omg.org/spec/UML/20131001/PrimitiveTypes.xmi#Real\"/>\n      </ownedAttribute>\n      <ownedAttribute xmi:type=\"uml:Property\" xmi:id=\"p_pump_in\" name=\"pumpSuctionTempC\">\n        <type href=\"http://www.omg.org/spec/UML/20131001/PrimitiveTypes.xmi#Real\"/>\n      </ownedAttribute>\n      <ownedConnector xmi:type=\"uml:Connector\" xmi:id=\"conn_hot_leg\" name=\"hotCoolantPipe\">\n        <end xmi:id=\"end_hot_1\" role=\"p_coldplate_out\"/>\n        <end xmi:id=\"end_hot_2\" role=\"p_radiator_in\"/>\n      </ownedConnector>\n      <ownedConnector xmi:type=\"uml:Connector\" xmi:id=\"conn_cold_leg\" name=\"coldCoolantPipe\">\n        <end xmi:id=\"end_cold_1\" role=\"p_radiator_out\"/>\n        <end xmi:id=\"end_cold_2\" role=\"p_pump_in\"/>\n      </ownedConnector>\n    </packagedElement>\n  </uml:Model>\n  <sysml:Block xmi:id=\"st_loop\" base_Class=\"blk_loop\"/>\n  <sysml:BindingConnector xmi:id=\"st_conn_hot\" base_Connector=\"conn_hot_leg\"/>\n  <sysml:BindingConnector xmi:id=\"st_conn_cold\" base_Connector=\"conn_cold_leg\"/>\n</xmi:XMI>\n"
   },
+  "matlab": {
+    "filename": "pid_step.m",
+    "title": "Proportional Step Response Script",
+    "description": "Classic MATLAB M-file script iterating a discrete Euler proportional feedback control step.",
+    "code": "% Classic Control System Script\nwn = 4.0;\nzeta = 0.5;\nkp = 1.8;\ndt = 0.01;\ny = 0.0;\nfor k = 1:100\n  u = kp * (1.0 - y);\n  y = y + dt * u;\nend\n"
+  },
   "matpower": {
     "filename": "case9.m",
     "title": "IEEE 9-Bus WSCC AC Power Flow",
@@ -588,6 +696,12 @@
     "title": "Two-Volume Compartment Pressure Equalization Flow Path",
     "description": "High-pressure steam generator compartment venting through a rupture junction into a large containment dome with differential pressure control function.",
     "code": "! Two-Volume Compartment Pressure Equalization\nMELGEN_INPUT\nTITLE 'Two-Volume Compartment Pressure Equalization'\n\nEXEC_INPUT\n  EXEC_TSTART 0.0\n  EXEC_TEND 120.0\n  EXEC_DT 0.02 0.5 1.0e-5\n\nCVH_INPUT\n  CV_ID 'SG_Compartment' 100 NORMAL\n  CV_THR 4.2e5 430.0 0.1 0.9\n  CV_PAS 2500.0 0.0 18.0\n  CV_NCG 'N2' 0.20\n\n  CV_ID 'Upper_Containment' 200 NORMAL\n  CV_THR 1.05e5 310.0 0.0 0.15\n  CV_PAS 48000.0 18.0 52.0\n  CV_NCG 'N2' 0.78\n\nFL_INPUT\n  FL_ID 'Compartment_Vent' 10\n  FL_FT 100 200 15.0 20.0\n  FL_GEO 4.5 2.0 1.0\n  FL_USL 1.5 1.8\n  FL_IC 0.0\n\nHS_INPUT\n  HS_ID 'Divider_Slab' 201 RECTANGULAR\n  HS_GD 0.6 850.0 42000.0 1.6 880.0 2400.0\n  HS_LB 100 400.0\n  HS_RB 200 120.0\n  HS_TEMP 320.0\n  HS_SRC 0.0\n\nCF_INPUT\n  CF_ID 'Compartment_DP' 1 SUBTRACT\n  CF_SAI 1.0 0.0 0.0\n  CF_ARG CVH 100 P 1.0\n  CF_ARG CVH 200 P -1.0\n\nEND\n"
+  },
+  "mimic": {
+    "filename": "spring.mimic",
+    "title": "Damped Spring-Mass System",
+    "description": "Second-order damped harmonic oscillator expressed in MIMIC algebraic equation form with CON, PAR, INT, FIN, HDR, and OUT cards.",
+    "code": "* MIMIC DAMPED SPRING MASS\n  CON(M, 2.0, K, 8.0, C, 0.4)\n  PAR(X0, 1.0, V0, 0.0)\n  XDD = (-C * V - K * X) / M\n  V = INT(XDD, V0)\n  X = INT(V, X0)\n  FIN(T, 10.0)\n  HDR(T, X, V)\n  OUT(T, X, V)\n  END\n"
   },
   "mlxtran": {
     "filename": "oral_tlag.mlxtran",
@@ -706,6 +820,12 @@
     "description": "Undulating offshore gas-condensate pipeline with uphill and downhill terrain segments modeling condensate accumulation, pressure drop, and thermal heat loss.",
     "code": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Model Title=\"Inclined Gas-Condensate Tieback\" Author=\"FlowAssuranceTeam\">\n  <Integration StartTime=\"0\" EndTime=\"3600\" MinDt=\"0.002\" MaxDt=\"0.4\" />\n\n  <Flowpath Name=\"CONDENSATE_TIEBACK\">\n    <Pipe Label=\"WELLHEAD_DROP\" Length=\"2500\" Diameter=\"0.254\" Elevation=\"-85\" Roughness=\"4.5e-5\" Discretization=\"10\" />\n    <Pipe Label=\"SEABED_VALLEY\" Length=\"3200\" Diameter=\"0.254\" Elevation=\"-25\" Roughness=\"4.5e-5\" Discretization=\"10\" />\n    <Pipe Label=\"SHORE_APPROACH\" Length=\"2800\" Diameter=\"0.254\" Elevation=\"115\" Roughness=\"4.5e-5\" Discretization=\"10\" />\n    <Valve Name=\"INLET_CHOKE\" AbsolutePosition=\"8450\" Diameter=\"0.18\" Opening=\"0.80\" Cd=\"0.84\" />\n    <Source Name=\"CONDENSATE_WELL\" Position=\"0\" TotalMassRate=\"48.5\" GasMassFraction=\"0.62\" WaterCut=\"0.06\" Temperature=\"78C\" Pressure=\"145bar\" />\n    <HeatTransfer Type=\"WATER\" AmbientTemperature=\"6C\" AmbientHeatTransferCoeff=\"180\">\n      <Layer Material=\"CARBON_STEEL\" Thickness=\"0.019\" Conductivity=\"45.0\" />\n      <Layer Material=\"POLYPROPYLENE\" Thickness=\"0.040\" Conductivity=\"0.22\" />\n    </HeatTransfer>\n  </Flowpath>\n\n  <Node Name=\"SUBSEA_TREE\" Type=\"TERMINAL\" Flowpath=\"CONDENSATE_TIEBACK\" BoundaryPosition=\"0.0\" MassRate=\"48.5\" Temperature=\"78C\" Pressure=\"145bar\" />\n  <Node Name=\"SLUG_CATCHER\" Type=\"PRESSURE\" Flowpath=\"CONDENSATE_TIEBACK\" BoundaryPosition=\"1.0\" Pressure=\"42bar\" Temperature=\"24C\" />\n</Model>\n"
   },
+  "omola": {
+    "filename": "motor.omola",
+    "title": "Electromechanical DC Motor",
+    "description": "Coupled electrical and mechanical OMOLA model featuring multi-item PARAMETER lists, an Input TERMINAL, and coupled differential equations (i', omega').",
+    "code": "DCMotor ISA Model;\n  PARAMETER R = 1.2, L = 0.05, Kt = 0.8, J = 0.02, B = 0.01;\n  TERMINAL Vin ISA Input;\n  VARIABLE i, omega;\n  EQUATION\n    L * i' = Vin - R * i - Kt * omega;\n    J * omega' = Kt * i - B * omega;\nEND DCMotor;\n"
+  },
   "oneliner": {
     "filename": "delta_wye_gf.dxt",
     "title": "4-Bus Transformer Delta-Wye Ground Fault Study",
@@ -752,6 +872,12 @@
     "description": "Telcordia GR-196 v2.0 OTDR capture of a 24 km metro fiber link containing two fusion splice enclosures, one mid-span patch panel connector, and end reflection.",
     "code": "Map\u0000�\u0000f\u0000\u0000\u0000\u0006\u0000GenParams\u0000d\u0000�\u0000\u0000\u0000SupParams\u0000d\u0000X\u0000\u0000\u0000FxdParams\u0000d\u0000:\u0000\u0000\u0000DataPts\u0000d\u00000\u0003\u0000\u0000KeyEvents\u0000d\u0000�\u0000\u0000\u0000Cksum\u0000d\u0000\b\u0000\u0000\u0000GenParams\u0000ENCABLE-METRO-24K\u0000STRAND-08\u0000G.65\u000e\u0006Hub_Downtown\u0000DataCenter_West\u0000OSP-SMF28-48F\u0000BCModelScript Optical Lab\u0000Synthesized Telcordia GR-196 v2.0 OTDR trace\u0000SupParams\u0000ModelScript Photonics\u0000ANS-OTDR-5000\u0000SN-2026-001\u0000SM-1550-HD\u0000MOD-1550-04\u0000v4.2.0\u0000FxdParams\u0000@|\u0005kkm�<\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000d\u0000��\u001e\u0000�\u0001\u0000\u0000�=\u0002\u0000��\u0000 \u0000\u0000\u000f\u0000��\u0003\u0000�\u0000\u0000\u0000DataPts\u0000�\u0001\u0000\u0000\u0001\u0000�\u0003\u0006|�{�{�{�{�{�{�{�{�{�{{{o{b{V{I{<{0{#{\u0017{\n{�z�z�z�z�z�z�z�z�z�zzszfzZzMz@z4z'z\u001bz\u000ez\u0001z�y�y�y�y�y�y�y�y�y�ywyjy^yQyDy8y+y\u001fy\u0012y\u0005y�x�x�x�x�x�x�x�x�x�x{xnxbxUxHx<x/x#x\u0016x\tx�w�w�w�w�w�w�w�w�w�wwrwfwYwLw@w3w'w\u001aw\rw\u0001w�v�v�v�v�v�v�v�v�v�vvvjv]vPvDv7v+v\u001ev\u0011v\u0005v�u�u�u�u�u}uquduWuKu>u2u%u\u0018u\fu�t�t�t�t�t�t�t�t�t�t�tutht[tOtBt6t)t\u001ct\u0010t\u0003t�s�s�s�s�s�s�s�s�s�sysls_sSsFs:s-s s\u0014s\u0007s�r�r�r�r�r�r�r�r�r�r}rprcrWrJr>r1r$r\u0018r\u000br�q�q�q�q�q�q�q�q�q�q�qtqgq[qNqBq5q(q\u001cq\u000fq\u0003q�p�p�p�p�p�p�p�p�p�pxpkp_pRpFp9p,p p\u0013p\u0007p�o�o�o�o�o�o�o�o�o�o|ooocoVo�m�m�m�m�m�m�m�m�mzmnmamTmHm;m/m\"m\u0015m\tm�l�l�l�l�l�l�l�l�l�l~lrlelXlLl?l3l&l\u0019l\rl\u0000l�k�k�k�k�k�k�k�k�k�kvkik\\kPkCk7k*k\u001dk\u0011k\u0004k�j�j�j�j�j�j�j�j�j�jzjmj`jTjGj;j.j!j\u0015j\bj�i�i�i�i�i�i�i�i�i�i~iqidiXiKi?i2i%i\u0019i\fi\u0000i�h�h�h�h�h�h�h�h�h�huhhh\\hOhCh6h)h\u001dh\u0010h\u0004h�g�g�g�g�g�g�g�g�g�gyglg`gSgGg:g-g!g\u0014g\bg�f�f�f�f�fKeyEvents\u0000\u0004\u0000\u0001\u0000\u0000\u0000\u0000\u0000�\u0000�\u0000�D19992P�\u0000\u0000\u0000CO launch patch\u0000\u0002\u0000�5\u000b\u0000�\u0000<\u0000\u0000�09992PX\u0007\u0000\u0000Fusion splice MH-14\u0000\u0003\u0000��\u0016\u0000�\u0000^\u0001�_19992P\n\u000f\u0000\u0000Mid-span cross-connect cabinet\u0000\u0004\u0000��#\u0000�\u0000�\t��29992Pv\u0016\u0000\u0000Data center ODF end\u0000Cksum\u0000�\u0010"
   },
+  "origen": {
+    "filename": "co60.o2",
+    "title": "Co-60 Isotope Decay",
+    "description": "Single-half-life (1925 days / 5.27 years) radioactive decay of Cobalt-60 (ZAI 270600) modeled as a Bateman decay deck in ORNL ORIGEN2.",
+    "code": "TIT  Co-60 Isotope Decay\nDEC  1925.0 1 2 4 0\n270600 100.0\nOUT  1 1 0 0\nEND\n"
+  },
   "oscal": {
     "filename": "component.oscal.json",
     "title": "Cloud Telemetry API Component Definition",
@@ -764,17 +890,35 @@
     "description": "RDF/Turtle OWL 2 ontology modeling passive and active circuit elements, terminals, and rated electrical properties.",
     "code": "@prefix : <http://modelscript.org/ont/elec#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n<http://modelscript.org/ont/elec> rdf:type owl:Ontology .\n\n:CircuitElement rdf:type owl:Class .\n:PassiveElement rdf:type owl:Class ;\n    rdfs:subClassOf :CircuitElement .\n:ActiveElement rdf:type owl:Class ;\n    rdfs:subClassOf :CircuitElement .\n:Resistor rdf:type owl:Class ;\n    rdfs:subClassOf :PassiveElement .\n:Capacitor rdf:type owl:Class ;\n    rdfs:subClassOf :PassiveElement .\n:Inductor rdf:type owl:Class ;\n    rdfs:subClassOf :PassiveElement .\n:Mosfet rdf:type owl:Class ;\n    rdfs:subClassOf :ActiveElement .\n\n:connectedTo rdf:type owl:ObjectProperty ;\n    rdfs:domain :CircuitElement ;\n    rdfs:range :CircuitElement .\n\n:ratedPowerW rdf:type owl:DatatypeProperty ;\n    rdfs:domain :CircuitElement ;\n    rdfs:range xsd:double .\n\n:R1 rdf:type :Resistor ;\n    :ratedPowerW \"0.25\"^^xsd:double ;\n    :connectedTo :C1 .\n\n:C1 rdf:type :Capacitor ;\n    :ratedPowerW \"0.10\"^^xsd:double .\n"
   },
+  "palasm": {
+    "filename": "counter.abl",
+    "title": "2-Bit Synchronous ABEL Counter",
+    "description": "Data I/O ABEL registered 2-bit binary synchronous counter using ISTYPE 'reg' outputs and D-flip-flop (:=) equations.",
+    "code": "MODULE counter2\nTITLE '2-bit synchronous counter'\nCLK, RST PIN 1, 2;\nQ0, Q1 PIN 19, 18 ISTYPE 'reg';\nEQUATIONS\nQ0 := !RST & !Q0;\nQ1 := !RST & (Q1 $ Q0);\nEND\n"
+  },
   "pdb": {
     "filename": "alpha_helix.pdb",
     "title": "Twelve-Residue Alpha-Helix Secondary Structure",
     "description": "Canonical right-handed 12-residue amphipathic alpha-helix (phi=-57 deg, psi=-47 deg) with wwPDB HELIX annotation and uniform thermal B-factors.",
     "code": "HEADER    DE NOVO HELIX                           01-JAN-26   1ALH\nTITLE     TWELVE-RESIDUE AMPHIPATHIC ALPHA-HELIX (AEAAAKEAAAKA)\nREMARK   2 RESOLUTION.    1.40 ANGSTROMS.\nHELIX    1  H1 ALA A    1  ALA A   12  1                                  12\nATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00 14.20           N\nATOM      2  CA  ALA A   1       1.460   0.000   0.000  1.00 13.10           C\nATOM      3  C   ALA A   1       2.005   1.419   0.000  1.00 13.60           C\nATOM      4  O   ALA A   1       2.928   1.743   0.746  1.00 15.00           O\nATOM      5  N   GLU A   2       1.453   2.256  -0.874  1.00 14.20           N\nATOM      6  CA  GLU A   2       1.876   3.648  -0.986  1.00 13.10           C\nATOM      7  C   GLU A   2       1.739   4.368   0.346  1.00 13.60           C\nATOM      8  O   GLU A   2       2.636   5.096   0.767  1.00 15.00           O\nATOM      9  N   ALA A   3       0.589   4.190   0.990  1.00 14.20           N\nATOM     10  CA  ALA A   3       0.319   4.819   2.279  1.00 13.10           C\nATOM     11  C   ALA A   3       1.375   4.437   3.304  1.00 13.60           C\nATOM     12  O   ALA A   3       1.877   5.284   4.041  1.00 15.00           O\nATOM     13  N   ALA A   4       1.679   3.144   3.373  1.00 14.20           N\nATOM     14  CA  ALA A   4       2.675   2.633   4.310  1.00 13.10           C\nATOM     15  C   ALA A   4       4.018   3.316   4.104  1.00 13.60           C\nATOM     16  O   ALA A   4       4.677   3.719   5.062  1.00 15.00           O\nATOM     17  N   ALA A   5       4.439   3.407   2.846  1.00 14.20           N\nATOM     18  CA  ALA A   5       5.709   4.037   2.499  1.00 13.10           C\nATOM     19  C   ALA A   5       5.764   5.468   3.008  1.00 13.60           C\nATOM     20  O   ALA A   5       6.766   5.900   3.576  1.00 15.00           O\nATOM     21  N   LYS A   6       4.692   6.216   2.763  1.00 14.20           N\nATOM     22  CA  LYS A   6       4.605   7.608   3.193  1.00 13.10           C\nATOM     23  C   LYS A   6       4.800   7.727   4.696  1.00 13.60           C\nATOM     24  O   LYS A   6       5.532   8.593   5.173  1.00 15.00           O\nATOM     25  N   GLU A   7       4.106   6.874   5.444  1.00 14.20           N\nATOM     26  CA  GLU A   7       4.194   6.873   6.901  1.00 13.10           C\nATOM     27  C   GLU A   7       5.630   6.678   7.360  1.00 13.60           C\nATOM     28  O   GLU A   7       6.108   7.371   8.256  1.00 15.00           O\nATOM     29  N   ALA A   8       6.303   5.697   6.765  1.00 14.20           N\nATOM     30  CA  ALA A   8       7.691   5.395   7.105  1.00 13.10           C\nATOM     31  C   ALA A   8       8.576   6.616   6.916  1.00 13.60           C\nATOM     32  O   ALA A   8       9.409   6.933   7.765  1.00 15.00           O\nATOM     33  N   ALA A   9       8.419   7.279   5.774  1.00 14.20           N\nATOM     34  CA  ALA A   9       9.202   8.470   5.456  1.00 13.10           C\nATOM     35  C   ALA A   9       9.028   9.536   6.525  1.00 13.60           C\nATOM     36  O   ALA A   9       9.997  10.150   6.971  1.00 15.00           O\nATOM     37  N   ALA A  10       7.778   9.782   6.906  1.00 14.20           N\nATOM     38  CA  ALA A  10       7.461  10.780   7.924  1.00 13.10           C\nATOM     39  C   ALA A  10       8.189  10.482   9.225  1.00 13.60           C\nATOM     40  O   ALA A  10       8.758  11.374   9.851  1.00 15.00           O\nATOM     41  N   LYS A  11       8.131   9.223   9.649  1.00 14.20           N\nATOM     42  CA  LYS A  11       8.783   8.791  10.882  1.00 13.10           C\nATOM     43  C   LYS A  11      10.272   9.099  10.848  1.00 13.60           C\nATOM     44  O   LYS A  11      10.837   9.602  11.818  1.00 15.00           O\nATOM     45  N   ALA A  12      10.913   8.755   9.735  1.00 14.20           N\nATOM     46  CA  ALA A  12      12.343   8.990   9.561  1.00 13.10           C\nATOM     47  C   ALA A  12      12.679  10.462   9.737  1.00 13.60           C\nATOM     48  O   ALA A  12      13.644  10.815  10.412  1.00 15.00           O\nEND\n"
   },
+  "pds3": {
+    "filename": "mola.odl",
+    "title": "Mars Global Surveyor MOLA Calibration",
+    "description": "PDS3 ODL instrument label for the Mars Orbiter Laser Altimeter (MOLA) recording spacecraft orbital altitude and laser calibration parameters.",
+    "code": "PDS_VERSION_ID = PDS3\nINSTRUMENT_ID = MOLA\nSPACECRAFT_ALTITUDE = 378.2 <KM>\nGROUP = CALIBRATION\n  LASER_WAVELENGTH = 1064.0 <NM>\n  PULSE_RATE = 10.0 <HZ>\nEND_GROUP = CALIBRATION\nEND\n"
+  },
   "phreeqc": {
     "filename": "karst_calcite.pqi",
     "title": "Calcite-CO2-Water Equilibrium and Karst Dissolution",
     "description": "Open-system carbonate geochemistry modeling rainwater equilibration with soil CO2(g) and limestone aquifer calcite dissolution kinetics.",
     "code": "TITLE Calcite-CO2-Water Equilibrium and Karst Limestone Dissolution\nSOLUTION 1 Recharge Rainwater\n    temp      15.0\n    pH        5.6 charge\n    pe        4.0\n    units     mmol/kgw\n    Ca        0.1\n    C(4)      0.2\n\nEQUILIBRIUM_PHASES 1\n    Calcite   0.0 10.0\n    CO2(g)    -2.5 10.0\n\nKINETICS 1\n    Calcite\n        -m0     5.0\n        -m      5.0\n        -parms  1.5e-6 12.0\n    -steps 7200 in 12 steps\n\nEND\n"
+  },
+  "plankalkul": {
+    "filename": "fact.plk",
+    "title": "Plankalkul Iterative Factorial",
+    "description": "Computes V0! in Plankalkul using intermediate variables Z0 and Z1 inside a counted W(V0) repetition block.",
+    "code": "P2 factorial(V0[:S1.16]) => R0[:S1.16]\n  1 => Z0\n  1 => Z1\n  W(V0) [ Z0 * Z1 => Z0; Z1 + 1 => Z1 ]\n  Z0 => R0\nFin\n"
   },
   "plcopen": {
     "filename": "conveyor_batch.st",
@@ -880,6 +1024,12 @@
     "description": "Two-terminal 230 kV transmission corridor modeled in RTDS RSCAD with pi-section line inductance, shunt capacitance, and mid-span fault branch for distance relay HIL testing.",
     "code": "CASE Line230kV_Fault_HIL\nTIME_STEP 50e-6\nFINISH_TIME 0.25\nFREQUENCY 60\nSUBSYSTEM 1\nCOMPONENT SOURCE SRC_WEST nodes=WEST_BUS,0 V=187794\nCOMPONENT SOURCE SRC_EAST nodes=EAST_BUS,0 V=187794\nCOMPONENT R R_LINE1 nodes=WEST_BUS,MID_FAULT R=2.4\nCOMPONENT L L_LINE1 nodes=MID_FAULT,MID_NODE L=0.032\nCOMPONENT C C_MID nodes=MID_NODE,0 C=2.2e-6\nCOMPONENT R R_LINE2 nodes=MID_NODE,EAST_BUS R=2.4\nCOMPONENT R R_FAULT nodes=MID_FAULT,0 R=5.0\n"
   },
+  "sap": {
+    "filename": "frame.sap",
+    "title": "Portal Frame (.sap)",
+    "description": "6 m x 3.5 m structural portal frame with four joints and three connected beam-column frame elements.",
+    "code": "TABLE:  \"JOINT COORDINATES\"\n   Joint=1   XorR=0   Y=0   Z=0\n   Joint=2   XorR=0   Y=0   Z=3.5\n   Joint=3   XorR=6   Y=0   Z=3.5\n   Joint=4   XorR=6   Y=0   Z=0\n\nTABLE:  \"CONNECTIVITY - FRAME\"\n   Frame=1   JointI=1   JointJ=2\n   Frame=2   JointI=2   JointJ=3\n   Frame=3   JointI=3   JointJ=4\nEND TABLE DATA\n"
+  },
   "sbml": {
     "filename": "michaelis_menten.sbml",
     "title": "Michaelis-Menten Enzymatic Kinetics",
@@ -909,6 +1059,18 @@
     "title": "Feeder Overcurrent Protection Relay (.icd)",
     "description": "IEC 61850 feeder protection relay (.icd) modeling instantaneous (PIOC) and time-overcurrent (PTOC) elements, PTRC trip conditioning, and GOOSE publishing.",
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SCL xmlns=\"http://www.iec.ch/61850/2003/SCL\" version=\"2007\" revision=\"B\">\n  <Header id=\"FEEDER_OC_RELAY_ICD\" version=\"1.0\" revision=\"1.0\" toolID=\"Editor\"/>\n  <Communication>\n    <SubNetwork name=\"STATION_BUS\" type=\"8-MMS\">\n      <ConnectedAP iedName=\"RELAY_OC1\" apName=\"AP1\">\n        <GSE ldInst=\"PROT\" cbName=\"GC_OC_TRIP\">\n          <Address>\n            <P type=\"MAC-Address\">01-0C-CD-01-00-11</P>\n            <P type=\"APPID\">0011</P>\n            <P type=\"VLAN-ID\">100</P>\n            <P type=\"VLAN-PRIORITY\">4</P>\n          </Address>\n        </GSE>\n      </ConnectedAP>\n    </SubNetwork>\n  </Communication>\n  <IED name=\"RELAY_OC1\" desc=\"Feeder Overcurrent Protection Relay\" type=\"SEL-351\" manufacturer=\"SEL\">\n    <AccessPoint name=\"AP1\">\n      <Server>\n        <LDevice inst=\"PROT\">\n          <LN0 lnClass=\"LLN0\" lnType=\"LLN0_Type\" inst=\"\">\n            <DataSet name=\"DS_OC_TRIP\">\n              <FCDA ldInst=\"PROT\" lnClass=\"PTRC\" lnInst=\"1\" doName=\"Tr\" daName=\"general\" fc=\"ST\"/>\n              <FCDA ldInst=\"PROT\" lnClass=\"PTOC\" lnInst=\"1\" doName=\"Op\" daName=\"general\" fc=\"ST\"/>\n            </DataSet>\n            <GSEControl name=\"GC_OC_TRIP\" appID=\"OC_TRIP_01\" datSet=\"DS_OC_TRIP\" confRev=\"1\" minTime=\"2.0\" maxTime=\"1000.0\"/>\n          </LN0>\n          <LN lnClass=\"LPHD\" inst=\"1\" lnType=\"LPHD_Type\"/>\n          <LN lnClass=\"PTOC\" inst=\"1\" lnType=\"PTOC_Type\"/>\n          <LN lnClass=\"PIOC\" inst=\"1\" lnType=\"PIOC_Type\"/>\n          <LN lnClass=\"PTRC\" inst=\"1\" lnType=\"PTRC_Type\"/>\n        </LDevice>\n      </Server>\n    </AccessPoint>\n  </IED>\n</SCL>\n"
+  },
+  "scpi": {
+    "filename": "scope.gpib",
+    "title": "Oscilloscope Edge-Triggered Capture",
+    "description": "GPIB oscilloscope acquisition sequence setting horizontal timebase scale, channel 1 vertical sensitivity, edge trigger level, and waveform digitization.",
+    "code": "*IDN?\n:TIMebase:SCALe 0.001\n:CHANnel1:SCALe 2.0\n:TRIGger:EDGE:LEVel 1.25\n:DIGitize CHANnel1\n"
+  },
+  "sdf": {
+    "filename": "dff.sdf3",
+    "title": "Flip-Flop Setup & Hold Timing Checks",
+    "description": "IEEE 1497 SDF 3.0 clock-to-Q propagation delays and synchronous posedge SETUP/HOLD timing checks for a DFFPOSX1 register.",
+    "code": "(DELAYFILE\n  (SDFVERSION \"3.0\")\n  (DESIGN \"regfile\")\n  (TIMESCALE 1ps)\n  (CELL\n    (CELLTYPE \"DFFPOSX1\")\n    (INSTANCE u_reg0)\n    (DELAY\n      (ABSOLUTE\n        (IOPATH CLK Q (110:140:180) (120:150:190))\n      )\n    )\n    (TIMINGCHECK\n      (SETUP D (posedge CLK) (45:55:70))\n      (HOLD D (posedge CLK) (15:20:30))\n    )\n  )\n)\n"
   },
   "sdl": {
     "filename": "abp.sdl",
@@ -956,6 +1118,12 @@
     "description": "Industrial maintenance shop with multiple repair technicians servicing stochastic machine failures using Erlang repair durations and resource utilization accumulation.",
     "code": "'' MODEL: MachineRepairShop\nPREAMBLE\n  TEMPORARY ENTITIES\n    EVERY FAILED.UNIT HAS A SEVERITY AND BELONGS TO REPAIR.QUEUE\n  PROCESSES\n    INCLUDE FAILURE.GEN\n    INCLUDE FAILED.UNIT\n  RESOURCES\n    EVERY TECHNICIAN\n  DEFINE REPAIR.QUEUE AS A FIFO SET\n  DEFINE DOWN.TIME AS A REAL VARIABLE\n  TALLY MEAN.DOWNTIME AS THE MEAN OF DOWN.TIME\n  ACCUMULATE TECH.UTIL AS THE MEAN OF N.X.TECHNICIAN\n  ACCUMULATE BACKLOG AS THE MEAN OF N.Q.TECHNICIAN\nEND\n\nMAIN\n  CREATE EVERY TECHNICIAN(1)\n  LET U.TECHNICIAN = 3\n  ACTIVATE A FAILURE.GEN NOW\n  START SIMULATION\nEND\n\nPROCESS FAILURE.GEN\n  ACTIVATE A FAILED.UNIT NOW\n  ACTIVATE A FAILURE.GEN IN EXPONENTIAL.F(3.5, 1) HOURS\nEND\n\nPROCESS FAILED.UNIT\n  FILE THIS FAILED.UNIT IN REPAIR.QUEUE\n  REQUEST 1 TECHNICIAN\n  REMOVE FIRST FAILED.UNIT FROM REPAIR.QUEUE\n  WORK ERLANG.F(6.0, 2, 2) HOURS\n  RELINQUISH 1 TECHNICIAN\n  DESTROY THIS FAILED.UNIT\nEND\n"
   },
+  "simula67": {
+    "filename": "process.sim67",
+    "title": "Object-Oriented Reactor Process",
+    "description": "SIMULA 67 class encapsulation, typed REF(Reactor) pointers, :- reference assignment, and INSPECT DO attribute access.",
+    "code": "SIMULATION BEGIN\n  CLASS Reactor;\n  BEGIN\n    REAL temp, coolant_flow, gain;\n    temp := 300.0;\n    coolant_flow := 2.5;\n    gain := 0.15;\n    HOLD(10.0);\n  END;\n  REF(Reactor) r1;\n  r1 :- NEW Reactor;\n  INSPECT r1 DO temp := 325.0;\nEND;\n"
+  },
   "simulink": {
     "filename": "dc_motor_pid.mdl",
     "title": "PI-Controlled DC Motor Speed Loop",
@@ -996,6 +1164,12 @@
     "description": "60 Hz AC mains full-wave Graetz bridge rectifier using 1N4007 silicon diodes, bulk electrolytic smoothing capacitor, and resistive DC load.",
     "code": "* Full-Wave Diode Bridge Rectifier with Ripple Filter\nVac ac_p ac_n SIN(0 17 60)\nRref ac_n 0 100k\n\nD1 ac_p vdc_p D1N4007\nD2 ac_n vdc_p D1N4007\nD3 0 ac_p D1N4007\nD4 0 ac_n D1N4007\n\nCfilt vdc_p 0 470u\nRload vdc_p 0 100\n\n.MODEL D1N4007 D(IS=7.02e-9 RS=0.034 N=1.80 BV=1000 IBV=5u CJO=15p)\n.TRAN 100u 50m\n.END\n"
   },
+  "spice-kernels": {
+    "filename": "bus.tf",
+    "title": "Spacecraft Bus Reference Frame Kernel (FK)",
+    "description": "NASA JPL SPICE Frame Kernel declaring a spacecraft CK-based attitude reference frame ID, name, class, and center body.",
+    "code": "KPL/FK\nSpacecraft Frame Definition\n\\begindata\nFRAME_SC_BUS = -100001\nFRAME_-100001_NAME = 'SC_BUS'\nFRAME_-100001_CLASS = 3\nFRAME_-100001_CENTER = -100\n\\begintext\n"
+  },
   "srec": {
     "filename": "hc11_cal.srec",
     "title": "MC68HC11 EEPROM Sensor Calibration Table (S19)",
@@ -1027,6 +1201,12 @@
     "description": "Closed 8-facet Platonic regular octahedron ASCII STL mesh with verified Euler characteristic (V=6, E=12, F=8) and outward unit facet normals.",
     "code": "solid regular_octahedron\n  facet normal 0.577350 0.577350 0.577350\n    outer loop\n      vertex 10.000000 0.000000 0.000000\n      vertex 0.000000 10.000000 0.000000\n      vertex 0.000000 0.000000 10.000000\n    endloop\n  endfacet\n  facet normal -0.577350 0.577350 0.577350\n    outer loop\n      vertex 0.000000 10.000000 0.000000\n      vertex -10.000000 0.000000 0.000000\n      vertex 0.000000 0.000000 10.000000\n    endloop\n  endfacet\n  facet normal -0.577350 -0.577350 0.577350\n    outer loop\n      vertex -10.000000 0.000000 0.000000\n      vertex 0.000000 -10.000000 0.000000\n      vertex 0.000000 0.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.577350 -0.577350 0.577350\n    outer loop\n      vertex 0.000000 -10.000000 0.000000\n      vertex 10.000000 0.000000 0.000000\n      vertex 0.000000 0.000000 10.000000\n    endloop\n  endfacet\n  facet normal 0.577350 0.577350 -0.577350\n    outer loop\n      vertex 0.000000 10.000000 0.000000\n      vertex 10.000000 0.000000 0.000000\n      vertex 0.000000 0.000000 -10.000000\n    endloop\n  endfacet\n  facet normal -0.577350 0.577350 -0.577350\n    outer loop\n      vertex -10.000000 0.000000 0.000000\n      vertex 0.000000 10.000000 0.000000\n      vertex 0.000000 0.000000 -10.000000\n    endloop\n  endfacet\n  facet normal -0.577350 -0.577350 -0.577350\n    outer loop\n      vertex 0.000000 -10.000000 0.000000\n      vertex -10.000000 0.000000 0.000000\n      vertex 0.000000 0.000000 -10.000000\n    endloop\n  endfacet\n  facet normal 0.577350 -0.577350 -0.577350\n    outer loop\n      vertex 10.000000 0.000000 0.000000\n      vertex 0.000000 -10.000000 0.000000\n      vertex 0.000000 0.000000 -10.000000\n    endloop\n  endfacet\nendsolid regular_octahedron\n"
   },
+  "strudl": {
+    "filename": "truss.gti",
+    "title": "Warren Truss",
+    "description": "GT STRUDL (.gti) plane truss deck in SI units (kN, meters) with triangular Warren truss topology.",
+    "code": "STRUDL 'TRUSS1' 'WARREN TRUSS'\nUNITS KN METERS\nTYPE PLANE TRUSS\nJOINT COORDINATES\n  1 0.0 0.0 SUPPORT\n  2 4.0 3.0\n  3 8.0 0.0 SUPPORT\nMEMBER INCIDENCES\n  1 1 2\n  2 2 3\n  3 1 3\nCONSTANTS\n  E 2.1E8 ALL\nSTIFFNESS ANALYSIS\nFINISH\n"
+  },
   "swmm": {
     "filename": "detention_pond.swmm",
     "title": "Branched Residential Drainage with Detention Pond",
@@ -1044,6 +1224,12 @@
     "title": "Biocompatible PEEK Cranial Plate Implant",
     "description": "Patient-specific implantable-grade PEEK cranioplasty plate with 3.5 mm uniform wall thickness, watertight hexahedral mesh, and autoclave sterilization metadata.",
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:medical=\"http://schemas.modelscript.org/3mf/medical/2026/01\">\n  <metadata name=\"Title\">PEEK_Cranial_Vault_Implant_Plate</metadata>\n  <metadata name=\"Designer\">Neurosurgical CAD Team</metadata>\n  <resources>\n    <basematerials id=\"20\">\n      <base name=\"PEEK\" displaycolor=\"#D8C8A8\"/>\n    </basematerials>\n    <object id=\"1\" name=\"ParietalCranialPlate\" type=\"model\" pid=\"20\" pindex=\"0\" wallThickness=\"3.5\">\n      <mesh>\n        <vertices>\n          <vertex x=\"0\" y=\"0\" z=\"0\"/>\n          <vertex x=\"65.0\" y=\"0\" z=\"0\"/>\n          <vertex x=\"65.0\" y=\"55.0\" z=\"0\"/>\n          <vertex x=\"0\" y=\"55.0\" z=\"0\"/>\n          <vertex x=\"0\" y=\"0\" z=\"3.5\"/>\n          <vertex x=\"65.0\" y=\"0\" z=\"3.5\"/>\n          <vertex x=\"65.0\" y=\"55.0\" z=\"3.5\"/>\n          <vertex x=\"0\" y=\"55.0\" z=\"3.5\"/>\n        </vertices>\n        <triangles>\n          <triangle v1=\"0\" v2=\"2\" v3=\"1\"/>\n          <triangle v1=\"0\" v2=\"3\" v3=\"2\"/>\n          <triangle v1=\"4\" v2=\"5\" v3=\"6\"/>\n          <triangle v1=\"4\" v2=\"6\" v3=\"7\"/>\n          <triangle v1=\"0\" v2=\"1\" v3=\"5\"/>\n          <triangle v1=\"0\" v2=\"5\" v3=\"4\"/>\n          <triangle v1=\"3\" v2=\"6\" v3=\"2\"/>\n          <triangle v1=\"3\" v2=\"7\" v3=\"6\"/>\n          <triangle v1=\"0\" v2=\"4\" v3=\"7\"/>\n          <triangle v1=\"0\" v2=\"7\" v3=\"3\"/>\n          <triangle v1=\"1\" v2=\"2\" v3=\"6\"/>\n          <triangle v1=\"1\" v2=\"6\" v3=\"5\"/>\n        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 10 10 0\" partnumber=\"CRAN-PEEK-2026\"/>\n  </build>\n</model>\n"
+  },
+  "tle": {
+    "filename": "noaa19.3le",
+    "title": "NOAA 19 Sun-Synchronous Polar Orbit",
+    "description": "NORAD Three-Line Element Set for the NOAA 19 meteorological satellite (NORAD #33591) in sun-synchronous polar orbit.",
+    "code": "NOAA 19\n1 33591U 09005A   24001.42100000  .00000112  00000-0  86420-4 0  9997\n2 33591  99.1850  42.3100 0014200 215.4000 144.6000 14.12450000765431\n"
   },
   "topas": {
     "filename": "linac_pdd.topas",
@@ -1122,10 +1308,22 @@
     "description": "Generic-width synchronous binary up/down counter with active-high reset, count enable, direction control, and terminal-count flag in synthesizable VHDL.",
     "code": "-- Parameterized Synchronous Up/Down Counter with Terminal Count Flag\nlibrary ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity sync_updown_counter is\n  generic (\n    WIDTH : integer := 8\n  );\n  port (\n    clk   : in  std_logic;\n    rst   : in  std_logic;\n    en    : in  std_logic;\n    up    : in  std_logic;\n    count : out std_logic_vector(7 downto 0);\n    tc    : out std_logic\n  );\nend entity sync_updown_counter;\n\narchitecture rtl of sync_updown_counter is\n  signal cnt_reg : std_logic_vector(7 downto 0);\n  signal tc_reg  : std_logic;\nbegin\n  p_cnt : process(clk, rst)\n  begin\n    if rst = '1' then\n      cnt_reg <= (others => '0');\n      tc_reg  <= '0';\n    elsif rising_edge(clk) then\n      if en = '1' then\n        if up = '1' then\n          if cnt_reg = X\"FF\" then\n            cnt_reg <= X\"00\";\n            tc_reg  <= '1';\n          else\n            cnt_reg <= std_logic_vector(unsigned(cnt_reg) + 1);\n            tc_reg  <= '0';\n          end if;\n        else\n          if cnt_reg = X\"00\" then\n            cnt_reg <= X\"FF\";\n            tc_reg  <= '1';\n          else\n            cnt_reg <= std_logic_vector(unsigned(cnt_reg) - 1);\n            tc_reg  <= '0';\n          end if;\n        end if;\n      else\n        tc_reg <= '0';\n      end if;\n    end if;\n  end process p_cnt;\n\n  count <= cnt_reg;\n  tc    <= tc_reg;\nend architecture rtl;\n"
   },
+  "vtk": {
+    "filename": "grid.vtk",
+    "title": "Uniform Thermal Grid",
+    "description": "Legacy ASCII VTK STRUCTURED_POINTS 2x2x2 voxel grid with point pressure scalar field.",
+    "code": "# vtk DataFile Version 2.0\nUniform Thermal Grid\nASCII\nDATASET STRUCTURED_POINTS\nDIMENSIONS 2 2 2\nORIGIN 0.0 0.0 0.0\nSPACING 1.0 1.0 1.0\nPOINT_DATA 8\nSCALARS pressure float 1\nLOOKUP_TABLE default\n101.3 101.4 101.5 101.6 101.2 101.3 101.4 101.5\n"
+  },
   "waterml": {
     "filename": "usgs_discharge.waterml",
     "title": "USGS Streamflow Discharge 24-Hour Observation Series",
     "description": "24-hour stormflow discharge observation series in cubic meters per second from a USGS gaging station with rising limb, storm peak, and recession curve quality flags.",
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<wml2:Collection xmlns:wml2=\"http://www.opengis.net/waterml/2.0\"\n                 xmlns:gml=\"http://www.opengis.net/gml/3.2\"\n                 xmlns:om=\"http://www.opengis.net/om/2.0\"\n                 xmlns:xlink=\"http://www.w3.org/1999/xlink\"\n                 gml:id=\"COLLECTION_USGS_01463500\">\n  <gml:description>24-Hour Streamflow Discharge Observation at Delaware River Trenton NJ</gml:description>\n  <wml2:observationMember>\n    <om:OM_Observation gml:id=\"OBS_DELAWARE_Q\">\n      <om:observedProperty xlink:title=\"Discharge\"/>\n      <om:featureOfInterest>\n        <wml2:MonitoringPoint gml:id=\"MP_01463500\">\n          <gml:identifier>01463500</gml:identifier>\n          <gml:name>DELAWARE RIVER AT TRENTON NJ</gml:name>\n          <wml2:shape>\n            <gml:Point gml:id=\"P_01463500\">\n              <gml:pos>40.2217 -74.7778 2.4</gml:pos>\n            </gml:Point>\n          </wml2:shape>\n        </wml2:MonitoringPoint>\n      </om:featureOfInterest>\n      <om:result>\n        <wml2:MeasurementTimeseries gml:id=\"TS_DELAWARE_Q\">\n          <wml2:defaultPointMetadata>\n            <wml2:DefaultTVPMeasurementMetadata>\n              <wml2:uom code=\"m3/s\"/>\n              <wml2:interpolationType xlink:title=\"Instantaneous\"/>\n            </wml2:DefaultTVPMeasurementMetadata>\n          </wml2:defaultPointMetadata>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-01T00:00:00Z</wml2:time><wml2:value>152.0</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"good\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-01T04:00:00Z</wml2:time><wml2:value>184.5</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"good\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-01T08:00:00Z</wml2:time><wml2:value>268.0</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"good\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-01T12:00:00Z</wml2:time><wml2:value>342.8</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"good\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-01T16:00:00Z</wml2:time><wml2:value>296.4</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"good\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-01T20:00:00Z</wml2:time><wml2:value>231.0</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"estimate\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n          <wml2:point><wml2:MeasurementTVP><wml2:time>2026-06-02T00:00:00Z</wml2:time><wml2:value>188.5</wml2:value><wml2:metadata><wml2:TVPMeasurementMetadata><wml2:qualifier xlink:title=\"good\"/></wml2:TVPMeasurementMetadata></wml2:metadata></wml2:MeasurementTVP></wml2:point>\n        </wml2:MeasurementTimeseries>\n      </om:result>\n    </om:OM_Observation>\n  </wml2:observationMember>\n</wml2:Collection>\n"
+  },
+  "zemax": {
+    "filename": "doublet.seq",
+    "title": "Achromatic Doublet (CODE V)",
+    "description": "Cemented BK7/SF2 achromatic doublet lens prescription in Optical Research Associates CODE V .seq format.",
+    "code": "LEN NEW\nTITLE 'Achromatic Doublet'\nEPD 20.0\nWL 587.6\nS 1\n  RDY 50.0\n  THI 5.0\n  GLA BK7_SCHOTT\nS 2\n  RDY -40.0\n  THI 2.5\n  GLA SF2_SCHOTT\nS 3\n  RDY -120.0\n  THI 95.0\nGO\n"
   }
 }

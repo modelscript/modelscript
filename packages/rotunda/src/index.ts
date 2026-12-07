@@ -372,8 +372,10 @@ export {
   loadPersistedSplatPreferences,
   resolveActiveSplatConfig,
   savePersistedSplatPreferences,
+  spaceAnchorToRotundaSplatConfig,
   type ResolvedSplatEnvironmentConfig,
   type RotundaPersistedSplatPrefs,
+  type SpaceAnchorVisualSceneLike,
   type SparkSplatEnvironmentProps,
 } from "./splat-environment.js";
 export {

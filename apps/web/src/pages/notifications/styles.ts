@@ -386,7 +386,8 @@ export const CompactSearchBox = styled.div`
 
 export const InboxSplitLayout = styled.div<{ $layoutPlacement?: "left" | "right" }>`
   display: grid;
-  grid-template-columns: ${(props) => (props.$layoutPlacement === "right" ? "740px 350px" : "350px 740px")};
+  grid-template-columns: ${(props) =>
+    props.$layoutPlacement === "right" ? "minmax(0, 1fr) 350px" : "350px minmax(0, 1fr)"};
   align-items: stretch;
   height: calc(100vh - var(--dev-header-height, 0px) - 138px);
   max-height: calc(100vh - var(--dev-header-height, 0px) - 138px);
@@ -448,7 +449,7 @@ export const ReadingPaneWrapper = styled.aside<{ $placement?: "left" | "right" }
   overflow-x: hidden;
   padding: 0;
   width: 100%;
-  max-width: 740px;
+  max-width: none;
   min-width: 0;
   box-sizing: border-box;
 

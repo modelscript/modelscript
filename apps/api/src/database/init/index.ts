@@ -37,7 +37,6 @@ export type {
   RegistryCatalogItem,
   RegistryCatalogQueryOptions,
   RegistryCatalogQueryResult,
-  RepoWebhookRecord,
   ScriptTemplateRow,
   SpaceChannelKind,
   SpaceChannelRecord,
@@ -61,6 +60,5 @@ export type {
   TwinProposalRow,
   TwinRow,
   UserBillingSummary,
-  WebhookDeliveryRecord,
 } from "./record-types.js";
 export { reconcileDatabaseSchema, type SchemaReconcileOptions } from "./schema-reconcile.js";

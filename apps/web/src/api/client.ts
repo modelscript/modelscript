@@ -120,7 +120,19 @@ api.interceptors.request.use((config) => {
 
 // Global response interceptor to handle token expiry / 401 Unauthorized, 403 SUDO_REQUIRED & 503 Maintenance Mode
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (gatewayUnreachableUntil > 0) {
+      gatewayUnreachableUntil = 0;
+      try {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("modelscript:api-unreachable", { detail: { unreachable: false } }));
+        }
+      } catch {
+        // Ignore in non-DOM environments
+      }
+    }
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
       try {
@@ -129,7 +141,6 @@ api.interceptors.response.use(
           const reqMethod = String(error.config?.method || "").toUpperCase();
           const isCredentialCheck =
             reqUrl.includes("/auth/login") ||
-            reqUrl.includes("/auth/2fa/") ||
             reqUrl.includes("/admin/sudo") ||
             reqUrl.includes("/users/me/password") ||
             reqUrl.includes("/account/password") ||
@@ -208,6 +219,35 @@ api.interceptors.response.use(
       } catch {
         // Ignore in non-DOM environments
       }
+    } else if (error.response && error.response.status === 429) {
+      try {
+        if (typeof window !== "undefined") {
+          const body = error.response.data as
+            { error?: string; message?: string; retryAfterSeconds?: number } | undefined;
+          const headers = error.response.headers as Record<string, string | undefined> | undefined;
+          const rawRetryAfter = headers?.["retry-after"] ?? headers?.["Retry-After"];
+          const parsedHeader = rawRetryAfter ? Number.parseInt(String(rawRetryAfter), 10) : Number.NaN;
+          const retryAfterSeconds =
+            typeof body?.retryAfterSeconds === "number" && Number.isFinite(body.retryAfterSeconds)
+              ? body.retryAfterSeconds
+              : Number.isFinite(parsedHeader) && parsedHeader > 0
+                ? parsedHeader
+                : null;
+          const message =
+            body?.error ||
+            body?.message ||
+            (retryAfterSeconds
+              ? `Too many requests. Please wait ${retryAfterSeconds}s and try again.`
+              : "Too many requests. Please wait a moment and try again.");
+          window.dispatchEvent(
+            new CustomEvent("modelscript:rate-limited", {
+              detail: { message, retryAfterSeconds },
+            }),
+          );
+        }
+      } catch {
+        // Ignore in non-DOM environments
+      }
     } else if (
       error.response &&
       (error.response.status === 402 || error.response.status === 403 || error.response.status === 501)
@@ -245,6 +285,13 @@ api.interceptors.response.use(
     ) {
       const wasAlreadyTripped = gatewayUnreachableUntil > Date.now();
       gatewayUnreachableUntil = Date.now() + 8000;
+      try {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("modelscript:api-unreachable", { detail: { unreachable: true } }));
+        }
+      } catch {
+        // Ignore in non-DOM environments
+      }
       if (!isViteDevEnv() && !wasAlreadyTripped) {
         const retryConfig = error.config as InternalAxiosRequestConfig & { _gatewayRetryCount?: number };
         const currentRetries = retryConfig._gatewayRetryCount ?? 0;
@@ -255,7 +302,16 @@ api.interceptors.response.use(
       }
     }
     if (error.response && error.response.status >= 200 && error.response.status < 500) {
-      gatewayUnreachableUntil = 0;
+      if (gatewayUnreachableUntil > 0) {
+        gatewayUnreachableUntil = 0;
+        try {
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("modelscript:api-unreachable", { detail: { unreachable: false } }));
+          }
+        } catch {
+          // Ignore in non-DOM environments
+        }
+      }
     }
     return Promise.reject(error);
   },

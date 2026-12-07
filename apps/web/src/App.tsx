@@ -89,6 +89,9 @@ const RlhfArenaHubPage = lazyWithRetry(() => import("./pages/RlhfArenaHubPage"))
 const DatasetsHubPage = lazyWithRetry(() => import("./pages/DatasetsHubPage"));
 const DatasetBrowserPage = lazyWithRetry(() => import("./pages/DatasetBrowserPage"));
 const ModelsHubPage = lazyWithRetry(() => import("./pages/ModelsHubPage"));
+const WikiArticlePage = lazyWithRetry(() => import("./pages/WikiArticlePage"));
+const QaPortalPage = lazyWithRetry(() => import("./pages/QaPortalPage"));
+const QaThreadPage = lazyWithRetry(() => import("./pages/QaThreadPage"));
 const TrainingRunsPage = lazyWithRetry(() => import("./pages/TrainingRunsPage"));
 const LeaderboardsPage = lazyWithRetry(() => import("./pages/LeaderboardsPage"));
 const RlvrEnvsHubPage = lazyWithRetry(() => import("./pages/RlvrEnvsHubPage"));
@@ -135,7 +138,6 @@ const SpaceChatPage = lazyWithRetry(() => import("./pages/SpaceChatPage"));
 const NamespaceItemPage = lazyWithRetry(() => import("./pages/NamespaceItemPage"));
 const SpacesExplorePage = lazyWithRetry(() => import("./pages/SpacesExplorePage"));
 const ScadaConsolePage = lazyWithRetry(() => import("./pages/ScadaConsolePage"));
-const BioChemStudioPage = lazyWithRetry(() => import("./pages/BioChemStudioPage"));
 
 function isModelScriptRoute(pathname: string): boolean {
   return /^\/(?:embed\/)?(?:editor|modelscript|sketch)(?:\/|$)/.test(pathname);
@@ -264,12 +266,12 @@ function GlobalModals() {
         } else if (k === "n") {
           if (hasSocial) {
             e.preventDefault();
-            navWithScroll("/inbox");
+            navWithScroll("/notifications");
           }
         } else if (k === "b") {
           if (hasSocial) {
             e.preventDefault();
-            navWithScroll("/inbox?view=saved");
+            navWithScroll("/bookmarks");
           }
         } else if (k === "f") {
           if (hasFeeds) {
@@ -431,10 +433,10 @@ function PageViewTracker() {
 
     if (!hasAnalytics) return;
 
-    // Skip root redirect path `/`, maintenance fallback, and automated scanner probe paths
+    // Skip maintenance fallback and automated scanner probe paths
     const scannerProbeRe =
       /(?:^|\/)\.[^/]*|\.(?:php|asp|aspx|jsp|cgi|env|swp|swo|bak)(?:\/|$)|^\/(?:maintenance\.html|wp-admin|wp-login(?:\.php)?|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|adminer)(?:\/|$)/i;
-    if (pathname === "/" || pathname === lastPathRef.current || scannerProbeRe.test(pathname)) return;
+    if (pathname === lastPathRef.current || scannerProbeRe.test(pathname)) return;
     lastPathRef.current = pathname;
     recordPageViewBeacon(pathname, "web");
   }, [location.pathname, justLoggedOut, clearJustLoggedOut, hasAnalytics]);
@@ -743,7 +745,7 @@ function App() {
                       path="/scada"
                       element={hasDigitalTwins ? <ScadaConsolePage /> : <Navigate to={fallbackPath} replace />}
                     />
-                    <Route path="/biochem" element={<BioChemStudioPage />} />
+                    <Route path="/biochem" element={<Navigate to="/editor" replace />} />
                     <Route
                       path="/solutions/:username/:slug"
                       element={hasSocial ? <SolutionPage /> : <Navigate to={fallbackPath} replace />}
@@ -784,6 +786,16 @@ function App() {
                       <Route
                         path="/open-data"
                         element={hasOpenData ? <PublicDatabasePage /> : <Navigate to={fallbackPath} replace />}
+                      />
+                      <Route
+                        path="/stats"
+                        element={
+                          hasOpenData ? (
+                            <PublicDatabasePage initialTab="analytics" />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
                       />
                       <Route
                         path="/arena"
@@ -829,6 +841,10 @@ function App() {
                         path="/memory"
                         element={hasMlArena ? <VectorMemoryPage /> : <Navigate to={fallbackPath} replace />}
                       />
+                      <Route path="/wiki" element={<WikiArticlePage />} />
+                      <Route path="/wiki/:domain/:slug" element={<WikiArticlePage />} />
+                      <Route path="/qa" element={<QaPortalPage />} />
+                      <Route path="/qa/:id" element={<QaThreadPage />} />
                       <Route
                         path="/spaces"
                         element={hasSpaces ? <SpacesExplorePage /> : <Navigate to={fallbackPath} replace />}

@@ -127,7 +127,11 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
     border-color 0.2s;
 }
 
-.cta-links a:hover,
+.cta-links a:hover {
+  color: var(--vp-c-text-1);
+  border-bottom-color: var(--vp-c-text-2);
+}
+
 .cta-links a:focus-visible {
   outline: 2px solid var(--ms-focus-border);
   outline-offset: 2px;

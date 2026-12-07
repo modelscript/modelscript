@@ -44,6 +44,7 @@ import {
   didOpen,
   drillDownDiagram,
   getCadFeatureTree,
+  getCadParameters,
   getComponentProperties,
   getDiagramData,
   getPrimaryClassName,
@@ -54,7 +55,7 @@ import {
 } from "./util/lsp-bridge";
 import { startLsp } from "./util/lsp-worker";
 
-import type { CadPartOverride } from "@modelscript/cad-viewer";
+import type { CadParameterItem, CadPartOverride } from "@modelscript/cad-viewer";
 import {
   applyScadOperationOverrides,
   EMPTY_SCAD_FEATURE_OVERRIDES,
@@ -1334,18 +1335,48 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const [scadSourceSnapshot, setScadSourceSnapshot] = useState<string>(content);
 
   const [scadFeatureTree, setScadFeatureTree] = useState<CadFeatureNode[]>([]);
+  const [cadParameters, setCadParameters] = useState<CadParameterItem[]>([]);
+  const [cadRollbackIndex, setCadRollbackIndex] = useState<number | undefined>(undefined);
 
   useEffect(() => {
     setCadPartOverrides({});
     setScadFeatureOverrides(EMPTY_SCAD_FEATURE_OVERRIDES);
     setSelectedCadFeatureId(null);
+    setCadRollbackIndex(undefined);
     if (dialect !== "scad") {
       setScadFeatureTree([]);
+    }
+    if (dialect !== "modelscript") {
+      setCadParameters([]);
     }
   }, [documentUri, dialect]);
 
   useEffect(() => {
-    if (dialect !== "scad") {
+    if (dialect !== "modelscript") {
+      setCadParameters([]);
+      return;
+    }
+    if (!content.trim()) {
+      setCadParameters([]);
+      return;
+    }
+    let cancelled = false;
+    void getCadParameters(documentUri, content)
+      .then((params) => {
+        if (!cancelled && Array.isArray(params)) {
+          setCadParameters(params);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCadParameters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dialect, documentUri, content]);
+
+  useEffect(() => {
+    if (dialect !== "scad" && dialect !== "modelscript") {
       setScadFeatureTree([]);
       return;
     }
@@ -1440,6 +1471,20 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     handleCommitCadDimensionDelta,
     handleCommitCadFaceTag,
     handleCommitCadAssemblyJoint,
+    handleCommitCadPushPull,
+    handleCommitCadEdgeBlend,
+    handleCommitCadShell,
+    handleCommitCadDeleteFace,
+    handlePromoteStepToMsx,
+    handleCommitCadSketch,
+    handleCommitCadPattern,
+    handleToggleSuppressCadFeature,
+    handleUpdateCadParameter,
+    handleEditCadFeature,
+    handleCommitCadMate,
+    handleCommitCadHole,
+    handleCommitCadMirror,
+    handleCommitCadDraft,
     handleSimulate,
     amplSolveResult,
   } = useEditorEngine({
@@ -1466,6 +1511,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     onUpdateProjectFile: props.onUpdateProjectFile,
     scadOverrideCode,
     liveSimulate,
+    cadRollbackIndex,
   });
 
   useEffect(() => {
@@ -2070,7 +2116,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       if (isEmptyWorkspace) {
         finishInitialLoading();
       } else {
-        setLoadingProgress(25);
+        setLoadingProgress((p) => (p < 100 ? Math.max(p, 25) : p));
         setLoadingMessage("Initializing modeling & simulation engine…");
       }
 
@@ -2118,7 +2164,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       if (cancelled) return;
 
       if (!isEmptyWorkspace) {
-        setLoadingProgress(55);
+        setLoadingProgress((p) => (p < 100 ? Math.max(p, 55) : p));
         setLoadingMessage("Loading modeling workspace…");
 
         // Notify LSP of the initial file content and ensure notification is sent before triggering simulation/tree update
@@ -2145,10 +2191,12 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (expectsInitialDiagram && !alreadyHasDiagram) {
           waitingForInitialDiagramRef.current = true;
           setLoadingProgress((p) => (p < 100 ? Math.max(p, 70) : p));
-          setLoadingMessage(
-            activeDialect === "modelica" || activeDialect === "modelscript"
-              ? "Loading Modelica Standard Library…"
-              : "Building diagram…",
+          setLoadingMessage((prev) =>
+            prev === "Loading modeling workspace…" || prev === "Initializing modeling & simulation engine…"
+              ? activeDialect === "modelica" || activeDialect === "modelscript"
+                ? "Loading Modelica Standard Library…"
+                : "Building diagram…"
+              : prev,
           );
           if (initialReadyFallbackTimerRef.current) {
             clearTimeout(initialReadyFallbackTimerRef.current);
@@ -2969,9 +3017,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     if (props.embed) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       const currentVal = editorRef.current?.getValue();
-      const baseline = props.initialCode ?? lastLoadedContentRef.current;
+      const baseline = lastLoadedContentRef.current ?? props.initialCode;
       if (currentVal !== undefined && baseline !== undefined && currentVal !== baseline) {
         event.preventDefault();
+        event.returnValue = "";
         return "";
       }
       return undefined;
@@ -3722,6 +3771,24 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
                       handleCommitCadFaceTag={handleCommitCadFaceTag}
                       handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
+                      handleCommitCadPushPull={handleCommitCadPushPull}
+                      handleCommitCadEdgeBlend={handleCommitCadEdgeBlend}
+                      handleCommitCadShell={handleCommitCadShell}
+                      handleCommitCadDeleteFace={handleCommitCadDeleteFace}
+                      handlePromoteStepToMsx={handlePromoteStepToMsx}
+                      handleCommitCadSketch={handleCommitCadSketch}
+                      handleCommitCadPattern={handleCommitCadPattern}
+                      handleToggleSuppressCadFeature={handleToggleSuppressCadFeature}
+                      handleUpdateCadParameter={handleUpdateCadParameter}
+                      handleEditCadFeature={handleEditCadFeature}
+                      handleCommitCadMate={handleCommitCadMate}
+                      handleCommitCadHole={handleCommitCadHole}
+                      handleCommitCadMirror={handleCommitCadMirror}
+                      handleCommitCadDraft={handleCommitCadDraft}
+                      cadParameters={cadParameters}
+                      cadRollbackIndex={cadRollbackIndex}
+                      onChangeCadRollbackIndex={setCadRollbackIndex}
+                      cadFeatureTree={scadFeatureTree}
                       simulationVariables={simulationVariables || []}
                       selectedSimulationVariables={selectedSimulationVariables}
                       cosimDataSource={cosimDataSource}
@@ -4491,6 +4558,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             onSelectDialect={handleSelectDialect}
             onSelectTreeClassName={setSelectedTreeClassName}
             onPlaceComponent={handleInsertStencilSnippet}
+            onUpdateProjectFile={props.onUpdateProjectFile}
+            onClassLoaded={props.onClassLoaded}
             setLastLoadedContent={setLastLoadedContent}
             parameterOverrides={parameterOverrides}
             isDirtyDialogOpen={isDirtyDialogOpen}
@@ -4656,6 +4725,26 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                 }}
               >
                 Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLspError(null);
+                  finishInitialLoading();
+                }}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 6,
+                  border: "1px solid var(--ms-border, rgba(148, 163, 184, 0.45))",
+                  backgroundColor: "transparent",
+                  color: "inherit",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                Continue without engine
               </button>
             </div>
           )}

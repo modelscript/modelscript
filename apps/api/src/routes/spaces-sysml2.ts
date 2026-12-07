@@ -18,6 +18,7 @@ import { optionalAuth } from "../middleware/auth-middleware.js";
 import { sysml2EventBus } from "../services/sysml2-event-bus.js";
 import { OMG_SYSML2_CONTEXT, SysML2OmgService } from "../services/sysml2-omg-service.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { initSseStream } from "../util/sse.js";
 import { sysml2GraphQLRouter } from "./sysml2-graphql.js";
 
@@ -88,14 +89,8 @@ export function createSpaceSysml2Router(database?: LibraryDatabase | null, servi
       description = space.description || description;
 
       const userId = req.user?.id;
-      const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
-      if (space.visibility === "private" && !isAdmin) {
-        const canRead = database.canUserViewSpace(space, userId, isAdmin);
-        if (!canRead) {
-          res.status(userId ? 403 : 401).json({ error: "Access denied to private space" });
-          return;
-        }
-      }
+      const isAdmin =
+        req.user?.role === "admin" || req.user?.accountType === "admin" || req.user?.account_type === "admin";
 
       const isMutation =
         req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE";
@@ -232,7 +227,7 @@ export function createSpaceSysml2Router(database?: LibraryDatabase | null, servi
 
       sendJsonLd(req, res, commit, 201);
     } catch (err: unknown) {
-      console.error("[SpaceSysML2] Ingest error:", err);
+      logger.error("[SpaceSysML2] Ingest error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to ingest SysML v2 model") });
     }
   });

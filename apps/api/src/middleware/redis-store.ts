@@ -4,6 +4,7 @@ import type { ClientRateLimitInfo, Options, Store } from "express-rate-limit";
 import net from "node:net";
 import tls from "node:tls";
 import { URL } from "node:url";
+import { logger } from "../util/logger.js";
 
 interface FallbackRecord {
   totalHits: number;
@@ -343,17 +344,13 @@ export class DistributedCounterBridge {
       return;
     }
     this.lastFallbackWarnAt = now;
-    console.warn(
-      JSON.stringify({
-        level: "warn",
-        component: "DistributedCounterBridge",
-        event: "redis_fallback",
-        prefix: this.prefix,
-        operation,
-        error: err instanceof Error ? err.message : err ? String(err) : "redis_unavailable",
-        timestamp: new Date(now).toISOString(),
-      }),
-    );
+    logger.warn("Redis unavailable; falling back to in-memory counter bridge", {
+      component: "DistributedCounterBridge",
+      event: "redis_fallback",
+      prefix: this.prefix,
+      operation,
+      error: err instanceof Error ? err.message : err ? String(err) : "redis_unavailable",
+    });
   }
 
   private resolveClient(): MinimalRedisClient | undefined {
@@ -538,17 +535,13 @@ export class RedisRateLimitStore implements Store {
       return;
     }
     this.lastFallbackWarnAt = now;
-    console.warn(
-      JSON.stringify({
-        level: "warn",
-        component: "RedisRateLimitStore",
-        event: "redis_fallback",
-        prefix: this.prefix,
-        operation,
-        error: err instanceof Error ? err.message : err ? String(err) : "redis_unavailable",
-        timestamp: new Date(now).toISOString(),
-      }),
-    );
+    logger.warn("Redis unavailable; falling back to in-memory rate limit store", {
+      component: "RedisRateLimitStore",
+      event: "redis_fallback",
+      prefix: this.prefix,
+      operation,
+      error: err instanceof Error ? err.message : err ? String(err) : "redis_unavailable",
+    });
   }
 
   constructor(options?: { redisUrl?: string; prefix?: string; client?: MinimalRedisClient }) {

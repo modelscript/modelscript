@@ -228,7 +228,7 @@ function cleanMarkdown(raw: string): string {
 
   // 7. Strip custom Vue components that don't produce LLM-readable text
   text = text.replace(
-    /<\/?(?:ClientOnly|LanguageExplorer|IndustriesMegaMenu|IndustryPage|IndustryHero|IndustryGrid|HomeHero|HomeStats|HomeVsCode|NotFound)[^>]*>/g,
+    /<\/?(?:ClientOnly|LanguageExplorer|IndustriesMegaMenu|IndustryPage|IndustryHero|IndustryGrid|HomeHero|HomeStats|HomePhysicalAi|HomeVsCode|NotFound)[^>]*>/g,
     "",
   );
 
@@ -250,24 +250,28 @@ function buildLlmsTxt(): string {
   const lines: string[] = [
     "# ModelScript",
     "",
-    `> Open-core computable digital thread for polyglot engineering and simulation. Imports ${METRICS.languages} simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.`,
+    `> Open-core, clean-room WebAssembly compiler, DAE solver, 22-oracle formal verifier, and Physical AI RLVR & dataset engine across ${METRICS.languages} engineering formats — shipping with 93 built-in clean-room standard libraries for browser tabs, Python RL clusters, and zero-egress air-gapped enterprise appliances.`,
     "",
     "## Quick Links",
     "- [Official Website](https://modelscript.org/)",
     "- [GitHub Repository](https://github.com/modelscript/modelscript)",
     ...(enablePricing
       ? [
-          "- [Pricing & Commercial Licensing](https://modelscript.org/pricing): Open-Core (AGPLv3 Community Edition), Enterprise Intranet Appliance (`ee/`), and Commercial OEM SDK licensing.",
+          "- [Pricing & Sovereign Pilots](https://modelscript.org/pricing): Open-Core (AGPLv3 Community & Academic), Air-Gapped Enterprise Appliance (`ee/`), and Commercial OEM SDK licensing.",
         ]
       : []),
     "- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript.",
     "- [Full Documentation (Single File)](https://modelscript.org/llms-full.txt)",
     "",
-    "## Guides & Learning",
-    "- [Introduction](https://modelscript.org/guide/introduction): Architectural vision, computable digital thread, and key differentiators.",
+    "## Guides, Physical AI & Air-Gapped Operations",
+    "- [Introduction](https://modelscript.org/guide/introduction): Architectural vision, clean-room compiler, computable digital thread, and Physical AI overview.",
     "- [Installation](https://modelscript.org/guide/installation): CLI installation, VS Code extension, and local setup.",
     "- [Getting Started](https://modelscript.org/guide/getting-started): First steps, project scaffolding, and simulation execution.",
+    "- [Cleanroom Standard Libraries](https://modelscript.org/guide/cleanroom-standard-libraries): 93 built-in zero-I/O WebAssembly standard libraries with open standards provenance.",
+    "- [RLVR, Certified Datasets & Compact SLMs](https://modelscript.org/guide/rlvr-and-slm): Anti-hack 22-oracle RLVR environments (`modelscript-rlvr`), 4-gate Croissant/Zonotope datasets (`msx dataset`), and WebGPU/PyTorch SLMs.",
     "- [AI Agents & MCP Workflows](https://modelscript.org/guide/ai-agents): Closed-loop AI engineering workflows and Model Context Protocol setup.",
+    "- [Air-Gapped Enterprise Appliance](https://modelscript.org/guide/air-gapped-appliance): Zero-egress Kubernetes/Docker deployment, offline Ed25519 licensing, SHA-256 bundles, and sovereign HPC/AI workers.",
+    "- [InfoSec, Compliance & Procurement](https://modelscript.org/guide/security-and-procurement): Zero-egress data flow, container hardening, OIDC workload auth, and NERC CIP / FERC CEII / ITAR / FDA 21 CFR Part 11 controls.",
     "- [CI/CD & GitHub Actions](https://modelscript.org/guide/ci-cd): Automated linting, formal verification, and SARIF code scanning.",
     "- [Embedding ModelScript](https://modelscript.org/guide/embedding): Headless programmatic usage in Node.js, browsers, and WebAssembly.",
     "- [Administration](https://modelscript.org/guide/administration): Enterprise deployment, licensing, and security disclosures.",

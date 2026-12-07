@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Context } from "@modelscript/modelica/context";
-import { createWasmParser } from "@modelscript/modelica/parser";
-import { createRequire } from "node:module";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { NodeFileSystem } from "../util/filesystem.js";
-
-const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
+import { ensureModelicaParser } from "../util/parser-bootstrap.js";
 
 /** CLI arguments for the `msx instantiate` command. */
 interface InstantiateArgs {
@@ -40,8 +37,7 @@ export const Instantiate: CommandModule<{}, InstantiateArgs> = {
       });
   },
   handler: async (args) => {
-    const { parser } = await createWasmParser(modelicaWasmPath);
-    Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+    await ensureModelicaParser();
     const context = Context.createBatch(new NodeFileSystem());
 
     // Build mapping from absolute resolved paths to user-provided paths
@@ -53,8 +49,11 @@ export const Instantiate: CommandModule<{}, InstantiateArgs> = {
     for (const p of args.paths) await context.addLibrary(p);
     const instance = context.query(args.name);
     if (!instance) {
-      console.error(`'${args.name}' not found`);
-      return;
+      throw new CliError(`'${args.name}' not found`, {
+        exitCode: 1,
+        code: "MODEL_NOT_FOUND",
+        details: { model: args.name },
+      });
     }
 
     // Output

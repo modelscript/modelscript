@@ -11,7 +11,9 @@ import yazl from "yazl";
 import type { LibraryDatabase } from "../database.js";
 import type { JobQueue } from "../jobs.js";
 import type { LibraryStorage } from "../storage.js";
+import { logger } from "./logger.js";
 import { indexSysmlFiles } from "./polyglot-doc-indexer.js";
+import { createZipBufferFromDir } from "./zip-helpers.js";
 
 function isSeedNetworkDownloadAllowed(): boolean {
   if (process.env["SEED_ALLOW_DOWNLOAD"] === "true") return true;
@@ -149,10 +151,10 @@ async function buildMinlplibZipToBuffer(version: string, repoRoot?: string): Pro
         }
       }
       if (added > 0) {
-        console.log(`[Seed] Packaged ${added} MINLPLib files from local cache (${cacheDir}).`);
+        logger.info(`[Seed] Packaged ${added} MINLPLib files from local cache (${cacheDir}).`);
       }
     } catch (err) {
-      console.warn("[Seed] Failed to read .cache/minlplib:", err instanceof Error ? err.message : err);
+      logger.warn("[Seed] Failed to read .cache/minlplib:", err instanceof Error ? err.message : err);
     } finally {
       fs.rmSync(tmpExtract, { recursive: true, force: true });
     }
@@ -244,7 +246,7 @@ async function buildMinlplibZipToBuffer(version: string, repoRoot?: string): Pro
     }
 
   if (added === 0) {
-    console.log("[Seed] minlplib.org unreachable; using built-in curated MINLPLib benchmark suite.");
+    logger.info("[Seed] minlplib.org unreachable; using built-in curated MINLPLib benchmark suite.");
     for (const f of MINLPLIB_CURATED_FILES) {
       zipfile.addBuffer(Buffer.from(f.content, "utf-8"), f.path);
       added++;
@@ -395,7 +397,7 @@ export async function seedPrepackagedLibraries(
                 );
               }
             } catch (err) {
-              console.warn(`[Seed] Failed to refresh SysML stdlib:`, err);
+              logger.warn(`[Seed] Failed to refresh SysML stdlib:`, err);
             }
           }
         }
@@ -406,11 +408,11 @@ export async function seedPrepackagedLibraries(
           try {
             libraryPath = await storage.extractLibrary(pkg.name, pkg.version);
           } catch (err) {
-            console.warn(`[Seed] Could not extract library for ${pkg.name}@${pkg.version}:`, err);
+            logger.warn(`[Seed] Could not extract library for ${pkg.name}@${pkg.version}:`, err);
           }
         }
         if (fs.existsSync(libraryPath)) {
-          console.log(`[Seed] Re-enqueuing processing for prepackaged library: ${pkg.name}@${pkg.version}`);
+          logger.info(`[Seed] Re-enqueuing processing for prepackaged library: ${pkg.name}@${pkg.version}`);
           const jobKey = `${pkg.name}@${pkg.version}`;
           const isMassiveLib = pkg.name === "Modelica" || (pkg.minExpectedClasses && pkg.minExpectedClasses > 1000);
           const timeoutMs = isMassiveLib ? 40 * 60 * 1000 : 20 * 60 * 1000;
@@ -433,7 +435,7 @@ export async function seedPrepackagedLibraries(
     }
 
     if (pkg.name === "Complex" || pkg.name === "ModelicaServices") {
-      storage.ensureCompanionPackage(pkg.name, pkg.version);
+      await storage.ensureCompanionPackageAsync(pkg.name, pkg.version);
     }
 
     const candidateZipPaths = [
@@ -470,7 +472,7 @@ export async function seedPrepackagedLibraries(
         }
       }
       if (!zipBuffer) {
-        console.log(`[Seed] Building MINLPLib@${pkg.version} hybrid package...`);
+        logger.info(`[Seed] Building MINLPLib@${pkg.version} hybrid package...`);
         zipBuffer = await buildMinlplibZipToBuffer(pkg.version, repoRoot);
         if (zipBuffer) {
           fs.mkdirSync(path.dirname(existingStorageZip), { recursive: true });
@@ -520,7 +522,7 @@ export async function seedPrepackagedLibraries(
         continue;
       }
       if (isSeedNetworkDownloadAllowed() && pkg.upstream?.url) {
-        console.log(
+        logger.info(
           `[Seed] Archive for ${pkg.name}@${pkg.version} not found locally on disk. Attempting on-the-fly download...`,
         );
         const candidateUrls = [pkg.upstream.url, pkg.upstream.fallbackUrl, ...(pkg.upstream.mirrorUrls || [])].filter(
@@ -529,7 +531,7 @@ export async function seedPrepackagedLibraries(
 
         for (const url of candidateUrls) {
           try {
-            console.log(`[Seed] Fetching ${pkg.name} from ${url}...`);
+            logger.info(`[Seed] Fetching ${pkg.name} from ${url}...`);
             const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(60000) });
             if (res.ok) {
               const buf = Buffer.from(await res.arrayBuffer());
@@ -538,25 +540,25 @@ export async function seedPrepackagedLibraries(
                 resolvedZipPath = path.resolve(storage.dataDir, pkg.name, `${pkg.version}.zip`);
                 fs.mkdirSync(path.dirname(resolvedZipPath), { recursive: true });
                 fs.writeFileSync(resolvedZipPath, zipBuffer);
-                console.log(
+                logger.info(
                   `[Seed] Successfully downloaded and cached ${pkg.name}@${pkg.version} (${(zipBuffer.length / 1024 / 1024).toFixed(2)} MB).`,
                 );
                 break;
               }
             }
           } catch (fetchErr) {
-            console.warn(`[Seed] Download failed from ${url}:`, fetchErr);
+            logger.warn(`[Seed] Download failed from ${url}:`, fetchErr);
           }
         }
       }
     }
 
     if (!zipBuffer || !resolvedZipPath) {
-      console.warn(`[Seed] Prepackaged library zip not found for ${pkg.name}@${pkg.version}`);
+      logger.warn(`[Seed] Prepackaged library zip not found for ${pkg.name}@${pkg.version}`);
       continue;
     }
 
-    console.log(`[Seed] Loading prepackaged library: ${pkg.name}@${pkg.version} from ${resolvedZipPath}`);
+    logger.info(`[Seed] Loading prepackaged library: ${pkg.name}@${pkg.version} from ${resolvedZipPath}`);
 
     if (pkg.name === "SysML") {
       // Ensure stale extracted directory without SysML.sysml or metadata.json is replaced
@@ -602,12 +604,12 @@ export async function seedPrepackagedLibraries(
         if (classes.length > 0) {
           database.storeClassBatch(pkg.name, pkg.version, classes);
           isPreIndexed = true;
-          console.log(
+          logger.info(
             `[Seed] Fast-ingested ${classes.length} pre-indexed classes for ${pkg.name}@${pkg.version} in O(1) time.`,
           );
         }
       } catch (metaErr) {
-        console.warn(`[Seed] Warning parsing metadata.json for ${pkg.name}@${pkg.version}:`, metaErr);
+        logger.warn(`[Seed] Warning parsing metadata.json for ${pkg.name}@${pkg.version}:`, metaErr);
       }
     }
 
@@ -621,7 +623,7 @@ export async function seedPrepackagedLibraries(
           }
         }
       } catch (iconErr) {
-        console.warn(`[Seed] Warning parsing icons.json for ${pkg.name}@${pkg.version}:`, iconErr);
+        logger.warn(`[Seed] Warning parsing icons.json for ${pkg.name}@${pkg.version}:`, iconErr);
       }
     }
 
@@ -643,7 +645,7 @@ export async function seedPrepackagedLibraries(
           );
         }
       } catch (err) {
-        console.warn(`[Seed] Synchronous SysML indexing warning:`, err);
+        logger.warn(`[Seed] Synchronous SysML indexing warning:`, err);
       }
     }
 
@@ -713,7 +715,7 @@ export async function seedPrepackagedLibraries(
         { priority: "low", timeoutMs, maxTimeoutMs },
       );
     } else {
-      console.log(`[Seed] Skipped background worker queue for ${pkg.name}@${pkg.version} (already pre-indexed).`);
+      logger.info(`[Seed] Skipped background worker queue for ${pkg.name}@${pkg.version} (already pre-indexed).`);
     }
   }
 
@@ -769,7 +771,6 @@ async function seedCleanroomStdlibs(
   if (!fs.existsSync(languagesDir)) return 0;
 
   const langEntries = fs.readdirSync(languagesDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-  let AdmZipCtor: typeof import("adm-zip") | null = null;
   let publishedCount = 0;
 
   for (const entry of langEntries) {
@@ -794,12 +795,7 @@ async function seedCleanroomStdlibs(
     }
 
     try {
-      if (!AdmZipCtor) {
-        AdmZipCtor = (await import("adm-zip")).default;
-      }
-      const zip = new AdmZipCtor();
-      zip.addLocalFolder(stdLibDir, "", (filePath) => !filePath.startsWith(".cache"));
-      const zipBuffer = zip.toBuffer();
+      const zipBuffer = await createZipBufferFromDir(stdLibDir, (relPath) => !relPath.startsWith(".cache"));
 
       try {
         await storage.store(meta.name, meta.version, zipBuffer);
@@ -907,12 +903,12 @@ async function seedCleanroomStdlibs(
       }
       publishedCount++;
     } catch (err) {
-      console.warn(`[Seed] Failed to publish cleanroom library ${meta.name}:`, err);
+      logger.warn(`[Seed] Failed to publish cleanroom library ${meta.name}:`, err);
     }
   }
 
   if (publishedCount > 0) {
-    console.log(`[Seed] Published ${publishedCount} cleanroom standard libraries to package registry.`);
+    logger.info(`[Seed] Published ${publishedCount} cleanroom standard libraries to package registry.`);
   }
   return publishedCount;
 }

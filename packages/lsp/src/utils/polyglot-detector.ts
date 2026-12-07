@@ -13,6 +13,7 @@ export interface DetectedLanguageMatch {
 
 export {
   applyStackedFaults,
+  getFaultCatalogForDocument,
   getFaultCatalogForLanguage,
   getRegisteredFaultCatalogSlugs,
   hasDedicatedFaultCatalog,

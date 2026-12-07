@@ -1,11 +1,11 @@
 ---
 title: Introduction
-description: "Overview of the ModelScript computable digital thread platform, polyglot WebAssembly compiler, 22 Nelson-Oppen theory oracles, and {{metrics.languages}} documented engineering formats."
+description: "Overview of ModelScript's clean-room WebAssembly compiler, 93 built-in standard libraries, 22 Nelson-Oppen theory oracles, computable digital thread, and Physical AI RLVR & dataset infrastructure."
 ---
 
 # Introduction
 
-Welcome to **ModelScript**, the open-core **computable digital thread** platform and polyglot engineering compiler designed for multi-domain physical modeling, formal verification, and AI-assisted systems engineering.
+Welcome to **ModelScript**—the open-core, clean-room polyglot compiler, **computable digital thread**, and **Physical AI verification & dataset engine** spanning **{{metrics.languages}} documented engineering formats**—from browser tabs and campus research labs to zero-egress corporate and government enclaves.
 
 ---
 
@@ -69,8 +69,8 @@ Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson
 1. **Ontology Theory (`OntologyTheoryOracle`)** — OWL2 Description Logic ($\mathcal{SROIQ}$) subsumption and disjointness
 2. **Interval Constraint Theory (`ConstraintTheoryOracle`)** — SysML v2 / KerML HC4 revise and $\delta$-complete contractors
 3. **Abstract Interpretation (`AbstractDomainOracle`)** — Relational Zone (Difference-Bound Matrix) and Octagon invariants
-4. **Continuous Safety (`ContinuousSafetyOracle`)** — Sum-of-Squares (SOS) barrier certificates and Picard Taylor-model flowpipes
-5. **Dynamic Simulation (`DynamicSimulationOracle`)** — DAE trajectory evaluation and Signal Temporal Logic (STL) robustness $\rho(\phi, \mathbf{x}, t)$
+4. **Continuous Safety (`SafetyTheoryOracle`)** — Control Barrier Functions (CBF) and Picard Taylor-model flowpipes
+5. **Uncertainty & Reliability (`UqTheoryOracle`, `ProbabilisticModelCheckingOracle`)** — Polynomial Chaos Expansion, split conformal prediction intervals, ROBDD fault trees, and CTMC uniformization
 6. **3D Spatial Physics (`SpatialPhysicsOracle`)** — OpenCASCADE B-Rep minimum clearance, collision, and mass-property bounds
 7. **CAE Contracts (`CaeContractOracle`)** — Structural FEA von Mises yield margins and CFD aerodynamic envelope contracts
 8. **Causalization & Structural Matching (`CausalizationTheoryOracle`)** — Hopcroft-Karp matching, Pantelides DAE index, and algebraic loops
@@ -78,26 +78,30 @@ Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson
 10. **Assume-Guarantee Refinement (`EntailmentTheoryOracle`)** — Compositional contract refinement ($\mathcal{A}_2 \subseteq \mathcal{A}_1 \land \mathcal{G}_1 \subseteq \mathcal{G}_2$)
 11. **Flow Conservation (`FlowAlgebraOracle`)** — Kirchhoff and fluid stream conservation ($\sum f_i = 0$) across connector graphs
 12. **GD&T Tolerance Stack-Up (`ToleranceStackOracle`)** — Worst-case and RSS geometric tolerance stack-up from STEP AP242 PMI
-13. **Uncertainty Quantification (`UqTheoryOracle`)** — Split conformal prediction intervals and First-Order Reliability Method (FORM) $\beta$ indices
-14. **SMT Core Theories (`ArrayTheoryOracle`, `BitVectorTheoryOracle`, `StringTheoryOracle`)** — McCarthy read-over-write arrays, modular fixed-width bitvectors, and regex/string length reasoning
-15. **Motion Safety (`MotionSafetyOracle`)** — Trajectory waypoint and disturbance tube obstacle clearance for robotics/autonomy
-16. **Passivity & Immittance (`PassivityTheoryOracle`)** — Scattering passivity ($\sigma_{\max}(S(j\omega)) \le 1$) and positive-realness checks
-17. **Probabilistic Model Checking (`ProbabilisticModelCheckingOracle`)** — Exact ROBDD fault trees and CTMC uniformization
-18. **Domain Infrastructure & Safety (`PowerGridTheoryOracle`, `MarineMooringTheoryOracle`, `PressureVesselOracle`, `TelecomTheoryOracle`, `SafetyTheoryOracle`)** — Grid $N-1$/thermal limits, DNV mooring safety factors, ASME vessel burst/buckling, DWDM/RF link budgets, and safety-gate invariants
+13. **SMT Core Theories (`ArrayTheoryOracle`, `BitVectorTheoryOracle`, `StringTheoryOracle`)** — McCarthy read-over-write arrays, modular fixed-width bitvectors, and regex/string length reasoning
+14. **Motion Safety (`MotionSafetyOracle`)** — Trajectory waypoint and disturbance tube obstacle clearance for robotics/autonomy
+15. **Passivity & Immittance (`PassivityTheoryOracle`)** — Scattering passivity ($\sigma_{\max}(S(j\omega)) \le 1$) and positive-realness checks
+16. **Domain Infrastructure (`PowerGridTheoryOracle`, `MarineMooringTheoryOracle`, `PressureVesselOracle`, `TelecomTheoryOracle`)** — Grid $N-1$/IEEE 2800 ride-through, DNV mooring safety factors, ASME vessel burst/buckling, and DWDM/5G timing budgets
 
-### 5. Unified Multi-Language LSP & Incrementally Memoized Salsa Engine
+### 5. 93 Built-In Clean-Room Standard Libraries
+
+Parsing legacy engineering syntax is not enough if models depend on dongle-locked vendor component blocks. ModelScript ships **[93 zero-I/O clean-room standard libraries](./cleanroom-standard-libraries.md)** derived from open IEEE, IEC, WECC, NIST, IAPWS-IF97, and OMG specifications—covering **366 IEEE/WECC PSS/E dynamic models**, PSCAD EMT, **90 Simulink/Simscape blocks**, **69 Aspen unit operations**, MSC Adams, SPICE, RELAP5, and Modelica Standard Library—executing identically in browsers, CLI, and stateless RL workers.
+
+### 6. Unified Multi-Language LSP & Incrementally Memoized Salsa Engine
 
 A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces through an incremental Salsa query engine (`fetch → deep_verify → execute → backdate`). Engineers get cross-language go-to-definition, hover equations, unit checking, schematic rendering, and suspect-link diagnostics in VS Code and the browser Studio.
 
-### 6. AI-Native Closed-Loop Engineering (`@modelscript/mcp`)
+### 7. Democratized Physical AI: Cross-Format RLVR, Certified Datasets & Sovereign Enclaves
 
-Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **{{metrics.mcpTools}} static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
+- **Anti-Hack RLVR (`@modelscript/rlvr-core` & `modelscript-rlvr`):** Turns 22-oracle cross-format verification and hidden-corner Relational Zonotopes into deterministic rewards (`8.2×–22.9×` faster rollouts) for `veRL`, `TRL`, and `GRPO`.
+- **4-Gate Pre-Train & Post-Train Datasets (`msx dataset`):** Compiles multi-format repositories into decontaminated Relational Zonotope shards with **MLCommons Croissant** metadata and explicit `allowPretrain` / `allowPosttrain` nutrition labels—powering both **ModelScript Commons** _(entering preview for public & university labs)_ and **sovereign internal training** inside the zero-egress **[Air-Gapped Enterprise Appliance](./air-gapped-appliance.md)**.
+- **Closed-Loop Agentic Engineering (`@modelscript/mcp`):** Exposes **{{metrics.mcpTools}} deterministic compiler, simulation, CAD, ECAD, TGG, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP).
 
 ---
 
 ## Ready to Get Started?
 
-- **[Installation](./installation.md)** — Explore zero-install ModelScript Editor and ModelScript Studio, or set up the VS Code extension, `msx` CLI, or `@modelscript/mcp` AI agent server.
+- **[Installation](./installation.md)** — Explore zero-install ModelScript Editor and ModelScript Studio, or set up the VS Code extension, `msx` CLI, or `@modelscript/mcp` server.
 - **[Getting Started Tutorial](./getting-started.md)** — Build, verify, bind to 3D CAD, simulate, and export your first end-to-end computable digital thread.
-- **[AI Agents & MCP Workflows](./ai-agents.md)** — Connect Claude Code, Cursor, or custom LLM orchestrators to the deterministic compiler and solver loop.
-- **[CI/CD & GitHub Actions](./ci-cd.md)** — Gate pull requests with polyglot linting, SARIF formal verification reports, visual schematic diffs, and FDA/ISO compliance dossiers.
+- **[RLVR, Certified Datasets & SLMs](./rlvr-and-slm.md)** — Train Physical AI models with multi-oracle verifiable rewards, 4-gate datasets, and WebGPU/PyTorch SLMs.
+- **[Air-Gapped Enterprise Appliance](./air-gapped-appliance.md)** — Deploy zero-egress verification, 100k-case sweeps, and sovereign AI training inside ITAR, CEII, and NERC CIP enclaves.

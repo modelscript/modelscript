@@ -7,6 +7,7 @@ import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, optionalAuth } from "../../middleware/auth-middleware.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { createRequireFederationEnabled, resolveActorHandle } from "./federation-helpers.js";
 
@@ -276,7 +277,7 @@ export function createProxyResolveAndPackagesRouter(db: LibraryDatabase): Router
         actor: resolved.actor,
       });
     } catch (err: unknown) {
-      console.error("[FederationResolve] Error:", err);
+      logger.error("[FederationResolve] Error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to resolve remote actor") });
     }
   };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Box from "@modelscript/editor/internal/Box";
-import { Flash } from "@primer/react";
+import { Button, Dialog, Flash, Text } from "@primer/react";
 import React from "react";
 import { DangerZoneSettingsSection } from "./settings/DangerZoneSettingsSection";
 import { GeneralSettingsSection } from "./settings/GeneralSettingsSection";
@@ -102,18 +102,31 @@ export const SpaceSettingsTab: React.FC<SpaceSettingsTabProps> = ({
             setDaeDiffing={settings.git.setDaeDiffing}
             autoIndexOnPush={settings.git.autoIndexOnPush}
             setAutoIndexOnPush={settings.git.setAutoIndexOnPush}
+            allowPublicIssues={settings.git.allowPublicIssues}
+            setAllowPublicIssues={settings.git.setAllowPublicIssues}
             copiedCloneUrl={settings.git.copiedCloneUrl}
             gitCloneUrl={settings.git.gitCloneUrl}
             onCopyCloneUrl={settings.git.handleCopyCloneUrl}
             onSaveSpacePatch={settings.handleSaveSpacePatch}
+            onSaveGitVault={settings.git.handleSaveGitVault}
           />
         )}
 
         {settings.activeSection === "plm" && (
           <PlmGovernanceSettingsSection
             canAdmin={viewerState.canAdmin}
-            onSavePolicy={() => settings.showSuccess("Governance and PLM sign-off policies updated.")}
-            {...settings.plm}
+            saving={settings.saving}
+            minApprovers={settings.plm.minApprovers}
+            setMinApprovers={settings.plm.setMinApprovers}
+            requireEd25519={settings.plm.requireEd25519}
+            setRequireEd25519={settings.plm.setRequireEd25519}
+            enforceSimulationTolerance={settings.plm.enforceSimulationTolerance}
+            setEnforceSimulationTolerance={settings.plm.setEnforceSimulationTolerance}
+            immutableGitNotesAudit={settings.plm.immutableGitNotesAudit}
+            setImmutableGitNotesAudit={settings.plm.setImmutableGitNotesAudit}
+            emergencyBypassAllowed={settings.plm.emergencyBypassAllowed}
+            setEmergencyBypassAllowed={settings.plm.setEmergencyBypassAllowed}
+            onSavePolicy={settings.plm.handleSavePlmGovernance}
           />
         )}
 
@@ -121,12 +134,20 @@ export const SpaceSettingsTab: React.FC<SpaceSettingsTabProps> = ({
           <ModulesSettingsSection
             canAdmin={viewerState.canAdmin}
             saving={settings.saving}
+            enableAi={settings.modules.enableAi}
+            setEnableAi={settings.modules.setEnableAi}
+            enableCanvas={settings.modules.enableCanvas}
+            setEnableCanvas={settings.modules.setEnableCanvas}
+            enableCode={settings.modules.enableCode}
+            setEnableCode={settings.modules.setEnableCode}
+            enableIssues={settings.modules.enableIssues}
+            setEnableIssues={settings.modules.setEnableIssues}
+            enableChanges={settings.modules.enableChanges}
+            setEnableChanges={settings.modules.setEnableChanges}
             enableChat={settings.modules.enableChat}
             setEnableChat={settings.modules.setEnableChat}
             enableDocs={settings.modules.enableDocs}
             setEnableDocs={settings.modules.setEnableDocs}
-            enablePlm={settings.modules.enablePlm}
-            setEnablePlm={settings.modules.setEnablePlm}
             enableRepos={settings.modules.enableRepos}
             setEnableRepos={settings.modules.setEnableRepos}
             landingTab={settings.modules.landingTab}
@@ -184,6 +205,29 @@ export const SpaceSettingsTab: React.FC<SpaceSettingsTabProps> = ({
           />
         )}
       </Box>
+
+      {settings.access.pendingRemoveMember && (
+        <Dialog onClose={settings.access.cancelRemoveMember} title="Remove Space Member">
+          <Box p={3} display="flex" flexDirection="column" gap={3}>
+            <Text style={{ fontSize: "13.5px" }}>
+              Are you sure you want to remove <strong>@{settings.access.pendingRemoveMember.username}</strong> from{" "}
+              <strong>{space.name}</strong>?
+            </Text>
+            <Box display="flex" justifyContent="flex-end" gap={2} mt={2}>
+              <Button disabled={settings.access.removingMember} onClick={settings.access.cancelRemoveMember}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={settings.access.removingMember}
+                onClick={() => void settings.access.confirmRemoveMember()}
+              >
+                {settings.access.removingMember ? "Removing..." : "Remove Member"}
+              </Button>
+            </Box>
+          </Box>
+        </Dialog>
+      )}
     </SettingsLayout>
   );
 };

@@ -19,6 +19,7 @@ import { requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { twinManager } from "../services/twin/index.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 
 const TWIN_SCHEMA = {
   type: "object",
@@ -753,7 +754,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
             session.currentParameters[k] = Number(v);
           }
         } catch (err) {
-          console.error("Failed to sync session parameters:", err);
+          logger.error("Failed to sync session parameters", { error: err });
         }
       }
 

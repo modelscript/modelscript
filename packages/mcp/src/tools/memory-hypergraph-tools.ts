@@ -5,6 +5,7 @@ import { bucketHypergraphExamples, compileRelationalHypergraph } from "@modelscr
 import { type HypergraphTokenOverride, type RelTypeId } from "@modelscript/runtime";
 import { z } from "zod";
 import type { ServerContext } from "../types.js";
+import { jsonToolResult } from "./shared.js";
 
 /**
  * Registers Relational Dynamic-m Hypergraph & DiskANN Engineering Memory MCP tools.
@@ -43,28 +44,17 @@ export function registerMemoryHypergraphTools(server: McpServer, _ctx: ServerCon
         uri,
         overrides: overrides as HypergraphTokenOverride[] | undefined,
       });
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                exampleId: record.exampleId,
-                dialect: record.dialect,
-                mInit: record.mInit,
-                tokenCount: record.tokenIds.length,
-                groups: record.groups,
-                tokenIds: record.tokenIds,
-                groupIds: record.groupIds,
-                relTypeIds: record.relTypeIds as RelTypeId[],
-                relSigns: record.relSigns,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        exampleId: record.exampleId,
+        dialect: record.dialect,
+        mInit: record.mInit,
+        tokenCount: record.tokenIds.length,
+        groups: record.groups,
+        tokenIds: record.tokenIds,
+        groupIds: record.groupIds,
+        relTypeIds: record.relTypeIds as RelTypeId[],
+        relSigns: record.relSigns,
+      });
     },
   );
 
@@ -94,32 +84,21 @@ export function registerMemoryHypergraphTools(server: McpServer, _ctx: ServerCon
         }),
       );
       const buckets = bucketHypergraphExamples(compiled, batchSize, mCap);
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                totalExamples: compiled.length,
-                bucketCount: buckets.length,
-                buckets: buckets.map((b) => ({
-                  bucketId: b.bucketId,
-                  mBatchMax: b.mBatchMax,
-                  examples: b.examples.map((e) => ({
-                    exampleId: e.exampleId,
-                    uri: e.uri,
-                    dialect: e.dialect,
-                    mInit: e.mInit,
-                    tokenCount: e.tokenIds.length,
-                  })),
-                })),
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        totalExamples: compiled.length,
+        bucketCount: buckets.length,
+        buckets: buckets.map((b) => ({
+          bucketId: b.bucketId,
+          mBatchMax: b.mBatchMax,
+          examples: b.examples.map((e) => ({
+            exampleId: e.exampleId,
+            uri: e.uri,
+            dialect: e.dialect,
+            mInit: e.mInit,
+            tokenCount: e.tokenIds.length,
+          })),
+        })),
+      });
     },
   );
 
@@ -164,25 +143,24 @@ export function registerMemoryHypergraphTools(server: McpServer, _ctx: ServerCon
             topK,
           }),
         });
-        const data = await res.json();
+        const data: unknown = await res.json();
+        if (typeof data === "object" && data !== null && !Array.isArray(data)) {
+          return jsonToolResult(data as Record<string, unknown>, !res.ok);
+        }
         return {
-          content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
-          isError: !res.ok,
+          content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+          structuredContent: Array.isArray(data) ? { items: data } : { value: data ?? null },
+          ...(!res.ok ? { isError: true } : {}),
         };
       } catch (err) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                error: `Unable to reach DiskANN Memory API at ${base}/api/v1/memory/query: ${
-                  err instanceof Error ? err.message : String(err)
-                }`,
-              }),
-            },
-          ],
-          isError: true,
-        };
+        return jsonToolResult(
+          {
+            error: `Unable to reach DiskANN Memory API at ${base}/api/v1/memory/query: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          },
+          true,
+        );
       }
     },
   );

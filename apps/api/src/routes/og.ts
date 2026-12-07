@@ -16,6 +16,7 @@ import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { expensiveReadLimiter } from "../middleware/rate-limiter.js";
 import { escapeXml } from "../util/escape.js";
+import { logger } from "../util/logger.js";
 import {
   extractPostTitle,
   renderBrandOgSvg,
@@ -496,7 +497,7 @@ function sendOgResponse(
         }
         pngCache.set(cacheKey, png);
       } catch (err) {
-        console.error("[OG] Failed to render SVG to PNG:", err);
+        logger.error("[OG] Failed to render SVG to PNG", { error: err });
       }
     }
 

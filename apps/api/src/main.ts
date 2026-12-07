@@ -18,7 +18,7 @@ import { CosimMqttClient, HistorianRecorder, attachCosimWebSocket } from "@model
 import os from "node:os";
 import v8 from "node:v8";
 import { createApp } from "./app.js";
-import { isAccountBlocked, isIpTrustedProxy, verifySessionJwt } from "./middleware/auth-middleware.js";
+import { authenticateIncomingHeaders } from "./auth/jwt.js";
 import { shutdownRateLimiters } from "./middleware/rate-limiter.js";
 import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
@@ -28,6 +28,8 @@ import { attachCanvasWebSocket, defaultCanvasRoomManager } from "./services/canv
 import { shutdownSharedSimWorkerPool } from "./services/simulation/sim-worker-pool.js";
 import { twinManager } from "./services/twin/index.js";
 import { logger, reportError } from "./util/logger.js";
+import { startChatClusterSweepWorker } from "./workers/cluster-sweep-worker.js";
+import { shutdownThumbnailWorker } from "./workers/thumbnailWorker.js";
 
 const log = logger.child("main");
 
@@ -160,6 +162,14 @@ server.requestTimeout = 300_000;
 // ── WebSocket streaming ──
 
 const database = app.locals["database"] as import("./database.js").LibraryDatabase | undefined;
+if (database && process.env["NODE_ENV"] !== "test") {
+  const clusterSweepWorker = startChatClusterSweepWorker(database);
+  if (Array.isArray(app.locals["periodicWorkers"])) {
+    (app.locals["periodicWorkers"] as Array<{ stop: () => void }>).push(clusterSweepWorker);
+  } else {
+    app.locals["periodicWorkers"] = [clusterSweepWorker];
+  }
+}
 const featureFlagService = app.locals["featureFlagService"] as
   import("./services/feature-flag-service.js").FeatureFlagService | undefined;
 server.on("upgrade", (req, socket) => {
@@ -194,75 +204,21 @@ attachCosimWebSocket(server, mqttClient, {
       return true;
     }
 
-    if (process.env["ENTERPRISE_HEADER_AUTH"] === "true") {
-      const remoteAddr = req.socket?.remoteAddress || "";
-      const forwardedFor = String(req.headers["x-forwarded-for"] || "")
-        .split(",")[0]
-        ?.trim();
-      const checkIp =
-        process.env["NODE_ENV"] === "test" && process.env["TRUST_PROXY"] === "true" && forwardedFor
-          ? forwardedFor
-          : remoteAddr;
-      const rawProxyUser = req.headers["x-forwarded-user"] || req.headers["x-remote-user"];
-      const proxyUser = Array.isArray(rawProxyUser) ? rawProxyUser[0] : rawProxyUser;
-      if (proxyUser && isIpTrustedProxy(checkIp)) {
-        if (!database) return true;
-        const cleanUsername = String(proxyUser)
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9_.-]/g, "_");
-        const dbUser = cleanUsername ? database.getUserByUsername(cleanUsername) : undefined;
-        if (dbUser && !isAccountBlocked(dbUser.status)) {
-          return true;
-        }
-        if (!dbUser && process.env["NODE_ENV"] === "test") {
-          return true;
-        }
-      }
-    }
-
-    let token = "";
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith("Bearer ")) {
-      token = authHeader.slice(7).trim();
-    }
-    const allowQueryStringToken =
-      process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
-    if (!token && allowQueryStringToken && req.url) {
-      try {
-        const parsedReqUrl = new URL(req.url, "http://localhost");
-        token = parsedReqUrl.searchParams.get("token") || "";
-      } catch {
-        // ignore
-      }
-    }
-    if (!token && req.headers.cookie) {
-      for (const pair of req.headers.cookie.split(";")) {
-        const eqIdx = pair.indexOf("=");
-        if (eqIdx === -1) continue;
-        const k = pair.slice(0, eqIdx).trim();
-        const v = pair.slice(eqIdx + 1).trim();
-        if (k === "modelscript_token" && v) {
-          try {
-            token = decodeURIComponent(v);
-          } catch {
-            token = v;
-          }
-          break;
-        }
-      }
-    }
-
-    if (!token) {
-      return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
-    }
-
-    const decoded = verifySessionJwt(token, {
+    const authResult = authenticateIncomingHeaders(req, {
       database: database ?? null,
       allowMissingUserInTest: true,
+      allowQueryToken: process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true",
+      requireTrustProxyForForwardedForInTest: true,
     });
-    if (!decoded) {
-      return { ok: false, statusCode: 401, reason: "Invalid or expired authentication token" };
+    if (!authResult.ok) {
+      return {
+        ok: false,
+        statusCode: authResult.statusCode,
+        reason:
+          authResult.reason === "Authentication required"
+            ? "Authentication required for co-simulation stream"
+            : authResult.reason,
+      };
     }
     return true;
   },
@@ -327,6 +283,12 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
 
   try {
     await shutdownSharedSimWorkerPool();
+  } catch {
+    // Best-effort
+  }
+
+  try {
+    await shutdownThumbnailWorker();
   } catch {
     // Best-effort
   }

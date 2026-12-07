@@ -1,9 +1,7 @@
+# Automatic versioned release PRs are disabled in favor of continuous delivery from main (deploy.yml).
 name: Prepare Release PR
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       version:
@@ -29,7 +27,7 @@ concurrency:
 jobs:
   prepare-release-pr:
     name: Prepare Release PR
-    if: "(github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):')) && github.actor != 'nektos/act'"
+    if: "github.actor != 'nektos/act'"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

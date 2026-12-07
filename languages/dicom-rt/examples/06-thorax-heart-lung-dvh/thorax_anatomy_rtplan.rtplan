@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DicomRtPlan
+  planId="THORAX-ANAT-01"
+  planLabel="Thoracic_Heart_Lung_60Gy_30Fx"
+  patientId="HUMAN-ANATOMY-TWIN"
+  frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"
+  structFrameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"
+  doseFrameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"
+  prescribedDoseGy="60.0"
+  fractions="30"
+>
+  <StructureSet frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088">
+    <ROI roiNumber="1" name="PTV_Lung_L" interpretedType="PTV" volumeCc="96.0" color="255,60,60">
+      <Contour z="410.0" geometricType="CLOSED_PLANAR" points="45,-15,410; 85,-15,410; 85,25,410; 45,25,410" />
+      <Contour z="430.0" geometricType="CLOSED_PLANAR" points="45,-15,430; 85,-15,430; 85,25,430; 45,25,430" />
+      <Contour z="450.0" geometricType="CLOSED_PLANAR" points="45,-15,450; 85,-15,450; 85,25,450; 45,25,450" />
+    </ROI>
+    <ROI roiNumber="2" name="Heart_FMA7088" interpretedType="ORGAN" volumeCc="540.0" maxDoseLimitGy="30.0" meanDoseLimitGy="20.0" color="239,68,68">
+      <Contour z="380.0" geometricType="CLOSED_PLANAR" points="-10,-25,380; 50,-25,380; 50,35,380; -10,35,380" />
+      <Contour z="400.0" geometricType="CLOSED_PLANAR" points="-10,-25,400; 50,-25,400; 50,35,400; -10,35,400" />
+      <Contour z="420.0" geometricType="CLOSED_PLANAR" points="-10,-25,420; 50,-25,420; 50,35,420; -10,35,420" />
+    </ROI>
+    <ROI roiNumber="3" name="SpinalCord_FMA7647" interpretedType="ORGAN" volumeCc="28.0" maxDoseLimitGy="45.0" meanDoseLimitGy="25.0" color="250,204,21">
+      <Contour z="380.0" geometricType="CLOSED_PLANAR" points="-8,45,380; 8,45,380; 8,61,380; -8,61,380" />
+      <Contour z="420.0" geometricType="CLOSED_PLANAR" points="-8,45,420; 8,45,420; 8,61,420; -8,61,420" />
+    </ROI>
+  </StructureSet>
+  <BeamSequence>
+    <Beam beamNumber="1" name="RAO_6MV" modality="PHOTON" treatmentDeliveryType="TREATMENT" energyMeV="6.0" metersetMu="280.0" doseRateMuPerMin="600.0">
+      <ControlPoint index="0" cumulativeMetersetWeight="0.0" gantryAngleDeg="320.0" collimatorAngleDeg="0.0" couchAngleDeg="0.0" jawX_mm="-30,30" jawY_mm="-30,30">
+        <MLCLeafPair pairIndex="1" bankA_mm="-25.0" bankB_mm="25.0" />
+        <MLCLeafPair pairIndex="2" bankA_mm="-25.0" bankB_mm="25.0" />
+      </ControlPoint>
+      <ControlPoint index="1" cumulativeMetersetWeight="1.0" gantryAngleDeg="320.0" collimatorAngleDeg="0.0" couchAngleDeg="0.0" jawX_mm="-30,30" jawY_mm="-30,30">
+        <MLCLeafPair pairIndex="1" bankA_mm="-25.0" bankB_mm="25.0" />
+        <MLCLeafPair pairIndex="2" bankA_mm="-25.0" bankB_mm="25.0" />
+      </ControlPoint>
+    </Beam>
+  </BeamSequence>
+  <DoseDistribution frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088">
+    <DVH roiNumber="1" roiName="PTV_Lung_L" d98Gy="57.6" d95Gy="58.4" d50Gy="60.2" d2Gy="62.1" meanDoseGy="60.1" maxDoseGy="62.8" minDoseGy="56.5" v20GyPercent="100.0" />
+    <DVH roiNumber="2" roiName="Heart_FMA7088" d98Gy="2.1" d95Gy="3.2" d50Gy="11.4" d2Gy="24.5" meanDoseGy="12.2" maxDoseGy="26.4" minDoseGy="1.4" v20GyPercent="14.5" />
+    <DVH roiNumber="3" roiName="SpinalCord_FMA7647" d98Gy="0.8" d95Gy="1.1" d50Gy="4.8" d2Gy="14.2" meanDoseGy="5.6" maxDoseGy="16.0" minDoseGy="0.5" v20GyPercent="0.0" />
+  </DoseDistribution>
+</DicomRtPlan>

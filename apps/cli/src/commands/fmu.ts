@@ -19,19 +19,15 @@ import {
   validateFmuArchive,
 } from "@modelscript/exchange/fmu";
 import { Context } from "@modelscript/modelica/context";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import { ExprKind, foldArenaConstants, hasArrayEquations, initBltWasm, scalarizeArena } from "@modelscript/runtime";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { NodeFileSystem } from "../util/filesystem.js";
+import { ensureModelicaParser } from "../util/parser-bootstrap.js";
 import { Profiler } from "../util/timing.js";
-
-const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 /** CLI arguments and flags for the `msx fmu` command. */
 interface FmuArgs {
@@ -507,9 +503,7 @@ export const Fmu: CommandModule<{}, FmuArgs> = {
     }
 
     const profiler = new Profiler();
-    const { parser } = await createWasmParser(modelicaWasmPath);
-
-    Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+    await ensureModelicaParser();
     const context = Context.createBatch(new NodeFileSystem());
 
     profiler.start("parsing");

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 interface SpiceSimulateArgs {
   file: string;
@@ -69,8 +70,10 @@ export const SpiceSimulateCommand: CommandModule<{}, SpiceSimulateArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -112,8 +115,10 @@ export const SpiceSimulateCommand: CommandModule<{}, SpiceSimulateArgs> = {
     if (mode === "op") {
       const result = solveOp(circuit);
       if (!result.converged) {
-        console.error("Error: DC Operating Point did not converge.");
-        process.exit(1);
+        throw new CliError("Error: DC Operating Point did not converge.", {
+          exitCode: 1,
+          code: "CONVERGENCE_FAILED",
+        });
       }
 
       if (format === "json") {
@@ -299,8 +304,10 @@ export const SpiceLintCommand: CommandModule<{}, SpiceLintArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -309,8 +316,11 @@ export const SpiceLintCommand: CommandModule<{}, SpiceLintArgs> = {
       circuit = parseSpice(content);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`\x1b[31mFatal SPICE Syntax Error:\x1b[0m ${msg}`);
-      process.exit(1);
+      throw new CliError(`Fatal SPICE Syntax Error: ${msg}`, {
+        exitCode: 1,
+        code: "SYNTAX_ERROR",
+        cause: err,
+      });
     }
 
     const diags = lintSpiceCircuit(circuit);
@@ -340,7 +350,7 @@ export const SpiceLintCommand: CommandModule<{}, SpiceLintArgs> = {
 
     const errorCount = diags.filter((d) => d.severity === "error").length;
     if (errorCount > 0) {
-      process.exit(1);
+      process.exitCode = 1;
     }
   },
 };
@@ -365,8 +375,10 @@ export const SpiceToModelicaCommand: CommandModule<{}, SpiceToModelicaArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -402,8 +414,10 @@ const SpiceToEcadCommand: CommandModule<{}, SpiceToEcadArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -457,13 +471,17 @@ const SpiceSyncCommand: CommandModule<{}, SpiceSyncArgs> = {
     const { synchronizeModelicaToSpice } = await import("@modelscript/spice");
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const moPath = path.resolve(process.cwd(), args.fromModelica);
     if (!fs.existsSync(moPath)) {
-      console.error(`Error: Modelica file not found: ${args.fromModelica}`);
-      process.exit(1);
+      throw new CliError(`Error: Modelica file not found: ${args.fromModelica}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const content = fs.readFileSync(filePath, "utf-8");
     const moContent = fs.readFileSync(moPath, "utf-8");
@@ -523,8 +541,10 @@ export const SpiceInspectCommand: CommandModule<{}, SpiceInspectArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -610,8 +630,10 @@ export const SpiceToDaeCommand: CommandModule<{}, SpiceToDaeArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -677,8 +699,10 @@ export const SpiceDiagramCommand: CommandModule<{}, SpiceDiagramArgs> = {
 
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");

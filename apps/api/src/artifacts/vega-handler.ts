@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { logger } from "../util/logger.js";
 import type { ArtifactHandler, ArtifactMetadata, ArtifactViewDescriptor } from "./registry.js";
 
 export class VegaArtifactHandler implements ArtifactHandler {
@@ -27,7 +28,7 @@ export class VegaArtifactHandler implements ArtifactHandler {
         },
       };
     } catch (err) {
-      console.error(`[VegaArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
+      logger.error(`[VegaArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
       return null;
     }
   }

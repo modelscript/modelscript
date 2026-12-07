@@ -4,6 +4,7 @@ import type Database from "better-sqlite3";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { logger } from "../util/logger.js";
 import type {
   ArchiveTableOptions,
   ArchiveTableResult,
@@ -261,7 +262,7 @@ export class SqliteMigrationRunner {
       await this.#db.backup(backupPath);
       return backupPath;
     } catch (err) {
-      console.warn("[MigrationRunner] Pre-flight backup warning:", err);
+      logger.warn("[MigrationRunner] Pre-flight backup warning:", err);
       return null;
     }
   }
@@ -401,7 +402,7 @@ export class SqliteMigrationRunner {
         this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
         this.#db.prepare("VACUUM INTO ?").run(backupPath);
       } catch (err) {
-        console.warn("[MigrationRunner] Pre-flight sync backup warning:", err);
+        logger.warn("[MigrationRunner] Pre-flight sync backup warning:", err);
         backupPath = null;
       }
     }
@@ -443,7 +444,7 @@ export class SqliteMigrationRunner {
         if (applied) {
           actuallyAppliedCount++;
           if (!options?.silent) {
-            console.log(`[MigrationRunner] Applied migration: ${migration.name} (${Date.now() - startTime}ms)`);
+            logger.info(`[MigrationRunner] Applied migration: ${migration.name} (${Date.now() - startTime}ms)`);
           }
         }
       }
@@ -487,7 +488,7 @@ export class SqliteMigrationRunner {
       tx.immediate();
 
       if (!options?.silent) {
-        console.log(`[MigrationRunner] Rolled back migration: ${lastApplied.name}`);
+        logger.info(`[MigrationRunner] Rolled back migration: ${lastApplied.name}`);
       }
 
       this.verifyIntegrity();
@@ -505,7 +506,7 @@ export class SqliteMigrationRunner {
     if (!options?.skipBackup) {
       backupPath = await this.createBackup();
       if (backupPath && !options?.silent) {
-        console.log(`[MigrationRunner] Created pre-flight backup snapshot at: ${backupPath}`);
+        logger.info(`[MigrationRunner] Created pre-flight backup snapshot at: ${backupPath}`);
       }
     }
 
@@ -552,7 +553,7 @@ export class SqliteMigrationRunner {
     if (!options?.skipBackup) {
       backupPath = await this.createBackup();
       if (backupPath && !options?.silent) {
-        console.log(`[MigrationRunner] Created pre-flight backup snapshot at: ${backupPath}`);
+        logger.info(`[MigrationRunner] Created pre-flight backup snapshot at: ${backupPath}`);
       }
     }
 
@@ -561,9 +562,9 @@ export class SqliteMigrationRunner {
       return { appliedCount: result.appliedCount, backupPath };
     } catch (err) {
       if (!options?.silent) {
-        console.error(`[MigrationRunner] Migration execution failed!`, err);
+        logger.error(`[MigrationRunner] Migration execution failed!`, err);
         if (backupPath) {
-          console.error(`[MigrationRunner] Pre-flight backup is preserved at: ${backupPath}`);
+          logger.error(`[MigrationRunner] Pre-flight backup is preserved at: ${backupPath}`);
         }
       }
       throw err;
@@ -579,7 +580,7 @@ export class SqliteMigrationRunner {
     const integrityOk = integrity?.integrity_check === "ok";
 
     if (!foreignKeysOk) {
-      console.warn("[MigrationRunner] Foreign key check found inconsistencies:", fkErrors);
+      logger.warn("[MigrationRunner] Foreign key check found inconsistencies:", fkErrors);
     }
 
     return { foreignKeysOk, integrityOk };
@@ -776,7 +777,7 @@ export class PostgresMigrationRunner {
         await client.query("COMMIT");
         appliedCount++;
         if (!options?.silent) {
-          console.log(`[PostgresMigrationRunner] Applied migration: ${migration.name} (${duration}ms)`);
+          logger.info(`[PostgresMigrationRunner] Applied migration: ${migration.name} (${duration}ms)`);
         }
       } catch (err) {
         await client.query("ROLLBACK");
@@ -813,7 +814,7 @@ export class PostgresMigrationRunner {
       await client.query(`DELETE FROM _modelscript_migrations WHERE name = $1`, [last.name]);
       await client.query("COMMIT");
       if (!options?.silent) {
-        console.log(`[PostgresMigrationRunner] Rolled back migration: ${last.name}`);
+        logger.info(`[PostgresMigrationRunner] Rolled back migration: ${last.name}`);
       }
       return { rolledBack: last.name };
     } catch (err) {

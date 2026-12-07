@@ -132,9 +132,7 @@ function flattenEquationPair(
     if (lhsName) {
       const varIdx = dae.getVarIdxByName(lhsName);
       const arrShape =
-        varIdx >= 0
-          ? dae.getVarShape(varIdx)
-          : (dae.getNamedArrayShape?.(lhsName) ?? scalarShapes.get(lhsName) ?? []);
+        varIdx >= 0 ? dae.getVarShape(varIdx) : (dae.getNamedArrayShape?.(lhsName) ?? scalarShapes.get(lhsName) ?? []);
       if (arrShape.length > 0 && flatElements(rhs, dae).length === 1) {
         const rhsKind = dae.getExprKind(rhs);
         const isCallableOrSubscripted =
@@ -207,6 +205,53 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
   const discreteVarNames = new Set<string>();
   knowns.add("time");
 
+  const scalarShapes = getScalarizedShapeMap(dae);
+  const recordVars = getScalarizedRecordVarsMap(dae);
+
+  // Parameters assigned via initial/regular algorithm sections or InitialSimple record equations
+  // (e.g. Spice3 c1/c2/vp records whose scalarized fields have dummy 0.0 defaults) must remain
+  // solvable unknowns during initialization rather than being locked into `knowns`.
+  const initComputedParams = new Set<string>();
+  const markComputedTarget = (name: string): void => {
+    initComputedParams.add(name);
+    const members = recordVars.get(name);
+    if (members) {
+      for (const m of members) initComputedParams.add(m);
+    }
+  };
+  for (const sec of dae.initialAlgorithmSections ?? []) {
+    const analysis = analyzeAlgorithmSection(dae, sec.start, sec.count, true);
+    for (const t of analysis.targets) markComputedTarget(t);
+  }
+  for (const sec of dae.algorithmSections ?? []) {
+    const analysis = analyzeAlgorithmSection(dae, sec.start, sec.count, false);
+    for (const t of analysis.targets) markComputedTarget(t);
+  }
+  for (let eq = 0; eq < dae.eqCount; eq++) {
+    if (dae.isEqRemoved(eq)) continue;
+    const eqKind = dae.getEqKind(eq);
+    if (eqKind !== EqKind.InitialSimple && !isEqInitialFlag(dae, eq)) continue;
+    const lhs = dae.getEqLhs(eq);
+    if (lhs < 0) continue;
+    const lk = dae.getExprKind(lhs);
+    if (lk === ExprKind.Name) {
+      const recName = dae.interner.resolve(dae.getExprData1(lhs));
+      if (recName && recordVars.has(recName)) {
+        markComputedTarget(recName);
+      }
+    } else if (lk === ExprKind.Tuple) {
+      const cnt = dae.getExprData1(lhs);
+      const first = dae.getExprLeft(lhs);
+      for (let k = 0; k < cnt; k++) {
+        const slot = k === 0 ? first : dae.getExprLeft(lhs + k);
+        if (slot >= 0 && dae.getExprKind(slot) === ExprKind.Name) {
+          const recName = dae.interner.resolve(dae.getExprData1(slot));
+          if (recName && recordVars.has(recName)) markComputedTarget(recName);
+        }
+      }
+    }
+  }
+
   const paramWithExprs: { varIdx: number; varName: string; exprId: number }[] = [];
   const fixedWithStartExprs: { varIdx: number; varName: string; exprId: number }[] = [];
   const varWithExprs: { varIdx: number; varName: string; exprId: number }[] = [];
@@ -223,6 +268,9 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
     }
 
     if (variability === Variability.Parameter) {
+      if (initComputedParams.has(varName)) {
+        continue;
+      }
       const explicitExprId =
         typeof dae.getExplicitVarExpression === "function"
           ? dae.getExplicitVarExpression(i)
@@ -467,8 +515,6 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
     }
   }
 
-  const scalarShapes = getScalarizedShapeMap(dae);
-  const recordVars = getScalarizedRecordVarsMap(dae);
   const compositeMembers = new Map<string, string[]>();
 
   const paramEvalBuf = initialValues
@@ -496,6 +542,7 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
     const v = dae.getVarVariability(vIdx);
     if (v === Variability.Constant) return knowns.has(ref) || initialValues !== undefined;
     if (v === Variability.Parameter) {
+      if (initComputedParams.has(ref)) return false;
       if (knowns.has(ref) && initialValues !== undefined) return true;
       if (explicitParamExprMap.has(ref)) {
         const exprId = explicitParamExprMap.get(ref)!;
@@ -661,8 +708,7 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
               }
               return null;
             };
-            const isSupportedBranchEq = (eq: { kind: number }) =>
-              eq.kind === EqKind.Simple || eq.kind === EqKind.Array;
+            const isSupportedBranchEq = (eq: { kind: number }) => eq.kind === EqKind.Simple || eq.kind === EqKind.Array;
             for (let k = 0; k < meta.thenEquations.length; k++) {
               const tEq = meta.thenEquations[k]!;
               const eEq = meta.elseEquations[k]!;
@@ -758,7 +804,11 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
                     let resChain = toRes(eL[j] ?? eL[0]!, eR[j] ?? eR[0]!);
                     for (let ci = elseIfElems.length - 1; ci >= 0; ci--) {
                       const eItem = elseIfElems[ci]!;
-                      resChain = dae.addIfElseExpr(eItem.cond, toRes(eItem.l[j] ?? eItem.l[0]!, eItem.r[j] ?? eItem.r[0]!), resChain);
+                      resChain = dae.addIfElseExpr(
+                        eItem.cond,
+                        toRes(eItem.l[j] ?? eItem.l[0]!, eItem.r[j] ?? eItem.r[0]!),
+                        resChain,
+                      );
                     }
                     const combinedRhs = dae.addIfElseExpr(topCond, toRes(tL[j] ?? tL[0]!, tR[j] ?? tR[0]!), resChain);
                     pushIfEq(zeroLhs, combinedRhs);
@@ -1249,7 +1299,14 @@ export function buildInitBLT(dae: DAEBuilder, initialValues?: Float64Array): Ini
           prelimMatchEqToVar.delete(matchedEq);
           frozenBlocked.add(stateName);
           if (
-            augmentInit(matchedEq, prelimEqDeps, prelimMatchVarToEq, prelimMatchEqToVar, new Set([stateName]), frozenBlocked)
+            augmentInit(
+              matchedEq,
+              prelimEqDeps,
+              prelimMatchVarToEq,
+              prelimMatchEqToVar,
+              new Set([stateName]),
+              frozenBlocked,
+            )
           ) {
             tryFreezeVar(stateName);
           } else {

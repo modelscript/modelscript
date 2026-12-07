@@ -1,9 +1,6 @@
 name: Release
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       version:
@@ -28,6 +25,11 @@ on:
       dry_run:
         description: "Run build, versioning, and checks without pushing tags, publishing packages, or deploying"
         required: false
+        default: true
+        type: boolean
+      enable_external_publish:
+        description: "Explicitly opt in to publishing static versioned artifacts to npm, VS Code Marketplace, Open VSX, and GitHub Releases"
+        required: false
         default: false
         type: boolean
 
@@ -38,7 +40,7 @@ permissions:
 jobs:
   verify-and-version:
     name: Verify, Version & Tag Release
-    if: "github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare v'))"
+    if: "github.event_name == 'workflow_dispatch'"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -166,7 +168,7 @@ jobs:
         id: version
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_BUMP: ${{ github.event_name == 'push' && 'current' || github.event.inputs.version }}
+          RELEASE_BUMP: ${{ github.event.inputs.version }}
           DRY_RUN: ${{ inputs.dry_run == true }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then
@@ -191,7 +193,7 @@ jobs:
           retention-days: 1
 
       - name: Push Release Commit & Tag Before External Publishing
-        if: inputs.dry_run != true
+        if: inputs.dry_run != true && inputs.enable_external_publish == true
         env:
           TAG: v${{ steps.version.outputs.version }}
         run: |
@@ -201,7 +203,7 @@ jobs:
           fi
 
       - name: Create or Update GitHub Release
-        if: inputs.dry_run != true
+        if: inputs.dry_run != true && inputs.enable_external_publish == true
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ steps.version.outputs.version }}
@@ -215,7 +217,7 @@ jobs:
     name: Publish to npm
     environment: production
     needs: [verify-and-version]
-    if: needs.verify-and-version.outputs.dry_run != 'true'
+    if: needs.verify-and-version.outputs.dry_run != 'true' && inputs.enable_external_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -260,7 +262,7 @@ jobs:
     name: Publish Docker Images (GHCR)
     environment: production
     needs: [verify-and-version]
-    if: needs.verify-and-version.outputs.dry_run != 'true'
+    if: needs.verify-and-version.outputs.dry_run != 'true' && inputs.enable_external_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -520,8 +522,7 @@ jobs:
   scan-docker:
     name: Scan Docker Images (${{ matrix.image }})
     needs: [verify-and-version, publish-docker]
-    if: needs.verify-and-version.outputs.dry_run != 'true'
-    if: needs.verify-and-version.outputs.dry_run != 'true'
+    if: needs.verify-and-version.outputs.dry_run != 'true' && inputs.enable_external_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -552,7 +553,7 @@ jobs:
   deploy-production:
     name: Deploy Stack to modelscript.org & modelscript.net
     needs: [verify-and-version, publish-docker, scan-docker]
-    if: needs.verify-and-version.outputs.dry_run != 'true'
+    if: needs.verify-and-version.outputs.dry_run != 'true' && inputs.enable_external_publish == true
     permissions:
       contents: read
       packages: read
@@ -572,14 +573,14 @@ jobs:
     uses: ./.github/workflows/_build-native.yml
     with:
       version: ${{ needs.verify-and-version.outputs.version }}
-      ref: v${{ needs.verify-and-version.outputs.version }}
+      ref: ${{ inputs.enable_external_publish == true && format('v{0}', needs.verify-and-version.outputs.version) || needs.verify-and-version.outputs.source_sha }}
 
   # --- Attach All VSIXs & HPC Tarballs to GitHub Release + Publish to Marketplaces ---
   publish-native-release:
     name: Publish Platform & Web VSIXs & Release Assets
     environment: production
     needs: [verify-and-version, build-native-artifacts]
-    if: needs.verify-and-version.outputs.dry_run != 'true'
+    if: needs.verify-and-version.outputs.dry_run != 'true' && inputs.enable_external_publish == true
     runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:

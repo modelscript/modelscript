@@ -6,6 +6,7 @@
 
 // Types
 export type {
+  AnalyticalMassProperties,
   Assembly,
   AssemblyGraph,
   AssemblyGraphNode,
@@ -14,27 +15,50 @@ export type {
   BooleanSolid,
   BoundaryPatchTag,
   BoundaryPatchType,
+  BoundarySurfaceSolid,
   BoxOptions,
   BoxSolid,
+  BrepEdgeConvexity,
+  BrepEdgeCurveKind,
+  BrepEdgeDescriptor,
+  BrepFaceDescriptor,
+  BrepSubShapeTopology,
+  BrepSurfaceKind,
+  BrepVertexDescriptor,
   ChamferSolid,
+  CircularPatternSolid,
   CylinderOptions,
   CylinderSolid,
+  DeleteFacesSolid,
+  DraftSolid,
   ExtrusionOptions,
   ExtrusionSolid,
   FilletSolid,
+  HoleKind,
+  HoleSolid,
+  LinearPatternSolid,
+  LoftSection,
+  LoftSolid,
   Mat4,
+  MirrorSolid,
+  OffsetFaceSolid,
   ParamMeta,
   ParamOptions,
   PartEntry,
   PolyhedronOptions,
   PolyhedronSolid,
   RevolveSolid,
+  SheetMetalBaseSolid,
+  SheetMetalFlangeSolid,
+  ShellSolid,
   Solid,
   SolidSourceMetadata,
   SphereOptions,
   SphereSolid,
   SubsystemDefinition,
+  SweepSolid,
   TaggedPatchSolid,
+  ThickenSolid,
   TorusOptions,
   TorusSolid,
   TransformOffsetRange,
@@ -46,18 +70,84 @@ export { SolidKind } from "./types.js";
 
 // Primitives
 export {
+  boundarySurface,
   box,
   chamfer,
+  circularPattern,
   cylinder,
+  deleteFaces,
+  draft,
   fillet,
+  hole,
   linearExtrude,
+  linearPattern,
+  loft,
+  mirrorSolid,
+  offsetFace,
   polyhedron,
   resetNameCounter,
   revolve,
+  sheetMetalBase,
+  sheetMetalFlange,
+  shell,
   sphere,
+  sweep,
   tagPatch,
+  thicken,
   torus,
 } from "./primitives.js";
+
+// Analytical mass & Modelica inertia sync
+export {
+  computeMeshMassProperties,
+  computeSolidMassProperties,
+  formatModelicaMultiBodyInertia,
+} from "./mass-properties.js";
+
+// Sub-shape topology & direct STEP editing
+export {
+  classifySketchEntityDof,
+  createDatumPlane,
+  createFacePlane,
+  createSlotEntities,
+  extractClosedProfiles2D,
+  mirrorSketchEntities,
+  patternSketchEntities,
+  projectEdgeToSketch,
+  projectFaceBoundaryToSketch,
+  projectPointToSketchPlane,
+  sketchPointTo3D,
+  solveSketch2D,
+  type EntityDofStatus,
+  type Sketch2DDocument,
+  type SketchConstraint2D,
+  type SketchDatumName,
+  type SketchEntity2D,
+  type SketchPlaneFrame,
+  type SketchPoint2D,
+  type SketchProfileLoop2D,
+  type SketchSolveResult,
+  type SketchSolveStatus,
+  type SolveSketchOptions,
+} from "./sketch-solver.js";
+export {
+  applyDirectStepEdit,
+  applyDirectStepEditWithOcct,
+  generateParametricMsxOverlay,
+  type DirectStepEditKind,
+  type DirectStepEditRequest,
+  type DirectStepEditResult,
+  type ParametricMsxOverlayResult,
+} from "./step-direct-edit.js";
+export {
+  expandTangentEdgeChain,
+  extractSubShapeTopologyFromMesh,
+  selectBrepEdges,
+  selectBrepFaces,
+  type BrepEdgePredicate,
+  type BrepFacePredicate,
+  type TopologyMeshInput,
+} from "./subshape-topology.js";
 
 // Transforms
 export {
@@ -381,6 +471,7 @@ export {
 export * from "./png-rasterizer.js";
 
 // IFC (ISO 16739) 3D Geometry Compiler & 2D Floorplan Slicer
+export * from "./assembly-mates.js";
 export {
   extractStepBrepFeatures,
   toManufacturingAssemblySpec,
@@ -395,6 +486,8 @@ export {
   type ManufacturingJoinConstraintLike,
   type ManufacturingPartSpecLike,
 } from "./brep-feature-recognizer.js";
+export * from "./cad-importers.js";
+export * from "./drawing-2d.js";
 export {
   SIMREADY_FACTORY_ASSETS,
   computeRobot6DofPose,
@@ -456,4 +549,7 @@ export {
   type IfcFloorplanSliceLike,
   type IfcFloorplanSpaceLike,
 } from "./ifc-floorplan.js";
+export * from "./sheet-metal.js";
+export * from "./surfacing.js";
+export * from "./topological-naming.js";
 export * from "./usd-simready.js";

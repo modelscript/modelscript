@@ -2,7 +2,6 @@
 
 import { createModelicaQueryEngine, createModelicaWorkspaceIndex } from "@modelscript/modelica/factory";
 import modelicaLangFallback from "@modelscript/modelica/language";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import {
   extractCrossLanguageLinks,
   isTypeLikeSymbol,
@@ -25,10 +24,10 @@ import { fileURLToPath } from "node:url";
 import type { Argv, CommandModule } from "yargs";
 
 import { LanguageResolver } from "../util/language-registry.js";
+import { ensureModelicaParser, getModelicaParser } from "../util/parser-bootstrap.js";
 import { buildSarifLog } from "../util/sarif.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 /** CLI arguments for the `msx lint` polyglot linting command. */
 interface LintArgs {
@@ -981,7 +980,7 @@ export const Lint: CommandModule<{}, LintArgs> = {
 
     if (hasModelica) {
       const localMIdx = createModelicaWorkspaceIndex();
-      const { parser, facade } = await createWasmParser(modelicaWasmPath);
+      const { parser, facade } = await getModelicaParser();
       const { getModelicaErrorCodeDef } = await import("@modelscript/modelica");
       for (const item of modelicaItems) {
         const ast = parser.parse(item.text)?.rootNode as unknown as CstRootLike | undefined;
@@ -1272,8 +1271,7 @@ export const Lint: CommandModule<{}, LintArgs> = {
         try {
           const { Context } = await import("@modelscript/modelica/context");
           const { NodeFileSystem } = await import("../util/filesystem.js");
-          const { parser: formalParser } = await createWasmParser(modelicaWasmPath);
-          Context.registerParser(".mo", formalParser as unknown as Parameters<typeof Context.registerParser>[1]);
+          await ensureModelicaParser();
           const formalCtx = Context.createBatch(new NodeFileSystem());
           for (const item of modelicaItems) {
             formalCtx.load(item.text, item.uri);

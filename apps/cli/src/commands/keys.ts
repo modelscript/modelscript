@@ -7,6 +7,7 @@ import type { CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
 import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 import { generateEd25519KeyPair, parseSshPublicKey, signChallengePoP } from "../util/signing.js";
 
 interface KeysListArgs {
@@ -247,8 +248,10 @@ async function handleAttestKey(args: {
 }): Promise<void> {
   const masterPath = path.resolve(args.master.replace(/^~(?=$|\/|\\)/, homedir()));
   if (!fs.existsSync(masterPath)) {
-    console.error(`Master private key file not found: ${masterPath}`);
-    process.exit(1);
+    throw new CliError(`Master private key file not found: ${masterPath}`, {
+      exitCode: 1,
+      code: "FILE_NOT_FOUND",
+    });
   }
 
   const pubPath = `${masterPath}.pub`;
@@ -315,8 +318,10 @@ async function handleListKeys(args: KeysListArgs): Promise<void> {
     targetUsername = args.user;
   } else {
     if (!token) {
-      console.error("Not logged in. Provide --user <username> or log in with 'msx login'.");
-      process.exit(1);
+      throw new CliError("Not logged in. Provide --user <username> or log in with 'msx login'.", {
+        exitCode: 1,
+        code: "AUTH_REQUIRED",
+      });
     }
     // Get current username first
     let meJson: ApiPaths["/api/v1/auth/me"]["get"]["responses"][200];
@@ -324,15 +329,20 @@ async function handleListKeys(args: KeysListArgs): Promise<void> {
       meJson = await apiRequest(apiUrl, "get", "/api/v1/auth/me");
     } catch (err: unknown) {
       if (err instanceof ApiError) {
-        console.error("Failed to authenticate. Run 'msx login'.");
-        process.exit(1);
+        throw new CliError("Failed to authenticate. Run 'msx login'.", {
+          exitCode: 1,
+          code: err.code ?? "AUTH_FAILED",
+          cause: err,
+        });
       }
       throw err;
     }
     const username = meJson.user?.username;
     if (!username) {
-      console.error("Could not resolve current username.");
-      process.exit(1);
+      throw new CliError("Could not resolve current username.", {
+        exitCode: 1,
+        code: "AUTH_FAILED",
+      });
     }
     targetUsername = username;
   }
@@ -347,10 +357,14 @@ async function handleListKeys(args: KeysListArgs): Promise<void> {
     if (err instanceof ApiError) {
       if (args.json) {
         console.log(JSON.stringify({ error: err.message }, null, 2));
-      } else {
-        console.error(`Failed to list keys: ${err.status} ${err.message}`);
+        process.exitCode = 1;
+        return;
       }
-      process.exit(1);
+      throw new CliError(`Failed to list keys: ${err.status} ${err.message}`, {
+        exitCode: 1,
+        code: err.code ?? "API_ERROR",
+        cause: err,
+      });
     }
     throw err;
   }
@@ -387,8 +401,10 @@ async function handleGenerateKey(args: KeysGenerateArgs): Promise<void> {
   const targetPubPath = `${targetPrivPath}.pub`;
 
   if (!args.force && (fs.existsSync(targetPrivPath) || fs.existsSync(targetPubPath))) {
-    console.error(`Key file already exists at ${targetPrivPath}. Use --force to overwrite.`);
-    process.exit(1);
+    throw new CliError(`Key file already exists at ${targetPrivPath}. Use --force to overwrite.`, {
+      exitCode: 1,
+      code: "FILE_EXISTS",
+    });
   }
 
   const dir = path.dirname(targetPrivPath);
@@ -428,8 +444,10 @@ async function handleGenerateKey(args: KeysGenerateArgs): Promise<void> {
 async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
   const token = getToken();
   if (!token) {
-    console.error("Not logged in. Run 'msx login' to authenticate before registering a key.");
-    process.exit(1);
+    throw new CliError("Not logged in. Run 'msx login' to authenticate before registering a key.", {
+      exitCode: 1,
+      code: "AUTH_REQUIRED",
+    });
   }
 
   let pubKeyContent: string;
@@ -452,15 +470,18 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
   try {
     parseSshPublicKey(pubKeyContent);
   } catch (err) {
-    console.error(`Invalid public key: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    throw new CliError(`Invalid public key: ${err instanceof Error ? err.message : String(err)}`, {
+      exitCode: 1,
+      code: "INVALID_KEY",
+      cause: err,
+    });
   }
 
   if (!companionPrivPath || !fs.existsSync(companionPrivPath)) {
-    console.error(
+    throw new CliError(
       "Private key required to sign Proof of Possession challenge. Specify with --key <path-to-private-key>.",
+      { exitCode: 1, code: "KEY_REQUIRED" },
     );
-    process.exit(1);
   }
 
   const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -471,8 +492,11 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
     chalData = await apiRequest(apiUrl, "get", "/api/v1/users/me/signing-challenge");
   } catch (err: unknown) {
     if (err instanceof ApiError) {
-      console.error(`Failed to request challenge: ${err.status} ${err.message}`);
-      process.exit(1);
+      throw new CliError(`Failed to request challenge: ${err.status} ${err.message}`, {
+        exitCode: 1,
+        code: err.code ?? "API_ERROR",
+        cause: err,
+      });
     }
     throw err;
   }
@@ -483,8 +507,14 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
   try {
     proofOfPossession = signChallengePoP(challengeStr, companionPrivPath);
   } catch (err) {
-    console.error(`Failed to sign challenge with private key: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    throw new CliError(
+      `Failed to sign challenge with private key: ${err instanceof Error ? err.message : String(err)}`,
+      {
+        exitCode: 1,
+        code: "SIGNING_FAILED",
+        cause: err,
+      },
+    );
   }
 
   // 3. Register key
@@ -505,8 +535,11 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
     });
   } catch (err: unknown) {
     if (err instanceof ApiError) {
-      console.error(`Key registration failed: ${err.message}`);
-      process.exit(1);
+      throw new CliError(`Key registration failed: ${err.message}`, {
+        exitCode: 1,
+        code: err.code ?? "API_ERROR",
+        cause: err,
+      });
     }
     throw err;
   }
@@ -533,8 +566,10 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
 async function handleRevokeKey(args: KeysRevokeArgs): Promise<void> {
   const token = getToken();
   if (!token) {
-    console.error("Not logged in. Run 'msx login' to authenticate.");
-    process.exit(1);
+    throw new CliError("Not logged in. Run 'msx login' to authenticate.", {
+      exitCode: 1,
+      code: "AUTH_REQUIRED",
+    });
   }
 
   const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -546,8 +581,11 @@ async function handleRevokeKey(args: KeysRevokeArgs): Promise<void> {
     });
   } catch (err: unknown) {
     if (err instanceof ApiError) {
-      console.error(`Revocation failed: ${err.message}`);
-      process.exit(1);
+      throw new CliError(`Revocation failed: ${err.message}`, {
+        exitCode: 1,
+        code: err.code ?? "API_ERROR",
+        cause: err,
+      });
     }
     throw err;
   }
@@ -562,8 +600,10 @@ async function handleRevokeKey(args: KeysRevokeArgs): Promise<void> {
 async function handleSetPolicy(args: KeysPolicyArgs): Promise<void> {
   const token = getToken();
   if (!token) {
-    console.error("Not logged in. Run 'msx login' to authenticate.");
-    process.exit(1);
+    throw new CliError("Not logged in. Run 'msx login' to authenticate.", {
+      exitCode: 1,
+      code: "AUTH_REQUIRED",
+    });
   }
 
   const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -576,8 +616,11 @@ async function handleSetPolicy(args: KeysPolicyArgs): Promise<void> {
     });
   } catch (err: unknown) {
     if (err instanceof ApiError) {
-      console.error(`Policy update failed: ${err.message}`);
-      process.exit(1);
+      throw new CliError(`Policy update failed: ${err.message}`, {
+        exitCode: 1,
+        code: err.code ?? "API_ERROR",
+        cause: err,
+      });
     }
     throw err;
   }

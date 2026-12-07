@@ -3,6 +3,7 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -509,11 +510,12 @@ jobs:
       });
     const ecoId = ecoRes.body.eco.id;
 
-    // Simulate GitHub check_run webhook
-    const ghWhRes = await request(server)
-      .post(`/api/v1/spaces/${namespace}/${spaceSlug}/webhooks/github`)
-      .set("x-github-event", "check_run")
-      .send({
+    const webhookSecret = "test-space-webhook-secret";
+    const prevSpaceWebhookSecret = process.env["SPACE_WEBHOOK_SECRET"];
+    process.env["SPACE_WEBHOOK_SECRET"] = webhookSecret;
+    try {
+      // Simulate GitHub check_run webhook with valid HMAC-SHA256 signature
+      const ghPayload = {
         check_run: {
           name: "ARINC-429 Bus Verification",
           head_sha: "a1b2c3d4e5f6",
@@ -527,39 +529,54 @@ jobs:
             summary: "Bus latency within 2.5ms envelope",
           },
         },
-      });
+      };
+      const ghSignature = `sha256=${crypto
+        .createHmac("sha256", webhookSecret)
+        .update(JSON.stringify(ghPayload))
+        .digest("hex")}`;
 
-    assert.equal(ghWhRes.status, 202);
-    assert.equal(ghWhRes.body.spaceId, spaceId);
-    assert.equal(ghWhRes.body.ecoId, ecoId);
-    assert.equal(ghWhRes.body.ciStatus, "passed");
+      const ghWhRes = await request(server)
+        .post(`/api/v1/spaces/${namespace}/${spaceSlug}/webhooks/github`)
+        .set("x-github-event", "check_run")
+        .set("x-hub-signature-256", ghSignature)
+        .send(ghPayload);
 
-    // Verify ECO simulation gate updated to passed
-    const simRes1 = await request(server).get(`/api/v1/spaces/${namespace}/${spaceSlug}/ecos/${ecoId}/simulation`);
-    assert.equal(simRes1.status, 200);
-    assert.equal(simRes1.body.simulation.gateStatus, "passed");
+      assert.equal(ghWhRes.status, 202);
+      assert.equal(ghWhRes.body.spaceId, spaceId);
+      assert.equal(ghWhRes.body.ecoId, ecoId);
+      assert.equal(ghWhRes.body.ciStatus, "passed");
 
-    // Now simulate GitLab Pipeline Hook with a failure
-    const glWhRes = await request(server)
-      .post(`/api/v1/spaces/${namespace}/${spaceSlug}/webhooks/gitlab`)
-      .set("x-gitlab-event", "Pipeline Hook")
-      .send({
-        object_attributes: {
-          id: 991,
-          ref: "eco/avionics-bus",
-          sha: "a1b2c3d4e5f6",
-          status: "failed",
-          stages: ["build", "test"],
-        },
-      });
+      // Verify ECO simulation gate updated to passed
+      const simRes1 = await request(server).get(`/api/v1/spaces/${namespace}/${spaceSlug}/ecos/${ecoId}/simulation`);
+      assert.equal(simRes1.status, 200);
+      assert.equal(simRes1.body.simulation.gateStatus, "passed");
 
-    assert.equal(glWhRes.status, 202);
-    assert.equal(glWhRes.body.ciStatus, "failed");
+      // Now simulate GitLab Pipeline Hook with a failure and valid webhook token
+      const glWhRes = await request(server)
+        .post(`/api/v1/spaces/${namespace}/${spaceSlug}/webhooks/gitlab`)
+        .set("x-gitlab-event", "Pipeline Hook")
+        .set("x-gitlab-token", webhookSecret)
+        .send({
+          object_attributes: {
+            id: 991,
+            ref: "eco/avionics-bus",
+            sha: "a1b2c3d4e5f6",
+            status: "failed",
+            stages: ["build", "test"],
+          },
+        });
 
-    // Verify ECO simulation gate is now failed due to CI failure
-    const simRes2 = await request(server).get(`/api/v1/spaces/${namespace}/${spaceSlug}/ecos/${ecoId}/simulation`);
-    assert.equal(simRes2.status, 200);
-    assert.equal(simRes2.body.simulation.gateStatus, "failed");
+      assert.equal(glWhRes.status, 202);
+      assert.equal(glWhRes.body.ciStatus, "failed");
+
+      // Verify ECO simulation gate is now failed due to CI failure
+      const simRes2 = await request(server).get(`/api/v1/spaces/${namespace}/${spaceSlug}/ecos/${ecoId}/simulation`);
+      assert.equal(simRes2.status, 200);
+      assert.equal(simRes2.body.simulation.gateStatus, "failed");
+    } finally {
+      if (prevSpaceWebhookSecret !== undefined) process.env["SPACE_WEBHOOK_SECRET"] = prevSpaceWebhookSecret;
+      else delete process.env["SPACE_WEBHOOK_SECRET"];
+    }
   });
 
   server.close();

@@ -3,8 +3,10 @@
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 
+import { brokerExchangeOAuthCode, isBrokerEnabled } from "../../broker/client.js";
 import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, SESSION_JWT_AUDIENCE, SESSION_JWT_ISSUER } from "../../middleware/auth-middleware.js";
+import { logger } from "../../util/logger.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { issuePkceChallengeAsync, resolvePublicBaseUrl } from "./auth-helpers.js";
@@ -198,7 +200,7 @@ export function handleFediverseLogin(
       }
       res.redirect(authorizeUrl.href);
     } catch (err) {
-      console.error("[FediverseAuth] Dynamic client registration error:", err);
+      logger.error("[FediverseAuth] Dynamic client registration error", { error: err });
       res.redirect(`${frontendUrl}/login?error=FediverseRegistrationFailed&domain=${encodeURIComponent(targetDomain)}`);
     }
   })();
@@ -315,20 +317,36 @@ export async function exchangeOAuthProviderCode(params: {
       actorUrl = resolvedActorUrl;
       verifiedLiveProfile = true;
     } else if (provider === "github") {
-      const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          code,
-          ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
-        }),
-      });
-      const tokenData = (await tokenRes.json()) as {
+      let tokenData: {
         access_token?: string | undefined;
         refresh_token?: string | undefined;
       };
+      if (isBrokerEnabled()) {
+        const brokerTokens = await brokerExchangeOAuthCode({
+          provider: "github",
+          code,
+          codeVerifier,
+        });
+        tokenData = {
+          access_token: brokerTokens.accessToken,
+          refresh_token: brokerTokens.refreshToken ?? undefined,
+        };
+      } else {
+        const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            client_id: clientId,
+            client_secret: clientSecret,
+            code,
+            ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
+          }),
+        });
+        tokenData = (await tokenRes.json()) as {
+          access_token?: string | undefined;
+          refresh_token?: string | undefined;
+        };
+      }
       if (tokenData.access_token) {
         accessToken = tokenData.access_token;
         if (tokenData.refresh_token) refreshToken = tokenData.refresh_token;
@@ -372,22 +390,41 @@ export async function exchangeOAuthProviderCode(params: {
     } else if (provider === "gitlab") {
       const publicBase = resolvePublicBaseUrl(req);
       const gitlabBase = (gitlabBaseUrl || "https://gitlab.com").replace(/\/$/, "");
-      const tokenRes = await safePublicFetch(`${gitlabBase}/oauth/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          code,
-          grant_type: "authorization_code",
-          redirect_uri: `${publicBase.replace(/\/$/, "")}/api/v1/auth/callback/gitlab`,
-          ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
-        }),
-      });
-      const tokenData = (await tokenRes.json()) as {
+      const redirectUri = `${publicBase.replace(/\/$/, "")}/api/v1/auth/callback/gitlab`;
+      let tokenData: {
         access_token?: string | undefined;
         refresh_token?: string | undefined;
       };
+      if (isBrokerEnabled()) {
+        const brokerTokens = await brokerExchangeOAuthCode({
+          provider: "gitlab",
+          code,
+          redirectUri,
+          gitlabBaseUrl: gitlabBase,
+          codeVerifier,
+        });
+        tokenData = {
+          access_token: brokerTokens.accessToken,
+          refresh_token: brokerTokens.refreshToken ?? undefined,
+        };
+      } else {
+        const tokenRes = await safePublicFetch(`${gitlabBase}/oauth/token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_id: clientId,
+            client_secret: clientSecret,
+            code,
+            grant_type: "authorization_code",
+            redirect_uri: redirectUri,
+            ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
+          }),
+        });
+        tokenData = (await tokenRes.json()) as {
+          access_token?: string | undefined;
+          refresh_token?: string | undefined;
+        };
+      }
       if (tokenData.access_token) {
         accessToken = tokenData.access_token;
         if (tokenData.refresh_token) refreshToken = tokenData.refresh_token;
@@ -412,7 +449,7 @@ export async function exchangeOAuthProviderCode(params: {
       return { ok: false, redirectUrl: `${frontendUrl}/login?error=OAuthExchangeFailed` };
     }
   } catch (oauthErr) {
-    console.error(`[OAuth] Live provider exchange failed:`, oauthErr);
+    logger.error("[OAuth] Live provider exchange failed", { error: oauthErr });
     return { ok: false, redirectUrl: `${frontendUrl}/login?error=OAuthExchangeFailed` };
   }
 

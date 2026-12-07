@@ -97,7 +97,6 @@ if (typeof window !== "undefined") {
       sentErrors++;
 
       try {
-        if (!(window as { __MS_ANALYTICS_ENABLED__?: boolean }).__MS_ANALYTICS_ENABLED__) return;
         const payload = JSON.stringify({
           name: source.slice(0, 128),
           message,

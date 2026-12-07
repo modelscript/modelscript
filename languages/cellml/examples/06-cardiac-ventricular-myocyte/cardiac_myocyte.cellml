@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model name="cardiac_ventricular_myocyte" xmlns="http://www.cellml.org/cellml/1.1#">
+  <units name="millisecond">
+    <unit units="second" prefix="milli"/>
+  </units>
+  <units name="millivolt">
+    <unit units="volt" prefix="milli"/>
+  </units>
+  <units name="microfarad_per_cmsq">
+    <unit units="farad" prefix="micro"/>
+    <unit units="metre" prefix="centi" exponent="-2"/>
+  </units>
+  <units name="microampere_per_cmsq">
+    <unit units="ampere" prefix="micro"/>
+    <unit units="metre" prefix="centi" exponent="-2"/>
+  </units>
+
+  <component name="environment">
+    <variable name="time" units="millisecond" public_interface="out"/>
+  </component>
+
+  <component name="cardiac_membrane">
+    <variable name="time" units="millisecond" public_interface="in"/>
+    <variable name="V_m" units="millivolt" initial_value="-85.0" public_interface="out"/>
+    <variable name="Cm" units="microfarad_per_cmsq" initial_value="1.0"/>
+    <variable name="i_Stim" units="microampere_per_cmsq"/>
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+      <apply>
+        <eq/>
+        <ci>i_Stim</ci>
+        <piecewise>
+          <piece>
+            <cn>-25.0</cn>
+            <apply>
+              <and/>
+              <apply><geq/><ci>time</ci><cn>5.0</cn></apply>
+              <apply><leq/><ci>time</ci><cn>7.0</cn></apply>
+            </apply>
+          </piece>
+          <otherwise>
+            <cn>0.0</cn>
+          </otherwise>
+        </piecewise>
+      </apply>
+      <apply>
+        <eq/>
+        <apply>
+          <diff/>
+          <bvar><ci>time</ci></bvar>
+          <ci>V_m</ci>
+        </apply>
+        <apply>
+          <divide/>
+          <apply><minus/><ci>i_Stim</ci></apply>
+          <ci>Cm</ci>
+        </apply>
+      </apply>
+    </math>
+  </component>
+
+  <connection>
+    <map_components component_1="environment" component_2="cardiac_membrane"/>
+    <map_variables variable_1="time" variable_2="time"/>
+  </connection>
+</model>

@@ -1,7 +1,6 @@
 {
   "name": "@modelscript/thermoml",
   "version": "0.1.0",
-  "private": true,
   "description": "IUPAC ThermoML XML thermophysical and thermodynamic property data language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

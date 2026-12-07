@@ -1,9 +1,9 @@
 ---
 layout: home
 markdownStyles: false
-title: ModelScript — One Toolchain for Every Engineering Model
+title: ModelScript — One Clean-Room Compiler for Every Engineering Model & Physical AI
 titleTemplate: false
-description: Open-source, web-native toolchain that parses, lints, simulates, and formally verifies {{metrics.languages}} engineering formats — Modelica, SysML v2, STEP, SPICE and more — in your browser, CLI, VS Code, or an air-gapped cluster.
+description: Open-source, clean-room WebAssembly compiler, 22-oracle formal verifier, and RLVR + dataset engine across {{metrics.languages}} engineering formats — in your browser, CLI, RL training cluster, or air-gapped sovereign enclave.
 ---
 
 <script setup lang="ts">
@@ -27,6 +27,8 @@ import {
 <!-- 2. Proof -->
 
 <HomeStats />
+
+<HomePhysicalAi />
 
 <HomeBenchmarks v-if="isBenchmarksEnabled" />
 
@@ -57,3 +59,5 @@ import {
 <!-- 7. Under the hood (for compiler and numerics experts) -->
 
 <HomeCapabilities />
+
+<HomeCta />

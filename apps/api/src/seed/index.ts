@@ -14,6 +14,7 @@ import { FLUIDS_PROCESS_ENERGY_POSTS } from "./artifacts-catalog/fluids-process-
 import { MULTIBODY_ROBOTICS_POSTS } from "./artifacts-catalog/multibody-robotics.js";
 import { POWER_ELECTRONICS_POSTS } from "./artifacts-catalog/power-electronics.js";
 import { SYSTEMS_ONTOLOGICAL_POSTS } from "./artifacts-catalog/systems-ontological.js";
+import { seedEncyclopediaCorpus } from "./encyclopedia.js";
 import { seedPolyglotInbox } from "./inbox.js";
 import { createSeedPostProof, getSeedSigningKeyForUser, seedSigningKeys } from "./keys.js";
 import { SEED_FOLLOW_PAIRS, SEED_PERSONAS } from "./personas.js";
@@ -23,6 +24,7 @@ import type { SeedPostSpec } from "./types.js";
 const SEED_DIR = path.dirname(fileURLToPath(import.meta.url));
 const API_ROOT = path.resolve(SEED_DIR, "../..");
 
+export { seedEncyclopediaCorpus, type SeedEncyclopediaSummary } from "./encyclopedia.js";
 export { seedPolyglotInbox, type SeedInboxSummary } from "./inbox.js";
 export {
   createSeedPostProof,
@@ -707,6 +709,13 @@ export async function seedPolyglotSocialData(
 
   // Seed unified Inbox notifications, Saved bookmarks/starred items, Archive items, and Outbox HPC jobs
   const inboxSummary = seedPolyglotInbox(db, userIds, { force: options?.force });
+
+  // Seed federated encyclopedia articles, branched Q&A threads, and public opt-in chat traces
+  try {
+    seedEncyclopediaCorpus(db);
+  } catch {
+    // Best-effort if DB lacks encyclopedia tables in minimal test contexts
+  }
 
   return {
     usersSeeded: userIds.size,

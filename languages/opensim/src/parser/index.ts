@@ -28,6 +28,8 @@ import type {
 } from "../types.js";
 import { parseOpenSimXmlDocument } from "./wasm-loader.js";
 
+export * from "./motion-files.js";
+
 function getAttr(elem: XmlElement, name: string): string | undefined {
   const found = elem.attributes.find((a) => a.name.toLowerCase() === name.toLowerCase());
   return found?.value;

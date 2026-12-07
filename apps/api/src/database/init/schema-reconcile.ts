@@ -475,6 +475,10 @@ function ensureReferenceAndSpaceTables(db: Database.Database): void {
         external_url         TEXT DEFAULT NULL,
         external_updated_at  TEXT DEFAULT NULL,
         sync_status          TEXT DEFAULT 'synced',
+        source_type          TEXT NOT NULL DEFAULT 'manual',
+        source_ref_id        TEXT DEFAULT NULL,
+        source_url           TEXT DEFAULT NULL,
+        source_excerpt       TEXT DEFAULT NULL,
         created_at           TEXT DEFAULT (datetime('now')),
         updated_at           TEXT DEFAULT (datetime('now')),
         CONSTRAINT uq_space_issue_num UNIQUE(space_id, issue_number)

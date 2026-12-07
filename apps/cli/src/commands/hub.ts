@@ -8,8 +8,9 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Argv, CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
-import { ApiError, apiRequest, normalizeApiUrl, verifyAdminSudo } from "../util/api-client.js";
+import { ApiError, apiRequest, fetchWithTimeout, normalizeApiUrl, verifyAdminSudo } from "../util/api-client.js";
 import { getApiUrl, getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 export type HubProfile = "standalone" | "internal" | "federated" | "federated-lite" | "corporate" | "flagship";
 
@@ -375,7 +376,7 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
 
     console.log(`\n🔍 Probing ModelScript Hub at ${baseUrl}...\n`);
     try {
-      const response = await fetch(probeUrl);
+      const response = await fetchWithTimeout(probeUrl, { timeoutMs: 3000, retries: 0 });
       if (response.ok) {
         const data = (await response.json()) as HubReadinessProbe;
         if (data && data.checks) {
@@ -405,7 +406,7 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
       }
 
       // Community Edition or fallback readiness probe via /health/ready
-      const readyRes = await fetch(`${baseUrl}/health/ready`);
+      const readyRes = await fetchWithTimeout(`${baseUrl}/health/ready`, { timeoutMs: 3000, retries: 0 });
       if (readyRes.ok || readyRes.status === 503) {
         const readyData = (await readyRes.json()) as {
           status?: string;
@@ -444,7 +445,7 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
         return;
       }
 
-      const healthRes = await fetch(`${baseUrl}/health`);
+      const healthRes = await fetchWithTimeout(`${baseUrl}/health`, { timeoutMs: 3000, retries: 0 });
       const healthData = (await healthRes.json()) as {
         status?: string;
         edition?: string;
@@ -459,8 +460,14 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
       console.log(`Historian Pool:   ${healthData.historian || "unavailable"}`);
       console.log("");
     } catch (err: unknown) {
-      console.error(`❌ Failed to connect to node at ${baseUrl}: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+      throw new CliError(
+        `❌ Failed to connect to node at ${baseUrl}: ${err instanceof Error ? err.message : String(err)}`,
+        {
+          exitCode: 1,
+          code: "HUB_CONNECTION_FAILED",
+          cause: err,
+        },
+      );
     }
   },
 };
@@ -547,12 +554,12 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
   // Step 1: Pre-upgrade readiness probe via /health/ready
   let preUpgradeReady = false;
   try {
-    const readyRes = await fetch(`${baseUrl}/health/ready`);
+    const readyRes = await fetchWithTimeout(`${baseUrl}/health/ready`, { timeoutMs: 3000, retries: 0 });
     if (readyRes.ok) {
       preUpgradeReady = true;
       console.log(`✅ [1/4] Pre-upgrade readiness check passed (/health/ready = 200)`);
     } else {
-      const healthRes = await fetch(`${baseUrl}/health`);
+      const healthRes = await fetchWithTimeout(`${baseUrl}/health`, { timeoutMs: 3000, retries: 0 });
       preUpgradeReady = healthRes.ok;
       console.log(`⚠️  [1/4] /health/ready returned ${readyRes.status}; fallback /health=${healthRes.status}`);
     }
@@ -652,7 +659,7 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
     let postHealthy = upRes.status === 0;
     if (postHealthy) {
       try {
-        const postRes = await fetch(`${baseUrl}/health/ready`);
+        const postRes = await fetchWithTimeout(`${baseUrl}/health/ready`, { timeoutMs: 3000, retries: 0 });
         postHealthy = postRes.ok;
       } catch {
         postHealthy = false;
@@ -767,7 +774,10 @@ export const HubUpgrade: CommandModule<object, HubUpgradeArgs> = {
   handler: async (args) => {
     const result = await runHubUpgrade(args);
     if (!result.success) {
-      process.exit(1);
+      throw new CliError("Hub upgrade failed.", {
+        exitCode: 1,
+        code: "HUB_UPGRADE_FAILED",
+      });
     }
   },
 };

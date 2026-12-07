@@ -680,6 +680,7 @@ export async function getCadComponents(
   uri: string,
   className?: string,
   documentText?: string,
+  options?: { rollbackIndex?: number | undefined; engine?: "manifold" | "occt" | "auto" | undefined },
 ): Promise<
   {
     name: string;
@@ -716,6 +717,29 @@ export async function getCadComponents(
   return (await lsp(inferLanguageIdFromUri(uri))).sendRequest("modelscript/getCadComponents", {
     uri,
     className,
+    documentText,
+    ...(options?.rollbackIndex !== undefined ? { rollbackIndex: options.rollbackIndex } : {}),
+    ...(options?.engine !== undefined ? { engine: options.engine } : {}),
+  });
+}
+
+export async function getCadParameters(
+  uri: string,
+  documentText?: string,
+): Promise<
+  Array<{
+    readonly name: string;
+    readonly value: number | boolean | string;
+    readonly valueKind: "number" | "boolean" | "string";
+    readonly line?: number | undefined;
+    readonly min?: number | undefined;
+    readonly max?: number | undefined;
+    readonly step?: number | undefined;
+    readonly configOptions?: readonly string[] | undefined;
+  }>
+> {
+  return (await lsp(inferLanguageIdFromUri(uri))).sendRequest("modelscript/getCadParameters", {
+    uri,
     documentText,
   });
 }
@@ -771,7 +795,29 @@ export interface ApplyCadEditParams {
   uri: string;
   documentText?: string | undefined;
   languageId?: string | undefined;
-  kind: "gizmo" | "dimension" | "face_tag" | "assembly_joint";
+  kind:
+    | "gizmo"
+    | "dimension"
+    | "face_tag"
+    | "assembly_joint"
+    | "push_pull"
+    | "fillet_edge"
+    | "chamfer_edge"
+    | "shell_face"
+    | "delete_face"
+    | "commit_sketch"
+    | "linear_pattern"
+    | "circular_pattern"
+    | "toggle_suppress_feature"
+    | "promote_step_to_msx"
+    | "hole"
+    | "mirror"
+    | "draft"
+    | "mate"
+    | "base_flange"
+    | "edge_flange"
+    | "edit_feature"
+    | "update_parameter";
   payload: object;
 }
 
@@ -780,6 +826,7 @@ export interface ApplyCadEditResult {
   updatedSource?: string | undefined;
   replacedRange?: { startOffset: number; endOffset: number } | undefined;
   newText?: string | undefined;
+  suggestedFilename?: string | undefined;
   locked?: boolean | undefined;
   lockReason?: string | undefined;
   error?: string | undefined;

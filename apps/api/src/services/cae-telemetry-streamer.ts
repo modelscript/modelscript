@@ -2,6 +2,7 @@
 
 import type { Response } from "express";
 import { EventEmitter } from "node:events";
+import { logger } from "../util/logger.js";
 
 export type CaeSolverType = "calculix" | "su2" | "openfoam";
 
@@ -80,10 +81,9 @@ export class CaeTelemetryStreamer extends EventEmitter {
         }
       } catch (err: unknown) {
         // Continue processing other lines if one fails parsing
-        console.warn(
-          `[CaeTelemetryStreamer] Failed to parse line: ${line}`,
-          err instanceof Error ? err.message : String(err),
-        );
+        logger.warn(`[CaeTelemetryStreamer] Failed to parse line: ${line}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   }

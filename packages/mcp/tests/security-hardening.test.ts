@@ -9,7 +9,9 @@ import { describe, it } from "node:test";
 import { z } from "zod";
 import { registerAlmTools } from "../src/alm-tools.js";
 import { createModelScriptMcpServer } from "../src/factory.js";
+import { NodeFileSystem } from "../src/filesystem.js";
 import { registerMagicDrawTools } from "../src/magicdraw-tools.js";
+import { SANDBOXED_TOOL_SYMBOL, withSandbox } from "../src/sandbox.js";
 import {
   findAllowedWorkspaceRoot,
   resolveSourceOrWorkspaceFile,
@@ -399,6 +401,142 @@ describe("MCP Server Security & Honesty Hardening", () => {
       const memRes = await tools["modelica_parse"]!.handler({ code: "model M end M;" });
       assert.equal(memRes.isError, true);
       assert.equal(memRes.diagnostic?.code, "M7014");
+    });
+
+    it("does not double-wrap tools marked with SANDBOXED_TOOL_SYMBOL and threads outer AbortSignal", async () => {
+      // 1. Single-wrapping verification: outer ctx.sandboxLimits has 100ms timeout,
+      // while the pre-sandboxed tool explicitly allows 500ms and takes 160ms.
+      // Double-wrapping would prematurely abort at 100ms.
+      const ctx: ServerContext = {
+        current: null,
+        sandboxLimits: { timeoutMs: 100 },
+      };
+      const server = createModelScriptMcpServer(ctx);
+
+      const preSandboxed = withSandbox(
+        "test_already_sandboxed",
+        async () => {
+          await new Promise((resolve) => setTimeout(resolve, 160));
+          return { content: [{ type: "text" as const, text: "single-wrap-ok" }] };
+        },
+        () => ({ timeoutMs: 500 }),
+      );
+      assert.equal(preSandboxed[SANDBOXED_TOOL_SYMBOL], true);
+      server.tool("test_already_sandboxed", "Already sandboxed tool", {}, preSandboxed);
+
+      // 2. Outer AbortSignal propagation into unwrapped factory tool handler
+      let handlerObservedAbort = false;
+      server.tool(
+        "test_signal_propagation",
+        "Checks extra.signal propagation",
+        { delayMs: z.number() },
+        async ({ delayMs }: { delayMs: number }, extra: unknown) => {
+          const sig = (extra as { signal?: AbortSignal } | undefined)?.signal;
+          assert.ok(sig instanceof AbortSignal, "Factory must thread AbortSignal into extra.signal");
+          sig.addEventListener("abort", () => {
+            handlerObservedAbort = true;
+          });
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          return { content: [{ type: "text" as const, text: "finished" }] };
+        },
+      );
+
+      const tools = (
+        server as unknown as {
+          _registeredTools: Record<
+            string,
+            { handler: (args?: Record<string, unknown>, extra?: unknown) => Promise<ToolResponse> }
+          >;
+        }
+      )._registeredTools;
+
+      const singleRes = await tools["test_already_sandboxed"]!.handler({});
+      assert.ok(!singleRes.isError, `Expected single-wrapped tool to succeed, got: ${singleRes.content[0]?.text}`);
+      assert.equal(singleRes.content[0]?.text, "single-wrap-ok");
+
+      // Trigger outer AbortSignal cancellation
+      const outerController = new AbortController();
+      ctx.sandboxLimits = { timeoutMs: 5000 };
+      setTimeout(() => outerController.abort(), 20);
+      const abortRes = await tools["test_signal_propagation"]!.handler(
+        { delayMs: 500 },
+        { signal: outerController.signal },
+      );
+      assert.equal(abortRes.isError, true);
+      assert.equal(abortRes.diagnostic?.code, "M6017");
+      assert.equal(handlerObservedAbort, true);
+    });
+  });
+
+  describe("M2 Hardening: NodeFileSystem confinement & temp-dir flatten cleanup", () => {
+    it("confines NodeFileSystem reads, stats, and readdir when workspaceRoot is configured", () => {
+      const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-nodefs-confine-"));
+      const tenantA = path.join(tmpBase, "tenant-a");
+      const tenantB = path.join(tmpBase, "tenant-b");
+      fs.mkdirSync(tenantA, { recursive: true });
+      fs.mkdirSync(tenantB, { recursive: true });
+      fs.writeFileSync(path.join(tenantA, "own.mo"), "model Own end Own;", "utf-8");
+      fs.writeFileSync(path.join(tenantB, "secret.mo"), "model Secret end Secret;", "utf-8");
+      const symlinkPath = path.join(tenantA, "escape.mo");
+      fs.symlinkSync(path.join(tenantB, "secret.mo"), symlinkPath);
+
+      try {
+        const scopedFs = new NodeFileSystem({ workspaceRoot: tenantA });
+        assert.equal(scopedFs.read("own.mo"), "model Own end Own;");
+        assert.ok(scopedFs.readBinary("own.mo").byteLength > 0);
+        assert.ok(scopedFs.stat("own.mo")?.isFile());
+        assert.ok(scopedFs.readdir(".").some((e) => e.name === "own.mo"));
+
+        assert.throws(() => scopedFs.read("../tenant-b/secret.mo"), /Access denied/);
+        assert.throws(() => scopedFs.readBinary(path.join(tenantB, "secret.mo")), /Access denied/);
+        assert.throws(() => scopedFs.readdir(tenantB), /Access denied/);
+        assert.throws(() => scopedFs.stat("/etc/passwd"), /Access denied/);
+        assert.throws(() => scopedFs.read("escape.mo"), /Access denied/);
+
+        // Also enforces confinement via active runWithWorkspaceRoot when constructed with no args
+        const ambientFs = new NodeFileSystem();
+        runWithWorkspaceRoot(tenantA, () => {
+          assert.equal(ambientFs.read("own.mo"), "model Own end Own;");
+          assert.throws(() => ambientFs.read(path.join(tenantB, "secret.mo")), /Access denied/);
+        });
+      } finally {
+        fs.rmSync(tmpBase, { recursive: true, force: true });
+      }
+    });
+
+    it("modelica_flatten uses os.tmpdir() with cleanup and writes nothing to process.cwd()/.cache/flatten", async () => {
+      const cacheFlattenDir = path.resolve(".cache/flatten");
+      const existedBefore = fs.existsSync(cacheFlattenDir);
+      const beforeEntries = existedBefore ? fs.readdirSync(cacheFlattenDir) : [];
+      const beforeTmp = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("msx-mcp-flatten-")));
+
+      const tenantRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-flatten-tenant-"));
+      try {
+        const server = createModelScriptMcpServer({ current: null, workspaceRoot: tenantRoot });
+        const tools = (
+          server as unknown as {
+            _registeredTools: Record<string, { handler: ToolHandler }>;
+          }
+        )._registeredTools;
+
+        const res = await tools["modelica_flatten"]!.handler({
+          name: "TempFlattenCheck",
+          code: "model TempFlattenCheck\n  Real x(start = 1.0);\nequation\n  der(x) = -x;\nend TempFlattenCheck;",
+        });
+        assert.ok(!res.isError, res.content[0]?.text);
+
+        if (!existedBefore) {
+          assert.equal(fs.existsSync(cacheFlattenDir), false, "Must not create .cache/flatten in process.cwd()");
+        } else {
+          assert.deepEqual(fs.readdirSync(cacheFlattenDir), beforeEntries);
+        }
+
+        const afterTmp = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("msx-mcp-flatten-"));
+        const leaked = afterTmp.filter((n) => !beforeTmp.has(n));
+        assert.deepEqual(leaked, [], `Expected temp flatten dirs to be cleaned up, found: ${leaked.join(", ")}`);
+      } finally {
+        fs.rmSync(tenantRoot, { recursive: true, force: true });
+      }
     });
   });
 });

@@ -19,7 +19,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
-import { formatThroughputBenchReport, runRlvrThroughputBench } from "./rlvr-bench.js";
+import { formatThroughputBenchReport, runRlvrThroughputBench } from "../lib/rlvr-bench.js";
 import {
   formatCalibrationReport,
   formatIsolationReadinessReport,
@@ -27,8 +27,7 @@ import {
   runRlvrCalibrate,
   runRlvrIsolationCheck,
   type RlvrRecipeFormat,
-} from "./rlvr-ops.js";
-import { startRlvrHttpServer } from "./rlvr-serve.js";
+} from "../lib/rlvr-ops.js";
 import {
   checkDiagnosticsForDialect,
   detectRlvrDialect,
@@ -48,7 +47,9 @@ import {
   type RlvrRubricSpec,
   type RlvrStlSpec,
   type RlvrVerdict,
-} from "./rlvr-verifiers.js";
+} from "../lib/rlvr-verifiers.js";
+import { CliError, isCliError } from "../util/cli-error.js";
+import { startRlvrHttpServer } from "./rlvr-serve.js";
 
 export {
   detectRlvrDialect,
@@ -1235,8 +1236,10 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
       }
 
       if (!args.envDir) {
-        console.error(`Error: 'msx rlvr ${args.action}' requires an <envDir> argument.`);
-        process.exit(1);
+        throw new CliError(`Error: 'msx rlvr ${args.action}' requires an <envDir> argument.`, {
+          exitCode: 1,
+          code: "MISSING_ENV_DIR",
+        });
       }
 
       const env = loadRlvrEnvironment(args.envDir);
@@ -1248,8 +1251,10 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
           : path.join(env.envDir, env.rlvr.editableFiles[0] ?? env.main ?? "Controller.mo");
 
         if (!fs.existsSync(submissionPath)) {
-          console.error(`Error: Submission file not found at ${submissionPath}`);
-          process.exit(1);
+          throw new CliError(`Error: Submission file not found at ${submissionPath}`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+          });
         }
 
         const source = fs.readFileSync(submissionPath, "utf-8");
@@ -1274,7 +1279,8 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
           }
         }
         if (!verdict.passed) {
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         return;
       }
@@ -1284,8 +1290,10 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
 
         if (args.writeLock) {
           if (!report.passed) {
-            console.error("Refusing to write modelscript.lock because RLVR anti-hack CI failed.");
-            process.exit(1);
+            throw new CliError("Refusing to write modelscript.lock because RLVR anti-hack CI failed.", {
+              exitCode: 1,
+              code: "RLVR_CI_FAILED",
+            });
           }
           const lockPath = path.join(env.envDir, LOCKFILE_FILENAME);
           const lockData = buildRlvrLockfile(env, report);
@@ -1311,12 +1319,17 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
         }
 
         if (!report.passed) {
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
       }
     } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err));
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(err instanceof Error ? err.message : String(err), {
+        exitCode: 1,
+        code: "RLVR_ERROR",
+        cause: err,
+      });
     }
   },
 };

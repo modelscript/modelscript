@@ -14,6 +14,7 @@
 import { aspenToModelica, lintAspen, lowerAspenToDae, parseAspen, solveFlashRachfordRice } from "@modelscript/aspen";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
@@ -120,8 +121,10 @@ export const AspenCommand: CommandModule<Record<string, unknown>, Record<string,
           const sId = targetStream ?? deck.streams.keys().next().value ?? "FEED";
           const s = deck.streams.get(sId);
           if (!s) {
-            console.error(`[aspen] Stream '${sId}' not found in deck.`);
-            process.exit(1);
+            throw new CliError(`[aspen] Stream '${sId}' not found in deck.`, {
+              exitCode: 1,
+              code: "STREAM_NOT_FOUND",
+            });
           }
           const comps = Array.from(s.moleFractions.keys());
           const fracs = comps.map((c) => s.moleFractions.get(c)!);

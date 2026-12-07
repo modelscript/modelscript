@@ -12,6 +12,7 @@ import {
   BookIcon,
   BookmarkIcon,
   CodeIcon,
+  CommentDiscussionIcon,
   CpuIcon,
   GearIcon,
   GlobeIcon,
@@ -44,7 +45,7 @@ import { EditorIcon } from "./icons";
 
 interface CommandItem {
   id: string;
-  category: "Navigation" | "Actions" | "Users" | "Packages" | "Repositories";
+  category: "Navigation" | "Actions" | "Encyclopedia" | "Q&A" | "Users" | "Packages" | "Repositories";
   title: string;
   subtitle?: string | undefined;
   icon: React.ReactNode;
@@ -259,6 +260,21 @@ interface RepoCompletion {
   namespace: string;
 }
 
+interface WikiArticleCompletion {
+  slug: string;
+  title: string;
+  domain: string;
+  tier: string;
+}
+
+interface QaThreadCompletion {
+  id: string;
+  title: string;
+  domain: string;
+  status: string;
+  upvotes: number;
+}
+
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
@@ -289,7 +305,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     users: UserCompletion[];
     packages: PackageCompletion[];
     repositories: RepoCompletion[];
-  }>({ users: [], packages: [], repositories: [] });
+    wikiArticles: WikiArticleCompletion[];
+    qaThreads: QaThreadCompletion[];
+  }>({ users: [], packages: [], repositories: [], wikiArticles: [], qaThreads: [] });
   const [activeIndex, setActiveIndex] = useState(0);
   const cardRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -307,7 +325,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   // Fetch completions when query changes
   useEffect(() => {
     if (!query.trim()) {
-      setCompletions({ users: [], packages: [], repositories: [] });
+      setCompletions({ users: [], packages: [], repositories: [], wikiArticles: [], qaThreads: [] });
       return;
     }
 
@@ -318,11 +336,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
           users?: UserCompletion[] | undefined;
           packages?: PackageCompletion[] | undefined;
           repositories?: RepoCompletion[] | undefined;
+          wikiArticles?: WikiArticleCompletion[] | undefined;
+          qaThreads?: QaThreadCompletion[] | undefined;
         };
         setCompletions({
           users: hasSocial ? res.users || [] : [],
           packages: hasPackages ? res.packages || [] : [],
           repositories: hasRepos ? res.repositories || [] : [],
+          wikiArticles: res.wikiArticles || [],
+          qaThreads: res.qaThreads || [],
         });
         setActiveIndex(0);
       } catch {
@@ -388,6 +410,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             },
           ]
         : []),
+      {
+        id: "nav-wiki",
+        category: "Navigation" as const,
+        title: "Encyclopedia",
+        subtitle: "Federated engineering articles & transcluded knowledge",
+        icon: <BookIcon size={16} />,
+        action: () => {
+          navigate("/wiki");
+          onClose();
+        },
+      },
+      {
+        id: "nav-qa",
+        category: "Navigation" as const,
+        title: "Q&A Portal",
+        subtitle: "Branched Stack Overflow engineering Q&A",
+        icon: <CommentDiscussionIcon size={16} />,
+        action: () => {
+          navigate("/qa");
+          onClose();
+        },
+      },
       ...(hasEditor
         ? [
             {
@@ -879,6 +923,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     );
 
     // Entity completions
+    const wikiItems: CommandItem[] = (completions.wikiArticles || []).map((w) => ({
+      id: `wiki-${w.slug}`,
+      category: "Encyclopedia",
+      title: w.title,
+      subtitle: `${w.domain} · ${w.tier}`,
+      icon: <BookIcon size={16} />,
+      action: () => {
+        navigate(`/wiki/${w.slug}`);
+        onClose();
+      },
+    }));
+
+    const qaItems: CommandItem[] = (completions.qaThreads || []).map((q) => ({
+      id: `qa-${q.id}`,
+      category: "Q&A",
+      title: q.title,
+      subtitle: `${q.domain} · ${q.status} · ${q.upvotes} votes`,
+      icon: <CommentDiscussionIcon size={16} />,
+      action: () => {
+        navigate(`/qa/${q.id}`);
+        onClose();
+      },
+    }));
+
     const userItems: CommandItem[] = hasSocial
       ? (completions.users || []).map((u) => ({
           id: `user-${u.username}`,
@@ -921,7 +989,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
         }))
       : [];
 
-    return [...matchingNav, ...actionItems, ...userItems, ...packageItems, ...repoItems];
+    return [...matchingNav, ...actionItems, ...wikiItems, ...qaItems, ...userItems, ...packageItems, ...repoItems];
   }, [
     query,
     completions,

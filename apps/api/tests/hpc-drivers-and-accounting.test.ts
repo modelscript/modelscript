@@ -183,30 +183,33 @@ test("HPC Drivers & Cost Accounting", async (t) => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  await t.test("simulateRouter integrates with HpcEngine and tracks compute accounting", async () => {
-    const engine = new HpcEngine({ defaultBackend: "local" });
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hpc-test-sim-"));
+  await t.test(
+    "HPC jobs dispatch (/api/v1/hpc/jobs) integrates with HpcEngine and tracks compute accounting",
+    async () => {
+      const engine = new HpcEngine({ defaultBackend: "local" });
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hpc-test-sim-"));
 
-    const spec: HpcJobSpec = {
-      jobId: "sim-job-1",
-      name: "OMC-BouncingBall",
-      command: "echo",
-      args: ["Simulation completed successfully"],
-      workingDir: tmpDir,
-      resources: {},
-    };
+      const spec: HpcJobSpec = {
+        jobId: "sim-job-1",
+        name: "OMC-BouncingBall",
+        command: "echo",
+        args: ["Simulation completed successfully"],
+        workingDir: tmpDir,
+        resources: {},
+      };
 
-    const { submission, profile } = await engine.submitJob(spec, "standard");
-    assert.strictEqual(profile.id, "standard");
-    assert.strictEqual(submission.allocatedResources.cpusPerTask, 4);
+      const { submission, profile } = await engine.submitJob(spec, "standard");
+      assert.strictEqual(profile.id, "standard");
+      assert.strictEqual(submission.allocatedResources.cpusPerTask, 4);
 
-    const metrics = await engine.waitForCompletion("sim-job-1", tmpDir, profile);
-    assert.strictEqual(metrics.exitCode, 0);
-    assert.ok(typeof metrics.cpuCoreSeconds === "number");
-    assert.ok(typeof metrics.costCredits === "number");
+      const metrics = await engine.waitForCompletion("sim-job-1", tmpDir, profile);
+      assert.strictEqual(metrics.exitCode, 0);
+      assert.ok(typeof metrics.cpuCoreSeconds === "number");
+      assert.ok(typeof metrics.costCredits === "number");
 
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  );
 
   await t.test("validateResourceLimits enforces tier and platform limits", () => {
     const std = COMPUTE_PROFILES["standard"]!;

@@ -2,9 +2,16 @@
 
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
-import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { ApiError, apiFetchJson, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 
 type RepoAction = "popular" | "list" | "link" | "unlink" | "webhooks" | "add-webhook" | "rm-webhook";
+
+interface RepoWebhookRecord {
+  id: number | string;
+  provider: string;
+  events?: string[] | string | undefined;
+  tag_pattern?: string | null | undefined;
+}
 
 const VALID_WEBHOOK_PROVIDERS = ["github", "gitlab", "local", "custom"] as const;
 type WebhookProvider = (typeof VALID_WEBHOOK_PROVIDERS)[number];
@@ -245,9 +252,11 @@ export const RepoCommand: CommandModule<Record<string, unknown>, RepoArgs> = {
       }
 
       if (action === "webhooks") {
-        const data = await apiRequest(apiUrl, "get", "/api/v1/repos/{id}/webhooks", {
-          params: { id: repoId },
-        });
+        const data = await apiFetchJson<{ webhooks?: RepoWebhookRecord[] }>(
+          apiUrl,
+          `/api/v1/repos/${encodeURIComponent(repoId)}/webhooks`,
+          { method: "GET" },
+        );
         if (asJson) {
           console.log(JSON.stringify(data, null, 2));
           return;
@@ -274,15 +283,19 @@ export const RepoCommand: CommandModule<Record<string, unknown>, RepoArgs> = {
       if (action === "add-webhook") {
         const provider = parseWebhookProvider(args.provider);
         const events = parseEvents(args.events);
-        const data = await apiRequest(apiUrl, "post", "/api/v1/repos/{id}/webhooks", {
-          params: { id: repoId },
-          body: {
-            ...(provider !== undefined ? { provider } : {}),
-            ...(events !== undefined ? { events } : {}),
-            ...(args.tagPattern !== undefined ? { tagPattern: args.tagPattern.trim() } : {}),
-            ...(args.secret !== undefined ? { secret: args.secret } : {}),
+        const data = await apiFetchJson<{ webhook: RepoWebhookRecord }>(
+          apiUrl,
+          `/api/v1/repos/${encodeURIComponent(repoId)}/webhooks`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              ...(provider !== undefined ? { provider } : {}),
+              ...(events !== undefined ? { events } : {}),
+              ...(args.tagPattern !== undefined ? { tagPattern: args.tagPattern.trim() } : {}),
+              ...(args.secret !== undefined ? { secret: args.secret } : {}),
+            }),
           },
-        });
+        );
         if (asJson) {
           console.log(JSON.stringify(data, null, 2));
           return;
@@ -298,9 +311,11 @@ export const RepoCommand: CommandModule<Record<string, unknown>, RepoArgs> = {
           process.exitCode = 1;
           return;
         }
-        const data = await apiRequest(apiUrl, "delete", "/api/v1/repos/{id}/webhooks/{webhookId}", {
-          params: { id: repoId, webhookId },
-        });
+        const data = await apiFetchJson<{ message?: string }>(
+          apiUrl,
+          `/api/v1/repos/${encodeURIComponent(repoId)}/webhooks/${encodeURIComponent(webhookId)}`,
+          { method: "DELETE" },
+        );
         if (asJson) {
           console.log(JSON.stringify(data, null, 2));
           return;

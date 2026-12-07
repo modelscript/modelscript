@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Argv, CommandModule } from "yargs";
+import { registerShutdownHandler } from "../util/signals.js";
 
 export interface LspArgs {
   stdio: boolean;
@@ -24,6 +25,12 @@ export const Lsp: CommandModule<{}, LspArgs> = {
   },
   handler: async (_args) => {
     const { startNodeServer } = await import("@modelscript/lsp");
-    startNodeServer();
+    const server = startNodeServer();
+    const unregisterShutdown = registerShutdownHandler(() => {
+      server?.connection?.dispose();
+    });
+    server?.connection?.onExit?.(() => {
+      unregisterShutdown();
+    });
   },
 };

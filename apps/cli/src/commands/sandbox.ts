@@ -6,6 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
+import { registerShutdownHandler } from "../util/signals.js";
 
 type LanguageDefinition = Extract<Parameters<typeof bundleExtension>[0], unknown[]>[number];
 
@@ -69,8 +71,10 @@ export const Sandbox: CommandModule<{}, SandboxArgs> = {
       }
 
       if (languageDefs.length === 0) {
-        console.error("Error: Could not find any valid language export in the provided entry files.");
-        process.exit(1);
+        throw new CliError("Error: Could not find any valid language export in the provided entry files.", {
+          exitCode: 1,
+          code: "LANGUAGE_EXPORT_NOT_FOUND",
+        });
       }
 
       console.log(
@@ -80,12 +84,12 @@ export const Sandbox: CommandModule<{}, SandboxArgs> = {
       const absoluteOutDir = path.resolve(process.cwd(), outDir);
       await startVscodeExtension(absoluteOutDir, languageDefs, args.open);
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        console.error(err.stack || err.message);
-      } else {
-        console.error(err);
-      }
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(err instanceof Error ? err.stack || err.message : String(err), {
+        exitCode: 1,
+        code: "SANDBOX_ERROR",
+        cause: err,
+      });
     }
   },
 };
@@ -167,8 +171,11 @@ export async function startVscodeExtension(
       platform: "browser",
     });
   } catch (e) {
-    console.error("Failed to build extension with esbuild:", e);
-    process.exit(1);
+    throw new CliError(`Failed to build extension with esbuild: ${e instanceof Error ? e.message : String(e)}`, {
+      exitCode: 1,
+      code: "ESBUILD_FAILED",
+      cause: e,
+    });
   }
 
   // 6. Boot @vscode/test-web
@@ -233,6 +240,14 @@ export async function startVscodeExtension(
       shell: false,
     });
 
+    let shuttingDown = false;
+    const unregisterShutdown = registerShutdownHandler(() => {
+      shuttingDown = true;
+      if (!serverProcess.killed) {
+        serverProcess.kill("SIGTERM");
+      }
+    });
+
     if (openBrowser) {
       setTimeout(() => {
         const browserUrl = "http://localhost:3000";
@@ -246,8 +261,15 @@ export async function startVscodeExtension(
       }, 2500);
     }
 
+    serverProcess.on("error", () => {
+      unregisterShutdown();
+    });
+
     serverProcess.on("close", (code) => {
-      process.exit(code || 0);
+      unregisterShutdown();
+      if (!shuttingDown) {
+        process.exit(code || 0);
+      }
     });
   } catch (e) {
     console.error("VS Code Web environment closed with error:", e);

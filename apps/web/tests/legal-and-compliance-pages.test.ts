@@ -620,6 +620,7 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     const rightPanelSrc = fs.readFileSync(rightPanelPath, "utf8");
 
     assert.ok(sidebarSrc.includes('to="/open-data"'), "Sidebar must link directly to /open-data");
+    assert.ok(sidebarSrc.includes('to="/stats"'), "Sidebar must link directly to /stats");
     assert.ok(sidebarSrc.includes('to="/terms"'), "Sidebar must link directly to /terms");
     assert.ok(sidebarSrc.includes('to="/privacy"'), "Sidebar must link directly to /privacy");
     assert.ok(sidebarSrc.includes('to="/cookies"'), "Sidebar must link directly to /cookies");
@@ -633,5 +634,35 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
       "Sidebar footer must display the ModelScript version",
     );
     assert.ok(!rightPanelSrc.includes("<PanelFooter>"), "RightPanel must no longer render PanelFooter");
+  });
+
+  it("exposes /stats public analytics dashboard, standalone CC0 exports, and cookieless GPC/DNT disclosures", () => {
+    const appPath = path.resolve(import.meta.dirname, "../src/App.tsx");
+    const appSrc = fs.readFileSync(appPath, "utf8");
+    const nginxPath = path.resolve(import.meta.dirname, "../nginx.conf");
+    const nginxSrc = fs.readFileSync(nginxPath, "utf8");
+    const publicDbPagePath = path.resolve(import.meta.dirname, "../src/pages/PublicDatabasePage.tsx");
+    const publicDbPageSrc = fs.readFileSync(publicDbPagePath, "utf8");
+    const privacyPath = path.resolve(import.meta.dirname, "../src/pages/PrivacyPage.tsx");
+    const privacySrc = fs.readFileSync(privacyPath, "utf8");
+    const cookiesPath = path.resolve(import.meta.dirname, "../src/pages/CookiesPage.tsx");
+    const cookiesSrc = fs.readFileSync(cookiesPath, "utf8");
+
+    assert.ok(appSrc.includes('path="/stats"'), "App.tsx must route /stats to PublicDatabasePage");
+    assert.ok(nginxSrc.includes("|open-data|stats|"), "nginx.conf must include stats in SPA fallback routes");
+    assert.ok(
+      publicDbPageSrc.includes("Live Public Analytics"),
+      "PublicDatabasePage must expose Live Public Analytics tab",
+    );
+    assert.ok(
+      publicDbPageSrc.includes("/api/v1/public-db/analytics/export"),
+      "PublicDatabasePage must link to standalone CSV/JSON analytics exports",
+    );
+    assert.ok(publicDbPageSrc.includes("CC0-1.0"), "PublicDatabasePage must disclose CC0-1.0 analytics license");
+    assert.ok(
+      privacySrc.includes("Sec-GPC") && privacySrc.includes("k-anonymity"),
+      "PrivacyPage must disclose cookieless k-anonymity and GPC handling",
+    );
+    assert.ok(cookiesSrc.includes("strictly cookieless"), "CookiesPage must disclose cookieless first-party analytics");
   });
 });

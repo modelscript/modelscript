@@ -20,6 +20,7 @@ import type {
   SpaceVisibility,
   SpaceWorkflowRunRecord,
 } from "../init/index.js";
+import type { SpaceEcoCommentRecord, SpaceIssueWithSourceRecord } from "../repositories/space.js";
 import { LibraryDatabaseModerationFacade } from "./moderation-safety.js";
 
 export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerationFacade {
@@ -213,7 +214,12 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
 
   getSpaceMessages(
     channelId: string,
-    opts?: { limit?: number | undefined; parentMessageId?: string | null | undefined },
+    opts?: {
+      limit?: number | undefined;
+      parentMessageId?: string | null | undefined;
+      before?: string | undefined;
+      after?: string | undefined;
+    },
   ): SpaceMessageRecord[] {
     return this.spaces.getSpaceMessages(channelId, opts);
   }
@@ -251,6 +257,24 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
 
   getSpaceEcoProposals(spaceId: string): SpaceEcoProposalRecord[] {
     return this.spaces.getSpaceEcoProposals(spaceId);
+  }
+
+  getSpaceEcoProposalById(spaceId: string, ecoId: string): SpaceEcoProposalRecord | null {
+    return this.spaces.getSpaceEcoProposalById(spaceId, ecoId);
+  }
+
+  getSpaceEcoComments(spaceId: string, ecoId: string): SpaceEcoCommentRecord[] {
+    return this.spaces.getSpaceEcoComments(spaceId, ecoId);
+  }
+
+  addSpaceEcoComment(
+    spaceId: string,
+    ecoId: string,
+    authorId: number,
+    authorUsername: string | null,
+    body: string,
+  ): SpaceEcoCommentRecord {
+    return this.spaces.addSpaceEcoComment(spaceId, ecoId, authorId, authorUsername, body);
   }
 
   createSpaceEcoProposal(params: {
@@ -297,6 +321,7 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
     }[];
     totalAdditions: number;
     totalDeletions: number;
+    isSyntheticFallback: boolean;
   } | null {
     return this.spaces.getSpaceEcoDiff(spaceId, ecoId);
   }
@@ -384,6 +409,7 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
       packageDependency?: string | undefined;
       variantOverrides?: Record<string, unknown> | undefined;
     }[];
+    isSyntheticFallback: boolean;
   } | null {
     return this.spaces.getSpaceEcoBom(spaceId, ecoId);
   }
@@ -408,14 +434,14 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
     return this.spaces.mergeSpaceEcoProposal(params);
   }
 
-  getSpaceIssues(spaceId: string): SpaceIssueRecord[] {
+  getSpaceIssues(spaceId: string): SpaceIssueWithSourceRecord[] {
     return this.spaces.getSpaceIssues(spaceId);
   }
 
   getSpaceIssueById(
     spaceId: string,
     issueIdOrNum: string | number,
-  ): (SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] }) | null {
+  ): (SpaceIssueWithSourceRecord & { comments: SpaceIssueCommentRecord[] }) | null {
     return this.spaces.getSpaceIssueById(spaceId, issueIdOrNum);
   }
 
@@ -428,7 +454,11 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
     impactedModels?: string[] | undefined;
     labels?: string[] | undefined;
     linkedPrNumber?: number | null | undefined;
-  }): SpaceIssueRecord {
+    sourceType?: string | undefined;
+    sourceRefId?: string | null | undefined;
+    sourceUrl?: string | null | undefined;
+    sourceExcerpt?: string | null | undefined;
+  }): SpaceIssueWithSourceRecord {
     return this.spaces.createSpaceIssue(params);
   }
 
@@ -440,7 +470,7 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
     description?: string | undefined;
     severity?: "minor" | "standard" | "major" | "safety_critical" | undefined;
     linkedPrNumber?: number | null | undefined;
-  }): SpaceIssueRecord | null {
+  }): SpaceIssueWithSourceRecord | null {
     return this.spaces.updateSpaceIssue(params);
   }
 
@@ -470,6 +500,7 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
   autocompleteSpaceEntities(
     spaceId: string,
     query: string,
+    includePrivate?: boolean,
   ): {
     kind: "doc" | "channel" | "eco" | "member";
     id: string;
@@ -477,7 +508,7 @@ export abstract class LibraryDatabaseSpacesFacade extends LibraryDatabaseModerat
     reference: string;
     subtitle: string;
   }[] {
-    return this.spaces.autocompleteSpaceEntities(spaceId, query);
+    return this.spaces.autocompleteSpaceEntities(spaceId, query, includePrivate);
   }
 
   getUserChatSidebarTree(userId: number): {

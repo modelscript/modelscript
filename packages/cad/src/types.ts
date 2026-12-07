@@ -49,8 +49,22 @@ export enum SolidKind {
   TaggedPatch = "tagged_patch",
   Fillet = "fillet",
   Chamfer = "chamfer",
+  Shell = "shell",
+  OffsetFace = "offset_face",
+  DeleteFaces = "delete_faces",
   Extrusion = "extrusion",
   Revolve = "revolve",
+  Sweep = "sweep",
+  Loft = "loft",
+  LinearPattern = "linear_pattern",
+  CircularPattern = "circular_pattern",
+  Hole = "hole",
+  Mirror = "mirror",
+  Draft = "draft",
+  SheetMetalBase = "sheet_metal_base",
+  SheetMetalFlange = "sheet_metal_flange",
+  BoundarySurface = "boundary_surface",
+  Thicken = "thicken",
   Polyhedron = "polyhedron",
 }
 
@@ -214,6 +228,10 @@ export interface ExtrusionSolid {
   readonly height: number;
   readonly twist?: number | undefined;
   readonly scale?: number | undefined;
+  readonly mode?: "new" | "add" | "remove" | "intersect" | undefined;
+  readonly symmetric?: boolean | undefined;
+  readonly draftAngleDeg?: number | undefined;
+  readonly upToFace?: string | undefined;
   readonly sourceMetadata?: SolidSourceMetadata | undefined;
 }
 
@@ -332,6 +350,224 @@ export interface RevolveSolid {
   readonly sourceMetadata?: SolidSourceMetadata | undefined;
 }
 
+/** Hollowed thin-wall shell modifier node wrapping a child {@link Solid}. */
+export interface ShellSolid {
+  readonly kind: SolidKind.Shell;
+  readonly name: string;
+  readonly child: Solid;
+  readonly thickness: number;
+  readonly openFaces?: readonly string[] | undefined;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+/** Direct face push/pull offset modifier node wrapping a child {@link Solid}. */
+export interface OffsetFaceSolid {
+  readonly kind: SolidKind.OffsetFace;
+  readonly name: string;
+  readonly child: Solid;
+  readonly faces: readonly string[];
+  readonly distance: number;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+/** Direct B-Rep face removal / defeaturing node wrapping a child {@link Solid}. */
+export interface DeleteFacesSolid {
+  readonly kind: SolidKind.DeleteFaces;
+  readonly name: string;
+  readonly child: Solid;
+  readonly faces: readonly string[];
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+// ── Sub-Shape B-Rep Topology Descriptors ──────────────────────────────────
+
+/** Analytical surface classification for a topological B-Rep face. */
+export type BrepSurfaceKind = "plane" | "cylinder" | "cone" | "sphere" | "torus" | "bspline" | "unknown";
+
+/** Analytical curve classification for a topological B-Rep edge. */
+export type BrepEdgeCurveKind = "line" | "circle" | "arc" | "bspline" | "unknown";
+
+/** Dihedral edge convexity across the two incident B-Rep faces. */
+export type BrepEdgeConvexity = "convex" | "concave" | "tangent";
+
+/** Topological face descriptor linking a contiguous mesh region to its analytical surface properties. */
+export interface BrepFaceDescriptor {
+  readonly id: string;
+  readonly index: number;
+  readonly provenanceId?: string | undefined;
+  readonly surfaceKind: BrepSurfaceKind;
+  readonly triStart: number;
+  readonly triEnd: number;
+  readonly normal: Vec3;
+  readonly centroid: Vec3;
+  readonly area: number;
+  readonly radius?: number | undefined;
+  readonly axis?: Vec3 | undefined;
+}
+
+/** Topological edge descriptor representing a sharp crease or wire polyline between adjacent faces. */
+export interface BrepEdgeDescriptor {
+  readonly id: string;
+  readonly index: number;
+  readonly provenanceId?: string | undefined;
+  readonly curveKind: BrepEdgeCurveKind;
+  readonly convexity: BrepEdgeConvexity;
+  readonly adjacentFaces: readonly [string, string?];
+  readonly points: readonly Vec3[];
+  readonly length: number;
+  readonly tangentStart?: Vec3 | undefined;
+  readonly tangentEnd?: Vec3 | undefined;
+}
+
+/** Topological vertex descriptor at edge junctions. */
+export interface BrepVertexDescriptor {
+  readonly id: string;
+  readonly index: number;
+  readonly position: Vec3;
+  readonly adjacentEdges: readonly string[];
+}
+
+/** Indexed sub-shape topology attached to evaluated B-Rep and procedural meshes. */
+export interface BrepSubShapeTopology {
+  readonly featureId?: string | undefined;
+  readonly faces: readonly BrepFaceDescriptor[];
+  readonly edges: readonly BrepEdgeDescriptor[];
+  readonly vertices: readonly BrepVertexDescriptor[];
+  readonly faceIndexByTriangle?: Uint32Array | number[] | undefined;
+}
+
+/** 2D cross-section polygon swept along a 3D spine polyline. */
+export interface SweepSolid {
+  readonly kind: SolidKind.Sweep;
+  readonly name: string;
+  readonly profile: readonly (readonly [number, number])[];
+  readonly path: readonly Vec3[];
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+/** Planar 2D cross-section at elevation `z` for a multi-section loft. */
+export interface LoftSection {
+  readonly z: number;
+  readonly polygon: readonly (readonly [number, number])[];
+}
+
+/** Multi-section lofted solid interpolating between planar Z sections. */
+export interface LoftSolid {
+  readonly kind: SolidKind.Loft;
+  readonly name: string;
+  readonly sections: readonly LoftSection[];
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+/** Linear array pattern repeating a child solid along `axis`. */
+export interface LinearPatternSolid {
+  readonly kind: SolidKind.LinearPattern;
+  readonly name: string;
+  readonly child: Solid;
+  readonly axis: Vec3;
+  readonly spacing: number;
+  readonly count: number;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+/** Circular polar pattern repeating a child solid around `axis`. */
+export interface CircularPatternSolid {
+  readonly kind: SolidKind.CircularPattern;
+  readonly name: string;
+  readonly child: Solid;
+  readonly axis: Vec3;
+  readonly count: number;
+  readonly totalAngleDeg: number;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+/** Analytical mass, center of mass, and 3x3 inertia tensor computed from a closed solid. */
+export interface AnalyticalMassProperties {
+  readonly volume: number;
+  readonly surfaceArea: number;
+  readonly mass: number;
+  readonly density: number;
+  readonly centerOfMass: Vec3;
+  readonly inertiaTensor: readonly [Vec3, Vec3, Vec3];
+}
+
+export type HoleKind = "simple" | "counterbore" | "countersink" | "tapped";
+
+export interface HoleSolid {
+  readonly kind: SolidKind.Hole;
+  readonly name: string;
+  readonly child: Solid;
+  readonly holeKind: HoleKind;
+  readonly position: Vec3;
+  readonly axis: Vec3;
+  readonly diameter: number;
+  readonly depth: number;
+  readonly cboreDiameter?: number | undefined;
+  readonly cboreDepth?: number | undefined;
+  readonly csinkAngleDeg?: number | undefined;
+  readonly threadSpec?: string | undefined;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+export interface MirrorSolid {
+  readonly kind: SolidKind.Mirror;
+  readonly name: string;
+  readonly child: Solid;
+  readonly plane: "XY" | "XZ" | "YZ" | { readonly origin: Vec3; readonly normal: Vec3 };
+  readonly merge?: boolean | undefined;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+export interface DraftSolid {
+  readonly kind: SolidKind.Draft;
+  readonly name: string;
+  readonly child: Solid;
+  readonly faces: readonly string[];
+  readonly pullDirection: Vec3;
+  readonly angleDeg: number;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+export interface SheetMetalBaseSolid {
+  readonly kind: SolidKind.SheetMetalBase;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly thickness: number;
+  readonly kFactor?: number | undefined;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+export interface SheetMetalFlangeSolid {
+  readonly kind: SolidKind.SheetMetalFlange;
+  readonly name: string;
+  readonly child: Solid;
+  readonly side: "north" | "south" | "east" | "west";
+  readonly length: number;
+  readonly angleDeg: number;
+  readonly bendRadius: number;
+  readonly thickness: number;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+export interface BoundarySurfaceSolid {
+  readonly kind: SolidKind.BoundarySurface;
+  readonly name: string;
+  readonly uCurve0: readonly Vec3[];
+  readonly uCurve1: readonly Vec3[];
+  readonly vCurve0: readonly Vec3[];
+  readonly vCurve1: readonly Vec3[];
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
+export interface ThickenSolid {
+  readonly kind: SolidKind.Thicken;
+  readonly name: string;
+  readonly child: Solid;
+  readonly thickness: number;
+  readonly sourceMetadata?: SolidSourceMetadata | undefined;
+}
+
 /** A node in the constructive solid geometry tree. */
 export type Solid =
   | BoxSolid
@@ -340,12 +576,26 @@ export type Solid =
   | TorusSolid
   | ExtrusionSolid
   | RevolveSolid
+  | SweepSolid
+  | LoftSolid
+  | LinearPatternSolid
+  | CircularPatternSolid
+  | HoleSolid
+  | MirrorSolid
+  | DraftSolid
+  | SheetMetalBaseSolid
+  | SheetMetalFlangeSolid
+  | BoundarySurfaceSolid
+  | ThickenSolid
   | PolyhedronSolid
   | TransformSolid
   | BooleanSolid
   | TaggedPatchSolid
   | FilletSolid
-  | ChamferSolid;
+  | ChamferSolid
+  | ShellSolid
+  | OffsetFaceSolid
+  | DeleteFacesSolid;
 
 // ── Assembly ─────────────────────────────────────────────────────────────
 

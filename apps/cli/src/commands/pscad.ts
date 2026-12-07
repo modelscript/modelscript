@@ -43,6 +43,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 
+import { CliError } from "../util/cli-error.js";
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
 import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
@@ -191,14 +192,18 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
     }
 
     if (files.length === 0) {
-      console.error("Error: Please provide at least one PSCAD project file (.pscx, .pslx).");
-      process.exit(1);
+      throw new CliError("Error: Please provide at least one PSCAD project file (.pscx, .pslx).", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     const firstFilePath = path.resolve(process.cwd(), files[0]!);
     if (!fs.existsSync(firstFilePath)) {
-      console.error(`Error: File not found: ${firstFilePath}`);
-      process.exit(1);
+      throw new CliError(`Error: File not found: ${firstFilePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     if (action === "extract") {
@@ -224,8 +229,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
     if (action === "build-fmu") {
       const componentName = args["component"] as string | undefined;
       if (!componentName) {
-        console.error("Error: 'build-fmu' requires --component=<Name>");
-        process.exit(1);
+        throw new CliError("Error: 'build-fmu' requires --component=<Name>", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const outFmu = path.resolve(process.cwd(), (args["out"] as string | undefined) ?? `${componentName}.fmu`);
       const bytes = buildFmuFromLibraryPackage(firstFilePath, componentName, outFmu);
@@ -268,8 +275,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
           fs.writeFileSync(`${base}.dat`, c.dat, "utf-8");
           console.log(`✓ Converted PSCAD .psout to COMTRADE: ${base}.cfg and ${base}.dat`);
         } else {
-          console.error(`Error: Unsupported output format for .psout: ${outArg}. Please use .csv or .cfg`);
-          process.exit(1);
+          throw new CliError(`Error: Unsupported output format for .psout: ${outArg}. Please use .csv or .cfg`, {
+            exitCode: 1,
+            code: "INVALID_FORMAT",
+          });
         }
       } else {
         // Inspect Mode: print formatted summary
@@ -378,7 +387,7 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
 
         console.log(`\nFound ${diags.length} diagnostic(s).`);
         if (hasErrorDiagnostics(diags)) {
-          process.exit(1);
+          process.exitCode = 1;
         }
         break;
       }
@@ -395,13 +404,17 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
 
       case "diff": {
         if (files.length < 2) {
-          console.error("Error: 'diff' requires two PSCAD project files: msx pscad diff <fileA> <fileB>");
-          process.exit(1);
+          throw new CliError("Error: 'diff' requires two PSCAD project files: msx pscad diff <fileA> <fileB>", {
+            exitCode: 1,
+            code: "INVALID_ARGUMENTS",
+          });
         }
         const secondFilePath = path.resolve(process.cwd(), files[1]!);
         if (!fs.existsSync(secondFilePath)) {
-          console.error(`Error: Second file not found: ${secondFilePath}`);
-          process.exit(1);
+          throw new CliError(`Error: Second file not found: ${secondFilePath}`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+          });
         }
         const xmlContent2 = fs.readFileSync(secondFilePath, "utf-8");
         const project2 = parsePscx(xmlContent2);
@@ -551,10 +564,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
           }
         }
         if (!iIbr || iIbr.length === 0 || iIbr.every((v) => v === 0)) {
-          console.error(
+          throw new CliError(
             `Error: IEEE 2800 verification failed — no non-zero measured IBR POI branch current waveform (iIbr) for bus '${targetPoiBus}'. Synthetic current fallbacks are disabled.`,
+            { exitCode: 1, code: "VERIFICATION_FAILED" },
           );
-          process.exit(1);
         }
 
         // Compute retained voltage during fault window [0.05s, 0.20s] from EMT simulation
@@ -595,7 +608,7 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
           });
         }
         if (report.overallStatus === "FAIL") {
-          process.exit(1);
+          process.exitCode = 1;
         }
         break;
       }
@@ -664,8 +677,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
       }
 
       default:
-        console.error(`Unknown action: ${action}`);
-        process.exit(1);
+        throw new CliError(`Unknown action: ${action}`, {
+          exitCode: 1,
+          code: "INVALID_ACTION",
+        });
     }
   },
 };

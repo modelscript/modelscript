@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -15,41 +14,42 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createValidZip(name: string, version: string): Buffer {
-  const zip = new AdmZip();
+async function createValidZip(name: string, version: string): Promise<Buffer> {
   const pkgJson = {
     name,
     version,
     description: "Scoped package test",
     author: "Bob Engineer",
   };
-  zip.addFile("package.json", Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8"));
-  zip.addFile("model.sysml", Buffer.from("package System {}", "utf-8"));
-  return zip.toBuffer();
+  return createZipBuffer([
+    { name: "package.json", data: Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8") },
+    { name: "model.sysml", data: Buffer.from("package System {}", "utf-8") },
+  ]);
 }
 
-function createMaliciousZipWithEnv(): Buffer {
-  const zip = new AdmZip();
+async function createMaliciousZipWithEnv(): Promise<Buffer> {
   const pkgJson = {
     name: "@bob/leak",
     version: "1.0.0",
     description: "Leaky package",
   };
-  zip.addFile("package.json", Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8"));
-  zip.addFile(".env", Buffer.from("DATABASE_URL=postgres://secret@localhost/db\nAPI_KEY=xyz", "utf-8"));
-  return zip.toBuffer();
+  return createZipBuffer([
+    { name: "package.json", data: Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8") },
+    { name: ".env", data: Buffer.from("DATABASE_URL=postgres://secret@localhost/db\nAPI_KEY=xyz", "utf-8") },
+  ]);
 }
 
-function createMaliciousZipWithGit(): Buffer {
-  const zip = new AdmZip();
+async function createMaliciousZipWithGit(): Promise<Buffer> {
   const pkgJson = {
     name: "@bob/leak-git",
     version: "1.0.0",
   };
-  zip.addFile("package.json", Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8"));
-  zip.addFile(".git/HEAD", Buffer.from("ref: refs/heads/main\n", "utf-8"));
-  return zip.toBuffer();
+  return createZipBuffer([
+    { name: "package.json", data: Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8") },
+    { name: ".git/HEAD", data: Buffer.from("ref: refs/heads/main\n", "utf-8") },
+  ]);
 }
 
 test("Scoped Package Routes & Ingestion Hardening", async (t) => {
@@ -82,7 +82,7 @@ test("Scoped Package Routes & Ingestion Hardening", async (t) => {
   const version = "1.0.0";
 
   await t.test("Rejects package containing sensitive .env credential files", async () => {
-    const leakZip = createMaliciousZipWithEnv();
+    const leakZip = await createMaliciousZipWithEnv();
     const res = await request(app)
       .post("/api/v1/libraries/@bob/leak/1.0.0")
       .set("Authorization", `Bearer ${bobToken}`)
@@ -93,7 +93,7 @@ test("Scoped Package Routes & Ingestion Hardening", async (t) => {
   });
 
   await t.test("Rejects package containing .git repository metadata", async () => {
-    const gitZip = createMaliciousZipWithGit();
+    const gitZip = await createMaliciousZipWithGit();
     const res = await request(app)
       .post("/api/v1/libraries/@bob/leak-git/1.0.0")
       .set("Authorization", `Bearer ${bobToken}`)
@@ -104,7 +104,7 @@ test("Scoped Package Routes & Ingestion Hardening", async (t) => {
   });
 
   await t.test("Publishes valid scoped package with custom dist-tag", async () => {
-    const validZip = createValidZip(scopedName, version);
+    const validZip = await createValidZip(scopedName, version);
     const res = await request(app)
       .post(`/api/v1/libraries/${scopedName}/${version}?tag=beta`)
       .set("Authorization", `Bearer ${bobToken}`)

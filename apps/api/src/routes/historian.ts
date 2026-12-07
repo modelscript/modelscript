@@ -7,6 +7,7 @@ import type { Pool } from "pg";
 import { requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import {
   getCosimSessionForHistorian,
   getCosimSessionOwnerForHistorian,
@@ -430,7 +431,7 @@ export function historianRouter(pool: Pool | null, mqttClient?: CosimMqttClient 
         })
         .catch((err: unknown) => {
           activeReplayers.delete(replayId);
-          console.error("[Historian] Replay error:", err);
+          logger.error("[Historian] Replay error", { error: err });
         });
 
       send(200, { ok: true, replayId, sessionId, speedFactor: safeSpeedFactor, state: replayer.state });

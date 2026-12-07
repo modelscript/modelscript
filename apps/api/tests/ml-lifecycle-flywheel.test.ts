@@ -181,7 +181,9 @@ test("End-to-End AI / Geometry / WAM Lifecycle Flywheel across all 6 categories"
       .set("Authorization", `Bearer ${adminToken}`)
       .send({})
       .expect(200);
-    assert.equal(dispatchRes.body.run.status, "running");
+    assert.equal(dispatchRes.body.run.status, "queued");
+    assert.equal(dispatchRes.body.dryRun, true);
+    assert.equal(dispatchRes.body.dispatched, false);
     assert.equal(dispatchRes.body.dispatchPlan.mode, "slurm-sbatch");
     assert.match(dispatchRes.body.dispatchPlan.cliCommand, /--export-targets mlc-webgpu,gguf,onnx,peft/);
   });

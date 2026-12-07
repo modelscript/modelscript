@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import type { LibraryDatabase } from "./database.js";
 import type { HpcUsageMetrics } from "./services/hpc/hpc-types.js";
 import type { LibraryStorage } from "./storage.js";
+import { logger } from "./util/logger.js";
 
 export type JobStatus = "pending" | "processing" | "completed" | "failed";
 
@@ -222,7 +223,7 @@ export class JobQueue extends EventEmitter {
     }
 
     if (this.#runningChildProcesses.size > 0) {
-      console.log(`[JobQueue] Killing ${this.#runningChildProcesses.size} running child process(es)...`);
+      logger.info(`[JobQueue] Killing ${this.#runningChildProcesses.size} running child process(es)...`);
       for (const child of this.#runningChildProcesses) {
         try {
           child.kill("SIGTERM");
@@ -298,7 +299,7 @@ export class JobQueue extends EventEmitter {
 
       const retryOnOom = options?.retryOnOom ?? true;
       if (isOom && retryOnOom && !data["skipSvg"]) {
-        console.warn(`[JobQueue] Job "${key}" failed due to OOM. Retrying once in degraded mode (skipSvg: true)...`);
+        logger.warn(`[JobQueue] Job "${key}" failed due to OOM. Retrying once in degraded mode (skipSvg: true)...`);
         this.appendLog(
           key,
           `[JobQueue] Warning: Out of Memory detected. Retrying job in degraded mode (skipping SVG generation)...`,
@@ -380,7 +381,7 @@ export class JobQueue extends EventEmitter {
 
       const triggerTimeout = () => {
         const totalDurationSecs = Math.round((Date.now() - startedAt) / 1000);
-        console.error(`[JobQueue] Job "${key}" timed out after ${totalDurationSecs}s. Terminating...`);
+        logger.error(`[JobQueue] Job "${key}" timed out after ${totalDurationSecs}s. Terminating...`);
         this.appendLog(key, `[JobQueue] Job execution timed out after ${totalDurationSecs}s.`);
         try {
           child.kill("SIGTERM");
@@ -438,7 +439,7 @@ export class JobQueue extends EventEmitter {
         if (inactivityTimer) clearTimeout(inactivityTimer);
         inactivityTimer = setTimeout(() => {
           const secs = Math.round(inactivityTimeoutMs / 1000);
-          console.error(`[JobQueue] Job "${key}" stalled: no output or IPC progress for ${secs}s. Aborting...`);
+          logger.error(`[JobQueue] Job "${key}" stalled: no output or IPC progress for ${secs}s. Aborting...`);
           this.appendLog(key, `[JobQueue] Job stalled: no progress or logs received for ${secs}s.`);
           try {
             child.kill("SIGTERM");
@@ -580,7 +581,7 @@ export class JobQueue extends EventEmitter {
     const freeMemMb = this.#getAvailableMemoryMb();
     if (freeMemMb < 200 && this.#queue.length > 0 && this.#activeCount === 0) {
       if (!this.#memoryBackoffTimer) {
-        console.warn(
+        logger.warn(
           `[JobQueue] Critically low host memory (${freeMemMb}MB available). Waiting 3s before starting next job...`,
         );
         this.#memoryBackoffTimer = setTimeout(() => {
@@ -611,7 +612,7 @@ export class JobQueue extends EventEmitter {
       try {
         this.emit(`status:${job.key}`, { status: "processing" });
       } catch (emitErr) {
-        console.error(`[JobQueue] Error emitting status for "${job.key}":`, emitErr);
+        logger.error(`[JobQueue] Error emitting status for "${job.key}":`, emitErr);
       }
 
       try {
@@ -623,19 +624,19 @@ export class JobQueue extends EventEmitter {
         try {
           this.emit(`status:${job.key}`, { status: "completed" });
         } catch (emitErr) {
-          console.error(`[JobQueue] Error emitting completed status for "${job.key}":`, emitErr);
+          logger.error(`[JobQueue] Error emitting completed status for "${job.key}":`, emitErr);
         }
       } catch (err) {
         if (this.#generation !== gen) return;
         const message = err instanceof Error ? err.message : "Unknown error";
-        console.error(`Job "${job.key}" failed: ${message}`);
+        logger.error(`Job "${job.key}" failed: ${message}`);
         const updatedStatus = this.#status.get(job.key) || { status: "pending" as JobStatus };
         this.#status.set(job.key, { ...updatedStatus, status: "failed", error: message });
         this.#terminalTimestamps.set(job.key, Date.now());
         try {
           this.emit(`status:${job.key}`, { status: "failed", error: message });
         } catch (emitErr) {
-          console.error(`[JobQueue] Error emitting failed status for "${job.key}":`, emitErr);
+          logger.error(`[JobQueue] Error emitting failed status for "${job.key}":`, emitErr);
         }
       }
     } finally {
@@ -727,7 +728,7 @@ export async function reconcilePendingJobs(
       }
     }
   } catch (err) {
-    console.warn("[JobQueue] Error scanning database packages during boot reconciliation:", err);
+    logger.warn("[JobQueue] Error scanning database packages during boot reconciliation:", err);
   }
 
   try {
@@ -737,7 +738,7 @@ export async function reconcilePendingJobs(
       }
     }
   } catch (err) {
-    console.warn("[JobQueue] Error scanning storage packages during boot reconciliation:", err);
+    logger.warn("[JobQueue] Error scanning storage packages during boot reconciliation:", err);
   }
 
   const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
@@ -792,7 +793,7 @@ export async function reconcilePendingJobs(
       );
       result.enqueued.push(jobKey);
     } catch (err) {
-      console.warn(`[JobQueue] Failed to reconcile pending job for "${jobKey}":`, err);
+      logger.warn(`[JobQueue] Failed to reconcile pending job for "${jobKey}":`, err);
       result.skipped++;
     }
   }

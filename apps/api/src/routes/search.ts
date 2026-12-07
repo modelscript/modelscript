@@ -64,8 +64,52 @@ const SEARCH_COMPLETIONS_RESPONSE_SCHEMA = {
         additionalProperties: true,
       },
     },
+    wikiArticles: {
+      type: "array",
+      required: true,
+      items: {
+        type: "object",
+        properties: {
+          slug: { type: "string", required: true },
+          title: { type: "string", required: true },
+          domain: { type: "string", required: true },
+          tier: { type: "string", required: true },
+        },
+        additionalProperties: true,
+      },
+    },
+    qaThreads: {
+      type: "array",
+      required: true,
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+          title: { type: "string", required: true },
+          domain: { type: "string", required: true },
+          status: { type: "string", required: true },
+          upvotes: { type: "number", required: true },
+        },
+        additionalProperties: true,
+      },
+    },
   },
 } as const;
+
+interface WikiArticleCompletion {
+  slug: string;
+  title: string;
+  domain: string;
+  tier: string;
+}
+
+interface QaThreadCompletion {
+  id: string;
+  title: string;
+  domain: string;
+  status: string;
+  upvotes: number;
+}
 
 interface SearchCompletionsPayload {
   topics: Array<{ id: number; display_name: string; current_score: number }>;
@@ -85,6 +129,111 @@ interface SearchCompletionsPayload {
     description?: string | null | undefined;
     avatar_url?: string | null | undefined;
   }>;
+  wikiArticles: WikiArticleCompletion[];
+  qaThreads: QaThreadCompletion[];
+}
+
+function escapeSqlLike(input: string): string {
+  return input.replace(/([%_\\])/g, "\\$1");
+}
+
+function tokenizeSearchQuery(rawQuery: string): string[] {
+  return rawQuery
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/^#/, ""))
+    .filter(Boolean)
+    .slice(0, 10);
+}
+
+function searchWikiArticles(database: LibraryDatabase, rawQuery: string, limit: number): WikiArticleCompletion[] {
+  const tokens = tokenizeSearchQuery(rawQuery);
+  if (tokens.length === 0) return [];
+
+  try {
+    const escapedTokens = tokens.map((tok) => escapeSqlLike(tok.toLowerCase()));
+    const primary = escapedTokens[0]!;
+    const prefix = `${primary}%`;
+    const clauses = escapedTokens
+      .map(
+        () =>
+          `(LOWER(slug) LIKE ? ESCAPE '\\' OR LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(summary, '')) LIKE ? ESCAPE '\\' OR LOWER(domain) LIKE ? ESCAPE '\\')`,
+      )
+      .join(" AND ");
+    const params = escapedTokens.flatMap((tok) => [`%${tok}%`, `%${tok}%`, `%${tok}%`, `%${tok}%`]);
+
+    const rows = database.db
+      .prepare(
+        `SELECT slug, title, domain, tier
+         FROM wiki_articles
+         WHERE ${clauses}
+         ORDER BY
+           CASE
+             WHEN LOWER(slug) = ? OR LOWER(title) = ? THEN 2
+             WHEN LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(slug) LIKE ? ESCAPE '\\' THEN 1
+             ELSE 0
+           END DESC,
+           updated_at DESC
+         LIMIT ?`,
+      )
+      .all(...params, tokens[0]!.toLowerCase(), tokens[0]!.toLowerCase(), prefix, prefix, limit) as Array<
+      Record<string, unknown>
+    >;
+
+    return rows.map((row) => ({
+      slug: String(row["slug"] ?? ""),
+      title: String(row["title"] ?? ""),
+      domain: String(row["domain"] ?? "general"),
+      tier: String(row["tier"] ?? "draft"),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function searchQaThreads(database: LibraryDatabase, rawQuery: string, limit: number): QaThreadCompletion[] {
+  const tokens = tokenizeSearchQuery(rawQuery);
+  if (tokens.length === 0) return [];
+
+  try {
+    const escapedTokens = tokens.map((tok) => escapeSqlLike(tok.toLowerCase()));
+    const primary = escapedTokens[0]!;
+    const prefix = `${primary}%`;
+    const clauses = escapedTokens
+      .map(
+        () =>
+          `(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(body_md) LIKE ? ESCAPE '\\' OR LOWER(domain) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(wiki_slug, '')) LIKE ? ESCAPE '\\')`,
+      )
+      .join(" AND ");
+    const params = escapedTokens.flatMap((tok) => [`%${tok}%`, `%${tok}%`, `%${tok}%`, `%${tok}%`]);
+
+    const rows = database.db
+      .prepare(
+        `SELECT id, title, domain, status, upvotes
+         FROM qa_threads
+         WHERE ${clauses}
+         ORDER BY
+           CASE
+             WHEN LOWER(title) = ? THEN 2
+             WHEN LOWER(title) LIKE ? ESCAPE '\\' THEN 1
+             ELSE 0
+           END DESC,
+           upvotes DESC,
+           updated_at DESC
+         LIMIT ?`,
+      )
+      .all(...params, tokens[0]!.toLowerCase(), prefix, limit) as Array<Record<string, unknown>>;
+
+    return rows.map((row) => ({
+      id: String(row["id"] ?? ""),
+      title: String(row["title"] ?? ""),
+      domain: String(row["domain"] ?? "general"),
+      status: String(row["status"] ?? "open"),
+      upvotes: Number(row["upvotes"] ?? 0),
+    }));
+  } catch {
+    return [];
+  }
 }
 
 export function searchRouter(database: LibraryDatabase): Router {
@@ -121,13 +270,23 @@ export function searchRouter(database: LibraryDatabase): Router {
       const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 50) : 3;
 
       if (!q || typeof q !== "string") {
-        send(200, { topics: [], users: [], packages: [], repositories: [] });
+        send(200, { topics: [], users: [], packages: [], repositories: [], wikiArticles: [], qaThreads: [] });
         return;
       }
 
       try {
-        const results = database.globalSearch(q.slice(0, 200), limit) as SearchCompletionsPayload;
-        send(200, results);
+        const safeQuery = q.slice(0, 200);
+        const results = database.globalSearch(safeQuery, limit) as Omit<
+          SearchCompletionsPayload,
+          "wikiArticles" | "qaThreads"
+        >;
+        const wikiArticles = searchWikiArticles(database, safeQuery, limit);
+        const qaThreads = searchQaThreads(database, safeQuery, limit);
+        send(200, {
+          ...results,
+          wikiArticles,
+          qaThreads,
+        });
       } catch {
         res.status(500).json({ error: "Search failed" });
       }

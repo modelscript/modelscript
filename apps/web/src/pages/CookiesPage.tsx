@@ -258,7 +258,8 @@ export default function CookiesPage() {
             </>
           )}{" "}
           You can manage or clear cookies and browser storage at any time through your browser settings or via the live
-          storage inspector below. Contact: <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
+          storage inspector below. First-party page view analytics are strictly cookieless (no analytics cookies or
+          persistent device identifiers are set). Contact: <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
         </p>
       </LegalSection>
 

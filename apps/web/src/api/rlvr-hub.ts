@@ -168,6 +168,29 @@ export interface RlvrBenchmarksResponse {
   tasks: RlvrBenchmarkTask[];
 }
 
+export interface RlvrLeaderboardEntry {
+  envId: string;
+  modelId: string;
+  seed: number;
+  turns: number;
+  reward: number;
+  hardPass: boolean;
+  certified: boolean;
+  certificate: RlvrVerificationCertificate;
+  timestampMs: number;
+}
+
+export interface RlvrLeaderboardFilter {
+  envId?: string;
+  certifiedOnly?: boolean;
+  limit?: number;
+}
+
+export interface RlvrLeaderboardResponse {
+  leaderboard: RlvrLeaderboardEntry[];
+  total: number;
+}
+
 export class RlvrHubApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -404,4 +427,53 @@ export async function fetchRlvrBenchmarks(
   }
 
   return { total: 0, tasks: [] };
+}
+
+/**
+ * Fetch certified RLVR leaderboard entries from `GET /api/v1/rlvr/leaderboard`.
+ */
+export async function fetchRlvrLeaderboard(
+  filter: RlvrLeaderboardFilter = {},
+  baseUrl = "",
+  signal?: AbortSignal,
+): Promise<RlvrLeaderboardResponse> {
+  const params = new URLSearchParams();
+  if (typeof filter.envId === "string" && filter.envId.trim().length > 0) {
+    params.set("envId", filter.envId.trim());
+  }
+  if (filter.certifiedOnly === true) {
+    params.set("certifiedOnly", "true");
+  }
+  if (typeof filter.limit === "number" && Number.isFinite(filter.limit) && filter.limit >= 0) {
+    params.set("limit", String(Math.trunc(filter.limit)));
+  }
+
+  const query = params.toString();
+  const path = query ? `/api/v1/rlvr/leaderboard?${query}` : "/api/v1/rlvr/leaderboard";
+
+  const raw = await requestRlvrJson<unknown>(buildRlvrUrl(path, baseUrl), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    ...(signal ? { signal } : {}),
+  });
+
+  if (Array.isArray(raw)) {
+    const leaderboard = raw as RlvrLeaderboardEntry[];
+    return { leaderboard, total: leaderboard.length };
+  }
+
+  if (typeof raw === "object" && raw !== null) {
+    const rec = raw as Record<string, unknown>;
+    const leaderboard = Array.isArray(rec.leaderboard)
+      ? (rec.leaderboard as RlvrLeaderboardEntry[])
+      : Array.isArray(rec.entries)
+        ? (rec.entries as RlvrLeaderboardEntry[])
+        : Array.isArray(rec.items)
+          ? (rec.items as RlvrLeaderboardEntry[])
+          : [];
+    const total = typeof rec.total === "number" && Number.isFinite(rec.total) ? rec.total : leaderboard.length;
+    return { leaderboard, total };
+  }
+
+  return { leaderboard: [], total: 0 };
 }

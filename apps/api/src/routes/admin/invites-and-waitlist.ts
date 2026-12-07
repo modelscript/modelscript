@@ -5,6 +5,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, moderatorAuth, staffAuth, type AdminRouteContext } from "./admin-helpers.js";
@@ -108,7 +109,7 @@ export function createInvitesAndWaitlistRouter({ database }: AdminRouteContext):
         const invites = database.listInstanceInvites();
         send(200, { invites, count: invites.length });
       } catch (err: unknown) {
-        console.error("[AdminInvites] GET /admin/invites error:", err);
+        logger.error("[AdminInvites] GET /admin/invites error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list instance invites") });
       }
     },
@@ -249,7 +250,7 @@ export function createInvitesAndWaitlistRouter({ database }: AdminRouteContext):
 
         send(200, { success: true, id });
       } catch (err: unknown) {
-        console.error("[AdminInvites] DELETE /admin/invites/:id error:", err);
+        logger.error("[AdminInvites] DELETE /admin/invites/:id error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to revoke invite") });
       }
     },
@@ -306,7 +307,7 @@ export function createInvitesAndWaitlistRouter({ database }: AdminRouteContext):
 
         send(200, { submissions, count: submissions.length });
       } catch (err: unknown) {
-        console.error("[AdminInvites] GET /admin/waitlist error:", err);
+        logger.error("[AdminInvites] GET /admin/waitlist error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch waitlist") });
       }
     },
@@ -384,7 +385,7 @@ export function createInvitesAndWaitlistRouter({ database }: AdminRouteContext):
           inviteCode: result.inviteCode,
         });
       } catch (err: unknown) {
-        console.error("[AdminInvites] POST /admin/waitlist/:id/approve error:", err);
+        logger.error("[AdminInvites] POST /admin/waitlist/:id/approve error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to approve waitlist submission") });
       }
     },
@@ -451,7 +452,7 @@ export function createInvitesAndWaitlistRouter({ database }: AdminRouteContext):
 
         send(200, { success: true, id, ...(reason ? { reason } : {}) });
       } catch (err: unknown) {
-        console.error("[AdminInvites] POST /admin/waitlist/:id/reject error:", err);
+        logger.error("[AdminInvites] POST /admin/waitlist/:id/reject error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to reject waitlist submission") });
       }
     },

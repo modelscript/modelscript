@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { buildGatekeeperPackageFromInput } from "../src/commands/gatekeeper-package.js";
+import { buildGatekeeperPackageFromInput } from "../src/lib/gatekeeper-package.js";
 
 const SAMPLE_RAW = `0, 100.00, 33, 0, 0, 60.00 / PSS/E-33.0 SAMPLE
 TEST PLANT

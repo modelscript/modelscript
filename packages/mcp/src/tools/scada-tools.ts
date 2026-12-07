@@ -14,7 +14,7 @@ import {
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage } from "./shared.js";
+import { getErrorMessage, jsonToolResult } from "./shared.js";
 
 /**
  * Registers Dual-Mode Electric Verified Cognitive SCADA MCP tools.
@@ -44,25 +44,14 @@ export function registerScadaTools(server: McpServer, _ctx: ServerContext): void
           cgmesXml: args.cgmesXml,
           gridModel,
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  substationName: out.substationName,
-                  tagCount: out.tags.length,
-                  daeBindingCount: out.daeBindings.length,
-                  topology: out.topology,
-                  diagnostics: out.diagnostics,
-                  sldSvgPreview: out.sld.svg.slice(0, 2000),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          substationName: out.substationName,
+          tagCount: out.tags.length,
+          daeBindingCount: out.daeBindings.length,
+          topology: out.topology,
+          diagnostics: out.diagnostics,
+          sldSvgPreview: out.sld.svg.slice(0, 2000),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `scada_compile_electric error: ${getErrorMessage(err)}` }],
@@ -109,9 +98,7 @@ export function registerScadaTools(server: McpServer, _ctx: ServerContext): void
           source: "COPILOT",
         };
         const verdict = shield.verifyCommand(cmd, topo);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(verdict, null, 2) }],
-        };
+        return jsonToolResult(verdict as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `scada_verify_command error: ${getErrorMessage(err)}` }],
@@ -136,9 +123,7 @@ export function registerScadaTools(server: McpServer, _ctx: ServerContext): void
         const shield = new ElectricSafetyShield({ useFullAcPowerFlow: true });
         const copilot = new ElectricZonotopeCopilot();
         const card = copilot.draftVerifiedSwitchingCard(args.goal, steps, topo, shield);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(card, null, 2) }],
-        };
+        return jsonToolResult(card as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `scada_draft_switching_card error: ${getErrorMessage(err)}` }],
@@ -161,9 +146,7 @@ export function registerScadaTools(server: McpServer, _ctx: ServerContext): void
       try {
         const topo = JSON.parse(args.gridModelJson) as ElectricTopologyModel;
         const res = evaluateFastWhatIfSurrogate(topo, args.genId, args.deltaPMw, args.horizonSteps ?? 6);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
-        };
+        return jsonToolResult(res as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `scada_what_if_surrogate error: ${getErrorMessage(err)}` }],

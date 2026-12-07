@@ -26,12 +26,41 @@ import {
   type SbolConstructInput,
   type SbolVisualDiagramResult,
 } from "@modelscript/diagram";
+import {
+  createOmexBundle,
+  parseOmexManifestXml,
+  parsePetabProblem,
+  validateOmexBundle,
+  validatePetabProblem,
+} from "@modelscript/exchange";
+import {
+  estimateJobackProperties,
+  runDynamicFba,
+  solvePHFlash,
+  solvePSFlash,
+  solvePTFlash,
+  solveVLLEFlash,
+  type DfbaConfig,
+  type FlashComponent,
+  type PTFlashOptions,
+  type ThermalFlashComponent,
+  type ThermalFlashOptions,
+  type VLLEFlashOptions,
+} from "@modelscript/simulate";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/browser.js";
 import { getNonce } from "./utils/nonce.js";
 import { BaseWebviewPanel } from "./webview/base-panel.js";
 
-export type BioChemStudioMode = "dexpi-pid" | "sbol-sbgn" | "metabolic-flux" | "jcamp-spectrum";
+export type BioChemStudioMode =
+  | "dexpi-pid"
+  | "sbol-sbgn"
+  | "metabolic-flux"
+  | "jcamp-spectrum"
+  | "thermo-flash"
+  | "joback-properties"
+  | "fed-batch-dfba"
+  | "standards-validation";
 export type SbolSbgnSubMode = "both" | "sbol" | "sbgn";
 export type JcampYDisplayMode = "native" | "absorbance" | "transmittance";
 
@@ -109,8 +138,67 @@ export interface BioChemStudioJcampState {
   readonly cspSource?: string | undefined;
 }
 
+export type BioChemFlashMode = "PT" | "PH" | "PS" | "VLLE";
+export type BioChemFlashModel = "PR" | "SRK" | "NRTL" | "Wilson" | "ideal" | "UNIQUAC" | "UNIFAC";
+
+export interface BioChemStudioFlashState {
+  readonly mode: "thermo-flash";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly theme?: "dark" | "light" | undefined;
+  readonly flashMode: BioChemFlashMode;
+  readonly model: BioChemFlashModel;
+  readonly T: number;
+  readonly P: number;
+  readonly targetEnthalpy?: number | undefined;
+  readonly targetEntropy?: number | undefined;
+  readonly feedZ: readonly number[];
+  readonly components: readonly ThermalFlashComponent[];
+  readonly extraOptions?: Record<string, unknown> | undefined;
+  readonly nonce?: string | undefined;
+  readonly cspSource?: string | undefined;
+}
+
+export interface BioChemStudioJobackState {
+  readonly mode: "joback-properties";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly theme?: "dark" | "light" | undefined;
+  readonly smiles: string;
+  readonly nonce?: string | undefined;
+  readonly cspSource?: string | undefined;
+}
+
+export interface BioChemStudioDfbaState {
+  readonly mode: "fed-batch-dfba";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly theme?: "dark" | "light" | undefined;
+  readonly config: DfbaConfig;
+  readonly nonce?: string | undefined;
+  readonly cspSource?: string | undefined;
+}
+
+export interface BioChemStudioValidationState {
+  readonly mode: "standards-validation";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly theme?: "dark" | "light" | undefined;
+  readonly standard: "omex" | "petab";
+  readonly source: string;
+  readonly nonce?: string | undefined;
+  readonly cspSource?: string | undefined;
+}
+
 export type BioChemStudioState =
-  BioChemStudioDexpiState | BioChemStudioSbolSbgnState | BioChemStudioMetabolicState | BioChemStudioJcampState;
+  | BioChemStudioDexpiState
+  | BioChemStudioSbolSbgnState
+  | BioChemStudioMetabolicState
+  | BioChemStudioJcampState
+  | BioChemStudioFlashState
+  | BioChemStudioJobackState
+  | BioChemStudioDfbaState
+  | BioChemStudioValidationState;
 
 interface Palette {
   bg: string;
@@ -202,6 +290,30 @@ function getModeMetadata(mode: BioChemStudioMode): {
         label: "JCAMP Spectrum",
         standard: "JCAMP-DX XY Spectroscopy",
         description: "Absorbance & Transmittance Spectral Plotter with Peak Annotation",
+      };
+    case "thermo-flash":
+      return {
+        label: "Thermo Flash",
+        standard: "PT / PH / PS / VLLE",
+        description: "Multiphase Vapor-Liquid & Liquid-Liquid Equilibrium Flash Solver",
+      };
+    case "joback-properties":
+      return {
+        label: "Joback Props",
+        standard: "Joback Group Contribution",
+        description: "SMILES Normal Boiling Point, Critical Properties & Ideal-Gas Cp Estimation",
+      };
+    case "fed-batch-dfba":
+      return {
+        label: "Fed-Batch dFBA",
+        standard: "Dynamic FBA ODE",
+        description: "Coupled Bioreactor ODE & Flux Balance Analysis Trajectory Simulator",
+      };
+    case "standards-validation":
+      return {
+        label: "OMEX / PEtab",
+        standard: "COMBINE OMEX & PEtab",
+        description: "Systems Biology Archive Manifest & Parameter Estimation Specification Validator",
       };
   }
 }
@@ -940,9 +1052,308 @@ function renderJcampModeBody(
 
 /**
  * Pure headless HTML renderer for the BioChem Studio Webview Panel.
- * Supports all 4 live modes (`dexpi-pid`, `sbol-sbgn`, `metabolic-flux`, `jcamp-spectrum`)
+ * Supports all 8 live modes (`dexpi-pid`, `sbol-sbgn`, `metabolic-flux`, `jcamp-spectrum`,
+ * `thermo-flash`, `joback-properties`, `fed-batch-dfba`, `standards-validation`)
  * without requiring a VS Code extension host.
  */
+function renderFlashModeBody(state: BioChemStudioFlashState): {
+  metricsHtml: string;
+  controlsHtml: string;
+  bodyHtml: string;
+} {
+  const controlsHtml = `<div class="subcontrols tool-form">
+    <label class="tool-field">Mode
+      <select id="flash-mode" class="tool-input">
+        ${(["PT", "PH", "PS", "VLLE"] as const)
+          .map((m) => `<option value="${m}" ${state.flashMode === m ? "selected" : ""}>${m}</option>`)
+          .join("")}
+      </select>
+    </label>
+    <label class="tool-field">Model
+      <select id="flash-model" class="tool-input">
+        ${(["PR", "SRK", "NRTL", "Wilson", "ideal", "UNIQUAC", "UNIFAC"] as const)
+          .map((m) => `<option value="${m}" ${state.model === m ? "selected" : ""}>${m}</option>`)
+          .join("")}
+      </select>
+    </label>
+    <label class="tool-field">T (K)
+      <input id="flash-t" class="tool-input" type="number" value="${escapeHtml(String(state.T))}" />
+    </label>
+    <label class="tool-field">P (Pa)
+      <input id="flash-p" class="tool-input" type="number" value="${escapeHtml(String(state.P))}" />
+    </label>
+    <button type="button" class="pill-btn is-active" id="run-flash-btn">Solve Flash</button>
+  </div>`;
+
+  try {
+    const opts = { ...(state.extraOptions ?? {}), model: state.model };
+    const feedZ = [...state.feedZ];
+    if (state.flashMode === "PT") {
+      const res = solvePTFlash(
+        state.components as readonly FlashComponent[],
+        feedZ,
+        state.T,
+        state.P,
+        opts as PTFlashOptions,
+      );
+      const metricsHtml = `<section class="metrics-row">
+        <div class="metric-card"><div class="metric-label">Phase</div><div class="metric-value">${escapeHtml(res.phase)}</div></div>
+        <div class="metric-card"><div class="metric-label">Vapor Fraction</div><div class="metric-value">${res.vaporFraction.toFixed(4)}</div></div>
+        <div class="metric-card"><div class="metric-label">Converged</div><div class="metric-value">${res.converged ? "Yes" : "No"} (${res.iterations})</div></div>
+      </section>`;
+      const rows = state.components
+        .map(
+          (c, i) =>
+            `<tr><td>${escapeHtml(c.name ?? `C${i + 1}`)}</td><td class="mono">${(res.x[i] ?? 0).toFixed(4)}</td><td class="mono">${(res.y[i] ?? 0).toFixed(4)}</td><td class="mono">${(res.K[i] ?? 0).toFixed(4)}</td></tr>`,
+        )
+        .join("");
+      return {
+        metricsHtml,
+        controlsHtml,
+        bodyHtml: `<section class="section-card"><h2 class="section-title">Phase Equilibrium Composition</h2><table><thead><tr><th>Component</th><th>Liquid x</th><th>Vapor y</th><th>K-value</th></tr></thead><tbody>${rows}</tbody></table></section>`,
+      };
+    }
+    if (state.flashMode === "PH" || state.flashMode === "PS") {
+      const target = state.flashMode === "PH" ? (state.targetEnthalpy ?? -12000) : (state.targetEntropy ?? 0);
+      const res =
+        state.flashMode === "PH"
+          ? solvePHFlash(state.components, feedZ, target, state.P, opts as ThermalFlashOptions)
+          : solvePSFlash(state.components, feedZ, target, state.P, opts as ThermalFlashOptions);
+      const metricsHtml = `<section class="metrics-row">
+        <div class="metric-card"><div class="metric-label">Phase</div><div class="metric-value">${escapeHtml(res.phase)}</div></div>
+        <div class="metric-card"><div class="metric-label">Equilibrium T</div><div class="metric-value">${res.T.toFixed(2)} K</div></div>
+        <div class="metric-card"><div class="metric-label">Vapor Fraction</div><div class="metric-value">${res.vaporFraction.toFixed(4)}</div></div>
+        <div class="metric-card"><div class="metric-label">Converged</div><div class="metric-value">${res.converged ? "Yes" : "No"}</div></div>
+      </section>`;
+      const rows = state.components
+        .map(
+          (c, i) =>
+            `<tr><td>${escapeHtml(c.name ?? `C${i + 1}`)}</td><td class="mono">${(res.x[i] ?? 0).toFixed(4)}</td><td class="mono">${(res.y[i] ?? 0).toFixed(4)}</td><td class="mono">${(res.K[i] ?? 0).toFixed(4)}</td></tr>`,
+        )
+        .join("");
+      return {
+        metricsHtml,
+        controlsHtml,
+        bodyHtml: `<section class="section-card"><h2 class="section-title">${escapeHtml(state.flashMode)} Thermal Flash Result</h2><table><thead><tr><th>Component</th><th>Liquid x</th><th>Vapor y</th><th>K-value</th></tr></thead><tbody>${rows}</tbody></table></section>`,
+      };
+    }
+    const res = solveVLLEFlash(
+      state.components as readonly FlashComponent[],
+      feedZ,
+      state.T,
+      state.P,
+      opts as VLLEFlashOptions,
+    );
+    const metricsHtml = `<section class="metrics-row">
+      <div class="metric-card"><div class="metric-label">Phase</div><div class="metric-value">${escapeHtml(res.phase)}</div></div>
+      <div class="metric-card"><div class="metric-label">Vapor</div><div class="metric-value">${res.vaporFraction.toFixed(4)}</div></div>
+      <div class="metric-card"><div class="metric-label">L1 / L2</div><div class="metric-value">${res.liquid1Fraction.toFixed(3)} / ${res.liquid2Fraction.toFixed(3)}</div></div>
+    </section>`;
+    const rows = state.components
+      .map(
+        (c, i) =>
+          `<tr><td>${escapeHtml(c.name ?? `C${i + 1}`)}</td><td class="mono">${(res.x1[i] ?? 0).toFixed(4)}</td><td class="mono">${(res.x2[i] ?? 0).toFixed(4)}</td><td class="mono">${(res.y[i] ?? 0).toFixed(4)}</td></tr>`,
+      )
+      .join("");
+    return {
+      metricsHtml,
+      controlsHtml,
+      bodyHtml: `<section class="section-card"><h2 class="section-title">Three-Phase VLLE Composition</h2><table><thead><tr><th>Component</th><th>x1</th><th>x2</th><th>y</th></tr></thead><tbody>${rows}</tbody></table></section>`,
+    };
+  } catch (err) {
+    return {
+      metricsHtml: "",
+      controlsHtml,
+      bodyHtml: `<section class="section-card error-box">${escapeHtml(err instanceof Error ? err.message : String(err))}</section>`,
+    };
+  }
+}
+
+function renderJobackModeBody(state: BioChemStudioJobackState): {
+  metricsHtml: string;
+  controlsHtml: string;
+  bodyHtml: string;
+} {
+  const controlsHtml = `<div class="subcontrols tool-form">
+    <label class="tool-field">SMILES
+      <input id="joback-smiles" class="tool-input" type="text" value="${escapeHtml(state.smiles)}" />
+    </label>
+    <button type="button" class="pill-btn is-active" id="run-joback-btn">Estimate Properties</button>
+  </div>`;
+  try {
+    const props = estimateJobackProperties(state.smiles);
+    const cp298 =
+      props.cpCoeffs[0] +
+      props.cpCoeffs[1] * 298.15 +
+      props.cpCoeffs[2] * 298.15 ** 2 +
+      props.cpCoeffs[3] * 298.15 ** 3;
+    const metricsHtml = `<section class="metrics-row">
+      <div class="metric-card"><div class="metric-label">Normal BP (Tb)</div><div class="metric-value">${props.Tb.toFixed(2)} K</div></div>
+      <div class="metric-card"><div class="metric-label">Critical T (Tc)</div><div class="metric-value">${props.Tc.toFixed(2)} K</div></div>
+      <div class="metric-card"><div class="metric-label">Critical P (Pc)</div><div class="metric-value">${(props.Pc / 1e5).toFixed(2)} bar</div></div>
+      <div class="metric-card"><div class="metric-label">Acentric ω</div><div class="metric-value">${props.omega.toFixed(4)}</div></div>
+      <div class="metric-card"><div class="metric-label">Cp (298 K)</div><div class="metric-value">${cp298.toFixed(2)} J/mol·K</div></div>
+    </section>`;
+    const groupRows = Object.entries(props.groups)
+      .map(([grp, cnt]) => `<tr><td class="mono">${escapeHtml(grp)}</td><td class="mono">${cnt}</td></tr>`)
+      .join("");
+    return {
+      metricsHtml,
+      controlsHtml,
+      bodyHtml: `<section class="section-card"><h2 class="section-title">Joback Functional Group Contributions</h2><table><thead><tr><th>Group</th><th>Count</th></tr></thead><tbody>${groupRows}</tbody></table></section>`,
+    };
+  } catch (err) {
+    return {
+      metricsHtml: "",
+      controlsHtml,
+      bodyHtml: `<section class="section-card error-box">${escapeHtml(err instanceof Error ? err.message : String(err))}</section>`,
+    };
+  }
+}
+
+function renderDfbaModeBody(
+  state: BioChemStudioDfbaState,
+  palette: Palette,
+): {
+  metricsHtml: string;
+  controlsHtml: string;
+  bodyHtml: string;
+} {
+  const controlsHtml = `<div class="subcontrols tool-form">
+    <label class="tool-field">Horizon tEnd (h)
+      <input id="dfba-tend" class="tool-input" type="number" step="0.5" value="${escapeHtml(String(state.config.tEnd))}" />
+    </label>
+    <label class="tool-field">Step dt (h)
+      <input id="dfba-dt" class="tool-input" type="number" step="0.05" value="${escapeHtml(String(state.config.dt))}" />
+    </label>
+    <label class="tool-field">Feed Rate (L/h)
+      <input id="dfba-feed" class="tool-input" type="number" step="0.01" value="${escapeHtml(String(state.config.feedRate ?? 0))}" />
+    </label>
+    <button type="button" class="pill-btn is-active" id="run-dfba-btn">Run Fed-Batch dFBA</button>
+  </div>`;
+  try {
+    const res = runDynamicFba(state.config);
+    const n = res.times.length;
+    const last = Math.max(0, n - 1);
+    const glc = res.metabolites["glucose"] ?? [];
+    const etoh = res.metabolites["ethanol"] ?? [];
+    const maxT = Math.max(1e-6, res.times[last] ?? 1);
+    const maxY = Math.max(1e-6, ...res.biomass, ...glc, ...etoh, ...res.volume);
+    const W = 560;
+    const H = 200;
+    const pad = 28;
+    const poly = (vals: readonly number[]) =>
+      vals
+        .map((v, i) => {
+          const x = pad + ((res.times[i] ?? 0) / maxT) * (W - pad * 2);
+          const y = H - pad - (v / maxY) * (H - pad * 2);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(" ");
+    const metricsHtml = `<section class="metrics-row">
+      <div class="metric-card"><div class="metric-label">Final Biomass</div><div class="metric-value">${(res.biomass[last] ?? 0).toFixed(3)} g/L</div></div>
+      <div class="metric-card"><div class="metric-label">Final Glucose</div><div class="metric-value">${(glc[last] ?? 0).toFixed(3)} mM</div></div>
+      <div class="metric-card"><div class="metric-label">Final Ethanol</div><div class="metric-value">${(etoh[last] ?? 0).toFixed(3)} mM</div></div>
+      <div class="metric-card"><div class="metric-label">Feasible Steps</div><div class="metric-value">${res.feasibleSteps} / ${n}</div></div>
+    </section>`;
+    const svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Fed-Batch dFBA Trajectories">
+      <line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${palette.border}" stroke-width="1" />
+      <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H - pad}" stroke="${palette.border}" stroke-width="1" />
+      <polyline fill="none" stroke="${palette.emerald}" stroke-width="2" points="${poly(res.biomass)}" />
+      <polyline fill="none" stroke="${palette.accent}" stroke-width="2" points="${poly(glc)}" />
+      <polyline fill="none" stroke="${palette.amber}" stroke-width="2" points="${poly(etoh)}" />
+    </svg>`;
+    return {
+      metricsHtml,
+      controlsHtml,
+      bodyHtml: `<section class="section-card"><h2 class="section-title">Bioreactor Fed-Batch Trajectories</h2><div class="diagram-stage" data-diagram="fed-batch-dfba">${svg}</div></section>`,
+    };
+  } catch (err) {
+    return {
+      metricsHtml: "",
+      controlsHtml,
+      bodyHtml: `<section class="section-card error-box">${escapeHtml(err instanceof Error ? err.message : String(err))}</section>`,
+    };
+  }
+}
+
+function renderValidationModeBody(state: BioChemStudioValidationState): {
+  metricsHtml: string;
+  controlsHtml: string;
+  bodyHtml: string;
+} {
+  const controlsHtml = `<div class="subcontrols tool-form">
+    <label class="tool-field">Standard
+      <select id="val-standard" class="tool-input">
+        <option value="omex" ${state.standard === "omex" ? "selected" : ""}>COMBINE OMEX</option>
+        <option value="petab" ${state.standard === "petab" ? "selected" : ""}>PEtab Problem</option>
+      </select>
+    </label>
+    <button type="button" class="pill-btn is-active" id="run-validation-btn">Validate Specification</button>
+  </div>`;
+  try {
+    let valid = false;
+    let summary = "";
+    let issues: ReadonlyArray<{ severity: string; code: string; message: string }> = [];
+    if (state.standard === "omex") {
+      const entries = parseOmexManifestXml(state.source);
+      const bundle = createOmexBundle(
+        entries.map((e) => ({
+          location: e.location,
+          format: e.format,
+          ...(e.master !== undefined ? { master: e.master } : {}),
+          content: e.location.endsWith(".xml") ? "<sbml/>" : undefined,
+        })),
+      );
+      bundle.manifestXml = state.source;
+      bundle.files["manifest.xml"] = state.source;
+      const res = validateOmexBundle(bundle);
+      valid = res.valid;
+      summary = `${bundle.manifest.length} entries`;
+      issues = res.issues;
+    } else {
+      const problem = parsePetabProblem({
+        yaml: state.source,
+        parametersTsv:
+          "parameterId\tparameterScale\tlowerBound\tupperBound\tnominalValue\testimate\nk_cat\tlog10\t0.01\t100.0\t1.5\t1",
+        conditionsTsv: "conditionId\tconditionName\tS0\ncond_low\tLow\t1.0",
+        observablesTsv:
+          "observableId\tobservableFormula\tobservableTransformation\tnoiseFormula\tnoiseDistribution\nobs_P\tP\tlin\t0.05\tnormal",
+        measurementsTsv: "observableId\tsimulationConditionId\ttime\tmeasurement\nobs_P\tcond_low\t0\t0.0",
+      });
+      const res = validatePetabProblem(problem);
+      valid = res.valid;
+      summary = `${problem.parameters.length} params · ${problem.measurements.length} meas`;
+      issues = res.issues;
+    }
+    const metricsHtml = `<section class="metrics-row">
+      <div class="metric-card"><div class="metric-label">Status</div><div class="metric-value">${valid ? "Valid" : "Invalid"}</div></div>
+      <div class="metric-card"><div class="metric-label">Summary</div><div class="metric-value">${escapeHtml(summary)}</div></div>
+      <div class="metric-card"><div class="metric-label">Issues</div><div class="metric-value">${issues.length}</div></div>
+    </section>`;
+    const issueRows =
+      issues.length > 0
+        ? issues
+            .map(
+              (iss) =>
+                `<tr><td class="mono">${escapeHtml(iss.code)}</td><td>${escapeHtml(iss.severity)}</td><td>${escapeHtml(iss.message)}</td></tr>`,
+            )
+            .join("")
+        : `<tr><td colspan="3" class="empty-cell">No specification errors or warnings detected.</td></tr>`;
+    return {
+      metricsHtml,
+      controlsHtml,
+      bodyHtml: `<section class="section-card"><h2 class="section-title">Specification Source</h2><textarea id="val-source" class="tool-textarea" rows="5">${escapeHtml(state.source)}</textarea></section><section class="section-card"><h2 class="section-title">Diagnostics</h2><table><thead><tr><th>Code</th><th>Severity</th><th>Message</th></tr></thead><tbody>${issueRows}</tbody></table></section>`,
+    };
+  } catch (err) {
+    return {
+      metricsHtml: "",
+      controlsHtml,
+      bodyHtml: `<section class="section-card"><textarea id="val-source" class="tool-textarea" rows="5">${escapeHtml(state.source)}</textarea></section><section class="section-card error-box">${escapeHtml(err instanceof Error ? err.message : String(err))}</section>`,
+    };
+  }
+}
+
 export function renderBioChemStudioHtml(state: BioChemStudioState): string {
   const theme: "dark" | "light" = state.theme === "light" ? "light" : "dark";
   const palette = getPalette(theme);
@@ -976,9 +1387,33 @@ export function renderBioChemStudioHtml(state: BioChemStudioState): string {
     const rendered = renderMetabolicFluxModeBody(state, theme);
     metricsHtml = rendered.metricsHtml;
     bodyHtml = rendered.bodyHtml;
-  } else {
+  } else if (state.mode === "jcamp-spectrum") {
     defaultTitle = state.spectrum.title ?? state.spectrum.sampleName ?? "JCAMP-DX Spectrum";
     const rendered = renderJcampModeBody(state, theme);
+    metricsHtml = rendered.metricsHtml;
+    controlsHtml = rendered.controlsHtml;
+    bodyHtml = rendered.bodyHtml;
+  } else if (state.mode === "thermo-flash") {
+    defaultTitle = `${state.flashMode} Flash (${state.model})`;
+    const rendered = renderFlashModeBody(state);
+    metricsHtml = rendered.metricsHtml;
+    controlsHtml = rendered.controlsHtml;
+    bodyHtml = rendered.bodyHtml;
+  } else if (state.mode === "joback-properties") {
+    defaultTitle = `Joback Properties — ${state.smiles}`;
+    const rendered = renderJobackModeBody(state);
+    metricsHtml = rendered.metricsHtml;
+    controlsHtml = rendered.controlsHtml;
+    bodyHtml = rendered.bodyHtml;
+  } else if (state.mode === "fed-batch-dfba") {
+    defaultTitle = "Fed-Batch Dynamic FBA";
+    const rendered = renderDfbaModeBody(state, palette);
+    metricsHtml = rendered.metricsHtml;
+    controlsHtml = rendered.controlsHtml;
+    bodyHtml = rendered.bodyHtml;
+  } else {
+    defaultTitle = state.standard === "omex" ? "COMBINE OMEX Validator" : "PEtab Problem Validator";
+    const rendered = renderValidationModeBody(state);
     metricsHtml = rendered.metricsHtml;
     controlsHtml = rendered.controlsHtml;
     bodyHtml = rendered.bodyHtml;
@@ -987,7 +1422,16 @@ export function renderBioChemStudioHtml(state: BioChemStudioState): string {
   const pageTitle = state.title ?? defaultTitle;
   const subtitle = state.subtitle ?? modeMeta.description;
 
-  const modes: BioChemStudioMode[] = ["dexpi-pid", "sbol-sbgn", "metabolic-flux", "jcamp-spectrum"];
+  const modes: BioChemStudioMode[] = [
+    "dexpi-pid",
+    "sbol-sbgn",
+    "metabolic-flux",
+    "jcamp-spectrum",
+    "thermo-flash",
+    "joback-properties",
+    "fed-batch-dfba",
+    "standards-validation",
+  ];
   const modeTabsHtml = modes
     .map((m) => {
       const meta = getModeMetadata(m);
@@ -1203,6 +1647,34 @@ export function renderBioChemStudioHtml(state: BioChemStudioState): string {
       padding: 16px;
       font-style: italic;
     }
+    .tool-form {
+      align-items: flex-end;
+    }
+    .tool-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      color: ${palette.muted};
+    }
+    .tool-input, .tool-textarea {
+      background: ${palette.surface};
+      color: ${palette.fg};
+      border: 1px solid ${palette.border};
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 12px;
+    }
+    .tool-textarea {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .error-box {
+      color: ${palette.rose};
+      border-color: ${palette.rose};
+      font-size: 12px;
+    }
   </style>
 </head>
 <body class="biochem-studio theme-${theme}" data-mode="${escapeHtml(state.mode)}" data-standard="${escapeHtml(modeMeta.standard)}">
@@ -1252,6 +1724,47 @@ export function renderBioChemStudioHtml(state: BioChemStudioState): string {
         var rev = target.getAttribute("data-jcamp-reverse");
         if (rev !== null) {
           vscode.postMessage({ command: "toggleReverseX", reverseX: rev === "true" });
+          return;
+        }
+        if (target.id === "run-flash-btn") {
+          var fm = document.getElementById("flash-mode");
+          var fmod = document.getElementById("flash-model");
+          var ft = document.getElementById("flash-t");
+          var fp = document.getElementById("flash-p");
+          vscode.postMessage({
+            command: "runFlash",
+            flashMode: fm ? fm.value : "PT",
+            model: fmod ? fmod.value : "PR",
+            T: ft ? Number(ft.value) : 350,
+            P: fp ? Number(fp.value) : 220000,
+          });
+          return;
+        }
+        if (target.id === "run-joback-btn") {
+          var js = document.getElementById("joback-smiles");
+          vscode.postMessage({ command: "runJoback", smiles: js ? js.value : "CCO" });
+          return;
+        }
+        if (target.id === "run-dfba-btn") {
+          var dtend = document.getElementById("dfba-tend");
+          var ddt = document.getElementById("dfba-dt");
+          var dfeed = document.getElementById("dfba-feed");
+          vscode.postMessage({
+            command: "runDfba",
+            tEnd: dtend ? Number(dtend.value) : 4.0,
+            dt: ddt ? Number(ddt.value) : 0.2,
+            feedRate: dfeed ? Number(dfeed.value) : 0.05,
+          });
+          return;
+        }
+        if (target.id === "run-validation-btn") {
+          var vs = document.getElementById("val-standard");
+          var vsrc = document.getElementById("val-source");
+          vscode.postMessage({
+            command: "runValidation",
+            standard: vs ? vs.value : "omex",
+            source: vsrc ? vsrc.value : "",
+          });
         }
       });
     })();
@@ -1394,6 +1907,65 @@ function createSampleJcampSpectrum(): JcampSpectrumInput {
   };
 }
 
+function createSampleFlashState(theme: "dark" | "light"): BioChemStudioFlashState {
+  return {
+    mode: "thermo-flash",
+    theme,
+    flashMode: "PT",
+    model: "PR",
+    T: 350,
+    P: 220_000,
+    feedZ: [0.5, 0.5],
+    components: [
+      { name: "nC5", Tc: 469.7, Pc: 3.37e6, omega: 0.251, cpCoeffs: [26.6, 0.34, -1.2e-4, 0] },
+      { name: "nC6", Tc: 507.6, Pc: 3.025e6, omega: 0.301, cpCoeffs: [31.2, 0.41, -1.5e-4, 0] },
+    ],
+  };
+}
+
+function createSampleDfbaConfig(): DfbaConfig {
+  return {
+    stoichiometry: [
+      [-1, -2, -1],
+      [0, 1, -1],
+    ],
+    lowerBounds: [-10, 0, 0],
+    upperBounds: [0, 5, 10],
+    objective: [0, 1, 0],
+    biomassFluxIndex: 1,
+    initialBiomass: 0.5,
+    initialVolume: 1.0,
+    feedRate: 0.05,
+    metabolites: [
+      {
+        name: "glucose",
+        exchangeFluxIndex: 0,
+        initialConcentration: 10.0,
+        feedConcentration: 20.0,
+        vmax: 3.0,
+        km: 0.5,
+        isSubstrate: true,
+      },
+      {
+        name: "ethanol",
+        exchangeFluxIndex: 2,
+        initialConcentration: 0.0,
+        isSubstrate: false,
+      },
+    ],
+    tEnd: 4.0,
+    dt: 0.2,
+  };
+}
+
+const DEFAULT_OMEX_MANIFEST_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<omexManifest xmlns="http://identifiers.org/combine.specifications/omex-manifest">',
+  '  <content location="." format="https://identifiers.org/combine.specifications/omex"/>',
+  '  <content location="./model.xml" format="https://identifiers.org/combine.specifications/sbml" master="true"/>',
+  "</omexManifest>",
+].join("\n");
+
 function isBioChemStudioState(val: unknown): val is BioChemStudioState {
   if (!val || typeof val !== "object") return false;
   const candidate = val as { mode?: unknown };
@@ -1401,7 +1973,11 @@ function isBioChemStudioState(val: unknown): val is BioChemStudioState {
     candidate.mode === "dexpi-pid" ||
     candidate.mode === "sbol-sbgn" ||
     candidate.mode === "metabolic-flux" ||
-    candidate.mode === "jcamp-spectrum"
+    candidate.mode === "jcamp-spectrum" ||
+    candidate.mode === "thermo-flash" ||
+    candidate.mode === "joback-properties" ||
+    candidate.mode === "fed-batch-dfba" ||
+    candidate.mode === "standards-validation"
   );
 }
 
@@ -1474,6 +2050,41 @@ function inferStateFromDocument(
     };
   }
 
+  if (lang === "smiles" || lower.endsWith(".smi") || lower.endsWith(".smiles")) {
+    const firstSmiles =
+      text
+        .split(/\r?\n/)
+        .find((l) => l.trim() && !l.trim().startsWith("#"))
+        ?.trim()
+        .split(/\s+/)[0] ?? "CCO";
+    return {
+      mode: "joback-properties",
+      title: fileName,
+      theme,
+      smiles: firstSmiles,
+    };
+  }
+
+  if (text.includes("<omexManifest")) {
+    return {
+      mode: "standards-validation",
+      title: fileName,
+      theme,
+      standard: "omex",
+      source: text,
+    };
+  }
+
+  if (text.includes("parameter_file:") && text.includes("measurement_files:")) {
+    return {
+      mode: "standards-validation",
+      title: fileName,
+      theme,
+      standard: "petab",
+      source: text,
+    };
+  }
+
   return buildDefaultStateForMode(fallbackMode, theme);
 }
 
@@ -1495,6 +2106,14 @@ function buildDefaultStateForMode(mode: BioChemStudioMode, theme: "dark" | "ligh
     }
     case "jcamp-spectrum":
       return { mode: "jcamp-spectrum", theme, spectrum: createSampleJcampSpectrum() };
+    case "thermo-flash":
+      return createSampleFlashState(theme);
+    case "joback-properties":
+      return { mode: "joback-properties", theme, smiles: "CCO" };
+    case "fed-batch-dfba":
+      return { mode: "fed-batch-dfba", theme, config: createSampleDfbaConfig() };
+    case "standards-validation":
+      return { mode: "standards-validation", theme, standard: "omex", source: DEFAULT_OMEX_MANIFEST_XML };
   }
 }
 
@@ -1572,13 +2191,27 @@ export class BioChemStudioPanel extends BaseWebviewPanel {
         subMode?: SbolSbgnSubMode;
         yMode?: JcampYDisplayMode;
         reverseX?: boolean;
+        flashMode?: BioChemFlashMode;
+        model?: BioChemFlashModel;
+        T?: number;
+        P?: number;
+        smiles?: string;
+        tEnd?: number;
+        dt?: number;
+        feedRate?: number;
+        standard?: "omex" | "petab";
+        source?: string;
       }) => {
         if (
           msg.command === "setMode" &&
           (msg.mode === "dexpi-pid" ||
             msg.mode === "sbol-sbgn" ||
             msg.mode === "metabolic-flux" ||
-            msg.mode === "jcamp-spectrum")
+            msg.mode === "jcamp-spectrum" ||
+            msg.mode === "thermo-flash" ||
+            msg.mode === "joback-properties" ||
+            msg.mode === "fed-batch-dfba" ||
+            msg.mode === "standards-validation")
         ) {
           this._mode = msg.mode;
           this._explicitState = undefined;
@@ -1597,6 +2230,42 @@ export class BioChemStudioPanel extends BaseWebviewPanel {
           await this.update();
         } else if (msg.command === "toggleReverseX" && typeof msg.reverseX === "boolean") {
           this._jcampReverseX = msg.reverseX;
+          await this.update();
+        } else if (msg.command === "runFlash") {
+          const base = createSampleFlashState(resolveColorTheme());
+          this._mode = "thermo-flash";
+          this._explicitState = {
+            ...base,
+            flashMode: msg.flashMode ?? base.flashMode,
+            model: msg.model ?? base.model,
+            T: typeof msg.T === "number" && Number.isFinite(msg.T) ? msg.T : base.T,
+            P: typeof msg.P === "number" && Number.isFinite(msg.P) ? msg.P : base.P,
+          };
+          await this.update();
+        } else if (msg.command === "runJoback" && typeof msg.smiles === "string") {
+          this._mode = "joback-properties";
+          this._explicitState = { mode: "joback-properties", smiles: msg.smiles.trim() || "CCO" };
+          await this.update();
+        } else if (msg.command === "runDfba") {
+          const cfg = createSampleDfbaConfig();
+          this._mode = "fed-batch-dfba";
+          this._explicitState = {
+            mode: "fed-batch-dfba",
+            config: {
+              ...cfg,
+              tEnd: typeof msg.tEnd === "number" && Number.isFinite(msg.tEnd) ? msg.tEnd : cfg.tEnd,
+              dt: typeof msg.dt === "number" && Number.isFinite(msg.dt) && msg.dt > 0 ? msg.dt : cfg.dt,
+              feedRate: typeof msg.feedRate === "number" && Number.isFinite(msg.feedRate) ? msg.feedRate : cfg.feedRate,
+            },
+          };
+          await this.update();
+        } else if (msg.command === "runValidation") {
+          this._mode = "standards-validation";
+          this._explicitState = {
+            mode: "standards-validation",
+            standard: msg.standard === "petab" ? "petab" : "omex",
+            source: typeof msg.source === "string" && msg.source.trim() ? msg.source : DEFAULT_OMEX_MANIFEST_XML,
+          };
           await this.update();
         }
       },

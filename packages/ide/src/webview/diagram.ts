@@ -171,13 +171,11 @@ const diagramActionQueue = new DiagramActionQueue<WebviewDiagramAction>({
     vscode.postMessage({ type: "interactiveWrite", ...action });
   },
   onFlush: (actions) => {
-    console.log("[diagram.ts] posting diagram edits to host:", actions.length);
     vscode.postMessage({ type: "diagramEdit", actions });
   },
 });
 
 function enqueueDiagramAction(action: WebviewDiagramAction) {
-  console.log("[diagram.ts] enqueuing diagram action:", action.type, action);
   diagramActionQueue.enqueue(action);
 }
 

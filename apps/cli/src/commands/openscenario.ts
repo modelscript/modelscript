@@ -28,6 +28,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   hasErrorDiagnostics,
   resolveCliInputFiles,
@@ -115,8 +116,10 @@ function loadRoadNetwork(
       : path.resolve(path.dirname(scenarioAbsPath), candidate);
   if (!fs.existsSync(resolved)) {
     if (roadOption) {
-      console.error(`[openscenario] Road network file not found: ${resolved}`);
-      process.exit(1);
+      throw new CliError(`[openscenario] Road network file not found: ${resolved}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     return undefined;
   }
@@ -268,8 +271,11 @@ export const OpenScenarioCommand: CommandModule<Record<string, unknown>, Record<
           try {
             domains = rawParams.map(parseParamDomainSpec);
           } catch (err: unknown) {
-            console.error(`[openscenario] ${err instanceof Error ? err.message : String(err)}`);
-            process.exit(1);
+            throw new CliError(`[openscenario] ${err instanceof Error ? err.message : String(err)}`, {
+              exitCode: 1,
+              code: "INVALID_PARAM_DOMAIN",
+              cause: err,
+            });
           }
 
           const falsifyRes = falsifyScenario(doc, {
@@ -314,8 +320,11 @@ export const OpenScenarioCommand: CommandModule<Record<string, unknown>, Record<
               initialGapRange = parseRangeSpec(gapSpec, "--gap");
             }
           } catch (err: unknown) {
-            console.error(`[openscenario] ${err instanceof Error ? err.message : String(err)}`);
-            process.exit(1);
+            throw new CliError(`[openscenario] ${err instanceof Error ? err.message : String(err)}`, {
+              exitCode: 1,
+              code: "INVALID_RANGE_SPEC",
+              cause: err,
+            });
           }
 
           const proofRes = verifyOddReachability(doc, {

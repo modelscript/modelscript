@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -15,9 +14,9 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createMockZip(name: string, version: string): Buffer {
-  const zip = new AdmZip();
+async function createMockZip(name: string, version: string): Promise<Buffer> {
   const baseName = name.includes("/") ? name.split("/")[1] : name;
   const packageMo = `
 package ${baseName}
@@ -25,9 +24,11 @@ package ${baseName}
   parameter Real param1 = 42.0;
 end ${baseName};
   `.trim();
-  zip.addFile("package.mo", Buffer.from(packageMo, "utf-8"));
-  zip.addFile(`${baseName}/package.mo`, Buffer.from(packageMo, "utf-8"));
-  return zip.toBuffer();
+  const data = Buffer.from(packageMo, "utf-8");
+  return createZipBuffer([
+    { name: "package.mo", data },
+    { name: `${baseName}/package.mo`, data },
+  ]);
 }
 
 test("Organizations, Scoped Namespaces & Package Collaborators RBAC", async (t) => {
@@ -132,9 +133,9 @@ test("Organizations, Scoped Namespaces & Package Collaborators RBAC", async (t) 
 
   await t.test("Organization Scoped Publishing: Owners & Maintainers can publish, Contributors cannot", async () => {
     const pkgName = "@acme/turbopump";
-    const zip100 = createMockZip(pkgName, "1.0.0");
-    const zip110 = createMockZip(pkgName, "1.1.0");
-    const zip120 = createMockZip(pkgName, "1.2.0");
+    const zip100 = await createMockZip(pkgName, "1.0.0");
+    const zip110 = await createMockZip(pkgName, "1.1.0");
+    const zip120 = await createMockZip(pkgName, "1.2.0");
 
     // 1. Alice (owner) publishes @acme/turbopump@1.0.0
     await request(app)
@@ -158,7 +159,7 @@ test("Organizations, Scoped Namespaces & Package Collaborators RBAC", async (t) 
       .expect(403);
 
     // 4. Eve (non-member) cannot publish under @acme namespace
-    const eveZip = createMockZip("@acme/malicious", "1.0.0");
+    const eveZip = await createMockZip("@acme/malicious", "1.0.0");
     await request(app)
       .post(`/api/v1/libraries/@acme/malicious/1.0.0`)
       .set("Authorization", `Bearer ${eveToken}`)
@@ -168,8 +169,8 @@ test("Organizations, Scoped Namespaces & Package Collaborators RBAC", async (t) 
 
   await t.test("User-Scoped Publishing & Collaborators RBAC", async () => {
     const pkgName = "@alice/controller";
-    const zip100 = createMockZip(pkgName, "1.0.0");
-    const zip110 = createMockZip(pkgName, "1.1.0");
+    const zip100 = await createMockZip(pkgName, "1.0.0");
+    const zip110 = await createMockZip(pkgName, "1.1.0");
 
     // 1. Bob cannot publish to @alice namespace
     await request(app)
@@ -218,7 +219,7 @@ test("Organizations, Scoped Namespaces & Package Collaborators RBAC", async (t) 
       .expect(200);
 
     // 7. Bob can no longer publish 1.2.0
-    const zip120 = createMockZip(pkgName, "1.2.0");
+    const zip120 = await createMockZip(pkgName, "1.2.0");
     await request(app)
       .post(`/api/v1/libraries/@alice/controller/1.2.0`)
       .set("Authorization", `Bearer ${bobToken}`)

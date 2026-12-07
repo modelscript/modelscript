@@ -5,6 +5,7 @@ import {
   getOpenAiToolSchemas,
   getRlvrEnvSpec,
   listBenchmarkTasks,
+  listPhysicalAiRlvrEnvs,
   listRlvrEnvs,
   RlvrEnvironment,
   type RlvrAction,
@@ -14,6 +15,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ServerContext } from "../types.js";
+import { jsonToolResult, type JsonToolResult } from "./shared.js";
 
 const DEFAULT_MAX_EPISODES = 256;
 const DEFAULT_EPISODE_TTL_MS = 15 * 60 * 1000;
@@ -75,14 +77,11 @@ class RlvrEpisodeStore {
   }
 }
 
-function jsonResult(payload: unknown, isError = false) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-    ...(isError ? { isError: true } : {}),
-  };
+function jsonResult<T extends Record<string, unknown>>(payload: T, isError = false): JsonToolResult<T> {
+  return jsonToolResult(payload, isError);
 }
 
-function errorResult(message: string) {
+function errorResult(message: string): JsonToolResult<{ error: string }> {
   return jsonResult({ error: message }, true);
 }
 
@@ -176,16 +175,23 @@ export function registerRlvrTools(server: McpServer, _ctx: ServerContext): void 
 
   server.tool(
     "rlvr_list_envs",
-    "Lists all available RLVR environments (starter procedural families plus registered custom bundles).",
+    "Lists all available RLVR environments (starter procedural families, Physical AI MuJoCo-WASM environments, and registered custom bundles).",
     {
       dialect: z
         .string()
         .optional()
-        .describe("Optional engineering dialect filter (e.g., modelica, spice, scad, powergrid)"),
+        .describe("Optional engineering dialect filter (e.g., modelica, spice, scad, powergrid, mjcf)"),
     },
     async ({ dialect }) => {
-      const allEnvs = listRlvrEnvs();
-      const envs = dialect ? allEnvs.filter((env) => env.dialect === dialect) : allEnvs;
+      const merged = [...listRlvrEnvs()];
+      const seen = new Set(merged.map((e) => e.id));
+      for (const phys of listPhysicalAiRlvrEnvs()) {
+        if (!seen.has(phys.id)) {
+          merged.push(phys);
+          seen.add(phys.id);
+        }
+      }
+      const envs = dialect ? merged.filter((env) => env.dialect === dialect) : merged;
       return jsonResult({ count: envs.length, envs });
     },
   );

@@ -40,6 +40,7 @@ import {
   type WoodSpecies,
 } from "@modelscript/fiber";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 /**
@@ -257,8 +258,13 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
       case "color": {
         const strandNumber = Number(argv["strand"] ?? files[0] ?? 1);
         if (Number.isNaN(strandNumber) || strandNumber < 1) {
-          console.error("[fiber] Please provide a valid 1-based strand number (e.g. msx fiber color --strand 14).");
-          process.exit(1);
+          throw new CliError(
+            "[fiber] Please provide a valid 1-based strand number (e.g. msx fiber color --strand 14).",
+            {
+              exitCode: 1,
+              code: "INVALID_STRAND_NUMBER",
+            },
+          );
         }
 
         const assign = resolveStrandColor(strandNumber);
@@ -277,8 +283,10 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
       case "otdr-fault": {
         const distanceMeters = Number(argv["distance"]);
         if (!distanceMeters || distanceMeters <= 0) {
-          console.error("[fiber] Please specify optical distance in meters via --distance <meters>.");
-          process.exit(1);
+          throw new CliError("[fiber] Please specify optical distance in meters via --distance <meters>.", {
+            exitCode: 1,
+            code: "MISSING_DISTANCE",
+          });
         }
 
         const inputs = resolveCliInputFiles(files, {
@@ -292,8 +300,10 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
 
         const firstCable = Array.from(parsed.cables.values())[0] as FiberCableSpan | undefined;
         if (!firstCable) {
-          console.error("[fiber] No cable spans found in provided network file.");
-          process.exit(1);
+          throw new CliError("[fiber] No cable spans found in provided network file.", {
+            exitCode: 1,
+            code: "NO_CABLE_SPANS",
+          });
         }
 
         const enclosures = Array.from(parsed.nodes.values()) as FiberStructureNode[];
@@ -425,15 +435,20 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
             for (const node of network.nodes.values()) {
               samplePoints.push(node.coordinates);
             }
-          } catch {
-            console.error("[fiber] Failed to parse input file as GeoJSON or Fiber GIS.");
-            process.exit(1);
+          } catch (err) {
+            throw new CliError("[fiber] Failed to parse input file as GeoJSON or Fiber GIS.", {
+              exitCode: 1,
+              code: "FIBER_PARSE_ERROR",
+              cause: err,
+            });
           }
         }
 
         if (samplePoints.length === 0) {
-          console.error("[fiber] No valid coordinates found in input file for H3 discretization.");
-          process.exit(1);
+          throw new CliError("[fiber] No valid coordinates found in input file for H3 discretization.", {
+            exitCode: 1,
+            code: "NO_COORDINATES",
+          });
         }
 
         const techCode = Number(argv["tech"] ?? 50);
@@ -687,8 +702,10 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
       }
 
       default:
-        console.error(`[fiber] Unknown action: ${action}`);
-        process.exit(1);
+        throw new CliError(`[fiber] Unknown action: ${action}`, {
+          exitCode: 1,
+          code: "UNKNOWN_ACTION",
+        });
     }
   },
 };

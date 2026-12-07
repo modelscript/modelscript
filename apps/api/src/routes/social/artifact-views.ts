@@ -9,6 +9,7 @@ import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { generateThumbnail } from "../../workers/thumbnailWorker.js";
 import { verifySignedEmbedToken } from "../oembed.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -115,7 +116,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
         properties: {
           artifact_type: { type: "string", required: true },
           view_config: {
-            type: "object" as "object" | "string",
+            type: ["object", "string"] as const,
             properties: {},
             additionalProperties: true,
           },
@@ -144,7 +145,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
 
         // Asynchronously trigger thumbnail generation if applicable
         if (["simulation-result", "fea-result", "cfd-result", "cad-step", "cad_step"].includes(artifact_type)) {
-          generateThumbnail(id).catch((err) => console.error("Error triggering thumbnail generation:", err));
+          generateThumbnail(id).catch((err) => logger.error("Error triggering thumbnail generation", { error: err }));
         }
 
         send(201, { id, thumbnail_url: thumbnailUrl || null });
@@ -170,7 +171,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
       body: {
         type: "object",
         properties: {
-          jobId: { type: "number" as "number" | "string", required: true },
+          jobId: { type: ["number", "string"] as const, required: true },
           colormap: { type: "string" },
           activeField: { type: "string" },
           title: { type: "string" },
@@ -219,7 +220,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
 
         // Asynchronously trigger thumbnail generation
         generateThumbnail(result.artifactId).catch((err) =>
-          console.error("Error triggering thumbnail generation:", err),
+          logger.error("Error triggering thumbnail generation", { error: err }),
         );
 
         send(201, {
@@ -229,7 +230,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
           viewConfig: result.viewConfig,
         });
       } catch (err: unknown) {
-        console.error("[SocialRouter] POST /artifact-views/from-hpc-job error:", err);
+        logger.error("[SocialRouter] POST /artifact-views/from-hpc-job error", { error: err });
         res.status(500).json({
           error: publicErrorMessage(err, "Failed to create artifact view from HPC job"),
         });
@@ -372,12 +373,12 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
         type: "object",
         properties: {
           view_config: {
-            type: "object" as "object" | "string",
+            type: ["object", "string"] as const,
             properties: {},
             additionalProperties: true,
           },
           viewConfig: {
-            type: "object" as "object" | "string",
+            type: ["object", "string"] as const,
             properties: {},
             additionalProperties: true,
           },
@@ -443,7 +444,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
         const updated = database.getArtifactView(id) ?? null;
         send(200, { id, artifactView: updated });
       } catch (err) {
-        console.error("[socialRouter] Error updating artifact view:", err);
+        logger.error("[socialRouter] Error updating artifact view", { error: err });
         res.status(500).json({ error: "Failed to update artifact view" });
       }
     },
@@ -565,7 +566,7 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
 
         send(200, { success: true, thumbnailUrl });
       } catch (err: unknown) {
-        console.error("[socialRouter] Error saving artifact thumbnail:", err);
+        logger.error("[socialRouter] Error saving artifact thumbnail", { error: err });
         res.status(500).json({ error: "Failed to save thumbnail" });
       }
     },

@@ -1,0 +1,31 @@
+[
+  {
+    "id": "matlab-01-lorenz-rhs",
+    "lang": "matlab",
+    "subFormats": ["matlab"],
+    "difficulty": 1,
+    "title": "Lorenz Attractor ODE Right-Hand Side",
+    "description": "Classic 1984 MATLAB M-file function defining the chaotic Lorenz attractor differential system.",
+    "category": "Retro Engineering",
+    "tags": ["matlab", "ode", "lorenz"],
+    "activeFile": "lorenz_rhs.m",
+    "fileNames": ["lorenz_rhs.m"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "% Classic MATLAB Lorenz ODE Right-Hand Side\nfunction dxdt = lorenz_rhs(t, x)\n  sigma = 10.0;\n  rho = 28.0;\n  beta = 2.6667;\n  dx = sigma * (x2 - x1);\n  dy = x1 * (rho - x3) - x2;\n  dz = x1 * x2 - beta * x3;\n  dxdt = [dx; dy; dz];\nend\n"
+  },
+  {
+    "id": "matlab-02-pid-step",
+    "lang": "matlab",
+    "subFormats": ["matlab"],
+    "difficulty": 2,
+    "title": "Proportional Step Response Script",
+    "description": "Classic MATLAB M-file script iterating a discrete Euler proportional feedback control step.",
+    "category": "Retro Engineering",
+    "tags": ["matlab", "control", "for-loop"],
+    "activeFile": "pid_step.m",
+    "fileNames": ["pid_step.m"],
+    "fileCount": 1,
+    "code": "% Classic Control System Script\nwn = 4.0;\nzeta = 0.5;\nkp = 1.8;\ndt = 0.01;\ny = 0.0;\nfor k = 1:100\n  u = kp * (1.0 - y);\n  y = y + dt * u;\nend\n"
+  }
+]

@@ -13,6 +13,7 @@ export interface ModelRegistryRow {
   name: string;
   version: string;
   kind: ModelRegistryKind;
+  space_id: string | null;
   base_model_ref: string | null;
   recipe_name: string | null;
   recipe_version: string | null;
@@ -36,6 +37,7 @@ export interface ModelRegistryRow {
 export interface TrainingRunRow {
   id: number;
   run_uid: string;
+  space_id: string | null;
   recipe_name: string;
   recipe_version: string;
   model_name: string | null;
@@ -92,6 +94,7 @@ export interface LivingRecipeTriggerRow {
 
 export interface CreateTrainingRunInput {
   runUid: string;
+  spaceId?: string | null | undefined;
   recipeName: string;
   recipeVersion: string;
   modelName: string | null;
@@ -108,6 +111,7 @@ export interface CreateTrainingRunInput {
 }
 
 export interface ListTrainingRunsFilter {
+  spaceId?: string | null | undefined;
   status?: TrainingRunStatus | undefined;
   recipeName?: string | undefined;
   backend?: TrainingRunBackend | undefined;
@@ -138,8 +142,10 @@ export interface SpawnLivingTriggerRunInput {
 
 export interface CreateSlmDispatchRunInput {
   runUid: string;
+  spaceId?: string | null | undefined;
   recipeName: string;
   modelName: string;
+  status?: TrainingRunStatus | undefined;
   slurmJobId: string | null;
   hyperparamsJson: string;
   createdBy: number | null;
@@ -174,6 +180,7 @@ export interface UpdateTrainingRunStatusInput {
 }
 
 export interface ListModelsFilter {
+  spaceId?: string | null | undefined;
   kind?: ModelRegistryKind | undefined;
   promotionStage?: ModelPromotionStage | undefined;
   name?: string | undefined;
@@ -181,10 +188,13 @@ export interface ListModelsFilter {
   offset: number;
 }
 
+export type ListModelEntriesFilter = ListModelsFilter;
+
 export interface CreateModelEntryInput {
   name: string;
   version: string;
   kind: ModelRegistryKind;
+  spaceId?: string | null | undefined;
   baseModelRef: string | null;
   recipeName: string | null;
   recipeVersion: string | null;
@@ -222,11 +232,12 @@ export class ModelsAndRunsRepository extends BaseRepository {
     return this.transaction(() => {
       const info = this.run(
         `INSERT INTO training_runs (
-           run_uid, recipe_name, recipe_version, model_name, backend, status,
+           run_uid, space_id, recipe_name, recipe_version, model_name, backend, status,
            hyperparams_json, shard_ids_json, slurm_job_id, latest_checkpoint_key,
            eval_report_json, started_at, finished_at, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         input.runUid,
+        input.spaceId ?? null,
         input.recipeName,
         input.recipeVersion,
         input.modelName,
@@ -249,6 +260,10 @@ export class ModelsAndRunsRepository extends BaseRepository {
     const where: string[] = [];
     const params: unknown[] = [];
 
+    if (filter.spaceId) {
+      where.push("space_id = ?");
+      params.push(filter.spaceId);
+    }
     if (filter.status) {
       where.push("status = ?");
       params.push(filter.status);
@@ -343,13 +358,16 @@ export class ModelsAndRunsRepository extends BaseRepository {
   }
 
   createSlmDispatchRun(input: CreateSlmDispatchRunInput): void {
+    const status = input.status ?? "queued";
     this.run(
       `INSERT INTO training_runs (
-         run_uid, recipe_name, recipe_version, model_name, backend, status, slurm_job_id, hyperparams_json, created_by
-       ) VALUES (?, ?, '1.0.0', ?, 'slurm', 'queued', ?, ?, ?)`,
+         run_uid, space_id, recipe_name, recipe_version, model_name, backend, status, slurm_job_id, hyperparams_json, created_by
+       ) VALUES (?, ?, ?, '1.0.0', ?, 'slurm', ?, ?, ?, ?)`,
       input.runUid,
+      input.spaceId ?? null,
       input.recipeName,
       input.modelName,
+      status,
       input.slurmJobId,
       input.hyperparamsJson,
       input.createdBy,
@@ -438,6 +456,10 @@ export class ModelsAndRunsRepository extends BaseRepository {
     const where: string[] = [];
     const params: unknown[] = [];
 
+    if (filter.spaceId) {
+      where.push("space_id = ?");
+      params.push(filter.spaceId);
+    }
     if (filter.kind) {
       where.push("kind = ?");
       params.push(filter.kind);
@@ -504,14 +526,15 @@ export class ModelsAndRunsRepository extends BaseRepository {
     return this.transaction(() => {
       const info = this.run(
         `INSERT INTO model_registry_entries (
-           name, version, kind, base_model_ref, recipe_name, recipe_version,
+           name, version, kind, space_id, base_model_ref, recipe_name, recipe_version,
            promotion_stage, parameter_scale, lora_rank, projection_layer_index,
            retriever_embedding_dim, memory_contract_json, eval_report_json,
            zonotope_cert_json, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)`,
         input.name,
         input.version,
         input.kind,
+        input.spaceId ?? null,
         input.baseModelRef,
         input.recipeName,
         input.recipeVersion,

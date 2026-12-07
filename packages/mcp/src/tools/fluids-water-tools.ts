@@ -28,7 +28,7 @@ import fs from "node:fs";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
 export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext): void {
   // ── olga_simulate ───────────────────────────────────────────────────────
 
@@ -114,7 +114,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
               : null,
           };
 
-          return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+          return jsonToolResult(summary);
         } catch (err: unknown) {
           return {
             content: [{ type: "text" as const, text: `OLGA simulation error: ${getErrorMessage(err)}` }],
@@ -139,7 +139,10 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         const content = resolveSourceOrWorkspaceFile(source);
         const model = parseOlga(content);
         const diagnostics = lintOlgaModel(model);
-        return { content: [{ type: "text" as const, text: JSON.stringify(diagnostics, null, 2) }] };
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(diagnostics, null, 2) }],
+          structuredContent: { items: diagnostics },
+        };
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `OLGA lint error: ${getErrorMessage(err)}` }],
@@ -177,7 +180,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
             minGasVelocity: minGasVelocityMs ?? 0.5,
           };
           const result = verifyFlowAssuranceLimits(model, limits);
-          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+          return jsonToolResult(result as unknown as Record<string, unknown>);
         } catch (err: unknown) {
           return {
             content: [{ type: "text" as const, text: `OLGA verification error: ${getErrorMessage(err)}` }],
@@ -284,7 +287,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           result["data"] = dataset.data;
         }
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `OLGA .tpl parsing error: ${getErrorMessage(err)}` }],
@@ -349,7 +352,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           response["detailedSnapshot"] = dataset.snapshots[snapshotIndex];
         }
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(response, null, 2) }] };
+        return jsonToolResult(response);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `OLGA .ppl parsing error: ${getErrorMessage(err)}` }],
@@ -419,7 +422,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           savedReportPath: reportPath ?? null,
         };
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+        return jsonToolResult(summary);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `OLGA history matching error: ${getErrorMessage(err)}` }],
@@ -488,7 +491,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           savedReportPath: reportPath ?? null,
         };
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+        return jsonToolResult(summary);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `OLGA gate evaluation error: ${getErrorMessage(err)}` }],
@@ -535,7 +538,7 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           savedXmlPath: outPath ?? null,
         };
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+        return jsonToolResult(summary);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `OLGA survey ingestion error: ${getErrorMessage(err)}` }],
@@ -572,56 +575,34 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           durationHours: durationHours ?? net.options.durationHours ?? 24,
           pdd: demandModel === "PDD" ? { enabled: true } : undefined,
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  mode: "EPS",
-                  stepsCount: epsRes.steps.length,
-                  totalEnergyKwh: Math.round(epsRes.totalEnergyKwh * 100) / 100,
-                  minSystemPressure: Math.round(epsRes.minSystemPressure * 100) / 100,
-                  maxSystemPressure: Math.round(epsRes.maxSystemPressure * 100) / 100,
-                  criticalJunctions: epsRes.criticalJunctions,
-                  finalStep: {
-                    timeHours: epsRes.steps[epsRes.steps.length - 1]?.timeHours,
-                    tankLevels: Object.fromEntries(epsRes.steps[epsRes.steps.length - 1]?.tankLevels ?? new Map()),
-                  },
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          mode: "EPS",
+          stepsCount: epsRes.steps.length,
+          totalEnergyKwh: Math.round(epsRes.totalEnergyKwh * 100) / 100,
+          minSystemPressure: Math.round(epsRes.minSystemPressure * 100) / 100,
+          maxSystemPressure: Math.round(epsRes.maxSystemPressure * 100) / 100,
+          criticalJunctions: epsRes.criticalJunctions,
+          finalStep: {
+            timeHours: epsRes.steps[epsRes.steps.length - 1]?.timeHours,
+            tankLevels: Object.fromEntries(epsRes.steps[epsRes.steps.length - 1]?.tankLevels ?? new Map()),
+          },
+        });
       }
 
       const hydRes = solveHydraulics(net, {
         pdd: demandModel === "PDD" ? { enabled: true } : undefined,
       });
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                mode: "STEADY_STATE",
-                converged: hydRes.converged,
-                iterations: hydRes.iterations,
-                maxFlowChange: hydRes.maxFlowChange,
-                nodePressures: Object.fromEntries(hydRes.nodePressures),
-                linkFlows: Object.fromEntries(hydRes.linkFlows),
-                linkVelocities: Object.fromEntries(hydRes.linkVelocities),
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        mode: "STEADY_STATE",
+        converged: hydRes.converged,
+        iterations: hydRes.iterations,
+        maxFlowChange: hydRes.maxFlowChange,
+        nodePressures: Object.fromEntries(hydRes.nodePressures),
+        linkFlows: Object.fromEntries(hydRes.linkFlows),
+        linkVelocities: Object.fromEntries(hydRes.linkVelocities),
+      });
     },
   );
 
@@ -661,28 +642,17 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
       else if (flowGpm >= 1000) nfpaClass = "Class A (Green, 1000-1499 GPM)";
       else if (flowGpm >= 500) nfpaClass = "Class B (Orange, 500-999 GPM)";
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                targetNode: targetHydrantNode,
-                testFireFlowLps: reqFlow,
-                testFireFlowGpm: Math.round(flowGpm),
-                baselinePressureM: Math.round(basePressure * 100) / 100,
-                residualPressureM: Math.round(residualP * 100) / 100,
-                minRequiredResidualM: minP,
-                compliant: residualP >= minP,
-                nfpaClass,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        targetNode: targetHydrantNode,
+        testFireFlowLps: reqFlow,
+        testFireFlowGpm: Math.round(flowGpm),
+        baselinePressureM: Math.round(basePressure * 100) / 100,
+        residualPressureM: Math.round(residualP * 100) / 100,
+        minRequiredResidualM: minP,
+        compliant: residualP >= minP,
+        nfpaClass,
+      });
     },
   );
 
@@ -705,27 +675,16 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         { linkStatusOverrides: linkOverrides },
       );
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                isolatedPipe: isolatedPipeId,
-                requiredDemandLps: result.requiredDemandLps,
-                deliveredDemandLps: result.deliveredDemandLps,
-                unsuppliedDemandLps: result.unsuppliedDemandLps,
-                satisfactionRatio: Math.round(result.satisfactionRatio * 1000) / 1000,
-                unservedNodes: result.unservedNodes,
-                isolatedNodes: result.isolatedNodes,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        isolatedPipe: isolatedPipeId,
+        requiredDemandLps: result.requiredDemandLps,
+        deliveredDemandLps: result.deliveredDemandLps,
+        unsuppliedDemandLps: result.unsuppliedDemandLps,
+        satisfactionRatio: Math.round(result.satisfactionRatio * 1000) / 1000,
+        unservedNodes: result.unservedNodes,
+        isolatedNodes: result.isolatedNodes,
+      });
     },
   );
 
@@ -785,41 +744,30 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         fireResult = await screener.screenAllFireHydrants(sens, opts);
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                backend: preferCpu ? "cpu-simd" : "webgpu",
-                screeningMode,
-                nodesMonitored: sens.nodeCount,
-                pipesMonitored: sens.pipeCount,
-                totalEvaluations: (outageResult?.totalEvaluations ?? 0) + (fireResult?.totalEvaluations ?? 0),
-                totalExecutionTimeMs:
-                  Math.round(((outageResult?.executionTimeMs ?? 0) + (fireResult?.executionTimeMs ?? 0)) * 100) / 100,
-                outageContingencies: outageResult
-                  ? {
-                      pipesEvaluated: outageResult.scenariosEvaluated,
-                      vulnerablePipesCount: outageResult.vulnerableScenariosCount,
-                      topCriticalPipes: outageResult.topCriticalPipes,
-                    }
-                  : undefined,
-                fireFlowScreening: fireResult
-                  ? {
-                      hydrantsEvaluated: fireResult.scenariosEvaluated,
-                      deficientHydrantsCount: fireResult.vulnerableScenariosCount,
-                      fireFlowCapacities: fireResult.fireFlowCapacities,
-                    }
-                  : undefined,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        backend: preferCpu ? "cpu-simd" : "webgpu",
+        screeningMode,
+        nodesMonitored: sens.nodeCount,
+        pipesMonitored: sens.pipeCount,
+        totalEvaluations: (outageResult?.totalEvaluations ?? 0) + (fireResult?.totalEvaluations ?? 0),
+        totalExecutionTimeMs:
+          Math.round(((outageResult?.executionTimeMs ?? 0) + (fireResult?.executionTimeMs ?? 0)) * 100) / 100,
+        outageContingencies: outageResult
+          ? {
+              pipesEvaluated: outageResult.scenariosEvaluated,
+              vulnerablePipesCount: outageResult.vulnerableScenariosCount,
+              topCriticalPipes: outageResult.topCriticalPipes,
+            }
+          : undefined,
+        fireFlowScreening: fireResult
+          ? {
+              hydrantsEvaluated: fireResult.scenariosEvaluated,
+              deficientHydrantsCount: fireResult.vulnerableScenariosCount,
+              fireFlowCapacities: fireResult.fireFlowCapacities,
+            }
+          : undefined,
+      });
     },
   );
 
@@ -892,35 +840,22 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         enableDvcmCavitation: enableDvcm ?? true,
       });
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                joukowskySurgeM: Math.round(res.joukowskySurgeM * 10) / 10,
-                maxHeadM: Math.round(res.maxHeadM * 10) / 10,
-                minHeadM: Math.round(res.minHeadM * 10) / 10,
-                maxPressurePsi: Math.round(res.maxPressurePsi * 10) / 10,
-                minPressurePsi: Math.round(res.minPressurePsi * 10) / 10,
-                cavitationOccurred: res.cavitationOccurred,
-                cavitationCollapseOccurred: res.cavitationCollapseOccurred ?? false,
-                maxCavityVolumeM3: res.maxCavityVolumeM3 ? Math.round(res.maxCavityVolumeM3 * 1000) / 1000 : undefined,
-                maxCollapseSurgeM: res.maxCollapseSurgeM ? Math.round(res.maxCollapseSurgeM * 10) / 10 : undefined,
-                checkValveSlamHeadM: res.checkValveSlamHeadM
-                  ? Math.round(res.checkValveSlamHeadM * 10) / 10
-                  : undefined,
-                maxReverseFlowM3s: res.maxReverseFlowM3s ? Math.round(res.maxReverseFlowM3s * 1000) / 1000 : undefined,
-                waveTravelTimeSeconds: Math.round(res.waveTravelTimeSeconds * 100) / 100,
-                fundamentalPeriodSeconds: Math.round(res.fundamentalPeriodSeconds * 100) / 100,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        joukowskySurgeM: Math.round(res.joukowskySurgeM * 10) / 10,
+        maxHeadM: Math.round(res.maxHeadM * 10) / 10,
+        minHeadM: Math.round(res.minHeadM * 10) / 10,
+        maxPressurePsi: Math.round(res.maxPressurePsi * 10) / 10,
+        minPressurePsi: Math.round(res.minPressurePsi * 10) / 10,
+        cavitationOccurred: res.cavitationOccurred,
+        cavitationCollapseOccurred: res.cavitationCollapseOccurred ?? false,
+        maxCavityVolumeM3: res.maxCavityVolumeM3 ? Math.round(res.maxCavityVolumeM3 * 1000) / 1000 : undefined,
+        maxCollapseSurgeM: res.maxCollapseSurgeM ? Math.round(res.maxCollapseSurgeM * 10) / 10 : undefined,
+        checkValveSlamHeadM: res.checkValveSlamHeadM ? Math.round(res.checkValveSlamHeadM * 10) / 10 : undefined,
+        maxReverseFlowM3s: res.maxReverseFlowM3s ? Math.round(res.maxReverseFlowM3s * 1000) / 1000 : undefined,
+        waveTravelTimeSeconds: Math.round(res.waveTravelTimeSeconds * 100) / 100,
+        fundamentalPeriodSeconds: Math.round(res.fundamentalPeriodSeconds * 100) / 100,
+      });
     },
   );
 
@@ -959,31 +894,20 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         retailWaterRatePerM3,
       });
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                systemInputVolumeM3: audit.systemInputVolumeM3Year,
-                authorizedConsumptionM3: audit.authorizedConsumptionM3Year,
-                waterLossesM3: audit.waterLossesM3Year,
-                realLossesM3: audit.realLossesM3Year,
-                apparentLossesM3: audit.apparentLossesM3Year,
-                nonRevenueWaterPct: audit.nonRevenueWaterPct,
-                carlM3: audit.carlM3Year,
-                uarlM3: audit.uarlM3Year,
-                ili: audit.ili,
-                performanceBand: audit.performanceBand,
-                financialLossUsd: audit.financialImpact.totalAnnualLossUsd,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        systemInputVolumeM3: audit.systemInputVolumeM3Year,
+        authorizedConsumptionM3: audit.authorizedConsumptionM3Year,
+        waterLossesM3: audit.waterLossesM3Year,
+        realLossesM3: audit.realLossesM3Year,
+        apparentLossesM3: audit.apparentLossesM3Year,
+        nonRevenueWaterPct: audit.nonRevenueWaterPct,
+        carlM3: audit.carlM3Year,
+        uarlM3: audit.uarlM3Year,
+        ili: audit.ili,
+        performanceBand: audit.performanceBand,
+        financialLossUsd: audit.financialImpact.totalAnnualLossUsd,
+      });
     },
   );
 
@@ -1112,32 +1036,21 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
 
       const pImprovement = optMinP - baseMinP;
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                budgetUsd,
-                totalCapexUsd: Math.round(totalCapex),
-                remainingBudgetUsd: Math.round(remainingBudget),
-                baselineMinPressureM: Math.round(baseMinP * 10) / 10,
-                baselineCriticalNode: baseMinNode,
-                optimizedMinPressureM: Math.round(optMinP * 10) / 10,
-                optimizedCriticalNode: optMinNode,
-                pressureImprovementM: Math.round(pImprovement * 10) / 10,
-                targetMet: optMinP >= targetMinPressureM,
-                replacedPipeCount: replacedPipes.length,
-                replacedPipes,
-                summary: `Capital Improvement Plan: Replaced ${replacedPipes.length} pipe(s) utilizing $${Math.round(totalCapex).toLocaleString()} of $${budgetUsd.toLocaleString()} budget. Minimum network pressure increased from ${baseMinP.toFixed(1)}m to ${optMinP.toFixed(1)}m (+${pImprovement.toFixed(1)}m improvement).`,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        budgetUsd,
+        totalCapexUsd: Math.round(totalCapex),
+        remainingBudgetUsd: Math.round(remainingBudget),
+        baselineMinPressureM: Math.round(baseMinP * 10) / 10,
+        baselineCriticalNode: baseMinNode,
+        optimizedMinPressureM: Math.round(optMinP * 10) / 10,
+        optimizedCriticalNode: optMinNode,
+        pressureImprovementM: Math.round(pImprovement * 10) / 10,
+        targetMet: optMinP >= targetMinPressureM,
+        replacedPipeCount: replacedPipes.length,
+        replacedPipes,
+        summary: `Capital Improvement Plan: Replaced ${replacedPipes.length} pipe(s) utilizing $${Math.round(totalCapex).toLocaleString()} of $${budgetUsd.toLocaleString()} budget. Minimum network pressure increased from ${baseMinP.toFixed(1)}m to ${optMinP.toFixed(1)}m (+${pImprovement.toFixed(1)}m improvement).`,
+      });
     },
   );
 
@@ -1246,27 +1159,16 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
 
       const rmseReductionPct = initialRmse > 0 ? Math.max(0, ((initialRmse - finalRmse) / initialRmse) * 100) : 0;
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                initialRmseM: Math.round(initialRmse * 100) / 100,
-                calibratedRmseM: Math.round(finalRmse * 100) / 100,
-                rmseReductionPct: Math.round(rmseReductionPct * 10) / 10,
-                calibratedPipeCount: calibratedPipes.length,
-                calibratedPipes,
-                observationErrors,
-                summary: `SCADA Telemetry Calibration: Pressure RMSE reduced from ${initialRmse.toFixed(2)}m to ${finalRmse.toFixed(2)}m (${rmseReductionPct.toFixed(1)}% error reduction) across ${calibratedPipes.length} pipe(s).`,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        initialRmseM: Math.round(initialRmse * 100) / 100,
+        calibratedRmseM: Math.round(finalRmse * 100) / 100,
+        rmseReductionPct: Math.round(rmseReductionPct * 10) / 10,
+        calibratedPipeCount: calibratedPipes.length,
+        calibratedPipes,
+        observationErrors,
+        summary: `SCADA Telemetry Calibration: Pressure RMSE reduced from ${initialRmse.toFixed(2)}m to ${finalRmse.toFixed(2)}m (${rmseReductionPct.toFixed(1)}% error reduction) across ${calibratedPipes.length} pipe(s).`,
+      });
     },
   );
 
@@ -1326,30 +1228,19 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
       if (minElev === Infinity) minElev = 0;
       if (maxElev === -Infinity) maxElev = 0;
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                title: network.title,
-                summary: {
-                  junctionsCount: network.junctions.length,
-                  reservoirsCount: network.reservoirs.length,
-                  tanksCount: network.tanks.length,
-                  pipesCount: network.pipes.length,
-                  totalPipeLengthM: Math.round(totalLengthM * 10) / 10,
-                  elevationRangeM: { min: minElev, max: maxElev },
-                },
-                inpContent,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        title: network.title,
+        summary: {
+          junctionsCount: network.junctions.length,
+          reservoirsCount: network.reservoirs.length,
+          tanksCount: network.tanks.length,
+          pipesCount: network.pipes.length,
+          totalPipeLengthM: Math.round(totalLengthM * 10) / 10,
+          elevationRangeM: { min: minElev, max: maxElev },
+        },
+        inpContent,
+      });
     },
   );
 
@@ -1379,27 +1270,16 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         }
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                isFlooding: res.isFlooding,
-                totalInflowM3s: Math.round(res.totalInflow * 1000) / 1000,
-                totalOutflowM3s: Math.round(res.totalOutflow * 1000) / 1000,
-                surchargedConduitsCount: res.surchargedConduits.length,
-                surchargedConduits: res.surchargedConduits,
-                floodedNodesCount: floodedNodes.length,
-                floodedNodes,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        isFlooding: res.isFlooding,
+        totalInflowM3s: Math.round(res.totalInflow * 1000) / 1000,
+        totalOutflowM3s: Math.round(res.totalOutflow * 1000) / 1000,
+        surchargedConduitsCount: res.surchargedConduits.length,
+        surchargedConduits: res.surchargedConduits,
+        floodedNodesCount: floodedNodes.length,
+        floodedNodes,
+      });
     },
   );
 
@@ -1442,26 +1322,15 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         durationSeconds: durationSeconds ?? 300,
       });
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                activeRulesCount: result.activeRulesCount,
-                rulesTriggeredCount: result.ruleExecutions.length,
-                csoSpillVolumeM3: Math.round(result.csoSpillVolumeM3 * 10) / 10,
-                baselineSpillVolumeM3: Math.round(result.baselineSpillVolumeM3 * 10) / 10,
-                spillReductionPct: Math.round(result.spillReductionPct * 10) / 10,
-                executions: result.ruleExecutions,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        activeRulesCount: result.activeRulesCount,
+        rulesTriggeredCount: result.ruleExecutions.length,
+        csoSpillVolumeM3: Math.round(result.csoSpillVolumeM3 * 10) / 10,
+        baselineSpillVolumeM3: Math.round(result.baselineSpillVolumeM3 * 10) / 10,
+        spillReductionPct: Math.round(result.spillReductionPct * 10) / 10,
+        executions: result.ruleExecutions,
+      });
     },
   );
 
@@ -1529,30 +1398,19 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         totalCatchmentAreaHa += sc.area;
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                title: deck.title,
-                summary: {
-                  junctionsCount: deck.junctions.size,
-                  outfallsCount: deck.outfalls.size,
-                  conduitsCount: deck.conduits.size,
-                  subcatchmentsCount: deck.subcatchments.size,
-                  totalConduitLengthM: Math.round(totalConduitLengthM * 10) / 10,
-                  totalCatchmentAreaHa: Math.round(totalCatchmentAreaHa * 100) / 100,
-                },
-                inpContent,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        title: deck.title,
+        summary: {
+          junctionsCount: deck.junctions.size,
+          outfallsCount: deck.outfalls.size,
+          conduitsCount: deck.conduits.size,
+          subcatchmentsCount: deck.subcatchments.size,
+          totalConduitLengthM: Math.round(totalConduitLengthM * 10) / 10,
+          totalCatchmentAreaHa: Math.round(totalCatchmentAreaHa * 100) / 100,
+        },
+        inpContent,
+      });
     },
   );
 
@@ -1572,32 +1430,21 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
       });
       const inpContent = serializeInp(network);
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                title: network.title,
-                summary: {
-                  junctionsCount: network.junctions.length,
-                  reservoirsCount: network.reservoirs.length,
-                  tanksCount: network.tanks.length,
-                  pipesCount: network.pipes.length,
-                  pumpsCount: network.pumps.length,
-                  valvesCount: network.valves.length,
-                  curvesCount: network.curves.length,
-                  patternsCount: network.patterns.length,
-                },
-                inpContent,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        title: network.title,
+        summary: {
+          junctionsCount: network.junctions.length,
+          reservoirsCount: network.reservoirs.length,
+          tanksCount: network.tanks.length,
+          pipesCount: network.pipes.length,
+          pumpsCount: network.pumps.length,
+          valvesCount: network.valves.length,
+          curvesCount: network.curves.length,
+          patternsCount: network.patterns.length,
+        },
+        inpContent,
+      });
     },
   );
 
@@ -1614,30 +1461,19 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
       const deck = parseInfoWorksDatabase(input);
       const inpContent = serializeSwmm(deck);
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                title: deck.title,
-                summary: {
-                  junctionsCount: deck.junctions.size,
-                  outfallsCount: deck.outfalls.size,
-                  conduitsCount: deck.conduits.size,
-                  subcatchmentsCount: deck.subcatchments.size,
-                  weirsCount: deck.weirs.size,
-                  pumpsCount: deck.pumps.size,
-                },
-                inpContent,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        title: deck.title,
+        summary: {
+          junctionsCount: deck.junctions.size,
+          outfallsCount: deck.outfalls.size,
+          conduitsCount: deck.conduits.size,
+          subcatchmentsCount: deck.subcatchments.size,
+          weirsCount: deck.weirs.size,
+          pumpsCount: deck.pumps.size,
+        },
+        inpContent,
+      });
     },
   );
 
@@ -1680,27 +1516,16 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         }
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                peakFloodedAreaM2: Math.round(res.peakFloodedAreaM2 * 10) / 10,
-                peakSurfaceVolumeM3: Math.round(res.peakSurfaceVolumeM3 * 10) / 10,
-                cumulativeSpillVolumeM3: Math.round(res.cumulativeSpillVolumeM3 * 10) / 10,
-                cumulativeDrainVolumeM3: Math.round(res.cumulativeDrainVolumeM3 * 10) / 10,
-                massConservationErrorPct: Math.round(res.massConservationErrorPct * 100) / 100,
-                floodedCellsCount: floodedCells.length,
-                floodedCells,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        peakFloodedAreaM2: Math.round(res.peakFloodedAreaM2 * 10) / 10,
+        peakSurfaceVolumeM3: Math.round(res.peakSurfaceVolumeM3 * 10) / 10,
+        cumulativeSpillVolumeM3: Math.round(res.cumulativeSpillVolumeM3 * 10) / 10,
+        cumulativeDrainVolumeM3: Math.round(res.cumulativeDrainVolumeM3 * 10) / 10,
+        massConservationErrorPct: Math.round(res.massConservationErrorPct * 100) / 100,
+        floodedCellsCount: floodedCells.length,
+        floodedCells,
+      });
     },
   );
 
@@ -1720,25 +1545,14 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
     async ({ observations }) => {
       try {
         const fit = fitRatingCurve(observations);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  equation: fit.equation,
-                  formula: `Q = ${fit.equation.a.toFixed(4)} * (h - ${fit.equation.h0.toFixed(4)})^${fit.equation.b.toFixed(4)}`,
-                  residualMax: fit.residualMax,
-                  rmse: fit.rmse,
-                  converged: fit.converged,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          equation: fit.equation,
+          formula: `Q = ${fit.equation.a.toFixed(4)} * (h - ${fit.equation.h0.toFixed(4)})^${fit.equation.b.toFixed(4)}`,
+          residualMax: fit.residualMax,
+          rmse: fit.rmse,
+          converged: fit.converged,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -1780,28 +1594,17 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
           }
           totalVol += pt.flow * 3600 * 0.25;
         }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  basinName: model.name,
-                  subbasinName: sub.name,
-                  unitSystem: model.unitSystem,
-                  peakDischargeM3s: peakQ,
-                  timeToPeakHours: peakT,
-                  totalVolumeM3: totalVol,
-                  pointsCount: hydrograph.length,
-                  hydrographSample: hydrograph.slice(0, 50),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          basinName: model.name,
+          subbasinName: sub.name,
+          unitSystem: model.unitSystem,
+          peakDischargeM3s: peakQ,
+          timeToPeakHours: peakT,
+          totalVolumeM3: totalVol,
+          pointsCount: hydrograph.length,
+          hydrographSample: hydrograph.slice(0, 50),
+        });
       } catch (err) {
         return {
           isError: true,
@@ -1836,32 +1639,21 @@ export function registerFluidsWaterTools(server: McpServer, ctx: ServerContext):
         }
         const processRates = evaluateAsm1ProcessRates(concs);
         const conversionRates = computeAsm1ConversionRates(concs);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  plantName,
-                  processRates: {
-                    aerobicHeterotrophGrowth: processRates[0],
-                    anoxicDenitrification: processRates[1],
-                    aerobicAutotrophGrowth: processRates[2],
-                    heterotrophDecay: processRates[3],
-                    autotrophDecay: processRates[4],
-                    ammonification: processRates[5],
-                    hydrolysisSubstrate: processRates[6],
-                    hydrolysisOrganicN: processRates[7],
-                  },
-                  conversionRates,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          plantName,
+          processRates: {
+            aerobicHeterotrophGrowth: processRates[0],
+            anoxicDenitrification: processRates[1],
+            aerobicAutotrophGrowth: processRates[2],
+            heterotrophDecay: processRates[3],
+            autotrophDecay: processRates[4],
+            ammonification: processRates[5],
+            hydrolysisSubstrate: processRates[6],
+            hydrolysisOrganicN: processRates[7],
+          },
+          conversionRates,
+        });
       } catch (err) {
         return {
           isError: true,

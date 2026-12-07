@@ -61,15 +61,29 @@ export function lookupRecordConstructorArena(
   }
   if (leafName !== cleanName) exactCandidates.push(leafName);
 
+  const hasConstructorInputs = (fn: DAEBuilder): boolean => {
+    for (let vi = 0; vi < fn.varCount; vi++) {
+      if (!fn.isVarRemoved(vi) && fn.getVarCausality(vi) === 1 /* Input */) return true;
+    }
+    return false;
+  };
+  let emptyFallback: DAEBuilder | undefined;
+  const pickOrDefer = (fn: DAEBuilder | undefined): DAEBuilder | undefined => {
+    if (!fn) return undefined;
+    if (hasConstructorInputs(fn)) return fn;
+    if (!emptyFallback) emptyFallback = fn;
+    return undefined;
+  };
+
   const checkCandidateFn = (fn: DAEBuilder | undefined): DAEBuilder | undefined => {
     if (!fn) return undefined;
-    if (fn.description?.includes("record constructor")) return fn;
+    if (fn.description?.includes("record constructor")) return pickOrDefer(fn);
     for (let vi = 0; vi < fn.varCount; vi++) {
       if (!fn.isVarRemoved(vi) && fn.getVarCausality(vi) === 2 /* Output */) {
         const outCustom = fn.getVarCustomType(vi);
         if (outCustom) {
           const resolved = lookupRecordConstructorArena(fn, outCustom, callerDae ?? arena, visited);
-          if (resolved) return resolved;
+          if (resolved) return pickOrDefer(resolved);
         }
       }
     }
@@ -92,7 +106,8 @@ export function lookupRecordConstructorArena(
           fName === `${pkgPrefix}.${leafName}` ||
           (fName.startsWith(`${pkgPrefix}.`) && fName.endsWith(`.${leafName}`))
         ) {
-          return fn;
+          const picked = pickOrDefer(fn);
+          if (picked) return picked;
         }
       }
     }
@@ -108,7 +123,8 @@ export function lookupRecordConstructorArena(
         (cleanName.includes(".") && fName.endsWith(`.${cleanName}`)) ||
         fName.endsWith(`.${leafName}`)
       ) {
-        return fn;
+        const picked = pickOrDefer(fn);
+        if (picked) return picked;
       }
     }
   }
@@ -124,7 +140,7 @@ export function lookupRecordConstructorArena(
     }
   }
 
-  return undefined;
+  return emptyFallback;
 }
 
 const BUILTIN_MATH: Record<string, (...args: number[]) => number> = {
@@ -407,6 +423,281 @@ function evaluateExternalCDecl(funcArena: DAEBuilder, env: Map<string, ArenaValu
   return false;
 }
 
+const scopedConstEnvCache = new WeakMap<DAEBuilder, Map<string, Map<string, ArenaValue>>>();
+const scopedArgResolveCache = new WeakMap<DAEBuilder, Map<string, ArenaValue | null>>();
+let sharedNameScratchDae: DAEBuilder | null = null;
+const sharedNameExprCache = new Map<string, number>();
+
+interface FuncStaticMeta {
+  varCount: number;
+  expectedInputsCount: number;
+  allScalarInputs: boolean;
+  hasScalarizedInputs: boolean;
+  inputIndices: number[];
+}
+
+const funcStaticMetaCache = new WeakMap<DAEBuilder, FuncStaticMeta>();
+const pureFuncCallCache = new WeakMap<DAEBuilder, Map<string, Map<string, ArenaValue>>>();
+
+function getFuncStaticMeta(funcArena: DAEBuilder): FuncStaticMeta {
+  const existing = funcStaticMetaCache.get(funcArena);
+  if (existing && existing.varCount === funcArena.varCount) return existing;
+  let expectedInputsCount = 0;
+  let allScalarInputs = true;
+  let hasScalarizedInputs = false;
+  const inputIndices: number[] = [];
+  for (let i = 0; i < funcArena.varCount; i++) {
+    if (funcArena.isVarRemoved(i)) continue;
+    if (funcArena.getVarCausality(i) === 1 /* Input */) {
+      expectedInputsCount++;
+      inputIndices.push(i);
+      const s = funcArena.getVarShape(i);
+      const se = funcArena.getVarShapeExprs(i);
+      if ((s && s.length > 0) || (se && se.length > 0)) {
+        allScalarInputs = false;
+      }
+      if (funcArena.getVarName(i).includes("[")) {
+        allScalarInputs = false;
+        hasScalarizedInputs = true;
+      }
+    }
+  }
+  const meta: FuncStaticMeta = {
+    varCount: funcArena.varCount,
+    expectedInputsCount,
+    allScalarInputs,
+    hasScalarizedInputs,
+    inputIndices,
+  };
+  funcStaticMetaCache.set(funcArena, meta);
+  return meta;
+}
+
+function encodePureValue(val: ArenaValue | undefined, parts: string[], depth = 0): boolean {
+  if (val === undefined || depth > 2) return false;
+  if (typeof val === "number") {
+    if (Number.isNaN(val)) return false;
+    parts.push(String(val));
+    return true;
+  }
+  if (typeof val === "boolean") {
+    parts.push(val ? "T" : "F");
+    return true;
+  }
+  if (typeof val === "string") {
+    parts.push(`"${val}"`);
+    return true;
+  }
+  if (Array.isArray(val) && val.length <= 12) {
+    parts.push("[");
+    for (let i = 0; i < val.length; i++) {
+      if (!encodePureValue(val[i], parts, depth + 1)) return false;
+    }
+    const recFields = getArrayFields(val);
+    if (recFields && recFields.size <= 12) {
+      parts.push("{");
+      for (const [fk, fv] of recFields.entries()) {
+        parts.push(fk);
+        if (!encodePureValue(fv, parts, depth + 1)) return false;
+      }
+    }
+    parts.push("]");
+    return true;
+  }
+  if (isArenaObject(val) && val.fields.size <= 12) {
+    parts.push("O{");
+    for (const [fk, fv] of val.fields.entries()) {
+      parts.push(fk);
+      if (!encodePureValue(fv, parts, depth + 1)) return false;
+    }
+    parts.push("}");
+    return true;
+  }
+  return false;
+}
+
+function encodePureCallKey(argValues: ArenaValue[]): string | null {
+  if (argValues.length > 12) return null;
+  const parts: string[] = [];
+  for (let i = 0; i < argValues.length; i++) {
+    if (!encodePureValue(argValues[i], parts, 0)) return null;
+    parts.push("|");
+  }
+  return parts.join(",");
+}
+
+function cloneCachedArenaVal(val: ArenaValue): ArenaValue {
+  if (Array.isArray(val)) {
+    const copy = val.map((x) => cloneCachedArenaVal(x as ArenaValue)) as ArenaValue[];
+    const fields = getArrayFields(val);
+    if (fields) {
+      Object.defineProperty(copy, "__fields", { value: new Map(fields), enumerable: false });
+    }
+    return copy;
+  }
+  return val;
+}
+
+function flattenRecordValIntoEnv(target: Map<string, ArenaValue>, pfx: string, val: ArenaValue): void {
+  if (isArenaObject(val)) {
+    for (const [fk, fv] of val.fields.entries()) {
+      const fullKey = `${pfx}.${fk}`;
+      target.set(fullKey, fv);
+      flattenRecordValIntoEnv(target, fullKey, fv);
+    }
+  } else if (val !== null && typeof val === "object" && !Array.isArray(val)) {
+    for (const [fk, fv] of Object.entries(val as Record<string, ArenaValue>)) {
+      const fullKey = `${pfx}.${fk}`;
+      target.set(fullKey, fv);
+      flattenRecordValIntoEnv(target, fullKey, fv);
+    }
+  } else {
+    const recFields = getArrayFields(val);
+    if (recFields) {
+      for (const [fk, fv] of recFields.entries()) {
+        target.set(`${pfx}.${fk}`, fv);
+      }
+    }
+  }
+}
+
+function getOrBuildScopedConstEnv(
+  funcArena: DAEBuilder,
+  dae: DAEBuilder,
+  effDb: QueryDB | undefined,
+  effScopeId: SymbolId | undefined,
+  functionLookup: (fid: number, args: ArenaValue[]) => ArenaValue | null,
+  instancePrefix: string | undefined,
+): Map<string, ArenaValue> | null {
+  if (!effDb) return null;
+  let byScope = scopedConstEnvCache.get(funcArena);
+  if (!byScope) {
+    byScope = new Map();
+    scopedConstEnvCache.set(funcArena, byScope);
+  }
+  const scopeKey = String(effScopeId ?? -1);
+  const existing = byScope.get(scopeKey);
+  if (existing) return existing;
+
+  const cached = new Map<string, ArenaValue>();
+  byScope.set(scopeKey, cached);
+
+  const declaredRoots = new Set<string>();
+  for (let i = 0; i < funcArena.varCount; i++) {
+    if (funcArena.isVarRemoved(i)) continue;
+    const nm = funcArena.getVarName(i);
+    const root = nm.split(/[.[]/)[0];
+    if (root) declaredRoots.add(root);
+  }
+
+  const rootExprMap = new Map<string, number>();
+  const extraRoots = new Set<string>();
+  for (let eid = 0; eid < funcArena.exprCount; eid++) {
+    if (funcArena.getExprKind(eid) !== ExprKind.Name) continue;
+    const nmRaw = funcArena.interner.resolve(funcArena.getExprData1(eid));
+    if (!nmRaw) continue;
+    const nm = nmRaw.startsWith("\0loop\0") ? nmRaw.slice(6) : nmRaw;
+    const root = nm.split(/[.[]/)[0];
+    if (!root || root === "time" || declaredRoots.has(root)) continue;
+    if (dae.getVarIdxByName(root) >= 0) continue;
+    if (nm === root) {
+      if (!rootExprMap.has(root)) rootExprMap.set(root, eid);
+    } else if (!rootExprMap.has(root)) {
+      extraRoots.add(root);
+    }
+  }
+
+  for (const [root, eid] of rootExprMap) {
+    const val = evaluateArenaExpression(
+      funcArena,
+      eid,
+      cached,
+      effDb,
+      effScopeId,
+      undefined,
+      false,
+      functionLookup,
+      dae,
+      instancePrefix,
+    );
+    if (val !== null && val !== undefined) {
+      cached.set(root, val);
+      flattenRecordValIntoEnv(cached, root, val);
+    }
+  }
+  for (const root of extraRoots) {
+    if (rootExprMap.has(root)) continue;
+    if (!sharedNameScratchDae) sharedNameScratchDae = new DAEBuilder();
+    let scratchEid = sharedNameExprCache.get(root);
+    if (scratchEid === undefined) {
+      scratchEid = sharedNameScratchDae.addNameExpr(root);
+      sharedNameExprCache.set(root, scratchEid);
+    }
+    const val = evaluateArenaExpression(
+      sharedNameScratchDae,
+      scratchEid,
+      cached,
+      effDb,
+      effScopeId,
+      undefined,
+      false,
+      functionLookup,
+      dae,
+      instancePrefix,
+    );
+    if (val !== null && val !== undefined) {
+      cached.set(root, val);
+      flattenRecordValIntoEnv(cached, root, val);
+    }
+  }
+
+  return cached;
+}
+
+/**
+ * Resolves and caches a free package constant argument (e.g. `referenceChoice`, `data`)
+ * in the scope of the called function or its owning model arena.
+ */
+export function resolveScopedConstantArg(
+  fnArena: DAEBuilder,
+  rootArena: DAEBuilder,
+  argName: string,
+): ArenaValue | null {
+  if (!argName) return null;
+  type ScopeAnnotatedDae = DAEBuilder & { db?: QueryDB; enclosingScopeId?: SymbolId; symId?: SymbolId };
+  const fnExt = fnArena as ScopeAnnotatedDae;
+  const rootExt = rootArena as ScopeAnnotatedDae;
+  const effDb = fnExt.db ?? rootExt.db;
+  if (!effDb) return null;
+  const effScopeId =
+    fnExt.enclosingScopeId ??
+    (fnExt.symId !== undefined ? (effDb.symbol(fnExt.symId)?.parentId ?? fnExt.symId) : undefined) ??
+    rootExt.enclosingScopeId ??
+    (rootExt.symId !== undefined ? (effDb.symbol(rootExt.symId)?.parentId ?? rootExt.symId) : undefined);
+
+  let cache = scopedArgResolveCache.get(fnArena);
+  if (!cache) {
+    cache = new Map();
+    scopedArgResolveCache.set(fnArena, cache);
+  }
+  const cacheKey = `${effScopeId ?? -1}:${argName}`;
+  if (cache.has(cacheKey)) {
+    return cache.get(cacheKey)!;
+  }
+
+  if (!sharedNameScratchDae) sharedNameScratchDae = new DAEBuilder();
+  let scratchEid = sharedNameExprCache.get(argName);
+  if (scratchEid === undefined) {
+    scratchEid = sharedNameScratchDae.addNameExpr(argName);
+    sharedNameExprCache.set(argName, scratchEid);
+  }
+  const emptyEnv = new Map<string, ArenaValue>();
+  const val = evaluateArenaExpression(sharedNameScratchDae, scratchEid, emptyEnv, effDb, effScopeId);
+  const resolved = val !== null && val !== undefined ? val : null;
+  cache.set(cacheKey, resolved);
+  return resolved;
+}
+
 /**
  * Evaluate a user-defined function inside the compile-time context.
  */
@@ -428,12 +719,13 @@ export function evaluateArenaFunctionCall(
     return BUILTIN_MATH[baseFn]!(...(argValues as number[]));
   }
 
-  let funcArena = dae.functions.get(funcNameId) ?? dae.getFunction(funcNameId) ?? dae.getFunction(funcName);
+  let funcArena =
+    (funcName ? dae.getFunction(funcName) : undefined) ?? dae.functions.get(funcNameId) ?? dae.getFunction(funcNameId);
   if (!funcArena && dae.parentDae) {
     funcArena =
+      (funcName ? dae.parentDae.getFunction(funcName) : undefined) ??
       dae.parentDae.functions.get(funcNameId) ??
-      dae.parentDae.getFunction(funcNameId) ??
-      dae.parentDae.getFunction(funcName);
+      dae.parentDae.getFunction(funcNameId);
   }
   if (!funcArena) return null;
 
@@ -467,7 +759,7 @@ export function evaluateArenaFunctionCall(
       daeExt.enclosingScopeId ??
       (daeExt.symId !== undefined ? (effDb?.symbol(daeExt.symId)?.parentId ?? daeExt.symId) : undefined);
 
-    const env = new Map<string, ArenaValue>();
+    let env = new Map<string, ArenaValue>();
     const lastDot = funcName.lastIndexOf(".");
     const instancePrefix = lastDot > 0 ? funcName.slice(0, lastDot) : undefined;
 
@@ -501,40 +793,47 @@ export function evaluateArenaFunctionCall(
       return evaluateArenaFunctionCall(dae, dae.interner.intern(calledName), args, effDb, effScopeId);
     };
 
+    const scopedConsts = getOrBuildScopedConstEnv(funcArena, dae, effDb, effScopeId, functionLookup, instancePrefix);
+    const pureEligible =
+      !funcArena.externalDecl && !simpleFnName.toLowerCase().includes("random") && !simpleFnName.includes("Table");
+    let pureCacheBucket: Map<string, ArenaValue> | null = null;
+    let pureArgKey: string | null = null;
+    if (pureEligible) {
+      pureArgKey = encodePureCallKey(argValues);
+      if (pureArgKey !== null) {
+        let fnBucketMap = pureFuncCallCache.get(funcArena);
+        if (!fnBucketMap) {
+          fnBucketMap = new Map();
+          pureFuncCallCache.set(funcArena, fnBucketMap);
+        }
+        const scopeCacheKey = `${effScopeId ?? -1}:${instancePrefix ?? ""}`;
+        pureCacheBucket = fnBucketMap.get(scopeCacheKey) ?? null;
+        if (!pureCacheBucket) {
+          pureCacheBucket = new Map();
+          fnBucketMap.set(scopeCacheKey, pureCacheBucket);
+        } else if (pureCacheBucket.has(pureArgKey)) {
+          return cloneCachedArenaVal(pureCacheBucket.get(pureArgKey)!);
+        }
+      }
+    }
+
+    if (scopedConsts) {
+      env = new Map(scopedConsts);
+    }
+
     const outputs: string[] = [];
     const flatArgs: ArenaValue[] = [];
     let flatArgIndex = 0;
 
-    let expectedInputsCount = 0;
-    for (let i = 0; i < funcArena.varCount; i++) {
-      if (!funcArena.isVarRemoved(i) && funcArena.getVarCausality(i) === 1 /* Input */) {
-        expectedInputsCount++;
-      }
-    }
-
-    let allScalarInputs = true;
-    for (let i = 0; i < funcArena.varCount; i++) {
-      if (funcArena.isVarRemoved(i)) continue;
-      if (funcArena.getVarCausality(i) === 1 /* Input */) {
-        const s = funcArena.getVarShape(i);
-        const se = funcArena.getVarShapeExprs(i);
-        if ((s && s.length > 0) || (se && se.length > 0)) {
-          allScalarInputs = false;
-          break;
-        }
-        if (funcArena.getVarName(i).includes("[")) {
-          allScalarInputs = false;
-          break;
-        }
-      }
-    }
+    const meta = getFuncStaticMeta(funcArena);
+    const expectedInputsCount = meta.expectedInputsCount;
+    const allScalarInputs = meta.allScalarInputs;
 
     let hasVectorizedArgs = false;
     let vectorizedShape: number[] | null = null;
     if (allScalarInputs && argValues.length === expectedInputsCount) {
       let inIdx = 0;
-      for (let i = 0; i < funcArena.varCount; i++) {
-        if (funcArena.isVarRemoved(i) || funcArena.getVarCausality(i) !== 1 /* Input */) continue;
+      for (const i of meta.inputIndices) {
         const expectedShape = funcArena.getVarShape(i);
         const isScalarRecordInput = Boolean(funcArena.getVarCustomType(i)) && expectedShape.length === 0;
         if (!isScalarRecordInput) {
@@ -559,8 +858,7 @@ export function evaluateArenaFunctionCall(
 
     if (!hasVectorizedArgs && argValues.length === expectedInputsCount) {
       let inIdx = 0;
-      for (let i = 0; i < funcArena.varCount; i++) {
-        if (funcArena.isVarRemoved(i) || funcArena.getVarCausality(i) !== 1 /* Input */) continue;
+      for (const i of meta.inputIndices) {
         const expectedShape = funcArena.getVarShape(i);
         const expectedShapeExprs = funcArena.getVarShapeExprs(i);
         const expectedRank = Math.max(expectedShape.length, expectedShapeExprs?.length ?? 0);
@@ -591,8 +889,7 @@ export function evaluateArenaFunctionCall(
         if (dimIndex === vectorizedShape!.length) {
           let argIdx = 0;
           const sliceArgs: ArenaValue[] = [];
-          for (let i = 0; i < funcArena.varCount; i++) {
-            if (funcArena.isVarRemoved(i) || funcArena.getVarCausality(i) !== 1) continue;
+          for (const i of meta.inputIndices) {
             const expectedShape = funcArena.getVarShape(i);
             let val = argValues[argIdx]!;
             const argShape: number[] = [];
@@ -626,17 +923,7 @@ export function evaluateArenaFunctionCall(
     }
 
     let inputIndex = 0;
-    let hasScalarizedInputs = false;
-    for (let i = 0; i < funcArena.varCount; i++) {
-      if (
-        !funcArena.isVarRemoved(i) &&
-        funcArena.getVarCausality(i) === 1 /* Input */ &&
-        funcArena.getVarName(i).includes("[")
-      ) {
-        hasScalarizedInputs = true;
-        break;
-      }
-    }
+    const hasScalarizedInputs = meta.hasScalarizedInputs;
     const unprovidedInputs: {
       name: string;
       varIdx: number;
@@ -1094,10 +1381,17 @@ export function evaluateArenaFunctionCall(
       outputs[0] === "res"
     ) {
       const ctorVals: ArenaValue[] = [];
+      const fieldMap = new Map<string, ArenaValue>();
       for (let i = 0; i < funcArena.varCount; i++) {
         if (!funcArena.isVarRemoved(i) && funcArena.getVarCausality(i) === 1 /* Input */) {
-          ctorVals.push(env.get(funcArena.getVarName(i)) ?? 0);
+          const fName = funcArena.getVarName(i);
+          const fVal = env.get(fName) ?? 0;
+          ctorVals.push(fVal);
+          fieldMap.set(fName, fVal);
         }
+      }
+      if (fieldMap.size > 0) {
+        Object.defineProperty(ctorVals, "__fields", { value: fieldMap, enumerable: false });
       }
       return ctorVals;
     }
@@ -1120,13 +1414,22 @@ export function evaluateArenaFunctionCall(
       return env.get(outName) ?? null;
     };
 
+    let finalRet: ArenaValue | null = null;
     if (outputs.length === 1) {
-      return resolveOutput(outputs[0]!);
+      finalRet = resolveOutput(outputs[0]!);
     } else if (outputs.length > 1) {
-      return outputs.map(resolveOutput) as ArenaValue;
+      finalRet = outputs.map(resolveOutput) as ArenaValue;
     }
 
-    return null;
+    if (finalRet !== null && pureCacheBucket !== null && pureArgKey !== null) {
+      if (pureCacheBucket.size >= 128) {
+        const oldestKey = pureCacheBucket.keys().next().value;
+        if (oldestKey !== undefined) pureCacheBucket.delete(oldestKey);
+      }
+      pureCacheBucket.set(pureArgKey, cloneCachedArenaVal(finalRet));
+    }
+
+    return finalRet;
   } catch (e: unknown) {
     if (e instanceof RangeError) {
       const err: DiagnosticError = new Error(

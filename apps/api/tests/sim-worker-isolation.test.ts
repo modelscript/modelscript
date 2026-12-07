@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { EmtNetlistInput } from "@modelscript/pscad";
-import express from "express";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import request from "supertest";
 
 process.env["NODE_ENV"] = "test";
 
-import { pscadRouter } from "../src/routes/pscad.js";
 import {
   DEFAULT_SIM_WORKER_MEMORY_MB,
   SimWorkerPool,
@@ -19,40 +16,6 @@ import {
   runPrepareNativeSimulationInWorker,
   shutdownSharedSimWorkerPool,
 } from "../src/services/simulation/sim-worker-pool.js";
-
-const SAMPLE_PSCX_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<project name="WorkerIsolatedGrid" version="5.0.0" type="normal">
-  <param name="time_step" value="50.0"/>
-  <param name="time_duration" value="0.01"/>
-  <param name="start_type" value="0"/>
-  <param name="f_base" value="60.0"/>
-  <hierarchy>
-    <call name="Main" link="10001" />
-  </hierarchy>
-  <definitions>
-    <definition name="Main" type="module">
-      <schematic>
-        <User classid="UserCmp" defn="source_3p" id="1" x="100" y="200" orient="0">
-          <param name="Name" value="Gen1"/>
-          <param name="V" value="230.0"/>
-          <param name="MVA" value="250.0"/>
-          <port name="out" pos="[20, 0]"/>
-        </User>
-        <Bus name="Bus1" id="B1" x="120" y="200" length="60" vbase="230.0"/>
-        <User classid="UserCmp" defn="tline_3p" id="2" x="250" y="200" orient="0">
-          <param name="Name" value="Line1"/>
-          <param name="Length" value="25.0"/>
-          <param name="R" value="0.035"/>
-          <param name="L" value="0.0012"/>
-          <param name="C" value="1.2e-8"/>
-          <port name="in" pos="[-40, 0]"/>
-          <port name="out" pos="[40, 0]"/>
-        </User>
-        <Bus name="Bus2" id="B2" x="350" y="200" length="60" vbase="230.0"/>
-      </schematic>
-    </definition>
-  </definitions>
-</project>`;
 
 test("Simulation Worker Pool Isolation & Preemption", async (t) => {
   t.after(async () => {
@@ -171,33 +134,6 @@ test("Simulation Worker Pool Isolation & Preemption", async (t) => {
     const vBus2 = res.result.busVoltages.get("Bus2");
     assert.ok(vBus2 instanceof Float64Array);
     assert.equal(vBus2.length, 200);
-  });
-
-  await t.test("routes /api/v1/pscad/simulate through isolated worker pool", async () => {
-    const app = express();
-    app.use(express.json({ limit: "2mb" }));
-    app.use("/api/v1/pscad", pscadRouter());
-
-    const simRes = await request(app).post("/api/v1/pscad/simulate").send({
-      documentText: SAMPLE_PSCX_XML,
-      durationSec: 0.005,
-      timeStepSec: 50e-6,
-    });
-
-    assert.equal(simRes.status, 200, `Unexpected status ${simRes.status}: ${JSON.stringify(simRes.body)}`);
-    assert.equal(simRes.body.project?.name, "WorkerIsolatedGrid");
-    assert.equal(simRes.body.simulationReport?.solver, "EmtSolver");
-    assert.equal(simRes.body.simulationReport?.status, "completed");
-    assert.equal(simRes.body.simulationReport?.steps, 100);
-    assert.ok(Array.isArray(simRes.body.simulationResult?.time));
-    assert.equal(simRes.body.simulationResult.time.length, 100);
-
-    // Bounds validation still returns 400 cleanly
-    const badRes = await request(app).post("/api/v1/pscad/simulate").send({
-      documentText: SAMPLE_PSCX_XML,
-      durationSec: 99,
-    });
-    assert.equal(badRes.status, 400);
   });
 
   await t.test(

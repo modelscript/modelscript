@@ -18,6 +18,7 @@ import {
   type MheResult,
 } from "@modelscript/simulate/twin";
 import type { LibraryDatabase } from "../../database.js";
+import { logger } from "../../util/logger.js";
 import { compileAndFlattenModelicaSource } from "../studies/study-execution-service.js";
 import { SocialTwinNotifier } from "./social-twin-notifier.js";
 
@@ -629,7 +630,7 @@ export class TwinManager {
       try {
         cb(event);
       } catch (err) {
-        console.error(`Error broadcasting twin event:`, err);
+        logger.error("Error broadcasting twin event", { error: err });
       }
     }
   }
@@ -685,7 +686,7 @@ export class TwinManager {
           await this.adaptTwin(twinId, "cusum_drift", db, driftEvent);
           adaptationTriggered = true;
         } catch (err) {
-          console.error(`Failed auto-adaptation for twin #${twinId}:`, err);
+          logger.error(`Failed auto-adaptation for twin #${twinId}`, { error: err });
         }
       }
     } else if (!skipDbUpdate) {

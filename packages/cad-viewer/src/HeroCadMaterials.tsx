@@ -2349,3 +2349,55 @@ export const StudioSsaoPass: React.FC<{
 
   return null;
 };
+
+export type CadInspectionShaderMode = "none" | "zebra" | "curvature";
+
+/** Creates a procedural view-dependent Zebra Reflection Stripes shader material for Class-A continuity inspection. */
+export function createZebraInspectionMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      stripeFreq: { value: 24.0 },
+    },
+    vertexShader: `
+      varying vec3 vViewNormal;
+      void main() {
+        vViewNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float stripeFreq;
+      varying vec3 vViewNormal;
+      void main() {
+        float bands = 0.5 + 0.5 * sin(vViewNormal.y * stripeFreq + vViewNormal.x * 4.0);
+        float c = smoothstep(0.45, 0.55, bands);
+        vec3 col = mix(vec3(0.06, 0.08, 0.12), vec3(0.96, 0.98, 1.0), c);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    side: THREE.DoubleSide,
+  });
+}
+
+/** Creates a procedural Normal/Curvature heatmap shader material for highlighting sharp fillets & planar regions. */
+export function createCurvatureInspectionMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vWorldNormal;
+      void main() {
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorldNormal;
+      void main() {
+        float gx = abs(dFdx(vWorldNormal.x)) + abs(dFdy(vWorldNormal.y));
+        float curv = clamp(gx * 14.0, 0.0, 1.0);
+        vec3 col = mix(vec3(0.12, 0.45, 0.85), vec3(0.95, 0.25, 0.15), curv);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    side: THREE.DoubleSide,
+  });
+}

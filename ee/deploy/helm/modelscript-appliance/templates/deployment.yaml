@@ -20,7 +20,7 @@ data:
   FEDERATION_MODE: {{ .Values.airgap.federationMode | quote }}
   MSX_FEDERATION_MODE: {{ .Values.airgap.federationMode | quote }}
   MSX_REGISTRATION_MODE: {{ .Values.airgap.registrationMode | quote }}
-  MSX_REQUIRE_ADMIN_2FA: {{ .Values.airgap.requireAdmin2fa | quote }}
+  MSX_BROKER_SOCKET: "/run/msx-broker/broker.sock"
   EMBED_FRAME_ANCESTORS: {{ .Values.airgap.embedFrameAncestors | quote }}
   TRUST_PROXY: {{ .Values.airgap.trustProxy | quote }}
   PUBLIC_URL: {{ .Values.airgap.publicUrl | quote }}
@@ -119,6 +119,58 @@ spec:
         seccompProfile:
           type: {{ .Values.podSecurityContext.seccompProfile.type | default "RuntimeDefault" }}
       containers:
+        - name: broker
+          image: "{{ .Values.brokerImage.repository }}:{{ .Values.brokerImage.tag }}"
+          imagePullPolicy: {{ .Values.brokerImage.pullPolicy }}
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.airgap.nodeEnv | quote }}
+            - name: MSX_BROKER_SOCKET
+              value: "/run/msx-broker/broker.sock"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: jwt-secret
+            - name: MSX_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: master-key
+                  optional: true
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+          securityContext:
+            runAsNonRoot: {{ .Values.containerSecurityContext.runAsNonRoot | default true }}
+            runAsUser: {{ .Values.containerSecurityContext.runAsUser | default 10001 }}
+            allowPrivilegeEscalation: {{ .Values.containerSecurityContext.allowPrivilegeEscalation }}
+            readOnlyRootFilesystem: {{ .Values.containerSecurityContext.readOnlyRootFilesystem | default true }}
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: broker-sock
+              mountPath: /run/msx-broker
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            exec:
+              command: ["test", "-S", "/run/msx-broker/broker.sock"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command: ["test", "-S", "/run/msx-broker/broker.sock"]
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+
         - name: appliance
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -130,11 +182,6 @@ spec:
             - configMapRef:
                 name: {{ .Values.fullnameOverride }}-config
           env:
-            - name: JWT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: jwt-secret
             - name: MSX_LICENSE_KEY
               valueFrom:
                 secretKeyRef:
@@ -145,11 +192,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
                   key: audit-hmac-secret
-            - name: TOTP_ENCRYPTION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: totp-encryption-key
           resources:
             requests:
               cpu: {{ .Values.resources.requests.cpu | quote }}
@@ -166,6 +208,8 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: broker-sock
+              mountPath: /run/msx-broker
             {{- if .Values.persistence.ceiiVault.enabled }}
             - name: ceii-vault
               mountPath: /app/apps/api/data
@@ -215,6 +259,8 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 2
       volumes:
+        - name: broker-sock
+          emptyDir: {}
         {{- if .Values.persistence.ceiiVault.enabled }}
         - name: ceii-vault
           persistentVolumeClaim:

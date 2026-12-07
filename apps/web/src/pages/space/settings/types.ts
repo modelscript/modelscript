@@ -29,6 +29,8 @@ export type SpacePatch = Parameters<typeof updateSpace>[2];
 
 export type MinApproversOption = "1" | "2" | "consensus";
 
+export type DocsStorageMode = "sidecar" | "primary";
+
 export const ROLE_COLORS: Record<SpaceRole, { bg: string; fg: string }> = {
   owner: { bg: "rgba(139, 92, 246, 0.16)", fg: "#a78bfa" },
   lead_engineer: { bg: "rgba(6, 182, 212, 0.16)", fg: "#22d3ee" },

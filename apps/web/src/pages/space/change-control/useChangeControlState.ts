@@ -3,9 +3,11 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  addSpaceEcoComment,
   createSpaceEco,
   getSpaceEcoBlastRadius,
   getSpaceEcoBom,
+  getSpaceEcoComments,
   getSpaceEcoDiff,
   getSpaceEcoSimulation,
   mergeSpaceEco,
@@ -185,6 +187,7 @@ export function useChangeControlState({
 
   // Select a Change Request and switch to Detail View
   const handleSelectEco = useCallback((ecoId: string) => {
+    setTimelineComments([]);
     setSelectedEcoId(ecoId);
     setViewMode("detail");
     try {
@@ -317,6 +320,32 @@ export function useChangeControlState({
     };
   }, [viewMode, activeEcoId, ownerNamespace, spaceSlug]);
 
+  // Load persisted ECO discussion comments when activeEco changes
+  useEffect(() => {
+    setTimelineComments([]);
+    if (viewMode !== "detail" || !activeEcoId) return;
+    let isCancelled = false;
+    getSpaceEcoComments(ownerNamespace, spaceSlug, activeEcoId)
+      .then((comments) => {
+        if (isCancelled) return;
+        setTimelineComments(
+          comments.map((c) => ({
+            id: c.id,
+            username: c.author_username || "engineer",
+            role: "Reviewer",
+            text: c.body,
+            createdAt: c.created_at,
+          })),
+        );
+      })
+      .catch(() => {
+        if (!isCancelled) setTimelineComments([]);
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [viewMode, activeEcoId, ownerNamespace, spaceSlug]);
+
   // Re-verify simulation gate on demand
   const handleReverifySimulation = useCallback(async () => {
     if (!activeEcoId) return;
@@ -439,21 +468,28 @@ export function useChangeControlState({
   }, [activeEcoId, detail, ownerNamespace, spaceSlug, onEcoReviewed]);
 
   const handleAddComment = useCallback(
-    (e: React.FormEvent) => {
+    async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!commentInput.trim()) return;
-      const newComment: TimelineComment = {
-        id: `c_${Date.now()}`,
-        username: user?.username || "engineer",
-        role: viewerState.role || "Reviewer",
-        text: commentInput.trim(),
-        createdAt: new Date().toISOString(),
-      };
-      setTimelineComments((prev) => [...prev, newComment]);
-      setCommentInput("");
-      toastRef.current.success("Added review note to discussion timeline");
+      const body = commentInput.trim();
+      if (!body || !activeEcoId) return;
+      try {
+        const res = await addSpaceEcoComment(ownerNamespace, spaceSlug, activeEcoId, body);
+        const created = res.comment;
+        const newComment: TimelineComment = {
+          id: created.id,
+          username: created.author_username || user?.username || "engineer",
+          role: viewerState.role || "Reviewer",
+          text: created.body,
+          createdAt: created.created_at,
+        };
+        setTimelineComments((prev) => (prev.some((c) => c.id === newComment.id) ? prev : [...prev, newComment]));
+        setCommentInput("");
+        toastRef.current.success("Added review note to discussion timeline");
+      } catch (err: unknown) {
+        toastRef.current.error(getApiErrorMessage(err, "Failed to add review comment"));
+      }
     },
-    [commentInput, user?.username, viewerState.role],
+    [activeEcoId, commentInput, ownerNamespace, spaceSlug, user, viewerState.role],
   );
 
   const activeDiffFile = diffResult?.files[selectedDiffFileIndex] || null;

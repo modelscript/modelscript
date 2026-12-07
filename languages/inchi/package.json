@@ -1,7 +1,7 @@
 {
   "name": "@modelscript/inchi",
   "version": "0.1.0",
-  "private": true,
+  "description": "IUPAC InChI, SMARTS, and Reaction SMIRKS chemical identifier language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {

@@ -5,6 +5,7 @@ import {
   getOpenAiToolSchemas,
   getRlvrEnvSpec,
   listBenchmarkTasks,
+  listPhysicalAiRlvrEnvs,
   listRlvrEnvs,
   loadRlvrEnvBundlesFromRoot,
   probeIsolationCapabilities,
@@ -23,7 +24,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import os from "node:os";
 import type { CommandModule } from "yargs";
-import { RlvrWorkerPool } from "./rlvr-worker-pool.js";
+import { RlvrWorkerPool } from "../lib/rlvr-worker-pool.js";
 
 export interface RlvrServeArgs {
   host: string;
@@ -234,6 +235,18 @@ export async function startRlvrHttpServer(
     }
   };
 
+  const listAllAvailableEnvs = () => {
+    const merged = [...listRlvrEnvs()];
+    const seen = new Set(merged.map((e) => e.id));
+    for (const phys of listPhysicalAiRlvrEnvs()) {
+      if (!seen.has(phys.id)) {
+        merged.push(phys);
+        seen.add(phys.id);
+      }
+    }
+    return merged;
+  };
+
   const server = http.createServer(async (req, res) => {
     const method = req.method ?? "GET";
     const reqUrl = new URL(req.url ?? "/", `http://${host}:${requestedPort}`);
@@ -245,7 +258,7 @@ export async function startRlvrHttpServer(
         sendJson(res, 200, {
           status: "ok",
           activeEpisodes: episodes.size,
-          envs: listRlvrEnvs().length,
+          envs: listAllAvailableEnvs().length,
           pool: pool.getStats(),
           isolation,
         });
@@ -253,7 +266,7 @@ export async function startRlvrHttpServer(
       }
 
       if (method === "GET" && pathname === "/v1/envs") {
-        const envs = listRlvrEnvs().map((meta) => {
+        const envs = listAllAvailableEnvs().map((meta) => {
           const spec = getRlvrEnvSpec(meta.id, 0);
           return {
             ...meta,

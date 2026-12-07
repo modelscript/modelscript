@@ -1,7 +1,6 @@
 {
   "name": "@modelscript/allotrope",
   "version": "0.1.0",
-  "private": true,
   "description": "Allotrope Simple Model (ASM) analytical chemistry and bioprocess JSON language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

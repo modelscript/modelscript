@@ -211,7 +211,7 @@ export const getLibraries = async (q?: string, sort?: string, author?: string): 
     if (q !== undefined) query.q = q;
     if (sort !== undefined) query.sort = sort;
     if (author !== undefined) query.author = author;
-    const data = await typedApiRequest("get", "/api/v1/libraries", { query });
+    const data = await typedApiRequest("get", "/api/v1/packages", { query });
     if (Array.isArray(data.packages)) {
       return data.packages;
     }
@@ -281,10 +281,10 @@ export const getLibraryVersions = async (name: string): Promise<Library> => {
   try {
     const scoped = splitPackageName(name);
     const data = scoped
-      ? await typedApiRequest("get", "/api/v1/libraries/{scope}/{name}", {
+      ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}", {
           params: { scope: scoped.scope, name: scoped.name },
         })
-      : await typedApiRequest("get", "/api/v1/libraries/{name}", {
+      : await typedApiRequest("get", "/api/v1/packages/{name}", {
           params: { scope: "", name },
         });
     return data;
@@ -308,10 +308,10 @@ export const getLibraryDetail = async (name: string, version: string): Promise<L
   try {
     const scoped = splitPackageName(name);
     const data = scoped
-      ? await typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/{version}", {
+      ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}/{version}", {
           params: { scope: scoped.scope, name: scoped.name, version },
         })
-      : await typedApiRequest("get", "/api/v1/libraries/{name}/{version}", {
+      : await typedApiRequest("get", "/api/v1/packages/{name}/{version}", {
           params: { scope: "", name, version },
         });
     return {
@@ -358,11 +358,11 @@ export const getClasses = async (name: string, version: string, kind?: string, q
       if (q !== undefined) query.q = q;
       const scoped = splitPackageName(name);
       const data = scoped
-        ? await typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/{version}/classes", {
+        ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}/{version}/classes", {
             params: { scope: scoped.scope, name: scoped.name, version },
             query,
           })
-        : await typedApiRequest("get", "/api/v1/libraries/{name}/{version}/classes", {
+        : await typedApiRequest("get", "/api/v1/packages/{name}/{version}/classes", {
             params: { scope: "", name, version },
             query,
           });
@@ -390,10 +390,10 @@ export const getClassDetail = async (name: string, version: string, className: s
     try {
       const scoped = splitPackageName(name);
       const data = scoped
-        ? await typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/{version}/classes/{className}", {
+        ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}/{version}/classes/{className}", {
             params: { scope: scoped.scope, name: scoped.name, version, className },
           })
-        : await typedApiRequest("get", "/api/v1/libraries/{name}/{version}/classes/{className}", {
+        : await typedApiRequest("get", "/api/v1/packages/{name}/{version}/classes/{className}", {
             params: { scope: "", name, version, className },
           });
       classDetailCache.set(cacheKey, data);
@@ -414,39 +414,39 @@ export const getJobStatus = async (
 ): Promise<JobInfo & { name: string; version: string }> => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/{version}/status", {
+    ? typedApiRequest("get", "/api/v1/packages/{scope}/{name}/{version}/status", {
         params: { scope: scoped.scope, name: scoped.name, version },
       })
-    : typedApiRequest("get", "/api/v1/libraries/{name}/{version}/status", {
+    : typedApiRequest("get", "/api/v1/packages/{name}/{version}/status", {
         params: { scope: "", name, version },
       });
 };
 
 export const getIconUrl = (name: string, version: string, className: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/classes/${encodeURIComponent(className)}/icon.svg`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/classes/${encodeURIComponent(className)}/icon.svg`;
 
 export const getDiagramUrl = (name: string, version: string, className: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/classes/${encodeURIComponent(className)}/diagram.svg`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/classes/${encodeURIComponent(className)}/diagram.svg`;
 
 export const getPackageDownloadUrl = (name: string, version: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/download`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/download`;
 
 export const getPackageAasxExportUrl = (name: string, version: string, variant?: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/aasx${variant && variant !== "default" ? `?variant=${encodeURIComponent(variant)}` : ""}`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/aasx${variant && variant !== "default" ? `?variant=${encodeURIComponent(variant)}` : ""}`;
 
 export const getPackageOkhExportUrl = (name: string, version: string, variant?: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/okh${variant && variant !== "default" ? `?variant=${encodeURIComponent(variant)}` : ""}`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/okh${variant && variant !== "default" ? `?variant=${encodeURIComponent(variant)}` : ""}`;
 
 export const getPackageDataPackageExportUrl = (name: string, version: string, variant?: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/datapackage${variant && variant !== "default" ? `?variant=${encodeURIComponent(variant)}` : ""}`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/datapackage${variant && variant !== "default" ? `?variant=${encodeURIComponent(variant)}` : ""}`;
 
 export const getPackageLockfileExportUrl = (name: string, version: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/lockfile`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/export/lockfile`;
 
 export const getPackageLockfile = async (name: string, version: string): Promise<DataPackageLockJsonSummary | null> => {
   try {
     const { data } = await api.get<DataPackageLockJsonSummary>(
-      `/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/lockfile`,
+      `/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/lockfile`,
     );
     return data;
   } catch {
@@ -455,16 +455,16 @@ export const getPackageLockfile = async (name: string, version: string): Promise
 };
 
 export const getPackageSalsaIndexUrl = (name: string, version: string) =>
-  `/api/v1/libraries/${encodePackagePath(name)}/${encodeURIComponent(version)}/salsa-index.db`;
+  `/api/v1/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/salsa-index.db`;
 
 export const getPackageStats = async (name: string, days = 30): Promise<PackageStats> => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/stats", {
+    ? typedApiRequest("get", "/api/v1/packages/{scope}/{name}/stats", {
         params: { scope: scoped.scope, name: scoped.name },
         query: { days },
       })
-    : typedApiRequest("get", "/api/v1/libraries/{name}/stats", {
+    : typedApiRequest("get", "/api/v1/packages/{name}/stats", {
         params: { scope: "", name },
         query: { days },
       });
@@ -473,11 +473,11 @@ export const getPackageStats = async (name: string, days = 30): Promise<PackageS
 export const deprecatePackage = async (name: string, version: string, reason: string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("post", "/api/v1/libraries/{scope}/{name}/{version}/deprecate", {
+    ? typedApiRequest("post", "/api/v1/packages/{scope}/{name}/{version}/deprecate", {
         params: { scope: scoped.scope, name: scoped.name, version },
         body: { reason },
       })
-    : typedApiRequest("post", "/api/v1/libraries/{name}/{version}/deprecate", {
+    : typedApiRequest("post", "/api/v1/packages/{name}/{version}/deprecate", {
         params: { scope: "", name, version },
         body: { reason },
       });
@@ -486,10 +486,10 @@ export const deprecatePackage = async (name: string, version: string, reason: st
 export const undeprecatePackage = async (name: string, version: string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("delete", "/api/v1/libraries/{scope}/{name}/{version}/deprecate", {
+    ? typedApiRequest("delete", "/api/v1/packages/{scope}/{name}/{version}/deprecate", {
         params: { scope: scoped.scope, name: scoped.name, version },
       })
-    : typedApiRequest("delete", "/api/v1/libraries/{name}/{version}/deprecate", {
+    : typedApiRequest("delete", "/api/v1/packages/{name}/{version}/deprecate", {
         params: { scope: "", name, version },
       });
 };
@@ -497,11 +497,11 @@ export const undeprecatePackage = async (name: string, version: string) => {
 export const yankPackage = async (name: string, version: string, reason: string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("post", "/api/v1/libraries/{scope}/{name}/{version}/yank", {
+    ? typedApiRequest("post", "/api/v1/packages/{scope}/{name}/{version}/yank", {
         params: { scope: scoped.scope, name: scoped.name, version },
         body: { reason },
       })
-    : typedApiRequest("post", "/api/v1/libraries/{name}/{version}/yank", {
+    : typedApiRequest("post", "/api/v1/packages/{name}/{version}/yank", {
         params: { scope: "", name, version },
         body: { reason },
       });
@@ -510,10 +510,10 @@ export const yankPackage = async (name: string, version: string, reason: string)
 export const unyankPackage = async (name: string, version: string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("post", "/api/v1/libraries/{scope}/{name}/{version}/unyank", {
+    ? typedApiRequest("post", "/api/v1/packages/{scope}/{name}/{version}/unyank", {
         params: { scope: scoped.scope, name: scoped.name, version },
       })
-    : typedApiRequest("post", "/api/v1/libraries/{name}/{version}/unyank", {
+    : typedApiRequest("post", "/api/v1/packages/{name}/{version}/unyank", {
         params: { scope: "", name, version },
       });
 };
@@ -521,11 +521,11 @@ export const unyankPackage = async (name: string, version: string) => {
 export const transferPackageOwnership = async (name: string, targetUsername: string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("post", "/api/v1/libraries/{scope}/{name}/transfer-ownership", {
+    ? typedApiRequest("post", "/api/v1/packages/{scope}/{name}/transfer-ownership", {
         params: { scope: scoped.scope, name: scoped.name },
         body: { targetUsername },
       })
-    : typedApiRequest("post", "/api/v1/libraries/{name}/transfer-ownership", {
+    : typedApiRequest("post", "/api/v1/packages/{name}/transfer-ownership", {
         params: { scope: "", name },
         body: { targetUsername },
       });
@@ -533,20 +533,20 @@ export const transferPackageOwnership = async (name: string, targetUsername: str
 
 export const acceptPackageTransfer = async (transferIdOrName: number | string, maybeTransferId?: number) => {
   const transferId = typeof transferIdOrName === "number" ? transferIdOrName : maybeTransferId;
-  return typedApiRequest("post", "/api/v1/libraries/transfers/{id}/accept", {
+  return typedApiRequest("post", "/api/v1/packages/transfers/{id}/accept", {
     params: { id: String(transferId) },
   });
 };
 
 export const cancelPackageTransfer = async (transferIdOrName: number | string, maybeTransferId?: number) => {
   const transferId = typeof transferIdOrName === "number" ? transferIdOrName : maybeTransferId;
-  return typedApiRequest("post", "/api/v1/libraries/transfers/{id}/cancel", {
+  return typedApiRequest("post", "/api/v1/packages/transfers/{id}/cancel", {
     params: { id: String(transferId) },
   });
 };
 
 export const getPendingPackageTransfers = async (): Promise<PendingPackageTransfer[]> => {
-  const data = await typedApiRequest("get", "/api/v1/libraries/transfers/pending");
+  const data = await typedApiRequest("get", "/api/v1/packages/transfers/pending");
   return data.transfers || [];
 };
 
@@ -555,10 +555,10 @@ export const getPackageCollaborators = async (
 ): Promise<{ package: string; collaborators: PackageCollaborator[]; canManage?: boolean | undefined }> => {
   const scoped = splitPackageName(name);
   const data = scoped
-    ? await typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/collaborators", {
+    ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}/collaborators", {
         params: { scope: scoped.scope, name: scoped.name },
       })
-    : await typedApiRequest("get", "/api/v1/libraries/{name}/collaborators", {
+    : await typedApiRequest("get", "/api/v1/packages/{name}/collaborators", {
         params: { scope: "", name },
       });
   return {
@@ -577,11 +577,11 @@ export const addPackageCollaborator = async (
 ) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("post", "/api/v1/libraries/{scope}/{name}/collaborators", {
+    ? typedApiRequest("post", "/api/v1/packages/{scope}/{name}/collaborators", {
         params: { scope: scoped.scope, name: scoped.name },
         body: { username, permission },
       })
-    : typedApiRequest("post", "/api/v1/libraries/{name}/collaborators", {
+    : typedApiRequest("post", "/api/v1/packages/{name}/collaborators", {
         params: { scope: "", name },
         body: { username, permission },
       });
@@ -590,10 +590,10 @@ export const addPackageCollaborator = async (
 export const removePackageCollaborator = async (name: string, userId: number | string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("delete", "/api/v1/libraries/{scope}/{name}/collaborators/{userId}", {
+    ? typedApiRequest("delete", "/api/v1/packages/{scope}/{name}/collaborators/{userId}", {
         params: { scope: scoped.scope, name: scoped.name, userId: String(userId) },
       })
-    : typedApiRequest("delete", "/api/v1/libraries/{name}/collaborators/{userId}", {
+    : typedApiRequest("delete", "/api/v1/packages/{name}/collaborators/{userId}", {
         params: { scope: "", name, userId: String(userId) },
       });
 };
@@ -649,7 +649,7 @@ export const publishPackageArchive = async (
   }
 
   const { data } = await api.post(
-    `/libraries/${encodePackagePath(resolvedName)}/${encodeURIComponent(resolvedVersion)}`,
+    `/packages/${encodePackagePath(resolvedName)}/${encodeURIComponent(resolvedVersion)}`,
     formData,
     {
       headers,
@@ -661,10 +661,10 @@ export const publishPackageArchive = async (
 export const unpublishPackageRelease = async (name: string, version: string) => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("delete", "/api/v1/libraries/{scope}/{name}/{version}", {
+    ? typedApiRequest("delete", "/api/v1/packages/{scope}/{name}/{version}", {
         params: { scope: scoped.scope, name: scoped.name, version },
       })
-    : typedApiRequest("delete", "/api/v1/libraries/{name}/{version}", {
+    : typedApiRequest("delete", "/api/v1/packages/{name}/{version}", {
         params: { scope: "", name, version },
       });
 };
@@ -680,10 +680,10 @@ export const getPackageDependents = async (
 ): Promise<{ name: string; count: number; dependents: PackageDependent[] }> => {
   const scoped = splitPackageName(name);
   return scoped
-    ? typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/dependents", {
+    ? typedApiRequest("get", "/api/v1/packages/{scope}/{name}/dependents", {
         params: { scope: scoped.scope, name: scoped.name },
       })
-    : typedApiRequest("get", "/api/v1/libraries/{name}/dependents", {
+    : typedApiRequest("get", "/api/v1/packages/{name}/dependents", {
         params: { scope: "", name },
       });
 };
@@ -692,14 +692,14 @@ export const getPackageDependents = async (
  * Rewrite `modelica://` URIs and relative asset links in documentation HTML / markdown:
  *
  * 1. Resource paths: `modelica://Modelica/Resources/Images/foo.png`
- *    → `/api/v1/libraries/Modelica/4.1.0/resources/Resources/Images/foo.png`
+ *    → `/api/v1/packages/Modelica/4.1.0/resources/Resources/Images/foo.png`
  *
  * 2. Class references: `modelica://Modelica.Electrical.Analog`
  *    → `/packages/Modelica/4.1.0/classes/Modelica.Electrical.Analog`
  *
  * 3. Relative image paths (when packageName provided):
  *    `<img src="./doc/arch.png">` or `![alt](./doc/arch.png)`
- *    → `/api/v1/libraries/Modelica/4.1.0/resources/doc/arch.png`
+ *    → `/api/v1/packages/Modelica/4.1.0/resources/doc/arch.png`
  */
 export function rewriteModelicaUris(html: string, version: string, packageName?: string): string {
   if (!html) return "";
@@ -708,7 +708,7 @@ export function rewriteModelicaUris(html: string, version: string, packageName?:
   let result = html.replace(/modelica:\/\/([^/\s"']+)\/([^"'\s>]+)/g, (_match, libName, resourcePath) => {
     const targetPkg =
       packageName && (packageName === libName || packageName.endsWith(`/${libName}`)) ? packageName : libName;
-    return `/api/v1/libraries/${encodePackagePath(targetPkg)}/${version}/resources/${resourcePath}`;
+    return `/api/v1/packages/${encodePackagePath(targetPkg)}/${version}/resources/${resourcePath}`;
   });
 
   // Second pass: class references (modelica://Lib.Class.Name — dotted name, no slash)
@@ -728,7 +728,7 @@ export function rewriteModelicaUris(html: string, version: string, packageName?:
     result = result.replace(
       /(!\[[^\]]*\]\()(?!https?:\/\/|\/|data:|modelica:)(?:\.\/)?([^)\s]+)(\))/gi,
       (_match, prefix, relPath, suffix) => {
-        return `${prefix}/api/v1/libraries/${encodedPkg}/${encodedVer}/resources/${relPath}${suffix}`;
+        return `${prefix}/api/v1/packages/${encodedPkg}/${encodedVer}/resources/${relPath}${suffix}`;
       },
     );
 
@@ -736,7 +736,7 @@ export function rewriteModelicaUris(html: string, version: string, packageName?:
     result = result.replace(
       /(<img\b[^>]*?\bsrc=["'])(?!https?:\/\/|\/|data:|modelica:)(?:\.\/)?([^"'>\s]+)(["'])/gi,
       (_match, prefix, relPath, suffix) => {
-        return `${prefix}/api/v1/libraries/${encodedPkg}/${encodedVer}/resources/${relPath}${suffix}`;
+        return `${prefix}/api/v1/packages/${encodedPkg}/${encodedVer}/resources/${relPath}${suffix}`;
       },
     );
   }
@@ -859,11 +859,11 @@ export const comparePackageVersions = async (
 ): Promise<VersionComparisonResult> => {
   const scoped = splitPackageName(name);
   const data = scoped
-    ? await typedApiRequest("get", "/api/v1/libraries/{scope}/{name}/compare", {
+    ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}/compare", {
         params: { scope: scoped.scope, name: scoped.name },
         query: { base, head },
       })
-    : await typedApiRequest("get", "/api/v1/libraries/{name}/compare", {
+    : await typedApiRequest("get", "/api/v1/packages/{name}/compare", {
         params: { scope: "", name },
         query: { base, head },
       });

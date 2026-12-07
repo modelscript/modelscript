@@ -3,6 +3,7 @@
 import type { CommandModule } from "yargs";
 import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 interface TokenCreateArgs {
   name: string;
@@ -128,11 +129,29 @@ export const Token: CommandModule = {
   handler: () => {},
 };
 
+function throwTokenFailure(err: unknown, apiPrefix: string): never {
+  if (err instanceof ApiError) {
+    throw new CliError(`${apiPrefix}: ${err.message}`, {
+      exitCode: 1,
+      code: err.code ?? "API_ERROR",
+      cause: err,
+    });
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  throw new CliError(`Network error: ${msg}`, {
+    exitCode: 1,
+    code: "NETWORK_ERROR",
+    cause: err,
+  });
+}
+
 async function handleCreateToken(args: TokenCreateArgs): Promise<void> {
   const token = getToken();
   if (!token) {
-    console.error("Not logged in. Run 'msx login' first.");
-    process.exit(1);
+    throw new CliError("Not logged in. Run 'msx login' first.", {
+      exitCode: 1,
+      code: "AUTH_REQUIRED",
+    });
   }
 
   const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -167,21 +186,17 @@ async function handleCreateToken(args: TokenCreateArgs): Promise<void> {
       console.log("  ⚠️  Save this token now; you will NOT be able to view it again.\n");
     }
   } catch (err: unknown) {
-    if (err instanceof ApiError) {
-      console.error(`Failed to create token: ${err.message}`);
-      process.exit(1);
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Network error: ${msg}`);
-    process.exit(1);
+    throwTokenFailure(err, "Failed to create token");
   }
 }
 
 async function handleListTokens(args: TokenListArgs): Promise<void> {
   const token = getToken();
   if (!token) {
-    console.error("Not logged in. Run 'msx login' first.");
-    process.exit(1);
+    throw new CliError("Not logged in. Run 'msx login' first.", {
+      exitCode: 1,
+      code: "AUTH_REQUIRED",
+    });
   }
 
   const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -222,21 +237,17 @@ async function handleListTokens(args: TokenListArgs): Promise<void> {
     }
     console.log("");
   } catch (err: unknown) {
-    if (err instanceof ApiError) {
-      console.error(`Failed to list tokens: ${err.message}`);
-      process.exit(1);
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Network error: ${msg}`);
-    process.exit(1);
+    throwTokenFailure(err, "Failed to list tokens");
   }
 }
 
 async function handleRevokeToken(args: TokenRevokeArgs): Promise<void> {
   const token = getToken();
   if (!token) {
-    console.error("Not logged in. Run 'msx login' first.");
-    process.exit(1);
+    throw new CliError("Not logged in. Run 'msx login' first.", {
+      exitCode: 1,
+      code: "AUTH_REQUIRED",
+    });
   }
 
   const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -252,12 +263,6 @@ async function handleRevokeToken(args: TokenRevokeArgs): Promise<void> {
       console.log(`✓ Token ID ${args.id} successfully revoked.`);
     }
   } catch (err: unknown) {
-    if (err instanceof ApiError) {
-      console.error(`Failed to revoke token: ${err.message}`);
-      process.exit(1);
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Network error: ${msg}`);
-    process.exit(1);
+    throwTokenFailure(err, "Failed to revoke token");
   }
 }

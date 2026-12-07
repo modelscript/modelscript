@@ -3,6 +3,7 @@
 import type { Argv, CommandModule } from "yargs";
 import { ApiError, apiFetchJson, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 export interface SearchArgs {
   query?: string | undefined;
@@ -267,8 +268,10 @@ export const Search: CommandModule<{}, SearchArgs> = {
       args.qualified,
     );
     if (!query && !hasMfgFilter) {
-      console.error("Error: Search query must not be empty unless a manufacturing filter flag is provided.");
-      process.exit(1);
+      throw new CliError("Error: Search query must not be empty unless a manufacturing filter flag is provided.", {
+        exitCode: 1,
+        code: "EMPTY_SEARCH_QUERY",
+      });
     }
 
     const limit = typeof args.limit === "number" && Number.isFinite(args.limit) && args.limit > 0 ? args.limit : 20;
@@ -286,8 +289,11 @@ export const Search: CommandModule<{}, SearchArgs> = {
         qualified: args.qualified,
       });
     } catch (err) {
-      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+      throw new CliError(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        exitCode: 1,
+        code: "SEARCH_FAILED",
+        cause: err,
+      });
     }
 
     if (args.json) {

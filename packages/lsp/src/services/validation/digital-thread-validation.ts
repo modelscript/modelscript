@@ -334,6 +334,11 @@ export async function runLiveDigitalThreadValidationImpl(
             ".ttl",
             ".ofn",
             ".owl2",
+            ".kicad_sch",
+            ".kicad_pcb",
+            ".dbc",
+            ".c",
+            ".h",
             ".threads",
           ]);
           const entries = await nodeFs.promises.readdir(triggerDir, { withFileTypes: true });

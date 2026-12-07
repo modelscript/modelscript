@@ -17,8 +17,8 @@ import {
 } from "@modelscript/exchange";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
-import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import { disposeServerContext, type FpgaSessionLike, type ProbeSessionLike, type ServerContext } from "../types.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
 
 interface ProbeSessionEntry {
   readonly sessionId: string;
@@ -30,11 +30,22 @@ interface FpgaSessionEntry {
   readonly session: VivadoTclSession;
 }
 
-const probeSessions = new Map<string, ProbeSessionEntry>();
-const fpgaSessions = new Map<string, FpgaSessionEntry>();
-
 let testEmbeddedProbeTransportFactory: DebugProbeTransportFactory | undefined;
 let testVivadoTransportFactory: TclSessionTransportFactory | undefined;
+
+function getProbeSessions(ctx: ServerContext): Map<string, ProbeSessionEntry> {
+  if (!ctx.probeSessions) {
+    ctx.probeSessions = new Map<string, ProbeSessionLike>();
+  }
+  return ctx.probeSessions as Map<string, ProbeSessionEntry>;
+}
+
+function getFpgaSessions(ctx: ServerContext): Map<string, FpgaSessionEntry> {
+  if (!ctx.fpgaSessions) {
+    ctx.fpgaSessions = new Map<string, FpgaSessionLike>();
+  }
+  return ctx.fpgaSessions as Map<string, FpgaSessionEntry>;
+}
 
 /**
  * Allows unit tests to inject an in-process mock GDB-RSP/probe transport factory
@@ -52,8 +63,8 @@ export function setVivadoTransportFactoryForTests(factory: TclSessionTransportFa
   testVivadoTransportFactory = factory;
 }
 
-function requireProbeSession(sessionId = "default"): ProbeSessionEntry {
-  const entry = probeSessions.get(sessionId);
+function requireProbeSession(ctx: ServerContext, sessionId = "default"): ProbeSessionEntry {
+  const entry = getProbeSessions(ctx).get(sessionId);
   if (!entry || !entry.probe.isConnected()) {
     throw new Error(`No active embedded debug probe session '${sessionId}'. Call 'embedded_probe_connect' first.`);
   }
@@ -86,7 +97,10 @@ function resolveFirmwareInput(imagePathOrHex: string): string {
  * Registers Embedded Debug Probe (`probe-rs` / OpenOCD / GDB-RSP) and
  * FPGA (`vivado` / `quartus` Tcl + timing/utilization report parser) MCP tools.
  */
-export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext): void {
+export function registerEmbeddedFpgaTools(server: McpServer, ctx: ServerContext): void {
+  if (!ctx.dispose) {
+    ctx.dispose = (): Promise<void> => disposeServerContext(ctx);
+  }
   server.tool(
     "embedded_probe_connect",
     "Connects an embedded debug probe session (probe-rs, OpenOCD, or GDB-RSP over TCP/injectable transport) and optionally halts the target.",
@@ -113,11 +127,12 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
     },
     withSandbox("embedded_probe_connect", async (args) => {
       try {
+        const sessions = getProbeSessions(ctx);
         const sessionId = args.sessionId?.trim() || "default";
-        const prev = probeSessions.get(sessionId);
+        const prev = sessions.get(sessionId);
         if (prev) {
           prev.probe.disconnect();
-          probeSessions.delete(sessionId);
+          sessions.delete(sessionId);
         }
 
         const probe = new EmbeddedDebugProbe({
@@ -139,24 +154,13 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
 
         const info = await probe.connect(target, args.timeoutMs);
         const haltReply = args.haltOnConnect ? await probe.halt(args.timeoutMs) : undefined;
-        probeSessions.set(sessionId, { sessionId, probe });
+        sessions.set(sessionId, { sessionId, probe });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  sessionId,
-                  ...info,
-                  ...(haltReply ? { haltReply } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          sessionId,
+          ...info,
+          ...(haltReply ? { haltReply } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `embedded_probe_connect error: ${getErrorMessage(err)}` }],
@@ -197,8 +201,8 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
         const baseAddress = args.baseAddress !== undefined ? parseNumericAddress(args.baseAddress) : undefined;
 
         const probe = dryRun
-          ? (probeSessions.get(sessionId)?.probe ?? new EmbeddedDebugProbe())
-          : requireProbeSession(sessionId).probe;
+          ? (getProbeSessions(ctx).get(sessionId)?.probe ?? new EmbeddedDebugProbe())
+          : requireProbeSession(ctx, sessionId).probe;
 
         const result = await probe.flashFirmware(resolvedImage, {
           baseAddress,
@@ -208,14 +212,7 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
           useVFlash: args.useVFlash,
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ sessionId, ...result }, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult({ sessionId, ...result });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `embedded_probe_flash error: ${getErrorMessage(err)}` }],
@@ -259,7 +256,7 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
     },
     withSandbox("embedded_probe_memory", async (args) => {
       try {
-        const { sessionId, probe } = requireProbeSession(args.sessionId?.trim() || "default");
+        const { sessionId, probe } = requireProbeSession(ctx, args.sessionId?.trim() || "default");
         const op = args.operation;
 
         let payload: Record<string, unknown>;
@@ -308,9 +305,7 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
           payload = { sessionId, operation: "remove_breakpoint", ...res };
         }
 
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-        };
+        return jsonToolResult(payload);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `embedded_probe_memory error: ${getErrorMessage(err)}` }],
@@ -334,29 +329,18 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
     },
     withSandbox("embedded_probe_rtt", async (args) => {
       try {
-        const { sessionId, probe } = requireProbeSession(args.sessionId?.trim() || "default");
+        const { sessionId, probe } = requireProbeSession(ctx, args.sessionId?.trim() || "default");
         const res = await probe.readRttChannel(args.channel ?? 0, args.maxBytes ?? 4096, {
           controlBlockAddr: args.controlBlockAddr,
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  sessionId,
-                  channel: res.channel,
-                  byteCount: res.byteCount,
-                  text: res.text,
-                  hex: res.hex,
-                  source: res.source,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          sessionId,
+          channel: res.channel,
+          byteCount: res.byteCount,
+          text: res.text,
+          hex: res.hex,
+          source: res.source,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `embedded_probe_rtt error: ${getErrorMessage(err)}` }],
@@ -384,30 +368,24 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
     },
     withSandbox("fpga_vivado_run", async (args) => {
       try {
+        const sessions = getFpgaSessions(ctx);
         const sessionId = args.sessionId?.trim() || "default";
         const action = args.action;
 
         if (action === "close") {
-          const existing = fpgaSessions.get(sessionId);
+          const existing = sessions.get(sessionId);
           if (existing) {
             await existing.session.close();
-            fpgaSessions.delete(sessionId);
+            sessions.delete(sessionId);
           }
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify({ sessionId, action, closed: true, existed: Boolean(existing) }, null, 2),
-              },
-            ],
-          };
+          return jsonToolResult({ sessionId, action, closed: true, existed: Boolean(existing) });
         }
 
-        let entry = fpgaSessions.get(sessionId);
+        let entry = sessions.get(sessionId);
         if (!entry || (args.tool && entry.session.getTool() !== args.tool)) {
           if (entry) {
             await entry.session.close();
-            fpgaSessions.delete(sessionId);
+            sessions.delete(sessionId);
           }
           const session = new VivadoTclSession({
             tool: (args.tool ?? "vivado") as TclToolKind,
@@ -415,7 +393,7 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
             transportFactory: testVivadoTransportFactory,
           });
           entry = { sessionId, session };
-          fpgaSessions.set(sessionId, entry);
+          sessions.set(sessionId, entry);
         }
 
         const results: Array<{ step: string; result: TclEvalResult }> = [];
@@ -451,37 +429,26 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
 
         if (args.closeAfter) {
           await entry.session.close();
-          fpgaSessions.delete(sessionId);
+          sessions.delete(sessionId);
         }
 
         const last = results[results.length - 1]?.result;
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  sessionId,
-                  tool: entry.session.getTool(),
-                  action,
-                  projectPath: entry.session.getProjectPath(),
-                  sessionOpen: entry.session.isOpen(),
-                  ok: results.every((r) => r.result.ok),
-                  stdout: last?.stdout ?? "",
-                  stderr: last?.stderr ?? "",
-                  steps: results.map((r) => ({
-                    step: r.step,
-                    ok: r.result.ok,
-                    durationMs: r.result.durationMs,
-                    stdout: r.result.stdout,
-                  })),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          sessionId,
+          tool: entry.session.getTool(),
+          action,
+          projectPath: entry.session.getProjectPath(),
+          sessionOpen: entry.session.isOpen(),
+          ok: results.every((r) => r.result.ok),
+          stdout: last?.stdout ?? "",
+          stderr: last?.stderr ?? "",
+          steps: results.map((r) => ({
+            step: r.step,
+            ok: r.result.ok,
+            durationMs: r.result.durationMs,
+            stdout: r.result.stdout,
+          })),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `fpga_vivado_run error: ${getErrorMessage(err)}` }],
@@ -516,21 +483,10 @@ export function registerEmbeddedFpgaTools(server: McpServer, _ctx: ServerContext
           ? parseVivadoUtilizationReport(resolveSourceOrWorkspaceFile(args.utilizationReport))
           : undefined;
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  ...(timing ? { timing } : {}),
-                  ...(utilization ? { utilization } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          ...(timing ? { timing } : {}),
+          ...(utilization ? { utilization } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `fpga_parse_timing_report error: ${getErrorMessage(err)}` }],

@@ -35,9 +35,9 @@ const PageWrap = styled.div`
 `;
 
 const HeaderBar = styled.div`
-  max-width: 1280px;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
   padding: 20px 24px 24px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--color-border);
@@ -48,9 +48,9 @@ const HeaderBar = styled.div`
 `;
 
 const ContentArea = styled.div`
-  max-width: 1280px;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
   padding: 24px 24px 60px;
   box-sizing: border-box;
   animation: ${fadeIn} 0.4s ease;

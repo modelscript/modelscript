@@ -21,6 +21,7 @@ import { calculateWaterNetworkSensitivities, WebGpuWaterScreener } from "@models
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -136,16 +137,20 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
     const outFile = argv["out"] as string | undefined;
 
     if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
+      throw new CliError("Error: No input files provided.", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     if (action === "convert") {
       const dbInput = files[0]!;
       const dbPath = path.resolve(process.cwd(), dbInput);
       if (!fs.existsSync(dbPath)) {
-        console.error(`Error: Database file not found: ${dbInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Database file not found: ${dbInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       console.log(`Converting Bentley WaterGEMS / HAMMER / InfoWater model: ${dbInput}...`);
@@ -175,8 +180,10 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
       const pipesInput = files[0]!;
       const pipesPath = path.resolve(process.cwd(), pipesInput);
       if (!fs.existsSync(pipesPath)) {
-        console.error(`Error: Pipes GeoJSON file not found: ${pipesInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Pipes GeoJSON file not found: ${pipesInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       const pipesGeoJson = fs.readFileSync(pipesPath, "utf-8");
 
@@ -236,20 +243,26 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
 
     if (action === "diff") {
       if (files.length < 2) {
-        console.error("Error: Diff requires two EPANET network files: msx epanet diff <base.inp> <target.inp>");
-        process.exit(1);
+        throw new CliError("Error: Diff requires two EPANET network files: msx epanet diff <base.inp> <target.inp>", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       const baseInput = files[0]!;
       const targetInput = files[1]!;
       const baseFile = path.resolve(process.cwd(), baseInput);
       const targetFile = path.resolve(process.cwd(), targetInput);
       if (!fs.existsSync(baseFile)) {
-        console.error(`Error: Base file not found: ${baseInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Base file not found: ${baseInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       if (!fs.existsSync(targetFile)) {
-        console.error(`Error: Target file not found: ${targetInput}`);
-        process.exit(1);
+        throw new CliError(`Error: Target file not found: ${targetInput}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const baseNet = parseInp(fs.readFileSync(baseFile, "utf-8"), baseInput);
@@ -572,8 +585,10 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
         }
 
         default:
-          console.error(`Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "INVALID_ACTION",
+          });
       }
     }
   },

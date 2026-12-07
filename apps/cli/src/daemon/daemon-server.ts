@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Context } from "@modelscript/modelica/context";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import net from "node:net";
 import readline from "node:readline";
 import yargs from "yargs";
@@ -13,6 +10,7 @@ import { Lint } from "../commands/lint.js";
 import { Simulate } from "../commands/simulate.js";
 import { enforceEnterpriseCliEntitlement, setEnterpriseEntitlementThrowMode } from "../util/entitlement.js";
 import { LanguageResolver } from "../util/language-registry.js";
+import { ensureModelicaParser } from "../util/parser-bootstrap.js";
 import { getSocketPath } from "./socket-path.js";
 
 setEnterpriseEntitlementThrowMode(true);
@@ -36,13 +34,9 @@ function executeSerialized<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
-
 // Pre-warm the WASM parser into memory
 try {
-  const { parser } = await createWasmParser(modelicaWasmPath);
-  Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+  await ensureModelicaParser();
 } catch (err) {
   console.error("[Daemon] Failed to pre-warm WASM parser:", err);
 }
@@ -114,6 +108,8 @@ const server = net.createServer((socket) => {
           const origStderrWrite = process.stderr.write.bind(process.stderr);
           const origConsoleLog = console.log;
           const origConsoleError = console.error;
+          const origConsoleWarn = console.warn;
+          const origConsoleInfo = console.info;
           const origExit = process.exit;
 
           process.stdout.write = ((chunk: unknown) => {
@@ -134,11 +130,20 @@ const server = net.createServer((socket) => {
             socket.write(JSON.stringify({ type: "stderr", data: args.map(String).join(" ") + "\n" }) + "\n");
           };
 
+          console.warn = (...args: unknown[]) => {
+            socket.write(JSON.stringify({ type: "stderr", data: args.map(String).join(" ") + "\n" }) + "\n");
+          };
+
+          console.info = (...args: unknown[]) => {
+            socket.write(JSON.stringify({ type: "stdout", data: args.map(String).join(" ") + "\n" }) + "\n");
+          };
+
           process.exit = ((code?: number) => {
             throw new DaemonExitError(code ?? 0);
           }) as typeof process.exit;
 
           let exitCode = 0;
+          let didFallback = false;
           try {
             const cmd = argv[0];
             if (typeof cmd === "string") {
@@ -163,16 +168,17 @@ const server = net.createServer((socket) => {
                 }
               }
             }
-            if (cmd === "compile" || cmd === "flatten") {
+            if (cmd === "compile" || cmd === "flatten" || cmd === "convert") {
               await yargs(argv).command(Compile).exitProcess(false).parse();
             } else if (cmd === "instantiate") {
               await yargs(argv).command(Instantiate).exitProcess(false).parse();
-            } else if (cmd === "simulate") {
+            } else if (cmd === "simulate" || cmd === "sim") {
               await yargs(argv).command(Simulate).exitProcess(false).parse();
-            } else if (cmd === "lint") {
+            } else if (cmd === "lint" || cmd === "check" || cmd === "validate") {
               await yargs(argv).command(Lint).exitProcess(false).parse();
             } else {
               // Fallback: command not directly supported in daemon runner
+              didFallback = true;
               socket.write(JSON.stringify({ type: "fallback" }) + "\n");
               return;
             }
@@ -184,6 +190,24 @@ const server = net.createServer((socket) => {
           } catch (err: unknown) {
             if (err instanceof DaemonExitError) {
               exitCode = err.code;
+            } else if (
+              err &&
+              typeof err === "object" &&
+              "exitCode" in err &&
+              typeof (err as { exitCode: unknown }).exitCode === "number"
+            ) {
+              const cliErr = err as { exitCode: number; message?: unknown };
+              exitCode = cliErr.exitCode;
+              const msgText =
+                typeof cliErr.message === "string" ? cliErr.message : err instanceof Error ? err.message : String(err);
+              if (msgText) {
+                socket.write(
+                  JSON.stringify({
+                    type: "stderr",
+                    data: msgText.endsWith("\n") ? msgText : msgText + "\n",
+                  }) + "\n",
+                );
+              }
             } else {
               exitCode = 1;
               socket.write(
@@ -199,12 +223,16 @@ const server = net.createServer((socket) => {
             process.stderr.write = origStderrWrite;
             console.log = origConsoleLog;
             console.error = origConsoleError;
+            console.warn = origConsoleWarn;
+            console.info = origConsoleInfo;
             try {
               process.chdir(origCwd);
             } catch {
               // ignore
             }
-            socket.write(JSON.stringify({ type: "exit", code: exitCode }) + "\n");
+            if (!didFallback) {
+              socket.write(JSON.stringify({ type: "exit", code: exitCode }) + "\n");
+            }
             socket.end();
           }
         });

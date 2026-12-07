@@ -20,7 +20,23 @@ import path from "node:path";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import {
+  getErrorMessage,
+  jsonToolResult,
+  resolveSourceOrWorkspaceFile,
+  resolveWorkspacePath,
+  type JsonToolResult,
+} from "./shared.js";
+
+function unknownJsonResult(data: unknown): JsonToolResult {
+  if (typeof data === "object" && data !== null && !Array.isArray(data)) {
+    return jsonToolResult(data as Record<string, unknown>);
+  }
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) ?? "null" }],
+    structuredContent: Array.isArray(data) ? { items: data } : { value: data ?? null },
+  };
+}
 
 export type OpenBridgeKind = "freecad" | "blender" | "kicad" | "matlab";
 
@@ -116,9 +132,7 @@ export function registerOpenBridgeTools(server: McpServer, _ctx: ServerContext):
           response["schematic"] = schematic;
         }
 
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(response, null, 2) }],
-        };
+        return jsonToolResult(response);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ecad_easyeda_import error: ${getErrorMessage(err)}` }],
@@ -177,21 +191,10 @@ export function registerOpenBridgeTools(server: McpServer, _ctx: ServerContext):
           writtenFiles.push(bomPath, cplPath);
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  ...exported,
-                  ...(writtenFiles.length > 0 ? { writtenFiles } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          ...exported,
+          ...(writtenFiles.length > 0 ? { writtenFiles } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ecad_jlcpcb_bom_export error: ${getErrorMessage(err)}` }],
@@ -280,9 +283,7 @@ export function registerOpenBridgeTools(server: McpServer, _ctx: ServerContext):
             });
             break;
         }
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return unknownJsonResult(result);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `bridge_freecad_exec error: ${getErrorMessage(err)}` }],
@@ -384,9 +385,7 @@ export function registerOpenBridgeTools(server: McpServer, _ctx: ServerContext):
             result = await bridge.evalPython(args.code, { timeoutMs: args.timeoutMs });
             break;
         }
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return unknownJsonResult(result);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `bridge_blender_exec error: ${getErrorMessage(err)}` }],
@@ -474,9 +473,7 @@ export function registerOpenBridgeTools(server: McpServer, _ctx: ServerContext):
             break;
           }
         }
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return unknownJsonResult(result);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `bridge_kicad_ipc_sync error: ${getErrorMessage(err)}` }],
@@ -547,9 +544,7 @@ export function registerOpenBridgeTools(server: McpServer, _ctx: ServerContext):
             break;
           }
         }
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return unknownJsonResult(result);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `bridge_matlab_eval error: ${getErrorMessage(err)}` }],

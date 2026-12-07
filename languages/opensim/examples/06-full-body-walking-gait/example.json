@@ -1,0 +1,12 @@
+{
+  "id": "opensim-06-full-body-walking-gait",
+  "lang": "opensim",
+  "subFormats": ["osim"],
+  "difficulty": 3,
+  "title": "Full-Body Bilateral Walking Gait Rig",
+  "description": "12-body bilateral musculoskeletal OpenSim 4.x walking model with pelvis progression, hip/knee/ankle joints, arm swing, and bilateral Hill-type leg muscles.",
+  "category": "Musculoskeletal Biomechanics",
+  "tags": ["opensim", "full-body", "anatomy", "walking", "gait", "fma"],
+  "activeFile": "full_body_walking.osim",
+  "isDefaultStarter": true
+}

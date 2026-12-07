@@ -1,0 +1,31 @@
+[
+  {
+    "id": "apl-01-mean-variance",
+    "lang": "apl",
+    "subFormats": ["apl"],
+    "difficulty": 1,
+    "title": "Vector Mean, Variance & Standard Deviation",
+    "description": "Computes arithmetic mean, population variance, and standard deviation over a numeric vector using APL shape (⍴), sum reduction (+/), and right-to-left array arithmetic.",
+    "category": "Retro Engineering",
+    "tags": ["apl", "statistics", "vector-reduction"],
+    "activeFile": "stats.apl",
+    "fileNames": ["stats.apl"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "⍝ APL Vector Statistics\nX ← 2.5 4.0 3.5 6.0 4.0\nN ← ⍴X\nMEAN ← (+/X) ÷ N\nVAR ← (+/(X - MEAN) ⋆ 2) ÷ N\nSTD ← VAR ⋆ 0.5\n⎕ ← MEAN\n"
+  },
+  {
+    "id": "apl-02-euler-decay",
+    "lang": "apl",
+    "subFormats": ["apl"],
+    "difficulty": 2,
+    "title": "Exponential Radioactive Decay Step",
+    "description": "Traditional APL del-function (∇) computing single-step exponential decay using dyadic arguments LAMBDA and N0.",
+    "category": "Retro Engineering",
+    "tags": ["apl", "tradfn", "exponential-decay"],
+    "activeFile": "decay.aplf",
+    "fileNames": ["decay.aplf"],
+    "fileCount": 1,
+    "code": "∇ R ← LAMBDA DECAY N0\n  DT ← 0.1\n  R ← N0 × ⋆ (-LAMBDA × DT)\n∇\n"
+  }
+]

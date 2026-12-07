@@ -74,9 +74,9 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
             Atlassian Jira Cloud & Data Center
           </Text>
         </Box>
-        {savedJira["baseUrl"] && savedJira["apiToken"] ? (
+        {savedJira["baseUrl"] ? (
           <Label variant="success" style={{ fontSize: "12px" }}>
-            Configured & Active
+            Configured
           </Label>
         ) : (
           <Label variant="secondary" style={{ fontSize: "12px" }}>
@@ -114,14 +114,15 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
       </FormRow>
 
       <FormRow>
-        <FieldLabel>API Token / Personal Access Token</FieldLabel>
-        <FieldDescription>Atlassian API token (Cloud) or Bearer Personal Access Token (Server/DC).</FieldDescription>
+        <FieldLabel>API Token / Personal Access Token (Test Connection Only)</FieldLabel>
+        <FieldDescription>
+          Transient Atlassian API token used only when testing the connection; tokens are never persisted in the public
+          commons database. Provide a token per sync in the Issues tab.
+        </FieldDescription>
         <TextInput
           type="password"
           value={jiraApiToken}
-          placeholder={
-            savedJira["apiToken"] ? "•••••••••••••••• (Leave blank to keep existing token)" : "Enter API token"
-          }
+          placeholder="Optional transient token for Test Connection"
           onChange={(e) => setJiraApiToken(e.target.value)}
           style={{ width: "100%" }}
           disabled={!canAdmin}

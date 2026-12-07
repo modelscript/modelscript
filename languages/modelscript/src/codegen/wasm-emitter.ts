@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import wabt from "wabt";
+import type { ModuleGraph } from "../module-graph.js";
 import {
   getTypeSizeAndAlign,
+  isFloatLiteral,
   ModelScriptQueryEngine,
   parseTypeName,
   unwrapNode,
@@ -13,16 +15,33 @@ import {
 } from "../queries.js";
 
 /**
+ * Parses a decimal, hex (`0x`), binary (`0b`), or octal (`0o`) integer literal into a `bigint`.
+ */
+function parseIntLiteral(text: string): bigint {
+  const trimmed = text.trim();
+  try {
+    return BigInt(trimmed);
+  } catch {
+    return BigInt(Math.trunc(Number(trimmed) || 0));
+  }
+}
+
+/**
  * Maps a ModelScript source type annotation to its underlying WebAssembly value type (`i32`, `i64`, `f32`, `f64`, or `void`).
  */
 export function toWasmType(typeStr?: string): string {
   if (!typeStr) return "i32";
   const trimmed = typeStr.trim();
   switch (trimmed) {
+    case "i8":
+    case "u8":
+    case "i16":
+    case "u16":
     case "i32":
     case "u32":
     case "bool":
     case "usize":
+    case "isize":
       return "i32";
     case "i64":
     case "u64":
@@ -50,9 +69,99 @@ function modelScriptTypeToWasm(type: ModelScriptType): string {
     case "i64":
     case "u64":
       return "i64";
+    case "void":
+      return "void";
     default:
       return "i32";
   }
+}
+
+/**
+ * Returns the WASM load instruction for a given `ModelScriptType`.
+ */
+function loadInstrForType(type: ModelScriptType): string {
+  switch (type.kind) {
+    case "i8":
+      return "i32.load8_s";
+    case "u8":
+    case "bool":
+      return "i32.load8_u";
+    case "i16":
+      return "i32.load16_s";
+    case "u16":
+      return "i32.load16_u";
+    case "i64":
+    case "u64":
+      return "i64.load";
+    case "f32":
+      return "f32.load";
+    case "f64":
+      return "f64.load";
+    default:
+      return "i32.load";
+  }
+}
+
+/**
+ * Returns the WASM store instruction for a given `ModelScriptType`.
+ */
+function storeInstrForType(type: ModelScriptType): string {
+  switch (type.kind) {
+    case "i8":
+    case "u8":
+    case "bool":
+      return "i32.store8";
+    case "i16":
+    case "u16":
+      return "i32.store16";
+    case "i64":
+    case "u64":
+      return "i64.store";
+    case "f32":
+      return "f32.store";
+    case "f64":
+      return "f64.store";
+    default:
+      return "i32.store";
+  }
+}
+
+/**
+ * Emits masking/sign-extension instructions when narrowing to sub-32-bit integer or bool types.
+ */
+function narrowInstructionsForType(type: ModelScriptType): string[] {
+  switch (type.kind) {
+    case "i8":
+      return ["i32.const 24", "i32.shl", "i32.const 24", "i32.shr_s"];
+    case "u8":
+      return ["i32.const 255", "i32.and"];
+    case "i16":
+      return ["i32.const 16", "i32.shl", "i32.const 16", "i32.shr_s"];
+    case "u16":
+      return ["i32.const 65535", "i32.and"];
+    case "bool":
+      return ["i32.const 0", "i32.ne"];
+    default:
+      return [];
+  }
+}
+
+export interface HostImportSpec {
+  module: string;
+  externalName: string;
+  wasmName: string;
+  params: string[];
+  returnType: string;
+}
+
+export interface ModuleGlobalSpec {
+  name: string;
+  wasmName: string;
+  wasmType: string;
+  semanticType: ModelScriptType;
+  isConst: boolean;
+  isExported: boolean;
+  initExprWat: string;
 }
 
 /**
@@ -64,13 +173,142 @@ export class WasmEmitter {
   private localTypes = new Map<string, ModelScriptType>(); // name -> semantic type
   private structLayouts = new Map<string, StructLayout>();
   private fnReturnTypes = new Map<string, string>();
+  private fnParamTypes = new Map<string, string[]>();
+  private moduleGlobals = new Map<string, ModuleGlobalSpec>();
+  private hostImports = new Map<string, HostImportSpec>(); // key: `${module}:${externalName}` -> spec
   private stringPool = new Map<string, { offset: number; byteLength: number; watData: string }>();
   private nextDataOffset = 64;
   private queries = new ModelScriptQueryEngine();
   private loopCounter = 0;
+  private switchCounter = 0;
+  private switchIdMap = new WeakMap<ModelScriptCstNode, number>();
+  private controlStack: Array<{ breakLabel: string; continueLabel?: string }> = [];
   private currentFnReturnType = "i32";
   private flworIdMap = new WeakMap<ModelScriptCstNode, number>();
   private flworCounter = 0;
+  // Multi-module symbol resolution hooks (empty in single-file mode)
+  private activePrefix = "";
+  private activeFnRenameMap = new Map<string, string>();
+  private activeGlobalRenameMap = new Map<string, string>();
+  private activeStructRenameMap = new Map<string, string>();
+
+  private getSwitchId(node: ModelScriptCstNode): number {
+    let id = this.switchIdMap.get(node);
+    if (id === undefined) {
+      id = ++this.switchCounter;
+      this.switchIdMap.set(node, id);
+    }
+    return id;
+  }
+
+  private resolveFnWasmName(name: string): string {
+    return this.activeFnRenameMap.get(name) ?? `${this.activePrefix}${name}`;
+  }
+
+  private resolveGlobalSpec(name: string): ModuleGlobalSpec | undefined {
+    const mapped = this.activeGlobalRenameMap.get(name) ?? `${this.activePrefix}${name}`;
+    return this.moduleGlobals.get(mapped) ?? this.moduleGlobals.get(name);
+  }
+
+  private resolveStructLayoutByName(name: string): StructLayout | undefined {
+    const mapped = this.activeStructRenameMap.get(name);
+    if (mapped && this.structLayouts.has(mapped)) return this.structLayouts.get(mapped);
+    if (this.activePrefix && this.structLayouts.has(`${this.activePrefix}${name}`)) {
+      return this.structLayouts.get(`${this.activePrefix}${name}`);
+    }
+    return this.structLayouts.get(name);
+  }
+
+  private registerMathImport(fnName: string, paramCount: number): string {
+    const key = `Math:${fnName}`;
+    let spec = this.hostImports.get(key);
+    if (!spec) {
+      spec = {
+        module: "Math",
+        externalName: fnName,
+        wasmName: `__math_${fnName}`,
+        params: Array.from({ length: paramCount }, () => "f64"),
+        returnType: "f64",
+      };
+      this.hostImports.set(key, spec);
+    }
+    return spec.wasmName;
+  }
+
+  private tryEvalConstantInit(
+    rawValNode: ModelScriptCstNode | null | undefined,
+    targetWasmType: string,
+  ): string | null {
+    if (!rawValNode) {
+      return `${targetWasmType}.const 0`;
+    }
+    const valNode = unwrapNode(rawValNode);
+    if (!valNode) return `${targetWasmType}.const 0`;
+
+    if (valNode.type === "NUMBER") {
+      const text = valNode.text || "0";
+      if (targetWasmType === "f64" || targetWasmType === "f32") {
+        const val = isFloatLiteral(text) ? text : String(Number(parseIntLiteral(text)));
+        return `${targetWasmType}.const ${val}`;
+      }
+      if (targetWasmType === "i64") {
+        const val = isFloatLiteral(text) ? BigInt(Math.trunc(Number(text))) : BigInt.asIntN(64, parseIntLiteral(text));
+        return `i64.const ${val}`;
+      }
+      const val = isFloatLiteral(text) ? BigInt(Math.trunc(Number(text))) : BigInt.asIntN(32, parseIntLiteral(text));
+      return `i32.const ${val}`;
+    }
+    if (valNode.type === "BOOLEAN") {
+      return `i32.const ${valNode.text === "true" ? 1 : 0}`;
+    }
+    if (valNode.type === "UnaryExpression") {
+      const op = valNode.childForFieldName?.("operator")?.text;
+      const operand = unwrapNode(valNode.childForFieldName?.("operand"));
+      if ((op === "-" || op === "+") && operand?.type === "NUMBER") {
+        const text = operand.text || "0";
+        const sign = op === "-" ? -1 : 1;
+        if (targetWasmType === "f64" || targetWasmType === "f32") {
+          const num = (isFloatLiteral(text) ? Number(text) : Number(parseIntLiteral(text))) * sign;
+          return `${targetWasmType}.const ${num}`;
+        }
+        if (targetWasmType === "i64") {
+          const raw = isFloatLiteral(text) ? BigInt(Math.trunc(Number(text))) : parseIntLiteral(text);
+          return `i64.const ${BigInt.asIntN(64, op === "-" ? -raw : raw)}`;
+        }
+        const raw = isFloatLiteral(text) ? BigInt(Math.trunc(Number(text))) : parseIntLiteral(text);
+        return `i32.const ${BigInt.asIntN(32, op === "-" ? -raw : raw)}`;
+      }
+    }
+    if (valNode.type === "AsExpression") {
+      return this.tryEvalConstantInit(valNode.childForFieldName?.("expression"), targetWasmType);
+    }
+    if (valNode.type === "PostfixExpression") {
+      const obj = unwrapNode(valNode.childForFieldName?.("object"))?.text;
+      const prop = valNode.childForFieldName?.("property")?.text;
+      if (obj === "Math" && prop === "PI") {
+        return `${targetWasmType === "f32" ? "f32" : "f64"}.const 3.141592653589793`;
+      }
+      if (obj === "Math" && prop === "E") {
+        return `${targetWasmType === "f32" ? "f32" : "f64"}.const 2.718281828459045`;
+      }
+    }
+    return null;
+  }
+
+  private hasNodeChildText(node: ModelScriptCstNode, targetText: string): boolean {
+    for (let i = 0; i < node.childCount; i++) {
+      if (node.child(i)?.text === targetText) return true;
+    }
+    return false;
+  }
+
+  private stripQuotes(raw: string): string {
+    const t = raw.trim();
+    if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+      return t.slice(1, -1);
+    }
+    return t;
+  }
 
   private getFlworPrefix(node: ModelScriptCstNode): string {
     let id = this.flworIdMap.get(node);
@@ -204,29 +442,91 @@ export class WasmEmitter {
   emitWat(rawRootNode: ModelScriptCstNode): string {
     const rootNode = unwrapNode(rawRootNode);
     this.loopCounter = 0;
+    this.switchCounter = 0;
+    this.switchIdMap = new WeakMap();
+    this.controlStack = [];
     this.flworCounter = 0;
     this.flworIdMap = new WeakMap();
     this.structLayouts.clear();
     this.fnReturnTypes.clear();
+    this.fnParamTypes.clear();
+    this.moduleGlobals.clear();
+    this.hostImports.clear();
     this.stringPool.clear();
     this.nextDataOffset = 64;
     this.queries.clear();
+    this.activePrefix = "";
+    this.activeFnRenameMap.clear();
+    this.activeGlobalRenameMap.clear();
+    this.activeStructRenameMap.clear();
 
-    // First pass: index struct layouts and function signatures
+    let hasExplicitExports = false;
+    const hoistedGlobalNodes = new Set<ModelScriptCstNode>();
+
+    // First pass: index struct layouts, function signatures, host imports, and module globals
     for (let i = 0; i < rootNode.childCount; i++) {
       const child = unwrapNode(rootNode.child(i));
       if (!child || child.type === ";" || child.type === "_EmptyStatement") continue;
-      if (child.type === "StructDeclaration") {
+      if (child.type === "ExportListDeclaration") {
+        hasExplicitExports = true;
+      } else if (child.type === "StructDeclaration") {
+        if (this.hasNodeChildText(child, "export")) hasExplicitExports = true;
         const layout = this.queries.structLayout(child);
         this.structLayouts.set(layout.name, layout);
       } else if (child.type === "FunctionDeclaration") {
+        if (this.hasNodeChildText(child, "export")) hasExplicitExports = true;
         const fnName = child.childForFieldName?.("name")?.text || "fn";
         const returnTypeStr = child.childForFieldName?.("returnType")?.text;
         this.fnReturnTypes.set(fnName, toWasmType(returnTypeStr || "i32"));
+        this.fnParamTypes.set(fnName, this.extractParamWasmTypes(child));
+      } else if (child.type === "DeclareFunctionDeclaration") {
+        const fnName = child.childForFieldName?.("name")?.text || "fn";
+        const modName = child.childForFieldName?.("module")?.text;
+        const extName = child.childForFieldName?.("externalName")?.text;
+        const returnTypeStr = child.childForFieldName?.("returnType")?.text;
+        const retType = toWasmType(returnTypeStr || "void");
+        const params = this.extractParamWasmTypes(child);
+        this.fnReturnTypes.set(fnName, retType);
+        this.fnParamTypes.set(fnName, params);
+        const mod = modName ? this.stripQuotes(modName) : "env";
+        const ext = extName ? this.stripQuotes(extName) : fnName;
+        this.hostImports.set(`${mod}:${ext}`, {
+          module: mod,
+          externalName: ext,
+          wasmName: fnName,
+          params,
+          returnType: retType,
+        });
+      } else if (child.type === "VariableDeclaration") {
+        const isExported = this.hasNodeChildText(child, "export");
+        if (isExported) hasExplicitExports = true;
+        const name = child.childForFieldName?.("name")?.text;
+        const typeStr = child.childForFieldName?.("type")?.text;
+        const valNode = child.childForFieldName?.("value");
+        const isConst = this.hasNodeChildText(child, "const");
+        let semType: ModelScriptType = typeStr
+          ? parseTypeName(typeStr)
+          : this.inferSemanticTypeFromValue(valNode, new Map());
+        if (semType.kind === "unknown") semType = { kind: "i32" };
+        const wasmType = typeStr ? toWasmType(typeStr) : modelScriptTypeToWasm(semType);
+        const constInit = this.tryEvalConstantInit(valNode, wasmType);
+        if (name && constInit !== null) {
+          hoistedGlobalNodes.add(child);
+          this.moduleGlobals.set(name, {
+            name,
+            wasmName: name,
+            wasmType,
+            semanticType: semType,
+            isConst,
+            isExported,
+            initExprWat: constInit,
+          });
+        }
       }
     }
 
     const functionsWat: string[] = [];
+    const exportWat: string[] = [];
     const topLevelStmts: ModelScriptCstNode[] = [];
     const topLevelLocals = new Map<string, string>();
     const topLevelSemanticTypes = new Map<string, ModelScriptType>();
@@ -237,8 +537,34 @@ export class WasmEmitter {
       if (!child || child.type === ";" || child.type === "_EmptyStatement") continue;
 
       if (child.type === "FunctionDeclaration") {
-        functionsWat.push(this.emitFunction(child));
-      } else if (child.type === "StructDeclaration" || child.type === "ImportDeclaration") {
+        const isExported = !hasExplicitExports || this.hasNodeChildText(child, "export");
+        functionsWat.push(this.emitFunction(child, isExported));
+      } else if (child.type === "ExportListDeclaration") {
+        if (!child.childForFieldName?.("source")) {
+          const specs = child.childForFieldName?.("specifiers");
+          if (specs) {
+            for (let j = 0; j < specs.childCount; j++) {
+              const sp = specs.child(j);
+              if (sp?.type === "ImportSpecifier") {
+                const imported = sp.childForFieldName?.("imported")?.text || sp.childForFieldName?.("name")?.text;
+                const local = sp.childForFieldName?.("local")?.text || imported;
+                if (imported && local) {
+                  if (this.moduleGlobals.has(imported)) {
+                    exportWat.push(`  (export "${local}" (global $${imported}))`);
+                  } else {
+                    exportWat.push(`  (export "${local}" (func $${imported}))`);
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else if (
+        child.type === "StructDeclaration" ||
+        child.type === "ImportDeclaration" ||
+        child.type === "DeclareFunctionDeclaration" ||
+        hoistedGlobalNodes.has(child)
+      ) {
         continue;
       } else {
         topLevelStmts.push(child);
@@ -269,7 +595,25 @@ export class WasmEmitter {
       functionsWat.push(mainLines.join("\n"));
     }
 
-    const moduleHeader = ["(module", '  (memory (export "memory") 1)'];
+    const moduleHeader = ["(module"];
+    // WASM requires all imports before memory, globals, and functions
+    for (const imp of this.hostImports.values()) {
+      const pStr = imp.params.map((p) => `(param ${p})`).join(" ");
+      const rStr = imp.returnType !== "void" ? ` (result ${imp.returnType})` : "";
+      moduleHeader.push(
+        `  (import "${imp.module}" "${imp.externalName}" (func $${imp.wasmName}${pStr ? " " + pStr : ""}${rStr}))`,
+      );
+    }
+    moduleHeader.push('  (memory (export "memory") 1)');
+
+    for (const g of this.moduleGlobals.values()) {
+      const mutType = g.isConst ? g.wasmType : `(mut ${g.wasmType})`;
+      moduleHeader.push(`  (global $${g.wasmName} ${mutType} (${g.initExprWat}))`);
+      if (g.isExported) {
+        exportWat.push(`  (export "${g.name}" (global $${g.wasmName}))`);
+      }
+    }
+
     for (const entry of this.stringPool.values()) {
       moduleHeader.push(`  (data (i32.const ${entry.offset}) "${entry.watData}")`);
     }
@@ -314,7 +658,21 @@ export class WasmEmitter {
       );
     }
 
-    return [...moduleHeader, ...functionsWat, ")"].join("\n");
+    return [...moduleHeader, ...functionsWat, ...exportWat, ")"].join("\n");
+  }
+
+  private extractParamWasmTypes(fnNode: ModelScriptCstNode): string[] {
+    const params: string[] = [];
+    const paramsNode = fnNode.childForFieldName?.("parameters");
+    if (paramsNode) {
+      for (let i = 0; i < paramsNode.childCount; i++) {
+        const param = paramsNode.child(i);
+        if (param?.type === "Parameter") {
+          params.push(toWasmType(param.childForFieldName?.("type")?.text));
+        }
+      }
+    }
+    return params;
   }
 
   /**
@@ -323,7 +681,271 @@ export class WasmEmitter {
   async compile(rootNode: ModelScriptCstNode): Promise<Uint8Array> {
     const wat = this.emitWat(rootNode);
     const wabtModule = await wabt();
-    const parsed = wabtModule.parseWat("module.wat", wat);
+    const parsed = wabtModule.parseWat("module.wat", wat, { bulk_memory: true, sign_extension: true });
+    const { buffer } = parsed.toBinary({});
+    return buffer;
+  }
+
+  /**
+   * Emits a unified WebAssembly Text Format (`.wat`) module linking a multi-file `ModuleGraph`.
+   */
+  emitWatProject(graph: ModuleGraph): string {
+    this.loopCounter = 0;
+    this.switchCounter = 0;
+    this.switchIdMap = new WeakMap();
+    this.controlStack = [];
+    this.flworCounter = 0;
+    this.flworIdMap = new WeakMap();
+    this.structLayouts.clear();
+    this.fnReturnTypes.clear();
+    this.fnParamTypes.clear();
+    this.moduleGlobals.clear();
+    this.hostImports.clear();
+    this.stringPool.clear();
+    this.nextDataOffset = 64;
+    this.queries.clear();
+    this.activePrefix = "";
+    this.activeFnRenameMap.clear();
+    this.activeGlobalRenameMap.clear();
+    this.activeStructRenameMap.clear();
+
+    const hoistedGlobalNodes = new Set<ModelScriptCstNode>();
+    const modDeclareRenameMaps = new Map<string, Map<string, string>>();
+
+    // First pass across all modules in topological order
+    for (const mod of graph.modules) {
+      const declRename = new Map<string, string>();
+      modDeclareRenameMaps.set(mod.id, declRename);
+
+      for (const [sName, sNode] of mod.structs) {
+        const layout = this.queries.structLayout(sNode);
+        this.structLayouts.set(`${mod.prefix}${sName}`, layout);
+      }
+
+      for (const [fnName, fnNode] of mod.functions) {
+        const wasmFnName = `${mod.prefix}${fnName}`;
+        const returnTypeStr = fnNode.childForFieldName?.("returnType")?.text;
+        this.fnReturnTypes.set(wasmFnName, toWasmType(returnTypeStr || "i32"));
+        this.fnParamTypes.set(wasmFnName, this.extractParamWasmTypes(fnNode));
+      }
+
+      for (const [fnName, declNode] of mod.declareFunctions) {
+        const modName = declNode.childForFieldName?.("module")?.text;
+        const extName = declNode.childForFieldName?.("externalName")?.text;
+        const returnTypeStr = declNode.childForFieldName?.("returnType")?.text;
+        const retType = toWasmType(returnTypeStr || "void");
+        const params = this.extractParamWasmTypes(declNode);
+        const extMod = modName ? this.stripQuotes(modName) : "env";
+        const extFn = extName ? this.stripQuotes(extName) : fnName;
+        const key = `${extMod}:${extFn}`;
+        let imp = this.hostImports.get(key);
+        if (!imp) {
+          imp = {
+            module: extMod,
+            externalName: extFn,
+            wasmName: `__ext_${extMod.replace(/[^a-zA-Z0-9_]/g, "_")}_${extFn.replace(/[^a-zA-Z0-9_]/g, "_")}`,
+            params,
+            returnType: retType,
+          };
+          this.hostImports.set(key, imp);
+        }
+        declRename.set(fnName, imp.wasmName);
+        this.fnReturnTypes.set(imp.wasmName, retType);
+        this.fnParamTypes.set(imp.wasmName, params);
+      }
+
+      for (const [vName, vNode] of mod.variables) {
+        const typeStr = vNode.childForFieldName?.("type")?.text;
+        const valNode = vNode.childForFieldName?.("value");
+        const isConst = this.hasNodeChildText(vNode, "const");
+        let semType: ModelScriptType = typeStr
+          ? parseTypeName(typeStr)
+          : this.inferSemanticTypeFromValue(valNode, new Map());
+        if (semType.kind === "unknown") semType = { kind: "i32" };
+        const wasmType = typeStr ? toWasmType(typeStr) : modelScriptTypeToWasm(semType);
+        const constInit = this.tryEvalConstantInit(valNode, wasmType);
+        if (constInit !== null) {
+          hoistedGlobalNodes.add(vNode);
+          const wasmGlobalName = `${mod.prefix}${vName}`;
+          this.moduleGlobals.set(wasmGlobalName, {
+            name: vName,
+            wasmName: wasmGlobalName,
+            wasmType,
+            semanticType: semType,
+            isConst,
+            isExported: false, // Entry exports emitted explicitly below
+            initExprWat: constInit,
+          });
+        }
+      }
+    }
+
+    const functionsWat: string[] = [];
+    const exportWat: string[] = [];
+    const topLevelStmts: Array<{ mod: (typeof graph.modules)[number]; stmt: ModelScriptCstNode }> = [];
+    const topLevelLocals = new Map<string, string>();
+    const topLevelSemanticTypes = new Map<string, ModelScriptType>();
+
+    // Second pass: emit each module's functions using its resolved import maps
+    for (const mod of graph.modules) {
+      this.activePrefix = mod.prefix;
+      this.activeFnRenameMap = new Map(modDeclareRenameMaps.get(mod.id) ?? []);
+      this.activeGlobalRenameMap = new Map();
+      this.activeStructRenameMap = new Map();
+
+      for (const [localName, target] of mod.resolvedImports) {
+        if (target.kind === "function") {
+          this.activeFnRenameMap.set(localName, target.wasmName);
+        } else if (target.kind === "global") {
+          this.activeGlobalRenameMap.set(localName, target.wasmName);
+        } else if (target.kind === "struct") {
+          this.activeStructRenameMap.set(localName, target.wasmName);
+        }
+      }
+
+      for (let i = 0; i < mod.rootNode.childCount; i++) {
+        const child = unwrapNode(mod.rootNode.child(i));
+        if (!child || child.type === ";" || child.type === "_EmptyStatement") continue;
+        if (child.type === "FunctionDeclaration") {
+          functionsWat.push(this.emitFunction(child, false));
+        } else if (
+          child.type === "StructDeclaration" ||
+          child.type === "ImportDeclaration" ||
+          child.type === "ExportListDeclaration" ||
+          child.type === "DeclareFunctionDeclaration" ||
+          hoistedGlobalNodes.has(child)
+        ) {
+          continue;
+        } else {
+          topLevelStmts.push({ mod, stmt: child });
+          this.collectLocals(child, topLevelLocals, topLevelSemanticTypes);
+        }
+      }
+    }
+
+    if (topLevelStmts.length > 0) {
+      this.locals = new Map(topLevelLocals);
+      this.localTypes = new Map(topLevelSemanticTypes);
+      this.currentFnReturnType = "i32";
+      const needsAlloc = topLevelStmts.some(({ stmt }) => this.containsHeapAllocation(stmt));
+      const mainLines: string[] = [];
+      mainLines.push("  (func $main (result i32)");
+      for (const [name, type] of topLevelLocals) {
+        mainLines.push(`    (local $${name} ${type})`);
+      }
+      if (needsAlloc) {
+        mainLines.push("    (local $__alloc_ptr i32)");
+      }
+      for (const { mod, stmt } of topLevelStmts) {
+        this.activePrefix = mod.prefix;
+        this.activeFnRenameMap = new Map(modDeclareRenameMaps.get(mod.id) ?? []);
+        this.activeGlobalRenameMap = new Map();
+        this.activeStructRenameMap = new Map();
+        for (const [localName, target] of mod.resolvedImports) {
+          if (target.kind === "function") this.activeFnRenameMap.set(localName, target.wasmName);
+          else if (target.kind === "global") this.activeGlobalRenameMap.set(localName, target.wasmName);
+          else if (target.kind === "struct") this.activeStructRenameMap.set(localName, target.wasmName);
+        }
+        mainLines.push(this.emitStatement(stmt, "    "));
+      }
+      mainLines.push("    i32.const 0");
+      mainLines.push("    return");
+      mainLines.push("  )");
+      exportWat.push('  (export "main" (func $main))');
+      functionsWat.push(mainLines.join("\n"));
+    }
+
+    // Entry module exports
+    const entryMod = graph.byId.get(graph.entryId)!;
+    if (entryMod.hasExplicitExports) {
+      for (const [exportedName, target] of entryMod.resolvedExports) {
+        if (target.kind === "function") {
+          exportWat.push(`  (export "${exportedName}" (func $${target.wasmName}))`);
+        } else if (target.kind === "global") {
+          exportWat.push(`  (export "${exportedName}" (global $${target.wasmName}))`);
+        }
+      }
+    } else {
+      for (const fnName of entryMod.functions.keys()) {
+        exportWat.push(`  (export "${fnName}" (func $${entryMod.prefix}${fnName}))`);
+      }
+    }
+
+    this.activePrefix = "";
+    this.activeFnRenameMap.clear();
+    this.activeGlobalRenameMap.clear();
+    this.activeStructRenameMap.clear();
+
+    const moduleHeader = ["(module"];
+    for (const imp of this.hostImports.values()) {
+      const pStr = imp.params.map((p) => `(param ${p})`).join(" ");
+      const rStr = imp.returnType !== "void" ? ` (result ${imp.returnType})` : "";
+      moduleHeader.push(
+        `  (import "${imp.module}" "${imp.externalName}" (func $${imp.wasmName}${pStr ? " " + pStr : ""}${rStr}))`,
+      );
+    }
+    moduleHeader.push('  (memory (export "memory") 1)');
+
+    for (const g of this.moduleGlobals.values()) {
+      const mutType = g.isConst ? g.wasmType : `(mut ${g.wasmType})`;
+      moduleHeader.push(`  (global $${g.wasmName} ${mutType} (${g.initExprWat}))`);
+    }
+
+    for (const entry of this.stringPool.values()) {
+      moduleHeader.push(`  (data (i32.const ${entry.offset}) "${entry.watData}")`);
+    }
+
+    const anyAlloc = graph.modules.some((m) => this.containsHeapAllocation(m.rootNode));
+    if (anyAlloc) {
+      const initialHeapPtr = Math.max(1024, Math.ceil(this.nextDataOffset / 8) * 8);
+      moduleHeader.push(`  (global $__heap_ptr (mut i32) (i32.const ${initialHeapPtr}))`);
+      moduleHeader.push(
+        [
+          "  (func $__alloc (param $size i32) (result i32)",
+          "    (local $ptr i32)",
+          "    (local $new_ptr i32)",
+          "    local.get $size",
+          "    i32.const 7",
+          "    i32.add",
+          "    i32.const -8",
+          "    i32.and",
+          "    local.set $size",
+          "    global.get $__heap_ptr",
+          "    local.tee $ptr",
+          "    local.get $size",
+          "    i32.add",
+          "    local.tee $new_ptr",
+          "    memory.size",
+          "    i32.const 16",
+          "    i32.shl",
+          "    i32.gt_u",
+          "    if",
+          "      local.get $size",
+          "      i32.const 16",
+          "      i32.shr_u",
+          "      i32.const 1",
+          "      i32.add",
+          "      memory.grow",
+          "      drop",
+          "    end",
+          "    local.get $new_ptr",
+          "    global.set $__heap_ptr",
+          "    local.get $ptr",
+          "  )",
+        ].join("\n"),
+      );
+    }
+
+    return [...moduleHeader, ...functionsWat, ...exportWat, ")"].join("\n");
+  }
+
+  /**
+   * Compiles a multi-file `ModuleGraph` into a binary WebAssembly module (`Uint8Array`).
+   */
+  async compileProject(graph: ModuleGraph): Promise<Uint8Array> {
+    const wat = this.emitWatProject(graph);
+    const wabtModule = await wabt();
+    const parsed = wabtModule.parseWat("module.wat", wat, { bulk_memory: true, sign_extension: true });
     const { buffer } = parsed.toBinary({});
     return buffer;
   }
@@ -414,17 +1036,50 @@ export class WasmEmitter {
     }
     if (valNode.type === "NUMBER") {
       const text = valNode.text || "";
-      return text.includes(".") || text.toLowerCase().includes("e") ? { kind: "f64" } : { kind: "i32" };
+      return isFloatLiteral(text) ? { kind: "f64" } : { kind: "i32" };
+    }
+    if (valNode.type === "AsExpression") {
+      const typeStr = valNode.childForFieldName?.("type")?.text;
+      return typeStr ? parseTypeName(typeStr) : { kind: "i32" };
+    }
+    if (valNode.type === "TernaryExpression") {
+      return this.inferSemanticTypeFromValue(valNode.childForFieldName?.("consequence"), semanticTypes);
+    }
+    if (valNode.type === "UpdateExpression") {
+      return this.inferSemanticTypeFromValue(valNode.childForFieldName?.("operand"), semanticTypes);
+    }
+    if (valNode.type === "GenericCallExpression") {
+      const callee = valNode.childForFieldName?.("callee")?.text;
+      const typeArg = valNode.childForFieldName?.("typeArg")?.text;
+      if (callee === "load" && typeArg) return parseTypeName(typeArg);
+      if (callee === "store") return { kind: "void" };
     }
     if (valNode.type === "IDENTIFIER") {
-      return semanticTypes.get(valNode.text || "") || { kind: "i32" };
+      return (
+        semanticTypes.get(valNode.text || "") ||
+        this.resolveGlobalSpec(valNode.text || "")?.semanticType || { kind: "i32" }
+      );
     }
     if (valNode.type === "PostfixExpression") {
+      const calleeNode = unwrapNode(valNode.childForFieldName?.("callee"));
+      if (calleeNode?.type === "PostfixExpression") {
+        const cObj = unwrapNode(calleeNode.childForFieldName?.("object"))?.text;
+        const cProp = calleeNode.childForFieldName?.("property")?.text;
+        if (cObj === "Math" && cProp) {
+          return cProp === "clz32" ? { kind: "i32" } : { kind: "f64" };
+        }
+        if (cObj === "memory" && cProp) {
+          return cProp === "size" || cProp === "grow" ? { kind: "i32" } : { kind: "void" };
+        }
+      }
       const objNode = valNode.childForFieldName?.("object");
       const propNode = valNode.childForFieldName?.("property");
       const arrNode = valNode.childForFieldName?.("array");
       const idxNode = valNode.childForFieldName?.("index");
       if (objNode && propNode) {
+        if (unwrapNode(objNode)?.text === "Math" && (propNode.text === "PI" || propNode.text === "E")) {
+          return { kind: "f64" };
+        }
         const field = this.resolveStructField(objNode, propNode.text || "", semanticTypes);
         if (field) return field.type;
         if (propNode.text === "length") return { kind: "i32" };
@@ -500,6 +1155,12 @@ export class WasmEmitter {
         locals.set(name, wasmType);
         semanticTypes.set(name, semanticType);
       }
+    } else if (unwrapped.type === "SwitchStatement") {
+      const swId = this.getSwitchId(unwrapped);
+      const discNode = unwrapped.childForFieldName?.("discriminant");
+      const discSem = this.inferSemanticTypeFromValue(discNode, semanticTypes);
+      const discWasm = modelScriptTypeToWasm(discSem);
+      locals.set(`__sw_${swId}`, discWasm === "void" ? "i32" : discWasm);
     } else if (unwrapped.type === "FLWORExpression") {
       const pfx = this.getFlworPrefix(unwrapped);
       locals.set(`${pfx}_src`, "i32");
@@ -564,10 +1225,11 @@ export class WasmEmitter {
   }
 
   /**
-   * Emits a WAT `(func ...)` and `(export ...)` definition for a `FunctionDeclaration` node.
+   * Emits a WAT `(func ...)` and optional `(export ...)` definition for a `FunctionDeclaration` node.
    */
-  private emitFunction(node: ModelScriptCstNode): string {
+  private emitFunction(node: ModelScriptCstNode, isExported = true): string {
     const name = node.childForFieldName?.("name")?.text || "fn";
+    const wasmName = this.resolveFnWasmName(name);
     const paramsNode = node.childForFieldName?.("parameters");
     const returnTypeStr = node.childForFieldName?.("returnType")?.text;
     const retType = toWasmType(returnTypeStr || "i32");
@@ -611,7 +1273,7 @@ export class WasmEmitter {
     const lines: string[] = [];
     const paramsStr = paramsList.length > 0 ? " " + paramsList.join(" ") : "";
     const resultStr = retType !== "void" ? ` (result ${retType})` : "";
-    lines.push(`  (func $${name}${paramsStr}${resultStr}`);
+    lines.push(`  (func $${wasmName}${paramsStr}${resultStr}`);
 
     for (const [lName, lType] of fnLocals) {
       lines.push(`    (local $${lName} ${lType})`);
@@ -639,7 +1301,9 @@ export class WasmEmitter {
     }
 
     lines.push("  )");
-    lines.push(`  (export "${name}" (func $${name}))`);
+    if (isExported) {
+      lines.push(`  (export "${name}" (func $${wasmName}))`);
+    }
 
     return lines.join("\n");
   }
@@ -670,15 +1334,15 @@ export class WasmEmitter {
     const objNode = unwrapNode(rawObjNode);
     if (objNode) {
       if (objNode.type === "IDENTIFIER") {
-        const objType = semanticMap.get(objNode.text || "");
+        const objType = semanticMap.get(objNode.text || "") ?? this.resolveGlobalSpec(objNode.text || "")?.semanticType;
         if (objType?.kind === "struct") {
-          const layout = this.structLayouts.get(objType.name);
+          const layout = this.resolveStructLayoutByName(objType.name);
           const field = layout?.fields.find((f) => f.name === propName);
           if (field) return field;
         }
       } else if (objNode.type === "NewExpression") {
         const ctor = objNode.childForFieldName?.("constructor")?.text || "";
-        const layout = this.structLayouts.get(ctor);
+        const layout = this.resolveStructLayoutByName(ctor);
         const field = layout?.fields.find((f) => f.name === propName);
         if (field) return field;
       } else if (objNode.type === "ObjectLiteral") {
@@ -764,16 +1428,7 @@ export class WasmEmitter {
             const field = this.resolveStructField(objNode, propNode.text || "");
             const fieldWasmType = field ? modelScriptTypeToWasm(field.type) : this.exprType(valNode);
             const offset = field ? field.offset : 0;
-            const storeInstr =
-              fieldWasmType === "f64"
-                ? "f64.store"
-                : fieldWasmType === "f32"
-                  ? "f32.store"
-                  : fieldWasmType === "i64"
-                    ? "i64.store"
-                    : field?.size === 1
-                      ? "i32.store8"
-                      : "i32.store";
+            const storeInstr = field ? storeInstrForType(field.type) : `${fieldWasmType}.store`;
             return `${indent}${this.emitExpression(objNode)}\n${indent}${this.emitExpressionAs(valNode, fieldWasmType)}\n${indent}${storeInstr} offset=${offset}`;
           }
           // Array element store (8-byte header holds length + padding; elements start at offset=8)
@@ -794,29 +1449,65 @@ export class WasmEmitter {
         }
 
         const targetName = targetNode?.text || "";
-        const targetWasmType = this.locals.get(targetName) || this.exprType(valNode);
-        const targetSemType = this.localTypes.get(targetName);
+        const isLocal = this.locals.has(targetName);
+        const globalSpec = !isLocal ? this.resolveGlobalSpec(targetName) : undefined;
+        const targetWasmType = isLocal
+          ? this.locals.get(targetName)!
+          : globalSpec
+            ? globalSpec.wasmType
+            : this.exprType(valNode);
+        const targetSemType = isLocal ? this.localTypes.get(targetName) : globalSpec?.semanticType;
+        const getInstr = globalSpec ? `global.get $${globalSpec.wasmName}` : `local.get $${targetName}`;
+        const setInstr = globalSpec ? `global.set $${globalSpec.wasmName}` : `local.set $${targetName}`;
         const valWat = this.emitExpressionAs(valNode, targetWasmType);
-        if (op === "+=" || op === "-=" || op === "*=" || op === "/=") {
+        if (op !== "=") {
           const isFloat = targetWasmType === "f64" || targetWasmType === "f32";
           const isUnsigned =
-            targetSemType?.kind === "u32" || targetSemType?.kind === "u64" || targetSemType?.kind === "usize";
+            targetSemType?.kind === "u8" ||
+            targetSemType?.kind === "u16" ||
+            targetSemType?.kind === "u32" ||
+            targetSemType?.kind === "u64" ||
+            targetSemType?.kind === "usize";
           const prefix = targetWasmType;
-          const instr =
-            op === "+="
-              ? `${prefix}.add`
-              : op === "-="
-                ? `${prefix}.sub`
-                : op === "*="
-                  ? `${prefix}.mul`
-                  : isFloat
-                    ? `${prefix}.div`
-                    : isUnsigned
-                      ? `${prefix}.div_u`
-                      : `${prefix}.div_s`;
-          return `${indent}local.get $${targetName}\n${indent}${valWat}\n${indent}${instr}\n${indent}local.set $${targetName}`;
+          let instr = `${prefix}.add`;
+          switch (op) {
+            case "+=":
+              instr = `${prefix}.add`;
+              break;
+            case "-=":
+              instr = `${prefix}.sub`;
+              break;
+            case "*=":
+              instr = `${prefix}.mul`;
+              break;
+            case "/=":
+              instr = isFloat ? `${prefix}.div` : isUnsigned ? `${prefix}.div_u` : `${prefix}.div_s`;
+              break;
+            case "%=":
+              instr = isUnsigned ? `${prefix}.rem_u` : `${prefix}.rem_s`;
+              break;
+            case "&=":
+              instr = `${prefix}.and`;
+              break;
+            case "|=":
+              instr = `${prefix}.or`;
+              break;
+            case "^=":
+              instr = `${prefix}.xor`;
+              break;
+            case "<<=":
+              instr = `${prefix}.shl`;
+              break;
+            case ">>=":
+              instr = isUnsigned ? `${prefix}.shr_u` : `${prefix}.shr_s`;
+              break;
+            case ">>>=":
+              instr = `${prefix}.shr_u`;
+              break;
+          }
+          return `${indent}${getInstr}\n${indent}${valWat}\n${indent}${instr}\n${indent}${setInstr}`;
         }
-        return `${indent}${valWat}\n${indent}local.set $${targetName}`;
+        return `${indent}${valWat}\n${indent}${setInstr}`;
       }
 
       case "ReturnStatement": {
@@ -829,6 +1520,78 @@ export class WasmEmitter {
           return `${indent}${valWat}\n${indent}return`;
         }
         return `${indent}return`;
+      }
+
+      case "BreakStatement": {
+        const top = this.controlStack[this.controlStack.length - 1];
+        return top ? `${indent}br ${top.breakLabel}` : "";
+      }
+
+      case "ContinueStatement": {
+        for (let i = this.controlStack.length - 1; i >= 0; i--) {
+          const entry = this.controlStack[i]!;
+          if (entry.continueLabel) {
+            return `${indent}br ${entry.continueLabel}`;
+          }
+        }
+        return "";
+      }
+
+      case "SwitchStatement": {
+        const swId = this.getSwitchId(node);
+        const discNode = node.childForFieldName?.("discriminant");
+        const discWasmType = this.locals.get(`__sw_${swId}`) || this.exprType(discNode);
+        const cases: ModelScriptCstNode[] = [];
+        for (let i = 0; i < node.childCount; i++) {
+          const c = node.child(i);
+          if (c?.type === "SwitchCase") cases.push(c);
+        }
+        if (cases.length === 0) {
+          return `${indent}${this.emitExpression(discNode)}\n${indent}drop`;
+        }
+
+        const lines: string[] = [];
+        lines.push(`${indent}${this.emitExpressionAs(discNode, discWasmType)}`);
+        lines.push(`${indent}local.set $__sw_${swId}`);
+
+        const endLabel = `$sw_end_${swId}`;
+        lines.push(`${indent}block ${endLabel}`);
+        for (let i = cases.length - 1; i >= 0; i--) {
+          lines.push(`${indent}  block $sw_c_${i}_${swId}`);
+        }
+
+        // Dispatch comparisons
+        let defaultIdx = -1;
+        for (let i = 0; i < cases.length; i++) {
+          const c = cases[i]!;
+          const isDefault = c.child(0)?.text === "default";
+          const testNode = isDefault ? null : c.childForFieldName?.("test");
+          if (testNode) {
+            lines.push(`${indent}    local.get $__sw_${swId}`);
+            lines.push(`${indent}    ${this.emitExpressionAs(testNode, discWasmType)}`);
+            lines.push(`${indent}    ${discWasmType}.eq`);
+            lines.push(`${indent}    br_if $sw_c_${i}_${swId}`);
+          } else {
+            defaultIdx = i;
+          }
+        }
+        lines.push(`${indent}    br ${defaultIdx >= 0 ? `$sw_c_${defaultIdx}_${swId}` : endLabel}`);
+
+        this.controlStack.push({ breakLabel: endLabel });
+        for (let i = 0; i < cases.length; i++) {
+          lines.push(`${indent}  end`);
+          const c = cases[i]!;
+          for (let j = 0; j < c.childCount; j++) {
+            const st = c.child(j);
+            if (st?.type === "Statement") {
+              const sWat = this.emitStatement(st, indent + "  ");
+              if (sWat.trim()) lines.push(sWat);
+            }
+          }
+        }
+        this.controlStack.pop();
+        lines.push(`${indent}end`);
+        return lines.join("\n");
       }
 
       case "IfStatement": {
@@ -862,7 +1625,9 @@ export class WasmEmitter {
         lines.push(`${indent}    ${condWat}`);
         lines.push(`${indent}    i32.eqz`);
         lines.push(`${indent}    br_if $b_${loopId}`);
+        this.controlStack.push({ breakLabel: `$b_${loopId}`, continueLabel: `$l_${loopId}` });
         lines.push(this.emitStatement(bodyNode, indent + "    "));
+        this.controlStack.pop();
         lines.push(`${indent}    br $l_${loopId}`);
         lines.push(`${indent}  end`);
         lines.push(`${indent}end`);
@@ -890,7 +1655,11 @@ export class WasmEmitter {
           lines.push(`${indent}    br_if $b_${loopId}`);
         }
         if (bodyNode) {
-          lines.push(this.emitStatement(bodyNode, indent + "    "));
+          lines.push(`${indent}    block $c_${loopId}`);
+          this.controlStack.push({ breakLabel: `$b_${loopId}`, continueLabel: `$c_${loopId}` });
+          lines.push(this.emitStatement(bodyNode, indent + "      "));
+          this.controlStack.pop();
+          lines.push(`${indent}    end`);
         }
         if (updateNode) {
           const unwrappedUpdate = unwrapNode(updateNode);
@@ -899,7 +1668,8 @@ export class WasmEmitter {
             if (updateWat.trim()) lines.push(updateWat);
           } else if (unwrappedUpdate) {
             const exprWat = this.emitExpression(unwrappedUpdate);
-            lines.push(`${indent}    ${exprWat}\n${indent}    drop`);
+            const uType = this.exprType(unwrappedUpdate);
+            lines.push(uType === "void" ? `${indent}    ${exprWat}` : `${indent}    ${exprWat}\n${indent}    drop`);
           }
         }
         lines.push(`${indent}    br $l_${loopId}`);
@@ -911,12 +1681,41 @@ export class WasmEmitter {
       case "ExpressionStatement": {
         const exprNode = node.childForFieldName?.("expression");
         const exprWat = this.emitExpression(exprNode);
+        if (this.exprType(exprNode) === "void") {
+          return `${indent}${exprWat}`;
+        }
         return `${indent}${exprWat}\n${indent}drop`;
       }
 
       default:
         return "";
     }
+  }
+
+  private extractArgValueNodes(argsNode: ModelScriptCstNode | null | undefined): ModelScriptCstNode[] {
+    const args: ModelScriptCstNode[] = [];
+    if (argsNode) {
+      for (let i = 0; i < argsNode.childCount; i++) {
+        const arg = argsNode.child(i);
+        if (arg?.type === "Argument") {
+          args.push(arg.childForFieldName?.("value") || arg);
+        }
+      }
+    }
+    return args;
+  }
+
+  private inferMathCallWasmType(fnName: string, argNodes: ModelScriptCstNode[]): string {
+    if (fnName === "clz32") return "i32";
+    if (["abs", "min", "max"].includes(fnName) && argNodes.length > 0) {
+      const types = argNodes.map((a) => this.exprType(a));
+      if (types.every((t) => t === "i32")) return "i32";
+      if (types.every((t) => t === "f32")) return "f32";
+    }
+    if (["sqrt", "floor", "ceil", "trunc", "round"].includes(fnName) && argNodes.length > 0) {
+      if (this.exprType(argNodes[0]) === "f32") return "f32";
+    }
+    return "f64";
   }
 
   /**
@@ -926,10 +1725,35 @@ export class WasmEmitter {
   private semanticType(rawNode: ModelScriptCstNode | null | undefined): ModelScriptType {
     const node = unwrapNode(rawNode);
     if (!node) return { kind: "i32" };
+    if (node.type === "AsExpression") {
+      const typeStr = node.childForFieldName?.("type")?.text;
+      return typeStr ? parseTypeName(typeStr) : { kind: "i32" };
+    }
+    if (node.type === "TernaryExpression") {
+      return this.semanticType(node.childForFieldName?.("consequence"));
+    }
+    if (node.type === "UpdateExpression") {
+      return this.semanticType(node.childForFieldName?.("operand"));
+    }
+    if (node.type === "GenericCallExpression") {
+      const callee = node.childForFieldName?.("callee")?.text;
+      const typeArg = node.childForFieldName?.("typeArg")?.text;
+      if (callee === "load" && typeArg) return parseTypeName(typeArg);
+      if (callee === "store") return { kind: "void" };
+    }
+    if (node.type === "IDENTIFIER") {
+      const name = node.text || "";
+      if (this.localTypes.has(name)) return this.localTypes.get(name)!;
+      const g = this.resolveGlobalSpec(name);
+      if (g) return g.semanticType;
+    }
     if (node.type === "PostfixExpression") {
       const objNode = node.childForFieldName?.("object");
       const propNode = node.childForFieldName?.("property");
       if (objNode && propNode) {
+        if (unwrapNode(objNode)?.text === "Math" && (propNode.text === "PI" || propNode.text === "E")) {
+          return { kind: "f64" };
+        }
         if (propNode.text === "length") return { kind: "i32" };
         const field = this.resolveStructField(objNode, propNode.text || "");
         if (field) return field.type;
@@ -941,7 +1765,7 @@ export class WasmEmitter {
   }
 
   /**
-   * Computes the resulting WASM stack value type (`"i32"`, `"i64"`, `"f32"`, or `"f64"`) of an expression node.
+   * Computes the resulting WASM stack value type (`"i32"`, `"i64"`, `"f32"`, `"f64"`, or `"void"`) of an expression node.
    */
   private exprType(rawNode: ModelScriptCstNode | null | undefined): string {
     const node = unwrapNode(rawNode);
@@ -949,11 +1773,32 @@ export class WasmEmitter {
 
     if (node.type === "NUMBER") {
       const text = node.text || "";
-      return text.includes(".") || text.toLowerCase().includes("e") ? "f64" : "i32";
+      return isFloatLiteral(text) ? "f64" : "i32";
     }
     if (node.type === "IDENTIFIER") {
       const name = node.text || "";
-      return this.locals.get(name) || "i32";
+      return this.locals.get(name) || this.resolveGlobalSpec(name)?.wasmType || "i32";
+    }
+    if (node.type === "AsExpression") {
+      return toWasmType(node.childForFieldName?.("type")?.text || "i32");
+    }
+    if (node.type === "TernaryExpression") {
+      const cType = this.exprType(node.childForFieldName?.("consequence"));
+      const aType = this.exprType(node.childForFieldName?.("alternative"));
+      if (cType === "f64" || aType === "f64") return "f64";
+      if (cType === "f32" || aType === "f32") return "f32";
+      if (cType === "i64" || aType === "i64") return "i64";
+      return cType;
+    }
+    if (node.type === "UpdateExpression") {
+      return this.exprType(node.childForFieldName?.("operand"));
+    }
+    if (node.type === "GenericCallExpression") {
+      const callee = node.childForFieldName?.("callee")?.text;
+      const typeArg = node.childForFieldName?.("typeArg")?.text;
+      if (callee === "load") return toWasmType(typeArg || "i32");
+      if (callee === "store") return "void";
+      return "i32";
     }
     if (node.type === "UnaryExpression") {
       const op = node.childForFieldName?.("operator")?.text;
@@ -975,14 +1820,29 @@ export class WasmEmitter {
       return "i32";
     }
     if (node.type === "PostfixExpression") {
-      const calleeNode = node.childForFieldName?.("callee");
+      const calleeNode = unwrapNode(node.childForFieldName?.("callee"));
       const hasCallParen = node.children?.some((c) => c.type === "(" || c.text === "(");
       if (calleeNode && hasCallParen) {
-        return this.fnReturnTypes.get(calleeNode.text || "") || "i32";
+        if (calleeNode.type === "PostfixExpression") {
+          const cObj = unwrapNode(calleeNode.childForFieldName?.("object"))?.text;
+          const cProp = calleeNode.childForFieldName?.("property")?.text || "";
+          if (cObj === "Math") {
+            const args = this.extractArgValueNodes(node.childForFieldName?.("arguments"));
+            return this.inferMathCallWasmType(cProp, args);
+          }
+          if (cObj === "memory") {
+            return cProp === "size" || cProp === "grow" ? "i32" : "void";
+          }
+        }
+        const resolved = this.resolveFnWasmName(calleeNode.text || "");
+        return this.fnReturnTypes.get(resolved) || this.fnReturnTypes.get(calleeNode.text || "") || "i32";
       }
       const objNode = node.childForFieldName?.("object");
       const propNode = node.childForFieldName?.("property");
       if (objNode && propNode) {
+        if (unwrapNode(objNode)?.text === "Math" && (propNode.text === "PI" || propNode.text === "E")) {
+          return "f64";
+        }
         if (propNode.text === "length") return "i32";
         const field = this.resolveStructField(objNode, propNode.text || "");
         return field ? modelScriptTypeToWasm(field.type) : "i32";
@@ -1017,13 +1877,24 @@ export class WasmEmitter {
     const node = unwrapNode(rawNode);
     if (node?.type === "NUMBER") {
       const text = node.text || "0";
-      if (targetWasmType === "f32") return `f32.const ${text}`;
-      if (targetWasmType === "f64") return `f64.const ${text}`;
-      if (targetWasmType === "i64") return `i64.const ${Math.trunc(Number(text))}`;
+      const isFlt = isFloatLiteral(text);
+      if (targetWasmType === "f32") return `f32.const ${isFlt ? text : Number(parseIntLiteral(text))}`;
+      if (targetWasmType === "f64") return `f64.const ${isFlt ? text : Number(parseIntLiteral(text))}`;
+      if (targetWasmType === "i64") {
+        return `i64.const ${isFlt ? BigInt(Math.trunc(Number(text))) : BigInt.asIntN(64, parseIntLiteral(text))}`;
+      }
+      if (targetWasmType === "i32") {
+        return `i32.const ${isFlt ? BigInt(Math.trunc(Number(text))) : BigInt.asIntN(32, parseIntLiteral(text))}`;
+      }
     }
     const actualType = this.exprType(rawNode);
     const semType = this.semanticType(rawNode);
-    const isUnsigned = semType.kind === "u32" || semType.kind === "u64" || semType.kind === "usize";
+    const isUnsigned =
+      semType.kind === "u8" ||
+      semType.kind === "u16" ||
+      semType.kind === "u32" ||
+      semType.kind === "u64" ||
+      semType.kind === "usize";
     const wat = this.emitExpression(rawNode);
     if (actualType === targetWasmType) return wat;
     if (targetWasmType === "f64" && actualType === "i32") {
@@ -1075,10 +1946,10 @@ export class WasmEmitter {
     switch (node.type) {
       case "NUMBER": {
         const text = node.text || "0";
-        if (text.includes(".") || text.toLowerCase().includes("e")) {
+        if (isFloatLiteral(text)) {
           return `f64.const ${text}`;
         }
-        return `i32.const ${text}`;
+        return `i32.const ${BigInt.asIntN(32, parseIntLiteral(text))}`;
       }
 
       case "BOOLEAN": {
@@ -1092,12 +1963,97 @@ export class WasmEmitter {
 
       case "IDENTIFIER": {
         const name = node.text || "";
+        if (this.locals.has(name)) {
+          return `local.get $${name}`;
+        }
+        const g = this.resolveGlobalSpec(name);
+        if (g) {
+          return `global.get $${g.wasmName}`;
+        }
         return `local.get $${name}`;
+      }
+
+      case "AsExpression": {
+        const exprNode = node.childForFieldName?.("expression");
+        const typeStr = node.childForFieldName?.("type")?.text || "i32";
+        const targetSem = parseTypeName(typeStr);
+        const targetWasm = modelScriptTypeToWasm(targetSem);
+        const baseWat = this.emitExpressionAs(exprNode, targetWasm);
+        const narrow = narrowInstructionsForType(targetSem);
+        return narrow.length > 0 ? `${baseWat}\n${narrow.join("\n")}` : baseWat;
+      }
+
+      case "TernaryExpression": {
+        const condNode = node.childForFieldName?.("condition");
+        const consNode = node.childForFieldName?.("consequence");
+        const altNode = node.childForFieldName?.("alternative");
+        const resType = this.exprType(node);
+        const condWat = this.emitExpressionAs(condNode, "i32");
+        const consWat = this.emitExpressionAs(consNode, resType);
+        const altWat = this.emitExpressionAs(altNode, resType);
+        const resultClause = resType !== "void" ? ` (result ${resType})` : "";
+        return `${condWat}\nif${resultClause}\n${consWat}\nelse\n${altWat}\nend`;
+      }
+
+      case "UpdateExpression": {
+        const op = node.childForFieldName?.("operator")?.text || "++";
+        const operandNode = unwrapNode(node.childForFieldName?.("operand"));
+        const isPrefix = node.child(0)?.text === "++" || node.child(0)?.text === "--";
+        const name = operandNode?.text || "";
+        const isLocal = this.locals.has(name);
+        const g = !isLocal ? this.resolveGlobalSpec(name) : undefined;
+        const wasmType = isLocal ? this.locals.get(name)! : g ? g.wasmType : "i32";
+        const addSub = op === "++" ? `${wasmType}.add` : `${wasmType}.sub`;
+        const oneConst = `${wasmType}.const 1`;
+        const getInstr = g ? `global.get $${g.wasmName}` : `local.get $${name}`;
+        const setInstr = g ? `global.set $${g.wasmName}` : `local.set $${name}`;
+
+        if (isPrefix) {
+          if (g) {
+            return `${getInstr}\n${oneConst}\n${addSub}\n${setInstr}\n${getInstr}`;
+          }
+          return `${getInstr}\n${oneConst}\n${addSub}\nlocal.tee $${name}`;
+        }
+        return `${getInstr}\n${getInstr}\n${oneConst}\n${addSub}\n${setInstr}`;
+      }
+
+      case "GenericCallExpression": {
+        const callee = node.childForFieldName?.("callee")?.text || "load";
+        const typeStr = node.childForFieldName?.("typeArg")?.text || "i32";
+        const targetSem = parseTypeName(typeStr);
+        const targetWasm = modelScriptTypeToWasm(targetSem);
+        const args = this.extractArgValueNodes(node.childForFieldName?.("arguments"));
+
+        const emitAddr = (ptrNode: ModelScriptCstNode | undefined, offsetNode: ModelScriptCstNode | undefined) => {
+          const ptrWat = this.emitExpressionAs(ptrNode, "i32");
+          if (!offsetNode) return { addrWat: ptrWat, constOffset: 0 };
+          const unwrappedOff = unwrapNode(offsetNode);
+          if (unwrappedOff?.type === "NUMBER" && !isFloatLiteral(unwrappedOff.text || "")) {
+            const offVal = Number(parseIntLiteral(unwrappedOff.text || "0"));
+            if (offVal >= 0) {
+              return { addrWat: ptrWat, constOffset: offVal };
+            }
+          }
+          return { addrWat: `${ptrWat}\n${this.emitExpressionAs(offsetNode, "i32")}\ni32.add`, constOffset: 0 };
+        };
+
+        if (callee === "load") {
+          const { addrWat, constOffset } = emitAddr(args[0], args[1]);
+          const loadInstr = loadInstrForType(targetSem);
+          return constOffset > 0 ? `${addrWat}\n${loadInstr} offset=${constOffset}` : `${addrWat}\n${loadInstr}`;
+        }
+        // store<T>(ptr, val, offset?)
+        const { addrWat, constOffset } = emitAddr(args[0], args[2]);
+        const valWat = this.emitExpressionAs(args[1], targetWasm);
+        const storeInstr = storeInstrForType(targetSem);
+        return constOffset > 0
+          ? `${addrWat}\n${valWat}\n${storeInstr} offset=${constOffset}`
+          : `${addrWat}\n${valWat}\n${storeInstr}`;
       }
 
       case "NewExpression": {
         const ctor = node.childForFieldName?.("constructor")?.text || "";
-        const layout = this.structLayouts.get(ctor);
+        const layout = this.resolveStructLayoutByName(ctor);
         const argsNode = node.childForFieldName?.("arguments");
         const argValues: ModelScriptCstNode[] = [];
         if (argsNode) {
@@ -1119,16 +2075,7 @@ export class WasmEmitter {
           const field = layout?.fields[i];
           const fieldWasmType = field ? modelScriptTypeToWasm(field.type) : this.exprType(argVal);
           const offset = field ? field.offset : i * 8;
-          const storeInstr =
-            fieldWasmType === "f64"
-              ? "f64.store"
-              : fieldWasmType === "f32"
-                ? "f32.store"
-                : fieldWasmType === "i64"
-                  ? "i64.store"
-                  : field?.size === 1
-                    ? "i32.store8"
-                    : "i32.store";
+          const storeInstr = field ? storeInstrForType(field.type) : `${fieldWasmType}.store`;
           instrs.push("local.get $__alloc_ptr");
           instrs.push(this.emitExpressionAs(argVal, fieldWasmType));
           instrs.push(`${storeInstr} offset=${offset}`);
@@ -1553,6 +2500,10 @@ export class WasmEmitter {
         const rightWasm = this.exprType(rightNode);
 
         const isUnsigned =
+          leftSem.kind === "u8" ||
+          rightSem.kind === "u8" ||
+          leftSem.kind === "u16" ||
+          rightSem.kind === "u16" ||
           leftSem.kind === "u32" ||
           rightSem.kind === "u32" ||
           leftSem.kind === "u64" ||
@@ -1562,9 +2513,19 @@ export class WasmEmitter {
         const isF64 = leftWasm === "f64" || rightWasm === "f64";
         const isF32 = !isF64 && (leftWasm === "f32" || rightWasm === "f32");
         const isI64 = !isF64 && !isF32 && (leftWasm === "i64" || rightWasm === "i64");
+        const isBitwiseOrShift = ["%", "&", "|", "^", "<<", ">>", ">>>"].includes(op);
 
-        const operandType =
-          op === "%" ? (isI64 ? "i64" : "i32") : isF64 ? "f64" : isF32 ? "f32" : isI64 ? "i64" : "i32";
+        const operandType = isBitwiseOrShift
+          ? isI64
+            ? "i64"
+            : "i32"
+          : isF64
+            ? "f64"
+            : isF32
+              ? "f32"
+              : isI64
+                ? "i64"
+                : "i32";
         const isFloat = operandType === "f64" || operandType === "f32";
         const leftWat = this.emitExpressionAs(leftNode, operandType);
         const rightWat = this.emitExpressionAs(rightNode, operandType);
@@ -1586,6 +2547,24 @@ export class WasmEmitter {
             break;
           case "%":
             instr = isUnsigned ? `${prefix}.rem_u` : `${prefix}.rem_s`;
+            break;
+          case "&":
+            instr = `${prefix}.and`;
+            break;
+          case "|":
+            instr = `${prefix}.or`;
+            break;
+          case "^":
+            instr = `${prefix}.xor`;
+            break;
+          case "<<":
+            instr = `${prefix}.shl`;
+            break;
+          case ">>":
+            instr = isUnsigned ? `${prefix}.shr_u` : `${prefix}.shr_s`;
+            break;
+          case ">>>":
+            instr = `${prefix}.shr_u`;
             break;
           case "==":
             instr = `${prefix}.eq`;
@@ -1645,44 +2624,90 @@ export class WasmEmitter {
       }
 
       case "PostfixExpression": {
-        const calleeNode = node.childForFieldName?.("callee");
+        const calleeNode = unwrapNode(node.childForFieldName?.("callee"));
         const hasCallParen = node.children?.some((c) => c.type === "(" || c.text === "(");
         if (calleeNode && hasCallParen) {
-          const callee = calleeNode.text || "fn";
-          const argsNode = node.childForFieldName?.("arguments");
-          const argsWat: string[] = [];
+          const argNodes = this.extractArgValueNodes(node.childForFieldName?.("arguments"));
 
-          if (argsNode) {
-            for (let i = 0; i < argsNode.childCount; i++) {
-              const arg = argsNode.child(i);
-              if (arg?.type === "Argument") {
-                const val = arg.childForFieldName?.("value") || arg;
-                argsWat.push(this.emitExpression(val));
+          // Built-in Math.* and memory.* intrinsics
+          if (calleeNode.type === "PostfixExpression") {
+            const cObj = unwrapNode(calleeNode.childForFieldName?.("object"))?.text;
+            const cProp = calleeNode.childForFieldName?.("property")?.text || "";
+            if (cObj === "memory") {
+              if (cProp === "fill") {
+                return [
+                  this.emitExpressionAs(argNodes[0], "i32"),
+                  this.emitExpressionAs(argNodes[1], "i32"),
+                  this.emitExpressionAs(argNodes[2], "i32"),
+                  "memory.fill",
+                ].join("\n");
               }
+              if (cProp === "copy") {
+                return [
+                  this.emitExpressionAs(argNodes[0], "i32"),
+                  this.emitExpressionAs(argNodes[1], "i32"),
+                  this.emitExpressionAs(argNodes[2], "i32"),
+                  "memory.copy",
+                ].join("\n");
+              }
+              if (cProp === "size") {
+                return "memory.size";
+              }
+              if (cProp === "grow") {
+                return `${this.emitExpressionAs(argNodes[0], "i32")}\nmemory.grow`;
+              }
+            }
+            if (cObj === "Math") {
+              const targetT = this.inferMathCallWasmType(cProp, argNodes);
+              if (cProp === "clz32") {
+                return `${this.emitExpressionAs(argNodes[0], "i32")}\ni32.clz`;
+              }
+              if (["sqrt", "floor", "ceil", "trunc", "round"].includes(cProp)) {
+                const wasmOp = cProp === "round" ? "nearest" : cProp;
+                return `${this.emitExpressionAs(argNodes[0], targetT)}\n${targetT}.${wasmOp}`;
+              }
+              if (cProp === "abs") {
+                if (targetT === "i32") {
+                  return `${this.emitExpressionAs(argNodes[0], "f64")}\nf64.abs\ni32.trunc_f64_s`;
+                }
+                return `${this.emitExpressionAs(argNodes[0], targetT)}\n${targetT}.abs`;
+              }
+              if (cProp === "min" || cProp === "max") {
+                if (targetT === "i32") {
+                  return `${this.emitExpressionAs(argNodes[0], "f64")}\n${this.emitExpressionAs(argNodes[1], "f64")}\nf64.${cProp}\ni32.trunc_f64_s`;
+                }
+                return `${this.emitExpressionAs(argNodes[0], targetT)}\n${this.emitExpressionAs(argNodes[1], targetT)}\n${targetT}.${cProp}`;
+              }
+              // Transcendental Math.* -> host import from "Math"
+              const hostFn = this.registerMathImport(cProp, argNodes.length);
+              const argsWat = argNodes.map((a) => this.emitExpressionAs(a, "f64"));
+              return `${argsWat.length > 0 ? argsWat.join("\n") + "\n" : ""}call $${hostFn}`;
             }
           }
 
+          const rawCallee = calleeNode.text || "fn";
+          const resolvedCallee = this.resolveFnWasmName(rawCallee);
+          const expectedParams = this.fnParamTypes.get(resolvedCallee) ?? this.fnParamTypes.get(rawCallee) ?? [];
+          const argsWat = argNodes.map((val, idx) => {
+            const pType = expectedParams[idx];
+            return pType ? this.emitExpressionAs(val, pType) : this.emitExpression(val);
+          });
+
           const argsStr = argsWat.length > 0 ? argsWat.join("\n") + "\n" : "";
-          return `${argsStr}call $${callee}`;
+          return `${argsStr}call $${resolvedCallee}`;
         }
 
         const objNode = node.childForFieldName?.("object");
         const propNode = node.childForFieldName?.("property");
         if (objNode && propNode) {
           const propName = propNode.text || "";
+          if (unwrapNode(objNode)?.text === "Math") {
+            if (propName === "PI") return "f64.const 3.141592653589793";
+            if (propName === "E") return "f64.const 2.718281828459045";
+          }
           const field = this.resolveStructField(objNode, propName);
           if (field) {
-            const fieldWasmType = modelScriptTypeToWasm(field.type);
-            const loadInstr =
-              fieldWasmType === "f64"
-                ? "f64.load"
-                : fieldWasmType === "f32"
-                  ? "f32.load"
-                  : fieldWasmType === "i64"
-                    ? "i64.load"
-                    : field.size === 1
-                      ? "i32.load8_u"
-                      : "i32.load";
+            const loadInstr = loadInstrForType(field.type);
             return `${this.emitExpression(objNode)}\n${loadInstr} offset=${field.offset}`;
           }
           if (propName === "length") {

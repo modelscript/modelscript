@@ -614,7 +614,10 @@ export function registerDiagramHandlers(context: LspContext) {
         const effectiveUri = params.uri.startsWith("modelscript-lib://global")
           ? "file://" + params.uri.substring("modelscript-lib://global".length)
           : params.uri;
-        if (!effectiveUri.toLowerCase().endsWith(".scad")) {
+        const lowerUri = effectiveUri.toLowerCase();
+        const isScad = lowerUri.endsWith(".scad");
+        const isMsx = lowerUri.endsWith(".msx") || lowerUri.endsWith(".modelscript");
+        if (!isScad && !isMsx) {
           return [];
         }
         const cachedDocTree = context.documentManager.documentTrees.get(effectiveUri);
@@ -625,6 +628,34 @@ export function registerDiagramHandlers(context: LspContext) {
           cachedDocTree?.text ??
           "";
         if (!sourceText.trim()) return [];
+
+        if (isMsx) {
+          const { extractModelScriptFeatureTimeline, ModelScriptCompiler } = await import("@modelscript/modelscript");
+          const compiler = new ModelScriptCompiler();
+          await compiler.init();
+          const tree = compiler.parse(sourceText);
+          try {
+            const timeline = extractModelScriptFeatureTimeline(
+              sourceText,
+              tree.rootNode as Parameters<typeof extractModelScriptFeatureTimeline>[1],
+            );
+            return timeline.map((item) => ({
+              id: item.id,
+              kind: "primitive",
+              op: item.op,
+              label: item.name,
+              line: item.line,
+              startOffset: item.startOffset,
+              endOffset: item.endOffset,
+              opOffset: item.startOffset,
+              modifier: item.suppressed ? "*" : null,
+              suppressed: item.suppressed,
+              children: [],
+            }));
+          } finally {
+            (tree as { delete?: () => void }).delete?.();
+          }
+        }
 
         const { buildScadFeatureTreeFromCst, getScadParser } = await import("@modelscript/scad");
         // Reuse the already-parsed WASM GLR CST when the text matches; otherwise parse via WASM GLR parser.
@@ -643,6 +674,45 @@ export function registerDiagramHandlers(context: LspContext) {
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         context.connection.console.error(`[cad] Error extracting CAD feature tree from CST: ${msg}`);
+        return [];
+      }
+    },
+  );
+
+  context.connection.onRequest(
+    "modelscript/getCadParameters",
+    async (params: { uri: string; documentText?: string | undefined }) => {
+      try {
+        const effectiveUri = params.uri.startsWith("modelscript-lib://global")
+          ? "file://" + params.uri.substring("modelscript-lib://global".length)
+          : params.uri;
+        const lowerUri = effectiveUri.toLowerCase();
+        if (!lowerUri.endsWith(".msx") && !lowerUri.endsWith(".modelscript")) {
+          return [];
+        }
+        const cachedDocTree = context.documentManager.documentTrees.get(effectiveUri);
+        const sourceText =
+          params.documentText ??
+          context.validationService.lastIndexedText.get(effectiveUri) ??
+          context.documentManager.documents.get(effectiveUri)?.getText() ??
+          cachedDocTree?.text ??
+          "";
+        if (!sourceText.trim()) return [];
+        const { extractModelScriptParameters, ModelScriptCompiler } = await import("@modelscript/modelscript");
+        const compiler = new ModelScriptCompiler();
+        await compiler.init();
+        const tree = compiler.parse(sourceText);
+        try {
+          return extractModelScriptParameters(
+            sourceText,
+            tree.rootNode as Parameters<typeof extractModelScriptParameters>[1],
+          );
+        } finally {
+          (tree as { delete?: () => void }).delete?.();
+        }
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
+        context.connection.console.error(`[cad] Error extracting CAD parameters: ${msg}`);
         return [];
       }
     },

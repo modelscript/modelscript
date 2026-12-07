@@ -4,6 +4,7 @@ import { ReqIfParser, type ReqIfRequirement, type ReqIfSpecification } from "@mo
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 interface ReqIfImportArgs {
   file: string;
@@ -46,8 +47,10 @@ export const ReqIfImportCommand: CommandModule<{}, ReqIfImportArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const xmlContent = fs.readFileSync(filePath, "utf-8");
@@ -131,8 +134,10 @@ const ReqIfExportCommand: CommandModule<{}, ReqIfExportArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -170,8 +175,10 @@ export const ReqIfLintCommand: CommandModule<{}, { file: string }> = {
     const { parseReqIf, lintReqIf } = await import("@modelscript/reqif");
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const xml = fs.readFileSync(filePath, "utf-8");
     const doc = parseReqIf(xml);
@@ -249,8 +256,10 @@ const ReqIfVerifyCommand: CommandModule<{}, ReqIfVerifyArgs> = {
     const { parseReqIf, verifyReqIfEntailment, verifyReqIfMultiDomain } = await import("@modelscript/reqif");
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const xml = fs.readFileSync(filePath, "utf-8");
     const doc = parseReqIf(xml);
@@ -430,7 +439,13 @@ const ReqIfVerifyCommand: CommandModule<{}, ReqIfVerifyArgs> = {
 
 export const ReqIfToSysmlCommand: CommandModule<
   {},
-  { file: string; out?: string; output?: string; "contract-policy"?: "strict" | "ears" | "permissive"; strict?: boolean }
+  {
+    file: string;
+    out?: string;
+    output?: string;
+    "contract-policy"?: "strict" | "ears" | "permissive";
+    strict?: boolean;
+  }
 > = {
   command: "to-sysml <file>",
   aliases: ["to-sysml2 <file>", "to-sysml2"],
@@ -469,8 +484,10 @@ export const ReqIfToSysmlCommand: CommandModule<
     const { parseReqIf, reqifToSysml2 } = await import("@modelscript/reqif");
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const policy = args.strict ? "strict" : (args["contract-policy"] ?? "permissive");
     const xml = fs.readFileSync(filePath, "utf-8");
@@ -505,8 +522,10 @@ export const ReqIfToModelicaCommand: CommandModule<{}, { file: string; out?: str
     const { parseReqIf, reqifToModelicaVerifier } = await import("@modelscript/reqif");
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const xml = fs.readFileSync(filePath, "utf-8");
     const doc = parseReqIf(xml);

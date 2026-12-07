@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
-import { runFmiKernel } from "../src/commands/sysml-fmi-runner.js";
+import { runFmiKernel } from "../src/lib/sysml-fmi-runner.js";
 
 /**
  * Builds a minimal valid WebAssembly module exporting:

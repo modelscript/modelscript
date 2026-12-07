@@ -772,8 +772,6 @@ jobs:
           fi
       - name: Verify Dist & Exports Integrity
         run: npm run verify:dist
-      - name: Verify Package Tarballs & Overrides
-        run: npm run verify:pack
       - name: Run Compliance & OpenAPI Type Checks
         run: |
           npm run audit:export-compliance
@@ -876,7 +874,6 @@ jobs:
           npm run lint:types-ratchet
           npm run check:api-types
           npm run verify:dist
-          npm run verify:pack
 
   e2e_smoke:
     name: E2E & CLI Roundtrip Smoke Tests

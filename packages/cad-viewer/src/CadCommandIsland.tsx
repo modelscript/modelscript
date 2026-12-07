@@ -2,8 +2,20 @@
 
 import { EyeIcon, ScreenFullIcon, SlidersIcon, StackIcon } from "@primer/octicons-react";
 import React, { useEffect, useRef, useState } from "react";
+import type { SelectionFilter } from "./cad-viewer-helpers";
 
-export type CadGizmoMode = "select" | "translate" | "rotate" | "scale" | "tag_face" | "mate" | "measure";
+export type CadGizmoMode =
+  | "select"
+  | "translate"
+  | "rotate"
+  | "scale"
+  | "tag_face"
+  | "mate"
+  | "measure"
+  | "push_pull"
+  | "fillet_edge"
+  | "chamfer_edge"
+  | "sketch";
 
 export interface CadCommandIslandProps {
   dark: boolean;
@@ -14,6 +26,12 @@ export interface CadCommandIslandProps {
   canTransform: boolean;
   canTagFace: boolean;
   canMate: boolean;
+  /** Sub-shape selection filter & direct CAD modeling tools */
+  selectionFilter?: SelectionFilter | undefined;
+  onChangeSelectionFilter?: ((filter: SelectionFilter) => void) | undefined;
+  canDirectEdit?: boolean | undefined;
+  isStepDocument?: boolean | undefined;
+  onPromoteStepToMsx?: (() => void) | undefined;
   /** Section cutting plane */
   clipAxis: "none" | "x" | "y" | "z";
   onChangeClipAxis: (axis: "none" | "x" | "y" | "z") => void;
@@ -50,6 +68,15 @@ export interface CadCommandIslandProps {
   onOpenVrRotunda?: (() => void) | undefined;
   canEnterWebXr?: boolean | undefined;
   onEnterWebXr?: (() => void) | undefined;
+  onOpenDrawingSheet?: (() => void) | undefined;
+  onToggleParametersDrawer?: (() => void) | undefined;
+  isParametersDrawerOpen?: boolean | undefined;
+  inspectionShader?: "none" | "zebra" | "curvature" | undefined;
+  onCycleInspectionShader?: (() => void) | undefined;
+  onOpenFlatPattern?: (() => void) | undefined;
+  onQuickHole?: (() => void) | undefined;
+  onQuickMirror?: (() => void) | undefined;
+  onQuickDraft?: (() => void) | undefined;
 }
 
 type PopoverKind = "section" | "display" | null;
@@ -164,6 +191,69 @@ const IconRuler = () => (
   </svg>
 );
 
+const IconPushPull = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="2.5" y="8" width="11" height="5.5" rx="1" />
+    <path d="M8 8V2.5M5.5 5L8 2.5 10.5 5" />
+  </svg>
+);
+
+const IconFillet = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M2.5 13V8a5.5 5.5 0 0 1 5.5-5.5h5" />
+    <path d="M8 8l3.5 3.5" strokeDasharray="1.8 1.8" />
+  </svg>
+);
+
+const IconChamfer = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M2.5 13V7.5l5-5H13" />
+  </svg>
+);
+
+const IconSketch = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="2.5" y="2.5" width="11" height="11" rx="1" strokeDasharray="2.5 2" />
+    <circle cx="8" cy="8" r="2.2" />
+  </svg>
+);
+
 const IconSection = () => (
   <svg
     width="13"
@@ -207,6 +297,11 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
   canTransform,
   canTagFace,
   canMate,
+  selectionFilter = "body",
+  onChangeSelectionFilter,
+  canDirectEdit = false,
+  isStepDocument = false,
+  onPromoteStepToMsx,
   clipAxis,
   onChangeClipAxis,
   clipOffset,
@@ -237,6 +332,15 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
   onOpenVrRotunda,
   canEnterWebXr,
   onEnterWebXr,
+  onOpenDrawingSheet,
+  onToggleParametersDrawer,
+  isParametersDrawerOpen,
+  inspectionShader = "none",
+  onCycleInspectionShader,
+  onOpenFlatPattern,
+  onQuickHole,
+  onQuickMirror,
+  onQuickDraft,
 }) => {
   const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -278,6 +382,34 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
           { mode: "scale" as const, label: "Scale", title: "Scale gizmo (R)", icon: <IconScale /> },
         ]
       : []),
+    ...(canDirectEdit
+      ? [
+          {
+            mode: "push_pull" as const,
+            label: "Push/Pull",
+            title: "Push/Pull B-Rep face (Q)",
+            icon: <IconPushPull />,
+          },
+          {
+            mode: "fillet_edge" as const,
+            label: "Fillet",
+            title: "Fillet B-Rep edges (F)",
+            icon: <IconFillet />,
+          },
+          {
+            mode: "chamfer_edge" as const,
+            label: "Chamfer",
+            title: "Chamfer B-Rep edges (C)",
+            icon: <IconChamfer />,
+          },
+          {
+            mode: "sketch" as const,
+            label: "Sketch",
+            title: "2D Constraint Sketch (S)",
+            icon: <IconSketch />,
+          },
+        ]
+      : []),
     ...(canTagFace
       ? [{ mode: "tag_face" as const, label: "Tag", title: "Tag a 3D face as a port/boundary (T)", icon: <IconTag /> }]
       : []),
@@ -294,6 +426,12 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
     { mode: "measure", label: "Measure", title: "Measure 3D distance & angle (D)", icon: <IconRuler /> },
   ];
   const showTransformCluster = transformModes.length > 0;
+  const selectionFilters: Array<{ id: SelectionFilter; label: string }> = [
+    { id: "body", label: "Body" },
+    { id: "face", label: "Face" },
+    { id: "edge", label: "Edge" },
+    { id: "vertex", label: "Vtx" },
+  ];
 
   const isSectionActive = clipAxis !== "none";
   const activeDisplayCount =
@@ -609,6 +747,66 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
           </>
         )}
 
+        {/* Sub-shape selection filter cluster */}
+        {onChangeSelectionFilter && (
+          <>
+            <div
+              role="group"
+              aria-label="Sub-shape selection filter"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 1,
+                padding: 2,
+                borderRadius: 8,
+                background: dark ? "rgba(255,255,255,0.04)" : "rgba(15,23,42,0.04)",
+              }}
+            >
+              {selectionFilters.map((sf) => {
+                const active = selectionFilter === sf.id;
+                return (
+                  <button
+                    key={sf.id}
+                    type="button"
+                    aria-pressed={active}
+                    title={`Select ${sf.label}`}
+                    onClick={() => onChangeSelectionFilter(sf.id)}
+                    style={{
+                      height: 24,
+                      padding: "0 6px",
+                      borderRadius: 6,
+                      border: "none",
+                      background: active ? activeBg : "transparent",
+                      color: active ? activeFg : mutedFg,
+                      fontSize: 10.5,
+                      fontWeight: active ? 700 : 500,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {sf.label}
+                  </button>
+                );
+              })}
+            </div>
+            {isStepDocument && onPromoteStepToMsx && (
+              <button
+                type="button"
+                title="Promote STEP to parametric .msx overlay"
+                onClick={onPromoteStepToMsx}
+                style={{
+                  ...btnBase(false),
+                  color: dark ? "#6ee7b7" : "#047857",
+                  fontWeight: 600,
+                  padding: "0 7px",
+                }}
+              >
+                → .msx
+              </button>
+            )}
+            <span style={{ width: 1, height: 16, background: dividerCol, margin: "0 3px", flexShrink: 0 }} />
+          </>
+        )}
+
         {/* Section popover trigger */}
         <button
           type="button"
@@ -680,6 +878,77 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
               {!compact && <span>{isTourPlaying ? "Pause" : "Flythrough"}</span>}
             </button>
           </>
+        )}
+
+        {/* Mechanical Features & Sheet Metal Flat Pattern */}
+        {canDirectEdit && onQuickHole && (
+          <button
+            type="button"
+            title="Add Mechanical Hole (Simple / Counterbore)"
+            onClick={onQuickHole}
+            style={btnBase(false)}
+          >
+            <span>Hole</span>
+          </button>
+        )}
+        {canDirectEdit && onQuickMirror && (
+          <button type="button" title="Mirror Solid across YZ plane" onClick={onQuickMirror} style={btnBase(false)}>
+            <span>Mirror</span>
+          </button>
+        )}
+        {canDirectEdit && onQuickDraft && (
+          <button type="button" title="Apply 3° Draft Angle" onClick={onQuickDraft} style={btnBase(false)}>
+            <span>Draft</span>
+          </button>
+        )}
+        {onOpenFlatPattern && (
+          <button
+            type="button"
+            title="Sheet Metal Flat Pattern Preview & DXF Export"
+            onClick={onOpenFlatPattern}
+            style={btnBase(false)}
+          >
+            <span>Flat</span>
+          </button>
+        )}
+
+        {/* 2D Drawing Sheet, Variable Studio & Surface Inspection */}
+        {onOpenDrawingSheet && (
+          <button
+            type="button"
+            data-testid="cad-open-drawing-sheet"
+            title="Open 2D Associative Engineering Drawing Sheet (SVG / DXF / PDF)"
+            onClick={onOpenDrawingSheet}
+            style={btnBase(false)}
+          >
+            <span>2D Draw</span>
+          </button>
+        )}
+        {onToggleParametersDrawer && (
+          <button
+            type="button"
+            data-testid="cad-toggle-parameters-drawer"
+            aria-pressed={Boolean(isParametersDrawerOpen)}
+            title="Variables & Configurations Drawer"
+            onClick={onToggleParametersDrawer}
+            style={btnBase(Boolean(isParametersDrawerOpen))}
+          >
+            <span>Params</span>
+          </button>
+        )}
+        {onCycleInspectionShader && (
+          <button
+            type="button"
+            data-testid="cad-cycle-inspection-shader"
+            aria-pressed={inspectionShader !== "none"}
+            title="Toggle Class-A Surface Inspection (Zebra / Curvature)"
+            onClick={onCycleInspectionShader}
+            style={btnBase(inspectionShader !== "none")}
+          >
+            <span>
+              {inspectionShader === "zebra" ? "Zebra" : inspectionShader === "curvature" ? "Curv" : "Inspect"}
+            </span>
+          </button>
         )}
 
         {/* Fit / Reset 3D Camera */}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Request, Response } from "express";
+import rateLimit, { type RateLimitRequestHandler } from "express-rate-limit";
 import fs from "node:fs";
 
 import type { LibraryDatabase, SpaceRole, SpaceVisibility } from "../../database.js";
@@ -59,6 +60,7 @@ export const SPACE_RECORD_SCHEMA = {
     banner_url: { type: "string", required: true, nullable: true },
     default_branch: { type: "string", required: true },
     git_repo_path: { type: "string", required: true, nullable: true },
+    meta_git_repo_path: { type: "string", nullable: true },
     enabled_tabs: { type: "array", required: true, items: { type: "string" } },
     settings: { type: "object", required: true, properties: {}, additionalProperties: true },
     follower_count: { type: "number", required: true },
@@ -511,7 +513,7 @@ export const CREATE_SPACE_TYPED_SCHEMA = {
     },
     visibility: {
       type: "string",
-      enum: ["public", "unlisted", "internal", "private"] as const,
+      enum: ["public", "unlisted"] as const,
       description: "Visibility level for the Space (defaults to 'public').",
     },
     avatarUrl: {
@@ -575,7 +577,7 @@ export const createSpaceSchema: ObjectSchema = {
     },
     visibility: {
       type: "string",
-      enum: VALID_VISIBILITIES,
+      enum: ["public", "unlisted"],
       description: "Visibility level for the Space (defaults to 'public').",
     },
     avatarUrl: {
@@ -669,4 +671,122 @@ export function resolveSpaceBareRepoPath(
     return dbRepoPath;
   }
   return localGitVault.resolveLocalGitRepoDir(space.owner_namespace, space.slug);
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 0x1f || c === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates and sanitizes an optional avatar or banner URL.
+ * Allows null/empty -> null, safe relative paths starting with '/' (not '//' or '/\\'),
+ * or http:/https: URLs. Throws an Error for unsafe schemes (javascript:, data:, vbscript:, etc.) or malformed URLs.
+ */
+export function sanitizeSafeHttpUrl(raw: unknown): string | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  if (typeof raw !== "string") {
+    throw new Error("URL must be a string");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (hasControlChars(trimmed)) {
+    throw new Error("URL contains invalid control characters");
+  }
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+      throw new Error("Protocol-relative URLs are not allowed");
+    }
+    return trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid URL format");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(
+      `Unsupported URL protocol '${parsed.protocol}'. Only http:, https:, or relative '/' paths are allowed.`,
+    );
+  }
+  return trimmed;
+}
+
+/**
+ * Parses optional `offset` and `limit` query parameters with safe `Number.isFinite` clamping.
+ */
+export function parsePaginationQuery(
+  query: Record<string, unknown> | undefined,
+  opts?: { defaultLimit?: number | undefined; maxLimit?: number | undefined },
+): { hasOffset: boolean; hasLimit: boolean; offset: number; limit: number | undefined } {
+  const maxLimit = opts?.maxLimit ?? 250;
+  const rawOffset = query?.["offset"];
+  const rawLimit = query?.["limit"];
+  const hasOffset = rawOffset !== undefined && String(rawOffset).trim() !== "";
+  const hasLimit = rawLimit !== undefined && String(rawLimit).trim() !== "";
+
+  let offset = 0;
+  if (hasOffset) {
+    const parsedOffset = Number(rawOffset);
+    if (Number.isFinite(parsedOffset)) {
+      offset = Math.max(0, Math.trunc(parsedOffset));
+    }
+  }
+
+  let limit: number | undefined = opts?.defaultLimit;
+  if (hasLimit) {
+    const parsedLimit = Number(rawLimit);
+    if (Number.isFinite(parsedLimit)) {
+      limit = Math.min(Math.max(1, Math.trunc(parsedLimit)), maxLimit);
+    }
+  }
+
+  return { hasOffset, hasLimit, offset, limit };
+}
+
+/**
+ * Applies optional `offset` and `limit` slicing to an array while preserving exact default output when omitted.
+ */
+export function paginateSpaceItems<T>(items: T[], query: Record<string, unknown> | undefined, maxLimit = 250): T[] {
+  const { hasOffset, hasLimit, offset, limit } = parsePaginationQuery(query, { maxLimit });
+  if (!hasOffset && !hasLimit) {
+    return items;
+  }
+  if (limit !== undefined) {
+    return items.slice(offset, offset + limit);
+  }
+  return items.slice(offset);
+}
+
+/**
+ * Per-endpoint rate limiter for expensive Space actions (30 req/min outside test mode).
+ */
+export function createExpensiveSpaceActionLimiter(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => {
+      const user = (req as { user?: { userId?: number | string | undefined; id?: number | string | undefined } }).user;
+      const uid = user?.userId ?? user?.id;
+      if (uid !== undefined && uid !== null && String(uid).length > 0) {
+        return `user:${String(uid)}`;
+      }
+      return req.ip || req.socket?.remoteAddress || "unknown";
+    },
+    validate: { keyGeneratorIpFallback: false },
+    skip: () => process.env["NODE_ENV"] === "test",
+    message: { error: "Rate limit exceeded for expensive Space operation. Please try again shortly." },
+  });
 }

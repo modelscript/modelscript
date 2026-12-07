@@ -74,8 +74,12 @@ const DEFAULT_PRIVACY: PrivacyFederationSettings = {
   actor_url: null,
 };
 
+function normalizeDefaultPostVisibility(value?: string | null): "public" | "unlisted" {
+  return value === "unlisted" ? "unlisted" : "public";
+}
+
 const VISIBILITY_OPTIONS: {
-  id: PrivacyFederationSettings["default_post_visibility"];
+  id: "public" | "unlisted";
   label: string;
   description: string;
 }[] = [
@@ -88,16 +92,6 @@ const VISIBILITY_OPTIONS: {
     id: "unlisted",
     label: "Unlisted",
     description: "Visible on your public profile and to followers, but excluded from public discovery timelines.",
-  },
-  {
-    id: "followers",
-    label: "Followers Only",
-    description: "Restricted exclusively to approved followers on your home instance and federated servers.",
-  },
-  {
-    id: "direct",
-    label: "Direct / Mentioned Only",
-    description: "Delivered only to accounts explicitly @mentioned in the post.",
   },
 ];
 
@@ -196,7 +190,6 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
   const [savingAliases, setSavingAliases] = useState(false);
   const [targetActorUrl, setTargetActorUrl] = useState("");
   const [movePassword, setMovePassword] = useState("");
-  const [moveTotpCode, setMoveTotpCode] = useState("");
   const [moveConfirmUsername, setMoveConfirmUsername] = useState("");
   const [confirmMoveUnderstand, setConfirmMoveUnderstand] = useState(false);
   const [migratingActor, setMigratingActor] = useState(false);
@@ -205,7 +198,6 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
   // Account Deletion state
   const [deleteConfirmUsername, setDeleteConfirmUsername] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
-  const [deleteTotpCode, setDeleteTotpCode] = useState("");
   const [deleteConsentUnderstood, setDeleteConsentUnderstood] = useState(false);
   const [deleteConsentBackedUp, setDeleteConsentBackedUp] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
@@ -240,7 +232,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
         discoverable: data.discoverable ?? true,
         indexable: data.indexable ?? true,
         locked: data.locked ?? false,
-        default_post_visibility: data.default_post_visibility || "public",
+        default_post_visibility: normalizeDefaultPostVisibility(data.default_post_visibility),
         profile_fields: Array.isArray(data.profile_fields) ? data.profile_fields : [],
         also_known_as: Array.isArray(data.also_known_as) ? data.also_known_as : [],
         moved_to_actor_url: data.moved_to_actor_url ?? null,
@@ -306,7 +298,13 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
 
   const handleSavePrivacySettings = async (nextOverride?: Partial<PrivacyFederationSettings>) => {
     const prevPrivacy = privacy;
-    const merged = { ...privacy, ...nextOverride };
+    const merged: PrivacyFederationSettings = {
+      ...privacy,
+      ...nextOverride,
+      default_post_visibility: normalizeDefaultPostVisibility(
+        nextOverride?.default_post_visibility ?? privacy.default_post_visibility,
+      ),
+    };
     setPrivacy(merged);
     setSavingPrivacy(true);
     setPrivacyStatus(null);
@@ -574,18 +572,10 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
       return;
     }
     const requiresPassword = user?.has_password !== false;
-    const requiresTotp = Boolean(user?.totp_enabled);
-    const requiresUsernameConfirm = !requiresPassword && !requiresTotp;
+    const requiresUsernameConfirm = !requiresPassword;
 
     if (requiresPassword && !movePassword) {
       setFederationStatus({ type: "error", text: "Please enter your current password to verify account migration." });
-      return;
-    }
-    if (requiresTotp && !moveTotpCode.trim()) {
-      setFederationStatus({
-        type: "error",
-        text: "Please enter your 6-digit two-factor authentication code to verify account migration.",
-      });
       return;
     }
     if (
@@ -609,12 +599,10 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
       }>("/users/me/move", {
         targetActorUrl: target,
         ...(requiresPassword ? { password: movePassword } : {}),
-        ...(requiresTotp ? { totpCode: moveTotpCode.trim() } : {}),
         ...(requiresUsernameConfirm ? { confirmUsername: moveConfirmUsername.trim() } : {}),
       });
       setPrivacy((prev) => ({ ...prev, moved_to_actor_url: res.movedToActorUrl || target }));
       setMovePassword("");
-      setMoveTotpCode("");
       setMoveConfirmUsername("");
       setFederationStatus({
         type: "success",
@@ -644,16 +632,11 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
       setDeleteError("Please enter your current password to confirm account deletion.");
       return;
     }
-    if (user.totp_enabled && !deleteTotpCode.trim()) {
-      setDeleteError("Please enter your two-factor authentication code to confirm account deletion.");
-      return;
-    }
     setIsDeletingAccount(true);
     setDeleteError(null);
     try {
       await deleteAccount({
         password: user.has_password !== false ? deletePassword : undefined,
-        totpCode: user.totp_enabled ? deleteTotpCode.trim() : undefined,
         confirmUsername: deleteConfirmUsername.trim(),
       });
       toast.info("Your account and associated personal data have been permanently erased.");
@@ -816,23 +799,6 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
               </Box>
             )}
 
-            {user?.totp_enabled && (
-              <Box mb={4}>
-                <FormLabel style={{ display: "block", marginBottom: "6px" }}>
-                  Two-factor authentication (2FA) code:
-                </FormLabel>
-                <FormInput
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="Enter 6-digit authenticator code"
-                  value={deleteTotpCode}
-                  onChange={(e) => setDeleteTotpCode(e.target.value)}
-                  style={{ marginTop: 0 }}
-                />
-              </Box>
-            )}
-
             <Box display="flex" justifyContent="flex-end" gap={3}>
               <SecondaryButton type="button" onClick={() => navigateTab("privacy")}>
                 Cancel
@@ -845,8 +811,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
                   deleteConfirmUsername.trim() !== user?.username ||
                   !deleteConsentUnderstood ||
                   !deleteConsentBackedUp ||
-                  (user?.has_password !== false && !deletePassword) ||
-                  (Boolean(user?.totp_enabled) && !deleteTotpCode.trim())
+                  (user?.has_password !== false && !deletePassword)
                 }
               >
                 <TrashIcon size={16} />
@@ -1043,10 +1008,14 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
           </Box>
 
           <Box mb={3}>
-            <FormLabel style={{ display: "block", marginBottom: "8px" }}>Default Post Visibility</FormLabel>
+            <FormLabel style={{ display: "block", marginBottom: "4px" }}>Default Post Visibility</FormLabel>
+            <DetailSubtitle style={{ display: "block", marginBottom: "10px", fontSize: "12px", lineHeight: "1.4" }}>
+              ModelScript operates as an open-read engineering commons with role-based write governance. Posts are
+              publicly readable by default, or can be published as unlisted to omit them from discovery feeds.
+            </DetailSubtitle>
             <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(220px, 1fr))" gap={2}>
               {VISIBILITY_OPTIONS.map((opt) => {
-                const selected = privacy.default_post_visibility === opt.id;
+                const selected = normalizeDefaultPostVisibility(privacy.default_post_visibility) === opt.id;
                 return (
                   <button
                     key={opt.id}
@@ -1820,25 +1789,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
               </Box>
             )}
 
-            {user?.totp_enabled && (
-              <Box mb={2}>
-                <FormLabel style={{ marginBottom: "4px", fontSize: "12.5px" }}>
-                  Two-Factor Authentication Code (TOTP)
-                </FormLabel>
-                <FormInput
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="6-digit authenticator code"
-                  aria-label="Two-Factor Authentication Code for Account Migration"
-                  value={moveTotpCode}
-                  onChange={(e) => setMoveTotpCode(e.target.value)}
-                  style={{ marginTop: 0, marginBottom: "6px", padding: "8px 12px", fontSize: "13px" }}
-                />
-              </Box>
-            )}
-
-            {user?.has_password === false && !user?.totp_enabled && (
+            {user?.has_password === false && (
               <Box mb={2}>
                 <FormLabel style={{ marginBottom: "4px", fontSize: "12.5px" }}>
                   Confirm Username (<code>{user.username}</code>)
@@ -1882,9 +1833,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
                   !targetActorUrl.trim() ||
                   !confirmMoveUnderstand ||
                   (user?.has_password !== false && !movePassword) ||
-                  (Boolean(user?.totp_enabled) && !moveTotpCode.trim()) ||
                   (user?.has_password === false &&
-                    !user?.totp_enabled &&
                     moveConfirmUsername.trim().toLowerCase() !== (user?.username || "").toLowerCase())
                 }
                 onClick={() => void handleMigrateAccount()}

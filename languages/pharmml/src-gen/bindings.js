@@ -6144,10 +6144,6 @@ export class Tree {
       ? this.facade.getInputEncoding()
       : 1;
     this._encoding = enc;
-    const oldTreePtr = oldTree ? oldTree.getPtr() : 0;
-    if (oldTreePtr > 0 && this.runtime.wasmExports?.lsp_computeNodeMerkleHash) {
-      this.runtime.wasmExports.lsp_computeNodeMerkleHash(oldTreePtr);
-    }
     const isCharKernel = Boolean(this.facade?.isCharOffsetKernel?.());
     const mult = isCharKernel
       ? 1

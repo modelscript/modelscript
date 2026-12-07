@@ -2,6 +2,7 @@
 
 import Parser from "rss-parser";
 import type { LibraryDatabase } from "../database.js";
+import { logger } from "./logger.js";
 import { safePublicFetch } from "./ssrf.js";
 
 type RssFeedRow = ReturnType<LibraryDatabase["getRssFeedsToPoll"]>[number];
@@ -227,7 +228,7 @@ export async function processRssFeeds(database: LibraryDatabase) {
         // If we found new posts, reset the poll interval!
         if (newPostsCount > 0) {
           currentInterval = MIN_INTERVAL;
-          console.log(
+          logger.info(
             `[RSS Worker] Added ${newPostsCount} posts for feed ${feed.title}. Resetting interval to ${MIN_INTERVAL}m`,
           );
         } else {
@@ -237,7 +238,7 @@ export async function processRssFeeds(database: LibraryDatabase) {
 
         database.updateRssFeedPollMetadata(feed.id, newEtag, newLastModified, Math.round(currentInterval));
       } catch (err) {
-        console.error(`[RSS Worker] Failed to process feed ${feed.url}:`, err);
+        logger.error(`[RSS Worker] Failed to process feed ${feed.url}:`, err);
         // On failure, slowly back off to avoid spamming a dead server
         const fallbackInterval = feed.poll_interval_mins || 15;
         database.updateRssFeedPollMetadata(

@@ -7,6 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { LibraryDatabase } from "../database.js";
 import { isWeakSecret } from "../middleware/auth-middleware.js";
+import { logger } from "./logger.js";
 import { isPublicDbModeEnabled } from "./public-db-mode.js";
 import { resolveTierPreset, type SetupTierPreset } from "./tier-presets.js";
 
@@ -212,7 +213,7 @@ export async function seedInitialAdmin(
       try {
         database.createHotBackup("first-boot-baseline");
       } catch (err) {
-        console.warn("[AdminSeed] Failed to create first-boot-baseline hot backup:", err);
+        logger.warn("[AdminSeed] Failed to create first-boot-baseline hot backup:", err);
       }
     }
   }
@@ -232,7 +233,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   seedInitialAdmin(db)
     .then((res) => {
       if (res.created) {
-        console.log(`[SeedAdmin] Successfully created initial administrator '${res.username}' (${res.email})`);
+        logger.info(`[SeedAdmin] Successfully created initial administrator '${res.username}' (${res.email})`);
         if (res.generatedPassword) {
           const bootstrapFile = process.env["ADMIN_BOOTSTRAP_FILE"]?.trim();
           if (bootstrapFile) {
@@ -240,22 +241,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             fs.mkdirSync(path.dirname(resolvedBootstrap), { recursive: true, mode: 0o700 });
             fs.writeFileSync(resolvedBootstrap, `${res.generatedPassword}\n`, { encoding: "utf8", mode: 0o600 });
             fs.chmodSync(resolvedBootstrap, 0o600);
-            console.log(
+            logger.info(
               `[SeedAdmin] Initial password was auto-generated and written to '${resolvedBootstrap}' (mode 0600).`,
             );
           } else {
-            console.warn(
+            logger.warn(
               `[SeedAdmin] Initial password was auto-generated because ADMIN_INIT_PASSWORD was not set (redacted from stdout). Set ADMIN_INIT_PASSWORD or ADMIN_BOOTSTRAP_FILE on a fresh database.`,
             );
           }
         }
       } else {
-        console.log("[SeedAdmin] Administrator user already exists. No action taken.");
+        logger.info("[SeedAdmin] Administrator user already exists. No action taken.");
       }
       process.exit(0);
     })
     .catch((err) => {
-      console.error("[SeedAdmin] Error bootstrapping admin:", err);
+      logger.error("[SeedAdmin] Error bootstrapping admin:", err);
       process.exit(1);
     });
 }

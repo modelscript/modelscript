@@ -4,12 +4,13 @@ import bcrypt from "bcryptjs";
 import { Router as createRouter, type Router } from "express";
 
 import type { LibraryDatabase } from "../../database.js";
-import { isAccountBlocked, requireAuth, signSessionJwt } from "../../middleware/auth-middleware.js";
+import { isAccountBlocked, requireAuth, signSessionJwtAsync } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import {
   parsePasswordResetTokenPayload,
   signPasswordResetToken,
@@ -127,7 +128,7 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
           void defaultMailer
             .sendPasswordResetEmail(user.email, user.username, resetToken, { instanceName })
             .catch((err) => {
-              console.error("[Auth] Failed to dispatch password reset email:", err);
+              logger.error("[Auth] Failed to dispatch password reset email", { error: err });
             });
         }
 
@@ -140,7 +141,7 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
           ...(tokenPayload ? { resetToken: tokenPayload } : {}),
         });
       } catch (err: unknown) {
-        console.error("[AuthPassword] Forgot password error:", err);
+        logger.error("[AuthPassword] Forgot password error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process password reset request") });
       }
     },
@@ -252,7 +253,7 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
           message: "Your password has been reset successfully. Please sign in with your new password.",
         });
       } catch (err: unknown) {
-        console.error("[AuthPassword] Reset password error:", err);
+        logger.error("[AuthPassword] Reset password error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to reset password") });
       }
     },
@@ -373,7 +374,7 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
         database.updatePassword(userId, newHash);
 
         const user = database.getUserById(userId);
-        const newToken = signSessionJwt({
+        const newToken = await signSessionJwtAsync({
           id: user!.id,
           username: user!.username,
           email: user!.email,
@@ -398,7 +399,7 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
 
         send(200, { success: true, token: newToken, message: "Password updated successfully" });
       } catch (err) {
-        console.error("[AuthPassword] Change password error:", err);
+        logger.error("[AuthPassword] Change password error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Password change failed") });
       }
     },

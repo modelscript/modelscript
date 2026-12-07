@@ -169,6 +169,14 @@
       "types": "./dist/pk-diagram-builder.d.ts",
       "default": "./dist/pk-diagram-builder.js"
     },
+    "./synthesis": {
+      "types": "./dist/synthesis/diagram-synthesis.d.ts",
+      "default": "./dist/synthesis/diagram-synthesis.js"
+    },
+    "./modelica-renderer": {
+      "types": "./dist/rendering/modelica-artifact-renderer.d.ts",
+      "default": "./dist/rendering/modelica-artifact-renderer.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"

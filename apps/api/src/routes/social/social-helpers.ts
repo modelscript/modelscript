@@ -13,6 +13,7 @@ import { getOrCreateDiskAnnService } from "../../services/diskann-memory.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import type { FederationWorker } from "../../services/federation-worker.js";
 import { attachPostProofToNote } from "../../services/git-sync/federation-signing.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
@@ -708,7 +709,7 @@ export async function enrichInlineArtifactConfig(
         }
       }
     } catch (err) {
-      console.warn("[socialRouter] Inline SVG pre-generation skipped:", err);
+      logger.warn("[socialRouter] Inline SVG pre-generation skipped", { error: err });
     }
   }
 
@@ -990,7 +991,7 @@ export function schedulePostCreatedAsyncTasks(
             }
           }
         } catch (err) {
-          console.error("Failed to broadcast ActivityPub post", err);
+          logger.error("Failed to broadcast ActivityPub post", { error: err });
         }
       })();
 
@@ -1063,7 +1064,7 @@ export function schedulePostCreatedAsyncTasks(
         }
       }
     } catch (e) {
-      console.error("Failed to process post tasks for post", postId, e);
+      logger.error("Failed to process post tasks", { postId, error: e });
     }
   }, 0);
 }
@@ -1176,7 +1177,7 @@ export function schedulePostUpdatedActivityBroadcast(
           fedWorker.enqueueActivityBroadcast(updateActivity, existingPost.author_id);
         }
       } catch (err) {
-        console.error("Failed to broadcast ActivityPub update", err);
+        logger.error("Failed to broadcast ActivityPub update", { error: err });
       }
     })();
   }, 0);

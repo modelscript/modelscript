@@ -14,6 +14,7 @@ import { printArenaDAE } from "@modelscript/runtime";
 import { lintTough, lowerToughToDae, parseTough, solveGeothermalWells } from "@modelscript/tough";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
@@ -121,8 +122,10 @@ export const ToughCommand: CommandModule<Record<string, unknown>, Record<string,
         }
 
         default:
-          console.error(`[tough] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[tough] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

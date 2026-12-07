@@ -25,6 +25,7 @@ import { SlurmRestDriver } from "../../services/hpc/drivers/slurm-rest-driver.js
 import { checkComputeQuota } from "../../services/hpc/quota-guard.js";
 import { enforceExportCompliance } from "../../util/compliance.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   CAE_CACHE_DIR,
@@ -99,7 +100,7 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
     next();
   };
 
-  router.post("/cae/upload", optionalAuth, requireCaeUploadAuth, upload.single("file"), (req, res) => {
+  router.post(["/cae/upload", "/hpc/upload"], optionalAuth, requireCaeUploadAuth, upload.single("file"), (req, res) => {
     const tmpPath = getSafeCaeUploadPath(req.file?.path);
     try {
       const { userId } = resolveComputeActor(req, database);
@@ -365,7 +366,7 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
           resultDir,
         });
       } catch (err: unknown) {
-        console.error("POST /cae/jobs ERROR:", err);
+        logger.error("POST /cae/jobs ERROR", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to submit CAE job") });
       }
     },
@@ -510,7 +511,7 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
         const jobs = database.getUserCompletedHpcJobs(userId, limit);
         send(200, { jobs, count: jobs.length });
       } catch (err: unknown) {
-        console.error("[CaeRouter] GET /cae/user-jobs error:", err);
+        logger.error("[CaeRouter] GET /cae/user-jobs error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list CAE jobs") });
       }
     },
@@ -522,9 +523,9 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cae/cluster/status",
+      path: ["/cae/cluster/status", "/hpc/cluster/status"],
       summary: "Get CAE cluster health, partitions, and compute nodes",
-      tags: ["cae"],
+      tags: ["cae", "hpc"],
       responses: {
         200: {
           description: "CAE cluster status and diagnostics",
@@ -670,7 +671,7 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
           nodes,
         });
       } catch (err: unknown) {
-        console.error("[CaeRouter] GET /cae/cluster/status error:", err);
+        logger.error("[CaeRouter] GET /cae/cluster/status error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch cluster status") });
       }
     },
@@ -763,7 +764,7 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
           cpuSeconds: dbJob.cpu_seconds || 0,
         });
       } catch (err: unknown) {
-        console.error("[CaeRouter] GET /cae/jobs/:id/reproduce-spec error:", err);
+        logger.error("[CaeRouter] GET /cae/jobs/:id/reproduce-spec error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch job reproduction spec") });
       }
     },

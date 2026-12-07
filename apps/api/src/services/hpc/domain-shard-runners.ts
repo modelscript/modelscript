@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -8,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "../../util/filesystem.js";
+import { readZipFileEntries } from "../../util/zip-helpers.js";
 import { getDomainSweepTemplate } from "./domain-sweep-templates.js";
 import {
   defaultPolyglotShardRunner,
@@ -1223,18 +1223,20 @@ async function runSspCosimUqShard(
     }
   } else if (sspFiles.length > 0) {
     try {
-      const zip = new AdmZip(sspFiles[0]!);
-      const entries = zip.getEntries();
-      const ssdEntry =
-        entries.find((e) => !e.isDirectory && e.entryName.toLowerCase() === "systemstructure.ssd") ??
-        entries.find((e) => !e.isDirectory && e.entryName.toLowerCase().endsWith(".ssd"));
-      if (ssdEntry) {
-        ssdXml = ssdEntry.getData().toString("utf8");
+      const entries = await readZipFileEntries(sspFiles[0]!, (entryName) => {
+        const lower = entryName.toLowerCase();
+        return lower.endsWith(".ssd") || lower.endsWith(".ssm");
+      });
+      const ssdBuf =
+        Array.from(entries.entries()).find(([entryName]) => entryName.toLowerCase() === "systemstructure.ssd")?.[1] ??
+        Array.from(entries.entries()).find(([entryName]) => entryName.toLowerCase().endsWith(".ssd"))?.[1];
+      if (ssdBuf) {
+        ssdXml = ssdBuf.toString("utf8");
       }
-      for (const entry of entries) {
-        if (!entry.isDirectory && entry.entryName.toLowerCase().endsWith(".ssm")) {
+      for (const [entryName, data] of entries) {
+        if (entryName.toLowerCase().endsWith(".ssm")) {
           try {
-            parameterMappings.push(ssp.parseSsm(entry.getData().toString("utf8")));
+            parameterMappings.push(ssp.parseSsm(data.toString("utf8")));
           } catch {
             // Ignore malformed optional SSM entry
           }

@@ -194,6 +194,43 @@ export function openSecondaryDatabases(params: {
       view_count   INTEGER DEFAULT 1
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_post_location_stats ON post_location_stats(post_id, country_code, COALESCE(region_code, ''));
+
+    CREATE TABLE IF NOT EXISTS site_traffic_daily (
+      view_date       TEXT NOT NULL,
+      surface         TEXT NOT NULL DEFAULT 'web',
+      traffic_class   TEXT NOT NULL DEFAULT 'human',
+      views_count     INTEGER NOT NULL DEFAULT 0,
+      unique_visitors INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (view_date, surface, traffic_class)
+    );
+    CREATE INDEX IF NOT EXISTS idx_site_traffic_daily_date ON site_traffic_daily(view_date, surface);
+
+    CREATE TABLE IF NOT EXISTS page_referrers_daily (
+      view_date     TEXT NOT NULL,
+      surface       TEXT NOT NULL DEFAULT 'web',
+      referrer_host TEXT NOT NULL,
+      views_count   INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (view_date, surface, referrer_host)
+    );
+    CREATE INDEX IF NOT EXISTS idx_page_referrers_daily_date ON page_referrers_daily(view_date, surface);
+
+    CREATE TABLE IF NOT EXISTS client_errors_daily (
+      error_date  TEXT NOT NULL,
+      error_name  TEXT NOT NULL,
+      path        TEXT NOT NULL,
+      occurrences INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (error_date, error_name, path)
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_errors_daily_date ON client_errors_daily(error_date);
+
+    CREATE TABLE IF NOT EXISTS commons_activity_daily (
+      activity_date TEXT NOT NULL,
+      metric_key    TEXT NOT NULL,
+      dimension     TEXT NOT NULL DEFAULT '',
+      count         INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (activity_date, metric_key, dimension)
+    );
+    CREATE INDEX IF NOT EXISTS idx_commons_activity_daily_date ON commons_activity_daily(activity_date, metric_key);
   `);
 
   return { auditDb, auditDbPath, analyticsDb, analyticsDbPath };
@@ -405,6 +442,10 @@ export function dropMultiDbAttachedViews(db: Database.Database, isMultiDb: boole
       DROP VIEW IF EXISTS temp.page_location_stats_daily;
       DROP VIEW IF EXISTS temp.package_downloads_daily;
       DROP VIEW IF EXISTS temp.post_location_stats;
+      DROP VIEW IF EXISTS temp.site_traffic_daily;
+      DROP VIEW IF EXISTS temp.page_referrers_daily;
+      DROP VIEW IF EXISTS temp.client_errors_daily;
+      DROP VIEW IF EXISTS temp.commons_activity_daily;
     `);
   } catch {
     // Temp views may not be attached yet
@@ -447,6 +488,13 @@ export function setupMultiDbAttached(
       );
       db.exec("INSERT OR IGNORE INTO analytics.package_downloads_daily SELECT * FROM main.package_downloads_daily;");
       db.exec("INSERT OR IGNORE INTO analytics.post_location_stats SELECT * FROM main.post_location_stats;");
+    }
+    const hasMainSt = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='site_traffic_daily'").get();
+    if (hasMainSt) {
+      db.exec("INSERT OR IGNORE INTO analytics.site_traffic_daily SELECT * FROM main.site_traffic_daily;");
+      db.exec("INSERT OR IGNORE INTO analytics.page_referrers_daily SELECT * FROM main.page_referrers_daily;");
+      db.exec("INSERT OR IGNORE INTO analytics.client_errors_daily SELECT * FROM main.client_errors_daily;");
+      db.exec("INSERT OR IGNORE INTO analytics.commons_activity_daily SELECT * FROM main.commons_activity_daily;");
     }
   } catch {
     // Legacy main analytics migration is optional
@@ -510,6 +558,51 @@ export function setupMultiDbAttached(
     END;
     CREATE TEMP TRIGGER IF NOT EXISTS trg_post_loc_del INSTEAD OF DELETE ON post_location_stats BEGIN
       DELETE FROM analytics.post_location_stats WHERE post_id = old.post_id;
+    END;
+
+    CREATE TEMP VIEW IF NOT EXISTS site_traffic_daily AS SELECT * FROM analytics.site_traffic_daily;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_site_traffic_ins INSTEAD OF INSERT ON site_traffic_daily BEGIN
+      INSERT INTO analytics.site_traffic_daily (view_date, surface, traffic_class, views_count, unique_visitors)
+      VALUES (new.view_date, new.surface, new.traffic_class, new.views_count, new.unique_visitors)
+      ON CONFLICT(view_date, surface, traffic_class) DO UPDATE SET
+        views_count = site_traffic_daily.views_count + excluded.views_count,
+        unique_visitors = site_traffic_daily.unique_visitors + excluded.unique_visitors;
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_site_traffic_del INSTEAD OF DELETE ON site_traffic_daily BEGIN
+      DELETE FROM analytics.site_traffic_daily WHERE view_date = old.view_date AND surface = old.surface AND traffic_class = old.traffic_class;
+    END;
+
+    CREATE TEMP VIEW IF NOT EXISTS page_referrers_daily AS SELECT * FROM analytics.page_referrers_daily;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_page_referrers_ins INSTEAD OF INSERT ON page_referrers_daily BEGIN
+      INSERT INTO analytics.page_referrers_daily (view_date, surface, referrer_host, views_count)
+      VALUES (new.view_date, new.surface, new.referrer_host, new.views_count)
+      ON CONFLICT(view_date, surface, referrer_host) DO UPDATE SET
+        views_count = page_referrers_daily.views_count + excluded.views_count;
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_page_referrers_del INSTEAD OF DELETE ON page_referrers_daily BEGIN
+      DELETE FROM analytics.page_referrers_daily WHERE view_date = old.view_date AND surface = old.surface AND referrer_host = old.referrer_host;
+    END;
+
+    CREATE TEMP VIEW IF NOT EXISTS client_errors_daily AS SELECT * FROM analytics.client_errors_daily;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_client_errors_ins INSTEAD OF INSERT ON client_errors_daily BEGIN
+      INSERT INTO analytics.client_errors_daily (error_date, error_name, path, occurrences)
+      VALUES (new.error_date, new.error_name, new.path, new.occurrences)
+      ON CONFLICT(error_date, error_name, path) DO UPDATE SET
+        occurrences = client_errors_daily.occurrences + excluded.occurrences;
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_client_errors_del INSTEAD OF DELETE ON client_errors_daily BEGIN
+      DELETE FROM analytics.client_errors_daily WHERE error_date = old.error_date AND error_name = old.error_name AND path = old.path;
+    END;
+
+    CREATE TEMP VIEW IF NOT EXISTS commons_activity_daily AS SELECT * FROM analytics.commons_activity_daily;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_commons_activity_ins INSTEAD OF INSERT ON commons_activity_daily BEGIN
+      INSERT INTO analytics.commons_activity_daily (activity_date, metric_key, dimension, count)
+      VALUES (new.activity_date, new.metric_key, new.dimension, new.count)
+      ON CONFLICT(activity_date, metric_key, dimension) DO UPDATE SET
+        count = commons_activity_daily.count + excluded.count;
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS trg_commons_activity_del INSTEAD OF DELETE ON commons_activity_daily BEGIN
+      DELETE FROM analytics.commons_activity_daily WHERE activity_date = old.activity_date AND metric_key = old.metric_key AND dimension = old.dimension;
     END;
   `);
 }

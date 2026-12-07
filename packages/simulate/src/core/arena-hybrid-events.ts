@@ -5,14 +5,17 @@ import {
   DAEBuilder,
   EqKind,
   ExprKind,
+  StmtKind,
   UnaryOp,
   VarType,
   Variability,
   evaluateArenaExpression,
+  executeArenaStatements,
+  getArenaRuntimeState,
   type ArenaExecutionBlock,
   type ArenaStateMachine,
 } from "@modelscript/runtime";
-import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
+import { evaluateArenaRuntime, evaluateWhenConditionRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 import {
   isClockedWhenCondition,
   isSynchronousSampleCall,
@@ -77,6 +80,171 @@ export function syncPreBufferMirrors(host: ArenaHybridEventsHost): void {
   }
 }
 
+const hostSuppressSampleMap = new WeakMap<ArenaHybridEventsHost, boolean>();
+
+interface NonClockedSampleStep {
+  lhsNameId: number;
+  exprId: number;
+  hasDirectSample: boolean;
+}
+
+const hostSamplePlanMap = new WeakMap<ArenaHybridEventsHost, NonClockedSampleStep[]>();
+
+function exprHasDirectNonClockedSample(arena: DAEBuilder, exprId: number, seen = new Set<number>()): boolean {
+  if (exprId < 0 || seen.has(exprId)) return false;
+  seen.add(exprId);
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Call) {
+    const fn = stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(exprId)));
+    if (fn === "pre") return false;
+    if (fn === "sample" && !isSynchronousSampleCall(arena, exprId)) return true;
+    const argc = arena.getExprRight(exprId);
+    const first = arena.getExprLeft(exprId);
+    for (let a = 0; a < argc; a++) {
+      if (exprHasDirectNonClockedSample(arena, a === 0 ? first : arena.getExprLeft(exprId + a), seen)) return true;
+    }
+    return false;
+  }
+  if (k === ExprKind.Binary) {
+    return (
+      exprHasDirectNonClockedSample(arena, arena.getExprLeft(exprId), seen) ||
+      exprHasDirectNonClockedSample(arena, arena.getExprRight(exprId), seen)
+    );
+  }
+  if (k === ExprKind.Unary || k === ExprKind.Negate) {
+    return exprHasDirectNonClockedSample(arena, arena.getExprLeft(exprId), seen);
+  }
+  if (k === ExprKind.IfElse) {
+    return (
+      exprHasDirectNonClockedSample(arena, arena.getExprData1(exprId), seen) ||
+      exprHasDirectNonClockedSample(arena, arena.getExprLeft(exprId), seen) ||
+      exprHasDirectNonClockedSample(arena, arena.getExprRight(exprId), seen)
+    );
+  }
+  return false;
+}
+
+function exprDependsOnSet(
+  arena: DAEBuilder,
+  exprId: number,
+  targetIds: Set<number>,
+  seen = new Set<number>(),
+): boolean {
+  if (exprId < 0 || seen.has(exprId)) return false;
+  seen.add(exprId);
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Name) {
+    return targetIds.has(arena.getExprData1(exprId));
+  }
+  if (k === ExprKind.Call) {
+    const fn = stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(exprId)));
+    if (fn === "pre") return false;
+    const argc = arena.getExprRight(exprId);
+    const first = arena.getExprLeft(exprId);
+    for (let a = 0; a < argc; a++) {
+      if (exprDependsOnSet(arena, a === 0 ? first : arena.getExprLeft(exprId + a), targetIds, seen)) return true;
+    }
+    return false;
+  }
+  if (k === ExprKind.Binary) {
+    return (
+      exprDependsOnSet(arena, arena.getExprLeft(exprId), targetIds, seen) ||
+      exprDependsOnSet(arena, arena.getExprRight(exprId), targetIds, seen)
+    );
+  }
+  if (k === ExprKind.Unary || k === ExprKind.Negate) {
+    return exprDependsOnSet(arena, arena.getExprLeft(exprId), targetIds, seen);
+  }
+  if (k === ExprKind.IfElse) {
+    return (
+      exprDependsOnSet(arena, arena.getExprData1(exprId), targetIds, seen) ||
+      exprDependsOnSet(arena, arena.getExprLeft(exprId), targetIds, seen) ||
+      exprDependsOnSet(arena, arena.getExprRight(exprId), targetIds, seen)
+    );
+  }
+  return false;
+}
+
+function evalExprWithSuppressedSample(
+  arena: DAEBuilder,
+  exprId: number,
+  valuesByStringId: Float64Array,
+  preValuesByStringId?: Float64Array,
+): number {
+  if (exprId < 0) return 0;
+  const k = arena.getExprKind(exprId);
+  if (k === ExprKind.Call) {
+    const fn = stripModelicaMathPrefix(arena.interner.resolve(arena.getExprData1(exprId)));
+    if (fn === "sample" && !isSynchronousSampleCall(arena, exprId)) return 0;
+  } else if (k === ExprKind.Unary) {
+    const op = arena.getExprData1(exprId) as UnaryOp;
+    if (op === UnaryOp.Not) {
+      return evalExprWithSuppressedSample(arena, arena.getExprLeft(exprId), valuesByStringId, preValuesByStringId) === 0
+        ? 1
+        : 0;
+    }
+  } else if (k === ExprKind.Negate) {
+    return -evalExprWithSuppressedSample(arena, arena.getExprLeft(exprId), valuesByStringId, preValuesByStringId);
+  } else if (k === ExprKind.Binary) {
+    const op = arena.getExprData1(exprId) as BinOp;
+    if (op === BinOp.And) {
+      return evalExprWithSuppressedSample(arena, arena.getExprLeft(exprId), valuesByStringId, preValuesByStringId) !==
+        0 &&
+        evalExprWithSuppressedSample(arena, arena.getExprRight(exprId), valuesByStringId, preValuesByStringId) !== 0
+        ? 1
+        : 0;
+    }
+    if (op === BinOp.Or) {
+      return evalExprWithSuppressedSample(arena, arena.getExprLeft(exprId), valuesByStringId, preValuesByStringId) !==
+        0 ||
+        evalExprWithSuppressedSample(arena, arena.getExprRight(exprId), valuesByStringId, preValuesByStringId) !== 0
+        ? 1
+        : 0;
+    }
+  } else if (k === ExprKind.IfElse) {
+    const cond =
+      evalExprWithSuppressedSample(arena, arena.getExprData1(exprId), valuesByStringId, preValuesByStringId) !== 0;
+    return evalExprWithSuppressedSample(
+      arena,
+      cond ? arena.getExprLeft(exprId) : arena.getExprRight(exprId),
+      valuesByStringId,
+      preValuesByStringId,
+    );
+  }
+  return evaluateArenaRuntime(arena, exprId, valuesByStringId, preValuesByStringId);
+}
+
+function getNonClockedSamplePlan(host: ArenaHybridEventsHost): NonClockedSampleStep[] {
+  const cached = hostSamplePlanMap.get(host);
+  if (cached) return cached;
+  const execBlocks = (host as { executionBlocks?: ArenaExecutionBlock[] }).executionBlocks;
+  if (!execBlocks || execBlocks.length === 0) {
+    hostSamplePlanMap.set(host, []);
+    return [];
+  }
+  const steps: NonClockedSampleStep[] = [];
+  const dirty = new Set<number>();
+  for (const blk of execBlocks) {
+    if (blk.type !== "single") continue;
+    const lhsNameId = host.arena.getVarNameId(blk.varIdx);
+    if (lhsNameId < 0) continue;
+    if (exprHasDirectNonClockedSample(host.arena, blk.exprId)) {
+      dirty.add(lhsNameId);
+      steps.push({ lhsNameId, exprId: blk.exprId, hasDirectSample: true });
+    } else if (dirty.size > 0 && exprDependsOnSet(host.arena, blk.exprId, dirty)) {
+      dirty.add(lhsNameId);
+      steps.push({ lhsNameId, exprId: blk.exprId, hasDirectSample: false });
+    }
+  }
+  hostSamplePlanMap.set(host, steps);
+  return steps;
+}
+
+/** Sets whether non-clocked `sample(start, interval)` triggers should settle to `false` outside active event iterations. */
+export function setHostSampleSuppressed(host: ArenaHybridEventsHost, suppressed: boolean): void {
+  hostSuppressSampleMap.set(host, suppressed);
+}
+
 /**
  * Evaluates continuous equation blocks and restores/propagates clocked `hold(...)`
  * targets and dependent scalar blocks whenever WASM flat bytecode zeros hold outputs.
@@ -84,6 +252,25 @@ export function syncPreBufferMirrors(host: ArenaHybridEventsHost): void {
 export function evaluateArenaBlocks(host: ArenaHybridEventsHost, valuesByStringId: Float64Array): void {
   syncPreBufferMirrors(host);
   host.evaluateBlocks(valuesByStringId);
+  if (hostSuppressSampleMap.get(host)) {
+    const plan = getNonClockedSamplePlan(host);
+    if (plan.length > 0) {
+      let anyDirectChanged = false;
+      const pre = host.preValuesByStringId;
+      for (let i = 0; i < plan.length; i++) {
+        const s = plan[i]!;
+        if (s.hasDirectSample) {
+          const v = evalExprWithSuppressedSample(host.arena, s.exprId, valuesByStringId, pre);
+          if (valuesByStringId[s.lhsNameId] !== v) {
+            valuesByStringId[s.lhsNameId] = v;
+            anyDirectChanged = true;
+          }
+        } else if (anyDirectChanged) {
+          valuesByStringId[s.lhsNameId] = evaluateArenaRuntime(host.arena, s.exprId, valuesByStringId, pre);
+        }
+      }
+    }
+  }
   host.clockedRuntime?.syncHoldTargetsAndDependents(valuesByStringId, host.preValuesByStringId);
 }
 
@@ -507,6 +694,21 @@ export function collectDiscreteEventVarIds(arena: DAEBuilder): number[] {
     scanForPre(arena.getEqLhs(eqIdx), visitedExprs);
     scanForPre(arena.getEqRhs(eqIdx), visitedExprs);
   }
+  for (const sec of arena.algorithmSections) {
+    const endIdx = sec.start + sec.count;
+    for (let s = sec.start; s < endIdx; s++) {
+      const sk = arena.getStmtKind(s);
+      const sd1 = arena.getStmtData1(s);
+      const sLeft = arena.getStmtLeft(s);
+      const sRight = arena.getStmtRight(s);
+      scanForPre(sd1, visitedExprs);
+      scanForPre(sLeft, visitedExprs);
+      scanForPre(sRight, visitedExprs);
+      if (sk === StmtKind.Assignment && sd1 >= 0 && arena.getExprKind(sd1) === ExprKind.Name) {
+        idSet.add(arena.getExprData1(sd1));
+      }
+    }
+  }
   const result = Array.from(idSet);
   arenaDiscreteVarsCache.set(arena, result);
   return result;
@@ -743,6 +945,17 @@ export function collectArenaEventIndicators(
       return collectArenaEventIndicators(arena, argId, !inverted, discreteDefMap, visitedNames);
     }
   }
+  if (kind === ExprKind.ArrayCtor) {
+    const count = arena.getExprData1(condExprId);
+    const redirect = arena.getExprRight(condExprId);
+    const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : condExprId;
+    const out: CollectedEventIndicator[] = [];
+    for (let a = 0; a < count; a++) {
+      const elemId = a === 0 ? arena.getExprLeft(condExprId) : arena.getExprLeft(baseId + a);
+      out.push(...collectArenaEventIndicators(arena, elemId, inverted, discreteDefMap, visitedNames));
+    }
+    return out;
+  }
   if (kind === ExprKind.Name) {
     if (discreteDefMap) {
       const nameId = arena.getExprData1(condExprId);
@@ -763,6 +976,155 @@ export function collectArenaEventIndicators(
     return [];
   }
   return [{ exprId: condExprId, direction: 0 }];
+}
+
+function countAlgoStmtSlots(arena: DAEBuilder, startIdx: number, count: number): number {
+  let slots = 0;
+  let idx = startIdx;
+  for (let k = 0; k < count; k++) {
+    const sk = arena.getStmtKind(idx);
+    if (sk === StmtKind.For || sk === StmtKind.While) {
+      const bCount = sk === StmtKind.For ? arena.getStmtRight(idx) : arena.getStmtLeft(idx);
+      const bSlots = countAlgoStmtSlots(arena, idx + 1, bCount);
+      slots += 1 + bSlots;
+      idx += 1 + bSlots;
+    } else if (sk === StmtKind.If || sk === StmtKind.When) {
+      const thenSlots = countAlgoStmtSlots(arena, idx + 1, arena.getStmtLeft(idx));
+      const branches = arena.getStmtRight(idx);
+      let bTotal = 0;
+      let bIdx = idx + 1 + thenSlots;
+      for (let b = 0; b < branches; b++) {
+        const bSlots = countAlgoStmtSlots(arena, bIdx + 1, arena.getStmtLeft(bIdx));
+        bTotal += 1 + bSlots;
+        bIdx += 1 + bSlots;
+      }
+      slots += 1 + thenSlots + bTotal;
+      idx += 1 + thenSlots + bTotal;
+    } else if (sk === StmtKind.ComplexAssignment) {
+      const nTargets = Math.max(0, arena.getStmtData1(idx));
+      slots += 1 + nTargets;
+      idx += 1 + nTargets;
+    } else {
+      slots += 1;
+      idx += 1;
+    }
+  }
+  return slots;
+}
+
+function executeStandaloneAlgoRange(
+  arena: DAEBuilder,
+  startIdx: number,
+  slotCount: number,
+  valuesByStringId: Float64Array,
+  pre: Float64Array,
+): void {
+  let i = startIdx;
+  const endIdx = startIdx + slotCount;
+  while (i < endIdx) {
+    const sk = arena.getStmtKind(i);
+    const data1 = arena.getStmtData1(i);
+    const left = arena.getStmtLeft(i);
+    const right = arena.getStmtRight(i);
+    let nextIdx = i + 1;
+    if (sk === StmtKind.When) {
+      const thenSlots = countAlgoStmtSlots(arena, i + 1, left);
+      let whenActive = getArenaRuntimeState(arena).stmtWhenActive;
+      if (!whenActive) {
+        whenActive = new Map<number, boolean>();
+        getArenaRuntimeState(arena).stmtWhenActive = whenActive;
+      }
+      const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
+      const condNow = evaluateWhenConditionRuntime(arena, data1, valuesByStringId, pre);
+      const wasActive = whenActive.get(i) ?? false;
+      whenActive.set(i, condNow);
+      let executed = false;
+      if (condNow && (!isInit ? !wasActive : exprHasInitialCall(arena, data1))) {
+        executeStandaloneAlgoRange(arena, i + 1, thenSlots, valuesByStringId, pre);
+        executed = true;
+      }
+      let cursor = i + 1 + thenSlots;
+      for (let b = 0; b < right; b++) {
+        const bCond = arena.getStmtData1(cursor);
+        const bSlots = countAlgoStmtSlots(arena, cursor + 1, arena.getStmtLeft(cursor));
+        const bNow = evaluateWhenConditionRuntime(arena, bCond, valuesByStringId, pre);
+        const bWas = whenActive.get(cursor) ?? false;
+        whenActive.set(cursor, bNow);
+        if (!executed && bNow && (!isInit ? !bWas : exprHasInitialCall(arena, bCond))) {
+          executeStandaloneAlgoRange(arena, cursor + 1, bSlots, valuesByStringId, pre);
+          executed = true;
+        }
+        cursor += 1 + bSlots;
+      }
+      nextIdx = cursor;
+    } else if (sk === StmtKind.If) {
+      const thenSlots = countAlgoStmtSlots(arena, i + 1, left);
+      let cursor = i + 1 + thenSlots;
+      let executed = false;
+      if (evaluateArenaRuntime(arena, data1, valuesByStringId, pre) !== 0) {
+        executeStandaloneAlgoRange(arena, i + 1, thenSlots, valuesByStringId, pre);
+        executed = true;
+      }
+      for (let b = 0; b < right; b++) {
+        const bKind = arena.getStmtKind(cursor);
+        const bCond = arena.getStmtData1(cursor);
+        const bSlots = countAlgoStmtSlots(arena, cursor + 1, arena.getStmtLeft(cursor));
+        if (!executed && bKind === StmtKind.Block) {
+          if (bCond === -1 || evaluateArenaRuntime(arena, bCond, valuesByStringId, pre) !== 0) {
+            executeStandaloneAlgoRange(arena, cursor + 1, bSlots, valuesByStringId, pre);
+            executed = true;
+          }
+        }
+        cursor += 1 + bSlots;
+      }
+      nextIdx = cursor;
+    } else if (sk === StmtKind.ComplexAssignment) {
+      const slots = 1 + Math.max(0, data1);
+      executeArenaStatements(arena, i, slots, valuesByStringId);
+      nextIdx = i + slots;
+    } else if (sk === StmtKind.Assignment) {
+      if (
+        left >= 0 &&
+        arena.getExprKind(left) === ExprKind.ArrayCtor &&
+        data1 >= 0 &&
+        arena.getExprKind(data1) === ExprKind.Name
+      ) {
+        const baseName = arena.interner.resolve(arena.getExprData1(data1));
+        const count = arena.getExprData1(left);
+        const redirect = arena.getExprRight(left);
+        const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : left;
+        for (let a = 0; a < count; a++) {
+          const elemId = a === 0 ? arena.getExprLeft(left) : arena.getExprLeft(baseId + a);
+          const v = evaluateArenaRuntime(arena, elemId, valuesByStringId, pre);
+          const elemNid = arena.interner.intern(`${baseName}[${a + 1}]`);
+          if (elemNid >= 0 && elemNid < valuesByStringId.length) valuesByStringId[elemNid] = v;
+        }
+      } else if (
+        data1 >= 0 &&
+        arena.getExprKind(data1) === ExprKind.Name &&
+        arena.lookupVariable(arena.getExprData1(data1)) >= 0
+      ) {
+        valuesByStringId[arena.getExprData1(data1)] = evaluateArenaRuntime(arena, left, valuesByStringId, pre);
+      } else {
+        executeArenaStatements(arena, i, 1, valuesByStringId);
+      }
+    } else if (sk === StmtKind.For || sk === StmtKind.While) {
+      const bSlots = countAlgoStmtSlots(arena, i + 1, sk === StmtKind.For ? right : left);
+      executeArenaStatements(arena, i, 1 + bSlots, valuesByStringId);
+      nextIdx = i + 1 + bSlots;
+    } else {
+      executeArenaStatements(arena, i, 1, valuesByStringId);
+    }
+    i = nextIdx;
+  }
+}
+
+function executeStandaloneAlgoSections(arena: DAEBuilder, valuesByStringId: Float64Array, pre: Float64Array): void {
+  for (const sec of arena.algorithmSections) {
+    if (sec.count > 0) {
+      executeStandaloneAlgoRange(arena, sec.start, sec.count, valuesByStringId, pre);
+    }
+  }
 }
 
 /**
@@ -929,6 +1291,46 @@ export function extractArenaEventIndicators(
       if (p.condExprId !== undefined) {
         addIfIndicator(p.condExprId, false);
       }
+    }
+  } else if (arena.algorithmSections.length > 0) {
+    const scanAlgoWhenStmts = (startIdx: number, slotCount: number): void => {
+      let i = startIdx;
+      const endIdx = startIdx + slotCount;
+      while (i < endIdx) {
+        const sk = arena.getStmtKind(i);
+        const data1 = arena.getStmtData1(i);
+        const left = arena.getStmtLeft(i);
+        const right = arena.getStmtRight(i);
+        if (sk === StmtKind.For || sk === StmtKind.While) {
+          const bSlots = countAlgoStmtSlots(arena, i + 1, sk === StmtKind.For ? right : left);
+          scanAlgoWhenStmts(i + 1, bSlots);
+          i += 1 + bSlots;
+        } else if (sk === StmtKind.If || sk === StmtKind.When) {
+          if (sk === StmtKind.When && data1 >= 0) {
+            addIfIndicator(data1, false);
+          }
+          const thenSlots = countAlgoStmtSlots(arena, i + 1, left);
+          scanAlgoWhenStmts(i + 1, thenSlots);
+          let bIdx = i + 1 + thenSlots;
+          for (let b = 0; b < right; b++) {
+            if (sk === StmtKind.When) {
+              const bCond = arena.getStmtData1(bIdx);
+              if (bCond >= 0) addIfIndicator(bCond, false);
+            }
+            const bSlots = countAlgoStmtSlots(arena, bIdx + 1, arena.getStmtLeft(bIdx));
+            scanAlgoWhenStmts(bIdx + 1, bSlots);
+            bIdx += 1 + bSlots;
+          }
+          i = bIdx;
+        } else if (sk === StmtKind.ComplexAssignment) {
+          i += 1 + Math.max(0, data1);
+        } else {
+          i += 1;
+        }
+      }
+    };
+    for (const sec of arena.algorithmSections) {
+      if (sec.count > 0) scanAlgoWhenStmts(sec.start, sec.count);
     }
   }
   return eventIndicators;
@@ -1231,6 +1633,15 @@ function exprHasInitialCall(arena: DAEBuilder, exprId: number): boolean {
     }
     return false;
   }
+  if (k === ExprKind.ArrayCtor) {
+    const count = arena.getExprData1(exprId);
+    const redirect = arena.getExprRight(exprId);
+    const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : exprId;
+    for (let a = 0; a < count; a++) {
+      if (exprHasInitialCall(arena, a === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(baseId + a))) return true;
+    }
+    return false;
+  }
   if (k === ExprKind.Binary) {
     return (
       exprHasInitialCall(arena, arena.getExprLeft(exprId)) || exprHasInitialCall(arena, arena.getExprRight(exprId))
@@ -1286,7 +1697,10 @@ export function runInitialArenaEventIteration(
   host.digitalRuntime?.populateTables(valuesByStringId);
   writePreBuffer(pre, valuesByStringId, host);
   const discreteVarIds = collectDiscreteEventVarIds(host.arena);
+  const runStandaloneAlgo =
+    !host.digitalRuntime && !host.clockedRuntime?.hasClocks && host.arena.algorithmSections.length > 0;
 
+  setHostSampleSuppressed(host, false);
   setInitialPhase(true);
   try {
     for (const clause of host.whenClauses) {
@@ -1294,6 +1708,9 @@ export function runInitialArenaEventIteration(
     }
     for (let iter = 0; iter < 20; iter++) {
       evaluateArenaBlocks(host, valuesByStringId);
+      if (runStandaloneAlgo) {
+        executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
+      }
       host.evaluateDerivativeEquations(valuesByStringId);
       host.executeStateMachines(valuesByStringId);
 
@@ -1316,7 +1733,10 @@ export function runInitialArenaEventIteration(
         }
       }
       if (anyInitWhenFired) {
-        host.evaluateBlocks(valuesByStringId);
+        evaluateArenaBlocks(host, valuesByStringId);
+        if (runStandaloneAlgo) {
+          executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
+        }
         host.evaluateDerivativeEquations(valuesByStringId);
       }
 
@@ -1329,12 +1749,17 @@ export function runInitialArenaEventIteration(
     }
   } finally {
     setInitialPhase(false);
+    setHostSampleSuppressed(host, true);
   }
 
   // Re-evaluate once with `initial() = false` so variables containing `initial()` terms
   // (e.g. `startForward` / `startBackward` in PartialFriction) settle to their post-init values
   // while retaining initialized `pre()` modes before snapshot capture.
   evaluateArenaBlocks(host, valuesByStringId);
+  if (runStandaloneAlgo) {
+    executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
+    evaluateArenaBlocks(host, valuesByStringId);
+  }
   host.evaluateDerivativeEquations(valuesByStringId);
   writePreBuffer(pre, valuesByStringId, host);
 
@@ -1478,6 +1903,55 @@ export function processArenaWhenClauses(host: ArenaHybridEventsHost, valuesByStr
  * relational and `sample(start, interval)` event indicators with relation hysteresis
  * side-biasing so boundary zeros at `t0` or after crossings do not chatter or miss edges.
  */
+interface HostEnvSyncCache {
+  t: number;
+  y: Float64Array;
+  gen: number;
+}
+
+const hostEnvSyncCacheMap = new WeakMap<ArenaHybridEventsHost, HostEnvSyncCache>();
+
+function getHostEnvSyncCache(host: ArenaHybridEventsHost, n: number): HostEnvSyncCache {
+  let cache = hostEnvSyncCacheMap.get(host);
+  if (!cache || cache.y.length !== n) {
+    cache = { t: NaN, y: new Float64Array(n), gen: -1 };
+    cache.y.fill(NaN);
+    hostEnvSyncCacheMap.set(host, cache);
+  }
+  return cache;
+}
+
+/** Records that `host`'s `valuesByStringId` is currently synced to continuous state `(t, y)` at the current `getBlockEvalCount()`. */
+export function markArenaEnvEvaluated(host: ArenaHybridEventsHost, t: number, y: ArrayLike<number>): void {
+  const n = y.length;
+  const cache = getHostEnvSyncCache(host, n);
+  cache.t = t;
+  cache.gen = host.getBlockEvalCount();
+  for (let i = 0; i < n; i++) {
+    cache.y[i] = y[i] ?? 0;
+  }
+}
+
+export function isArenaEnvSynced(host: ArenaHybridEventsHost, t: number, y: ArrayLike<number>): boolean {
+  const cache = hostEnvSyncCacheMap.get(host);
+  if (!cache || cache.y.length !== y.length) return false;
+  if (t !== cache.t || cache.gen !== host.getBlockEvalCount()) return false;
+  for (let i = 0; i < y.length; i++) {
+    if ((y[i] ?? 0) !== cache.y[i]) return false;
+  }
+  return true;
+}
+
+/** Clears the cached `(t, y)` evaluation state when resetting adaptive solver attempts. */
+export function invalidateArenaEnvSyncCache(host: ArenaHybridEventsHost): void {
+  const cache = hostEnvSyncCacheMap.get(host);
+  if (cache) {
+    cache.t = NaN;
+    cache.gen = -1;
+    cache.y.fill(NaN);
+  }
+}
+
 export function buildArenaEventFunctions(
   host: ArenaHybridEventsHost,
   valuesByStringId: Float64Array,
@@ -1491,10 +1965,10 @@ export function buildArenaEventFunctions(
   const hasDigitalScheduled = Boolean(host.digitalRuntime?.hasDigitalEvents);
   if (host.eventIndicators.length === 0 && !hasScheduledClocks && !hasDigitalScheduled) return [];
   const n = stateStringIds.length;
-  let lastEvalT = NaN;
-  let lastEvalGen = -1;
-  const lastEvalY = new Float64Array(n);
-  lastEvalY.fill(NaN);
+  const syncCache = getHostEnvSyncCache(host, n);
+  syncCache.t = NaN;
+  syncCache.gen = -1;
+  syncCache.y.fill(NaN);
 
   const latchedSigns = new Int8Array(host.eventIndicators.length);
   hostLatchedSignsMap.set(host, latchedSigns);
@@ -1502,26 +1976,26 @@ export function buildArenaEventFunctions(
   hostPendingCrossDirMap.set(host, pendingCrossDir);
 
   const syncEnv = (t: number, y: number[]): void => {
-    let same = t === lastEvalT && lastEvalGen === host.getBlockEvalCount();
+    let same = t === syncCache.t && syncCache.gen === host.getBlockEvalCount();
     if (same) {
       for (let i = 0; i < n; i++) {
-        if ((y[i] ?? 0) !== lastEvalY[i]) {
+        if ((y[i] ?? 0) !== syncCache.y[i]) {
           same = false;
           break;
         }
       }
     }
     if (!same) {
-      lastEvalT = t;
+      syncCache.t = t;
       valuesByStringId[timeId] = t;
       for (let i = 0; i < n; i++) {
         const v = y[i] ?? 0;
-        lastEvalY[i] = v;
+        syncCache.y[i] = v;
         valuesByStringId[stateStringIds[i] ?? -1] = v;
       }
       evaluateArenaBlocks(host, valuesByStringId);
       host.evaluateDerivativeEquations(valuesByStringId);
-      lastEvalGen = host.getBlockEvalCount();
+      syncCache.gen = host.getBlockEvalCount();
     }
   };
 
@@ -1619,7 +2093,9 @@ function exprUsesPre(arena: DAEBuilder, exprId: number, visited = new Set<number
     return false;
   }
   if (k === ExprKind.Binary) {
-    return exprUsesPre(arena, arena.getExprLeft(exprId), visited) || exprUsesPre(arena, arena.getExprRight(exprId), visited);
+    return (
+      exprUsesPre(arena, arena.getExprLeft(exprId), visited) || exprUsesPre(arena, arena.getExprRight(exprId), visited)
+    );
   }
   if (k === ExprKind.Unary || k === ExprKind.Negate) {
     return exprUsesPre(arena, arena.getExprLeft(exprId), visited);
@@ -1756,6 +2232,7 @@ export function buildArenaEventCallback(
   return (t: number, y: number[], eventIdx: number, dir: 1 | -1): number[] => {
     const pre = ensurePreBuffer(host, valuesByStringId);
     const pendingCrossDir = hostPendingCrossDirMap.get(host);
+    const latchedSigns = hostLatchedSignsMap.get(host);
     const entryPreDirect = new Float64Array(crossingBoolPlan.directRules.length);
     for (let i = 0; i < crossingBoolPlan.directRules.length; i++) {
       const lid = crossingBoolPlan.directRules[i]!.lhsNameId;
@@ -1769,16 +2246,23 @@ export function buildArenaEventCallback(
     for (let i = 0; i < n; i++) {
       valuesByStringId[stateStringIds[i] ?? -1] = y[i] ?? 0;
     }
+    let discreteRestored = false;
     for (let i = 0; i < discreteVarIds.length; i++) {
       const dId = discreteVarIds[i]!;
       if (dId >= 0 && dId < valuesByStringId.length && dId < pre.length && !stateIdSet.has(dId)) {
-        valuesByStringId[dId] = pre[dId]!;
+        const pv = pre[dId]!;
+        if (valuesByStringId[dId] !== pv) {
+          valuesByStringId[dId] = pv;
+          discreteRestored = true;
+        }
       }
     }
 
     // Evaluate continuous blocks once at (t, y) to detect any simultaneous event crossings
     // whose root sits within 1e-5 of tEvent (and will be latched past zero by the solver).
-    evaluateArenaBlocks(host, valuesByStringId);
+    if (discreteRestored || !isArenaEnvSynced(host, t, y)) {
+      evaluateArenaBlocks(host, valuesByStringId);
+    }
     const simultaneousDirs = new Int8Array(host.eventIndicators.length);
     for (let eiIdx = 0; eiIdx < host.eventIndicators.length; eiIdx++) {
       if (eiIdx === eventIdx) {
@@ -1827,11 +2311,17 @@ export function buildArenaEventCallback(
       for (const r of relRefs) {
         const sDir = simultaneousDirs[r.eiIdx] ?? 0;
         if (sDir === 0) continue;
-        if (areArenaExprsEqual(host.arena, leftExprId, r.leftId) && areArenaExprsEqual(host.arena, rightExprId, r.rightId)) {
+        if (
+          areArenaExprsEqual(host.arena, leftExprId, r.leftId) &&
+          areArenaExprsEqual(host.arena, rightExprId, r.rightId)
+        ) {
           return { matched: true, crossDir: sDir as 1 | -1 };
         }
-        if (areArenaExprsEqual(host.arena, leftExprId, r.rightId) && areArenaExprsEqual(host.arena, rightExprId, r.leftId)) {
-          return { matched: true, crossDir: (-sDir) as 1 | -1 };
+        if (
+          areArenaExprsEqual(host.arena, leftExprId, r.rightId) &&
+          areArenaExprsEqual(host.arena, rightExprId, r.leftId)
+        ) {
+          return { matched: true, crossDir: -sDir as 1 | -1 };
         }
       }
       return { matched: false, crossDir: dir };
@@ -1848,7 +2338,10 @@ export function buildArenaEventCallback(
       }
       if (kind === ExprKind.IfElse) {
         const c = evalExprWithActiveCrossings(host.arena.getExprData1(exprId), seenNames);
-        return evalExprWithActiveCrossings(c !== 0 ? host.arena.getExprLeft(exprId) : host.arena.getExprRight(exprId), seenNames);
+        return evalExprWithActiveCrossings(
+          c !== 0 ? host.arena.getExprLeft(exprId) : host.arena.getExprRight(exprId),
+          seenNames,
+        );
       }
       if (kind === ExprKind.Binary) {
         const op = host.arena.getExprData1(exprId) as BinOp;
@@ -2108,86 +2601,133 @@ export function buildArenaEventCallback(
 
     // Bounded fixed-point event iteration across continuous blocks, state machines,
     // when clauses, and pre() discrete variables before resuming time integration.
-    for (let evIter = 0; evIter < 20; evIter++) {
-      if (evIter > 0) {
-        evaluateArenaBlocks(host, valuesByStringId);
-      }
-      applyCrossingBoolOverrides();
-      solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
-      host.evaluateDerivativeEquations(valuesByStringId);
-      host.executeStateMachines(valuesByStringId);
-      if (evIter === 0 && (host.stateMachineRuntimes?.length ?? 0) > 0) {
-        host.bumpDiscreteEventEpoch();
-      }
+    const hasTriggeredSample = simultaneousDirs.some((d, idx) => {
+      if (d === 0) return false;
+      const ei = host.eventIndicators[idx];
+      return (
+        ei !== undefined &&
+        host.arena.getExprKind(ei.exprId) === ExprKind.Call &&
+        host.arena.interner.resolve(host.arena.getExprData1(ei.exprId)) === "sample"
+      );
+    });
+    const runStandaloneAlgo =
+      !host.digitalRuntime && !host.clockedRuntime?.hasClocks && host.arena.algorithmSections.length > 0;
+    const isClockedOnly =
+      Boolean(host.clockedRuntime?.hasClocks) &&
+      host.clockedRuntime!.eventClockPartitions.length === 0 &&
+      host.whenClauses.length === 0 &&
+      host.stateMachineRuntimes.length === 0 &&
+      !host.digitalRuntime &&
+      !runStandaloneAlgo &&
+      crossingBoolPlan.directRules.length === 0 &&
+      !hasTriggeredSample;
+    let didClockedFastBreak = false;
+    if (hasTriggeredSample) {
+      setHostSampleSuppressed(host, false);
+    }
+    try {
+      for (let evIter = 0; evIter < 20; evIter++) {
+        if (evIter > 0 || hasTriggeredSample) {
+          evaluateArenaBlocks(host, valuesByStringId);
+        }
+        applyCrossingBoolOverrides();
+        solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
+        if (runStandaloneAlgo) {
+          executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
+        }
+        host.evaluateDerivativeEquations(valuesByStringId);
+        host.executeStateMachines(valuesByStringId);
+        if (evIter === 0 && (host.stateMachineRuntimes?.length ?? 0) > 0) {
+          host.bumpDiscreteEventEpoch();
+        }
 
-      let anyWhenFired = false;
-      if (evIter === 0 && host.clockedRuntime?.hasClocks) {
-        const hasPendingContinuousWhen =
-          hasTriggeredContinuousWhen ||
-          host.whenClauses.some(
-            (c) => !c.wasActive && evaluateArenaRuntime(host.arena, c.conditionExprId, valuesByStringId, pre) !== 0,
+        let anyWhenFired = false;
+        if (evIter === 0 && host.clockedRuntime?.hasClocks) {
+          const hasPendingContinuousWhen =
+            hasTriggeredContinuousWhen ||
+            host.whenClauses.some(
+              (c) => !c.wasActive && evaluateArenaRuntime(host.arena, c.conditionExprId, valuesByStringId, pre) !== 0,
+            );
+          if (hasPendingContinuousWhen) {
+            if (runContinuousWhenClauses()) anyWhenFired = true;
+            evaluateArenaBlocks(host, valuesByStringId);
+            applyCrossingBoolOverrides();
+            solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
+            host.evaluateDerivativeEquations(valuesByStringId);
+          }
+          const triggeredIndicatorExprId =
+            !hasTriggeredContinuousWhen && eventIdx >= 0 ? (host.eventIndicators[eventIdx]?.exprId ?? -1) : -1;
+          const simultaneousTriggers: { exprId: number; dir: 1 | -1 }[] = [];
+          for (let eiIdx = 0; eiIdx < simultaneousDirs.length; eiIdx++) {
+            if (eiIdx === eventIdx) continue;
+            const sDir = simultaneousDirs[eiIdx] ?? 0;
+            if (sDir === 0) continue;
+            const sExprId = host.eventIndicators[eiIdx]?.exprId ?? -1;
+            if (sExprId >= 0) {
+              simultaneousTriggers.push({ exprId: sExprId, dir: sDir as 1 | -1 });
+            }
+          }
+          host.clockedRuntime.stepAtEventTime(
+            t,
+            valuesByStringId,
+            host.preValuesByStringId,
+            {
+              evaluateBlocks: (env) => {
+                evaluateArenaBlocks(host, env);
+                if (env === valuesByStringId) applyCrossingBoolOverrides();
+                solveDiscretePreLoopEqs(host.arena, env, host.preValuesByStringId ?? pre);
+              },
+              evaluateDerivativeEquations: (env) => host.evaluateDerivativeEquations(env),
+              processWhenClauses: () => runContinuousWhenClauses(),
+              bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
+            },
+            hasTriggeredContinuousWhen ? -1 : eventIdx,
+            dir,
+            true,
+            triggeredIndicatorExprId,
+            simultaneousTriggers.length > 0 ? simultaneousTriggers : undefined,
           );
-        if (hasPendingContinuousWhen) {
-          if (runContinuousWhenClauses()) anyWhenFired = true;
+        } else {
+          anyWhenFired = runContinuousWhenClauses();
+        }
+
+        if (anyWhenFired || runStandaloneAlgo) {
           evaluateArenaBlocks(host, valuesByStringId);
           applyCrossingBoolOverrides();
           solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
+          if (runStandaloneAlgo) {
+            executeStandaloneAlgoSections(host.arena, valuesByStringId, pre);
+          }
           host.evaluateDerivativeEquations(valuesByStringId);
         }
-        const triggeredIndicatorExprId =
-          !hasTriggeredContinuousWhen && eventIdx >= 0 ? (host.eventIndicators[eventIdx]?.exprId ?? -1) : -1;
-        host.clockedRuntime.stepAtEventTime(
-          t,
-          valuesByStringId,
-          host.preValuesByStringId,
-          {
+
+        let digitalChanged = false;
+        if (host.digitalRuntime) {
+          digitalChanged = host.digitalRuntime.stepAtEventTime(t, valuesByStringId, pre, {
             evaluateBlocks: (env) => {
               evaluateArenaBlocks(host, env);
               if (env === valuesByStringId) applyCrossingBoolOverrides();
-              solveDiscretePreLoopEqs(host.arena, env, host.preValuesByStringId ?? pre);
             },
-            evaluateDerivativeEquations: (env) => host.evaluateDerivativeEquations(env),
             processWhenClauses: () => {
               runContinuousWhenClauses();
             },
             bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
-          },
-          hasTriggeredContinuousWhen ? -1 : eventIdx,
-          dir,
-          true,
-          triggeredIndicatorExprId,
-        );
-      } else {
-        anyWhenFired = runContinuousWhenClauses();
-      }
+          });
+        }
 
-      if (anyWhenFired) {
-        evaluateArenaBlocks(host, valuesByStringId);
-        applyCrossingBoolOverrides();
-        solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
-        host.evaluateDerivativeEquations(valuesByStringId);
+        const discreteChanged = anyDiscreteVarChanged(valuesByStringId, pre, discreteVarIds);
+        writePreBuffer(pre, valuesByStringId, host);
+        if (evIter === 0 && isClockedOnly) {
+          didClockedFastBreak = true;
+          break;
+        }
+        if (!anyWhenFired && !discreteChanged && !digitalChanged) {
+          break;
+        }
+        host.bumpDiscreteEventEpoch();
       }
-
-      let digitalChanged = false;
-      if (host.digitalRuntime) {
-        digitalChanged = host.digitalRuntime.stepAtEventTime(t, valuesByStringId, pre, {
-          evaluateBlocks: (env) => {
-            evaluateArenaBlocks(host, env);
-            if (env === valuesByStringId) applyCrossingBoolOverrides();
-          },
-          processWhenClauses: () => {
-            runContinuousWhenClauses();
-          },
-          bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
-        });
-      }
-
-      const discreteChanged = anyDiscreteVarChanged(valuesByStringId, pre, discreteVarIds);
-      writePreBuffer(pre, valuesByStringId, host);
-      if (!anyWhenFired && !discreteChanged && !digitalChanged) {
-        break;
-      }
-      host.bumpDiscreteEventEpoch();
+    } finally {
+      setHostSampleSuppressed(host, true);
     }
 
     host.stepFmuSubsystemsIfAny(valuesByStringId, t, 0);
@@ -2216,15 +2756,16 @@ export function buildArenaEventCallback(
       }
     }
 
-    evaluateArenaBlocks(host, valuesByStringId);
-    applyCrossingBoolOverrides();
-    solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
-    host.evaluateDerivativeEquations(valuesByStringId);
-    writePreBuffer(pre, valuesByStringId, host);
+    if (!didClockedFastBreak) {
+      evaluateArenaBlocks(host, valuesByStringId);
+      applyCrossingBoolOverrides();
+      solveDiscretePreLoopEqs(host.arena, valuesByStringId, pre);
+      host.evaluateDerivativeEquations(valuesByStringId);
+      writePreBuffer(pre, valuesByStringId, host);
+    }
 
     // Update hysteresis latches so all triggered/simultaneous indicators sit firmly on their post-crossing
     // side (or reflect discrete resets such as `SawTooth` / `reinit`) without chattering.
-    const latchedSigns = hostLatchedSignsMap.get(host);
     for (let eiIdx = 0; eiIdx < host.eventIndicators.length; eiIdx++) {
       const ei = host.eventIndicators[eiIdx]!;
       const crossDir = simultaneousDirs[eiIdx] ?? 0;
@@ -2274,6 +2815,7 @@ export function buildArenaEventCallback(
     }
 
     pendingCrossDir?.fill(0);
+    markArenaEnvEvaluated(host, t, yAfter);
     onEventCompleted?.(t);
 
     return yAfter;

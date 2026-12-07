@@ -142,27 +142,27 @@ describe("Package Management UI & Scoped Package Routing", () => {
   test("Export and diagram URL builders support scoped and unscoped packages", () => {
     assert.equal(
       getPackageDownloadUrl("@alice/ThermalSystems", "1.2.0"),
-      "/api/v1/libraries/%40alice/ThermalSystems/1.2.0/download",
+      "/api/v1/packages/%40alice/ThermalSystems/1.2.0/download",
     );
     assert.equal(
       getPackageAasxExportUrl("@alice/ThermalSystems", "1.2.0"),
-      "/api/v1/libraries/%40alice/ThermalSystems/1.2.0/export/aasx",
+      "/api/v1/packages/%40alice/ThermalSystems/1.2.0/export/aasx",
     );
     assert.equal(
       getPackageOkhExportUrl("@alice/ThermalSystems", "1.2.0"),
-      "/api/v1/libraries/%40alice/ThermalSystems/1.2.0/export/okh",
+      "/api/v1/packages/%40alice/ThermalSystems/1.2.0/export/okh",
     );
     assert.equal(
       getPackageSalsaIndexUrl("@alice/ThermalSystems", "1.2.0"),
-      "/api/v1/libraries/%40alice/ThermalSystems/1.2.0/salsa-index.db",
+      "/api/v1/packages/%40alice/ThermalSystems/1.2.0/salsa-index.db",
     );
     assert.equal(
       getIconUrl("@alice/ThermalSystems", "1.2.0", "ThermalSystems"),
-      "/api/v1/libraries/%40alice/ThermalSystems/1.2.0/classes/ThermalSystems/icon.svg",
+      "/api/v1/packages/%40alice/ThermalSystems/1.2.0/classes/ThermalSystems/icon.svg",
     );
     assert.equal(
       getDiagramUrl("Modelica", "4.0.0", "Modelica.Electrical.Analog"),
-      "/api/v1/libraries/Modelica/4.0.0/classes/Modelica.Electrical.Analog/diagram.svg",
+      "/api/v1/packages/Modelica/4.0.0/classes/Modelica.Electrical.Analog/diagram.svg",
     );
   });
 
@@ -424,20 +424,18 @@ end BooleanNetwork1;`;
     assert.ok(eqs[3]?.includes("end when;"));
   });
 
-  test("AppShell removes right sidenav on package detail pages while keeping package catalog", () => {
+  test("AppShell removes right sidenav on package routes in full-screen workspace mode", () => {
     const appShellPath = path.resolve(import.meta.dirname, "../src/components/AppShell.tsx");
     const appShellSrc = fs.readFileSync(appShellPath, "utf-8");
 
     assert.ok(
-      appShellSrc.includes('location.pathname.startsWith("/packages")') &&
-        appShellSrc.includes('location.pathname !== "/packages"') &&
-        appShellSrc.includes('location.pathname !== "/packages/"'),
-      "AppShell must include /packages/* detail pages in isWideLayout",
+      appShellSrc.includes('location.pathname.startsWith("/packages")'),
+      "AppShell must include /packages routes in full-width workspace layout",
     );
     assert.ok(
       appShellSrc.includes("{showsRightPanel && (") ||
         appShellSrc.includes("{!isWideLayout && !isFullScreenLayout && !isInspectorLayout && ("),
-      "AppShell must conditionally hide RightPanelWrapper on package detail pages",
+      "AppShell must conditionally hide RightPanelWrapper on package routes",
     );
   });
 

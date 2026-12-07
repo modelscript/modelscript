@@ -7,6 +7,7 @@ import path from "node:path";
 import occtimportjs from "occt-import-js";
 import type { LibraryDatabase } from "../database.js";
 import { ALL_44_LANGUAGE_SEED_POSTS } from "../seed/index.js";
+import { logger } from "./logger.js";
 import { safePublicFetch } from "./ssrf.js";
 
 /**
@@ -802,7 +803,7 @@ export async function convertStepBufferToJson(fileData: Uint8Array, stepText?: s
         };
       }
     } catch (err) {
-      console.warn("[CAD] AssemblyBVH build warning:", err);
+      logger.warn("[CAD] AssemblyBVH build warning:", err);
     }
   }
 
@@ -820,7 +821,7 @@ export async function convertStepBufferToJson(fileData: Uint8Array, stepText?: s
         datumSystems: parsedAssembly.datumSystems,
       };
     } catch (err) {
-      console.warn("[CAD] extractStepAssembly warning:", err);
+      logger.warn("[CAD] extractStepAssembly warning:", err);
     }
   }
 
@@ -841,7 +842,7 @@ export async function convertStepToJson(url: string, database: LibraryDatabase):
     }
   }
 
-  console.log(`[CAD] Fetching and converting STEP: ${url}`);
+  logger.info(`[CAD] Fetching and converting STEP: ${url}`);
   const MAX_STEP_BYTES = 50 * 1024 * 1024; // 50 MB
   let fileData = resolveLocalUploadBuffer(url);
   if (!fileData) {

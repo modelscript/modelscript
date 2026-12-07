@@ -11,7 +11,6 @@
     "activeFile": "cartilage_cube.feb",
     "fileNames": ["cartilage_cube.feb"],
     "fileCount": 1,
-    "isDefaultStarter": true,
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<febio_spec version=\"4.0\">\n  <Module type=\"solid\"/>\n  <Control>\n    <analysis>STATIC</analysis>\n    <time_steps>10</time_steps>\n    <step_size>0.1</step_size>\n  </Control>\n  <Material>\n    <material id=\"1\" name=\"ArticularCartilage\" type=\"neo-Hookean\">\n      <E>1.2</E>\n      <v>0.42</v>\n      <density>1.10</density>\n    </material>\n  </Material>\n  <Mesh>\n    <Nodes name=\"CartilageNodes\">\n      <node id=\"1\">0.0, 0.0, 0.0</node>\n      <node id=\"2\">1.0, 0.0, 0.0</node>\n      <node id=\"3\">1.0, 1.0, 0.0</node>\n      <node id=\"4\">0.0, 1.0, 0.0</node>\n      <node id=\"5\">0.0, 0.0, 1.0</node>\n      <node id=\"6\">1.0, 0.0, 1.0</node>\n      <node id=\"7\">1.0, 1.0, 1.0</node>\n      <node id=\"8\">0.0, 1.0, 1.0</node>\n    </Nodes>\n    <Elements type=\"hex8\" name=\"CartilageDomain\">\n      <elem id=\"1\">1, 2, 3, 4, 5, 6, 7, 8</elem>\n    </Elements>\n    <NodeSet name=\"BottomFace\">\n      <node id=\"1\"/>\n      <node id=\"2\"/>\n      <node id=\"3\"/>\n      <node id=\"4\"/>\n    </NodeSet>\n    <NodeSet name=\"TopFace\">\n      <node id=\"5\"/>\n      <node id=\"6\"/>\n      <node id=\"7\"/>\n      <node id=\"8\"/>\n    </NodeSet>\n  </Mesh>\n  <MeshDomains>\n    <SolidDomain name=\"CartilageDomain\" mat=\"1\"/>\n  </MeshDomains>\n  <Boundary>\n    <bc name=\"FixBottom\" type=\"zero displacement\" node_set=\"BottomFace\">\n      <x_dof>1</x_dof>\n      <y_dof>1</y_dof>\n      <z_dof>1</z_dof>\n    </bc>\n    <bc name=\"CompressTop\" type=\"prescribed displacement\" node_set=\"TopFace\">\n      <dof>z</dof>\n      <value>-0.15</value>\n    </bc>\n  </Boundary>\n</febio_spec>\n"
   },
   {
@@ -41,6 +40,21 @@
     "fileNames": ["tendon_stretch.feb"],
     "fileCount": 1,
     "code": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<febio_spec version=\"4.0\">\n  <Module type=\"solid\"/>\n  <Control>\n    <analysis>STATIC</analysis>\n    <time_steps>25</time_steps>\n    <step_size>0.04</step_size>\n  </Control>\n  <Material>\n    <material id=\"1\" name=\"AchillesTendon\" type=\"Ogden\">\n      <c1>12.5</c1>\n      <m1>4.2</m1>\n      <k>250.0</k>\n      <density>1.12</density>\n    </material>\n  </Material>\n  <Mesh>\n    <Nodes name=\"TendonNodes\">\n      <node id=\"1\">0.0, 0.0, 0.0</node>\n      <node id=\"2\">4.0, 0.0, 0.0</node>\n      <node id=\"3\">0.0, 4.0, 0.0</node>\n      <node id=\"4\">0.0, 0.0, 20.0</node>\n      <node id=\"5\">4.0, 0.0, 20.0</node>\n    </Nodes>\n    <Elements type=\"tet4\" name=\"TendonFascicle\">\n      <elem id=\"1\">1, 2, 3, 4</elem>\n      <elem id=\"2\">2, 5, 3, 4</elem>\n    </Elements>\n    <NodeSet name=\"CalcaneusAnchor\">\n      <node id=\"1\"/>\n      <node id=\"2\"/>\n      <node id=\"3\"/>\n    </NodeSet>\n    <NodeSet name=\"MyotendinousEnd\">\n      <node id=\"4\"/>\n      <node id=\"5\"/>\n    </NodeSet>\n  </Mesh>\n  <MeshDomains>\n    <SolidDomain name=\"TendonFascicle\" mat=\"1\"/>\n  </MeshDomains>\n  <Boundary>\n    <bc name=\"FixDistal\" type=\"zero displacement\" node_set=\"CalcaneusAnchor\">\n      <x_dof>1</x_dof>\n      <y_dof>1</y_dof>\n      <z_dof>1</z_dof>\n    </bc>\n    <bc name=\"AxialTension\" type=\"prescribed displacement\" node_set=\"MyotendinousEnd\">\n      <dof>z</dof>\n      <value>1.6</value>\n    </bc>\n  </Boundary>\n</febio_spec>\n"
+  },
+  {
+    "id": "febio-06-heart-myocardium-hgo",
+    "lang": "febio",
+    "subFormats": ["feb"],
+    "difficulty": 3,
+    "title": "Ventricular Myocardium Hyperelastic Wall (FMA:7088)",
+    "description": "FEBio 4.0 Mooney-Rivlin ventricular myocardium tet4 model with fixed valve-ring base and intraventricular pressure load on the endocardial surface.",
+    "category": "Soft-Tissue Biomechanics & FEA",
+    "tags": ["febio", "anatomy", "heart", "myocardium", "mooney-rivlin", "fma"],
+    "activeFile": "heart_myocardium.feb",
+    "fileNames": ["heart_myocardium.feb"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<febio_spec version=\"4.0\">\n  <Module type=\"solid\"/>\n  <Control>\n    <analysis>STATIC</analysis>\n    <time_steps>20</time_steps>\n    <step_size>0.05</step_size>\n  </Control>\n  <Material>\n    <material id=\"1\" name=\"Heart_Myocardium_FMA7088\" type=\"Mooney-Rivlin\">\n      <c1>2.5</c1>\n      <c2>0.5</c2>\n      <k>100.0</k>\n      <density>1.06</density>\n    </material>\n  </Material>\n  <Mesh>\n    <Nodes name=\"MyocardiumNodes\">\n      <node id=\"1\">0.0, 0.0, 0.0</node>\n      <node id=\"2\">0.04, 0.0, 0.0</node>\n      <node id=\"3\">0.0, 0.04, 0.0</node>\n      <node id=\"4\">0.0, 0.0, 0.04</node>\n    </Nodes>\n    <Elements type=\"tet4\" name=\"VentricleWall\">\n      <elem id=\"1\">1, 2, 3, 4</elem>\n    </Elements>\n    <NodeSet name=\"ValveRingBase\">\n      <node id=\"1\"/>\n      <node id=\"2\"/>\n      <node id=\"3\"/>\n    </NodeSet>\n    <Surface name=\"EndocardiumSurface\">\n      <tri3 id=\"1\">2, 3, 4</tri3>\n    </Surface>\n  </Mesh>\n  <MeshDomains>\n    <SolidDomain name=\"VentricleWall\" mat=\"1\"/>\n  </MeshDomains>\n  <Boundary>\n    <bc name=\"FixValveRing\" type=\"zero displacement\" node_set=\"ValveRingBase\">\n      <x_dof>1</x_dof>\n      <y_dof>1</y_dof>\n      <z_dof>1</z_dof>\n    </bc>\n  </Boundary>\n  <Loads>\n    <surface_load name=\"IntraventricularPressure\" type=\"pressure\" surface=\"EndocardiumSurface\">\n      <pressure>12.6</pressure>\n    </surface_load>\n  </Loads>\n</febio_spec>\n"
   },
   {
     "id": "febio-04-sofa-liver-deformation",

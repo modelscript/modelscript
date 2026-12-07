@@ -4,11 +4,16 @@
  * Semantic type representation used across ModelScript's Salsa queries and WASM codegen.
  */
 export type ModelScriptType =
+  | { kind: "i8" }
+  | { kind: "u8" }
+  | { kind: "i16" }
+  | { kind: "u16" }
   | { kind: "i32" }
   | { kind: "u32" }
   | { kind: "i64" }
   | { kind: "u64" }
   | { kind: "usize" }
+  | { kind: "isize" }
   | { kind: "f32" }
   | { kind: "f64" }
   | { kind: "bool" }
@@ -18,6 +23,18 @@ export type ModelScriptType =
   | { kind: "array"; element: ModelScriptType }
   | { kind: "ptr"; element: ModelScriptType }
   | { kind: "unknown" };
+
+/**
+ * Returns true if a numeric literal string represents a floating-point literal
+ * (ignoring hex/binary/octal integer literals that may contain `e` hex digits).
+ */
+export function isFloatLiteral(text: string): boolean {
+  const lower = text.trim().toLowerCase();
+  if (lower.startsWith("0x") || lower.startsWith("0b") || lower.startsWith("0o")) {
+    return false;
+  }
+  return lower.includes(".") || lower.includes("e");
+}
 
 /**
  * Memory layout metadata for a single field within a linear-memory struct.
@@ -46,17 +63,23 @@ export interface StructLayout {
  */
 export function getTypeSizeAndAlign(type: ModelScriptType): { size: number; align: number } {
   switch (type.kind) {
+    case "i8":
+    case "u8":
+    case "bool":
+      return { size: 1, align: 1 };
+    case "i16":
+    case "u16":
+      return { size: 2, align: 2 };
     case "i32":
     case "u32":
     case "usize":
+    case "isize":
     case "f32":
       return { size: 4, align: 4 };
     case "i64":
     case "u64":
     case "f64":
       return { size: 8, align: 8 };
-    case "bool":
-      return { size: 1, align: 1 };
     case "void":
       return { size: 0, align: 1 };
     case "string":
@@ -76,11 +99,16 @@ export function getTypeSizeAndAlign(type: ModelScriptType): { size: number; alig
  */
 export function parseTypeName(typeStr: string): ModelScriptType {
   const trimmed = typeStr.trim();
+  if (trimmed === "i8") return { kind: "i8" };
+  if (trimmed === "u8") return { kind: "u8" };
+  if (trimmed === "i16") return { kind: "i16" };
+  if (trimmed === "u16") return { kind: "u16" };
   if (trimmed === "i32") return { kind: "i32" };
   if (trimmed === "u32") return { kind: "u32" };
   if (trimmed === "i64") return { kind: "i64" };
   if (trimmed === "u64") return { kind: "u64" };
   if (trimmed === "usize") return { kind: "usize" };
+  if (trimmed === "isize") return { kind: "isize" };
   if (trimmed === "f32") return { kind: "f32" };
   if (trimmed === "f64") return { kind: "f64" };
   if (trimmed === "bool") return { kind: "bool" };
@@ -345,9 +373,36 @@ export class ModelScriptQueryEngine {
 
     switch (node.type) {
       case "NUMBER": {
-        // Floating-point literals contain a decimal point or scientific exponent
         const text = node.text || "";
-        result = text.includes(".") || text.toLowerCase().includes("e") ? { kind: "f64" } : { kind: "i32" };
+        result = isFloatLiteral(text) ? { kind: "f64" } : { kind: "i32" };
+        break;
+      }
+      case "AsExpression": {
+        const typeNode = node.childForFieldName?.("type");
+        result = typeNode?.text ? parseTypeName(typeNode.text) : { kind: "unknown" };
+        break;
+      }
+      case "TernaryExpression": {
+        const consType = this.inferExpressionType(node.childForFieldName?.("consequence"), scope);
+        const altType = this.inferExpressionType(node.childForFieldName?.("alternative"), scope);
+        if (consType.kind === "f64" || altType.kind === "f64") result = { kind: "f64" };
+        else if (consType.kind === "f32" || altType.kind === "f32") result = { kind: "f32" };
+        else if (consType.kind !== "unknown") result = consType;
+        else result = altType;
+        break;
+      }
+      case "UpdateExpression": {
+        result = this.inferExpressionType(node.childForFieldName?.("operand"), scope);
+        break;
+      }
+      case "GenericCallExpression": {
+        const callee = node.childForFieldName?.("callee")?.text;
+        const typeArg = node.childForFieldName?.("typeArg")?.text;
+        if (callee === "load" && typeArg) {
+          result = parseTypeName(typeArg);
+        } else if (callee === "store") {
+          result = { kind: "void" };
+        }
         break;
       }
       case "STRING":
@@ -408,6 +463,8 @@ export class ModelScriptQueryEngine {
             result = { kind: "u32" };
           } else if (lType.kind === "usize" || rType.kind === "usize") {
             result = { kind: "usize" };
+          } else if (lType.kind === "isize" || rType.kind === "isize") {
+            result = { kind: "isize" };
           } else if (lType.kind !== "unknown") {
             result = lType;
           } else {

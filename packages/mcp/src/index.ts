@@ -18,10 +18,15 @@ export * from "./polyglot-server.js";
 // Read-only MCP resource endpoints (libraries, classes, class details)
 export * from "./resources.js";
 // MCP tool registrations for compilation, simulation, verification, and synthesis
-export * from "./biochem-tools.js";
-export * from "./cross-discipline-tools.js";
 export * from "./tools.js";
+export * from "./tools/biochem-tools.js";
+export * from "./tools/cross-discipline-tools.js";
+export * from "./tools/registry.js";
 // Shared topology, quota accounting, and server context interfaces
 export * from "./types.js";
 // Deterministic execution sandbox for AI agents
 export * from "./sandbox.js";
+// Domain toolset profiles, async HITL jobs, and agent skills installer
+export * from "./jobs.js";
+export * from "./profiles.js";
+export * from "./skills-installer.js";

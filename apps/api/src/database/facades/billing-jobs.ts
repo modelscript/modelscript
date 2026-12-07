@@ -256,6 +256,10 @@ export abstract class LibraryDatabaseBillingJobsFacade extends LibraryDatabaseRe
     return this.backups.createPublicDbSnapshot(customLabel);
   }
 
+  createPublicDbSnapshotAsync(customLabel?: string): Promise<PublicDbSnapshotEntry> {
+    return this.backups.createPublicDbSnapshotAsync(customLabel);
+  }
+
   listPublicDbSnapshots(): PublicDbSnapshotEntry[] {
     return this.backups.listPublicDbSnapshots();
   }

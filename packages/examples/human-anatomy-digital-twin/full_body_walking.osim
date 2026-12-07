@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<OpenSimDocument Version="40000">
+  <Model name="human_full_body_walking">
+    <gravity>0 -9.80665 0</gravity>
+    <BodySet>
+      <objects>
+        <Body name="pelvis">
+          <mass>11.777</mass>
+          <mass_center>-0.0707 0 0</mass_center>
+          <inertia>0.1028 0.0871 0.0579 0 0 0</inertia>
+        </Body>
+        <Body name="torso">
+          <mass>34.236</mass>
+          <mass_center>-0.03 0.32 0</mass_center>
+          <inertia>1.4745 0.7555 1.4314 0 0 0</inertia>
+        </Body>
+        <Body name="femur_r">
+          <mass>9.301</mass>
+          <mass_center>0 -0.17 0</mass_center>
+          <inertia>0.1339 0.0351 0.1412 0 0 0</inertia>
+        </Body>
+        <Body name="tibia_r">
+          <mass>3.707</mass>
+          <mass_center>0 -0.1867 0</mass_center>
+          <inertia>0.0504 0.0051 0.0511 0 0 0</inertia>
+        </Body>
+        <Body name="foot_r">
+          <mass>1.25</mass>
+          <mass_center>0.08 -0.02 0</mass_center>
+          <inertia>0.0014 0.0039 0.0041 0 0 0</inertia>
+        </Body>
+        <Body name="femur_l">
+          <mass>9.301</mass>
+          <mass_center>0 -0.17 0</mass_center>
+          <inertia>0.1339 0.0351 0.1412 0 0 0</inertia>
+        </Body>
+        <Body name="tibia_l">
+          <mass>3.707</mass>
+          <mass_center>0 -0.1867 0</mass_center>
+          <inertia>0.0504 0.0051 0.0511 0 0 0</inertia>
+        </Body>
+        <Body name="foot_l">
+          <mass>1.25</mass>
+          <mass_center>0.08 -0.02 0</mass_center>
+          <inertia>0.0014 0.0039 0.0041 0 0 0</inertia>
+        </Body>
+        <Body name="humerus_r">
+          <mass>2.03</mass>
+          <mass_center>0 -0.14 0</mass_center>
+          <inertia>0.015 0.004 0.014 0 0 0</inertia>
+        </Body>
+        <Body name="forearm_r">
+          <mass>1.55</mass>
+          <mass_center>0 -0.12 0</mass_center>
+          <inertia>0.011 0.002 0.011 0 0 0</inertia>
+        </Body>
+        <Body name="humerus_l">
+          <mass>2.03</mass>
+          <mass_center>0 -0.14 0</mass_center>
+          <inertia>0.015 0.004 0.014 0 0 0</inertia>
+        </Body>
+        <Body name="forearm_l">
+          <mass>1.55</mass>
+          <mass_center>0 -0.12 0</mass_center>
+          <inertia>0.011 0.002 0.011 0 0 0</inertia>
+        </Body>
+      </objects>
+    </BodySet>
+    <JointSet>
+      <objects>
+        <CustomJoint name="ground_pelvis">
+          <socket_parent_frame>ground</socket_parent_frame>
+          <socket_child_frame>pelvis</socket_child_frame>
+          <coordinates>
+            <Coordinate name="pelvis_tx">
+              <motion_type>translational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-100 100</range>
+              <clamped>false</clamped>
+              <locked>false</locked>
+            </Coordinate>
+            <Coordinate name="pelvis_ty">
+              <motion_type>translational</motion_type>
+              <default_value>0.95</default_value>
+              <range>0.0 2.0</range>
+              <clamped>false</clamped>
+              <locked>false</locked>
+            </Coordinate>
+            <Coordinate name="pelvis_tilt">
+              <motion_type>rotational</motion_type>
+              <default_value>-0.05</default_value>
+              <range>-1.57 1.57</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </CustomJoint>
+        <PinJoint name="back">
+          <socket_parent_frame>pelvis</socket_parent_frame>
+          <socket_child_frame>torso</socket_child_frame>
+          <location_in_parent>-0.1007 0.0815 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="lumbar_extension">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-1.57 1.57</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="hip_r">
+          <socket_parent_frame>pelvis</socket_parent_frame>
+          <socket_child_frame>femur_r</socket_child_frame>
+          <location_in_parent>-0.0707 -0.0661 0.0835</location_in_parent>
+          <coordinates>
+            <Coordinate name="hip_flexion_r">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-0.52 2.09</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="knee_r">
+          <socket_parent_frame>femur_r</socket_parent_frame>
+          <socket_child_frame>tibia_r</socket_child_frame>
+          <location_in_parent>0 -0.396 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="knee_angle_r">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-2.09 0.17</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="ankle_r">
+          <socket_parent_frame>tibia_r</socket_parent_frame>
+          <socket_child_frame>foot_r</socket_child_frame>
+          <location_in_parent>0 -0.43 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="ankle_angle_r">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-0.87 0.87</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="hip_l">
+          <socket_parent_frame>pelvis</socket_parent_frame>
+          <socket_child_frame>femur_l</socket_child_frame>
+          <location_in_parent>-0.0707 -0.0661 -0.0835</location_in_parent>
+          <coordinates>
+            <Coordinate name="hip_flexion_l">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-0.52 2.09</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="knee_l">
+          <socket_parent_frame>femur_l</socket_parent_frame>
+          <socket_child_frame>tibia_l</socket_child_frame>
+          <location_in_parent>0 -0.396 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="knee_angle_l">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-2.09 0.17</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="ankle_l">
+          <socket_parent_frame>tibia_l</socket_parent_frame>
+          <socket_child_frame>foot_l</socket_child_frame>
+          <location_in_parent>0 -0.43 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="ankle_angle_l">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-0.87 0.87</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="shoulder_r">
+          <socket_parent_frame>torso</socket_parent_frame>
+          <socket_child_frame>humerus_r</socket_child_frame>
+          <location_in_parent>0.0 0.42 0.20</location_in_parent>
+          <coordinates>
+            <Coordinate name="arm_flex_r">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-1.57 2.61</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="elbow_r">
+          <socket_parent_frame>humerus_r</socket_parent_frame>
+          <socket_child_frame>forearm_r</socket_child_frame>
+          <location_in_parent>0 -0.29 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="elbow_flex_r">
+              <motion_type>rotational</motion_type>
+              <default_value>0.35</default_value>
+              <range>0.0 2.61</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="shoulder_l">
+          <socket_parent_frame>torso</socket_parent_frame>
+          <socket_child_frame>humerus_l</socket_child_frame>
+          <location_in_parent>0.0 0.42 -0.20</location_in_parent>
+          <coordinates>
+            <Coordinate name="arm_flex_l">
+              <motion_type>rotational</motion_type>
+              <default_value>0.0</default_value>
+              <range>-1.57 2.61</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+        <PinJoint name="elbow_l">
+          <socket_parent_frame>humerus_l</socket_parent_frame>
+          <socket_child_frame>forearm_l</socket_child_frame>
+          <location_in_parent>0 -0.29 0</location_in_parent>
+          <coordinates>
+            <Coordinate name="elbow_flex_l">
+              <motion_type>rotational</motion_type>
+              <default_value>0.35</default_value>
+              <range>0.0 2.61</range>
+              <clamped>true</clamped>
+              <locked>false</locked>
+            </Coordinate>
+          </coordinates>
+        </PinJoint>
+      </objects>
+    </JointSet>
+    <ForceSet>
+      <objects>
+        <Thelen2003Muscle name="rect_fem_r">
+          <max_isometric_force>1169.0</max_isometric_force>
+          <optimal_fiber_length>0.114</optimal_fiber_length>
+          <tendon_slack_length>0.31</tendon_slack_length>
+          <pennation_angle_at_optimal>0.087</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="rf_r_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.03 -0.03 0.09</location></PathPoint>
+                <PathPoint name="rf_r_2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0.04 -0.04 0.0</location></PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="rect_fem_l">
+          <max_isometric_force>1169.0</max_isometric_force>
+          <optimal_fiber_length>0.114</optimal_fiber_length>
+          <tendon_slack_length>0.31</tendon_slack_length>
+          <pennation_angle_at_optimal>0.087</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="rf_l_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.03 -0.03 -0.09</location></PathPoint>
+                <PathPoint name="rf_l_2"><socket_parent_frame>/bodyset/tibia_l</socket_parent_frame><location>0.04 -0.04 0.0</location></PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="bicep_fem_lh_r">
+          <max_isometric_force>896.0</max_isometric_force>
+          <optimal_fiber_length>0.109</optimal_fiber_length>
+          <tendon_slack_length>0.326</tendon_slack_length>
+          <pennation_angle_at_optimal>0.0</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="bf_r_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.12 -0.10 0.07</location></PathPoint>
+                <PathPoint name="bf_r_2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>-0.02 -0.05 0.03</location></PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="bicep_fem_lh_l">
+          <max_isometric_force>896.0</max_isometric_force>
+          <optimal_fiber_length>0.109</optimal_fiber_length>
+          <tendon_slack_length>0.326</tendon_slack_length>
+          <pennation_angle_at_optimal>0.0</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="bf_l_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.12 -0.10 -0.07</location></PathPoint>
+                <PathPoint name="bf_l_2"><socket_parent_frame>/bodyset/tibia_l</socket_parent_frame><location>-0.02 -0.05 -0.03</location></PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="gastroc_r">
+          <max_isometric_force>1558.0</max_isometric_force>
+          <optimal_fiber_length>0.06</optimal_fiber_length>
+          <tendon_slack_length>0.39</tendon_slack_length>
+          <pennation_angle_at_optimal>0.29</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="gas_r_1"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>-0.02 -0.37 0.0</location></PathPoint>
+                <PathPoint name="gas_r_2"><socket_parent_frame>/bodyset/foot_r</socket_parent_frame><location>-0.03 0.03 0.0</location></PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="gastroc_l">
+          <max_isometric_force>1558.0</max_isometric_force>
+          <optimal_fiber_length>0.06</optimal_fiber_length>
+          <tendon_slack_length>0.39</tendon_slack_length>
+          <pennation_angle_at_optimal>0.29</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="gas_l_1"><socket_parent_frame>/bodyset/femur_l</socket_parent_frame><location>-0.02 -0.37 0.0</location></PathPoint>
+                <PathPoint name="gas_l_2"><socket_parent_frame>/bodyset/foot_l</socket_parent_frame><location>-0.03 0.03 0.0</location></PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
+        </Thelen2003Muscle>
+      </objects>
+    </ForceSet>
+  </Model>
+</OpenSimDocument>

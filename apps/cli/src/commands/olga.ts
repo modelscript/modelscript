@@ -54,6 +54,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
@@ -707,8 +708,10 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         if (restartFile) {
           const cpPath = path.resolve(process.cwd(), restartFile);
           if (!fs.existsSync(cpPath)) {
-            console.error(`Error: Checkpoint file not found: ${cpPath}`);
-            process.exit(1);
+            throw new CliError(`Error: Checkpoint file not found: ${cpPath}`, {
+              exitCode: 1,
+              code: "FILE_NOT_FOUND",
+            });
           }
           initialCheckpoint = loadCheckpoint(cpPath);
           console.log(
@@ -835,7 +838,8 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log(`  ${tag}: ${d.message} (target: '${d.target}')`);
           }
           if (hasErrorDiagnostics(diagnostics)) {
-            process.exit(1);
+            process.exitCode = 1;
+            return;
           }
         }
         break;
@@ -876,7 +880,8 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         console.log("=======================================================\n");
 
         if (!result.passed) {
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         break;
       }
@@ -925,8 +930,10 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
       case "survey": {
         const surveyPath = files[0];
         if (!surveyPath || !fs.existsSync(surveyPath)) {
-          console.error(`Error: Survey file '${surveyPath || ""}' not found.`);
-          process.exit(1);
+          throw new CliError(`Error: Survey file '${surveyPath || ""}' not found.`, {
+            exitCode: 1,
+            code: "FILE_NOT_FOUND",
+          });
         }
         const surveyText = fs.readFileSync(surveyPath, "utf-8");
         const surveyResult = importBathymetrySurvey(surveyText, {
@@ -1042,7 +1049,8 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         }
 
         if (!result.passed) {
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         break;
       }
@@ -1078,10 +1086,13 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
       case "tune": {
         const obsFile = files[1] ? path.resolve(process.cwd(), files[1]) : undefined;
         if (!obsFile || !fs.existsSync(obsFile)) {
-          console.error(
+          throw new CliError(
             "Error: Telemetry observation CSV file required as second argument: msx olga tune <model> <telemetry.csv>",
+            {
+              exitCode: 1,
+              code: "FILE_NOT_FOUND",
+            },
           );
-          process.exit(1);
         }
         const obsCsv = fs.readFileSync(obsFile, "utf-8");
         const observations = parseObservationCsv(obsCsv);

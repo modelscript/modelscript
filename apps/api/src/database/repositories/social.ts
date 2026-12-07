@@ -6,9 +6,15 @@ import {
   type PostHydrationBatchContext,
 } from "../../database/repositories/social-hydration.js";
 import type { ArtifactViewRow, NotificationRow, PostMetadata, PostRow, PostVisibility } from "../../database/types.js";
-import { type BatchAnalyticsPayload } from "../../services/analytics-buffer.js";
+import { normalizeAnalyticsPath, type BatchAnalyticsPayload } from "../../services/analytics-buffer.js";
+import type { TrafficClass } from "../../services/location.js";
 import { defaultMailer, type DigestNotificationItem } from "../../services/mailer.js";
-import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
+import { logger } from "../../util/logger.js";
+import {
+  isPublicDbModeEnabled,
+  resolveGeoCountryMinCount,
+  resolveGeoRegionMinCount,
+} from "../../util/public-db-mode.js";
 import { generateSnowflakeId } from "../../util/snowflake.js";
 import { normalizeUtcTimestamp } from "../facades/core.js";
 import { BaseRepository } from "./base.js";
@@ -368,12 +374,21 @@ export class SocialRepository extends BaseRepository {
   }
 
   flushAnalyticsBatch(batch: BatchAnalyticsPayload): void {
+    const siteTraffic = batch.siteTraffic ?? [];
+    const pageReferrers = batch.pageReferrers ?? [];
+    const clientErrors = batch.clientErrors ?? [];
+    const commonsActivity = batch.commonsActivity ?? [];
+
     if (
       batch.postViews.length === 0 &&
       batch.postLocationViews.length === 0 &&
       batch.pageViews.length === 0 &&
       batch.pageLocationViews.length === 0 &&
-      batch.packageDownloads.length === 0
+      batch.packageDownloads.length === 0 &&
+      siteTraffic.length === 0 &&
+      pageReferrers.length === 0 &&
+      clientErrors.length === 0 &&
+      commonsActivity.length === 0
     ) {
       return;
     }
@@ -431,6 +446,55 @@ export class SocialRepository extends BaseRepository {
           stmt.run(item.libraryName, item.libraryVersion, item.downloadDate, item.count);
         }
       }
+
+      if (siteTraffic.length > 0) {
+        const stmt = analyticsTarget.prepare(`
+          INSERT INTO site_traffic_daily (view_date, surface, traffic_class, views_count, unique_visitors)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(view_date, surface, traffic_class) DO UPDATE SET
+            views_count = site_traffic_daily.views_count + excluded.views_count,
+            unique_visitors = site_traffic_daily.unique_visitors + excluded.unique_visitors
+        `);
+        for (const item of siteTraffic) {
+          stmt.run(item.viewDate, item.surface, item.trafficClass, item.views, item.uniques);
+        }
+      }
+
+      if (pageReferrers.length > 0) {
+        const stmt = analyticsTarget.prepare(`
+          INSERT INTO page_referrers_daily (view_date, surface, referrer_host, views_count)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(view_date, surface, referrer_host) DO UPDATE SET
+            views_count = page_referrers_daily.views_count + excluded.views_count
+        `);
+        for (const item of pageReferrers) {
+          stmt.run(item.viewDate, item.surface, item.referrerHost, item.count);
+        }
+      }
+
+      if (clientErrors.length > 0) {
+        const stmt = analyticsTarget.prepare(`
+          INSERT INTO client_errors_daily (error_date, error_name, path, occurrences)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(error_date, error_name, path) DO UPDATE SET
+            occurrences = client_errors_daily.occurrences + excluded.occurrences
+        `);
+        for (const item of clientErrors) {
+          stmt.run(item.errorDate, item.errorName, item.path, item.count);
+        }
+      }
+
+      if (commonsActivity.length > 0) {
+        const stmt = analyticsTarget.prepare(`
+          INSERT INTO commons_activity_daily (activity_date, metric_key, dimension, count)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(activity_date, metric_key, dimension) DO UPDATE SET
+            count = commons_activity_daily.count + excluded.count
+        `);
+        for (const item of commonsActivity) {
+          stmt.run(item.activityDate, item.metricKey, item.dimension, item.count);
+        }
+      }
     });
 
     analyticsTx();
@@ -473,12 +537,41 @@ export class SocialRepository extends BaseRepository {
     }
   }
 
-  getPostLocationStats(postId: number | string): { country: string; views: number }[] {
+  private applyCountryKAnonymity(
+    rows: { country: string; views: number }[],
+    minCount: number,
+  ): { country: string; views: number }[] {
+    if (minCount <= 1) return rows;
+    const kept: { country: string; views: number }[] = [];
+    let otherViews = 0;
+    for (const row of rows) {
+      if (row.views < minCount) {
+        otherViews += row.views;
+      } else {
+        kept.push(row);
+      }
+    }
+    if (otherViews > 0) {
+      const existingOther = kept.find((r) => r.country === "OTHER");
+      if (existingOther) {
+        existingOther.views += otherViews;
+      } else {
+        kept.push({ country: "OTHER", views: otherViews });
+      }
+      kept.sort((a, b) => b.views - a.views);
+    }
+    return kept;
+  }
+
+  getPostLocationStats(
+    postId: number | string,
+    options?: { kAnonymize?: boolean | undefined },
+  ): { country: string; views: number }[] {
     if (this.facade.analyticsBuffer?.hasPostPending(postId)) {
       this.facade.analyticsBuffer.flushSync();
     }
     const targetDb = this.facade.analyticsDb ?? this.db;
-    return targetDb
+    const rows = targetDb
       .prepare(
         `
       SELECT country_code as country, SUM(view_count) as views 
@@ -489,14 +582,21 @@ export class SocialRepository extends BaseRepository {
     `,
       )
       .all(postId) as { country: string; views: number }[];
+    if (options?.kAnonymize) {
+      return this.applyCountryKAnonymity(rows, resolveGeoCountryMinCount());
+    }
+    return rows;
   }
 
-  getPostRegionStats(postId: number | string): { country: string; region: string; views: number }[] {
+  getPostRegionStats(
+    postId: number | string,
+    options?: { kAnonymize?: boolean | undefined },
+  ): { country: string; region: string; views: number }[] {
     if (this.facade.analyticsBuffer?.hasPostPending(postId)) {
       this.facade.analyticsBuffer.flushSync();
     }
     const targetDb = this.facade.analyticsDb ?? this.db;
-    return targetDb
+    const rows = targetDb
       .prepare(
         `
       SELECT country_code as country, region_code as region, SUM(view_count) as views 
@@ -507,12 +607,21 @@ export class SocialRepository extends BaseRepository {
     `,
       )
       .all(postId) as { country: string; region: string; views: number }[];
+    if (options?.kAnonymize) {
+      const minRegion = resolveGeoRegionMinCount();
+      return rows.filter((r) => r.views >= minRegion);
+    }
+    return rows;
   }
 
   recordPageView(params: {
     surface: "web" | "docs";
     path: string;
+    trafficClass?: TrafficClass | undefined;
     isUniqueVisitor?: boolean | undefined;
+    isSiteUniqueVisitor?: boolean | undefined;
+    isAllSurfaceUniqueVisitor?: boolean | undefined;
+    referrerHost?: string | null | undefined;
     countryCode?: string | undefined;
     regionCode?: string | undefined;
     date?: string | undefined;
@@ -525,23 +634,24 @@ export class SocialRepository extends BaseRepository {
     const viewDate =
       params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : new Date().toISOString().slice(0, 10);
     const surface: "web" | "docs" = params.surface === "docs" ? "docs" : "web";
-    let cleanPath =
-      String(params.path || "/")
-        .split("?")[0]
-        ?.split("#")[0]
-        ?.trim() || "/";
-    if (!cleanPath.startsWith("/")) {
-      cleanPath = "/" + cleanPath;
-    }
-    while (cleanPath.length > 1 && cleanPath.endsWith("/")) {
-      cleanPath = cleanPath.slice(0, -1);
-    }
-    if (cleanPath.length > 256) {
-      cleanPath = cleanPath.slice(0, 256);
-    }
-
-    const uniqueInc = params.isUniqueVisitor ? 1 : 0;
+    const trafficClass: TrafficClass =
+      params.trafficClass === "bot" || params.trafficClass === "automated" ? params.trafficClass : "human";
     const analyticsTarget = this.facade.analyticsDb ?? this.db;
+
+    const bumpSiteStmt = analyticsTarget.prepare(`
+      INSERT INTO site_traffic_daily (view_date, surface, traffic_class, views_count, unique_visitors)
+      VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT(view_date, surface, traffic_class) DO UPDATE SET
+        views_count = site_traffic_daily.views_count + 1,
+        unique_visitors = site_traffic_daily.unique_visitors + excluded.unique_visitors
+    `);
+    bumpSiteStmt.run(viewDate, surface, trafficClass, params.isSiteUniqueVisitor ? 1 : 0);
+    bumpSiteStmt.run(viewDate, "all", trafficClass, params.isAllSurfaceUniqueVisitor ? 1 : 0);
+
+    if (trafficClass !== "human") return;
+
+    const cleanPath = normalizeAnalyticsPath(params.path, 256);
+    const uniqueInc = params.isUniqueVisitor ? 1 : 0;
 
     analyticsTarget
       .prepare(
@@ -572,20 +682,93 @@ export class SocialRepository extends BaseRepository {
         )
         .run(viewDate, surface, normCountry, normRegion);
     }
+
+    const normHost = params.referrerHost ? params.referrerHost.trim().toLowerCase().slice(0, 128) : "";
+    if (normHost) {
+      analyticsTarget
+        .prepare(
+          `
+          INSERT INTO page_referrers_daily (view_date, surface, referrer_host, views_count)
+          VALUES (?, ?, ?, 1)
+          ON CONFLICT(view_date, surface, referrer_host) DO UPDATE SET
+            views_count = page_referrers_daily.views_count + 1
+        `,
+        )
+        .run(viewDate, surface, normHost);
+    }
+  }
+
+  recordClientError(errorName: string, rawPath: string, dateStr?: string): void {
+    if (this.facade.analyticsBuffer) {
+      this.facade.analyticsBuffer.recordClientError(errorName, rawPath, dateStr);
+      return;
+    }
+    const errorDate = dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : new Date().toISOString().slice(0, 10);
+    const cleanName = (errorName || "Error").trim().slice(0, 128) || "Error";
+    const cleanPath = normalizeAnalyticsPath(rawPath, 256);
+    const targetDb = this.facade.analyticsDb ?? this.db;
+    targetDb
+      .prepare(
+        `
+        INSERT INTO client_errors_daily (error_date, error_name, path, occurrences)
+        VALUES (?, ?, ?, 1)
+        ON CONFLICT(error_date, error_name, path) DO UPDATE SET
+          occurrences = client_errors_daily.occurrences + 1
+      `,
+      )
+      .run(errorDate, cleanName, cleanPath);
+  }
+
+  recordCommonsActivity(metricKey: string, dimension = "", count = 1, dateStr?: string): void {
+    if (this.facade.analyticsBuffer) {
+      this.facade.analyticsBuffer.recordCommonsActivity(metricKey, dimension, count, dateStr);
+      return;
+    }
+    const cleanMetric = metricKey.trim().slice(0, 96);
+    if (!cleanMetric || !Number.isFinite(count) || count <= 0) return;
+    const activityDate =
+      dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : new Date().toISOString().slice(0, 10);
+    const cleanDimension = dimension.trim().slice(0, 128);
+    const targetDb = this.facade.analyticsDb ?? this.db;
+    targetDb
+      .prepare(
+        `
+        INSERT INTO commons_activity_daily (activity_date, metric_key, dimension, count)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(activity_date, metric_key, dimension) DO UPDATE SET
+          count = commons_activity_daily.count + excluded.count
+      `,
+      )
+      .run(activityDate, cleanMetric, cleanDimension, Math.floor(count));
   }
 
   getPageAnalyticsSummary(
     days = 30,
     surface?: "web" | "docs",
+    options?: { kAnonymize?: boolean | undefined },
   ): {
     totalViews: number;
     uniqueVisitors: number;
+    siteUniqueVisitors: number;
+    avgDailyUniqueVisitors: number;
     webViews: number;
     docsViews: number;
     postViewsTotal: number;
     packageDownloadsTotal: number;
-    daily: { date: string; views: number; uniqueVisitors: number; webViews: number; docsViews: number }[];
+    trafficByClass: { human: number; bot: number; automated: number };
+    daily: {
+      date: string;
+      views: number;
+      uniqueVisitors: number;
+      siteUniqueVisitors: number;
+      botViews: number;
+      webViews: number;
+      docsViews: number;
+    }[];
     topPages: { surface: "web" | "docs"; path: string; views: number; uniqueVisitors: number }[];
+    topReferrers: { referrerHost: string; views: number }[];
+    clientErrors: { errorName: string; path: string; occurrences: number }[];
+    commonsActivity: { metricKey: string; dimension: string; count: number }[];
     locationStats: { country: string; views: number }[];
     regionStats: { country: string; region: string; views: number }[];
   } {
@@ -593,6 +776,7 @@ export class SocialRepository extends BaseRepository {
     const safeDays = Math.min(365, Math.max(1, Math.floor(days)));
     const cutoff = new Date(Date.now() - (safeDays - 1) * 86_400_000).toISOString().slice(0, 10);
     const hasSurface = surface === "web" || surface === "docs";
+    const siteSurface = hasSurface ? surface : "all";
     const targetDb = this.facade.analyticsDb ?? this.db;
 
     const totalsRow = targetDb
@@ -637,6 +821,62 @@ export class SocialRepository extends BaseRepository {
       docsViews: number;
     }[];
 
+    const siteTrafficClassRows = targetDb
+      .prepare(
+        `
+        SELECT traffic_class AS trafficClass, COALESCE(SUM(views_count), 0) AS views, COALESCE(SUM(unique_visitors), 0) AS uniques
+        FROM site_traffic_daily
+        WHERE view_date >= ? AND surface = ?
+        GROUP BY traffic_class
+      `,
+      )
+      .all(cutoff, siteSurface) as { trafficClass: string; views: number; uniques: number }[];
+
+    const trafficByClass = { human: 0, bot: 0, automated: 0 };
+    let siteUniqueVisitors = 0;
+    for (const row of siteTrafficClassRows) {
+      if (row.trafficClass === "human") {
+        trafficByClass.human = row.views;
+        siteUniqueVisitors = row.uniques;
+      } else if (row.trafficClass === "bot") {
+        trafficByClass.bot = row.views;
+      } else if (row.trafficClass === "automated") {
+        trafficByClass.automated = row.views;
+      }
+    }
+    if (siteUniqueVisitors === 0 && totalsRow.uniqueVisitors > 0) {
+      // Fallback for legacy pre-0010 rows before site_traffic_daily existed
+      siteUniqueVisitors = totalsRow.uniqueVisitors;
+      trafficByClass.human = totalsRow.totalViews;
+    }
+
+    const siteDailyRows = targetDb
+      .prepare(
+        `
+        SELECT
+          view_date AS date,
+          COALESCE(SUM(CASE WHEN traffic_class = 'human' THEN unique_visitors ELSE 0 END), 0) AS siteUniqueVisitors,
+          COALESCE(SUM(CASE WHEN traffic_class != 'human' THEN views_count ELSE 0 END), 0) AS botViews
+        FROM site_traffic_daily
+        WHERE view_date >= ? AND surface = ?
+        GROUP BY view_date
+      `,
+      )
+      .all(cutoff, siteSurface) as { date: string; siteUniqueVisitors: number; botViews: number }[];
+    const siteDailyMap = new Map(siteDailyRows.map((r) => [r.date, r]));
+
+    const daily = dailyRows.map((d) => {
+      const siteInfo = siteDailyMap.get(d.date);
+      return {
+        ...d,
+        siteUniqueVisitors: siteInfo?.siteUniqueVisitors ?? d.uniqueVisitors,
+        botViews: siteInfo?.botViews ?? 0,
+      };
+    });
+
+    const activeDays = Math.max(siteDailyRows.length, dailyRows.length);
+    const avgDailyUniqueVisitors = activeDays > 0 ? Math.round((siteUniqueVisitors / activeDays) * 10) / 10 : 0;
+
     const topPages = targetDb
       .prepare(
         `
@@ -659,7 +899,46 @@ export class SocialRepository extends BaseRepository {
       uniqueVisitors: number;
     }[];
 
-    const locationStats = targetDb
+    const topReferrers = targetDb
+      .prepare(
+        `
+        SELECT referrer_host AS referrerHost, SUM(views_count) AS views
+        FROM page_referrers_daily
+        WHERE view_date >= ? ${hasSurface ? "AND surface = ?" : ""}
+        GROUP BY referrer_host
+        ORDER BY views DESC
+        LIMIT 20
+      `,
+      )
+      .all(...(hasSurface ? [cutoff, surface] : [cutoff])) as { referrerHost: string; views: number }[];
+
+    const clientErrors = targetDb
+      .prepare(
+        `
+        SELECT error_name AS errorName, path, SUM(occurrences) AS occurrences
+        FROM client_errors_daily
+        WHERE error_date >= ?
+        GROUP BY error_name, path
+        ORDER BY occurrences DESC
+        LIMIT 20
+      `,
+      )
+      .all(cutoff) as { errorName: string; path: string; occurrences: number }[];
+
+    const commonsActivity = targetDb
+      .prepare(
+        `
+        SELECT metric_key AS metricKey, dimension, SUM(count) AS count
+        FROM commons_activity_daily
+        WHERE activity_date >= ?
+        GROUP BY metric_key, dimension
+        ORDER BY count DESC
+        LIMIT 50
+      `,
+      )
+      .all(cutoff) as { metricKey: string; dimension: string; count: number }[];
+
+    let locationStats = targetDb
       .prepare(
         `
         SELECT country_code AS country, SUM(views_count) AS views
@@ -671,7 +950,7 @@ export class SocialRepository extends BaseRepository {
       )
       .all(...(hasSurface ? [cutoff, surface] : [cutoff])) as { country: string; views: number }[];
 
-    const regionStats = targetDb
+    let regionStats = targetDb
       .prepare(
         `
         SELECT country_code AS country, region_code AS region, SUM(views_count) AS views
@@ -682,6 +961,12 @@ export class SocialRepository extends BaseRepository {
       `,
       )
       .all(...(hasSurface ? [cutoff, surface] : [cutoff])) as { country: string; region: string; views: number }[];
+
+    if (options?.kAnonymize) {
+      locationStats = this.applyCountryKAnonymity(locationStats, resolveGeoCountryMinCount());
+      const minRegion = resolveGeoRegionMinCount();
+      regionStats = regionStats.filter((r) => r.views >= minRegion);
+    }
 
     const postViewsRow = this.db.prepare(`SELECT COALESCE(SUM(view_count), 0) AS total FROM posts`).get() as {
       total: number;
@@ -695,15 +980,168 @@ export class SocialRepository extends BaseRepository {
     return {
       totalViews: totalsRow.totalViews || 0,
       uniqueVisitors: totalsRow.uniqueVisitors || 0,
+      siteUniqueVisitors,
+      avgDailyUniqueVisitors,
       webViews: totalsRow.webViews || 0,
       docsViews: totalsRow.docsViews || 0,
       postViewsTotal: postViewsRow?.total || 0,
       packageDownloadsTotal: pkgDlRow?.total || 0,
-      daily: dailyRows,
+      trafficByClass,
+      daily,
       topPages,
+      topReferrers,
+      clientErrors,
+      commonsActivity,
       locationStats,
       regionStats,
     };
+  }
+
+  exportAnalyticsTable(
+    table:
+      | "page_views_daily"
+      | "page_location_stats_daily"
+      | "package_downloads_daily"
+      | "page_referrers_daily"
+      | "site_traffic_daily"
+      | "commons_activity_daily"
+      | "client_errors_daily",
+    days = 90,
+    options?: { kAnonymize?: boolean | undefined },
+  ): Record<string, string | number>[] {
+    this.facade.analyticsBuffer?.flushSync();
+    const safeDays = Math.min(365, Math.max(1, Math.floor(days)));
+    const cutoff = new Date(Date.now() - (safeDays - 1) * 86_400_000).toISOString().slice(0, 10);
+    const targetDb = this.facade.analyticsDb ?? this.db;
+
+    switch (table) {
+      case "page_views_daily":
+        return targetDb
+          .prepare(
+            `SELECT view_date, surface, path, views_count, unique_visitors
+             FROM page_views_daily WHERE view_date >= ?
+             ORDER BY view_date DESC, views_count DESC`,
+          )
+          .all(cutoff) as Record<string, string | number>[];
+
+      case "page_location_stats_daily": {
+        const rows = targetDb
+          .prepare(
+            `SELECT view_date, surface, country_code, region_code, views_count
+             FROM page_location_stats_daily WHERE view_date >= ?
+             ORDER BY view_date DESC, views_count DESC`,
+          )
+          .all(cutoff) as Array<{
+          view_date: string;
+          surface: string;
+          country_code: string;
+          region_code: string;
+          views_count: number;
+        }>;
+        if (!options?.kAnonymize) {
+          return rows;
+        }
+        const minRegion = resolveGeoRegionMinCount();
+        const minCountry = resolveGeoCountryMinCount();
+        // 1. Fold sub-threshold regions into country-only (region_code = '')
+        const regionMerged = new Map<
+          string,
+          { view_date: string; surface: string; country_code: string; region_code: string; views_count: number }
+        >();
+        for (const r of rows) {
+          const regionCode = r.region_code && r.views_count < minRegion ? "" : r.region_code;
+          const key = `${r.view_date}:${r.surface}:${r.country_code}:${regionCode}`;
+          const existing = regionMerged.get(key);
+          if (existing) {
+            existing.views_count += r.views_count;
+          } else {
+            regionMerged.set(key, {
+              view_date: r.view_date,
+              surface: r.surface,
+              country_code: r.country_code,
+              region_code: regionCode,
+              views_count: r.views_count,
+            });
+          }
+        }
+        // 2. Fold sub-threshold country totals (per view_date + surface) into OTHER
+        const countryTotals = new Map<string, number>();
+        for (const r of regionMerged.values()) {
+          const cKey = `${r.view_date}:${r.surface}:${r.country_code}`;
+          countryTotals.set(cKey, (countryTotals.get(cKey) ?? 0) + r.views_count);
+        }
+        const finalMerged = new Map<
+          string,
+          { view_date: string; surface: string; country_code: string; region_code: string; views_count: number }
+        >();
+        for (const r of regionMerged.values()) {
+          const cTotal = countryTotals.get(`${r.view_date}:${r.surface}:${r.country_code}`) ?? 0;
+          const countryCode = cTotal < minCountry ? "OTHER" : r.country_code;
+          const regionCode = cTotal < minCountry ? "" : r.region_code;
+          const fKey = `${r.view_date}:${r.surface}:${countryCode}:${regionCode}`;
+          const existing = finalMerged.get(fKey);
+          if (existing) {
+            existing.views_count += r.views_count;
+          } else {
+            finalMerged.set(fKey, {
+              view_date: r.view_date,
+              surface: r.surface,
+              country_code: countryCode,
+              region_code: regionCode,
+              views_count: r.views_count,
+            });
+          }
+        }
+        return Array.from(finalMerged.values()).sort(
+          (a, b) => b.view_date.localeCompare(a.view_date) || b.views_count - a.views_count,
+        );
+      }
+
+      case "package_downloads_daily":
+        return targetDb
+          .prepare(
+            `SELECT library_name, library_version, download_date, downloads_count
+             FROM package_downloads_daily WHERE download_date >= ?
+             ORDER BY download_date DESC, downloads_count DESC`,
+          )
+          .all(cutoff) as Record<string, string | number>[];
+
+      case "page_referrers_daily":
+        return targetDb
+          .prepare(
+            `SELECT view_date, surface, referrer_host, views_count
+             FROM page_referrers_daily WHERE view_date >= ?
+             ORDER BY view_date DESC, views_count DESC`,
+          )
+          .all(cutoff) as Record<string, string | number>[];
+
+      case "site_traffic_daily":
+        return targetDb
+          .prepare(
+            `SELECT view_date, surface, traffic_class, views_count, unique_visitors
+             FROM site_traffic_daily WHERE view_date >= ?
+             ORDER BY view_date DESC, views_count DESC`,
+          )
+          .all(cutoff) as Record<string, string | number>[];
+
+      case "commons_activity_daily":
+        return targetDb
+          .prepare(
+            `SELECT activity_date, metric_key, dimension, count
+             FROM commons_activity_daily WHERE activity_date >= ?
+             ORDER BY activity_date DESC, count DESC`,
+          )
+          .all(cutoff) as Record<string, string | number>[];
+
+      case "client_errors_daily":
+        return targetDb
+          .prepare(
+            `SELECT error_date, error_name, path, occurrences
+             FROM client_errors_daily WHERE error_date >= ?
+             ORDER BY error_date DESC, occurrences DESC`,
+          )
+          .all(cutoff) as Record<string, string | number>[];
+    }
   }
 
   prunePageAnalytics(retainDays: number): {
@@ -718,6 +1156,10 @@ export class SocialRepository extends BaseRepository {
     const targetDb = this.facade.analyticsDb ?? this.db;
     const r1 = targetDb.prepare(`DELETE FROM page_views_daily WHERE view_date < ?`).run(cutoffDate);
     const r2 = targetDb.prepare(`DELETE FROM page_location_stats_daily WHERE view_date < ?`).run(cutoffDate);
+    targetDb.prepare(`DELETE FROM site_traffic_daily WHERE view_date < ?`).run(cutoffDate);
+    targetDb.prepare(`DELETE FROM page_referrers_daily WHERE view_date < ?`).run(cutoffDate);
+    targetDb.prepare(`DELETE FROM client_errors_daily WHERE error_date < ?`).run(cutoffDate);
+    targetDb.prepare(`DELETE FROM commons_activity_daily WHERE activity_date < ?`).run(cutoffDate);
     return {
       deletedDailyRows: r1.changes,
       deletedLocationRows: r2.changes,
@@ -1256,7 +1698,7 @@ export class SocialRepository extends BaseRepository {
     try {
       this.facade.deriveUserTopics(userId);
     } catch (e) {
-      console.error("Failed to derive user topics", e);
+      logger.error("Failed to derive user topics", e);
     }
 
     const artFilter = this.buildArtifactFilter(artifactType);

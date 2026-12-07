@@ -13,6 +13,7 @@ import {
 } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, type AdminRouteContext } from "./admin-helpers.js";
 
@@ -287,7 +288,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           sentAt: new Date().toISOString(),
         });
       } catch (err: unknown) {
-        console.error("[AdminEmail] POST /admin/system/test-email error:", err);
+        logger.error("[AdminEmail] POST /admin/system/test-email error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch test email") });
       }
     },
@@ -333,7 +334,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           outboxCount: outbox.length,
         });
       } catch (err: unknown) {
-        console.error("[AdminEmail] GET /admin/email/config error:", err);
+        logger.error("[AdminEmail] GET /admin/email/config error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to load admin email configuration") });
       }
     },
@@ -377,7 +378,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
         config,
       });
     } catch (err: unknown) {
-      console.error("[AdminEmail] Update email config error:", err);
+      logger.error("[AdminEmail] Update email config error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to update email configuration") });
     }
   };
@@ -497,7 +498,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
 
         send(200, diagnostic);
       } catch (err: unknown) {
-        console.error("[AdminEmail] POST /admin/email/test-connection error:", err);
+        logger.error("[AdminEmail] POST /admin/email/test-connection error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to run connection diagnostics") });
       }
     },
@@ -588,7 +589,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           ...preview,
         });
       } catch (err: unknown) {
-        console.error("[AdminEmail] POST /admin/email/preview error:", err);
+        logger.error("[AdminEmail] POST /admin/email/preview error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to render email template preview") });
       }
     },
@@ -629,7 +630,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           count: items.length,
         });
       } catch (err: unknown) {
-        console.error("[AdminEmail] GET /admin/email/outbox error:", err);
+        logger.error("[AdminEmail] GET /admin/email/outbox error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch email outbox") });
       }
     },
@@ -697,7 +698,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           outbox: defaultMailer.getSentMails().slice().reverse(),
         });
       } catch (err: unknown) {
-        console.error("[AdminEmail] POST /admin/email/outbox/:id/retry error:", err);
+        logger.error("[AdminEmail] POST /admin/email/outbox/:id/retry error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to retry email") });
       }
     },
@@ -778,7 +779,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           ...digestResult,
         });
       } catch (err: unknown) {
-        console.error("[AdminEmail] POST /admin/email/dispatch-digests error:", err);
+        logger.error("[AdminEmail] POST /admin/email/dispatch-digests error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch email digests") });
       }
     },

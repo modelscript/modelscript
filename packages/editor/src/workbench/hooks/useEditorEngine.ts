@@ -115,6 +115,8 @@ export interface UseEditorEngineProps {
   scadOverrideCode?: string | undefined;
   /** When true, parameter overrides automatically trigger debounced lightweight re-simulation. */
   liveSimulate?: boolean | undefined;
+  /** Optional feature timeline rollback index for live CAD truncation. */
+  cadRollbackIndex?: number | undefined;
 }
 
 function markReadOnlyCadComponents(comps: CadComponent[], lockReason: string): CadComponent[] {
@@ -153,6 +155,7 @@ export function useEditorEngine({
   onUpdateProjectFile,
   scadOverrideCode,
   liveSimulate = false,
+  cadRollbackIndex,
 }: UseEditorEngineProps) {
   const { preferences: modelingPrefs } = useModelingPreferences();
   const liveViewStateRef = useRef({ currentView, showCadView });
@@ -609,6 +612,20 @@ export function useEditorEngine({
     handleCommitCadDimensionDelta,
     handleCommitCadFaceTag,
     handleCommitCadAssemblyJoint,
+    handleCommitCadPushPull,
+    handleCommitCadEdgeBlend,
+    handleCommitCadShell,
+    handleCommitCadDeleteFace,
+    handlePromoteStepToMsx,
+    handleCommitCadSketch,
+    handleCommitCadPattern,
+    handleToggleSuppressCadFeature,
+    handleUpdateCadParameter,
+    handleEditCadFeature,
+    handleCommitCadMate,
+    handleCommitCadHole,
+    handleCommitCadMirror,
+    handleCommitCadDraft,
   } = useCadWriteback({
     editor,
     editorValue,
@@ -620,6 +637,9 @@ export function useEditorEngine({
       if (activeFileName) {
         onUpdateProjectFile?.(activeFileName, nextSource);
       }
+    },
+    onPromotedOverlayFile: (fileName, content) => {
+      onUpdateProjectFile?.(fileName, content);
     },
   });
 
@@ -691,7 +711,7 @@ export function useEditorEngine({
 
       setVtkBuffer(null);
 
-      getCadComponents(documentUri, selectedTreeClassName || "", editorValue)
+      getCadComponents(documentUri, selectedTreeClassName || "", editorValue, { rollbackIndex: cadRollbackIndex })
         .then(async (components) => {
           if (cancelled) return;
           let parsed: CadComponent[] =
@@ -975,7 +995,7 @@ export function useEditorEngine({
           return `${p}:${val.length}:${val.slice(0, 64)}`;
         })
         .join("\0");
-      const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${pcbSolderMaskColor}\0${pcbDetailLevel}\0${pcbHeatmapEnabled ? "1" : "0"}\0${editorValue}\0${pairedNonScadSig}`;
+      const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${pcbSolderMaskColor}\0${pcbDetailLevel}\0${pcbHeatmapEnabled ? "1" : "0"}\0${cadRollbackIndex ?? "all"}\0${editorValue}\0${pairedNonScadSig}`;
       if (lastNonScadCadSigRef.current === nonScadSig) {
         setIsCadLoading(false);
         return;
@@ -1473,6 +1493,7 @@ export function useEditorEngine({
     pcbSolderMaskColor,
     pcbDetailLevel,
     pcbHeatmapEnabled,
+    cadRollbackIndex,
   ]);
 
   // ── Live MQTT data bridge ──
@@ -2132,6 +2153,20 @@ export function useEditorEngine({
     handleCommitCadDimensionDelta,
     handleCommitCadFaceTag,
     handleCommitCadAssemblyJoint,
+    handleCommitCadPushPull,
+    handleCommitCadEdgeBlend,
+    handleCommitCadShell,
+    handleCommitCadDeleteFace,
+    handlePromoteStepToMsx,
+    handleCommitCadSketch,
+    handleCommitCadPattern,
+    handleToggleSuppressCadFeature,
+    handleUpdateCadParameter,
+    handleEditCadFeature,
+    handleCommitCadMate,
+    handleCommitCadHole,
+    handleCommitCadMirror,
+    handleCommitCadDraft,
     handleSimulate,
     amplSolveResult,
   };

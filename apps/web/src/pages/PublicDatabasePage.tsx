@@ -7,13 +7,18 @@ import {
   CopyIcon,
   DatabaseIcon,
   DownloadIcon,
+  GraphIcon,
+  InfoIcon,
   LockIcon,
   ShieldCheckIcon,
   TerminalIcon,
 } from "@primer/octicons-react";
 import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import styledImport from "styled-components";
+import { getPublicAnalytics, type PublicAnalyticsSummary } from "../api/admin";
 import api from "../api/client";
+import { AnalyticsDashboardView } from "../components/analytics/AnalyticsDashboardView";
 import { usePageTitle } from "../util/title";
 
 const styled: typeof styledImport = (styledImport as { default?: typeof styledImport }).default ?? styledImport;
@@ -42,9 +47,11 @@ interface PublicDbStatusResponse {
 }
 
 const PageContainer = styled.div`
-  max-width: 1024px;
-  margin: 0 auto;
-  padding: 28px 20px 72px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 28px 28px 72px;
+  box-sizing: border-box;
   color: var(--color-text-primary);
 `;
 
@@ -245,13 +252,100 @@ const GuaranteeList = styled.ul`
   color: var(--color-text-primary);
 `;
 
-export default function PublicDatabasePage() {
-  usePageTitle("Open Data & Daily Database Snapshots");
+const TabBar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 12px;
+  flex-wrap: wrap;
+`;
+
+const TabLink = styled(Link)<{ $active: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid ${(props) => (props.$active ? "var(--color-accent-cyan, #06b6d4)" : "var(--color-border)")};
+  background: ${(props) => (props.$active ? "rgba(6, 182, 212, 0.14)" : "var(--color-canvas-subtle)")};
+  color: ${(props) => (props.$active ? "var(--color-text-heading)" : "var(--color-text-muted)")};
+
+  &:hover {
+    text-decoration: none;
+    color: var(--color-text-heading);
+    border-color: var(--color-accent-cyan, #06b6d4);
+  }
+`;
+
+const ANALYTICS_EXPORT_TABLES: ReadonlyArray<{ key: string; label: string; description: string }> = [
+  {
+    key: "page_views_daily",
+    label: "Page Views Daily",
+    description: "Daily human views and per-page uniques by route",
+  },
+  {
+    key: "site_traffic_daily",
+    label: "Site Traffic Daily",
+    description: "Daily site-wide uniques and human/bot/automated split",
+  },
+  {
+    key: "page_location_stats_daily",
+    label: "Page Locations Daily",
+    description: "k-anonymized ISO country/region view aggregates",
+  },
+  {
+    key: "page_referrers_daily",
+    label: "Page Referrers Daily",
+    description: "Normalized external referrer hostnames (no paths)",
+  },
+  {
+    key: "package_downloads_daily",
+    label: "Package Downloads Daily",
+    description: "Daily package tarball downloads by version",
+  },
+  {
+    key: "commons_activity_daily",
+    label: "Commons Activity Daily",
+    description: "Aggregated engineering commons activity counters",
+  },
+  {
+    key: "client_errors_daily",
+    label: "Client Errors Daily",
+    description: "Coarse client/WASM crash counts by class and route",
+  },
+];
+
+export interface PublicDatabasePageProps {
+  initialTab?: "snapshots" | "analytics" | undefined;
+}
+
+export default function PublicDatabasePage({ initialTab = "snapshots" }: PublicDatabasePageProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeTab: "snapshots" | "analytics" =
+    location.pathname === "/stats" || new URLSearchParams(location.search).get("tab") === "analytics"
+      ? "analytics"
+      : initialTab;
+
+  usePageTitle(
+    activeTab === "analytics" ? "Public Open-Commons Analytics & Stats" : "Open Data & Daily Database Snapshots",
+  );
   const [status, setStatus] = useState<PublicDbStatusResponse | null>(null);
   const [snapshots, setSnapshots] = useState<PublicSnapshotItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const [analytics, setAnalytics] = useState<PublicAnalyticsSummary | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState<number>(30);
+  const [analyticsSurface, setAnalyticsSurface] = useState<"all" | "web" | "docs">("all");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -272,9 +366,29 @@ export default function PublicDatabasePage() {
     }
   }, []);
 
+  const loadPublicAnalytics = useCallback(async () => {
+    if (!status?.enabled) return;
+    setAnalyticsLoading(true);
+    setAnalyticsError(null);
+    try {
+      const summary = await getPublicAnalytics(analyticsDays, analyticsSurface);
+      setAnalytics(summary);
+    } catch {
+      setAnalyticsError("Failed to load public open-commons analytics.");
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [status?.enabled, analyticsDays, analyticsSurface]);
+
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (activeTab === "analytics" && status?.enabled) {
+      void loadPublicAnalytics();
+    }
+  }, [activeTab, status?.enabled, loadPublicAnalytics]);
 
   const handleCopy = useCallback((key: string, text: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -301,8 +415,12 @@ sqlite3 ${(latest?.fileName ?? "latest.db.gz").replace(/\.gz$/, "")} ".tables"`;
     <PageContainer>
       <Header>
         <TitleRow>
-          <DatabaseIcon size={26} />
-          <Title>Open Data &amp; Daily Database Snapshots</Title>
+          {activeTab === "analytics" ? <GraphIcon size={26} /> : <DatabaseIcon size={26} />}
+          <Title>
+            {activeTab === "analytics"
+              ? "Public Open-Commons Analytics & Stats"
+              : "Open Data & Daily Database Snapshots"}
+          </Title>
           {status && (
             <StatusPill $active={status.enabled}>
               {status.enabled ? <CheckCircleIcon size={14} /> : <LockIcon size={14} />}
@@ -311,10 +429,33 @@ sqlite3 ${(latest?.fileName ?? "latest.db.gz").replace(/\.gz$/, "")} ".tables"`;
           )}
         </TitleRow>
         <Subtitle>
-          Download full, unredacted daily SQLite snapshots of this public commons instance, verified before publication
-          by an automated zero-secret and zero-PII schema guard.
+          {activeTab === "analytics"
+            ? "Transparent, cookieless, k-anonymized traffic, package downloads, referrer, and reliability statistics published under CC0-1.0."
+            : "Download full, unredacted daily SQLite snapshots of this public commons instance, verified before publication by an automated zero-secret and zero-PII schema guard."}
         </Subtitle>
       </Header>
+
+      <TabBar role="tablist" aria-label="Open Data sections">
+        <TabLink
+          to="/open-data"
+          role="tab"
+          aria-selected={activeTab === "snapshots"}
+          $active={activeTab === "snapshots"}
+          onClick={(e) => {
+            if (location.pathname === "/open-data") {
+              e.preventDefault();
+              navigate("/open-data");
+            }
+          }}
+        >
+          <DatabaseIcon size={15} />
+          Database Snapshots
+        </TabLink>
+        <TabLink to="/stats" role="tab" aria-selected={activeTab === "analytics"} $active={activeTab === "analytics"}>
+          <GraphIcon size={15} />
+          Live Public Analytics
+        </TabLink>
+      </TabBar>
 
       {loading && (
         <Card>
@@ -341,7 +482,116 @@ sqlite3 ${(latest?.fileName ?? "latest.db.gz").replace(/\.gz$/, "")} ".tables"`;
         </Card>
       )}
 
-      {!loading && status && status.enabled && (
+      {!loading && status && status.enabled && activeTab === "analytics" && (
+        <>
+          {analyticsError && (
+            <Card>
+              <Subtitle>{analyticsError}</Subtitle>
+            </Card>
+          )}
+          {analyticsLoading && !analytics ? (
+            <Card>
+              <Subtitle>Loading live public analytics...</Subtitle>
+            </Card>
+          ) : (
+            <AnalyticsDashboardView
+              analytics={analytics}
+              analyticsDays={analyticsDays}
+              setAnalyticsDays={setAnalyticsDays}
+              analyticsSurface={analyticsSurface}
+              setAnalyticsSurface={setAnalyticsSurface}
+              isPublic
+            />
+          )}
+
+          <Card>
+            <CardTitle>
+              <DownloadIcon size={18} />
+              Standalone Analytics Exports (CC0-1.0)
+            </CardTitle>
+            <Subtitle style={{ marginBottom: 12 }}>
+              Download individual k-anonymized analytics tables directly as CSV or JSON without unpacking the full
+              SQLite database dump, or scrape sanitized Prometheus telemetry at{" "}
+              <a href="/api/v1/public-db/metrics" target="_blank" rel="noopener noreferrer">
+                <Mono>/api/v1/public-db/metrics</Mono>
+              </a>
+              .
+            </Subtitle>
+            <Table>
+              <thead>
+                <tr>
+                  <th>Table</th>
+                  <th>Description</th>
+                  <th>Download ({analyticsDays}d)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ANALYTICS_EXPORT_TABLES.map((item) => (
+                  <tr key={item.key}>
+                    <td>
+                      <Mono>{item.key}</Mono>
+                    </td>
+                    <td>{item.description}</td>
+                    <td>
+                      <div style={{ display: "flex", gap: 10 }}>
+                        <a
+                          href={`/api/v1/public-db/analytics/export?table=${item.key}&format=csv&days=${analyticsDays}`}
+                          download
+                        >
+                          CSV
+                        </a>
+                        <a
+                          href={`/api/v1/public-db/analytics/export?table=${item.key}&format=json&days=${analyticsDays}`}
+                          download
+                        >
+                          JSON
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </Card>
+
+          <Card>
+            <CardTitle>
+              <InfoIcon size={18} />
+              Analytics Methodology &amp; Data Dictionary
+            </CardTitle>
+            <GuaranteeList>
+              <li>
+                <strong>Cookieless &amp; zero IP persistence:</strong> Page views use first-party beacons without
+                cookies or cross-site trackers. Client IPs are never written to disk; daily unique visitor deduplication
+                uses a volatile 256-bit HMAC-SHA256 salt rotated every UTC midnight in RAM.
+              </li>
+              <li>
+                <strong>Site-wide vs. per-page uniques:</strong> <Mono>site_traffic_daily</Mono> tracks unique visitors
+                across the entire surface per day, whereas <Mono>page_views_daily</Mono> tracks per-route unique reads.
+              </li>
+              <li>
+                <strong>Small-cell k-anonymity:</strong> Regions with fewer than{" "}
+                <Mono>{analytics?.methodology?.geoRegionMinCount ?? 5}</Mono> views are rolled up to country-only, and
+                countries with fewer than <Mono>{analytics?.methodology?.geoCountryMinCount ?? 3}</Mono> views are
+                grouped into <Mono>OTHER</Mono> in both live APIs and daily snapshots.
+              </li>
+              <li>
+                <strong>Traffic classification:</strong> Search/AI crawlers (<Mono>bot</Mono>) and CLI/CI HTTP clients (
+                <Mono>automated</Mono>) are counted transparently in <Mono>site_traffic_daily</Mono> without inflating
+                human top-pages or geo maps.
+              </li>
+              <li>
+                <strong>GPC / DNT &amp; Open License:</strong> Because collection is strictly cookieless and aggregated
+                with zero personal identifiers, Global Privacy Control and Do-Not-Track requests are counted as
+                anonymous aggregates. All aggregate analytics exports are dedicated to the public domain under{" "}
+                <Mono>CC0-1.0</Mono>.
+              </li>
+            </GuaranteeList>
+          </Card>
+        </>
+      )}
+
+      {!loading && status && status.enabled && activeTab === "snapshots" && (
         <>
           <Card>
             <CardTitle>

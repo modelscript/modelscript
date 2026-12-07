@@ -25,6 +25,7 @@ import type { LibraryStorage } from "../../storage.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { getPackageVersionResources, resolveDataPackageLockfile } from "../../util/datapackage-indexer.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { scanPackageVulnerabilities } from "../../util/osv-scanner.js";
 import { parsePackageMo } from "../../util/package-mo.js";
 import { scanPackageArchive } from "../../util/package-scanner.js";
@@ -202,7 +203,7 @@ export function createReleaseArtifactsAndExportsRouter(
         // Spaces act as first-class installable packages
         const resolvedSpace = resolveInstallableSpace(database, name, req.user?.id, req.user?.role === "admin");
         if (resolvedSpace && (version === resolvedSpace.version || version === "0.1.0")) {
-          const archive = buildSpacePackageArchive(database, resolvedSpace.space, version);
+          const archive = await buildSpacePackageArchive(database, resolvedSpace.space, version);
           send(200, {
             name: resolvedSpace.canonicalPackageName,
             version,
@@ -302,7 +303,7 @@ export function createReleaseArtifactsAndExportsRouter(
             manifestLicense = parsedManifest.license;
             manifestProfile = parsedManifest.profile;
           } catch (err) {
-            console.warn("[Packages] Malformed stored manifest JSON for '%s@%s':", name, version, err);
+            logger.warn("[Packages] Malformed stored manifest JSON", { name, version, error: err });
           }
         }
       }
@@ -674,7 +675,7 @@ export function createReleaseArtifactsAndExportsRouter(
         // Spaces act as first-class installable packages — bundle the Space Git Vault on the fly
         const resolvedSpace = resolveInstallableSpace(database, name, req.user?.id, req.user?.role === "admin");
         if (resolvedSpace && (version === resolvedSpace.version || version === "0.1.0")) {
-          const archive = buildSpacePackageArchive(database, resolvedSpace.space, version);
+          const archive = await buildSpacePackageArchive(database, resolvedSpace.space, version);
           res.setHeader("Content-Type", "application/zip");
           res.setHeader("Content-Length", String(archive.buffer.length));
           res.setHeader("Content-Disposition", `attachment; filename="${safeFileBase}.zip"`);
@@ -729,7 +730,7 @@ export function createReleaseArtifactsAndExportsRouter(
                   const parsed = JSON.parse(manifestResult.content);
                   manifestName = parsed?.name;
                 } catch (err) {
-                  console.warn("[Packages] Malformed upstream manifest.json for '%s@%s':", name, version, err);
+                  logger.warn("[Packages] Malformed upstream manifest.json", { name, version, error: err });
                 }
               } else if (manifestResult.type === "mo") {
                 manifestName = parsePackageMo(manifestResult.content)?.name ?? undefined;
@@ -1005,7 +1006,7 @@ export function createReleaseArtifactsAndExportsRouter(
         }
         send(200, ManifestLensEngine.projectToPackageJson(resolvedManifest) as unknown as Record<string, unknown>);
       } catch (err: unknown) {
-        console.error("[PackagesRouter] Export/manifest error:", err);
+        logger.error("[PackagesRouter] Export/manifest error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export package metadata") });
       }
     },
@@ -1054,7 +1055,7 @@ export function createReleaseArtifactsAndExportsRouter(
         res.setHeader("Content-Length", nodeBuf.length);
         res.send(nodeBuf);
       } catch (err: unknown) {
-        console.error("[PackagesRouter] Export/manifest error:", err);
+        logger.error("[PackagesRouter] Export/manifest error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export package metadata") });
       }
     },
@@ -1115,7 +1116,7 @@ export function createReleaseArtifactsAndExportsRouter(
         res.setHeader("Content-Length", nodeBuf.length);
         res.send(nodeBuf);
       } catch (err: unknown) {
-        console.error("[PackagesRouter] Export/manifest error:", err);
+        logger.error("[PackagesRouter] Export/manifest error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export package metadata") });
       }
     },
@@ -1171,7 +1172,7 @@ export function createReleaseArtifactsAndExportsRouter(
         const okhJson = ManifestLensEngine.projectToOkhJson(resolvedManifest);
         send(200, okhJson as unknown as Record<string, unknown>);
       } catch (err: unknown) {
-        console.error("[PackagesRouter] Export/manifest error:", err);
+        logger.error("[PackagesRouter] Export/manifest error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export package metadata") });
       }
     },
@@ -1231,7 +1232,7 @@ export function createReleaseArtifactsAndExportsRouter(
         );
         send(200, dpJson as unknown as Record<string, unknown>);
       } catch (err: unknown) {
-        console.error("[PackagesRouter] Export/manifest error:", err);
+        logger.error("[PackagesRouter] Export/manifest error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export package metadata") });
       }
     },

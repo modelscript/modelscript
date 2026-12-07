@@ -21,7 +21,6 @@ import {
   PageWrapper,
   Subtitle,
   Title,
-  TwoFactorForm,
 } from "./login";
 
 export default function LoginPage() {
@@ -30,7 +29,7 @@ export default function LoginPage() {
   const hasOpenData = useFeatureFlag("public_open_data");
   const branding = useInstanceBranding();
   const [mode, setMode] = useState<LoginMode>("login");
-  const { login, complete2FALogin } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const emailParam = searchParams.get("email");
@@ -42,9 +41,6 @@ export default function LoginPage() {
   const [forgotError, setForgotError] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [tempToken, setTempToken] = useState("");
-  const [twoFactorCode, setTwoFactorCode] = useState("");
-  const [useBackupCode, setUseBackupCode] = useState(false);
   const [authConfig, setAuthConfig] = useState<{
     oidcEnabled?: boolean | undefined;
     airgapEnforced?: boolean | undefined;
@@ -98,39 +94,14 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      const res = await login(email, password);
-      if (res?.requires2FA && res.tempToken) {
-        setTempToken(res.tempToken);
-        setMode("2fa");
-        setTwoFactorCode("");
-      } else {
-        navigate(redirectTo);
-      }
+      await login(email, password);
+      navigate(redirectTo);
     } catch (err: unknown) {
       if (err && typeof err === "object" && "response" in err) {
         const axiosErr = err as { response?: { data?: { error?: string | undefined } | undefined } | undefined };
         setError(axiosErr.response?.data?.error || "Login failed");
       } else {
         setError("Login failed. Please try again.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handle2FASubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-    try {
-      await complete2FALogin(tempToken, twoFactorCode.trim());
-      navigate(redirectTo);
-    } catch (err: unknown) {
-      if (err && typeof err === "object" && "response" in err) {
-        const axiosErr = err as { response?: { data?: { error?: string | undefined } | undefined } | undefined };
-        setError(axiosErr.response?.data?.error || "Invalid verification code. Please try again.");
-      } else {
-        setError("Verification failed. Please check your code and try again.");
       }
     } finally {
       setLoading(false);
@@ -172,21 +143,11 @@ export default function LoginPage() {
             accentColor={branding.brandAccentColor}
           />
         </div>
-        <Title>
-          {mode === "login"
-            ? `Sign in to ${brandName}`
-            : mode === "2fa"
-              ? "Two-Factor Verification"
-              : "Reset your password"}
-        </Title>
+        <Title>{mode === "login" ? `Sign in to ${brandName}` : "Reset your password"}</Title>
         <Subtitle>
           {mode === "login"
             ? branding.instanceTagline || "The Federated Scientific & Engineering Network"
-            : mode === "2fa"
-              ? useBackupCode
-                ? "Enter one of your 8-character single-use recovery backup codes."
-                : "Enter the 6-digit verification code from your authenticator app."
-              : "Enter your registered email and we'll send you a password reset link."}
+            : "Enter your registered email and we'll send you a password reset link."}
         </Subtitle>
 
         {mode === "login" ? (
@@ -255,23 +216,6 @@ export default function LoginPage() {
               </>
             )}
           </>
-        ) : mode === "2fa" ? (
-          <TwoFactorForm
-            twoFactorCode={twoFactorCode}
-            setTwoFactorCode={setTwoFactorCode}
-            useBackupCode={useBackupCode}
-            setUseBackupCode={setUseBackupCode}
-            error={error}
-            setError={setError}
-            loading={loading}
-            onSubmit={handle2FASubmit}
-            onBackToLogin={() => {
-              setMode("login");
-              setTempToken("");
-              setTwoFactorCode("");
-              setError("");
-            }}
-          />
         ) : (
           <ForgotPasswordForm
             forgotEmail={forgotEmail}

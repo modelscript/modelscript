@@ -6,11 +6,20 @@ import fs from "fs";
 import * as maxmind from "maxmind";
 import net from "node:net";
 import path from "path";
+import { logger } from "../util/logger.js";
 
 const ISO_COUNTRY_RE = /^[A-Z]{2}$/;
 const ISO_REGION_RE = /^[A-Z0-9]{1,6}$/;
 const BOT_UA_RE =
-  /\b(bot|spider|crawl|slurp|headlesschrome|lighthouse|ahrefs|semrush|python-requests|curl\/|wget\/|gptbot|claudebot|bytespider|bingpreview|facebookexternalhit|discordbot|twitterbot)\b/i;
+  /\b(bot|spider|crawl|slurp|headlesschrome|lighthouse|ahrefs|semrush|gptbot|claudebot|oai-searchbot|perplexitybot|bytespider|bingpreview|facebookexternalhit|discordbot|twitterbot|googlebot|bingbot|duckduckbot|applebot|yandex|baidu|ia_archiver)\b/i;
+const AUTOMATED_UA_RE =
+  /\b(curl|wget|python-requests|python-urllib|go-http-client|axios|node-fetch|undici|httpie|okhttp|libwww-perl|github-actions)\b|java\//i;
+
+const MAX_SEEN_DIGESTS = 250_000;
+const EVICT_DIGEST_BATCH = 25_000;
+const DEFAULT_SELF_HOSTS = new Set(["modelscript.org", "modelscript.net"]);
+
+export type TrafficClass = "human" | "bot" | "automated";
 
 class LocationService {
   private cityReader: maxmind.Reader<maxmind.CityResponse> | null = null;
@@ -31,12 +40,12 @@ class LocationService {
     try {
       if (fs.existsSync(dbPath)) {
         this.cityReader = await maxmind.open<maxmind.CityResponse>(dbPath);
-        console.log(`[LocationService] Loaded GeoLite2/DB-IP City database from ${dbPath}`);
+        logger.info(`[LocationService] Loaded GeoLite2/DB-IP City database from ${dbPath}`);
       } else {
-        console.warn(`[LocationService] GeoLite2 City database not found at ${dbPath}. IP Geolocation is disabled.`);
+        logger.warn(`[LocationService] GeoLite2 City database not found at ${dbPath}. IP Geolocation is disabled.`);
       }
     } catch {
-      console.error(`[LocationService] Failed to load GeoLite2 City database.`);
+      logger.error(`[LocationService] Failed to load GeoLite2 City database.`);
     }
 
     this.isInitialized = true;
@@ -324,21 +333,85 @@ class LocationService {
     return {};
   }
 
+  public classifyTrafficUserAgent(userAgent?: string | null): TrafficClass {
+    if (!userAgent) return "human";
+    if (BOT_UA_RE.test(userAgent)) return "bot";
+    if (AUTOMATED_UA_RE.test(userAgent)) return "automated";
+    return "human";
+  }
+
   public isBotUserAgent(userAgent?: string | null): boolean {
-    if (!userAgent) return false;
-    return BOT_UA_RE.test(userAgent);
+    return this.classifyTrafficUserAgent(userAgent) !== "human";
+  }
+
+  /**
+   * Normalizes an HTTP Referer / document.referrer URL to its bare lowercase hostname
+   * (stripping paths, query strings, credentials, and `www.`). Rejects IP literals,
+   * localhost, non-HTTP(S) schemes, and self-referrals.
+   */
+  public normalizeReferrerHost(rawReferrer?: string | null, selfHosts?: string[]): string | null {
+    if (!rawReferrer || typeof rawReferrer !== "string") return null;
+    const trimmed = rawReferrer.trim();
+    if (!trimmed) return null;
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return null;
+    }
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+
+    let host = parsed.hostname.trim().toLowerCase().replace(/\.+$/, "");
+    if (!host) return null;
+    if (host.startsWith("www.")) {
+      host = host.slice(4);
+    }
+    if (!host || host === "localhost" || host.endsWith(".localhost") || net.isIP(host) !== 0) {
+      return null;
+    }
+
+    if (DEFAULT_SELF_HOSTS.has(host)) {
+      return null;
+    }
+    if (selfHosts) {
+      for (const selfHost of selfHosts) {
+        const normSelf = selfHost
+          .trim()
+          .toLowerCase()
+          .replace(/^www\./, "")
+          .replace(/\.+$/, "");
+        if (normSelf && host === normSelf) {
+          return null;
+        }
+      }
+    }
+
+    return host.slice(0, 128);
   }
 
   /**
    * Privacy-preserving ephemeral deduplication using a daily rotating HMAC salt in RAM.
    * Returns true if this is the first time the visitor hit `scopeKey` today.
+   * Uses bounded oldest-entry eviction above MAX_SEEN_DIGESTS without rotating the daily salt
+   * mid-day so high-traffic days never reset deduplication.
    */
   public checkAndMarkUniqueHit(req: Request, scopeKey: string): boolean {
     const today = new Date().toISOString().slice(0, 10);
-    if (this.dailySaltDate !== today || this.seenDigests.size > 100_000) {
+    if (this.dailySaltDate !== today) {
       this.dailySaltDate = today;
       this.dailySalt = crypto.randomBytes(32);
       this.seenDigests.clear();
+    } else if (this.seenDigests.size >= MAX_SEEN_DIGESTS) {
+      let evicted = 0;
+      for (const key of this.seenDigests) {
+        this.seenDigests.delete(key);
+        evicted += 1;
+        if (evicted >= EVICT_DIGEST_BATCH) break;
+      }
     }
 
     const ip = this.extractIp(req);

@@ -10,6 +10,7 @@ import {
 } from "@modelscript/plcopen";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const PlcopenCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
@@ -128,8 +129,10 @@ export const PlcopenCommand: CommandModule<Record<string, unknown>, Record<strin
         }
 
         default:
-          console.error(`Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

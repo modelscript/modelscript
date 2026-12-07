@@ -7,6 +7,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { resolveComputeActor } from "../../services/compute-job-lifecycle.js";
 import { listComputeProfiles } from "../../services/hpc/compute-profiles.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 
 const COMPUTE_PROFILE_SCHEMA = {
@@ -33,16 +34,16 @@ const COMPUTE_PROFILE_SCHEMA = {
 export function createBillingAndProfilesRouter(database?: LibraryDatabase): Router {
   const router = express.Router();
 
-  // ── 1. GET /api/v1/cloud/profiles ──
+  // ── 1. GET /api/v1/hpc/profiles (and /cloud/profiles) ──
   // List all available compute profiles with hardware specs & credit rates
   registerTypedRoute(
     router,
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cloud/profiles",
+      path: ["/hpc/profiles", "/cloud/profiles"],
       summary: "List available cloud compute profiles",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       responses: {
         200: {
           description: "Available compute profiles",
@@ -62,16 +63,16 @@ export function createBillingAndProfilesRouter(database?: LibraryDatabase): Rout
     },
   );
 
-  // ── 2. GET /api/v1/cloud/balance ──
+  // ── 2. GET /api/v1/hpc/balance (and /cloud/balance) ──
   // Fetch current user wallet balance and quota status
   registerTypedRoute(
     router,
     {
       method: "get",
       mountPath: "/api/v1",
-      path: "/cloud/balance",
+      path: ["/hpc/balance", "/cloud/balance"],
       summary: "Get current user cloud credit balance and quota summary",
-      tags: ["cloud"],
+      tags: ["cloud", "hpc"],
       security: AUTH_SECURITY,
       responses: {
         200: {
@@ -113,7 +114,7 @@ export function createBillingAndProfilesRouter(database?: LibraryDatabase): Rout
           totalGpuSeconds: summary.totalGpuSeconds,
         });
       } catch (err: unknown) {
-        console.error("[CloudRouter] GET /cloud/quota error:", err);
+        logger.error("[CloudRouter] GET /cloud/quota error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to load compute quota") });
       }
     },

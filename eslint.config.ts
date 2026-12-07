@@ -236,6 +236,14 @@ export default defineConfig([
       "no-empty": "error",
     },
   },
+  // Enforce structured logging via apps/api/src/util/logger.ts across apps/api/src
+  {
+    files: ["apps/api/src/**/*.ts"],
+    ignores: ["apps/api/src/util/logger.ts"],
+    rules: {
+      "no-console": "error",
+    },
+  },
   {
     files: ["packages/**/*.{ts,tsx}", "languages/**/*.{ts,tsx}", "apps/**/*.{ts,tsx}"],
     rules: {

@@ -5,9 +5,9 @@ import MsIcon from "./MsIcon.vue";
 
 const proof = [
   { value: "0–3", label: "Deterministic CI exit codes" },
-  { value: "100k+", label: "Cases per sharded sweep" },
+  { value: "100k+", label: "Cases & RLVR rollouts per sweep" },
+  { value: "22", label: "Cross-domain theory oracles" },
   { value: "13/13", label: "Air-gap self-test invariants" },
-  { value: "SARIF", label: "Evidence for code scanning" },
 ];
 </script>
 
@@ -15,11 +15,13 @@ const proof = [
   <section class="ent-hero" aria-labelledby="ent-hero-title">
     <div class="ent-hero-backdrop" aria-hidden="true" />
     <div class="ms-container ent-hero-inner">
-      <span class="ms-eyebrow">ModelScript Enterprise</span>
-      <h1 id="ent-hero-title" class="ent-hero-title">Verification infrastructure for regulated engineering</h1>
+      <span class="ms-eyebrow">ModelScript Enterprise &amp; Sovereign AI</span>
+      <h1 id="ent-hero-title" class="ent-hero-title">
+        Verification &amp; sovereign Physical AI for regulated engineering
+      </h1>
       <p class="ent-hero-lead">
-        Gate every model change in CI, fan out 100k-case simulation sweeps on your own cluster, and produce signed,
-        auditable evidence without data leaving your network.
+        Gate every model change in CI, fan out 100k-case simulation sweeps, and train proprietary Physical AI models on
+        decades of internal archives—without a single byte leaving your enclave.
       </p>
       <div class="ent-hero-actions">
         <a class="ms-btn ms-btn-brand" href="/contact">

@@ -179,8 +179,8 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
   sysml2: [
     {
       id: "smt-thermal-violation",
-      title: "SMT requirement falsification (ThermalSafetyReq)",
-      description: "Injects peakCellTempK = 355.0 K violating require constraint <= 333.15 K (S5009)",
+      title: "SMT requirement falsification (WindingThermalReq)",
+      description: "Injects peakWindingTempC = 148.0 C violating require constraint <= 130.0 C (S5009)",
       category: "physics",
       code: "S5009",
       anchor: {
@@ -189,13 +189,13 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet:
-          "  part def OverheatedPack :> BatteryPack { attribute :>> peakCellTempK = 355.0; }\n  part overheatedPack : OverheatedPack;\n  satisfy ThermalSafetyReq by overheatedPack;\n",
+          "  part def OverheatedActuator :> SmartActuatorSystem { attribute :>> peakWindingTempC = 148.0; }\n  part overheatedActuator : OverheatedActuator;\n  satisfy WindingThermalReq by overheatedActuator;\n",
       },
     },
     {
       id: "broken-connection",
       title: "Incompatible port connection types",
-      description: "Connects incompatible DcBusPort and CoolantPort interfaces (S3002)",
+      description: "Connects incompatible CanFdPort and ThermalPort interfaces (S3002)",
       category: "topology",
       code: "S3002",
       anchor: {
@@ -204,7 +204,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet:
-          "  part def FaultyHarness { part p1 : BatteryPack; part p2 : ThermalManagementUnit; connection badBus connect p1.dcOut to p2.coolantOut; }\n",
+          "  part def FaultyActuatorHarness { part p1 : VlaPolicyHost; part p2 : PmsmJointDrive; connection badBus connect p1.canOut to p2.thermalOut; }\n",
       },
     },
     {
@@ -710,6 +710,22 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         fallbackRegex: /<\/schematic>/,
         snippet:
           '        <User classid="UserCmp" defn="master:resistor" id="R_NEG_FAULT" x="580" y="90" orient="0">\n          <param name="Name" value="NegResistorFault"/>\n          <param name="R" value="-5.0"/>\n        </User>\n',
+      },
+    },
+    {
+      id: "fortran-udm-hardcoded-delt",
+      title: "Fortran UDM hardcoded EMT timestep",
+      description: "Injects inline Fortran UDM using 50e-6 instead of DELT (CIGRE TB 825 / M6070)",
+      category: "semantic",
+      code: "M6070",
+      anchor: {
+        cstNodeTypes: ["element"],
+        cstNodeTextPattern: /<\/definitions>/,
+        occurrence: "first",
+        position: "before-close",
+        fallbackRegex: /<\/definitions>/,
+        snippet:
+          '    <definition name="Palmyra_Faulty_VSG" type="module">\n      <script>\n        <segment name="Fortran"><![CDATA[\n          REAL DT_FIXED\n          DT_FIXED = 50.0e-6\n        ]]></segment>\n      </script>\n    </definition>\n',
       },
     },
   ],
@@ -1307,8 +1323,9 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "semantic",
       code: "DNP2001",
       anchor: {
-        position: "after",
-        snippet: "\n<OutstationAddress>70000</OutstationAddress>",
+        fallbackRegex: /<outstationAddress>\d+<\/outstationAddress>/,
+        position: "replace-match",
+        snippet: "<outstationAddress>70000</outstationAddress>",
       },
     },
     {
@@ -1318,8 +1335,9 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "semantic",
       code: "DNP1001",
       anchor: {
-        position: "after",
-        snippet: '\n<AnalogInput index="0" name="AI_BUS_KV"/><AnalogInput index="0" name="DUP_AI_0"/>',
+        fallbackRegex: /<\/dnp3DeviceProfile>/,
+        position: "before",
+        snippet: '  <analogInput index="0" name="DUP_AI_0"/>\n',
       },
     },
     {
@@ -1329,8 +1347,9 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "physics",
       code: "DNP3001",
       anchor: {
-        position: "after",
-        snippet: '\n<AnalogInput index="2" name="FAULT_FREQ_HZ" deadband="-0.25"/>',
+        fallbackRegex: /<\/dnp3DeviceProfile>/,
+        position: "before",
+        snippet: '  <analogInput index="2" name="FAULT_FREQ_HZ" deadband="-0.25"/>\n',
       },
     },
     {
@@ -1340,8 +1359,9 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "physics",
       code: "DNP4001",
       anchor: {
-        position: "after",
-        snippet: '\n<AnalogInput index="3" name="INV_LIMIT_AI" min="100" max="10"/>',
+        fallbackRegex: /<\/dnp3DeviceProfile>/,
+        position: "before",
+        snippet: '  <analogInput index="3" name="INV_LIMIT_AI" min="100" max="10"/>\n',
       },
     },
   ],

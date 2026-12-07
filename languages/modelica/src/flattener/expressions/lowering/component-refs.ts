@@ -1143,6 +1143,25 @@ export function lowerComponentRefCSTExpression(
         }
         let candidate = resolveScopedName(joined, prefix, dae, state.innerOuterComponents, true);
         if (
+          dae.classKind !== "function" &&
+          !joined.includes(".") &&
+          prefix &&
+          dae.getVarIdxByName(candidate) < 0 &&
+          !dae.hasArrayElements(candidate) &&
+          !getNamedArrayShape(dae, candidate) &&
+          state.scopeDeclaredNames
+        ) {
+          let p: string | null = prefix;
+          while (p !== null) {
+            const baseP = stripArraySubscripts(p);
+            if (state.scopeDeclaredNames.get(p)?.has(joined) || state.scopeDeclaredNames.get(baseP)?.has(joined)) {
+              candidate = p ? `${p}.${joined}` : joined;
+              break;
+            }
+            p = p.includes(".") ? p.split(".").slice(0, -1).join(".") : p === "" ? null : "";
+          }
+        }
+        if (
           (rawParts.length >= 2 || (flattener?.activeLoopVars && flattener.activeLoopVars.size > 0)) &&
           rawParts.some((p) => p.hasSubscripts) &&
           dae.getVarIdxByName(candidate) < 0
@@ -1200,8 +1219,14 @@ export function lowerComponentRefCSTExpression(
         // emit `ExprKind.Subscript(Name("set1.expr"), [Name("set1.firstActiveIndex")])` so type
         // inference (`inferArenaExprShapeAndType`) and runtime evaluation resolve the element type
         // from `${base}[1]` rather than falling back to Real.
+        const hasDynamicRangeInFn =
+          dae.classKind === "function" &&
+          !isAssignmentLhs &&
+          rawParts.length > 0 &&
+          rawParts[rawParts.length - 1]!.hasSubscripts &&
+          rawParts[rawParts.length - 1]!.subscripts.some((s) => s.text.includes(":"));
         if (
-          dae.classKind !== "function" &&
+          (dae.classKind !== "function" || hasDynamicRangeInFn) &&
           !(flattener?.activeLoopVars && flattener.activeLoopVars.size > 0) &&
           dae.getVarIdxByName(candidate) < 0 &&
           rawParts.length > 0 &&
@@ -1230,7 +1255,9 @@ export function lowerComponentRefCSTExpression(
           const baseVarIdx = dae.getVarIdxByName(baseCandidate);
           if (
             dae.hasArrayElements(baseCandidate) ||
-            (baseVarIdx >= 0 && (dae.getVarShape(baseVarIdx)?.length ?? 0) > 0) ||
+            (baseVarIdx >= 0 &&
+              ((dae.getVarShape(baseVarIdx)?.length ?? 0) > 0 ||
+                (dae.getVarShapeExprs?.(baseVarIdx)?.length ?? 0) > 0)) ||
             (baseNamedShape && baseNamedShape.length > 0)
           ) {
             const subExprs: number[] = [];
@@ -1461,34 +1488,57 @@ export function lowerComponentRefCSTExpression(
               : dae.addRealLiteral(constRes.value);
           }
         }
-        if (vIdx < 0 && parts.length >= 2 && db) {
+        if (vIdx < 0 && !isAssignmentLhs && !candidate.includes("[") && dae.classKind !== "function") {
+          const reIdx = dae.getVarIdxByName(`${candidate}.re`);
+          const imIdx = dae.getVarIdxByName(`${candidate}.im`);
+          if (
+            reIdx >= 0 &&
+            imIdx >= 0 &&
+            dae.getVarVariability(reIdx) === Variability.Constant &&
+            dae.getVarVariability(imIdx) === Variability.Constant
+          ) {
+            const reExpr = dae.getVarExpression(reIdx);
+            const imExpr = dae.getVarExpression(imIdx);
+            if (reExpr !== undefined && reExpr >= 0 && imExpr !== undefined && imExpr >= 0) {
+              const reVal = evalDaeExpr(reExpr, dae);
+              const imVal = evalDaeExpr(imExpr, dae);
+              if (typeof reVal === "number" && typeof imVal === "number") {
+                return dae.addCallExpr("Complex", [dae.addRealLiteral(reVal), dae.addRealLiteral(imVal)]);
+              }
+            }
+          }
+        }
+        const navParts =
+          parts.length === 1 && !parts[0]!.includes("[") && joined.includes(".") ? joined.split(".") : parts;
+        if (vIdx < 0 && navParts.length >= 2 && db) {
           const curClsId =
             flattener?.currentClassId ?? flattener?.currentFlatteningFunctionId ?? flattener?.currentRootClassId;
           const isLocalComp = (() => {
             const pfx0Base = prefix ? `${prefix}.${parts[0]}` : parts[0]!;
             const prefixSet = getVarPrefixSet(dae);
-            if (prefixSet.has(candidate) || prefixSet.has(pfx0Base)) return true;
+            if (prefixSet.has(candidate) || (navParts === parts && prefixSet.has(pfx0Base))) return true;
             if (curClsId && db.childrenOf(curClsId).some((c) => c.kind === "Component" && c.name === parts[0])) {
               return true;
             }
             return false;
           })();
-          const pkgRedeclForClass = !isLocalComp
-            ? findLastItem(
-                getModArgs(flattener?.currentParentMods),
-                (a) =>
-                  !a.isBreak &&
-                  a.name === parts[0] &&
-                  Boolean(
-                    (a.isRedeclaration || a.isRedeclare || a.redeclaredTypeSpecifier) && a.redeclaredTypeSpecifier,
-                  ),
-              )
-            : null;
+          const pkgRedeclForClass =
+            !isLocalComp && navParts === parts
+              ? findLastItem(
+                  getModArgs(flattener?.currentParentMods),
+                  (a) =>
+                    !a.isBreak &&
+                    a.name === parts[0] &&
+                    Boolean(
+                      (a.isRedeclaration || a.isRedeclare || a.redeclaredTypeSpecifier) && a.redeclaredTypeSpecifier,
+                    ),
+                )
+              : null;
           const firstPart = pkgRedeclForClass?.redeclaredTypeSpecifier
             ? stripLeadingDots(String(pkgRedeclForClass.redeclaredTypeSpecifier))
-            : imports && imports.has(parts[0]!)
+            : navParts === parts && imports && imports.has(parts[0]!)
               ? imports.get(parts[0]!)!
-              : parts[0]!;
+              : navParts[0]!;
           const pkgLookupScopeId = pkgRedeclForClass?.evaluationScopeId ?? pkgRedeclForClass?.ownerClassId ?? curClsId;
           const isBuiltinTypePrefix =
             firstPart === "Boolean" || firstPart === "Real" || firstPart === "Integer" || firstPart === "String";
@@ -1572,15 +1622,15 @@ export function lowerComponentRefCSTExpression(
               return -1;
             }
             let currSym: SymbolEntry | null = pkgOrClass;
-            for (let pi = 1; pi < parts.length; pi++) {
+            for (let pi = 1; pi < navParts.length; pi++) {
               if (!currSym) break;
-              let child: SymbolEntry | undefined = db.childrenOf(currSym.id).find((c) => c.name === parts[pi]);
+              let child: SymbolEntry | undefined = db.childrenOf(currSym.id).find((c) => c.name === navParts[pi]);
               if (!child) {
                 const instComps = db.query<SymbolId[]>("instantiate", currSym.id);
                 if (instComps) {
                   for (const cid of instComps) {
                     const cEntry = db.symbol(cid);
-                    if (cEntry && cEntry.name === parts[pi]) {
+                    if (cEntry && cEntry.name === navParts[pi]) {
                       child = cEntry;
                       break;
                     }
@@ -1652,12 +1702,12 @@ export function lowerComponentRefCSTExpression(
                   const variability = db.query<string | null>("variability", child.id);
                   if (variability !== "constant") {
                     if (
-                      parts.length > pi + 1 &&
+                      navParts.length > pi + 1 &&
                       dae.diagnostics.some((d) => d.code === ModelicaErrorCode.PACKAGE_VARIABLE_NOT_CONSTANT.code)
                     ) {
                       return -1;
                     }
-                    const basePkgName = parts.slice(0, pi).join(".");
+                    const basePkgName = navParts.slice(0, pi).join(".");
                     let pkgName = basePkgName;
                     if (flattener?.currentRootClassId) {
                       const rootSym = db.symbol(flattener.currentRootClassId);
@@ -1675,18 +1725,18 @@ export function lowerComponentRefCSTExpression(
                         d.message.includes(`in package ${pkgName}`),
                     );
                     if (!hasPkgDiag) {
-                      const repeatCount = parts.length > pi + 1 ? 2 : 1;
+                      const repeatCount = navParts.length > pi + 1 ? 2 : 1;
                       for (let rep = 0; rep < repeatCount; rep++) {
                         dae.diagnostics.push({
                           severity: "error",
                           code: ModelicaErrorCode.PACKAGE_VARIABLE_NOT_CONSTANT.code,
-                          message: `Variable ${parts.slice(0, pi + 1).join(".")} in package ${pkgName} is not constant.`,
+                          message: `Variable ${navParts.slice(0, pi + 1).join(".")} in package ${pkgName} is not constant.`,
                         });
-                        for (let rem = pi + 1; rem < parts.length; rem++) {
+                        for (let rem = pi + 1; rem < navParts.length; rem++) {
                           dae.diagnostics.push({
                             severity: "error",
                             code: ModelicaErrorCode.PACKAGE_VARIABLE_NOT_CONSTANT.code,
-                            message: `Variable ${parts.slice(0, rem + 1).join(".")} in package ${pkgName} is not constant.`,
+                            message: `Variable ${navParts.slice(0, rem + 1).join(".")} in package ${pkgName} is not constant.`,
                           });
                         }
                       }
@@ -1705,7 +1755,7 @@ export function lowerComponentRefCSTExpression(
                     });
                     return -1;
                   }
-                  if (pi === parts.length - 1) {
+                  if (pi === navParts.length - 1) {
                     const typeSpec = db.query<string | null>("typeSpecifier", child.id);
                     if (typeSpec) {
                       const recSym = db
@@ -1836,7 +1886,7 @@ export function lowerComponentRefCSTExpression(
                 currSym = child;
               } else {
                 const curScope = db.query<ScopeDataLike | null>("scopeData", db.baseOf(currSym.id) ?? currSym.id);
-                const part = parts[pi]!;
+                const part = navParts[pi]!;
                 const isImportedInCur =
                   Boolean(curScope?.qualifiedImports?.[part]) ||
                   Boolean(curScope?.compoundImports?.some((ci) => ci.names.includes(part))) ||

@@ -22,6 +22,7 @@ import {
 } from "@modelscript/sysml2";
 import { randomUUID } from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
+import { logger } from "../util/logger.js";
 
 export const OMG_SYSML2_CONTEXT = "https://www.omg.org/spec/SysML/20240201/context.jsonld";
 
@@ -202,11 +203,11 @@ export class SysML2OmgService {
             this.projectOwners.set(row.project_id, Number(row.owner_id));
           }
         } catch (ownerErr) {
-          console.warn("[SysML2OmgService] Could not load project owners from database:", ownerErr);
+          logger.warn("[SysML2OmgService] Could not load project owners from database", { error: ownerErr });
         }
       }
     } catch (err) {
-      console.warn("[SysML2OmgService] Could not load from database:", err);
+      logger.warn("[SysML2OmgService] Could not load from database", { error: err });
     }
   }
 
@@ -225,7 +226,7 @@ export class SysML2OmgService {
           )
           .run(projectId, ownerId);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not persist project owner to database:", err);
+        logger.warn("[SysML2OmgService] Could not persist project owner to database", { error: err });
       }
     }
   }
@@ -247,7 +248,7 @@ export class SysML2OmgService {
           return ownerId;
         }
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not read project owner from database:", err);
+        logger.warn("[SysML2OmgService] Could not read project owner from database", { error: err });
       }
     }
     return undefined;
@@ -262,7 +263,7 @@ export class SysML2OmgService {
       try {
         this.db.db.prepare("DELETE FROM sysml2_project_owners WHERE project_id = ?").run(projectId);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not delete project owner from database:", err);
+        logger.warn("[SysML2OmgService] Could not delete project owner from database", { error: err });
       }
     }
   }
@@ -334,7 +335,7 @@ export class SysML2OmgService {
         this.db.saveSysml2Branch(defaultBranch);
         this.db.saveSysml2Commit(initialCommit);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not persist project to database:", err);
+        logger.warn("[SysML2OmgService] Could not persist project to database", { error: err });
       }
     }
 
@@ -361,7 +362,7 @@ export class SysML2OmgService {
       try {
         this.db.deleteSysml2Project(projectId);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not delete project from database:", err);
+        logger.warn("[SysML2OmgService] Could not delete project from database", { error: err });
       }
     }
 
@@ -416,7 +417,7 @@ export class SysML2OmgService {
       try {
         this.db.saveSysml2Branch(branch);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not persist branch to database:", err);
+        logger.warn("[SysML2OmgService] Could not persist branch to database", { error: err });
       }
     }
 
@@ -446,7 +447,7 @@ export class SysML2OmgService {
       try {
         this.db.deleteSysml2Branch(projectId, target["@id"]);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not delete branch from database:", err);
+        logger.warn("[SysML2OmgService] Could not delete branch from database", { error: err });
       }
     }
 
@@ -501,7 +502,7 @@ export class SysML2OmgService {
       try {
         this.db.saveSysml2Tag(tag);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not persist tag to database:", err);
+        logger.warn("[SysML2OmgService] Could not persist tag to database", { error: err });
       }
     }
 
@@ -590,7 +591,7 @@ export class SysML2OmgService {
         }
         this.db.saveSysml2Project(project);
       } catch (err) {
-        console.warn("[SysML2OmgService] Could not persist commit to database:", err);
+        logger.warn("[SysML2OmgService] Could not persist commit to database", { error: err });
       }
     }
 

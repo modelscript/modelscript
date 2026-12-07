@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ApiTokenRecord } from "../../database.js";
-import { decryptTotpSecret, encryptTotpSecret } from "../../util/totp.js";
 import type { UserRow } from "../types.js";
 import { BaseRepository } from "./base.js";
 
@@ -149,97 +148,47 @@ export class UserRepository extends BaseRepository {
     return res?.password_hash;
   }
 
-  // ── Two-Factor Authentication (TOTP & Backup Codes) ──────────────
+  // ── Two-Factor Authentication (Removed Across All Editions) ──────
 
-  setPendingTotpSecret(userId: number, secret: string, expiresAt: number): void {
-    const encrypted = encryptTotpSecret(secret);
-    this.run(
-      `INSERT OR REPLACE INTO pending_totp_secrets (user_id, secret, expires_at) VALUES (?, ?, ?)`,
-      userId,
-      encrypted,
-      expiresAt,
-    );
+  setPendingTotpSecret(_userId: number, _secret: string, _expiresAt: number): void {
+    throw new Error("TOTP two-factor authentication has been removed across all editions.");
   }
 
-  getPendingTotpSecret(userId: number): string | undefined {
-    const row = this.get<{ secret: string; expires_at: number }>(
-      `SELECT secret, expires_at FROM pending_totp_secrets WHERE user_id = ?`,
-      userId,
-    );
-    if (!row) return undefined;
-    if (row.expires_at < Date.now()) {
-      this.deletePendingTotpSecret(userId);
-      return undefined;
-    }
-    try {
-      return decryptTotpSecret(row.secret);
-    } catch {
-      return row.secret;
-    }
+  getPendingTotpSecret(_userId: number): string | undefined {
+    return undefined;
   }
 
-  deletePendingTotpSecret(userId: number): void {
-    this.run(`DELETE FROM pending_totp_secrets WHERE user_id = ?`, userId);
+  deletePendingTotpSecret(_userId: number): void {
+    // pending_totp_secrets table removed in migration 0008
   }
 
-  enableUser2FA(userId: number, secret: string, hashedBackupCodes: string[]): void {
-    const encrypted = encryptTotpSecret(secret);
-    this.run(
-      `UPDATE users SET totp_secret = ?, totp_enabled = 1, backup_codes = ? WHERE id = ?`,
-      encrypted,
-      JSON.stringify(hashedBackupCodes),
-      userId,
-    );
-    this.deletePendingTotpSecret(userId);
+  enableUser2FA(_userId: number, _secret: string, _hashedBackupCodes: string[]): void {
+    throw new Error("TOTP two-factor authentication has been removed across all editions.");
   }
 
   disableUser2FA(userId: number): void {
     this.run(`UPDATE users SET totp_secret = NULL, totp_enabled = 0, backup_codes = '[]' WHERE id = ?`, userId);
-    this.deletePendingTotpSecret(userId);
   }
 
-  setUserBackupCodes(userId: number, hashedBackupCodes: string[]): void {
-    this.run(`UPDATE users SET backup_codes = ? WHERE id = ?`, JSON.stringify(hashedBackupCodes), userId);
+  setUserBackupCodes(_userId: number, _hashedBackupCodes: string[]): void {
+    throw new Error("TOTP two-factor authentication has been removed across all editions.");
   }
 
-  getRemainingBackupCodeCount(userId: number): number {
-    const state = this.getUser2FAState(userId);
-    return state?.backup_codes?.length ?? 0;
+  getRemainingBackupCodeCount(_userId: number): number {
+    return 0;
   }
 
-  getUser2FAState(userId: number):
+  getUser2FAState(_userId: number):
     | {
         totp_enabled: number;
         totp_secret: string | null;
         backup_codes: string[];
       }
     | undefined {
-    const row = this.get<{
-      totp_enabled?: number | undefined;
-      totp_secret?: string | null | undefined;
-      backup_codes?: string | undefined;
-    }>(`SELECT totp_enabled, totp_secret, backup_codes FROM users WHERE id = ?`, userId);
-    if (!row) return undefined;
-    let backupCodes: string[] = [];
-    try {
-      if (row.backup_codes) {
-        backupCodes = JSON.parse(row.backup_codes) as string[];
-      }
-    } catch {
-      backupCodes = [];
-    }
-    let plainSecret: string | null = row.totp_secret ?? null;
-    if (plainSecret) {
-      try {
-        plainSecret = decryptTotpSecret(plainSecret);
-      } catch {
-        // Fallback to raw value if decryption fails
-      }
-    }
     return {
-      totp_enabled: row.totp_enabled ?? 0,
-      totp_secret: plainSecret,
-      backup_codes: Array.isArray(backupCodes) ? backupCodes : [],
+      totp_enabled: 0,
+      totp_secret: null,
+      backup_codes: [],
     };
   }
 

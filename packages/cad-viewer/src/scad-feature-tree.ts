@@ -22,6 +22,7 @@ export interface CadFeatureNode {
   readonly startOffset: number;
   readonly opOffset: number;
   readonly modifier: ScadModifierChar | null;
+  readonly suppressed?: boolean | undefined;
   readonly children: CadFeatureNode[];
 }
 

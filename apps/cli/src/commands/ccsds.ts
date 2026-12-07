@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 
+import { CliError } from "../util/cli-error.js";
 import { normalizeDomainAction, resolveOutputFormat, resolveOutputPath } from "../util/cli-options.js";
 import {
   formatLintSeverity,
@@ -271,8 +272,10 @@ export const CcsdsCommand: CommandModule<Record<string, unknown>, Record<string,
         }
 
         default:
-          console.error(`Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

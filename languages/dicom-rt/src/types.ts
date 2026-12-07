@@ -32,6 +32,7 @@ export interface RtRoiStructure {
   roiNumber: number;
   name: string;
   interpretedType: RoiInterpretedType;
+  fmaId?: string | undefined;
   color?: [number, number, number] | undefined;
   volumeCc: number;
   contours: RtContourSlice[];
@@ -95,6 +96,18 @@ export interface RtRoiDvh {
   range?: DicomRtSourceRange | undefined;
 }
 
+export interface RtDoseGrid {
+  rows: number;
+  columns: number;
+  numberOfFrames: number;
+  pixelSpacingMm: [number, number];
+  imagePositionPatientMm: [number, number, number];
+  imageOrientationPatient: [number, number, number, number, number, number];
+  gridFrameOffsetVectorMm: number[];
+  doseGridScalingGy: number;
+  valuesGy: Float32Array;
+}
+
 export interface DicomRtDocument {
   planId: string;
   planLabel: string;
@@ -107,6 +120,7 @@ export interface DicomRtDocument {
   structures: RtRoiStructure[];
   beams: RtBeam[];
   dvhs: RtRoiDvh[];
+  doseGrid?: RtDoseGrid | undefined;
   uri?: string | undefined;
   range?: DicomRtSourceRange | undefined;
 }

@@ -7,6 +7,7 @@ import { type Distribution, type RandomVariable, runMonteCarloArena, runWasmSimu
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { NodeFileSystem } from "../util/filesystem.js";
 
 const require = createRequire(import.meta.url);
@@ -89,8 +90,10 @@ export const MC: CommandModule<{}, McArgs> = {
     for (const p of args.paths) await context.addLibrary(p);
     const arena = context.flattenArena(args.name);
     if (!arena) {
-      console.error(`'${args.name}' not found or had flattening errors.`);
-      process.exit(1);
+      throw new CliError(`'${args.name}' not found or had flattening errors.`, {
+        exitCode: 1,
+        code: "FLATTEN_FAILED",
+      });
     }
 
     const exp = arena.experiment;
@@ -183,8 +186,10 @@ export const MC: CommandModule<{}, McArgs> = {
       const compileResult = await compileToWasm(wasmSource.wasmC, modelIdentifier, wasmSource.exportedFunctions);
 
       if (!compileResult.success || !compileResult.wasm || !compileResult.jsGlue) {
-        console.error(`WASM compilation failed: ${compileResult.message}`);
-        process.exit(1);
+        throw new CliError(`WASM compilation failed: ${compileResult.message}`, {
+          exitCode: 1,
+          code: "WASM_BUILD_FAILED",
+        });
       }
 
       const scalarVars = fmuResult.scalarVariables.map((sv) => ({

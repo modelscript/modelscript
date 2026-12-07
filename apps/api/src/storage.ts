@@ -1,19 +1,276 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import semver from "semver";
+import yauzl from "yauzl";
+import yazl from "yazl";
+import { logger } from "./util/logger.js";
 
-const execFileAsync = promisify(execFile);
 const MAX_CHECKED_COMPANIONS = 2_000;
 const DEFAULT_STORAGE_CACHE_MAX_BYTES = 1024 * 1024 * 1024; // 1 GiB
 const SAFE_VERSION_REGEX = /^[0-9]+(\.[0-9]+)*(-[a-zA-Z0-9.-]+)?$/;
+const MAX_COMPANION_ZIP_ENTRIES = 50_000;
+const MAX_COMPANION_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_COMPANION_TOTAL_BYTES = 250 * 1024 * 1024; // 250 MB
+const MAX_COMPANION_COMPRESSION_RATIO = 100;
+
+function isUnixSymlinkAttr(externalFileAttributes: number): boolean {
+  return ((externalFileAttributes >>> 16) & 0o170000) === 0o120000;
+}
+
+function validateCompanionEntryPath(rawName: string): string {
+  if (rawName.includes("\0")) {
+    throw new Error(`Zip Slip path traversal detected: illegal NUL byte in "${rawName}"`);
+  }
+  const normalized = rawName.replace(/\\/g, "/");
+  if (normalized.startsWith("/") || /^[a-zA-Z]:/.test(normalized)) {
+    throw new Error(`Zip Slip path traversal detected: absolute entry "${rawName}"`);
+  }
+  if (normalized.split("/").some((segment) => segment === "..")) {
+    throw new Error(`Zip Slip path traversal detected: illegal entry "${rawName}"`);
+  }
+  return normalized;
+}
+
+function validateCompanionCompression(name: string, compressedSize: number, uncompressedSize: number): void {
+  if (uncompressedSize > MAX_COMPANION_FILE_BYTES) {
+    throw new Error(`Companion zip entry "${name}" exceeds maximum single-file size`);
+  }
+  if (
+    uncompressedSize > 0 &&
+    (compressedSize === 0 || uncompressedSize / compressedSize > MAX_COMPANION_COMPRESSION_RATIO)
+  ) {
+    throw new Error(
+      `Companion zip entry "${name}" exceeds maximum compression ratio (${MAX_COMPANION_COMPRESSION_RATIO}x)`,
+    );
+  }
+}
+
+function selectCompanionArchiveTarget(
+  pkgName: "Complex" | "ModelicaServices",
+  safeVer: string,
+  normalizedName: string,
+): { bucket: "primary" | "fallback" | "license"; targetName: string } | null {
+  if (!normalizedName || normalizedName.endsWith("/")) {
+    return null;
+  }
+  if (normalizedName === "LICENSE") {
+    return { bucket: "license", targetName: "LICENSE" };
+  }
+  if (pkgName === "Complex") {
+    return normalizedName === "Complex.mo" ? { bucket: "primary", targetName: "Complex.mo" } : null;
+  }
+
+  const primaryPrefix = `ModelicaServices ${safeVer}/`;
+  const fallbackPrefix = "ModelicaServices/";
+  const isPrimary = normalizedName.startsWith(primaryPrefix);
+  const isFallback = !isPrimary && normalizedName.startsWith(fallbackPrefix);
+  if (!isPrimary && !isFallback) {
+    return null;
+  }
+
+  // Flatten matched ModelicaServices entries into ModelicaServices/<basename> (equivalent to `unzip -j`).
+  const baseName = path.posix.basename(normalizedName);
+  if (
+    !baseName ||
+    baseName === "." ||
+    baseName === ".." ||
+    baseName.includes("/") ||
+    baseName.includes("\\") ||
+    baseName.includes("\0")
+  ) {
+    throw new Error(`Zip Slip path traversal detected in companion entry "${normalizedName}"`);
+  }
+  const targetName = `ModelicaServices/${baseName}`;
+  const virtualResolved = path.posix.resolve("/companion", targetName);
+  if (!virtualResolved.startsWith("/companion/ModelicaServices/")) {
+    throw new Error(`Zip Slip path traversal detected in companion entry "${normalizedName}"`);
+  }
+  return { bucket: isPrimary ? "primary" : "fallback", targetName };
+}
+
+function assembleCompanionFiles(
+  pkgName: "Complex" | "ModelicaServices",
+  primary: Map<string, Buffer>,
+  fallback: Map<string, Buffer>,
+  licenseBuf: Buffer | null,
+): Map<string, Buffer> | null {
+  const result = new Map<string, Buffer>();
+  if (pkgName === "Complex") {
+    const complexMo = primary.get("Complex.mo");
+    if (!complexMo || complexMo.length === 0) {
+      return null;
+    }
+    result.set("Complex.mo", complexMo);
+  } else {
+    const selected = primary.size > 0 ? primary : fallback;
+    if (selected.size === 0) {
+      return null;
+    }
+    for (const [entryName, data] of selected) {
+      result.set(entryName, data);
+    }
+  }
+  if (licenseBuf !== null) {
+    result.set("LICENSE", licenseBuf);
+  }
+  return result;
+}
+
+function readYauzlEntryBuffer(zipfile: yauzl.ZipFile, entry: yauzl.Entry): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    zipfile.openReadStream(entry, (err, readStream) => {
+      if (err || !readStream) {
+        reject(err ?? new Error(`Failed to open read stream for "${entry.fileName}"`));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      let readBytes = 0;
+      let settled = false;
+      const fail = (streamErr: Error) => {
+        if (settled) return;
+        settled = true;
+        readStream.destroy();
+        reject(streamErr);
+      };
+
+      readStream.on("data", (chunk: Buffer) => {
+        readBytes += chunk.length;
+        try {
+          validateCompanionCompression(entry.fileName, entry.compressedSize, readBytes);
+        } catch (validationErr) {
+          fail(validationErr instanceof Error ? validationErr : new Error(String(validationErr)));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      readStream.on("end", () => {
+        if (settled) return;
+        settled = true;
+        resolve(Buffer.concat(chunks));
+      });
+      readStream.on("error", fail);
+    });
+  });
+}
+
+async function extractCompanionEntries(
+  mslZip: string,
+  pkgName: "Complex" | "ModelicaServices",
+  safeVer: string,
+): Promise<Map<string, Buffer> | null> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error, zipfile?: yauzl.ZipFile) => {
+      if (settled) return;
+      settled = true;
+      try {
+        zipfile?.close();
+      } catch {
+        // Ignore close error
+      }
+      reject(err);
+    };
+
+    yauzl.open(mslZip, { lazyEntries: true, autoClose: false }, (err, zipfile) => {
+      if (err || !zipfile) {
+        fail(err ?? new Error("Failed to open MSL zip archive"));
+        return;
+      }
+
+      const primary = new Map<string, Buffer>();
+      const fallback = new Map<string, Buffer>();
+      let licenseBuf: Buffer | null = null;
+      let entryCount = 0;
+      let totalBytes = 0;
+
+      zipfile.readEntry();
+
+      zipfile.on("entry", (entry: yauzl.Entry) => {
+        if (settled) return;
+        entryCount++;
+        if (entryCount > MAX_COMPANION_ZIP_ENTRIES) {
+          fail(new Error(`Companion zip archive exceeds maximum entry count (${MAX_COMPANION_ZIP_ENTRIES})`), zipfile);
+          return;
+        }
+
+        let target: { bucket: "primary" | "fallback" | "license"; targetName: string } | null;
+        try {
+          const normalized = validateCompanionEntryPath(entry.fileName);
+          target = selectCompanionArchiveTarget(pkgName, safeVer, normalized);
+          if (target) {
+            if (isUnixSymlinkAttr(entry.externalFileAttributes)) {
+              throw new Error(`Companion zip entry "${entry.fileName}" is a symbolic link, which is not permitted`);
+            }
+            validateCompanionCompression(entry.fileName, entry.compressedSize, entry.uncompressedSize);
+          }
+        } catch (validationErr) {
+          fail(validationErr instanceof Error ? validationErr : new Error(String(validationErr)), zipfile);
+          return;
+        }
+
+        if (!target) {
+          zipfile.readEntry();
+          return;
+        }
+
+        void readYauzlEntryBuffer(zipfile, entry)
+          .then((data) => {
+            if (settled) return;
+            totalBytes += data.length;
+            if (totalBytes > MAX_COMPANION_TOTAL_BYTES) {
+              fail(new Error("Companion zip extraction exceeds maximum total uncompressed size"), zipfile);
+              return;
+            }
+            if (target.bucket === "license") {
+              licenseBuf = data;
+            } else if (target.bucket === "primary") {
+              primary.set(target.targetName, data);
+            } else {
+              fallback.set(target.targetName, data);
+            }
+            zipfile.readEntry();
+          })
+          .catch((streamErr) => {
+            fail(streamErr instanceof Error ? streamErr : new Error(String(streamErr)), zipfile);
+          });
+      });
+
+      zipfile.on("end", () => {
+        if (settled) return;
+        settled = true;
+        try {
+          zipfile.close();
+        } catch {
+          // Ignore close error
+        }
+        resolve(assembleCompanionFiles(pkgName, primary, fallback, licenseBuf));
+      });
+
+      zipfile.on("error", (zipErr) => fail(zipErr, zipfile));
+    });
+  });
+}
+
+function buildZipBufferWithYazl(files: Map<string, Buffer>): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const outZip = new yazl.ZipFile();
+    const chunks: Buffer[] = [];
+    outZip.outputStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    outZip.outputStream.on("end", () => resolve(Buffer.concat(chunks)));
+    outZip.outputStream.on("error", reject);
+
+    for (const [entryName, data] of files) {
+      outZip.addBuffer(data, entryName);
+    }
+    outZip.end();
+  });
+}
 
 import type { StorageDriver } from "./storage/driver.js";
 import { FilesystemStorageDriver } from "./storage/filesystem-driver.js";
@@ -118,135 +375,12 @@ export class LibraryStorage {
    * Automatically ensure MSL companion packages (Complex, ModelicaServices)
    * exist in storage by extracting them from Modelica's zip if available.
    */
-  ensureCompanionPackage(pkgName: string, targetVersion?: string): boolean {
-    if (pkgName !== "Complex" && pkgName !== "ModelicaServices") return false;
-    if (targetVersion && (!SAFE_VERSION_REGEX.test(targetVersion) || semver.valid(targetVersion) === null)) {
-      return false;
-    }
-
-    const cacheKey = targetVersion ? `${pkgName}:${targetVersion}` : `${pkgName}:*`;
-    if (this.#checkedCompanions.has(cacheKey) || this.#checkedCompanions.has(`${pkgName}:*`)) {
-      return false;
-    }
-
-    const modelicaDir = path.resolve(this.#dataDir, "Modelica");
-    if (!fs.existsSync(modelicaDir)) {
-      this.#markCompanionChecked(cacheKey);
-      return false;
-    }
-
-    const versions = (
-      targetVersion
-        ? [targetVersion]
-        : fs
-            .readdirSync(modelicaDir)
-            .filter((f) => f.endsWith(".zip"))
-            .map((f) => f.replace(/\.zip$/, ""))
-    ).filter((v) => SAFE_VERSION_REGEX.test(v) && semver.valid(v) !== null);
-
-    let createdAny = false;
-    for (const ver of versions) {
-      const safeVer = this.#safe(ver);
-      const verKey = `${pkgName}:${safeVer}`;
-      if (this.#checkedCompanions.has(verKey)) {
-        continue;
-      }
-
-      const targetZip = this.#filePath(pkgName, safeVer);
-      if (fs.existsSync(targetZip)) {
-        this.#markCompanionChecked(verKey);
-        createdAny = true;
-        continue;
-      }
-
-      const mslZip = path.resolve(modelicaDir, `${safeVer}.zip`);
-      if (!mslZip.startsWith(modelicaDir + path.sep) || !fs.existsSync(mslZip)) {
-        this.#markCompanionChecked(verKey);
-        continue;
-      }
-
-      try {
-        const pkgDir = path.dirname(targetZip);
-        fs.mkdirSync(pkgDir, { recursive: true });
-        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `msx-${pkgName}-`));
-        try {
-          if (pkgName === "Complex") {
-            try {
-              const compMo = execFileSync("unzip", ["-q", "-p", mslZip, "Complex.mo"], {
-                stdio: ["ignore", "pipe", "ignore"],
-                maxBuffer: 20 * 1024 * 1024,
-              });
-              fs.writeFileSync(path.join(tmpDir, "Complex.mo"), compMo);
-            } catch {
-              continue;
-            }
-            try {
-              const lic = execFileSync("unzip", ["-q", "-p", mslZip, "LICENSE"], {
-                stdio: ["ignore", "pipe", "ignore"],
-                maxBuffer: 5 * 1024 * 1024,
-              });
-              fs.writeFileSync(path.join(tmpDir, "LICENSE"), lic);
-            } catch {
-              // LICENSE file is optional inside the MSL archive
-            }
-            if (
-              fs.existsSync(path.join(tmpDir, "Complex.mo")) &&
-              fs.statSync(path.join(tmpDir, "Complex.mo")).size > 0
-            ) {
-              execFileSync("zip", ["-q", "-r", targetZip, "."], { cwd: tmpDir, stdio: "ignore" });
-            }
-          } else if (pkgName === "ModelicaServices") {
-            const svcSubDir = path.join(tmpDir, "ModelicaServices");
-            fs.mkdirSync(svcSubDir, { recursive: true });
-            try {
-              execFileSync("unzip", ["-q", "-j", mslZip, `ModelicaServices ${safeVer}/*`, "-d", svcSubDir], {
-                stdio: "ignore",
-              });
-            } catch {
-              try {
-                execFileSync("unzip", ["-q", "-j", mslZip, "ModelicaServices/*", "-d", svcSubDir], {
-                  stdio: "ignore",
-                });
-              } catch {
-                continue;
-              }
-            }
-            try {
-              const lic = execFileSync("unzip", ["-q", "-p", mslZip, "LICENSE"], {
-                stdio: ["ignore", "pipe", "ignore"],
-                maxBuffer: 5 * 1024 * 1024,
-              });
-              fs.writeFileSync(path.join(tmpDir, "LICENSE"), lic);
-            } catch {
-              // LICENSE file is optional inside the MSL archive
-            }
-            const files = fs.readdirSync(svcSubDir);
-            if (files.length > 0) {
-              execFileSync("zip", ["-q", "-r", targetZip, "."], { cwd: tmpDir, stdio: "ignore" });
-            }
-          }
-
-          if (fs.existsSync(targetZip) && fs.statSync(targetZip).size > 50) {
-            const hash = crypto.createHash("sha256").update(fs.readFileSync(targetZip)).digest("hex");
-            fs.writeFileSync(path.join(pkgDir, `${safeVer}.sha256`), hash, "utf-8");
-            createdAny = true;
-          }
-        } finally {
-          fs.rmSync(tmpDir, { recursive: true, force: true });
-        }
-      } catch {
-        // Skip extraction failure for this version
-      } finally {
-        this.#markCompanionChecked(verKey);
-      }
-    }
-
-    this.#markCompanionChecked(cacheKey);
-    return createdAny;
+  async ensureCompanionPackage(pkgName: string, targetVersion?: string): Promise<boolean> {
+    return this.ensureCompanionPackageAsync(pkgName, targetVersion);
   }
 
   /**
-   * Non-blocking variant of `ensureCompanionPackage` using promisified `execFile`
+   * Non-blocking variant of `ensureCompanionPackage` using `yauzl`/`yazl`
    * and async filesystem operations for request handlers and background tasks.
    */
   async ensureCompanionPackageAsync(pkgName: string, targetVersion?: string): Promise<boolean> {
@@ -307,69 +441,23 @@ export class LibraryStorage {
       }
 
       try {
-        const pkgDir = path.dirname(targetZip);
-        await fsPromises.mkdir(pkgDir, { recursive: true });
-        const tmpDir = await fsPromises.mkdtemp(path.join(os.tmpdir(), `msx-${pkgName}-`));
-        try {
-          if (pkgName === "Complex") {
+        const filesToWrite = await extractCompanionEntries(mslZip, pkgName, safeVer);
+        if (filesToWrite && filesToWrite.size > 0) {
+          const zipBuf = await buildZipBufferWithYazl(filesToWrite);
+          if (zipBuf.length > 50) {
+            const pkgDir = path.dirname(targetZip);
+            await fsPromises.mkdir(pkgDir, { recursive: true });
+            const tmpTargetZip = path.join(pkgDir, `.${safeVer}.zip.tmp.${process.pid}.${Date.now()}`);
             try {
-              const { stdout: compMo } = await execFileAsync("unzip", ["-q", "-p", mslZip, "Complex.mo"], {
-                encoding: "buffer",
-                maxBuffer: 20 * 1024 * 1024,
-              });
-              await fsPromises.writeFile(path.join(tmpDir, "Complex.mo"), compMo);
-            } catch {
-              continue;
+              await fsPromises.writeFile(tmpTargetZip, zipBuf);
+              await fsPromises.rename(tmpTargetZip, targetZip);
+            } finally {
+              await fsPromises.rm(tmpTargetZip, { force: true });
             }
-            try {
-              const { stdout: lic } = await execFileAsync("unzip", ["-q", "-p", mslZip, "LICENSE"], {
-                encoding: "buffer",
-                maxBuffer: 5 * 1024 * 1024,
-              });
-              await fsPromises.writeFile(path.join(tmpDir, "LICENSE"), lic);
-            } catch {
-              // LICENSE file is optional inside the MSL archive
-            }
-            const compStat = await fsPromises.stat(path.join(tmpDir, "Complex.mo")).catch(() => null);
-            if (compStat && compStat.size > 0) {
-              await execFileAsync("zip", ["-q", "-r", targetZip, "."], { cwd: tmpDir });
-            }
-          } else if (pkgName === "ModelicaServices") {
-            const svcSubDir = path.join(tmpDir, "ModelicaServices");
-            await fsPromises.mkdir(svcSubDir, { recursive: true });
-            try {
-              await execFileAsync("unzip", ["-q", "-j", mslZip, `ModelicaServices ${safeVer}/*`, "-d", svcSubDir]);
-            } catch {
-              try {
-                await execFileAsync("unzip", ["-q", "-j", mslZip, "ModelicaServices/*", "-d", svcSubDir]);
-              } catch {
-                continue;
-              }
-            }
-            try {
-              const { stdout: lic } = await execFileAsync("unzip", ["-q", "-p", mslZip, "LICENSE"], {
-                encoding: "buffer",
-                maxBuffer: 5 * 1024 * 1024,
-              });
-              await fsPromises.writeFile(path.join(tmpDir, "LICENSE"), lic);
-            } catch {
-              // LICENSE file is optional inside the MSL archive
-            }
-            const files = await fsPromises.readdir(svcSubDir);
-            if (files.length > 0) {
-              await execFileAsync("zip", ["-q", "-r", targetZip, "."], { cwd: tmpDir });
-            }
-          }
-
-          const targetStat = await fsPromises.stat(targetZip).catch(() => null);
-          if (targetStat && targetStat.size > 50) {
-            const zipBuf = await fsPromises.readFile(targetZip);
             const hash = crypto.createHash("sha256").update(zipBuf).digest("hex");
             await fsPromises.writeFile(path.join(pkgDir, `${safeVer}.sha256`), hash, "utf-8");
             createdAny = true;
           }
-        } finally {
-          await fsPromises.rm(tmpDir, { recursive: true, force: true });
         }
       } catch {
         // Skip extraction failure for this version
@@ -386,11 +474,6 @@ export class LibraryStorage {
    * Check if a library version already exists.
    */
   exists(name: string, version: string): boolean {
-    if (!fs.existsSync(this.#filePath(name, version))) {
-      if (name === "Complex" || name === "ModelicaServices") {
-        this.ensureCompanionPackage(name, version);
-      }
-    }
     return fs.existsSync(this.#filePath(name, version));
   }
 
@@ -400,12 +483,6 @@ export class LibraryStorage {
   list(query?: string): string[] {
     if (!fs.existsSync(this.#dataDir)) {
       return [];
-    }
-
-    const modelicaDir = path.resolve(this.#dataDir, "Modelica");
-    if (fs.existsSync(modelicaDir)) {
-      this.ensureCompanionPackage("Complex");
-      this.ensureCompanionPackage("ModelicaServices");
     }
 
     let names = fs
@@ -432,13 +509,6 @@ export class LibraryStorage {
    */
   versions(name: string): string[] {
     const dir = path.resolve(this.#dataDir, this.#safe(name));
-    if (!fs.existsSync(dir) || fs.readdirSync(dir).filter((f) => f.endsWith(".zip")).length === 0) {
-      if (name === "Complex" || name === "ModelicaServices") {
-        this.ensureCompanionPackage(name);
-      } else {
-        return [];
-      }
-    }
     if (!fs.existsSync(dir)) {
       return [];
     }
@@ -456,13 +526,7 @@ export class LibraryStorage {
    * Returns null if the file does not exist.
    */
   read(name: string, version: string): { buffer: Buffer; size: number } | null {
-    let filePath = this.#filePath(name, version);
-    if (!fs.existsSync(filePath)) {
-      if (name === "Complex" || name === "ModelicaServices") {
-        this.ensureCompanionPackage(name, version);
-        filePath = this.#filePath(name, version);
-      }
-    }
+    const filePath = this.#filePath(name, version);
     if (!fs.existsSync(filePath)) {
       return null;
     }
@@ -646,7 +710,7 @@ export class LibraryStorage {
             contentType: "image/svg+xml",
           })
           .catch((err) => {
-            console.error(`[LibraryStorage] Failed to store S3 icon SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
+            logger.error(`[LibraryStorage] Failed to store S3 icon SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
           });
       }
     }
@@ -658,7 +722,7 @@ export class LibraryStorage {
             contentType: "image/svg+xml",
           })
           .catch((err) => {
-            console.error(
+            logger.error(
               `[LibraryStorage] Failed to store S3 diagram SVG ${safeName}/${safeVersion}/${safeClass}:`,
               err,
             );
@@ -695,7 +759,7 @@ export class LibraryStorage {
             },
           );
         } catch (err) {
-          console.error(`[LibraryStorage] Failed to store S3 icon SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
+          logger.error(`[LibraryStorage] Failed to store S3 icon SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
           throw err;
         }
       }
@@ -710,10 +774,7 @@ export class LibraryStorage {
             { contentType: "image/svg+xml" },
           );
         } catch (err) {
-          console.error(
-            `[LibraryStorage] Failed to store S3 diagram SVG ${safeName}/${safeVersion}/${safeClass}:`,
-            err,
-          );
+          logger.error(`[LibraryStorage] Failed to store S3 diagram SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
           throw err;
         }
       }
@@ -892,7 +953,7 @@ export class LibraryStorage {
           contentType: "application/asset-administration-shell-package",
         })
         .catch((err) => {
-          console.error(`[LibraryStorage] Failed to store S3 AASX ${safeName}/${safeVersion}/package.aasx:`, err);
+          logger.error(`[LibraryStorage] Failed to store S3 AASX ${safeName}/${safeVersion}/package.aasx:`, err);
         });
     }
   }
@@ -912,7 +973,7 @@ export class LibraryStorage {
           contentType: "application/asset-administration-shell-package",
         });
       } catch (err) {
-        console.error(`[LibraryStorage] Failed to store S3 AASX ${safeName}/${safeVersion}/package.aasx:`, err);
+        logger.error(`[LibraryStorage] Failed to store S3 AASX ${safeName}/${safeVersion}/package.aasx:`, err);
         throw err;
       }
     }
@@ -960,7 +1021,7 @@ export class LibraryStorage {
       void this.#driver
         .write(key, Buffer.from(meshContent, "utf-8"), { contentType: "application/json" })
         .catch((err) => {
-          console.error(`[LibraryStorage] Failed to store S3 CAD mesh ${key}:`, err);
+          logger.error(`[LibraryStorage] Failed to store S3 CAD mesh ${key}:`, err);
         });
     }
   }
@@ -978,7 +1039,7 @@ export class LibraryStorage {
       try {
         await this.#driver.write(key, Buffer.from(meshContent, "utf-8"), { contentType: "application/json" });
       } catch (err) {
-        console.error(`[LibraryStorage] Failed to store S3 CAD mesh ${key}:`, err);
+        logger.error(`[LibraryStorage] Failed to store S3 CAD mesh ${key}:`, err);
         throw err;
       }
     }
@@ -989,6 +1050,9 @@ export class LibraryStorage {
    * from S3 object storage and populates the local cache.
    */
   async readAsync(name: string, version: string): Promise<{ buffer: Buffer; size: number } | null> {
+    if ((name === "Complex" || name === "ModelicaServices") && !fs.existsSync(this.#filePath(name, version))) {
+      await this.ensureCompanionPackageAsync(name, version);
+    }
     const local = this.read(name, version);
     if (local) return local;
 
@@ -1011,6 +1075,9 @@ export class LibraryStorage {
    * Async existence check that falls back to S3 object storage when local cache misses.
    */
   async existsAsync(name: string, version: string): Promise<boolean> {
+    if ((name === "Complex" || name === "ModelicaServices") && !fs.existsSync(this.#filePath(name, version))) {
+      await this.ensureCompanionPackageAsync(name, version);
+    }
     if (this.exists(name, version)) return true;
     if (this.#driver.driverName === "s3") {
       const safeName = this.#safe(name);
@@ -1024,6 +1091,10 @@ export class LibraryStorage {
    * Async S3-aware list of all package names, optionally filtered by a case-insensitive query.
    */
   async listAsync(query?: string): Promise<string[]> {
+    if (fs.existsSync(path.resolve(this.#dataDir, "Modelica"))) {
+      await this.ensureCompanionPackageAsync("Complex");
+      await this.ensureCompanionPackageAsync("ModelicaServices");
+    }
     const nameSet = new Set<string>(this.list(query));
 
     if (this.#driver.driverName === "s3") {
@@ -1049,6 +1120,9 @@ export class LibraryStorage {
    * Async S3-aware list of versions for a package, sorted descending by semver.
    */
   async versionsAsync(name: string): Promise<string[]> {
+    if (name === "Complex" || name === "ModelicaServices") {
+      await this.ensureCompanionPackageAsync(name);
+    }
     const versionSet = new Set<string>(this.versions(name));
 
     if (this.#driver.driverName === "s3") {
@@ -1079,10 +1153,10 @@ export class LibraryStorage {
       const safeName = this.#safe(name);
       const safeVer = this.#safe(version);
       this.#driver.delete(`${safeName}/${safeVer}.zip`).catch((err) => {
-        console.error(`[LibraryStorage] Failed to delete S3 archive ${safeName}/${safeVer}.zip:`, err);
+        logger.error(`[LibraryStorage] Failed to delete S3 archive ${safeName}/${safeVer}.zip:`, err);
       });
       this.#driver.deletePrefix(`${safeName}/${safeVer}/`).catch((err) => {
-        console.error(`[LibraryStorage] Failed to delete S3 prefix ${safeName}/${safeVer}/:`, err);
+        logger.error(`[LibraryStorage] Failed to delete S3 prefix ${safeName}/${safeVer}/:`, err);
       });
     }
 
@@ -1109,7 +1183,7 @@ export class LibraryStorage {
         const deletedPrefixCount = await this.#driver.deletePrefix(prefix);
         remoteExisted = hadZip || (deletedZip && deletedPrefixCount > 0) || deletedPrefixCount > 0;
       } catch (err) {
-        console.error(`[LibraryStorage] Failed to delete S3 data for ${safeName}/${safeVer}:`, err);
+        logger.error(`[LibraryStorage] Failed to delete S3 data for ${safeName}/${safeVer}:`, err);
         throw err;
       }
     }

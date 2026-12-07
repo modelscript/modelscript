@@ -14,6 +14,11 @@
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
+import {
+  buildVirtualStubArticle,
+  getWikiArticleBySlug,
+  resolveArticleTransclusions,
+} from "../services/wiki-transclusion.js";
 import { extractPostTitle } from "../util/og-renderer.js";
 import { resolveRequestHost } from "../util/seo-injector.js";
 import { isCorporateOrAirgapTier } from "../util/tier-presets.js";
@@ -64,6 +69,11 @@ export function markdownMirrorRouter(database: LibraryDatabase): Router {
         const name = full.startsWith("@") ? full.split("/")[1] : full;
         req.params = { scope: scope as string, name: name as string };
         return handlePackageMarkdown(req, res);
+      }
+      const wikiMatch = req.path.match(/^\/wiki\/([^/]+)\/(.+)$/);
+      if (wikiMatch && wikiMatch[1] && wikiMatch[2]) {
+        req.params = { domain: wikiMatch[1], slug: wikiMatch[2] };
+        return handleWikiMarkdown(req, res);
       }
     }
     next();
@@ -394,6 +404,52 @@ This registry hosts computable, reproducible engineering libraries across Modeli
 
   router.get("/package/:scope/:name/llms.txt", handlePackageLlmsTxt);
   router.get("/package/:name/llms.txt", handlePackageLlmsTxt);
+
+  // ── Federated Encyclopedia Wiki Markdown Mirror: /wiki/:domain/:slug.md ──
+  const handleWikiMarkdown = (req: Request, res: Response): void => {
+    const domain = getParam(req.params["domain"]).trim();
+    const rawSlug = getParam(req.params["slug"]).replace(/\.md$/, "").trim();
+    if (!domain || !rawSlug) {
+      res.status(400).send("Missing wiki domain or slug");
+      return;
+    }
+    const fullSlug = rawSlug.startsWith(`${domain}/`) ? rawSlug : `${domain}/${rawSlug}`;
+    const { brandName, host, isCorporate } = getBaseContext(req);
+    const existing = getWikiArticleBySlug(database, fullSlug);
+    const article = existing ?? buildVirtualStubArticle(database, domain, rawSlug);
+    const body = existing
+      ? resolveArticleTransclusions(database, fullSlug, { mode: "living" }).resolvedMd
+      : article.bodyMd;
+
+    const { title, license, tier, split, commitSha } = article;
+    const wikiUrl = `${host}/wiki/${fullSlug}`;
+
+    const md = `---
+title: ${JSON.stringify(title)}
+slug: ${JSON.stringify(fullSlug)}
+domain: ${JSON.stringify(domain)}
+tier: ${JSON.stringify(tier)}
+split: ${JSON.stringify(split)}
+license: ${JSON.stringify(license)}
+commit_sha: ${JSON.stringify(commitSha)}
+canonical_url: ${JSON.stringify(wikiUrl)}
+platform: ${JSON.stringify(brandName)}
+format: "text/markdown"
+---
+
+# ${title}
+
+> Domain: \`${domain}\` | Tier: \`${tier}\` | Split: \`${split}\` | License: \`${license}\`
+> Interactive URL: ${wikiUrl}
+
+${body}
+`;
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=3600");
+    res.send(md);
+  };
+
+  router.get("/wiki/:domain/:slug.md", handleWikiMarkdown);
 
   return router;
 }

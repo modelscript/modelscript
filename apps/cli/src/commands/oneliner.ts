@@ -21,6 +21,7 @@ import {
 import { printArenaDAE } from "@modelscript/runtime";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -98,8 +99,10 @@ export const OnelinerCommand: CommandModule<Record<string, unknown>, Record<stri
 
       if (action === "solve-fault") {
         if (oneCase.busses.length === 0) {
-          console.error("Error: No buses present in OneLiner case.");
-          process.exit(1);
+          throw new CliError("Error: No buses present in OneLiner case.", {
+            exitCode: 1,
+            code: "NO_BUSES",
+          });
         }
         const busTarget = argv["bus"] ? String(argv["bus"]) : oneCase.busses[0]!.id;
         const faultRes = calculateBusFaultCurrents(oneCase, busTarget);

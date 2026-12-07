@@ -5,9 +5,16 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { brokerSignSnapshotManifest, isBrokerEnabled } from "../../broker/client.js";
 import { allMigrations } from "../../migrations/index.js";
 import { S3StorageDriver } from "../../storage/s3-driver.js";
-import { assertPublicDbSafe, resolvePublicDbRetentionCount } from "../../util/public-db-mode.js";
+import { signSnapshotManifest } from "../../util/commons-identity.js";
+import { logger } from "../../util/logger.js";
+import {
+  assertPublicDbSafe,
+  resolveGeoRegionMinCount,
+  resolvePublicDbRetentionCount,
+} from "../../util/public-db-mode.js";
 import { BaseRepository } from "./base.js";
 
 export interface PublicDbSnapshotEntry {
@@ -92,9 +99,8 @@ export class BackupRepository extends BaseRepository {
         await driver.write(`backups/${path.basename(shaPath)}`, shaBuffer, { contentType: "text/plain" });
       }
     } catch (err) {
-      console.warn(
-        "[HotBackup] S3 backup replication failed for %s:",
-        path.basename(backupPath),
+      logger.warn(
+        `[HotBackup] S3 backup replication failed for ${path.basename(backupPath)}:`,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -524,7 +530,12 @@ export class BackupRepository extends BaseRepository {
 
   // ── Public-Database Verified Snapshots ─────────────────────────
 
-  async #replicatePublicSnapshotToS3(gzPath: string, shaPath: string, entry: PublicDbSnapshotEntry): Promise<void> {
+  async #replicatePublicSnapshotToS3(
+    gzPath: string,
+    shaPath: string,
+    sigPath: string,
+    entry: PublicDbSnapshotEntry,
+  ): Promise<void> {
     const bucket = process.env["S3_BUCKET"]?.trim();
     if (!bucket) return;
     try {
@@ -543,12 +554,15 @@ export class BackupRepository extends BaseRepository {
         const shaBuffer = await readFileFromStream(shaPath);
         await driver.write(`${prefix}/${entry.fileName}.sha256`, shaBuffer, { contentType: "text/plain" });
       }
+      if (fs.existsSync(sigPath)) {
+        const sigBuffer = await readFileFromStream(sigPath);
+        await driver.write(`${prefix}/${entry.fileName}.sig`, sigBuffer, { contentType: "application/json" });
+      }
       const latestMeta = Buffer.from(JSON.stringify({ ...entry, latestFileName: entry.fileName }, null, 2), "utf8");
       await driver.write(`${prefix}/latest.json`, latestMeta, { contentType: "application/json" });
     } catch (err) {
-      console.warn(
-        "[PublicDbSnapshot] S3 replication failed for %s:",
-        entry.fileName,
+      logger.warn(
+        `[PublicDbSnapshot] S3 replication failed for ${entry.fileName}:`,
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -574,6 +588,8 @@ export class BackupRepository extends BaseRepository {
       }
     }
 
+    this.facade.analyticsBuffer?.flushSync();
+
     const hadTempViews = this.facade.isMultiDb;
     if (hadTempViews) {
       this.facade.dropMultiDbAttachedViews();
@@ -592,6 +608,85 @@ export class BackupRepository extends BaseRepository {
 
     let gzBuffer: Buffer;
     try {
+      const regionMinCount = resolveGeoRegionMinCount();
+      if (regionMinCount > 1) {
+        const kAnonDb = new Database(tempDbPath);
+        try {
+          kAnonDb.transaction(() => {
+            const hasPageLoc = kAnonDb
+              .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='page_location_stats_daily'")
+              .get();
+            if (hasPageLoc) {
+              const subPageRows = kAnonDb
+                .prepare(
+                  `SELECT view_date, surface, country_code, region_code, views_count
+                   FROM page_location_stats_daily
+                   WHERE region_code != '' AND views_count < ?`,
+                )
+                .all(regionMinCount) as Array<{
+                view_date: string;
+                surface: string;
+                country_code: string;
+                region_code: string;
+                views_count: number;
+              }>;
+              if (subPageRows.length > 0) {
+                const upsertCountry = kAnonDb.prepare(`
+                  INSERT INTO page_location_stats_daily (view_date, surface, country_code, region_code, views_count)
+                  VALUES (?, ?, ?, '', ?)
+                  ON CONFLICT(view_date, surface, country_code, region_code) DO UPDATE SET
+                    views_count = page_location_stats_daily.views_count + excluded.views_count
+                `);
+                const delSub = kAnonDb.prepare(`
+                  DELETE FROM page_location_stats_daily
+                  WHERE view_date = ? AND surface = ? AND country_code = ? AND region_code = ?
+                `);
+                for (const r of subPageRows) {
+                  upsertCountry.run(r.view_date, r.surface, r.country_code, r.views_count);
+                  delSub.run(r.view_date, r.surface, r.country_code, r.region_code);
+                }
+              }
+            }
+
+            const hasPostLoc = kAnonDb
+              .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='post_location_stats'")
+              .get();
+            if (hasPostLoc) {
+              const subPostRows = kAnonDb
+                .prepare(
+                  `SELECT post_id, country_code, region_code, view_count
+                   FROM post_location_stats
+                   WHERE region_code IS NOT NULL AND region_code != '' AND view_count < ?`,
+                )
+                .all(regionMinCount) as Array<{
+                post_id: string;
+                country_code: string;
+                region_code: string;
+                view_count: number;
+              }>;
+              if (subPostRows.length > 0) {
+                const upsertPostCountry = kAnonDb.prepare(`
+                  INSERT INTO post_location_stats (post_id, country_code, region_code, view_count)
+                  VALUES (?, ?, NULL, ?)
+                  ON CONFLICT(post_id, country_code, COALESCE(region_code, '')) DO UPDATE SET
+                    view_count = post_location_stats.view_count + excluded.view_count
+                `);
+                const delSubPost = kAnonDb.prepare(`
+                  DELETE FROM post_location_stats
+                  WHERE post_id = ? AND country_code = ? AND region_code = ?
+                `);
+                for (const r of subPostRows) {
+                  upsertPostCountry.run(r.post_id, r.country_code, r.view_count);
+                  delSubPost.run(r.post_id, r.country_code, r.region_code);
+                }
+              }
+            }
+          })();
+        } finally {
+          kAnonDb.close();
+        }
+      }
+
       const snapDb = new Database(tempDbPath, { readonly: true });
       try {
         assertPublicDbSafe(snapDb);
@@ -620,21 +715,45 @@ export class BackupRepository extends BaseRepository {
     }
 
     const stats = fs.statSync(gzPath);
+    const createdAt = stats.mtime.toISOString();
+    const sigPath = `${gzPath}.sig`;
+    if (!isBrokerEnabled()) {
+      try {
+        const signedManifest = signSnapshotManifest(fileName, sha256, createdAt);
+        fs.writeFileSync(sigPath, JSON.stringify(signedManifest, null, 2) + "\n", "utf8");
+      } catch {
+        // Ignore sidecar write error
+      }
+    }
+
     const entry: PublicDbSnapshotEntry = {
       fileName,
       sizeBytes: stats.size,
-      createdAt: stats.mtime.toISOString(),
+      createdAt,
       sha256,
     };
 
     if (process.env["S3_BUCKET"]?.trim()) {
-      const p = this.#replicatePublicSnapshotToS3(gzPath, shaPath, entry).finally(() => {
+      const p = this.#replicatePublicSnapshotToS3(gzPath, shaPath, sigPath, entry).finally(() => {
         this.#pendingBackupReplications.delete(p);
       });
       this.#pendingBackupReplications.add(p);
     }
 
     this.prunePublicDbSnapshots(resolvePublicDbRetentionCount());
+    return entry;
+  }
+
+  async createPublicDbSnapshotAsync(customLabel?: string): Promise<PublicDbSnapshotEntry> {
+    const entry = this.createPublicDbSnapshot(customLabel);
+    if (isBrokerEnabled()) {
+      const gzPath = this.resolvePublicDbSnapshotPath(entry.fileName);
+      if (gzPath) {
+        const sigPath = `${gzPath}.sig`;
+        const signedManifest = await brokerSignSnapshotManifest(entry.fileName, entry.sha256, entry.createdAt);
+        fs.writeFileSync(sigPath, JSON.stringify(signedManifest, null, 2) + "\n", "utf8");
+      }
+    }
     return entry;
   }
 
@@ -662,7 +781,7 @@ export class BackupRepository extends BaseRepository {
 
   resolvePublicDbSnapshotPath(fileName: string): string | null {
     const trimmed = fileName.trim();
-    if (!/^modelscript-public-[a-zA-Z0-9_-]+\.db\.gz(\.sha256)?$/.test(trimmed)) {
+    if (!/^modelscript-public-[a-zA-Z0-9_-]+\.db\.gz(\.sha256|\.sig)?$/.test(trimmed)) {
       return null;
     }
     const snapshotDir = path.resolve(this.facade.dbDir, "public-snapshots");
@@ -686,12 +805,13 @@ export class BackupRepository extends BaseRepository {
       if (!gzPath) continue;
       try {
         fs.unlinkSync(gzPath);
-        const shaPath = `${gzPath}.sha256`;
-        if (fs.existsSync(shaPath)) {
-          try {
-            fs.unlinkSync(shaPath);
-          } catch {
-            // Ignore sidecar unlink error
+        for (const sidecarPath of [`${gzPath}.sha256`, `${gzPath}.sig`]) {
+          if (fs.existsSync(sidecarPath)) {
+            try {
+              fs.unlinkSync(sidecarPath);
+            } catch {
+              // Ignore sidecar unlink error
+            }
           }
         }
         deletedFiles.push(item.fileName);

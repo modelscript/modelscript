@@ -2,7 +2,8 @@
 
 /**
  * Pure-Node 48kHz 16-bit stereo PCM WAV synthesizer and asset resolver for
- * multi-layer UI sound effects (click, whoosh, chime) and an ambient pad bed.
+ * Linear/Arc-grade subtle UI sound effects (micro-tap click, soft air whoosh,
+ * verification tick, major-9th chime) and an ambient deep-tech synth bed.
  */
 
 import fs from "node:fs";
@@ -89,41 +90,52 @@ function resolveAudioAsset(options) {
 }
 
 /**
- * Synthesizes a short (~45ms) tactile UI click transient.
+ * Synthesizes a subtle (~34ms) Linear-style damped glass/wood micro-tap transient.
  *
  * @param {string} outputPath
  * @returns {string}
  */
 export function writeClickSfxWav(outputPath) {
-  const numSamples = Math.round(SAMPLE_RATE * 0.045);
+  const numSamples = Math.round(SAMPLE_RATE * 0.034);
   const left = new Float32Array(numSamples);
   const right = new Float32Array(numSamples);
 
+  let seed = 0x9e3779b9;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+  let lp = 0;
+
   for (let i = 0; i < numSamples; i++) {
     const t = i / SAMPLE_RATE;
-    const attack = Math.min(1, t / 0.0015);
-    const highEnv = Math.exp(-t * 210);
-    const bodyEnv = Math.exp(-t * 95);
+    const attack = Math.min(1, t / 0.0012);
+    const tapEnv = Math.exp(-t * 260);
+    const bodyEnv = Math.exp(-t * 135);
+    const noiseEnv = Math.exp(-t * 420);
+    lp += 0.28 * (nextRand() - lp);
+
     const tone =
-      0.52 * Math.sin(2 * Math.PI * 2200 * t) * highEnv +
-      0.32 * Math.sin(2 * Math.PI * 3600 * t) * Math.exp(-t * 320) +
-      0.28 * Math.sin(2 * Math.PI * 240 * t) * bodyEnv;
-    const val = attack * tone * 0.72;
-    left[i] = val;
-    right[i] = val;
+      0.42 * Math.sin(2 * Math.PI * 1380 * t) * tapEnv +
+      0.22 * Math.sin(2 * Math.PI * 2150 * t) * Math.exp(-t * 380) +
+      0.36 * Math.sin(2 * Math.PI * 195 * t) * bodyEnv +
+      0.18 * lp * noiseEnv;
+    const val = attack * tone * 0.62;
+    left[i] = val * 0.98;
+    right[i] = val * 1.02;
   }
 
   return writeStereoWav(outputPath, left, right);
 }
 
 /**
- * Synthesizes a smooth (~320ms) filtered stereo swoosh for scene transitions & scrolls.
+ * Synthesizes a silky (~260ms) low-passed stereo air cushion for @remotion/transitions & camera zooms.
  *
  * @param {string} outputPath
  * @returns {string}
  */
 export function writeWhooshSfxWav(outputPath) {
-  const durationSec = 0.32;
+  const durationSec = 0.26;
   const numSamples = Math.round(SAMPLE_RATE * durationSec);
   const left = new Float32Array(numSamples);
   const right = new Float32Array(numSamples);
@@ -141,27 +153,62 @@ export function writeWhooshSfxWav(outputPath) {
 
   for (let i = 0; i < numSamples; i++) {
     const u = i / numSamples;
-    // Smooth sine-squared bell envelope.
-    const env = Math.pow(Math.sin(Math.PI * u), 1.6);
-    // Sweep lowpass cutoff from 240Hz -> 2400Hz -> 320Hz.
-    const cutoff = 240 + 2160 * Math.sin(Math.PI * u);
-    const alpha = Math.min(0.65, (2 * Math.PI * cutoff) / SAMPLE_RATE);
+    const env = Math.pow(Math.sin(Math.PI * u), 1.85);
+    // Warm, non-hissy sweep from 180Hz -> 1480Hz -> 220Hz.
+    const cutoff = 180 + 1300 * Math.sin(Math.PI * u);
+    const alpha = Math.min(0.48, (2 * Math.PI * cutoff) / SAMPLE_RATE);
 
     const nL = nextRand();
-    const nR = nL * 0.45 + nextRand() * 0.55;
+    const nR = nL * 0.5 + nextRand() * 0.5;
     lpL += alpha * (nL - lpL);
     lpR += alpha * (nR - lpR);
 
-    // Gentle high-pass at ~120Hz to remove sub-rumble.
-    const hpL = lpL - hpPrevL * 0.96;
-    const hpR = lpR - hpPrevR * 0.96;
+    const hpL = lpL - hpPrevL * 0.965;
+    const hpR = lpR - hpPrevR * 0.965;
     hpPrevL = lpL;
     hpPrevR = lpR;
 
-    const airTone = 0.12 * Math.sin(2 * Math.PI * (160 + 260 * u) * (i / SAMPLE_RATE));
-    const pan = 0.5 + 0.25 * Math.sin(Math.PI * (u - 0.5));
-    left[i] = (hpL * 0.65 + airTone) * env * (1 - pan * 0.35);
-    right[i] = (hpR * 0.65 + airTone) * env * (0.65 + pan * 0.35);
+    const airTone = 0.1 * Math.sin(2 * Math.PI * (140 + 190 * u) * (i / SAMPLE_RATE));
+    const pan = 0.5 + 0.22 * Math.sin(Math.PI * (u - 0.5));
+    left[i] = (hpL * 0.54 + airTone) * env * (1 - pan * 0.32);
+    right[i] = (hpR * 0.54 + airTone) * env * (0.68 + pan * 0.32);
+  }
+
+  return writeStereoWav(outputPath, left, right);
+}
+
+/**
+ * Synthesizes a subtle (~280ms) two-note crystalline fifth (`F5 -> C6`) for verification gates.
+ *
+ * @param {string} outputPath
+ * @returns {string}
+ */
+export function writePassTickSfxWav(outputPath) {
+  const durationSec = 0.28;
+  const numSamples = Math.round(SAMPLE_RATE * durationSec);
+  const left = new Float32Array(numSamples);
+  const right = new Float32Array(numSamples);
+
+  const notes = [
+    { freq: 698.46, delay: 0.0, amp: 0.22, pan: -0.15 }, // F5
+    { freq: 1046.5, delay: 0.045, amp: 0.2, pan: 0.18 }, // C6
+  ];
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / SAMPLE_RATE;
+    let sumL = 0;
+    let sumR = 0;
+    for (const note of notes) {
+      const nt = t - note.delay;
+      if (nt <= 0) continue;
+      const attack = Math.min(1, nt / 0.006);
+      const decay = Math.exp(-nt * 14.5);
+      const sig = Math.sin(2 * Math.PI * note.freq * nt) * attack * decay * note.amp;
+      sumL += sig * (0.5 - note.pan * 0.3);
+      sumR += sig * (0.5 + note.pan * 0.3);
+    }
+    left[i] = Math.tanh(sumL);
+    right[i] = Math.tanh(sumR);
   }
 
   return writeStereoWav(outputPath, left, right);
@@ -180,11 +227,11 @@ export function writeChimeSfxWav(outputPath) {
   const right = new Float32Array(numSamples);
 
   const notes = [
-    { freq: 523.25, delay: 0.0, amp: 0.26, pan: -0.25 }, // C5
-    { freq: 659.25, delay: 0.045, amp: 0.22, pan: 0.2 }, // E5
-    { freq: 783.99, delay: 0.09, amp: 0.2, pan: -0.15 }, // G5
-    { freq: 987.77, delay: 0.135, amp: 0.16, pan: 0.25 }, // B5
-    { freq: 1174.66, delay: 0.18, amp: 0.14, pan: 0.0 }, // D6
+    { freq: 523.25, delay: 0.0, amp: 0.24, pan: -0.22 }, // C5
+    { freq: 659.25, delay: 0.045, amp: 0.2, pan: 0.18 }, // E5
+    { freq: 783.99, delay: 0.09, amp: 0.18, pan: -0.14 }, // G5
+    { freq: 987.77, delay: 0.135, amp: 0.15, pan: 0.22 }, // B5
+    { freq: 1174.66, delay: 0.18, amp: 0.13, pan: 0.0 }, // D6
   ];
 
   for (let i = 0; i < numSamples; i++) {
@@ -195,10 +242,10 @@ export function writeChimeSfxWav(outputPath) {
     for (const note of notes) {
       const nt = t - note.delay;
       if (nt <= 0) continue;
-      const attack = Math.min(1, nt / 0.014);
-      const decay = Math.exp(-nt * 4.2);
+      const attack = Math.min(1, nt / 0.016);
+      const decay = Math.exp(-nt * 4.4);
       const fundamental = Math.sin(2 * Math.PI * note.freq * nt);
-      const overtone = 0.22 * Math.sin(2 * Math.PI * note.freq * 2 * nt) * Math.exp(-nt * 7.5);
+      const overtone = 0.18 * Math.sin(2 * Math.PI * note.freq * 2 * nt) * Math.exp(-nt * 8.0);
       const sig = (fundamental + overtone) * attack * decay * note.amp;
       sumL += sig * (0.5 - note.pan * 0.35);
       sumR += sig * (0.5 + note.pan * 0.35);
@@ -225,7 +272,6 @@ export function writeAmbientPadWav(outputPath, durationMs) {
   const left = new Float32Array(numSamples);
   const right = new Float32Array(numSamples);
 
-  // 116 BPM deep-tech progression: Dm9 -> Bbmaj7 -> Fadd9 -> Csus4 (each 2 bars = 4.1379s).
   const bpm = 116;
   const beatSec = 60 / bpm;
   const sixteenthSec = beatSec / 4;
@@ -240,8 +286,8 @@ export function writeAmbientPadWav(outputPath, durationMs) {
   ];
   const arpPattern = [0, 2, 1, 3, 0, 2, 3, 1];
 
-  const fadeInSec = 0.35;
-  const fadeOutSec = 0.85;
+  const fadeInSec = 0.45;
+  const fadeOutSec = 1.1;
   let arpLpL = 0;
   let arpLpR = 0;
 
@@ -261,37 +307,34 @@ export function writeAmbientPadWav(outputPath, durationMs) {
     const chordA = chords[idxA];
     const chordB = chords[idxB];
 
-    // Quarter-note sidechain pump (subtle breathing pulse rather than heavy club duck)
     const beatPhase = (t / beatSec) % 1;
-    const pulse = 0.72 + 0.28 * Math.pow(beatPhase, 0.45);
+    const pulse = 0.74 + 0.26 * Math.pow(beatPhase, 0.45);
     const kickEnv = Math.exp(-beatPhase * 22);
-    const subFreq = chordA.bass * (1 - smoothBlend) + chordB.bass * smoothBlend + 42 * Math.exp(-beatPhase * 45);
-    const sub = 0.22 * Math.sin(2 * Math.PI * subFreq * t) * (0.55 + 0.45 * kickEnv);
+    const subFreq = chordA.bass * (1 - smoothBlend) + chordB.bass * smoothBlend + 38 * Math.exp(-beatPhase * 45);
+    const sub = 0.21 * Math.sin(2 * Math.PI * subFreq * t) * (0.55 + 0.45 * kickEnv);
 
-    // Wide analog pad layer
     let padL = 0;
     let padR = 0;
     for (let n = 0; n < chordA.pad.length; n++) {
       const f = chordA.pad[n] * (1 - smoothBlend) + chordB.pad[n] * smoothBlend;
       const detune = 0.0028 * (n % 2 === 0 ? 1 : -1);
-      padL += (Math.sin(2 * Math.PI * f * (1 - detune) * t) + 0.14 * Math.sin(2 * Math.PI * f * 2 * t)) * 0.15;
-      padR += (Math.sin(2 * Math.PI * f * (1 + detune) * t) + 0.14 * Math.sin(2 * Math.PI * f * 2 * t)) * 0.15;
+      padL += (Math.sin(2 * Math.PI * f * (1 - detune) * t) + 0.12 * Math.sin(2 * Math.PI * f * 2 * t)) * 0.15;
+      padR += (Math.sin(2 * Math.PI * f * (1 + detune) * t) + 0.12 * Math.sin(2 * Math.PI * f * 2 * t)) * 0.15;
     }
 
-    // Crisp 16th-note synth pluck arpeggio (low-passed for warmth, stereo ping-pong pan)
     const stepIndex = Math.floor(t / sixteenthSec);
     const stepPhase = (t - stepIndex * sixteenthSec) / sixteenthSec;
     const arpNoteFreq = chordA.arp[arpPattern[stepIndex % arpPattern.length]];
     const arpAttack = Math.min(1, stepPhase / 0.04);
-    const arpDecay = Math.exp(-stepPhase * 4.6);
+    const arpDecay = Math.exp(-stepPhase * 4.8);
     const rawPluck =
       (Math.sin(2 * Math.PI * arpNoteFreq * t) +
-        0.35 * Math.sin(2 * Math.PI * arpNoteFreq * 2 * t) * Math.exp(-stepPhase * 7)) *
+        0.3 * Math.sin(2 * Math.PI * arpNoteFreq * 2 * t) * Math.exp(-stepPhase * 7)) *
       arpAttack *
       arpDecay *
-      0.16;
-    const cutoff = 950 + 1650 * Math.exp(-stepPhase * 5);
-    const alpha = Math.min(0.45, (2 * Math.PI * cutoff) / SAMPLE_RATE);
+      0.15;
+    const cutoff = 900 + 1500 * Math.exp(-stepPhase * 5);
+    const alpha = Math.min(0.42, (2 * Math.PI * cutoff) / SAMPLE_RATE);
     const pan = stepIndex % 2 === 0 ? 0.36 : 0.64;
     arpLpL += alpha * (rawPluck * (1 - pan) - arpLpL);
     arpLpR += alpha * (rawPluck * pan - arpLpR);
@@ -332,6 +375,21 @@ export function resolveWhooshSfx(options) {
     assetsDir: options.assetsDir,
     projectOutDir: options.projectOutDir,
     synthesizeFn: writeWhooshSfxWav,
+  });
+}
+
+/**
+ * Resolves `sfx-pass.wav` into `<projectOutDir>/media/audio/sfx-pass.wav`.
+ *
+ * @param {{ assetsDir?: string, projectOutDir: string }} options
+ * @returns {string}
+ */
+export function resolvePassTickSfx(options) {
+  return resolveAudioAsset({
+    filename: "sfx-pass.wav",
+    assetsDir: options.assetsDir,
+    projectOutDir: options.projectOutDir,
+    synthesizeFn: writePassTickSfxWav,
   });
 }
 

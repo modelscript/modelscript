@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { logger } from "../util/logger.js";
 import { DatasetArtifactHandler } from "./dataset-handler.js";
 import type { ArtifactHandler, ArtifactMetadata, ArtifactViewDescriptor } from "./registry.js";
 
@@ -21,7 +22,7 @@ export class CsvArtifactHandler implements ArtifactHandler {
         details: datasetMeta?.details ?? {},
       };
     } catch (err) {
-      console.error(`[CsvArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
+      logger.error(`[CsvArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
       return null;
     }
   }

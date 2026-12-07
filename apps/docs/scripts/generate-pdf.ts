@@ -699,7 +699,7 @@ document.addEventListener("DOMContentLoaded", () => {
     </div>
     <div>
       <strong>Documentation Portal</strong>
-      docs.modelscript.org<br>
+      modelscript.org<br>
       Compiler & Engine Core
     </div>
   </div>

@@ -47,18 +47,10 @@ import {
 } from "@modelscript/ifc";
 import { printArenaDAE } from "@modelscript/runtime";
 import fs from "node:fs";
-import path from "node:path";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import {
-  findAllowedWorkspaceRoot,
-  getErrorMessage,
-  isPathInsideRoot,
-  mcpWorkspaceRootStorage,
-  resolveSourceOrWorkspaceFile,
-  resolveWorkspacePath,
-} from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
 
 /** Input arguments for {@link handleIfcInspectModel}. */
 export interface IfcInspectModelArgs {
@@ -225,26 +217,11 @@ function resolveIfcOrIdsSource(source: string): string {
   if (!source || source.trim() === "") {
     throw new Error("Input 'source' must be a non-empty IFC/IDS string or workspace file path.");
   }
-  const trimmed = source.trim();
-  const looksInline =
-    trimmed.includes("\n") || trimmed.startsWith("<") || trimmed.includes("ISO-10303-21") || trimmed.startsWith("#");
-
-  if (!looksInline && /\.(ifc|ids|xml)$/i.test(trimmed)) {
-    const tenantRoot = mcpWorkspaceRootStorage.getStore();
-    const allowedRoot = findAllowedWorkspaceRoot();
-    const baseDir = tenantRoot && tenantRoot.trim() !== "" ? allowedRoot : process.cwd();
-    const candidate = path.resolve(baseDir, trimmed);
-    if ((path.isAbsolute(trimmed) || trimmed.includes("..")) && !isPathInsideRoot(allowedRoot, candidate)) {
-      throw new Error(`Access denied: path '${source}' resolves outside workspace root.`);
-    }
-    if (!fs.existsSync(candidate)) {
-      throw new Error(`File not found in workspace: '${source}'.`);
-    }
-    const safePath = resolveWorkspacePath(trimmed);
-    return fs.readFileSync(safePath, "utf-8");
-  }
-
-  return resolveSourceOrWorkspaceFile(source);
+  return resolveSourceOrWorkspaceFile(source, {
+    trimPath: true,
+    isInline: (trimmed) => trimmed.includes("ISO-10303-21") || trimmed.startsWith("#"),
+    requireFileFor: /\.(ifc|ids|xml)$/i,
+  });
 }
 
 function collectStoreySummaries(index: IfcDocumentIndex): IfcStoreySummary[] {
@@ -607,9 +584,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_inspect_model", async (args) => {
       try {
         const result = await handleIfcInspectModel(args);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_inspect_model error: ${getErrorMessage(err)}` }],
@@ -632,9 +607,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_lint_and_ids", async (args) => {
       try {
         const result = await handleIfcLintAndIds(args);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_lint_and_ids error: ${getErrorMessage(err)}` }],
@@ -668,9 +641,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_detect_clashes", async (args) => {
       try {
         const result = await handleIfcDetectClashes(args);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_detect_clashes error: ${getErrorMessage(err)}` }],
@@ -704,9 +675,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_verify_building_codes", async (args) => {
       try {
         const result = await handleIfcVerifyBuildingCodes(args);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_verify_building_codes error: ${getErrorMessage(err)}` }],
@@ -744,9 +713,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_lower_thermal_dae", async (args) => {
       try {
         const result = await handleIfcLowerThermalDae(args);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_lower_thermal_dae error: ${getErrorMessage(err)}` }],
@@ -770,7 +737,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_auto_repair", async (args) => {
       try {
         const result = await handleIfcAutoRepair(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_auto_repair error: ${getErrorMessage(err)}` }],
@@ -794,7 +761,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_semantic_diff", async (args) => {
       try {
         const result = await handleIfcSemanticDiff(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_semantic_diff error: ${getErrorMessage(err)}` }],
@@ -814,7 +781,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_export_bcf", async (args) => {
       try {
         const result = await handleIfcExportBcf(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_export_bcf error: ${getErrorMessage(err)}` }],
@@ -834,7 +801,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_lifecycle_4d5d6d", async (args) => {
       try {
         const result = await handleIfcLifecycle4d5d6d(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_lifecycle_4d5d6d error: ${getErrorMessage(err)}` }],
@@ -855,7 +822,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_to_ifc5_usd", async (args) => {
       try {
         const result = await handleIfcToIfc5Usd(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_to_ifc5_usd error: ${getErrorMessage(err)}` }],
@@ -874,7 +841,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_multiphysics_export", async (args) => {
       try {
         const result = await handleIfcMultiphysicsExport(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_multiphysics_export error: ${getErrorMessage(err)}` }],
@@ -906,7 +873,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_convert_format", async (args) => {
       try {
         const result = await handleIfcConvertFormat(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_convert_format error: ${getErrorMessage(err)}` }],
@@ -925,7 +892,7 @@ export function registerIfcTools(server: McpServer, _ctx: ServerContext): void {
     withSandbox("ifc_check_where_rules", async (args) => {
       try {
         const result = await handleIfcCheckWhereRules(args);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ifc_check_where_rules error: ${getErrorMessage(err)}` }],
@@ -1193,15 +1160,8 @@ function resolveIfcConversionInput(
     trimmed.includes("ISO-10303-21");
 
   if (!looksInline) {
-    const tenantRoot = mcpWorkspaceRootStorage.getStore();
-    const allowedRoot = findAllowedWorkspaceRoot();
-    const baseDir = tenantRoot && tenantRoot.trim() !== "" ? allowedRoot : process.cwd();
-    const candidate = path.resolve(baseDir, trimmed);
-    if ((path.isAbsolute(trimmed) || trimmed.includes("..")) && !isPathInsideRoot(allowedRoot, candidate)) {
-      throw new Error(`Access denied: path '${source}' resolves outside workspace root.`);
-    }
-    if (fs.existsSync(candidate)) {
-      const safePath = resolveWorkspacePath(trimmed);
+    const safePath = resolveWorkspacePath(trimmed);
+    if (fs.existsSync(safePath)) {
       const rawBuf = fs.readFileSync(safePath);
       const bytes = new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength);
       const isZipFile =

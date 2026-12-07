@@ -20,6 +20,7 @@
  */
 
 import crypto from "node:crypto";
+import { logger } from "../util/logger.js";
 import type { ArtifactHandler, ArtifactMetadata, ArtifactViewDescriptor } from "./registry.js";
 
 /** Column metadata for a dataset (compatible with Frictionless Table Schema Field). */
@@ -196,7 +197,7 @@ export class DatasetArtifactHandler implements ArtifactHandler {
         details: details as unknown as Record<string, unknown>,
       };
     } catch (err) {
-      console.error(`[DatasetArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
+      logger.error(`[DatasetArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
       return null;
     }
   }

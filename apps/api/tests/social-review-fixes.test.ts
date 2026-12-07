@@ -14,7 +14,6 @@ process.env["NODE_ENV"] = "test";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
-import { generateTotpCode, generateTotpSecret } from "../src/util/totp.js";
 
 test("Social Web App Review Fixes Regression Suite (Phases 1-4)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "social-review-fixes-"));
@@ -44,48 +43,21 @@ test("Social Web App Review Fixes Regression Suite (Phases 1-4)", async (t) => {
   );
   const bobToken = jwt.sign({ id: bob.id, username: bob.username, email: bob.email, tokenVersion: 1 }, JWT_SECRET);
 
-  await t.test("2FA setup/verify enforces server-issued pending secret and disable requires verification", async () => {
+  await t.test("2FA TOTP endpoints return 410 Gone across all editions", async () => {
     const setupRes = await request(app).post("/api/v1/auth/2fa/setup").set("Authorization", `Bearer ${aliceToken}`);
-    assert.strictEqual(setupRes.status, 200);
-    assert.ok(setupRes.body.secret);
-    assert.ok(setupRes.body.otpAuthUri);
-    assert.strictEqual(setupRes.body.otpAuthUri, setupRes.body.otpauthUri);
+    assert.strictEqual(setupRes.status, 410);
 
-    // Attempt to verify with a forged secret not issued by /2fa/setup
-    const forgedSecret = generateTotpSecret();
-    const forgedCode = generateTotpCode(forgedSecret);
-    const forgedRes = await request(app)
+    const verifyRes = await request(app)
       .post("/api/v1/auth/2fa/verify")
       .set("Authorization", `Bearer ${aliceToken}`)
-      .send({ secret: forgedSecret, code: forgedCode });
-    assert.strictEqual(forgedRes.status, 400);
+      .send({ code: "123456" });
+    assert.strictEqual(verifyRes.status, 410);
 
-    // Verify with the server-issued setup secret (without needing client to re-send secret)
-    const validCode = generateTotpCode(setupRes.body.secret);
-    const enableRes = await request(app)
-      .post("/api/v1/auth/2fa/verify")
-      .set("Authorization", `Bearer ${aliceToken}`)
-      .send({ code: validCode });
-    assert.strictEqual(enableRes.status, 200);
-    assert.strictEqual(enableRes.body.success, true);
-
-    // Disabling 2FA without password or code must fail
-    const disableUnverified = await request(app)
+    const disableRes = await request(app)
       .post("/api/v1/auth/2fa/disable")
       .set("Authorization", `Bearer ${aliceToken}`)
       .send({ password: "CorrectHorseBatteryStaple!1" });
-    assert.strictEqual(disableUnverified.status, 400);
-
-    // Disabling 2FA with valid password + TOTP code succeeds
-    const disableVerified = await request(app)
-      .post("/api/v1/auth/2fa/disable")
-      .set("Authorization", `Bearer ${aliceToken}`)
-      .send({
-        password: "CorrectHorseBatteryStaple!1",
-        code: generateTotpCode(setupRes.body.secret),
-      });
-    assert.strictEqual(disableVerified.status, 200);
-    assert.strictEqual(disableVerified.body.success, true);
+    assert.strictEqual(disableRes.status, 410);
   });
 
   await t.test("User mute/unmute endpoints and profile column whitelist protection", async () => {

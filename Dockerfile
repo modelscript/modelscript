@@ -29,6 +29,7 @@ COPY apps/web/package.json apps/web/
 COPY ee/package.json ee/
 
 # Packages manifests
+COPY packages/api-types/package.json packages/api-types/
 COPY packages/cad/package.json packages/cad/
 COPY packages/cad-viewer/package.json packages/cad-viewer/
 COPY packages/canvas/package.json packages/canvas/
@@ -38,6 +39,7 @@ COPY packages/dsl/package.json packages/dsl/
 COPY packages/eda/package.json packages/eda/
 COPY packages/pdk/package.json packages/pdk/
 COPY packages/editor/package.json packages/editor/
+COPY packages/editor-dev/package.json packages/editor-dev/
 COPY packages/embed/package.json packages/embed/
 COPY packages/examples/drone-chassis/package.json packages/examples/drone-chassis/
 COPY packages/examples/pscad-microgrid/package.json packages/examples/pscad-microgrid/
@@ -315,6 +317,7 @@ COPY languages/strudl/package.json languages/strudl/
 COPY languages/tle/package.json languages/tle/
 COPY languages/vtk/package.json languages/vtk/
 COPY languages/zemax/package.json languages/zemax/
+COPY languages/zener/package.json languages/zener/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts && pnpm rebuild better-sqlite3
 
 # ==============================================================================
@@ -371,8 +374,8 @@ FROM build-api-${PREBUILT} AS build-api
 FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ce
 RUN apk add --no-cache tini bash git
 WORKDIR /app
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
-  && chown -R node:node /app /tmp/sim-jobs
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs /run/msx-broker \
+  && chown -R node:node /app /tmp/sim-jobs /run/msx-broker
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build-api --chown=node:node /app/scripts scripts
@@ -404,8 +407,8 @@ CMD ["node", "apps/api/dist/main.js"]
 FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ee
 RUN apk add --no-cache tini bash git
 WORKDIR /app
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
-  && chown -R node:node /app /tmp/sim-jobs
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs /run/msx-broker \
+  && chown -R node:node /app /tmp/sim-jobs /run/msx-broker
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build-api --chown=node:node /app/scripts scripts
@@ -435,6 +438,20 @@ ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "apps/api/dist/main.js"]
 
 FROM api-ee AS api
+
+# ---- Privilege-separated msx-broker sidecar (zero npm deps, integrity/auth/outbound only) ----
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS broker
+RUN apk add --no-cache tini
+WORKDIR /app
+RUN mkdir -p /run/msx-broker && chown -R node:node /app /run/msx-broker
+COPY --from=build-api --chown=node:node /app/apps/api/dist/broker/server.js /app/server.js
+USER node
+ENV NODE_ENV=production \
+    MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD test -S /run/msx-broker/broker.sock || exit 1
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "/app/server.js"]
 
 # ==============================================================================
 # Web SPA (Platform-only for local / federated / corporate) &

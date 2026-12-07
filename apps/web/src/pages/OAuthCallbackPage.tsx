@@ -6,18 +6,11 @@ import { Text } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/client";
-import { TwoFactorForm } from "./login/components/TwoFactorForm";
 
 const OAuthCallbackPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [authError, setAuthError] = useState<string | null>(null);
-  const [requires2FA, setRequires2FA] = useState(false);
-  const [tempToken, setTempToken] = useState<string | null>(null);
-  const [twoFactorCode, setTwoFactorCode] = useState("");
-  const [useBackupCode, setUseBackupCode] = useState(false);
-  const [twoFactorError, setTwoFactorError] = useState("");
-  const [verifying2FA, setVerifying2FA] = useState(false);
   const exchangedCodeRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
 
@@ -29,10 +22,6 @@ const OAuthCallbackPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (requires2FA) {
-      return undefined;
-    }
-
     let redirectTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleErrorRedirect = (message: string) => {
       if (!isMountedRef.current) return;
@@ -50,20 +39,11 @@ const OAuthCallbackPage: React.FC = () => {
       window.history.replaceState({}, document.title, window.location.pathname);
 
       api
-        .post<{ token?: string; user?: unknown; requires2FA?: boolean }>(
-          "/auth/oauth/exchange",
-          { code },
-          { withCredentials: true },
-        )
+        .post<{ token?: string; user?: unknown }>("/auth/oauth/exchange", { code }, { withCredentials: true })
         .then((res) => {
           if (!isMountedRef.current) return;
-          const { token, user, requires2FA: needs2FA } = res.data || {};
-          if (needs2FA && token) {
-            setTempToken(token);
-            setRequires2FA(true);
-            return;
-          }
-          if (!needs2FA || user || token) {
+          const { token, user } = res.data || {};
+          if (user || token) {
             window.location.href = "/"; // Hard reload to re-init auth context from HttpOnly cookie
             return;
           }
@@ -79,15 +59,6 @@ const OAuthCallbackPage: React.FC = () => {
       return () => {
         if (redirectTimer) clearTimeout(redirectTimer);
       };
-    }
-
-    const req2fa = searchParams.get("requires2FA") === "true";
-    const challengeToken = searchParams.get("tempToken");
-    if (req2fa && challengeToken) {
-      window.history.replaceState({}, document.title, window.location.pathname);
-      setTempToken(challengeToken);
-      setRequires2FA(true);
-      return undefined;
     }
 
     // Legacy URL/hash ?token= flow is disabled; scrub any token from history and redirect to /login
@@ -107,71 +78,11 @@ const OAuthCallbackPage: React.FC = () => {
     return () => {
       if (redirectTimer) clearTimeout(redirectTimer);
     };
-  }, [searchParams, navigate, requires2FA]);
-
-  const handleTwoFactorSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!tempToken || !twoFactorCode.trim()) return;
-    setVerifying2FA(true);
-    setTwoFactorError("");
-    try {
-      const res = await api.post(
-        "/auth/2fa/challenge",
-        {
-          tempToken,
-          code: twoFactorCode.trim(),
-        },
-        { withCredentials: true },
-      );
-      if (res.data?.user || res.data?.token) {
-        window.location.href = "/";
-      } else {
-        setTwoFactorError("Invalid response from server.");
-      }
-    } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-        "Invalid two-factor authentication code.";
-      setTwoFactorError(msg);
-    } finally {
-      setVerifying2FA(false);
-    }
-  };
+  }, [searchParams, navigate]);
 
   return (
     <Box display="flex" flexDirection="column" alignItems="center" justifyContent="center" height="100vh" px={3}>
-      {requires2FA ? (
-        <Box
-          p={4}
-          style={{
-            background: "var(--color-canvas-subtle, #0f172a)",
-            border: "1px solid var(--color-border-default, #1e293b)",
-            borderRadius: "12px",
-            maxWidth: "400px",
-            width: "100%",
-          }}
-        >
-          <Text fontWeight="bold" fontSize={3} display="block" mb={1}>
-            Two-Factor Verification Required
-          </Text>
-          <Text fontSize={1} color="var(--color-fg-muted)" display="block" mb={3}>
-            {useBackupCode
-              ? "Enter one of your 8-character single-use backup recovery codes."
-              : "Enter the 6-digit verification code from your authenticator app to complete single sign-on."}
-          </Text>
-          <TwoFactorForm
-            twoFactorCode={twoFactorCode}
-            setTwoFactorCode={setTwoFactorCode}
-            useBackupCode={useBackupCode}
-            setUseBackupCode={setUseBackupCode}
-            error={twoFactorError}
-            setError={setTwoFactorError}
-            loading={verifying2FA}
-            onSubmit={handleTwoFactorSubmit}
-            onBackToLogin={() => navigate("/login")}
-          />
-        </Box>
-      ) : authError ? (
+      {authError ? (
         <Box
           p={3}
           style={{

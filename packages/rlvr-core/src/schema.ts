@@ -6,8 +6,9 @@
 
 import type { GdtToleranceConstraintSpec, RewardHackingAuditResult, RolloutExecutionStatus } from "@modelscript/ml";
 import type { StlFormula } from "@modelscript/runtime";
+import type { SpaceAnchorManifest } from "@modelscript/simulate";
 
-export type RlvrDialect = "modelica" | "spice" | "scad" | "cad" | "powergrid" | (string & {});
+export type RlvrDialect = "modelica" | "spice" | "scad" | "cad" | "powergrid" | "mjcf" | "mujoco" | (string & {});
 
 export interface RlvrEnvFile {
   /** Workspace-relative POSIX path (e.g. "Controller.mo"). */
@@ -41,7 +42,8 @@ export type RlvrRubricGateKind =
   | "cad_clearance"
   | "gdt_zonotope"
   | "powergrid_n1"
-  | "b2b_equivalence";
+  | "b2b_equivalence"
+  | "mujoco_rollout";
 
 export interface SyntaxGateConfig {
   dialect: RlvrDialect;
@@ -128,6 +130,23 @@ export interface B2bEquivalenceGateConfig {
   requireC99?: boolean | undefined;
 }
 
+export interface MujocoRolloutGateConfig {
+  mjcfFile?: string | undefined;
+  spaceAnchorFile?: string | undefined;
+  durationSec?: number | undefined;
+  dt?: number | undefined;
+  kp?: number | undefined;
+  kd?: number | undefined;
+  torqueLimitNm?: number | undefined;
+  minBaseHeightM?: number | undefined;
+  maxPeakTorqueNm?: number | undefined;
+  maxContactForceN?: number | undefined;
+  minKeepOutClearanceM?: number | undefined;
+  targetSignal?: string | undefined;
+  targetValue?: number | undefined;
+  targetTol?: number | undefined;
+}
+
 export type RlvrRubricGateSpec =
   | { id: string; kind: "syntax"; weight: number; required?: boolean | undefined; config: SyntaxGateConfig }
   | {
@@ -162,6 +181,13 @@ export type RlvrRubricGateSpec =
       weight: number;
       required?: boolean | undefined;
       config: B2bEquivalenceGateConfig;
+    }
+  | {
+      id: string;
+      kind: "mujoco_rollout";
+      weight: number;
+      required?: boolean | undefined;
+      config: MujocoRolloutGateConfig;
     };
 
 export interface RlvrRubricSpec {
@@ -212,8 +238,10 @@ export interface RlvrEnvSpec {
   hiddenFiles: RlvrEnvFile[];
   /** Optional perturbed verification corners evaluated during `submit`. */
   corners?: RlvrPerturbationCorner[] | undefined;
-  /** Simulation settings for Modelica / SPICE / B2B evaluation. */
+  /** Simulation settings for Modelica / SPICE / B2B / MuJoCo evaluation. */
   simulation?: RlvrSimulationConfig | undefined;
+  /** Optional 3D Space anchor manifest binding visual scene, collision proxy, and safety zones. */
+  spaceAnchor?: SpaceAnchorManifest | undefined;
   /** Task prompt describing the engineering specification and constraints. */
   prompt: string;
   /** Declarative multi-gate rubric (`rubric.json`). */

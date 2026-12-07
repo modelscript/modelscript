@@ -8,6 +8,7 @@ import { createCoreAndMembershipRouter } from "./spaces/core-and-membership.js";
 import { createDocsAndChatRouter } from "./spaces/docs-and-chat.js";
 import { createEcosAndWorkflowsRouter } from "./spaces/ecos-and-workflows.js";
 import { createIssuesAndJiraRouter } from "./spaces/issues-and-jira.js";
+import { createPhysicalAiAnchorRouter } from "./spaces/physical-ai-anchor.js";
 import { createVaultAndFilesRouter } from "./spaces/vault-and-files.js";
 
 /**
@@ -28,6 +29,7 @@ export function spacesRouter(database: LibraryDatabase): Router {
   router.use(createIssuesAndJiraRouter(database));
   router.use(createEcosAndWorkflowsRouter(database));
   router.use(createVaultAndFilesRouter(database));
+  router.use(createPhysicalAiAnchorRouter(database));
 
   // Space-Scoped OMG SysML v2 API Bridge
   router.use("/:namespace/:slug/sysml2", createSpaceSysml2Router(database));

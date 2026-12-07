@@ -15,6 +15,7 @@ import { printArenaDAE, StlMonitor, type StlFormula } from "@modelscript/runtime
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 const MCAP_ACTIONS = ["inspect", "summary", "lint", "to-dae", "to-xosc", "stl"] as const;
@@ -71,15 +72,19 @@ export const McapCommand: CommandModule<Record<string, unknown>, Record<string, 
     const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
     if (rawFiles.length === 0) {
-      console.error("Error: At least one MCAP file (.mcap) is required.");
-      process.exit(1);
+      throw new CliError("Error: At least one MCAP file (.mcap) is required.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     for (const rawFile of rawFiles) {
       const absPath = path.resolve(process.cwd(), rawFile);
       if (!fs.existsSync(absPath)) {
-        console.error(`Error: File not found: ${absPath}`);
-        process.exit(1);
+        throw new CliError(`Error: File not found: ${absPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const buffer = new Uint8Array(fs.readFileSync(absPath));
@@ -157,14 +162,21 @@ export const McapCommand: CommandModule<Record<string, unknown>, Record<string, 
           const minVal = typeof argv["min"] === "number" ? argv["min"] : undefined;
           const maxVal = typeof argv["max"] === "number" ? argv["max"] : undefined;
           if (!sigName || (minVal === undefined && maxVal === undefined)) {
-            console.error("Error: `mcap stl` requires --signal <name> and at least one of --min <val> or --max <val>.");
-            process.exit(1);
+            throw new CliError(
+              "Error: `mcap stl` requires --signal <name> and at least one of --min <val> or --max <val>.",
+              {
+                exitCode: 1,
+                code: "MISSING_OPTION",
+              },
+            );
           }
 
           const trace = extractTrajectoryTrace(doc);
           if (trace.time.length === 0 || !trace.signals[sigName]) {
-            console.error(`Error: Signal '${sigName}' not found or empty in ${rawFile}.`);
-            process.exit(1);
+            throw new CliError(`Error: Signal '${sigName}' not found or empty in ${rawFile}.`, {
+              exitCode: 1,
+              code: "SIGNAL_NOT_FOUND",
+            });
           }
 
           let inner: StlFormula;

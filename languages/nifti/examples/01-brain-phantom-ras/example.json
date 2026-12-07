@@ -7,6 +7,5 @@
   "description": "Isotropic 1 mm MNI152-aligned 3D structural brain phantom NIfTI-1 JSON header with consistent right-handed RAS qform and sform affine transforms.",
   "category": "Medical Imaging & Volumetric Formats",
   "tags": ["nifti", "brain-mri", "ras-coordinates", "sform"],
-  "activeFile": "brain_phantom.nii.json",
-  "isDefaultStarter": true
+  "activeFile": "brain_phantom.nii.json"
 }

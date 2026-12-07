@@ -14,9 +14,8 @@ process.env["NODE_ENV"] = "test";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
-import { generateTotpCode } from "../src/util/totp.js";
 
-test("Account Info 2FA TOTP Support, Rate-Limiting & Notification Settings Validation", async (t) => {
+test("Account Info Password Re-auth, Rate-Limiting & Notification Settings Validation (TOTP 410 Gone)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "account-2fa-rate-limit-test-"));
   const db = new LibraryDatabase(tmpDir);
   const app = createApp({ database: db });
@@ -35,19 +34,17 @@ test("Account Info 2FA TOTP Support, Rate-Limiting & Notification Settings Valid
   const user = db.createUser("alice_2fa", "alice_2fa@modelscript.test", passwordHash, { emailVerified: true });
   const token = jwt.sign({ id: user.id, username: user.username, email: user.email, tokenVersion: 1 }, JWT_SECRET);
 
-  // Enable 2FA via setup + verify
+  // TOTP 2FA endpoints return 410 Gone across all editions
   const setupRes = await request(app).post("/api/v1/auth/2fa/setup").set("Authorization", `Bearer ${token}`).send({});
-  assert.strictEqual(setupRes.status, 200);
-  const totpSecret = setupRes.body.secret as string;
-  assert.ok(totpSecret);
+  assert.strictEqual(setupRes.status, 410);
 
   const verifyRes = await request(app)
     .post("/api/v1/auth/2fa/verify")
     .set("Authorization", `Bearer ${token}`)
-    .send({ code: generateTotpCode(totpSecret), secret: totpSecret });
-  assert.strictEqual(verifyRes.status, 200);
+    .send({ code: "123456" });
+  assert.strictEqual(verifyRes.status, 410);
 
-  await t.test("2FA-enabled user can update non-identity fields (display_name) without totpCode", async () => {
+  await t.test("User can update display_name with password and receives RateLimit headers", async () => {
     const res = await request(app).put("/api/v1/auth/account").set("Authorization", `Bearer ${token}`).send({
       password,
       display_name: "Alice Maxwell",
@@ -62,78 +59,43 @@ test("Account Info 2FA TOTP Support, Rate-Limiting & Notification Settings Valid
     assert.strictEqual(updated?.display_name, "Alice Maxwell");
   });
 
-  await t.test("2FA-enabled user changing email gets 401 without totpCode and 200 with valid TOTP code", async () => {
-    const noCodeRes = await request(app).put("/api/v1/auth/account").set("Authorization", `Bearer ${token}`).send({
+  await t.test("User changing email requires password and succeeds without TOTP", async () => {
+    const noPwdRes = await request(app).put("/api/v1/auth/account").set("Authorization", `Bearer ${token}`).send({
+      email: "alice_new@modelscript.test",
+    });
+    assert.strictEqual(noPwdRes.status, 400);
+
+    const withPwdRes = await request(app).put("/api/v1/auth/account").set("Authorization", `Bearer ${token}`).send({
       password,
       email: "alice_new@modelscript.test",
     });
 
-    assert.strictEqual(noCodeRes.status, 401);
-    assert.match(String(noCodeRes.body.error), /Two-factor authentication code is required/i);
-
-    const withCodeRes = await request(app)
-      .put("/api/v1/auth/account")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        password,
-        email: "alice_new@modelscript.test",
-        totpCode: generateTotpCode(totpSecret),
-      });
-
-    assert.strictEqual(withCodeRes.status, 200);
-    assert.strictEqual(withCodeRes.body.success, true);
-    assert.strictEqual(withCodeRes.body.emailChanged, true);
+    assert.strictEqual(withPwdRes.status, 200);
+    assert.strictEqual(withPwdRes.body.success, true);
+    assert.strictEqual(withPwdRes.body.emailChanged, true);
 
     const updated = db.getUserById(user.id);
     assert.strictEqual(updated?.email, "alice_new@modelscript.test");
   });
 
-  await t.test(
-    "2FA-enabled user changing username gets 401 without totpCode and 200 with valid TOTP code",
-    async () => {
-      const noCodeRes = await request(app).put("/api/v1/auth/account").set("Authorization", `Bearer ${token}`).send({
-        password,
-        username: "alice_renamed",
-      });
+  await t.test("User changing username succeeds with password", async () => {
+    const withPwdRes = await request(app).put("/api/v1/auth/account").set("Authorization", `Bearer ${token}`).send({
+      password,
+      username: "alice_renamed",
+    });
 
-      assert.strictEqual(noCodeRes.status, 401);
-      assert.match(String(noCodeRes.body.error), /Two-factor authentication code is required/i);
+    assert.strictEqual(withPwdRes.status, 200);
+    assert.strictEqual(withPwdRes.body.success, true);
 
-      const withCodeRes = await request(app)
-        .put("/api/v1/auth/account")
-        .set("Authorization", `Bearer ${token}`)
-        .send({
-          password,
-          username: "alice_renamed",
-          totpCode: generateTotpCode(totpSecret),
-        });
+    const updated = db.getUserById(user.id);
+    assert.strictEqual(updated?.username, "alice_renamed");
+  });
 
-      assert.strictEqual(withCodeRes.status, 200);
-      assert.strictEqual(withCodeRes.body.success, true);
-
-      const updated = db.getUserById(user.id);
-      assert.strictEqual(updated?.username, "alice_renamed");
-    },
-  );
-
-  await t.test("PUT /api/v1/auth/password requires TOTP when 2FA is enabled and applies authRateLimiter", async () => {
-    const missingTotpRes = await request(app)
-      .put("/api/v1/auth/password")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        oldPassword: password,
-        newPassword: "NewStrongPassword456!",
-      });
-    assert.strictEqual(missingTotpRes.status, 401);
-
-    const res = await request(app)
-      .put("/api/v1/auth/password")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        oldPassword: password,
-        newPassword: "NewStrongPassword456!",
-        totpCode: generateTotpCode(totpSecret),
-      });
+  await t.test("PUT /api/v1/auth/password succeeds with oldPassword and applies authRateLimiter", async () => {
+    const res = await request(app).put("/api/v1/auth/password").set("Authorization", `Bearer ${token}`).send({
+      oldPassword: password,
+      newPassword: "NewStrongPassword456!",
+    });
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);

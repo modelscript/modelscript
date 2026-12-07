@@ -501,23 +501,7 @@ export const DEEP_SETTINGS_INDEX: DeepSettingEntry[] = [
     keywords: "delete account deactivate erase gdpr ccpa right to erasure destroy",
   },
 
-  // 2. Security & 2FA
-  {
-    id: "security-2fa-totp",
-    title: "Two-Factor Authentication (2FA / TOTP)",
-    description: "Protect your account with time-based one-time passwords (1Password, Authy, Authenticator).",
-    tab: "security",
-    tabLabel: "Security & 2FA",
-    keywords: "two-factor authentication 2fa totp authenticator otp mfa security",
-  },
-  {
-    id: "security-backup-codes",
-    title: "2FA Backup Recovery Codes",
-    description: "View remaining single-use recovery codes or regenerate a new set of backup codes.",
-    tab: "security",
-    tabLabel: "Security & 2FA",
-    keywords: "backup codes recovery 2fa totp emergency access",
-  },
+  // 2. Security
   {
     id: "security-ssh-signing-keys",
     title: "SSH & Federation Signing Keys",

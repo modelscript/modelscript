@@ -8,6 +8,7 @@ import express from "express";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { RlvrLeaderboardEntry } from "../../services/rlvr-store.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import {
   buildRedactedExportData,
   findEnvByOrgAndName,
@@ -84,6 +85,9 @@ const RLVR_ENVIRONMENT_CARD_SCHEMA = {
         languages: { type: "array", items: { type: "string" } },
       },
     },
+    spaceId: { type: "string" },
+    spaceNamespace: { type: "string" },
+    spaceSlug: { type: "string" },
     leaderboardCount: { type: "number", required: true },
   },
 } as const;
@@ -136,6 +140,7 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
         properties: {
           modality: { type: "string", description: "Filter environments by modality." },
           q: { type: "string", description: "Search filter across environment fields." },
+          spaceId: { type: "string", description: "Filter environments by Space ID." },
         },
       } as const,
       responses: {
@@ -156,8 +161,13 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
         const envs = await ctx.getEnvironments();
         const modalityFilter = typeof query.modality === "string" ? query.modality.trim().toLowerCase() : "";
         const queryFilter = typeof query.q === "string" ? query.q.trim().toLowerCase() : "";
+        const spaceIdFilter = typeof query.spaceId === "string" ? query.spaceId.trim() : "";
 
         let cards = envs.map(ctx.toPublicCard);
+
+        if (spaceIdFilter) {
+          cards = cards.filter((c) => (c as { spaceId?: string }).spaceId === spaceIdFilter);
+        }
 
         if (modalityFilter) {
           cards = cards.filter((c) => c.modality.toLowerCase() === modalityFilter);
@@ -186,7 +196,7 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
           total: cards.length,
         });
       } catch (err: unknown) {
-        console.error("[RlvrRouter] Error:", err);
+        logger.error("[RlvrRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process RLVR request") });
       }
     },
@@ -237,7 +247,7 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
           leaderboard: ctx.hubStore.getLeaderboard(env.envId),
         });
       } catch (err: unknown) {
-        console.error("[RlvrRouter] Error:", err);
+        logger.error("[RlvrRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process RLVR request") });
       }
     },
@@ -279,7 +289,7 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
         total: entries.length,
       });
     } catch (err: unknown) {
-      console.error("[RlvrRouter] Error:", err);
+      logger.error("[RlvrRouter] Error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to process RLVR request") });
     }
   });
@@ -435,7 +445,7 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
         }),
       );
     } catch (err: unknown) {
-      console.error("[RlvrRouter] Error:", err);
+      logger.error("[RlvrRouter] Error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to process RLVR request") });
     }
   });
@@ -479,7 +489,7 @@ export function createEnvsAndLeaderboardRouter(ctx: RlvrRouterContext): express.
         }),
       );
     } catch (err: unknown) {
-      console.error("[RlvrRouter] Error:", err);
+      logger.error("[RlvrRouter] Error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to process RLVR request") });
     }
   });

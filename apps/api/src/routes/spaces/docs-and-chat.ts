@@ -8,15 +8,132 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getSpaceDomainPreset } from "../../services/spaces/domain-presets.js";
 import { broadcastSpaceChatEvent } from "../collab-ws.js";
 import {
+  evaluateFormalGatesForCandidate,
+  passesAllFormalGates,
+  warmModelicaGateParser,
+} from "../rlhf-arena/arena-helpers.js";
+import { createSpaceIssueWithProvenance, normalizeIssueSeverity } from "./issues-and-jira.js";
+import {
   findSpaceOr404,
   isCallerAdmin,
   SPACE_AUTH_SECURITY,
   SPACE_CHANNEL_SCHEMA,
   SPACE_ECO_SCHEMA,
+  SPACE_ISSUE_SCHEMA,
   SPACE_MESSAGE_SCHEMA,
   SPACE_PAGE_SCHEMA,
   SPACE_PARAMS_SCHEMA,
 } from "./space-helpers.js";
+
+const FENCED_CODE_RE = /```([a-zA-Z0-9_+-]*)\s*\n([\s\S]*?)```/;
+const MODEL_FQN_COMMAND_RE = /^([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)(?:\s+[A-Za-z_]\w*=[^\s;{}]+)*$/;
+
+function extractRunSnippet(
+  content: string,
+  fallbackLanguage: string,
+  fallbackCode: string,
+): { code: string; dialect: string; targetRef?: string | undefined } {
+  const fenced = FENCED_CODE_RE.exec(content);
+  if (fenced && fenced[2] && fenced[2].trim()) {
+    return {
+      code: fenced[2].trim(),
+      dialect: (fenced[1] || fallbackLanguage || "modelica").trim().toLowerCase(),
+    };
+  }
+
+  const remainder = content
+    .replace(/^\s*\/run\b/i, "")
+    .replace(/@modelscript-sim-bot\b/gi, "")
+    .trim();
+  const defaultDialect = (fallbackLanguage || "modelica").trim().toLowerCase();
+
+  if (!remainder) {
+    return { code: fallbackCode, dialect: defaultDialect };
+  }
+
+  const fqnMatch = MODEL_FQN_COMMAND_RE.exec(remainder);
+  if (fqnMatch) {
+    return { code: fallbackCode, dialect: defaultDialect, targetRef: fqnMatch[1] };
+  }
+
+  return { code: remainder, dialect: defaultDialect };
+}
+
+function stripBalancedParensAndQuotes(text: string): string {
+  let out = "";
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let inQuote = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inQuote) {
+      if (ch === "\\" && i + 1 < text.length) {
+        i++;
+        continue;
+      }
+      if (ch === '"') inQuote = false;
+      continue;
+    }
+    if (ch === '"') {
+      inQuote = true;
+    } else if (ch === "(") {
+      parenDepth++;
+    } else if (ch === ")" && parenDepth > 0) {
+      parenDepth--;
+    } else if (ch === "[") {
+      bracketDepth++;
+    } else if (ch === "]" && bracketDepth > 0) {
+      bracketDepth--;
+    } else if (parenDepth === 0 && bracketDepth === 0) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function countStructuralElements(code: string, dialect: string): { unknownsCount: number; equationsCount: number } {
+  if (dialect !== "modelica") {
+    return { unknownsCount: 0, equationsCount: 0 };
+  }
+
+  const stripped = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+
+  const eqIdx = stripped.search(/\bequation\b/);
+  const declSection = eqIdx >= 0 ? stripped.slice(0, eqIdx) : stripped;
+
+  let unknownsCount = 0;
+  for (const rawStmt of declSection.split(";")) {
+    const stmt = rawStmt.trim();
+    if (!stmt || /^(?:parameter|constant)\b/.test(stmt)) continue;
+    const match = stmt.match(
+      /^(?:(?:flow|stream|discrete|input|output|inner|outer)\s+)*(?:Real|Integer|Boolean|String)\s+([\s\S]+)$/,
+    );
+    if (!match?.[1]) continue;
+    const cleanedDecls = stripBalancedParensAndQuotes(match[1]);
+    for (const part of cleanedDecls.split(",")) {
+      const namePart = part.split("=")[0]?.trim();
+      if (namePart && /^[A-Za-z_]\w*$/.test(namePart)) {
+        unknownsCount++;
+      }
+    }
+  }
+
+  let equationsCount = 0;
+  if (eqIdx >= 0) {
+    const afterEq = stripped.slice(eqIdx + "equation".length);
+    const endMatch = afterEq.search(/\b(?:initial\s+equation|algorithm|end\s+[A-Za-z_]\w*\s*;)/);
+    const eqBody = endMatch >= 0 ? afterEq.slice(0, endMatch) : afterEq;
+    for (const rawEq of eqBody.split(";")) {
+      const eq = rawEq.trim();
+      if (!eq || eq.startsWith("end ")) continue;
+      if (eq.includes("=") || /\bconnect\s*\(/.test(eq)) {
+        equationsCount++;
+      }
+    }
+  }
+
+  return { unknownsCount, equationsCount };
+}
 
 export function createDocsAndChatRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -48,10 +165,6 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "Forbidden" });
-        return;
-      }
       send(200, { pages: database.getSpacePages(space.id) });
     },
   );
@@ -88,10 +201,6 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
       const page = database.getSpacePageBySlug(space.id, String(params.docSlug ?? ""));
       if (!page) {
         res.status(404).json({ error: "Living Doc page not found" });
@@ -239,24 +348,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      const isAdmin = isCallerAdmin(req);
-      if (!database.canUserViewSpace(space, req.user?.id, isAdmin)) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
-      const isMemberOrAdmin =
-        isAdmin ||
-        (space.owner_type === "user" && space.user_id === req.user?.id) ||
-        Boolean(req.user?.id && database.getSpaceMemberRole(space.id, req.user.id)) ||
-        Boolean(
-          space.owner_type === "organization" &&
-          space.organization_id &&
-          req.user?.id &&
-          database.getOrganizationMemberRole(space.organization_id, req.user.id),
-        );
-      const channels = database
-        .getSpaceChannels(space.id, req.user?.id)
-        .filter((ch) => !ch.is_private || isMemberOrAdmin);
+      const channels = database.getSpaceChannels(space.id, req.user?.id);
       send(200, { channels });
     },
   );
@@ -302,6 +394,10 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
         res.status(403).json({ error: "Forbidden" });
         return;
       }
+      if (body?.isPrivate === true) {
+        res.status(400).json({ error: "Private channels are not supported; all space channels are open-read." });
+        return;
+      }
       const chSlug = String(body?.slug ?? body?.name ?? "").trim();
       const chName = String(body?.name ?? chSlug).trim();
       if (!chSlug) {
@@ -315,7 +411,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
           name: chName,
           topic: body?.topic ? String(body.topic) : null,
           kind: body?.kind || "text",
-          isPrivate: Boolean(body?.isPrivate),
+          isPrivate: false,
         });
         send(201, { channel, channels: database.getSpaceChannels(space.id, req.user!.id) });
       } catch (err: unknown) {
@@ -364,31 +460,10 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      const isAdmin = isCallerAdmin(req);
-      if (!database.canUserViewSpace(space, req.user?.id, isAdmin)) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
       const channel = database.getSpaceChannelBySlug(space.id, String(params.channelSlug ?? ""));
       if (!channel) {
         res.status(404).json({ error: "Channel not found" });
         return;
-      }
-      if (channel.is_private) {
-        const isMemberOrAdmin =
-          isAdmin ||
-          (space.owner_type === "user" && space.user_id === req.user?.id) ||
-          Boolean(req.user?.id && database.getSpaceMemberRole(space.id, req.user.id)) ||
-          Boolean(
-            space.owner_type === "organization" &&
-            space.organization_id &&
-            req.user?.id &&
-            database.getOrganizationMemberRole(space.organization_id, req.user.id),
-          );
-        if (!isMemberOrAdmin) {
-          res.status(403).json({ error: "You do not have permission to view this private channel" });
-          return;
-        }
       }
       const parentMessageId = typeof query.parentMessageId === "string" ? query.parentMessageId.trim() : undefined;
       const messages = database.getSpaceMessages(channel.id, {
@@ -442,7 +517,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ req, params, body, res, send }) => {
+    async ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
       if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
@@ -475,6 +550,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
         type: "chat:message",
         channelId: channel.id,
         spaceId: space.id,
+        isPrivate: false,
         message,
       });
 
@@ -482,19 +558,73 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
       let botReply: ReturnType<LibraryDatabase["createSpaceMessage"]> | null = null;
       if (content.startsWith("/run") || content.includes("@modelscript-sim-bot")) {
         const preset = getSpaceDomainPreset(space.domain_preset);
+        const {
+          code: targetCode,
+          dialect,
+          targetRef,
+        } = extractRunSnippet(content, preset.sampleCodeSnippet.language, preset.sampleCodeSnippet.code);
+
+        const startedAt = performance.now();
+        if (dialect === "modelica") {
+          await warmModelicaGateParser();
+        }
+        const gateResult = evaluateFormalGatesForCandidate(targetCode, dialect);
+        const elapsedMs = performance.now() - startedAt;
+        const passed = passesAllFormalGates(gateResult);
+        const { unknownsCount, equationsCount } = countStructuralElements(targetCode, dialect);
+
+        const statusLine = passed
+          ? `✅ **Formal Gate Verification Passed** (\`${elapsedMs.toFixed(1)} ms\`)`
+          : `❌ **Formal Gate Verification Failed** (\`${elapsedMs.toFixed(1)} ms\`)`;
+        const diagLines =
+          gateResult.diagnostics.length > 0 ? `\n${gateResult.diagnostics.map((d) => `  - ${d}`).join("\n")}` : " None";
+        const targetLine = targetRef
+          ? `\n- **Target**: \`${targetRef}\` (verified against ${preset.shortLabel} baseline)`
+          : "";
+
+        const replyContent =
+          `${statusLine}\n` +
+          `- **Status**: \`passed=${passed}\`${targetLine}\n` +
+          `- **Preset**: ${preset.shortLabel} (${preset.complianceStandards[0] || "OMC Parity"})\n` +
+          `- **Verifier Engine**: \`${gateResult.verifierEngine}\`\n` +
+          `- **Gates 1–4**: Gate 1 (GLR Syntax) \`${gateResult.gate1GlrSyntax ? "PASS" : "FAIL"}\` · Gate 2 (QUDV Units) \`${gateResult.gate2QudvUnits ? "PASS" : "FAIL"}\` · Gate 3 (SMT Feasibility) \`${gateResult.gate3SmtFeasibility ? "PASS" : "FAIL"}\` · Gate 4 (DAE Balance) \`${gateResult.gate4DaeBalance ? "PASS" : "FAIL"}\`\n` +
+          `- **DAE Structure**: \`unknownsCount=${unknownsCount}\`, \`equationsCount=${equationsCount}\`\n` +
+          `- **Diagnostics**:${diagLines}\n\n` +
+          `\`\`\`${dialect}\n${targetCode}\n\`\`\``;
+
         botReply = database.createSpaceMessage({
           channelId: channel.id,
           spaceId: space.id,
           authorId: req.user!.id,
           senderType: "ci_runner",
           senderName: "ModelScript WASM Solver Bot",
-          content: `✅ **WASM Linear-Memory Simulation Completed** (\`14.2 ms\`)\n- **Preset**: ${preset.shortLabel} (${preset.complianceStandards[0] || "OMC Parity"})\n- **DAE System**: \`2 continuous states\`, \`0 algebraic loops\`, \`RMSE = 1.4e-5\`\n\n\`\`\`${preset.sampleCodeSnippet.language}\n${preset.sampleCodeSnippet.code}\n\`\`\``,
+          content: replyContent,
           replyToId: message.reply_to_id || message.id,
+          embeddedArtifacts: [
+            {
+              kind: "formal_gate_verification",
+              dialect,
+              targetRef: targetRef ?? null,
+              passed,
+              verifierEngine: gateResult.verifierEngine,
+              unknownsCount,
+              equationsCount,
+              gates: {
+                gate1GlrSyntax: gateResult.gate1GlrSyntax,
+                gate2QudvUnits: gateResult.gate2QudvUnits,
+                gate3SmtFeasibility: gateResult.gate3SmtFeasibility,
+                gate4DaeBalance: gateResult.gate4DaeBalance,
+              },
+              diagnostics: gateResult.diagnostics,
+              verifiedAtIso: gateResult.verifiedAtIso,
+            },
+          ],
         });
         broadcastSpaceChatEvent({
           type: "chat:message",
           channelId: channel.id,
           spaceId: space.id,
+          isPrivate: false,
           message: botReply,
         });
       }
@@ -570,6 +700,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
         type: "chat:reaction",
         channelId: updated.channel_id,
         spaceId: space.id,
+        isPrivate: false,
         message: updated,
       });
       send(200, { message: updated });
@@ -578,7 +709,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
 
   /**
    * POST /api/v1/spaces/:namespace/:slug/channels/:channelSlug/messages/:messageId/promote
-   * Anti-amnesia engine: Promotes a chat message/thread to a Living Doc or PLM ECO.
+   * Anti-amnesia engine: Promotes a chat message/thread to a Living Doc, PLM ECO, or Engineering Issue.
    */
   registerTypedRoute(
     router,
@@ -586,7 +717,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
       method: "post",
       mountPath: "/api/v1/spaces",
       path: "/:namespace/:slug/channels/:channelSlug/messages/:messageId/promote",
-      summary: "Promote a Space chat message to a Living Doc or PLM ECO",
+      summary: "Promote a Space chat message to a Living Doc, PLM ECO, or Engineering Issue",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
@@ -602,19 +733,22 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
       body: {
         type: "object",
         properties: {
-          targetType: { type: "string", enum: ["doc", "eco"] as const },
+          targetType: { type: "string", enum: ["doc", "eco", "issue"] as const },
           title: { type: "string" },
+          description: { type: "string" },
+          severity: { type: "string", enum: ["minor", "standard", "major", "safety_critical"] as const },
         },
       } as const,
       responses: {
         201: {
-          description: "Promoted message and created Living Doc or ECO",
+          description: "Promoted message and created Living Doc, ECO, or Issue",
           schema: {
             type: "object",
             properties: {
               message: { ...SPACE_MESSAGE_SCHEMA, required: true },
               doc: SPACE_PAGE_SCHEMA,
               eco: SPACE_ECO_SCHEMA,
+              issue: SPACE_ISSUE_SCHEMA,
             },
           } as const,
         },
@@ -638,10 +772,61 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
         res.status(404).json({ error: "Message not found" });
         return;
       }
-      const targetType: "doc" | "eco" = body?.targetType === "eco" ? "eco" : "doc";
+      const rawTargetType = body?.targetType;
       const title = typeof body?.title === "string" ? body.title.trim() : undefined;
 
       try {
+        if (rawTargetType === "issue") {
+          const threadMessages = database.getSpaceMessages(channel.id, {
+            parentMessageId: existingMsg.id,
+            limit: 100,
+          });
+          const transcriptLines = threadMessages.map(
+            (m) => `- **@${m.author_username || m.sender_name || "engineer"}** (${m.created_at}):\n  ${m.content}`,
+          );
+          const derivedTitle =
+            title ||
+            existingMsg.content.replace(/[#*`]/g, "").split("\n")[0]?.slice(0, 72).trim() ||
+            "Engineering Issue from Chat";
+          const description =
+            typeof body?.description === "string" && body.description.trim()
+              ? body.description.trim()
+              : `Promoted from Space Chat thread (\`${existingMsg.id}\`):\n\n${transcriptLines.join("\n\n") || existingMsg.content}`;
+          const sourceUrl = `/@${space.owner_namespace}/${space.slug}?tab=chat&channel=${encodeURIComponent(channel.slug)}`;
+          const sourceExcerpt = existingMsg.content.slice(0, 500);
+
+          const issue = createSpaceIssueWithProvenance(database, {
+            spaceId: space.id,
+            title: derivedTitle,
+            description,
+            severity: normalizeIssueSeverity(body?.severity),
+            authorId: req.user!.id,
+            labels: ["from-chat"],
+            sourceType: "chat",
+            sourceRefId: messageId,
+            sourceUrl,
+            sourceExcerpt,
+          });
+
+          database.db
+            .prepare(`UPDATE space_messages SET promoted_target_type = 'issue', promoted_target_id = ? WHERE id = ?`)
+            .run(issue.id, existingMsg.id);
+          const updatedMessage = database.spaces.getSpaceMessageById(existingMsg.id) ?? existingMsg;
+
+          broadcastSpaceChatEvent({
+            type: "chat:promoted",
+            channelId: updatedMessage.channel_id,
+            spaceId: space.id,
+            isPrivate: false,
+            message: updatedMessage,
+            issue,
+          });
+
+          send(201, { message: updatedMessage, issue });
+          return;
+        }
+
+        const targetType: "doc" | "eco" = rawTargetType === "eco" ? "eco" : "doc";
         const result = database.promoteSpaceMessage({
           messageId,
           targetType,
@@ -653,6 +838,7 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
           type: "chat:promoted",
           channelId: result.message.channel_id,
           spaceId: space.id,
+          isPrivate: false,
           message: result.message,
           doc: result.doc,
           eco: result.eco,

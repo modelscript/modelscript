@@ -8,6 +8,7 @@ import {
   getFeatureChannelSetting,
   getLanguageMaturityBadge,
   getStatusBarConfig,
+  isAirgapped,
   isLanguageEnabled,
   shouldShowMaturityBadges,
 } from "../utils/config.js";
@@ -465,6 +466,9 @@ export class LspClientManager implements vscode.Disposable {
               const scriptText = await resp.text();
               const blobUrl = URL.createObjectURL(new Blob([scriptText], { type: "application/javascript" }));
               worker = new Worker(blobUrl);
+              const revokeOnce = () => URL.revokeObjectURL(blobUrl);
+              worker.addEventListener("message", revokeOnce, { once: true });
+              worker.addEventListener("error", revokeOnce, { once: true });
             }
           } catch {
             // Fall through to origin rewrite for static Web IDE
@@ -490,11 +494,13 @@ export class LspClientManager implements vscode.Disposable {
         synchronize: {},
         initializationOptions: {
           extensionUri: this.context.extensionUri.toString(),
-          registryUrl:
-            vscode.workspace.getConfiguration("modelscript").get("registryUrl") ||
-            (typeof location !== "undefined" && (location.hostname === "localhost" || location.hostname === "127.0.0.1")
-              ? `${location.protocol}//${location.hostname}:3001`
-              : "https://modelscript.net"),
+          registryUrl: isAirgapped()
+            ? ""
+            : vscode.workspace.getConfiguration("modelscript").get("registryUrl") ||
+              (typeof location !== "undefined" &&
+              (location.hostname === "localhost" || location.hostname === "127.0.0.1")
+                ? `${location.protocol}//${location.hostname}:3001`
+                : "https://modelscript.net"),
           useLocalMsl: !(vscode.workspace.getConfiguration("modelscript").get("library.useApiRegistry") ?? false),
           lazyLoadParsers: true,
           initialLanguageId: vscode.window.activeTextEditor?.document.languageId || "modelica",

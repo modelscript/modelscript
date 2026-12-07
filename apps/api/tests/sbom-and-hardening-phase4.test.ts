@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -19,13 +18,15 @@ import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createZipWithFiles(files: Record<string, string | Buffer>): Buffer {
-  const zip = new AdmZip();
-  for (const [name, content] of Object.entries(files)) {
-    zip.addFile(name, typeof content === "string" ? Buffer.from(content, "utf-8") : content);
-  }
-  return zip.toBuffer();
+async function createZipWithFiles(files: Record<string, string | Buffer>): Promise<Buffer> {
+  return createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === "string" ? Buffer.from(content, "utf-8") : content,
+    })),
+  );
 }
 
 test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breaking Change Detection & CDN Caching", async (t) => {
@@ -55,7 +56,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
   });
 
   // 1. Publish dependency package: @alice/CoreUtils@1.0.0
-  const depZip = createZipWithFiles({
+  const depZip = await createZipWithFiles({
     "package.json": JSON.stringify({
       name: "@alice/CoreUtils",
       version: "1.0.0",
@@ -71,7 +72,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
     .expect(201);
 
   // 2. Publish root package: @alice/RootLib@1.0.0 depending on @alice/CoreUtils
-  const rootZip = createZipWithFiles({
+  const rootZip = await createZipWithFiles({
     "package.json": JSON.stringify({
       name: "@alice/RootLib",
       version: "1.0.0",
@@ -200,7 +201,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
     const pkgName = "@alice/DriftLib";
 
     // 1. Publish v1.0.0
-    const v1Zip = createZipWithFiles({
+    const v1Zip = await createZipWithFiles({
       "package.json": JSON.stringify({ name: pkgName, version: "1.0.0" }),
       "package.mo": 'package DriftLib\n  annotation(version="1.0.0");\nend DriftLib;\n',
     });
@@ -211,7 +212,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
       .expect(201);
 
     // 2. Publish v2.0.0
-    const v2Zip = createZipWithFiles({
+    const v2Zip = await createZipWithFiles({
       "package.json": JSON.stringify({ name: pkgName, version: "2.0.0" }),
       "package.mo": 'package DriftLib\n  annotation(version="2.0.0");\nend DriftLib;\n',
     });
@@ -363,7 +364,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
       properties: { volume: 120.0, surfaceArea: 60.0 }, // +20% volume expansion
     });
 
-    const v1Zip = createZipWithFiles({
+    const v1Zip = await createZipWithFiles({
       "package.json": JSON.stringify({ name: cadPkg, version: "1.0.0" }),
       "package.mo": 'package CadDrone\n  annotation(version="1.0.0");\nend CadDrone;\n',
       "cad/chassis.step": "ISO-10303-21; HEADER; ENDSEC; DATA; ENDSEC; END-ISO-10303-21;\n",
@@ -374,7 +375,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
       .attach("file", v1Zip, "CadDrone1.zip")
       .expect(201);
 
-    const v2Zip = createZipWithFiles({
+    const v2Zip = await createZipWithFiles({
       "package.json": JSON.stringify({ name: cadPkg, version: "2.0.0" }),
       "package.mo": 'package CadDrone\n  annotation(version="2.0.0");\nend CadDrone;\n',
       "cad/chassis.step": "ISO-10303-21; HEADER; ENDSEC; DATA; ENDSEC; END-ISO-10303-21;\n",

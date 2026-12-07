@@ -13,6 +13,7 @@ import {
   CpuIcon,
   FileDiffIcon,
   HubotIcon,
+  IssueOpenedIcon,
   KebabHorizontalIcon,
   LinkExternalIcon,
   PaperAirplaneIcon,
@@ -107,6 +108,44 @@ const SpaceTabButton = styled.button<{ $active?: boolean }>`
   &:focus-visible {
     outline: 2px solid var(--ms-focus-border);
     outline-offset: 2px;
+  }
+`;
+
+const ChatWorkspaceBody = styled.div<{ $hasThread?: boolean }>`
+  display: grid;
+  grid-template-columns: ${(props) =>
+    props.$hasThread ? "240px minmax(0, 1fr) minmax(300px, 420px)" : "240px minmax(0, 1fr)"};
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+
+  @media (max-width: 1024px) {
+    grid-template-columns: ${(props) =>
+      props.$hasThread ? "210px minmax(0, 1fr) minmax(260px, 340px)" : "210px minmax(0, 1fr)"};
+  }
+
+  @media (max-width: 768px) {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+`;
+
+const ChatThreadPanel = styled.div`
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--ms-bg);
+  border-left: 1px solid var(--color-border);
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  z-index: 5;
+
+  @media (max-width: 768px) {
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+    min-height: 360px;
   }
 `;
 
@@ -370,7 +409,7 @@ const SimulationTelemetryCard: React.FC<{ data: SimulationTelemetryData }> = ({ 
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(105px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 105px), 1fr))",
           gap: "8px",
         }}
       >
@@ -623,20 +662,31 @@ const FormattedPlainText: React.FC<{ text: string }> = ({ text }) => {
  * Spaces are organized into a high-density horizontal square tab rail across the top
  * with smooth scrollbar-free scrolling (mouse wheel and chevron navigation).
  */
+const CHAT_HISTORY_LIMIT = 50;
+
 export const SpaceChatPage: React.FC = () => {
   usePageTitle("Spaces Chat — Real-Time Engineering Channels");
   const { user } = useAuth();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamsRef = useRef(searchParams);
+  useEffect(() => {
+    searchParamsRef.current = searchParams;
+  }, [searchParams]);
 
   const [sidebarSpaces, setSidebarSpaces] = useState<SpaceChatSidebarItem[]>([]);
   const [activeSpace, setActiveSpace] = useState<SpaceChatSidebarItem | null>(null);
   const [activeChannel, setActiveChannel] = useState<SpaceChannelRecord | null>(null);
   const [messages, setMessages] = useState<SpaceMessageRecord[]>([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [loading, setLoading] = useState(true);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [wsStatus, setWsStatus] = useState<"live" | "connecting" | "offline">("connecting");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
+  const [openActionMenuMsgId, setOpenActionMenuMsgId] = useState<string | null>(null);
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
   const [showSearchInput, setShowSearchInput] = useState(false);
@@ -729,7 +779,7 @@ export const SpaceChatPage: React.FC = () => {
       }
       setSidebarSpaces(items);
 
-      const requestedSpaceKey = searchParams.get("space");
+      const requestedSpaceKey = searchParamsRef.current.get("space");
       const found =
         (requestedSpaceKey &&
           items.find((s) => `${s.owner_namespace}/${s.slug}`.toLowerCase() === requestedSpaceKey.toLowerCase())) ||
@@ -746,7 +796,7 @@ export const SpaceChatPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [user, searchParams]);
+  }, [user]);
 
   useEffect(() => {
     void loadSidebar();
@@ -768,19 +818,68 @@ export const SpaceChatPage: React.FC = () => {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  const isScrolledUpRef = useRef(isScrolledUp);
+  useEffect(() => {
+    isScrolledUpRef.current = isScrolledUp;
+  }, [isScrolledUp]);
+  const activeThreadMessageRef = useRef(activeThreadMessage);
+  useEffect(() => {
+    activeThreadMessageRef.current = activeThreadMessage;
+  }, [activeThreadMessage]);
 
   useEffect(() => {
     if (!activeSpaceId || !activeSpaceOwner || !activeSpaceSlug || !activeChannelSlug) return;
     setActiveThreadMessage(null);
     setThreadReplies([]);
-    void getSpaceChannelMessages(activeSpaceOwner, activeSpaceSlug, activeChannelSlug)
+    setHasOlderMessages(false);
+    void getSpaceChannelMessages(activeSpaceOwner, activeSpaceSlug, activeChannelSlug, {
+      limit: CHAT_HISTORY_LIMIT,
+    })
       .then((res) => {
         setMessages(res.messages);
+        setHasOlderMessages(res.messages.length >= CHAT_HISTORY_LIMIT);
         setActiveChannel(res.channel);
         setTimeout(() => scrollToBottom(false), 50);
       })
       .catch(() => {});
   }, [activeSpaceId, activeSpaceOwner, activeSpaceSlug, activeChannelSlug, scrollToBottom]);
+
+  const handleLoadOlderMessages = useCallback(async () => {
+    const oldestTimestamp = messages[0]?.created_at;
+    if (!activeSpaceOwner || !activeSpaceSlug || !activeChannelSlug || !oldestTimestamp || loadingOlderMessages) {
+      return;
+    }
+    const container = streamContainerRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    const prevScrollTop = container?.scrollTop ?? 0;
+    setLoadingOlderMessages(true);
+    try {
+      const res = await getSpaceChannelMessages(activeSpaceOwner, activeSpaceSlug, activeChannelSlug, {
+        limit: CHAT_HISTORY_LIMIT,
+        before: messages[0]?.created_at,
+      });
+      const existingIds = new Set(messagesRef.current.map((m) => m.id));
+      const olderMessages = res.messages.filter((m) => !existingIds.has(m.id));
+      if (olderMessages.length > 0) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const deduped = res.messages.filter((m) => !seen.has(m.id));
+          return deduped.length > 0 ? [...deduped, ...prev] : prev;
+        });
+        if (container) {
+          requestAnimationFrame(() => {
+            const newScrollHeight = container.scrollHeight;
+            container.scrollTop = prevScrollTop + (newScrollHeight - prevScrollHeight);
+          });
+        }
+      }
+      setHasOlderMessages(res.messages.length >= CHAT_HISTORY_LIMIT && olderMessages.length > 0);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to load older messages"));
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }, [activeSpaceOwner, activeSpaceSlug, activeChannelSlug, messages, loadingOlderMessages, toast]);
 
   // Fetch thread replies whenever activeThreadMessage changes
   useEffect(() => {
@@ -813,56 +912,127 @@ export const SpaceChatPage: React.FC = () => {
     };
   }, [activeSpaceOwner, activeSpaceSlug, activeChannelSlug, activeThreadId]);
 
-  // Real-time WebSocket connection
+  // Real-time WebSocket connection with exponential backoff & clean unmount
   useEffect(() => {
     if (!activeSpaceId || !activeChannelId || typeof window === "undefined" || typeof WebSocket === "undefined") {
+      setWsConnected(false);
+      setWsStatus("offline");
       return;
     }
-    try {
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${proto}//${window.location.host}/api/v1/collab/stream`);
-      wsRef.current = ws;
-      ws.onopen = () => {
-        ws.send(
-          JSON.stringify({
-            type: "chat:subscribe",
-            channelIds: [activeChannelId, activeSpaceId],
-          }),
-        );
-      };
-      ws.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(String(ev.data));
-          if (data.type === "chat:message" && data.channelId === activeChannelId && data.message) {
-            const incomingMsg = data.message as SpaceMessageRecord;
-            setMessages((prev) => {
-              if (prev.some((m) => m.id === incomingMsg.id)) return prev;
-              let next = [...prev, incomingMsg];
-              if (incomingMsg.reply_to_id) {
-                next = next.map((m) =>
-                  m.id === incomingMsg.reply_to_id ? { ...m, thread_reply_count: (m.thread_reply_count || 0) + 1 } : m,
-                );
-              }
-              if (!isScrolledUp) {
-                setTimeout(() => scrollToBottom(true), 50);
-              }
-              return next;
-            });
 
-            if (
-              activeThreadMessage &&
-              (incomingMsg.reply_to_id === activeThreadMessage.id || incomingMsg.id === activeThreadMessage.id)
-            ) {
-              setThreadReplies((prev) => (prev.some((m) => m.id === incomingMsg.id) ? prev : [...prev, incomingMsg]));
-            }
+    let disposed = false;
+    let reconnectAttempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeWs: WebSocket | null = null;
+
+    const connect = () => {
+      if (disposed) return;
+      setWsStatus("connecting");
+      try {
+        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${window.location.host}/api/v1/collab/stream`);
+        activeWs = ws;
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          if (disposed) {
+            ws.close();
+            return;
           }
-        } catch {}
-      };
-      return () => ws.close();
-    } catch {
-      return undefined;
-    }
-  }, [activeSpaceId, activeChannelId, isScrolledUp, scrollToBottom, activeThreadMessage]);
+          reconnectAttempt = 0;
+          setWsConnected(true);
+          setWsStatus("live");
+          ws.send(
+            JSON.stringify({
+              type: "chat:subscribe",
+              channelIds: [activeChannelId, activeSpaceId],
+            }),
+          );
+        };
+
+        ws.onmessage = (ev) => {
+          try {
+            const data = JSON.parse(String(ev.data));
+            if (data.type === "chat:message" && data.channelId === activeChannelId && data.message) {
+              const incomingMsg = data.message as SpaceMessageRecord;
+              setMessages((prev) => {
+                if (prev.some((m) => m.id === incomingMsg.id)) return prev;
+                let next = [...prev, incomingMsg];
+                if (incomingMsg.reply_to_id) {
+                  next = next.map((m) =>
+                    m.id === incomingMsg.reply_to_id
+                      ? { ...m, thread_reply_count: (m.thread_reply_count || 0) + 1 }
+                      : m,
+                  );
+                }
+                if (!isScrolledUpRef.current) {
+                  setTimeout(() => scrollToBottom(true), 50);
+                }
+                return next;
+              });
+
+              const currentThread = activeThreadMessageRef.current;
+              if (
+                currentThread &&
+                (incomingMsg.reply_to_id === currentThread.id || incomingMsg.id === currentThread.id)
+              ) {
+                setThreadReplies((prev) => (prev.some((m) => m.id === incomingMsg.id) ? prev : [...prev, incomingMsg]));
+              }
+            } else if (
+              (data.type === "chat:reaction" || data.type === "chat:promoted") &&
+              data.channelId === activeChannelId &&
+              data.message
+            ) {
+              const updatedMsg = data.message as SpaceMessageRecord;
+              setMessages((prev) => prev.map((m) => (m.id === updatedMsg.id ? updatedMsg : m)));
+            }
+          } catch {
+            // Ignore malformed frame
+          }
+        };
+
+        ws.onerror = () => {
+          ws.close();
+        };
+
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (disposed) {
+            setWsStatus("offline");
+            return;
+          }
+          setWsStatus("offline");
+          const delay = Math.min(30000, 1000 * 2 ** reconnectAttempt);
+          reconnectAttempt += 1;
+          reconnectTimer = setTimeout(() => {
+            if (!disposed) {
+              connect();
+            }
+          }, delay);
+        };
+      } catch {
+        setWsConnected(false);
+        setWsStatus("offline");
+      }
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (activeWs) {
+        activeWs.onopen = null;
+        activeWs.onmessage = null;
+        activeWs.onerror = null;
+        activeWs.onclose = null;
+        activeWs.close();
+      }
+      wsRef.current = null;
+      setWsConnected(false);
+      setWsStatus("offline");
+    };
+  }, [activeSpaceId, activeChannelId, scrollToBottom]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -905,10 +1075,10 @@ export const SpaceChatPage: React.FC = () => {
     }
   };
 
-  const handlePromote = async (messageId: string, targetType: "doc" | "eco") => {
+  const handlePromote = async (messageId: string, targetType: "doc" | "eco" | "issue") => {
     if (!activeSpace || !activeChannel) return;
     try {
-      await promoteSpaceMessage(
+      const res = await promoteSpaceMessage(
         activeSpace.owner_namespace,
         activeSpace.slug,
         activeChannel.slug,
@@ -916,9 +1086,15 @@ export const SpaceChatPage: React.FC = () => {
         targetType,
       );
       toast.success(
-        targetType === "doc" ? "Promoted message to Space Living Doc!" : "Promoted message to Change Order (ECO)!",
+        targetType === "doc"
+          ? "Promoted message to Space Living Doc!"
+          : targetType === "eco"
+            ? "Promoted message to Change Order (ECO)!"
+            : "Promoted message to Engineering Issue!",
       );
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, promoted_target_type: targetType } : m)));
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? res.message || { ...m, promoted_target_type: targetType } : m)),
+      );
     } catch (err: unknown) {
       toast.error(getApiErrorMessage(err, "Promotion failed"));
     }
@@ -1191,15 +1367,7 @@ export const SpaceChatPage: React.FC = () => {
       </div>
 
       {/* 2. Workspace Body: 2-Column Channels Sidebar + Chat Stream (+ Thread Side Panel) */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: activeThreadMessage ? "240px minmax(360px, 1fr) 420px" : "240px 1fr",
-          flex: 1,
-          minHeight: 0,
-          overflow: "hidden",
-        }}
-      >
+      <ChatWorkspaceBody $hasThread={Boolean(activeThreadMessage)}>
         {/* Left: Space Channels & Contextual Links Sidenav (Slack-style mini sidenav) */}
         <div
           style={{
@@ -1210,6 +1378,7 @@ export const SpaceChatPage: React.FC = () => {
             display: "flex",
             flexDirection: "column",
             height: "100%",
+            minWidth: 0,
             overflow: "hidden",
           }}
         >
@@ -1467,6 +1636,7 @@ export const SpaceChatPage: React.FC = () => {
             flexDirection: "column",
             height: "100%",
             minHeight: 0,
+            minWidth: 0,
             overflow: "hidden",
             background: "var(--ms-bg)",
           }}
@@ -1595,14 +1765,25 @@ export const SpaceChatPage: React.FC = () => {
                       gap: "5px",
                       fontSize: "11px",
                       fontWeight: 700,
-                      color: "#10b981",
-                      background: "rgba(16, 185, 129, 0.1)",
+                      color: wsConnected ? "#10b981" : wsStatus === "connecting" ? "#f59e0b" : "#ef4444",
+                      background: wsConnected
+                        ? "rgba(16, 185, 129, 0.1)"
+                        : wsStatus === "connecting"
+                          ? "rgba(245, 158, 11, 0.1)"
+                          : "rgba(239, 68, 68, 0.1)",
                       padding: "2px 7px",
                       borderRadius: "999px",
                     }}
                   >
-                    <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#10b981" }} />
-                    <span>Live</span>
+                    <span
+                      style={{
+                        width: "6px",
+                        height: "6px",
+                        borderRadius: "50%",
+                        background: wsConnected ? "#10b981" : wsStatus === "connecting" ? "#f59e0b" : "#ef4444",
+                      }}
+                    />
+                    <span>{wsConnected ? "Live" : wsStatus === "connecting" ? "Connecting..." : "Offline"}</span>
                   </div>
 
                   <Link
@@ -1671,6 +1852,28 @@ export const SpaceChatPage: React.FC = () => {
                     runs, and requirements verification.
                   </div>
                 </div>
+
+                {hasOlderMessages && messages.length > 0 && (
+                  <div style={{ display: "flex", justifyContent: "center", padding: "6px 0 8px" }}>
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadOlderMessages()}
+                      disabled={loadingOlderMessages}
+                      style={{
+                        padding: "6px 14px",
+                        borderRadius: "999px",
+                        border: "1px solid var(--color-border)",
+                        background: "var(--ms-bg-alt, var(--color-canvas-subtle))",
+                        color: "var(--ms-text-2)",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: loadingOlderMessages ? "wait" : "pointer",
+                      }}
+                    >
+                      {loadingOlderMessages ? "Loading older messages..." : "Load older messages"}
+                    </button>
+                  </div>
+                )}
 
                 {/* Slack-style Date Separator */}
                 <div style={{ display: "flex", alignItems: "center", margin: "16px 0", position: "relative" }}>
@@ -1833,6 +2036,20 @@ export const SpaceChatPage: React.FC = () => {
                               }}
                             >
                               🔗 Change Order
+                            </span>
+                          )}
+                          {m.promoted_target_type === "issue" && (
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                color: "#ef4444",
+                                background: "rgba(239, 68, 68, 0.1)",
+                                padding: "2px 7px",
+                                borderRadius: "4px",
+                                fontWeight: 600,
+                              }}
+                            >
+                              🐛 Issue
                             </span>
                           )}
                         </div>
@@ -2078,7 +2295,7 @@ export const SpaceChatPage: React.FC = () => {
                                 }}
                               >
                                 <BookIcon size={14} />
-                                <span>Doc</span>
+                                <span>→ Living Doc</span>
                               </button>
                               <button
                                 type="button"
@@ -2106,66 +2323,210 @@ export const SpaceChatPage: React.FC = () => {
                                 }}
                               >
                                 <FileDiffIcon size={14} />
-                                <span>ECO</span>
+                                <span>→ PLM ECO</span>
+                              </button>
+                              <button
+                                type="button"
+                                title="Promote to Engineering Issue"
+                                onClick={() => handlePromote(m.id, "issue")}
+                                style={{
+                                  background: "transparent",
+                                  border: "none",
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  fontSize: "13px",
+                                  fontWeight: 500,
+                                  color: "var(--ms-text-2)",
+                                  padding: "4px 8px",
+                                  borderRadius: "6px",
+                                  transition: "background 0.1s ease",
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.background = "var(--ms-surface-hover)";
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.background = "transparent";
+                                }}
+                              >
+                                <IssueOpenedIcon size={14} />
+                                <span>→ Issue</span>
                               </button>
                             </>
                           )}
-                          <button
-                            type="button"
-                            title="Copy text"
-                            onClick={() => {
-                              void navigator.clipboard.writeText(m.content);
-                              toast.success("Message copied to clipboard!");
-                            }}
-                            style={{
-                              background: "transparent",
-                              border: "none",
-                              cursor: "pointer",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              color: "var(--ms-text-2)",
-                              padding: "4px 7px",
-                              borderRadius: "6px",
-                              transition: "background 0.1s ease",
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = "var(--ms-surface-hover)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = "transparent";
-                            }}
-                          >
-                            <CopyIcon size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            title="More actions"
-                            onClick={() => {
-                              void navigator.clipboard.writeText(m.content);
-                              toast.info("Message copied to clipboard");
-                            }}
-                            style={{
-                              background: "transparent",
-                              border: "none",
-                              cursor: "pointer",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              color: "var(--ms-text-2)",
-                              padding: "4px 7px",
-                              borderRadius: "6px",
-                              transition: "background 0.1s ease",
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = "var(--ms-surface-hover)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = "transparent";
-                            }}
-                          >
-                            <KebabHorizontalIcon size={14} />
-                          </button>
+                          <div style={{ position: "relative" }}>
+                            <button
+                              type="button"
+                              title="Copy or promote message"
+                              onClick={() => setOpenActionMenuMsgId((prev) => (prev === m.id ? null : m.id))}
+                              style={{
+                                background: openActionMenuMsgId === m.id ? "var(--ms-surface-hover)" : "transparent",
+                                border: "none",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                color: "var(--ms-text-2)",
+                                padding: "4px 7px",
+                                borderRadius: "6px",
+                                transition: "background 0.1s ease",
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.background = "var(--ms-surface-hover)";
+                              }}
+                              onMouseLeave={(e) => {
+                                if (openActionMenuMsgId !== m.id) {
+                                  e.currentTarget.style.background = "transparent";
+                                }
+                              }}
+                            >
+                              <KebabHorizontalIcon size={14} />
+                            </button>
+                            {openActionMenuMsgId === m.id && (
+                              <div
+                                style={{
+                                  position: "absolute",
+                                  top: "calc(100% + 4px)",
+                                  right: 0,
+                                  minWidth: "180px",
+                                  padding: "4px",
+                                  borderRadius: "8px",
+                                  border: "1px solid var(--color-border)",
+                                  background: "var(--ms-bg-elv, var(--ms-bg, #ffffff))",
+                                  boxShadow: "0 4px 16px rgba(0,0,0,0.18)",
+                                  zIndex: 30,
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "2px",
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard.writeText(m.content);
+                                    toast.success("Message copied to clipboard!");
+                                    setOpenActionMenuMsgId(null);
+                                  }}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    padding: "6px 10px",
+                                    border: "none",
+                                    borderRadius: "6px",
+                                    background: "transparent",
+                                    color: "var(--ms-text-1)",
+                                    fontSize: "12.5px",
+                                    textAlign: "left",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <CopyIcon size={13} />
+                                  <span>Copy message text</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard.writeText(
+                                      `> ${authorName}: ${m.content.replace(/\n/g, "\n> ")}`,
+                                    );
+                                    toast.success("Quoted Markdown copied!");
+                                    setOpenActionMenuMsgId(null);
+                                  }}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    padding: "6px 10px",
+                                    border: "none",
+                                    borderRadius: "6px",
+                                    background: "transparent",
+                                    color: "var(--ms-text-1)",
+                                    fontSize: "12.5px",
+                                    textAlign: "left",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <CopyIcon size={13} />
+                                  <span>Copy Markdown quote</span>
+                                </button>
+                                {user && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionMenuMsgId(null);
+                                        void handlePromote(m.id, "doc");
+                                      }}
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "8px",
+                                        padding: "6px 10px",
+                                        border: "none",
+                                        borderRadius: "6px",
+                                        background: "transparent",
+                                        color: "var(--ms-text-1)",
+                                        fontSize: "12.5px",
+                                        textAlign: "left",
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <BookIcon size={13} />
+                                      <span>Promote → Living Doc</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionMenuMsgId(null);
+                                        void handlePromote(m.id, "eco");
+                                      }}
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "8px",
+                                        padding: "6px 10px",
+                                        border: "none",
+                                        borderRadius: "6px",
+                                        background: "transparent",
+                                        color: "var(--ms-text-1)",
+                                        fontSize: "12.5px",
+                                        textAlign: "left",
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <FileDiffIcon size={13} />
+                                      <span>Promote → PLM ECO</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionMenuMsgId(null);
+                                        void handlePromote(m.id, "issue");
+                                      }}
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "8px",
+                                        padding: "6px 10px",
+                                        border: "none",
+                                        borderRadius: "6px",
+                                        background: "transparent",
+                                        color: "var(--ms-text-1)",
+                                        fontSize: "12.5px",
+                                        textAlign: "left",
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <IssueOpenedIcon size={13} />
+                                      <span>Promote → Issue</span>
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2539,21 +2900,7 @@ export const SpaceChatPage: React.FC = () => {
 
         {/* 3. Slack-Style Contextual Thread Side Panel */}
         {activeSpace && activeChannel && activeThreadMessage && (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              height: "100%",
-              background: "var(--ms-bg)",
-              borderLeft: "1px solid var(--color-border)",
-              width: "420px",
-              minWidth: "360px",
-              maxWidth: "460px",
-              overflow: "hidden",
-              position: "relative",
-              zIndex: 5,
-            }}
-          >
+          <ChatThreadPanel>
             {/* Thread Header Bar */}
             <div
               style={{
@@ -2604,7 +2951,7 @@ export const SpaceChatPage: React.FC = () => {
                     justifyContent: "center",
                   }}
                 >
-                  <KebabHorizontalIcon size={16} />
+                  <CopyIcon size={15} />
                 </button>
 
                 <button
@@ -3127,9 +3474,9 @@ export const SpaceChatPage: React.FC = () => {
                 </div>
               </div>
             </form>
-          </div>
+          </ChatThreadPanel>
         )}
-      </div>
+      </ChatWorkspaceBody>
 
       <CreateSpaceModal
         isOpen={isCreateModalOpen}

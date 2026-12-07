@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import path from "node:path";
+import { logger } from "../../../util/logger.js";
 import { calculateCostCredits, getComputeProfile } from "../compute-profiles.js";
 import type {
   ComputeProfile,
@@ -538,7 +539,7 @@ export class K8sIndexedJobDriver implements HpcDriver {
       this.cancelledJobs.add(safeId);
       return true;
     } catch (err) {
-      console.warn(`[K8sIndexedJobDriver] Failed to cancel job ${nativeJobId}:`, err);
+      logger.warn(`[K8sIndexedJobDriver] Failed to cancel job ${nativeJobId}`, { error: err });
       return false;
     }
   }
@@ -590,7 +591,7 @@ export class K8sIndexedJobDriver implements HpcDriver {
         exitCode,
       };
     } catch (err) {
-      console.warn(`[K8sIndexedJobDriver] Failed to fetch metrics for job ${nativeJobId}:`, err);
+      logger.warn(`[K8sIndexedJobDriver] Failed to fetch metrics for job ${nativeJobId}`, { error: err });
       return {
         wallClockSeconds: 0,
         cpuCoreSeconds: 0,

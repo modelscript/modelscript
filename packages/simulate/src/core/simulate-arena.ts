@@ -12,6 +12,7 @@ import {
   evaluateArenaExpression,
   ExprKind,
   foldArenaConstants,
+  getArenaRuntimeState,
   hasArrayEquations,
   lowerVectorsInterpolateInArena,
   pantelidesIndexReductionArena,
@@ -53,7 +54,11 @@ import {
   type WasmSimulationAndScoreResult,
 } from "./arena-block-compiler.js";
 import { ArenaClockedRuntime, type ClockedEventHostCallbacks } from "./arena-clocked-runtime.js";
-import { ArenaDigitalRuntime, type DigitalEventHostCallbacks } from "./arena-digital-runtime.js";
+import {
+  ArenaDigitalRuntime,
+  executeDigitalAlgorithmSections,
+  type DigitalEventHostCallbacks,
+} from "./arena-digital-runtime.js";
 import {
   checkArenaAssertions,
   checkArenaIntervalSafetyBarriers,
@@ -268,9 +273,11 @@ export class ArenaSimulator {
     } else {
       this.preValuesByStringId = new Float64Array(src);
     }
+    getArenaRuntimeState(this.arena).preValuesByStringId = this.preValuesByStringId;
   }
 
   public preValuesByStringId!: Float64Array;
+  private algPreBuffer: Float64Array | null = null;
 
   /** Zero-allocation algebraic loop solver owning pre-allocated Newton scratch & warm-start buffers. */
   private readonly algebraicSolver: ArenaAlgebraicSolver;
@@ -336,7 +343,10 @@ export class ArenaSimulator {
         return exprHasRawDataId(arena.getExprLeft(exprId), rawId, seen);
       }
       if (k === ExprKind.Binary) {
-        return exprHasRawDataId(arena.getExprLeft(exprId), rawId, seen) || exprHasRawDataId(arena.getExprRight(exprId), rawId, seen);
+        return (
+          exprHasRawDataId(arena.getExprLeft(exprId), rawId, seen) ||
+          exprHasRawDataId(arena.getExprRight(exprId), rawId, seen)
+        );
       }
       if (k === ExprKind.Unary || k === ExprKind.Negate || k === ExprKind.Pre) {
         const l = arena.getExprLeft(exprId);
@@ -710,6 +720,29 @@ export class ArenaSimulator {
       );
       this.dummyDerivatives = pantelidesRes.dummyDerivatives;
       this.pantelidesStateSelectionMap = pantelidesRes.stateSelectionMap ?? new Map<number, number>();
+      // Catch high-index algebraic constraints (e.g. differentiated smooth/IfElse states like Media setSmoothState)
+      // that the dense small-model Pantelides fast-path missed.
+      const remainingStates = new Set<number>();
+      for (const s of this.stateVars) {
+        if (!this.dummyDerivatives.has(s)) remainingStates.add(s);
+      }
+      if (remainingStates.size > 0) {
+        const sparseFallback = reduceArenaSparsePantelides(
+          this.arena,
+          remainingStates,
+          this.derivativeVars,
+          bltKnownVars,
+          this.parameters,
+        );
+        for (const dd of sparseFallback.dummyDerivatives) {
+          this.dummyDerivatives.add(dd);
+        }
+        for (const [eq, st] of sparseFallback.stateSelectionMap) {
+          if (!this.pantelidesStateSelectionMap.has(eq)) {
+            this.pantelidesStateSelectionMap.set(eq, st);
+          }
+        }
+      }
     }
 
     this.allDifferentialStates = new Set(this.stateVars);
@@ -846,11 +879,20 @@ export class ArenaSimulator {
         if (count > 0) {
           const redirect = this.arena.getExprRight(cid);
           const baseId = redirect >= 0 && redirect !== 0xffffffff ? redirect : cid;
-          let orExpr = this.arena.getExprLeft(cid);
-          for (let a = 1; a < count; a++) {
-            orExpr = this.arena.addBinaryExpr(BinOp.Or, orExpr, this.arena.getExprLeft(baseId + a));
+          let terms: number[] = [];
+          for (let a = 0; a < count; a++) {
+            terms.push(this.arena.getExprLeft(a === 0 ? cid : baseId + a));
           }
-          clause.conditionExprId = orExpr;
+          while (terms.length > 1) {
+            const next: number[] = [];
+            for (let t = 0; t < terms.length; t += 2) {
+              next.push(
+                t + 1 < terms.length ? this.arena.addBinaryExpr(BinOp.Or, terms[t]!, terms[t + 1]!) : terms[t]!,
+              );
+            }
+            terms = next;
+          }
+          clause.conditionExprId = terms[0]!;
         }
       }
       // For `y_last = f * pre(x); reinit(x, 0)` (e.g. Mean/RootMeanSquare/Harmonic blocks),
@@ -2003,14 +2045,14 @@ export class ArenaSimulator {
         if (vi < 0) return false;
         const vb = this.arena.getVarVariability(vi);
         return (
-          this.arena.getVarType(vi) === VarType.Real &&
-          vb !== Variability.Parameter &&
-          vb !== Variability.Constant
+          this.arena.getVarType(vi) === VarType.Real && vb !== Variability.Parameter && vb !== Variability.Constant
         );
       }
       if (k === ExprKind.Der) return true;
       if (k === ExprKind.Binary) {
-        return exprHasContRealRef(this.arena.getExprLeft(id), seen) || exprHasContRealRef(this.arena.getExprRight(id), seen);
+        return (
+          exprHasContRealRef(this.arena.getExprLeft(id), seen) || exprHasContRealRef(this.arena.getExprRight(id), seen)
+        );
       }
       if (k === ExprKind.Unary || k === ExprKind.Negate) return exprHasContRealRef(this.arena.getExprLeft(id), seen);
       if (k === ExprKind.IfElse) {
@@ -2296,6 +2338,33 @@ export class ArenaSimulator {
       this.preValuesByStringId,
       this.prevStateMachineTime,
     );
+    if (
+      this.arena.algorithmSections.length > 0 &&
+      !this.clockedRuntime?.hasClocks &&
+      !this.digitalRuntime?.hasDigitalEvents
+    ) {
+      if (!this.algPreBuffer || this.algPreBuffer.length < valuesByStringId.length) {
+        this.algPreBuffer = new Float64Array(valuesByStringId);
+      }
+      const rtState = getArenaRuntimeState(this.arena);
+      const prevPre = rtState.preValuesByStringId;
+      rtState.preValuesByStringId = this.algPreBuffer;
+      const snap = new Float64Array(valuesByStringId);
+      executeDigitalAlgorithmSections(this.arena, valuesByStringId, this.algPreBuffer);
+      this.algPreBuffer.set(valuesByStringId);
+      rtState.preValuesByStringId = prevPre;
+      let changed = false;
+      for (let k = 0; k < valuesByStringId.length; k++) {
+        if (valuesByStringId[k] !== snap[k]) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        this.discreteEventEpoch = allocateDiscreteEventEpoch();
+        this.evaluateBlocks(valuesByStringId);
+      }
+    }
   }
 
   private checkAssertions(valuesByStringId: Float64Array, t: number): void {
@@ -2303,7 +2372,31 @@ export class ArenaSimulator {
   }
 
   private processWhenClauses(valuesByStringId: Float64Array): void {
+    const hasAlgs = this.arena.algorithmSections.length > 0;
+    const preSnap = hasAlgs && this.preValuesByStringId ? new Float64Array(this.preValuesByStringId) : null;
     processArenaWhenClauses(this.internalHost, valuesByStringId);
+    if (hasAlgs && preSnap) {
+      const rtState = getArenaRuntimeState(this.arena);
+      const prevPreRef = rtState.preValuesByStringId;
+      for (let algIter = 0; algIter < 4; algIter++) {
+        const algPre = algIter === 0 ? preSnap : this.preValuesByStringId;
+        rtState.preValuesByStringId = algPre;
+        const snap = new Float64Array(valuesByStringId);
+        executeDigitalAlgorithmSections(this.arena, valuesByStringId, algPre);
+        let changed = false;
+        for (let k = 0; k < valuesByStringId.length; k++) {
+          if (valuesByStringId[k] !== snap[k]) {
+            changed = true;
+            break;
+          }
+        }
+        if (!changed) break;
+        this.discreteEventEpoch = allocateDiscreteEventEpoch();
+        this.evaluateBlocks(valuesByStringId);
+        processArenaWhenClauses(this.internalHost, valuesByStringId);
+      }
+      rtState.preValuesByStringId = prevPreRef ?? this.preValuesByStringId;
+    }
   }
 
   /**
@@ -2595,6 +2688,12 @@ export class ArenaSimulator {
     }
     for (const ei of this.eventIndicators) {
       ei.prevValue = evaluateArenaRuntime(this.arena, ei.exprId, valuesByStringId, this.preValuesByStringId);
+    }
+    getArenaRuntimeState(this.arena).preValuesByStringId = this.preValuesByStringId;
+    if (this.arena.algorithmSections.length > 0) {
+      this.algPreBuffer = new Float64Array(this.preValuesByStringId);
+      executeDigitalAlgorithmSections(this.arena, valuesByStringId, this.algPreBuffer);
+      this.algPreBuffer.set(valuesByStringId);
     }
   }
 

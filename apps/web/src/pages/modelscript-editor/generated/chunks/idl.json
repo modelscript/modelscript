@@ -1,0 +1,31 @@
+[
+  {
+    "id": "idl-01-blackbody-planck",
+    "lang": "idl",
+    "subFormats": ["idl"],
+    "difficulty": 1,
+    "title": "Planck Blackbody Radiance Spectrum",
+    "description": "Computes spectral blackbody radiance across wavelength and temperature using Planck's radiation law in IDL.",
+    "category": "Retro Engineering",
+    "tags": ["idl", "astronomy", "planck", "blackbody"],
+    "activeFile": "planck.pro",
+    "fileNames": ["planck.pro"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "; IDL Planck Blackbody Curve\nPRO planck_spectrum, temp, lambda_um, rad\n  h = 6.626e-34\n  c = 2.998e8\n  k = 1.381e-23\n  wl = lambda_um * 1.0e-6\n  rad = (2.0 * h * c^2) / (wl^5 * (EXP((h * c) / (wl * k * temp)) - 1.0))\nEND\n"
+  },
+  {
+    "id": "idl-02-ndvi-grid",
+    "lang": "idl",
+    "subFormats": ["idl"],
+    "difficulty": 2,
+    "title": "Remote-Sensing NDVI Spectral Index",
+    "description": "Computes the Normalized Difference Vegetation Index (NDVI) from Red and Near-Infrared reflectance bands.",
+    "category": "Retro Engineering",
+    "tags": ["idl", "remote-sensing", "ndvi"],
+    "activeFile": "ndvi.idl",
+    "fileNames": ["ndvi.idl"],
+    "fileCount": 1,
+    "code": "FUNCTION compute_ndvi, red, nir\n  denom = nir + red\n  ndvi = (nir - red) / denom\n  RETURN, ndvi\nEND\n"
+  }
+]

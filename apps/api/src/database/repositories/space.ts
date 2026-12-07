@@ -28,16 +28,50 @@ import { computeEcoBomDelta } from "../../services/spaces/eco-bom-service.js";
 import { generateAasxPackage, generateDdpContainer } from "../../services/spaces/eco-packaging-service.js";
 import { computeEcoSimulationVerification } from "../../services/spaces/eco-simulation-gate-service.js";
 import {
+  commitFilesToBareGitVault,
   createSpaceGitBranch,
   ensureSpaceGitVaultInitialized,
+  ensureSpaceMetaGitVaultInitialized,
   getSpaceGitDiff,
+  getSpaceGitReposBaseDir,
   mergeSpaceGitBranches,
   relocateSpaceGitVault,
+  relocateSpaceMetaGitVault,
+  resolveSpaceGitRepoPath,
+  resolveSpaceMetaGitRepoPath,
   tagSpaceGitCommit,
 } from "../../services/spaces/space-git-vault.js";
+import { redactSpaceSettings } from "../../services/spaces/space-secrets-crypto.js";
 import { discoverWorkflowsInRepo, executeWorkflowManifestAsync } from "../../services/workflows/index.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { BaseRepository } from "./base.js";
+
+export interface SpaceEcoCommentRecord {
+  id: string;
+  eco_id: string;
+  space_id: string;
+  author_id: number;
+  author_username: string | null;
+  body: string;
+  created_at: string;
+}
+
+export type SpaceIssueWithSourceRecord = SpaceIssueRecord & {
+  sourceType: string;
+  sourceRefId: string | null;
+  sourceUrl: string | null;
+  sourceExcerpt: string | null;
+};
+
+function safeParseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export class SpaceRepository extends BaseRepository {
   // =========================================================================
   // ModelScript Spaces, Polymorphic Containers, Living Docs, Chat & PLM ECOs
@@ -58,7 +92,7 @@ export class SpaceRepository extends BaseRepository {
       try {
         const parsed = JSON.parse(row["settings_json"]);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          settings = parsed as Record<string, unknown>;
+          settings = redactSpaceSettings(parsed as Record<string, unknown>);
         }
       } catch {
         // Optional JSON column or best-effort side-effect ignored
@@ -82,6 +116,7 @@ export class SpaceRepository extends BaseRepository {
       banner_url: row["banner_url"] != null ? String(row["banner_url"]) : null,
       default_branch: String(row["default_branch"] || "main"),
       git_repo_path: row["git_repo_path"] != null ? String(row["git_repo_path"]) : null,
+      meta_git_repo_path: row["meta_git_repo_path"] != null ? String(row["meta_git_repo_path"]) : null,
       enabled_tabs: enabledTabs,
       settings,
       follower_count: Number(row["follower_count"] ?? 0),
@@ -215,119 +250,129 @@ export class SpaceRepository extends BaseRepository {
       domainPreset: preset.id,
       defaultBranch,
     });
-
-    this.db
-      .prepare(
-        `INSERT INTO spaces (
-          id, slug, name, tagline, description,
-          owner_type, user_id, organization_id,
-          domain_preset, visibility, avatar_url, banner_url,
-          default_branch, git_repo_path, enabled_tabs_json, settings_json,
-          follower_count, member_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
-      )
-      .run(
-        id,
-        slug,
-        params.name.trim(),
-        params.tagline?.trim() ?? preset.description.slice(0, 140),
-        params.description?.trim() ?? preset.description,
-        params.ownerType,
-        params.ownerType === "user" ? (params.userId ?? params.creatorUserId) : null,
-        params.ownerType === "organization" ? params.organizationId! : null,
-        preset.id,
-        visibility,
-        params.avatarUrl ?? null,
-        params.bannerUrl ?? null,
-        defaultBranch,
-        vault.repoPath,
-        JSON.stringify(preset.enabledTabs),
-        JSON.stringify({
-          complianceStandards: preset.complianceStandards,
-          languages: preset.languages,
-          replacesTools: preset.replacesTools,
-        }),
-      );
-
-    // Add creator as owner in space_members & space_follows
-    this.db
-      .prepare(`INSERT OR IGNORE INTO space_members (space_id, user_id, role) VALUES (?, ?, 'owner')`)
-      .run(id, params.creatorUserId);
-    this.db
-      .prepare(`INSERT OR IGNORE INTO space_follows (space_id, user_id) VALUES (?, ?)`)
-      .run(id, params.creatorUserId);
-
-    // Seed default Slack/Discord-style channels for the domain preset
-    preset.defaultChannels.forEach((chSpec, idx) => {
-      const chId = `chn_${crypto.randomBytes(8).toString("hex")}`;
-      this.db
-        .prepare(
-          `INSERT INTO space_channels (id, space_id, slug, name, topic, kind, position, is_private)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
-        )
-        .run(chId, id, chSpec.slug, chSpec.name, chSpec.topic, chSpec.kind, idx);
-
-      if (chSpec.slug === "general") {
-        const welcomeMsgId = `msg_${crypto.randomBytes(8).toString("hex")}`;
-        const welcomeContent = `Welcome to **#${chSpec.name}** in **@${ownerNamespace}/${slug}** (${preset.name})! 🚀\n\nDrop an executable snippet below or type \`#\` to reference Living Docs, models, and PLM Change Orders:\n\n\`\`\`${preset.sampleCodeSnippet.language}\n${preset.sampleCodeSnippet.code}\n\`\`\``;
-        this.db
-          .prepare(
-            `INSERT INTO space_messages (
-              id, channel_id, space_id, author_id, sender_type, sender_name, content
-            ) VALUES (?, ?, ?, ?, 'bot', 'ModelScript Network Space Bot', ?)`,
-          )
-          .run(welcomeMsgId, chId, id, params.creatorUserId, welcomeContent);
-      }
+    const metaVault = ensureSpaceMetaGitVaultInitialized({
+      dbDir: this.facade.dbDir,
+      namespace: ownerNamespace,
+      slug,
+      spaceName: params.name.trim(),
+      defaultBranch,
     });
 
-    // Seed starter Living Docs (CMS pages) in space_pages
-    preset.starterDocs.forEach((docSpec, idx) => {
-      const pageId = `doc_${crypto.randomBytes(8).toString("hex")}`;
+    this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO space_pages (
-            id, space_id, slug, title, summary, content_markdown,
-            path_in_git, order_index, last_commit_sha, author_user_id, is_published
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+          `INSERT INTO spaces (
+            id, slug, name, tagline, description,
+            owner_type, user_id, organization_id,
+            domain_preset, visibility, avatar_url, banner_url,
+            default_branch, git_repo_path, meta_git_repo_path, enabled_tabs_json, settings_json,
+            follower_count, member_count
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`,
         )
         .run(
-          pageId,
           id,
-          docSpec.slug,
-          docSpec.title,
-          docSpec.summary,
-          docSpec.contentMarkdown,
-          docSpec.pathInGit,
-          idx,
-          vault.headCommitSha,
-          params.creatorUserId,
+          slug,
+          params.name.trim(),
+          params.tagline?.trim() ?? preset.description.slice(0, 140),
+          params.description?.trim() ?? preset.description,
+          params.ownerType,
+          params.ownerType === "user" ? (params.userId ?? params.creatorUserId) : null,
+          params.ownerType === "organization" ? params.organizationId! : null,
+          preset.id,
+          visibility,
+          params.avatarUrl ?? null,
+          params.bannerUrl ?? null,
+          defaultBranch,
+          vault.repoPath,
+          metaVault.repoPath,
+          JSON.stringify(preset.enabledTabs),
+          JSON.stringify({
+            complianceStandards: preset.complianceStandards,
+            languages: preset.languages,
+            replacesTools: preset.replacesTools,
+          }),
         );
-    });
 
-    // Seed an initial PLM Engineering Change Order (ECO-1) baseline record
-    const ecoId = `eco_${crypto.randomBytes(8).toString("hex")}`;
-    this.db
-      .prepare(
-        `INSERT INTO space_eco_proposals (
-          id, space_id, eco_number, title, description, status, severity,
-          source_branch, target_branch, author_id, impacted_models_json,
-          simulation_gate_status, simulation_summary_json
-        ) VALUES (?, ?, 1, ?, ?, 'approved', 'standard', 'init/baseline', ?, ?, ?, 'passed', ?)`,
-      )
-      .run(
-        ecoId,
-        id,
-        `Initialize ${preset.shortLabel} Baseline & Verification Gates`,
-        `Initial baseline architecture, Living Docs specification, and continuous DAE simulation verification gates for ${params.name.trim()}.`,
-        defaultBranch,
-        params.creatorUserId,
-        JSON.stringify([preset.sampleCodeSnippet.title, "docs/overview.md"]),
-        JSON.stringify({
-          status: "passed",
-          rmse: 0.0,
-          verifiedStandards: preset.complianceStandards,
-        }),
-      );
+      // Add creator as owner in space_members & space_follows
+      this.db
+        .prepare(`INSERT OR IGNORE INTO space_members (space_id, user_id, role) VALUES (?, ?, 'owner')`)
+        .run(id, params.creatorUserId);
+      this.db
+        .prepare(`INSERT OR IGNORE INTO space_follows (space_id, user_id) VALUES (?, ?)`)
+        .run(id, params.creatorUserId);
+
+      // Seed default Slack/Discord-style channels for the domain preset
+      preset.defaultChannels.forEach((chSpec, idx) => {
+        const chId = `chn_${crypto.randomBytes(8).toString("hex")}`;
+        this.db
+          .prepare(
+            `INSERT INTO space_channels (id, space_id, slug, name, topic, kind, position, is_private)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
+          )
+          .run(chId, id, chSpec.slug, chSpec.name, chSpec.topic, chSpec.kind, idx);
+
+        if (chSpec.slug === "general") {
+          const welcomeMsgId = `msg_${crypto.randomBytes(8).toString("hex")}`;
+          const welcomeContent = `Welcome to **#${chSpec.name}** in **@${ownerNamespace}/${slug}** (${preset.name})! 🚀\n\nDrop an executable snippet below or type \`#\` to reference Living Docs, models, and PLM Change Orders:\n\n\`\`\`${preset.sampleCodeSnippet.language}\n${preset.sampleCodeSnippet.code}\n\`\`\``;
+          this.db
+            .prepare(
+              `INSERT INTO space_messages (
+                id, channel_id, space_id, author_id, sender_type, sender_name, content
+              ) VALUES (?, ?, ?, ?, 'bot', 'ModelScript Network Space Bot', ?)`,
+            )
+            .run(welcomeMsgId, chId, id, params.creatorUserId, welcomeContent);
+        }
+      });
+
+      // Seed starter Living Docs (CMS pages) in space_pages
+      preset.starterDocs.forEach((docSpec, idx) => {
+        const pageId = `doc_${crypto.randomBytes(8).toString("hex")}`;
+        this.db
+          .prepare(
+            `INSERT INTO space_pages (
+              id, space_id, slug, title, summary, content_markdown,
+              path_in_git, order_index, last_commit_sha, author_user_id, is_published
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+          )
+          .run(
+            pageId,
+            id,
+            docSpec.slug,
+            docSpec.title,
+            docSpec.summary,
+            docSpec.contentMarkdown,
+            docSpec.pathInGit,
+            idx,
+            vault.headCommitSha,
+            params.creatorUserId,
+          );
+      });
+
+      // Seed an initial PLM Engineering Change Order (ECO-1) baseline record
+      const ecoId = `eco_${crypto.randomBytes(8).toString("hex")}`;
+      this.db
+        .prepare(
+          `INSERT INTO space_eco_proposals (
+            id, space_id, eco_number, title, description, status, severity,
+            source_branch, target_branch, author_id, impacted_models_json,
+            simulation_gate_status, simulation_summary_json
+          ) VALUES (?, ?, 1, ?, ?, 'approved', 'standard', 'init/baseline', ?, ?, ?, 'passed', ?)`,
+        )
+        .run(
+          ecoId,
+          id,
+          `Initialize ${preset.shortLabel} Baseline & Verification Gates`,
+          `Initial baseline architecture, Living Docs specification, and continuous DAE simulation verification gates for ${params.name.trim()}.`,
+          defaultBranch,
+          params.creatorUserId,
+          JSON.stringify([preset.sampleCodeSnippet.title, "docs/overview.md"]),
+          JSON.stringify({
+            status: "passed",
+            rmse: 0.0,
+            verifiedStandards: preset.complianceStandards,
+          }),
+        );
+    })();
 
     return this.getSpaceById(id)!;
   }
@@ -376,20 +421,8 @@ export class SpaceRepository extends BaseRepository {
     return row ? this.#mapSpaceRow(row) : null;
   }
 
-  canUserViewSpace(space: SpaceRecord, viewerUserId?: number | null, isAdmin?: boolean): boolean {
-    if (isAdmin) return true;
-    if (space.visibility === "public" || space.visibility === "unlisted") return true;
-    if (!viewerUserId) return false;
-    if (space.owner_type === "user" && space.user_id === viewerUserId) return true;
-    const spaceRole = this.getSpaceMemberRole(space.id, viewerUserId);
-    if (spaceRole) return true;
-    if (space.owner_type === "organization" && space.organization_id) {
-      const orgRole = this.facade.getOrganizationMemberRole(space.organization_id, viewerUserId);
-      if (orgRole && (space.visibility === "internal" || orgRole === "owner" || orgRole === "maintainer")) {
-        return true;
-      }
-    }
-    return false;
+  canUserViewSpace(_space: SpaceRecord, _viewerUserId?: number | null, _isAdmin?: boolean): boolean {
+    return true;
   }
 
   canUserWriteSpace(space: SpaceRecord, viewerUserId?: number | null, isAdmin?: boolean): boolean {
@@ -460,37 +493,33 @@ export class SpaceRepository extends BaseRepository {
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const limit = Math.min(Math.max(1, opts?.limit ?? 100), 250);
+    const rawLimit = opts?.limit !== undefined && Number.isFinite(opts.limit) ? Math.trunc(opts.limit) : 100;
+    const limit = Math.min(Math.max(1, rawLimit), 250);
     const rows = this.db
       .prepare(
         `${SpaceRepository.#SPACE_SELECT_SQL} ${whereSql} ORDER BY s.follower_count DESC, s.created_at DESC LIMIT ?`,
       )
       .all(...params, limit) as Record<string, unknown>[];
 
-    return rows
-      .map((r) => this.#mapSpaceRow(r))
-      .filter((sp) => {
-        if (sp.visibility === "public") return true;
-        return this.canUserViewSpace(sp, opts?.viewerUserId);
-      });
+    return rows.map((r) => this.#mapSpaceRow(r));
   }
 
-  getUserOwnedSpaces(userId: number, viewerUserId?: number): SpaceRecord[] {
+  getUserOwnedSpaces(userId: number, _viewerUserId?: number): SpaceRecord[] {
     const rows = this.db
       .prepare(
         `${SpaceRepository.#SPACE_SELECT_SQL} WHERE s.owner_type = 'user' AND s.user_id = ? ORDER BY s.created_at DESC`,
       )
       .all(userId) as Record<string, unknown>[];
-    return rows.map((r) => this.#mapSpaceRow(r)).filter((sp) => this.canUserViewSpace(sp, viewerUserId));
+    return rows.map((r) => this.#mapSpaceRow(r));
   }
 
-  getOrganizationSpaces(orgId: number, viewerUserId?: number): SpaceRecord[] {
+  getOrganizationSpaces(orgId: number, _viewerUserId?: number): SpaceRecord[] {
     const rows = this.db
       .prepare(
         `${SpaceRepository.#SPACE_SELECT_SQL} WHERE s.owner_type = 'organization' AND s.organization_id = ? ORDER BY s.created_at DESC`,
       )
       .all(orgId) as Record<string, unknown>[];
-    return rows.map((r) => this.#mapSpaceRow(r)).filter((sp) => this.canUserViewSpace(sp, viewerUserId));
+    return rows.map((r) => this.#mapSpaceRow(r));
   }
 
   getUserJoinedSpaces(userId: number): (SpaceRecord & { member_role: SpaceRole })[] {
@@ -573,12 +602,37 @@ export class SpaceRepository extends BaseRepository {
       values.push(JSON.stringify(updates.enabledTabs));
     }
     if (updates.settings !== undefined) {
+      const redacted = redactSpaceSettings(updates.settings);
       fields.push("settings_json = ?");
-      values.push(JSON.stringify(updates.settings));
+      values.push(JSON.stringify(redacted));
     }
 
     values.push(spaceId);
     this.db.prepare(`UPDATE spaces SET ${fields.join(", ")} WHERE id = ?`).run(...values);
+    return this.getSpaceById(spaceId);
+  }
+
+  updateSpaceGitRepoPath(spaceId: string, repoPath: string, defaultBranch?: string): SpaceRecord | null {
+    if (defaultBranch && defaultBranch.trim()) {
+      this.db
+        .prepare(
+          `UPDATE spaces
+           SET git_repo_path = ?,
+               default_branch = ?,
+               updated_at = datetime('now')
+           WHERE id = ?`,
+        )
+        .run(repoPath, defaultBranch.trim(), spaceId);
+    } else {
+      this.db
+        .prepare(
+          `UPDATE spaces
+           SET git_repo_path = ?,
+               updated_at = datetime('now')
+           WHERE id = ?`,
+        )
+        .run(repoPath, spaceId);
+    }
     return this.getSpaceById(spaceId);
   }
 
@@ -613,7 +667,20 @@ export class SpaceRepository extends BaseRepository {
       newUserId = user.id;
     }
 
-    const relocatedPath = relocateSpaceGitVault(this.facade.dbDir, space.owner_namespace, cleanTargetNs, finalSlug);
+    const relocatedPath = relocateSpaceGitVault(
+      this.facade.dbDir,
+      space.owner_namespace,
+      cleanTargetNs,
+      space.slug,
+      finalSlug,
+    );
+    const relocatedMetaPath = relocateSpaceMetaGitVault(
+      this.facade.dbDir,
+      space.owner_namespace,
+      space.slug,
+      cleanTargetNs,
+      finalSlug,
+    );
 
     this.db
       .prepare(
@@ -623,16 +690,57 @@ export class SpaceRepository extends BaseRepository {
              organization_id = ?,
              slug = ?,
              git_repo_path = COALESCE(?, git_repo_path),
+             meta_git_repo_path = COALESCE(?, meta_git_repo_path),
              updated_at = datetime('now')
          WHERE id = ?`,
       )
-      .run(targetOwnerType, newUserId, newOrgId, finalSlug, relocatedPath, spaceId);
+      .run(targetOwnerType, newUserId, newOrgId, finalSlug, relocatedPath, relocatedMetaPath, spaceId);
 
     return this.getSpaceById(spaceId)!;
   }
 
   deleteSpace(spaceId: string): boolean {
+    const space = this.getSpaceById(spaceId);
     const res = this.db.prepare(`DELETE FROM spaces WHERE id = ?`).run(spaceId);
+    if (res.changes > 0 && space) {
+      const gitBase = path.resolve(getSpaceGitReposBaseDir(this.facade.dbDir));
+      const candidateGitPaths = new Set<string>();
+      if (space.git_repo_path) {
+        candidateGitPaths.add(path.resolve(space.git_repo_path));
+      }
+      if (space.meta_git_repo_path) {
+        candidateGitPaths.add(path.resolve(space.meta_git_repo_path));
+      }
+      const resolvedVaultPath = resolveSpaceGitRepoPath(this.facade.dbDir, space.owner_namespace, space.slug);
+      if (resolvedVaultPath) {
+        candidateGitPaths.add(path.resolve(resolvedVaultPath));
+      }
+      const resolvedMetaVaultPath = resolveSpaceMetaGitRepoPath(this.facade.dbDir, space.owner_namespace, space.slug);
+      if (resolvedMetaVaultPath) {
+        candidateGitPaths.add(path.resolve(resolvedMetaVaultPath));
+      }
+      for (const gitPath of candidateGitPaths) {
+        if (gitPath.startsWith(gitBase + path.sep) && gitPath !== gitBase && fs.existsSync(gitPath)) {
+          try {
+            fs.rmSync(gitPath, { recursive: true, force: true });
+          } catch {
+            // Best-effort cleanup of deleted space git vault
+          }
+        }
+      }
+
+      if (this.facade.dbDir && /^[a-zA-Z0-9_-]+$/.test(space.id)) {
+        const pkgBase = path.resolve(this.facade.dbDir, "packages");
+        const pkgDir = path.resolve(pkgBase, space.id);
+        if (pkgDir.startsWith(pkgBase + path.sep) && fs.existsSync(pkgDir)) {
+          try {
+            fs.rmSync(pkgDir, { recursive: true, force: true });
+          } catch {
+            // Best-effort cleanup of deleted space packages
+          }
+        }
+      }
+    }
     return res.changes > 0;
   }
 
@@ -777,12 +885,54 @@ export class SpaceRepository extends BaseRepository {
       .toLowerCase()
       .replace(/[^a-z0-9/_-]+/g, "-");
     const pathInGit = `docs/${cleanSlug}.md`;
-    const commitSha = crypto
+    let commitSha = crypto
       .createHash("sha256")
       .update(`${params.spaceId}:${cleanSlug}:${params.contentMarkdown}:${Date.now()}`)
       .digest("hex");
 
     const existing = this.getSpacePageBySlug(params.spaceId, cleanSlug);
+    const space = this.getSpaceById(params.spaceId);
+    let targetRepoPath: string | null | undefined = null;
+    if (space) {
+      const usePrimaryDocs = (space.settings as Record<string, unknown> | undefined)?.["docsStorage"] === "primary";
+      if (usePrimaryDocs) {
+        targetRepoPath = space.git_repo_path;
+      } else if (space.meta_git_repo_path) {
+        targetRepoPath = space.meta_git_repo_path;
+      } else {
+        const metaVault = ensureSpaceMetaGitVaultInitialized({
+          dbDir: this.facade.dbDir,
+          namespace: space.owner_namespace,
+          slug: space.slug,
+          spaceName: space.name,
+          defaultBranch: space.default_branch || "main",
+        });
+        if (metaVault.repoPath) {
+          this.db
+            .prepare(`UPDATE spaces SET meta_git_repo_path = ?, updated_at = datetime('now') WHERE id = ?`)
+            .run(metaVault.repoPath, space.id);
+          targetRepoPath = metaVault.repoPath;
+        }
+      }
+    }
+
+    if (space && targetRepoPath && fs.existsSync(targetRepoPath)) {
+      const author = this.facade.getUserById(params.authorUserId);
+      const gitCommitSha = commitFilesToBareGitVault({
+        repoPath: targetRepoPath,
+        branch: space.default_branch || "main",
+        message: `${existing ? "docs: update" : "docs: create"} ${pathInGit}`,
+        authorName: author?.display_name || author?.username || undefined,
+        authorEmail: author?.email || (author?.username ? `${author.username}@modelscript.org` : undefined),
+        files: {
+          [pathInGit]: params.contentMarkdown,
+        },
+      });
+      if (gitCommitSha) {
+        commitSha = gitCommitSha;
+      }
+    }
+
     if (existing) {
       this.db
         .prepare(
@@ -849,47 +999,49 @@ export class SpaceRepository extends BaseRepository {
   // ── Space Real-Time Chat Channels & Messages (Slack/Discord Model) ────────
 
   getSpaceChannels(spaceId: string, viewerUserId?: number): SpaceChannelRecord[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM space_channels WHERE space_id = ? ORDER BY position ASC, created_at ASC`)
-      .all(spaceId) as Record<string, unknown>[];
+    const rows =
+      viewerUserId != null
+        ? (this.db
+            .prepare(
+              `SELECT c.*,
+                      COALESCE(scr.unread_mentions_count, 0) AS unread_mentions_count,
+                      (
+                        SELECT COUNT(*)
+                        FROM space_messages m
+                        WHERE m.channel_id = c.id
+                          AND (scr.last_read_at IS NULL OR scr.last_read_at = '' OR m.created_at > scr.last_read_at)
+                      ) AS unread_count
+               FROM space_channels c
+               LEFT JOIN space_channel_reads scr
+                 ON scr.channel_id = c.id AND scr.user_id = ?
+               WHERE c.space_id = ?
+               ORDER BY c.position ASC, c.created_at ASC`,
+            )
+            .all(viewerUserId, spaceId) as Record<string, unknown>[])
+        : (this.db
+            .prepare(
+              `SELECT c.*,
+                      0 AS unread_mentions_count,
+                      0 AS unread_count
+               FROM space_channels c
+               WHERE c.space_id = ?
+               ORDER BY c.position ASC, c.created_at ASC`,
+            )
+            .all(spaceId) as Record<string, unknown>[]);
 
-    return rows.map((r) => {
-      const channelId = String(r["id"]);
-      let unreadCount = 0;
-      let unreadMentionsCount = 0;
-      if (viewerUserId) {
-        const readRow = this.db
-          .prepare(
-            `SELECT last_read_at, unread_mentions_count FROM space_channel_reads WHERE channel_id = ? AND user_id = ?`,
-          )
-          .get(channelId, viewerUserId) as { last_read_at: string; unread_mentions_count: number } | undefined;
-        unreadMentionsCount = Number(readRow?.unread_mentions_count ?? 0);
-        if (readRow?.last_read_at) {
-          const cnt = this.db
-            .prepare(`SELECT COUNT(*) AS cnt FROM space_messages WHERE channel_id = ? AND created_at > ?`)
-            .get(channelId, readRow.last_read_at) as { cnt: number };
-          unreadCount = Number(cnt?.cnt ?? 0);
-        } else {
-          const cnt = this.db
-            .prepare(`SELECT COUNT(*) AS cnt FROM space_messages WHERE channel_id = ?`)
-            .get(channelId) as { cnt: number };
-          unreadCount = Number(cnt?.cnt ?? 0);
-        }
-      }
-      return {
-        id: channelId,
-        space_id: String(r["space_id"]),
-        slug: String(r["slug"]),
-        name: String(r["name"]),
-        topic: r["topic"] != null ? String(r["topic"]) : null,
-        kind: (r["kind"] || "text") as SpaceChannelKind,
-        position: Number(r["position"] ?? 0),
-        is_private: Boolean(r["is_private"]),
-        unread_count: unreadCount,
-        unread_mentions_count: unreadMentionsCount,
-        created_at: String(r["created_at"] ?? ""),
-      };
-    });
+    return rows.map((r) => ({
+      id: String(r["id"]),
+      space_id: String(r["space_id"]),
+      slug: String(r["slug"]),
+      name: String(r["name"]),
+      topic: r["topic"] != null ? String(r["topic"]) : null,
+      kind: (r["kind"] || "text") as SpaceChannelKind,
+      position: Number(r["position"] ?? 0),
+      is_private: Boolean(r["is_private"]),
+      unread_count: Number(r["unread_count"] ?? 0),
+      unread_mentions_count: Number(r["unread_mentions_count"] ?? 0),
+      created_at: String(r["created_at"] ?? ""),
+    }));
   }
 
   getSpaceChannelBySlug(spaceId: string, channelSlug: string): SpaceChannelRecord | null {
@@ -950,7 +1102,7 @@ export class SpaceRepository extends BaseRepository {
     this.db
       .prepare(
         `INSERT INTO space_channels (id, space_id, slug, name, topic, kind, position, is_private)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
       )
       .run(
         id,
@@ -960,7 +1112,6 @@ export class SpaceRepository extends BaseRepository {
         params.topic?.trim() ?? null,
         params.kind ?? "text",
         existingList.length,
-        isPublicDbModeEnabled() ? 0 : params.isPrivate ? 1 : 0,
       );
     return this.getSpaceChannelById(id)!;
   }
@@ -1020,9 +1171,15 @@ export class SpaceRepository extends BaseRepository {
 
   getSpaceMessages(
     channelId: string,
-    opts?: { limit?: number | undefined; parentMessageId?: string | null | undefined },
+    opts?: {
+      limit?: number | undefined;
+      parentMessageId?: string | null | undefined;
+      before?: string | undefined;
+      after?: string | undefined;
+    },
   ): SpaceMessageRecord[] {
-    const limit = Math.min(Math.max(1, opts?.limit ?? 100), 250);
+    const rawLimit = opts?.limit !== undefined && Number.isFinite(opts.limit) ? Math.trunc(opts.limit) : 100;
+    const limit = Math.min(Math.max(1, rawLimit), 250);
     if (opts?.parentMessageId) {
       const rows = this.db
         .prepare(
@@ -1030,10 +1187,76 @@ export class SpaceRepository extends BaseRepository {
            FROM space_messages m
            LEFT JOIN users u ON m.author_id = u.id
            WHERE m.channel_id = ? AND (m.id = ? OR m.reply_to_id = ?)
-           ORDER BY m.created_at ASC
+           ORDER BY m.created_at ASC, m.rowid ASC
            LIMIT ?`,
         )
         .all(channelId, opts.parentMessageId, opts.parentMessageId, limit) as Record<string, unknown>[];
+      return rows.map((r) => this.#mapSpaceMessageRow(r));
+    }
+
+    if (opts?.before) {
+      const cursor = this.db
+        .prepare(`SELECT rowid, created_at FROM space_messages WHERE id = ? AND channel_id = ?`)
+        .get(opts.before, channelId) as { rowid: number; created_at: string } | undefined;
+      if (cursor) {
+        const rows = this.db
+          .prepare(
+            `SELECT m.*, u.username AS author_username, u.display_name AS author_display_name, u.avatar_url AS author_avatar_url
+             FROM space_messages m
+             LEFT JOIN users u ON m.author_id = u.id
+             WHERE m.channel_id = ? AND (m.created_at < ? OR (m.created_at = ? AND m.rowid < ?))
+             ORDER BY m.created_at DESC, m.rowid DESC
+             LIMIT ?`,
+          )
+          .all(channelId, cursor.created_at, cursor.created_at, cursor.rowid, limit) as Record<string, unknown>[];
+        return rows.reverse().map((r) => this.#mapSpaceMessageRow(r));
+      }
+      if (opts.before.startsWith("msg_")) {
+        return [];
+      }
+      const rows = this.db
+        .prepare(
+          `SELECT m.*, u.username AS author_username, u.display_name AS author_display_name, u.avatar_url AS author_avatar_url
+           FROM space_messages m
+           LEFT JOIN users u ON m.author_id = u.id
+           WHERE m.channel_id = ? AND m.created_at < ?
+           ORDER BY m.created_at DESC, m.rowid DESC
+           LIMIT ?`,
+        )
+        .all(channelId, opts.before, limit) as Record<string, unknown>[];
+      return rows.reverse().map((r) => this.#mapSpaceMessageRow(r));
+    }
+
+    if (opts?.after) {
+      const cursor = this.db
+        .prepare(`SELECT rowid, created_at FROM space_messages WHERE id = ? AND channel_id = ?`)
+        .get(opts.after, channelId) as { rowid: number; created_at: string } | undefined;
+      if (cursor) {
+        const rows = this.db
+          .prepare(
+            `SELECT m.*, u.username AS author_username, u.display_name AS author_display_name, u.avatar_url AS author_avatar_url
+             FROM space_messages m
+             LEFT JOIN users u ON m.author_id = u.id
+             WHERE m.channel_id = ? AND (m.created_at > ? OR (m.created_at = ? AND m.rowid > ?))
+             ORDER BY m.created_at ASC, m.rowid ASC
+             LIMIT ?`,
+          )
+          .all(channelId, cursor.created_at, cursor.created_at, cursor.rowid, limit) as Record<string, unknown>[];
+        return rows.map((r) => this.#mapSpaceMessageRow(r));
+      }
+      if (opts.after.startsWith("msg_")) {
+        return [];
+      }
+      const rows = this.db
+        .prepare(
+          `SELECT m.*, u.username AS author_username, u.display_name AS author_display_name, u.avatar_url AS author_avatar_url
+           FROM space_messages m
+           LEFT JOIN users u ON m.author_id = u.id
+           WHERE m.channel_id = ? AND m.created_at > ?
+           ORDER BY m.created_at ASC, m.rowid ASC
+           LIMIT ?`,
+        )
+        .all(channelId, opts.after, limit) as Record<string, unknown>[];
       return rows.map((r) => this.#mapSpaceMessageRow(r));
     }
 
@@ -1043,11 +1266,11 @@ export class SpaceRepository extends BaseRepository {
          FROM space_messages m
          LEFT JOIN users u ON m.author_id = u.id
          WHERE m.channel_id = ?
-         ORDER BY m.created_at ASC
+         ORDER BY m.created_at DESC, m.rowid DESC
          LIMIT ?`,
       )
       .all(channelId, limit) as Record<string, unknown>[];
-    return rows.map((r) => this.#mapSpaceMessageRow(r));
+    return rows.reverse().map((r) => this.#mapSpaceMessageRow(r));
   }
 
   getSpaceMessageById(messageId: string): SpaceMessageRecord | null {
@@ -1215,6 +1438,67 @@ export class SpaceRepository extends BaseRepository {
 
   // ── Space PLM Engineering Change Orders (ECOs) ────────────────────────────
 
+  #mapSpaceEcoProposalRow(
+    r: Record<string, unknown>,
+    preloadedApprovals?: SpaceEcoApprovalRecord[],
+  ): SpaceEcoProposalRecord {
+    const ecoId = String(r["id"]);
+    const approvals =
+      preloadedApprovals ??
+      (this.db
+        .prepare(
+          `SELECT a.*, u.username, u.display_name
+           FROM space_eco_approvals a
+           JOIN users u ON a.user_id = u.id
+           WHERE a.eco_id = ?
+           ORDER BY a.created_at ASC`,
+        )
+        .all(ecoId) as SpaceEcoApprovalRecord[]);
+
+    let impactedModels: string[] = [];
+    if (typeof r["impacted_models_json"] === "string") {
+      try {
+        const parsed = JSON.parse(r["impacted_models_json"]);
+        if (Array.isArray(parsed)) impactedModels = parsed.map(String);
+      } catch {
+        // Optional JSON column or best-effort side-effect ignored
+      }
+    }
+    let simSummary: Record<string, unknown> = {};
+    if (typeof r["simulation_summary_json"] === "string") {
+      try {
+        const parsed = JSON.parse(r["simulation_summary_json"]);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          simSummary = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Optional JSON column or best-effort side-effect ignored
+      }
+    }
+
+    return {
+      id: ecoId,
+      space_id: String(r["space_id"]),
+      eco_number: Number(r["eco_number"]),
+      title: String(r["title"]),
+      description: String(r["description"] ?? ""),
+      status: (r["status"] || "open") as SpaceEcoProposalRecord["status"],
+      severity: (r["severity"] || "standard") as SpaceEcoProposalRecord["severity"],
+      source_branch: String(r["source_branch"] || "feature/change"),
+      target_branch: String(r["target_branch"] || "main"),
+      author_id: r["author_id"] != null ? Number(r["author_id"]) : null,
+      author_username: r["author_username"] != null ? String(r["author_username"]) : null,
+      impacted_models: impactedModels,
+      simulation_gate_status: (r["simulation_gate_status"] ||
+        "pending") as SpaceEcoProposalRecord["simulation_gate_status"],
+      simulation_summary: simSummary,
+      promoted_from_msg_id: r["promoted_from_msg_id"] != null ? String(r["promoted_from_msg_id"]) : null,
+      approvals,
+      created_at: String(r["created_at"] ?? ""),
+      updated_at: String(r["updated_at"] ?? ""),
+    };
+  }
+
   getSpaceEcoProposals(spaceId: string): SpaceEcoProposalRecord[] {
     const rows = this.db
       .prepare(
@@ -1226,61 +1510,103 @@ export class SpaceRepository extends BaseRepository {
       )
       .all(spaceId) as Record<string, unknown>[];
 
-    return rows.map((r) => {
-      const ecoId = String(r["id"]);
-      const approvals = this.db
-        .prepare(
-          `SELECT a.*, u.username, u.display_name
-           FROM space_eco_approvals a
-           JOIN users u ON a.user_id = u.id
-           WHERE a.eco_id = ?
-           ORDER BY a.created_at ASC`,
-        )
-        .all(ecoId) as SpaceEcoApprovalRecord[];
+    if (rows.length === 0) {
+      return [];
+    }
 
-      let impactedModels: string[] = [];
-      if (typeof r["impacted_models_json"] === "string") {
-        try {
-          const parsed = JSON.parse(r["impacted_models_json"]);
-          if (Array.isArray(parsed)) impactedModels = parsed.map(String);
-        } catch {
-          // Optional JSON column or best-effort side-effect ignored
-        }
-      }
-      let simSummary: Record<string, unknown> = {};
-      if (typeof r["simulation_summary_json"] === "string") {
-        try {
-          const parsed = JSON.parse(r["simulation_summary_json"]);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-            simSummary = parsed as Record<string, unknown>;
-          }
-        } catch {
-          // Optional JSON column or best-effort side-effect ignored
-        }
-      }
+    const ecoIds = rows.map((r) => String(r["id"]));
+    const placeholders = ecoIds.map(() => "?").join(", ");
+    const approvalRows = this.db
+      .prepare(
+        `SELECT a.*, u.username, u.display_name
+         FROM space_eco_approvals a
+         JOIN users u ON a.user_id = u.id
+         WHERE a.eco_id IN (${placeholders})
+         ORDER BY a.created_at ASC`,
+      )
+      .all(...ecoIds) as SpaceEcoApprovalRecord[];
 
-      return {
-        id: ecoId,
-        space_id: String(r["space_id"]),
-        eco_number: Number(r["eco_number"]),
-        title: String(r["title"]),
-        description: String(r["description"] ?? ""),
-        status: (r["status"] || "open") as SpaceEcoProposalRecord["status"],
-        severity: (r["severity"] || "standard") as SpaceEcoProposalRecord["severity"],
-        source_branch: String(r["source_branch"] || "feature/change"),
-        target_branch: String(r["target_branch"] || "main"),
-        author_id: r["author_id"] != null ? Number(r["author_id"]) : null,
-        author_username: r["author_username"] != null ? String(r["author_username"]) : null,
-        impacted_models: impactedModels,
-        simulation_gate_status: (r["simulation_gate_status"] ||
-          "pending") as SpaceEcoProposalRecord["simulation_gate_status"],
-        simulation_summary: simSummary,
-        promoted_from_msg_id: r["promoted_from_msg_id"] != null ? String(r["promoted_from_msg_id"]) : null,
-        approvals,
-        created_at: String(r["created_at"] ?? ""),
-        updated_at: String(r["updated_at"] ?? ""),
-      };
-    });
+    const approvalsByEco = new Map<string, SpaceEcoApprovalRecord[]>();
+    for (const approval of approvalRows) {
+      const existing = approvalsByEco.get(approval.eco_id);
+      if (existing) {
+        existing.push(approval);
+      } else {
+        approvalsByEco.set(approval.eco_id, [approval]);
+      }
+    }
+
+    return rows.map((r) => this.#mapSpaceEcoProposalRow(r, approvalsByEco.get(String(r["id"])) ?? []));
+  }
+
+  getSpaceEcoProposalById(spaceId: string, ecoId: string): SpaceEcoProposalRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT e.*, u.username AS author_username
+         FROM space_eco_proposals e
+         LEFT JOIN users u ON e.author_id = u.id
+         WHERE e.space_id = ? AND e.id = ?`,
+      )
+      .get(spaceId, ecoId) as Record<string, unknown> | undefined;
+    return row ? this.#mapSpaceEcoProposalRow(row) : null;
+  }
+
+  getSpaceEcoComments(spaceId: string, ecoId: string): SpaceEcoCommentRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT c.id, c.eco_id, c.space_id, c.author_id,
+                COALESCE(c.author_username, u.username) AS author_username,
+                c.body, c.created_at
+         FROM space_eco_comments c
+         LEFT JOIN users u ON c.author_id = u.id
+         WHERE c.space_id = ? AND c.eco_id = ?
+         ORDER BY c.created_at ASC, c.rowid ASC`,
+      )
+      .all(spaceId, ecoId) as Record<string, unknown>[];
+
+    return rows.map((r) => ({
+      id: String(r["id"]),
+      eco_id: String(r["eco_id"]),
+      space_id: String(r["space_id"]),
+      author_id: Number(r["author_id"]),
+      author_username: r["author_username"] != null ? String(r["author_username"]) : null,
+      body: String(r["body"] ?? ""),
+      created_at: String(r["created_at"] ?? ""),
+    }));
+  }
+
+  addSpaceEcoComment(
+    spaceId: string,
+    ecoId: string,
+    authorId: number,
+    authorUsername: string | null,
+    body: string,
+  ): SpaceEcoCommentRecord {
+    const id = `ecoc_${crypto.randomBytes(8).toString("hex")}`;
+    const trimmedBody = body.trim();
+    const resolvedUsername = authorUsername ?? this.facade.getUserById(authorId)?.username ?? null;
+    this.db
+      .prepare(
+        `INSERT INTO space_eco_comments (id, eco_id, space_id, author_id, author_username, body, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
+      )
+      .run(id, ecoId, spaceId, authorId, resolvedUsername, trimmedBody);
+
+    const row = this.db
+      .prepare(
+        `SELECT id, eco_id, space_id, author_id, author_username, body, created_at FROM space_eco_comments WHERE id = ?`,
+      )
+      .get(id) as Record<string, unknown>;
+
+    return {
+      id: String(row["id"]),
+      eco_id: String(row["eco_id"]),
+      space_id: String(row["space_id"]),
+      author_id: Number(row["author_id"]),
+      author_username: row["author_username"] != null ? String(row["author_username"]) : null,
+      body: String(row["body"] ?? ""),
+      created_at: String(row["created_at"] ?? ""),
+    };
   }
 
   createSpaceEcoProposal(params: {
@@ -1295,35 +1621,37 @@ export class SpaceRepository extends BaseRepository {
     promotedFromMsgId?: string | null | undefined;
   }): SpaceEcoProposalRecord {
     const id = `eco_${crypto.randomBytes(8).toString("hex")}`;
-    const maxRow = this.db
-      .prepare(`SELECT COALESCE(MAX(eco_number), 0) AS max_num FROM space_eco_proposals WHERE space_id = ?`)
-      .get(params.spaceId) as { max_num: number };
-    const nextNum = Number(maxRow?.max_num ?? 0) + 1;
+    const createdEco = this.db.transaction(() => {
+      const maxRow = this.db
+        .prepare(`SELECT COALESCE(MAX(eco_number), 0) AS max_num FROM space_eco_proposals WHERE space_id = ?`)
+        .get(params.spaceId) as { max_num: number };
+      const nextNum = Number(maxRow?.max_num ?? 0) + 1;
 
-    this.db
-      .prepare(
-        `INSERT INTO space_eco_proposals (
-          id, space_id, eco_number, title, description, status, severity,
-          source_branch, target_branch, author_id, impacted_models_json,
-          simulation_gate_status, simulation_summary_json, promoted_from_msg_id
-        ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, 'passed', ?, ?)`,
-      )
-      .run(
-        id,
-        params.spaceId,
-        nextNum,
-        params.title.trim(),
-        params.description.trim(),
-        params.severity ?? "standard",
-        params.sourceBranch?.trim() || `eco/eco-${nextNum}`,
-        params.targetBranch?.trim() || "main",
-        params.authorId,
-        JSON.stringify(params.impactedModels ?? []),
-        JSON.stringify({ status: "passed", maxRelError: 0.00018, checkedAt: new Date().toISOString() }),
-        params.promotedFromMsgId ?? null,
-      );
+      this.db
+        .prepare(
+          `INSERT INTO space_eco_proposals (
+            id, space_id, eco_number, title, description, status, severity,
+            source_branch, target_branch, author_id, impacted_models_json,
+            simulation_gate_status, simulation_summary_json, promoted_from_msg_id
+          ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, 'passed', ?, ?)`,
+        )
+        .run(
+          id,
+          params.spaceId,
+          nextNum,
+          params.title.trim(),
+          params.description.trim(),
+          params.severity ?? "standard",
+          params.sourceBranch?.trim() || `eco/eco-${nextNum}`,
+          params.targetBranch?.trim() || "main",
+          params.authorId,
+          JSON.stringify(params.impactedModels ?? []),
+          JSON.stringify({ status: "passed", maxRelError: 0.00018, checkedAt: new Date().toISOString() }),
+          params.promotedFromMsgId ?? null,
+        );
 
-    const createdEco = this.getSpaceEcoProposals(params.spaceId).find((e) => e.id === id)!;
+      return this.getSpaceEcoProposalById(params.spaceId, id)!;
+    })();
 
     // Materialize real git branch in Space's bare vault if vault exists
     const space = this.getSpaceById(params.spaceId);
@@ -1396,7 +1724,7 @@ export class SpaceRepository extends BaseRepository {
       .prepare(`UPDATE space_eco_proposals SET status = ?, updated_at = datetime('now') WHERE id = ? AND space_id = ?`)
       .run(newStatus, params.ecoId, params.spaceId);
 
-    return this.getSpaceEcoProposals(params.spaceId).find((e) => e.id === params.ecoId) ?? null;
+    return this.getSpaceEcoProposalById(params.spaceId, params.ecoId);
   }
 
   getSpaceEcoDiff(
@@ -1416,8 +1744,9 @@ export class SpaceRepository extends BaseRepository {
     }[];
     totalAdditions: number;
     totalDeletions: number;
+    isSyntheticFallback: boolean;
   } | null {
-    const eco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId);
+    const eco = this.getSpaceEcoProposalById(spaceId, ecoId);
     if (!eco) return null;
 
     const space = this.getSpaceById(spaceId);
@@ -1428,7 +1757,7 @@ export class SpaceRepository extends BaseRepository {
         targetRef: eco.source_branch,
       });
       if (realDiff && realDiff.files.length > 0) {
-        return realDiff;
+        return { ...realDiff, isSyntheticFallback: false };
       }
     }
 
@@ -1491,11 +1820,12 @@ end ${modelName};
       files,
       totalAdditions,
       totalDeletions,
+      isSyntheticFallback: true,
     };
   }
 
   getSpaceEcoSimulation(spaceId: string, ecoId: string): ReturnType<typeof computeEcoSimulationVerification> | null {
-    const eco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId);
+    const eco = this.getSpaceEcoProposalById(spaceId, ecoId);
     if (!eco) return null;
 
     const space = this.getSpaceById(spaceId);
@@ -1528,41 +1858,10 @@ end ${modelName};
     };
   }
 
-  getSpaceWorkflowRuns(spaceId: string, ecoId?: string): SpaceWorkflowRunRecord[] {
-    let sql = `SELECT * FROM space_workflow_runs WHERE space_id = ?`;
-    const params: unknown[] = [spaceId];
-    if (ecoId) {
-      sql += ` AND eco_id = ?`;
-      params.push(ecoId);
-    }
-    sql += ` ORDER BY started_at DESC`;
-    const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
-    return rows.map((r) => ({
-      id: String(r["id"]),
-      space_id: String(r["space_id"]),
-      eco_id: r["eco_id"] != null ? String(r["eco_id"]) : null,
-      provider: String(r["provider"] || "github") as SpaceWorkflowRunRecord["provider"],
-      workflow_file: String(r["workflow_file"] || ""),
-      workflow_name: String(r["workflow_name"] || ""),
-      trigger_event: String(r["trigger_event"] || "eco"),
-      commit_sha: r["commit_sha"] != null ? String(r["commit_sha"]) : null,
-      ref: r["ref"] != null ? String(r["ref"]) : null,
-      status: String(r["status"] || "pending") as SpaceWorkflowRunRecord["status"],
-      conclusion: r["conclusion"] != null ? String(r["conclusion"]) : null,
-      started_at: String(r["started_at"] || ""),
-      completed_at: r["completed_at"] != null ? String(r["completed_at"]) : null,
-      duration_ms: Number(r["duration_ms"] || 0),
-      jobs: typeof r["jobs_json"] === "string" ? JSON.parse(r["jobs_json"] || "[]") : [],
-      artifacts: typeof r["artifacts_json"] === "string" ? JSON.parse(r["artifacts_json"] || "[]") : [],
-      summary: typeof r["summary_json"] === "string" ? JSON.parse(r["summary_json"] || "{}") : {},
-      logs: String(r["logs_text"] || ""),
-    }));
-  }
-
-  getSpaceWorkflowRunById(id: string): SpaceWorkflowRunRecord | null {
-    const r = this.db.prepare(`SELECT * FROM space_workflow_runs WHERE id = ?`).get(id) as
-      Record<string, unknown> | undefined;
-    if (!r) return null;
+  #mapSpaceWorkflowRunRow(r: Record<string, unknown>): SpaceWorkflowRunRecord {
+    const parsedJobs = safeParseJson<unknown[]>(r["jobs_json"], []);
+    const parsedArtifacts = safeParseJson<unknown[]>(r["artifacts_json"], []);
+    const parsedSummary = safeParseJson<Record<string, unknown>>(r["summary_json"], {});
     return {
       id: String(r["id"]),
       space_id: String(r["space_id"]),
@@ -1578,11 +1877,29 @@ end ${modelName};
       started_at: String(r["started_at"] || ""),
       completed_at: r["completed_at"] != null ? String(r["completed_at"]) : null,
       duration_ms: Number(r["duration_ms"] || 0),
-      jobs: typeof r["jobs_json"] === "string" ? JSON.parse(r["jobs_json"] || "[]") : [],
-      artifacts: typeof r["artifacts_json"] === "string" ? JSON.parse(r["artifacts_json"] || "[]") : [],
-      summary: typeof r["summary_json"] === "string" ? JSON.parse(r["summary_json"] || "{}") : {},
+      jobs: Array.isArray(parsedJobs) ? parsedJobs : [],
+      artifacts: Array.isArray(parsedArtifacts) ? parsedArtifacts : [],
+      summary: parsedSummary && typeof parsedSummary === "object" && !Array.isArray(parsedSummary) ? parsedSummary : {},
       logs: String(r["logs_text"] || ""),
     };
+  }
+
+  getSpaceWorkflowRuns(spaceId: string, ecoId?: string): SpaceWorkflowRunRecord[] {
+    let sql = `SELECT * FROM space_workflow_runs WHERE space_id = ?`;
+    const params: unknown[] = [spaceId];
+    if (ecoId) {
+      sql += ` AND eco_id = ?`;
+      params.push(ecoId);
+    }
+    sql += ` ORDER BY started_at DESC`;
+    const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
+    return rows.map((r) => this.#mapSpaceWorkflowRunRow(r));
+  }
+
+  getSpaceWorkflowRunById(id: string): SpaceWorkflowRunRecord | null {
+    const r = this.db.prepare(`SELECT * FROM space_workflow_runs WHERE id = ?`).get(id) as
+      Record<string, unknown> | undefined;
+    return r ? this.#mapSpaceWorkflowRunRow(r) : null;
   }
 
   createSpaceWorkflowRun(params: {
@@ -1705,7 +2022,7 @@ end ${modelName};
     runs: SpaceWorkflowRunRecord[];
     simulation: ReturnType<SpaceRepository["getSpaceEcoSimulation"]>;
   } | null> {
-    const eco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId);
+    const eco = this.getSpaceEcoProposalById(spaceId, ecoId);
     if (!eco) return null;
     const space = this.getSpaceById(spaceId);
 
@@ -1788,7 +2105,7 @@ end ${modelName};
     const gateStatus = overallPassed ? "passed" : "failed";
     this.updateEcoProposalSimulationGate(spaceId, ecoId, gateStatus, latestSummary);
 
-    const updatedEco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId)!;
+    const updatedEco = this.getSpaceEcoProposalById(spaceId, ecoId)!;
     const simResult = this.getSpaceEcoSimulation(spaceId, ecoId);
     return {
       eco: updatedEco,
@@ -1813,7 +2130,7 @@ end ${modelName};
   }
 
   getSpaceEcoBlastRadius(spaceId: string, ecoId: string): ReturnType<typeof computeEcoBlastRadius> | null {
-    const eco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId);
+    const eco = this.getSpaceEcoProposalById(spaceId, ecoId);
     if (!eco) return null;
 
     const baseModel = eco.impacted_models[0] || "SystemBaseline";
@@ -1886,8 +2203,9 @@ end ${modelName};
       packageDependency?: string | undefined;
       variantOverrides?: Record<string, unknown> | undefined;
     }[];
+    isSyntheticFallback: boolean;
   } | null {
-    const eco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId);
+    const eco = this.getSpaceEcoProposalById(spaceId, ecoId);
     if (!eco) return null;
 
     const parts = [
@@ -1986,7 +2304,7 @@ end ${modelName};
     };
     announcementMessage?: SpaceMessageRecord | undefined;
   } {
-    const eco = this.getSpaceEcoProposals(params.spaceId).find((e) => e.id === params.ecoId);
+    const eco = this.getSpaceEcoProposalById(params.spaceId, params.ecoId);
     if (!eco) {
       throw new Error("ECO proposal not found");
     }
@@ -2031,13 +2349,74 @@ end ${modelName};
       }
     }
 
-    this.db
-      .prepare(
-        `UPDATE space_eco_proposals SET status = 'merged', updated_at = datetime('now') WHERE id = ? AND space_id = ?`,
-      )
-      .run(params.ecoId, params.spaceId);
+    const { updatedEco, announcementMessage } = this.db.transaction(() => {
+      const currentEco = this.getSpaceEcoProposalById(params.spaceId, params.ecoId);
+      if (!currentEco) {
+        throw new Error("ECO proposal not found");
+      }
+      if (currentEco.status === "merged") {
+        throw new Error("ECO proposal is already merged");
+      }
 
-    const updatedEco = this.getSpaceEcoProposals(params.spaceId).find((e) => e.id === params.ecoId)!;
+      this.db
+        .prepare(
+          `UPDATE space_eco_proposals SET status = 'merged', updated_at = datetime('now') WHERE id = ? AND space_id = ?`,
+        )
+        .run(params.ecoId, params.spaceId);
+
+      const refreshedEco = this.getSpaceEcoProposalById(params.spaceId, params.ecoId)!;
+
+      let announcement: SpaceMessageRecord | undefined;
+      try {
+        const channels = this.getSpaceChannels(params.spaceId);
+        const targetChannel =
+          channels.find((c) => c.slug === "announcements" || c.name.toLowerCase().includes("announcement")) ||
+          channels.find((c) => c.slug === "general") ||
+          channels[0];
+
+        if (targetChannel) {
+          announcement = this.createSpaceMessage({
+            channelId: targetChannel.id,
+            spaceId: params.spaceId,
+            authorId: params.userId,
+            senderType: "ci_runner",
+            senderName: "Release Bot (ModelScript PLM)",
+            content:
+              `🚀 **Change Order ECO-${currentEco.eco_number} Successfully Released & Merged**\n\n` +
+              `* **Title:** ${currentEco.title}\n` +
+              `* **Release Tag:** \`${releaseTag}\` (Commit: \`${commitSha.slice(0, 7)}\`)\n` +
+              `* **Git Branch:** \`${currentEco.source_branch}\` → \`${currentEco.target_branch}\`\n` +
+              `* **DAE Simulation Gate:** Verified PASSED (CVODE BDF Stiff Solver)\n` +
+              `* **Compliance Sign-Offs:** ${currentEco.approvals.length} cryptographic signatures (21 CFR Part 11 / ISO 26262)\n` +
+              `* **Bundles Generated:** AASX Package (IDTA v3.0) & ISO 10303-242 DDP Container.`,
+          });
+        }
+      } catch {
+        // Non-critical if chat announcement fails
+      }
+
+      // Auto-close any linked issues or issues referenced with 'Fixes #X' or 'Closes #X' in title or description
+      try {
+        const textToScan = `${currentEco.title} ${currentEco.description}`;
+        const matches = Array.from(textToScan.matchAll(/(?:fixes|closes|resolves)\s*#(\d+)/gi));
+        for (const m of matches) {
+          const issueNum = Number(m[1]);
+          const issue = this.getSpaceIssueById(params.spaceId, issueNum);
+          if (issue && issue.status === "open") {
+            this.updateSpaceIssue({
+              spaceId: params.spaceId,
+              issueId: issue.id,
+              status: "closed",
+              linkedPrNumber: currentEco.eco_number,
+            });
+          }
+        }
+      } catch {
+        // Non-critical if issue auto-closure encounters error
+      }
+
+      return { updatedEco: refreshedEco, announcementMessage: announcement };
+    })();
 
     const pkgDir = path.join(this.facade.dbDir, "packages", params.spaceId);
     if (!fs.existsSync(pkgDir)) {
@@ -2064,55 +2443,6 @@ end ${modelName};
       outputDir: pkgDir,
     });
 
-    let announcementMessage: SpaceMessageRecord | undefined;
-    try {
-      const channels = this.getSpaceChannels(params.spaceId);
-      const targetChannel =
-        channels.find((c) => c.slug === "announcements" || c.name.toLowerCase().includes("announcement")) ||
-        channels.find((c) => c.slug === "general") ||
-        channels[0];
-
-      if (targetChannel) {
-        announcementMessage = this.createSpaceMessage({
-          channelId: targetChannel.id,
-          spaceId: params.spaceId,
-          authorId: params.userId,
-          senderType: "ci_runner",
-          senderName: "Release Bot (ModelScript PLM)",
-          content:
-            `🚀 **Change Order ECO-${eco.eco_number} Successfully Released & Merged**\n\n` +
-            `* **Title:** ${eco.title}\n` +
-            `* **Release Tag:** \`${releaseTag}\` (Commit: \`${commitSha.slice(0, 7)}\`)\n` +
-            `* **Git Branch:** \`${eco.source_branch}\` → \`${eco.target_branch}\`\n` +
-            `* **DAE Simulation Gate:** Verified PASSED (CVODE BDF Stiff Solver)\n` +
-            `* **Compliance Sign-Offs:** ${eco.approvals.length} cryptographic signatures (21 CFR Part 11 / ISO 26262)\n` +
-            `* **Bundles Generated:** AASX Package (IDTA v3.0) & ISO 10303-242 DDP Container.`,
-        });
-      }
-    } catch {
-      // Non-critical if chat announcement fails
-    }
-
-    // Auto-close any linked issues or issues referenced with 'Fixes #X' or 'Closes #X' in title or description
-    try {
-      const textToScan = `${eco.title} ${eco.description}`;
-      const matches = Array.from(textToScan.matchAll(/(?:fixes|closes|resolves)\s*#(\d+)/gi));
-      for (const m of matches) {
-        const issueNum = Number(m[1]);
-        const issue = this.getSpaceIssues(params.spaceId).find((i) => i.issue_number === issueNum);
-        if (issue && issue.status === "open") {
-          this.updateSpaceIssue({
-            spaceId: params.spaceId,
-            issueId: issue.id,
-            status: "closed",
-            linkedPrNumber: eco.eco_number,
-          });
-        }
-      }
-    } catch {
-      // Non-critical if issue auto-closure encounters error
-    }
-
     return {
       eco: updatedEco,
       releaseTag,
@@ -2125,7 +2455,57 @@ end ${modelName};
 
   // ── Space Problem Reports & Engineering Issues (ECR) ──────────────────────
 
-  getSpaceIssues(spaceId: string): SpaceIssueRecord[] {
+  #mapSpaceIssueRow(r: Record<string, unknown>): SpaceIssueWithSourceRecord {
+    const issueId = String(r["id"]);
+    let impactedModels: string[] = [];
+    if (typeof r["impacted_models_json"] === "string") {
+      try {
+        const parsed = JSON.parse(r["impacted_models_json"]);
+        if (Array.isArray(parsed)) impactedModels = parsed.map(String);
+      } catch {
+        // Optional JSON column or best-effort side-effect ignored
+      }
+    }
+    let labels: string[] = [];
+    if (typeof r["labels_json"] === "string") {
+      try {
+        const parsed = JSON.parse(r["labels_json"]);
+        if (Array.isArray(parsed)) labels = parsed.map(String);
+      } catch {
+        // Optional JSON column or best-effort side-effect ignored
+      }
+    }
+
+    return {
+      id: issueId,
+      space_id: String(r["space_id"]),
+      issue_number: Number(r["issue_number"]),
+      title: String(r["title"]),
+      description: String(r["description"] ?? ""),
+      status: (r["status"] || "open") as SpaceIssueRecord["status"],
+      severity: (r["severity"] || "standard") as SpaceIssueRecord["severity"],
+      author_id: r["author_id"] != null ? Number(r["author_id"]) : null,
+      author_username: r["author_username"] != null ? String(r["author_username"]) : null,
+      impacted_models: impactedModels,
+      labels,
+      linked_pr_number: r["linked_pr_number"] != null ? Number(r["linked_pr_number"]) : null,
+      closed_at: r["closed_at"] != null ? String(r["closed_at"]) : null,
+      external_source:
+        r["external_source"] != null ? (String(r["external_source"]) as SpaceIssueRecord["external_source"]) : null,
+      external_key: r["external_key"] != null ? String(r["external_key"]) : null,
+      external_url: r["external_url"] != null ? String(r["external_url"]) : null,
+      external_updated_at: r["external_updated_at"] != null ? String(r["external_updated_at"]) : null,
+      sync_status: (r["sync_status"] || "synced") as SpaceIssueRecord["sync_status"],
+      sourceType: r["source_type"] != null ? String(r["source_type"]) : "manual",
+      sourceRefId: r["source_ref_id"] != null ? String(r["source_ref_id"]) : null,
+      sourceUrl: r["source_url"] != null ? String(r["source_url"]) : null,
+      sourceExcerpt: r["source_excerpt"] != null ? String(r["source_excerpt"]) : null,
+      created_at: String(r["created_at"]),
+      updated_at: String(r["updated_at"]),
+    };
+  }
+
+  getSpaceIssues(spaceId: string): SpaceIssueWithSourceRecord[] {
     const rows = this.db
       .prepare(
         `SELECT i.*, u.username AS author_username
@@ -2136,60 +2516,37 @@ end ${modelName};
       )
       .all(spaceId) as Record<string, unknown>[];
 
-    return rows.map((r) => {
-      const issueId = String(r["id"]);
-      let impactedModels: string[] = [];
-      if (typeof r["impacted_models_json"] === "string") {
-        try {
-          const parsed = JSON.parse(r["impacted_models_json"]);
-          if (Array.isArray(parsed)) impactedModels = parsed.map(String);
-        } catch {
-          // Optional JSON column or best-effort side-effect ignored
-        }
-      }
-      let labels: string[] = [];
-      if (typeof r["labels_json"] === "string") {
-        try {
-          const parsed = JSON.parse(r["labels_json"]);
-          if (Array.isArray(parsed)) labels = parsed.map(String);
-        } catch {
-          // Optional JSON column or best-effort side-effect ignored
-        }
-      }
-
-      return {
-        id: issueId,
-        space_id: String(r["space_id"]),
-        issue_number: Number(r["issue_number"]),
-        title: String(r["title"]),
-        description: String(r["description"] ?? ""),
-        status: (r["status"] || "open") as SpaceIssueRecord["status"],
-        severity: (r["severity"] || "standard") as SpaceIssueRecord["severity"],
-        author_id: r["author_id"] != null ? Number(r["author_id"]) : null,
-        author_username: r["author_username"] != null ? String(r["author_username"]) : null,
-        impacted_models: impactedModels,
-        labels,
-        linked_pr_number: r["linked_pr_number"] != null ? Number(r["linked_pr_number"]) : null,
-        closed_at: r["closed_at"] != null ? String(r["closed_at"]) : null,
-        external_source:
-          r["external_source"] != null ? (String(r["external_source"]) as SpaceIssueRecord["external_source"]) : null,
-        external_key: r["external_key"] != null ? String(r["external_key"]) : null,
-        external_url: r["external_url"] != null ? String(r["external_url"]) : null,
-        external_updated_at: r["external_updated_at"] != null ? String(r["external_updated_at"]) : null,
-        sync_status: (r["sync_status"] || "synced") as SpaceIssueRecord["sync_status"],
-        created_at: String(r["created_at"]),
-        updated_at: String(r["updated_at"]),
-      };
-    });
+    return rows.map((r) => this.#mapSpaceIssueRow(r));
   }
 
   getSpaceIssueById(
     spaceId: string,
     issueIdOrNum: string | number,
-  ): (SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] }) | null {
-    const issues = this.getSpaceIssues(spaceId);
-    const found = issues.find((i) => i.id === String(issueIdOrNum) || i.issue_number === Number(issueIdOrNum));
-    if (!found) return null;
+  ): (SpaceIssueWithSourceRecord & { comments: SpaceIssueCommentRecord[] }) | null {
+    const idStr = String(issueIdOrNum);
+    const numVal = /^\d+$/.test(idStr) ? Number(idStr) : null;
+    const row = (
+      numVal !== null
+        ? this.db
+            .prepare(
+              `SELECT i.*, u.username AS author_username
+               FROM space_issues i
+               LEFT JOIN users u ON i.author_id = u.id
+               WHERE i.space_id = ? AND (i.id = ? OR i.issue_number = ?)`,
+            )
+            .get(spaceId, idStr, numVal)
+        : this.db
+            .prepare(
+              `SELECT i.*, u.username AS author_username
+               FROM space_issues i
+               LEFT JOIN users u ON i.author_id = u.id
+               WHERE i.space_id = ? AND i.id = ?`,
+            )
+            .get(spaceId, idStr)
+    ) as Record<string, unknown> | undefined;
+
+    if (!row) return null;
+    const found = this.#mapSpaceIssueRow(row);
 
     const commentRows = this.db
       .prepare(
@@ -2223,35 +2580,48 @@ end ${modelName};
     impactedModels?: string[] | undefined;
     labels?: string[] | undefined;
     linkedPrNumber?: number | null | undefined;
-  }): SpaceIssueRecord {
+    sourceType?: string | undefined;
+    sourceRefId?: string | null | undefined;
+    sourceUrl?: string | null | undefined;
+    sourceExcerpt?: string | null | undefined;
+  }): SpaceIssueWithSourceRecord {
     const id = `issue_${crypto.randomBytes(8).toString("hex")}`;
-    const maxRow = this.db
-      .prepare(`SELECT COALESCE(MAX(issue_number), 0) AS max_num FROM space_issues WHERE space_id = ?`)
-      .get(params.spaceId) as { max_num: number };
-    const nextNum = Number(maxRow?.max_num ?? 0) + 1;
+    return this.db.transaction(() => {
+      const maxRow = this.db
+        .prepare(`SELECT COALESCE(MAX(issue_number), 0) AS max_num FROM space_issues WHERE space_id = ?`)
+        .get(params.spaceId) as { max_num: number };
+      const nextNum = Number(maxRow?.max_num ?? 0) + 1;
 
-    this.db
-      .prepare(
-        `INSERT INTO space_issues (
-          id, space_id, issue_number, title, description, status, severity,
-          author_id, impacted_models_json, labels_json, linked_pr_number,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
-      )
-      .run(
-        id,
-        params.spaceId,
-        nextNum,
-        params.title.trim(),
-        params.description?.trim() || "",
-        params.severity ?? "standard",
-        params.authorId,
-        JSON.stringify(params.impactedModels ?? []),
-        JSON.stringify(params.labels ?? []),
-        params.linkedPrNumber ?? null,
-      );
+      this.db
+        .prepare(
+          `INSERT INTO space_issues (
+            id, space_id, issue_number, title, description, status, severity,
+            author_id, impacted_models_json, labels_json, linked_pr_number,
+            source_type, source_ref_id, source_url, source_excerpt,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+        )
+        .run(
+          id,
+          params.spaceId,
+          nextNum,
+          params.title.trim(),
+          params.description?.trim() || "",
+          params.severity ?? "standard",
+          params.authorId,
+          JSON.stringify(params.impactedModels ?? []),
+          JSON.stringify(params.labels ?? []),
+          params.linkedPrNumber ?? null,
+          params.sourceType?.trim() || "manual",
+          params.sourceRefId ?? null,
+          params.sourceUrl ?? null,
+          params.sourceExcerpt ?? null,
+        );
 
-    return this.getSpaceIssues(params.spaceId).find((i) => i.id === id)!;
+      const created = this.getSpaceIssueById(params.spaceId, id)!;
+      const { comments: _comments, ...issueRecord } = created;
+      return issueRecord;
+    })();
   }
 
   updateSpaceIssue(params: {
@@ -2262,10 +2632,8 @@ end ${modelName};
     description?: string | undefined;
     severity?: "minor" | "standard" | "major" | "safety_critical" | undefined;
     linkedPrNumber?: number | null | undefined;
-  }): SpaceIssueRecord | null {
-    const existing = this.getSpaceIssues(params.spaceId).find(
-      (i) => i.id === params.issueId || i.issue_number === Number(params.issueId),
-    );
+  }): SpaceIssueWithSourceRecord | null {
+    const existing = this.getSpaceIssueById(params.spaceId, params.issueId);
     if (!existing) return null;
 
     const updates: string[] = ["updated_at = datetime('now')"];
@@ -2300,7 +2668,9 @@ end ${modelName};
     values.push(existing.id);
     this.db.prepare(`UPDATE space_issues SET ${updates.join(", ")} WHERE id = ?`).run(...values);
 
-    return this.getSpaceIssues(params.spaceId).find((i) => i.id === existing.id)!;
+    const updated = this.getSpaceIssueById(params.spaceId, existing.id)!;
+    const { comments: _comments, ...issueRecord } = updated;
+    return issueRecord;
   }
 
   upsertSpaceIssueFromExternal(params: {
@@ -2424,6 +2794,7 @@ end ${modelName};
   autocompleteSpaceEntities(
     spaceId: string,
     query: string,
+    _includePrivate = true,
   ): {
     kind: "doc" | "channel" | "eco" | "member";
     id: string;

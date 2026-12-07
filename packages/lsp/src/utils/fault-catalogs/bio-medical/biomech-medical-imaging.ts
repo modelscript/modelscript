@@ -57,7 +57,7 @@ export const BIOMECH_MEDICAL_IMAGING_FAULTS: Record<string, readonly FaultDefini
     {
       id: "unclosed-osim-tag",
       title: "Duplicate OpenSim rigid body name",
-      description: "Redeclares existing body humerus in BodySet (M9110)",
+      description: "Redeclares existing body humerus_r in BodySet (M9110)",
       category: "semantic",
       code: "M9110",
       anchor: {
@@ -66,7 +66,7 @@ export const BIOMECH_MEDICAL_IMAGING_FAULTS: Record<string, readonly FaultDefini
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /<\/objects>(?=\s*<\/BodySet>)/,
-        snippet: '        <Body name="humerus"><mass>1.0</mass></Body>\n      ',
+        snippet: '        <Body name="humerus_r"><mass>1.0</mass></Body>\n      ',
       },
     },
   ],
@@ -158,7 +158,7 @@ export const BIOMECH_MEDICAL_IMAGING_FAULTS: Record<string, readonly FaultDefini
     {
       id: "negative-capacitance",
       title: "Duplicate CellML variable declaration",
-      description: "Redeclares variable V inside membrane component (M9310)",
+      description: "Redeclares variable time inside environment component (M9310)",
       category: "semantic",
       code: "M9310",
       anchor: {
@@ -167,7 +167,7 @@ export const BIOMECH_MEDICAL_IMAGING_FAULTS: Record<string, readonly FaultDefini
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /<\/component>/,
-        snippet: '    <variable name="V" units="mV" initial_value="-75.0"/>\n  ',
+        snippet: '    <variable name="time" units="millisecond" public_interface="out"/>\n  ',
       },
     },
     {

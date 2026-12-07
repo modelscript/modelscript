@@ -2,20 +2,125 @@
 
 import { Router as createRouter, type Router } from "express";
 
-import type { LibraryDatabase } from "../../database.js";
+import type { LibraryDatabase, SpaceIssueRecord, SpaceRecord } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { spaceIdempotencyMiddleware } from "../../middleware/idempotency.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { JiraConnector } from "../../services/integrations/jira-connector.js";
 import { assertSafePublicUrl } from "../../util/ssrf.js";
 import {
+  createExpensiveSpaceActionLimiter,
   findSpaceOr404,
   isCallerAdmin,
+  paginateSpaceItems,
   SPACE_AUTH_SECURITY,
   SPACE_ISSUE_COMMENT_SCHEMA,
   SPACE_ISSUE_SCHEMA,
   SPACE_PARAMS_SCHEMA,
   SPACE_RECORD_SCHEMA,
 } from "./space-helpers.js";
+
+export type IssueSourceType = "manual" | "post" | "wiki" | "transclusion" | "chat" | "rlvr_failure";
+export type IssueSeverity = "minor" | "standard" | "major" | "safety_critical";
+
+export const ALLOWED_ISSUE_SOURCE_TYPES: ReadonlySet<string> = new Set<IssueSourceType>([
+  "manual",
+  "post",
+  "wiki",
+  "transclusion",
+  "chat",
+  "rlvr_failure",
+]);
+
+const ALLOWED_ISSUE_SEVERITIES: ReadonlySet<string> = new Set<IssueSeverity>([
+  "minor",
+  "standard",
+  "major",
+  "safety_critical",
+]);
+
+const ALLOWED_OVERLAY_ACTIONS = new Set(["quarantine", "patch_source", "hypergraph_override"]);
+
+export function normalizeIssueSeverity(raw: unknown): IssueSeverity {
+  if (typeof raw === "string" && ALLOWED_ISSUE_SEVERITIES.has(raw.trim())) {
+    return raw.trim() as IssueSeverity;
+  }
+  return "standard";
+}
+
+export function canUserFileSpaceIssue(
+  database: LibraryDatabase,
+  space: SpaceRecord,
+  userId: number,
+  isAdmin: boolean,
+): boolean {
+  const allowPublicIssues = (space.settings as Record<string, unknown> | undefined)?.["allowPublicIssues"] !== false;
+  if (space.visibility === "public" && allowPublicIssues && database.canUserViewSpace(space, userId, isAdmin)) {
+    return true;
+  }
+  return database.canUserWriteSpace(space, userId, isAdmin);
+}
+
+export function createSpaceIssueWithProvenance(
+  database: LibraryDatabase,
+  params: {
+    spaceId: string;
+    title: string;
+    description?: string | undefined;
+    severity?: IssueSeverity | undefined;
+    authorId: number;
+    impactedModels?: string[] | undefined;
+    labels?: string[] | undefined;
+    linkedPrNumber?: number | null | undefined;
+    sourceType?: IssueSourceType | undefined;
+    sourceRefId?: string | null | undefined;
+    sourceUrl?: string | null | undefined;
+    sourceExcerpt?: string | null | undefined;
+  },
+): SpaceIssueRecord {
+  const sourceType: IssueSourceType = params.sourceType ?? "manual";
+  const sourceRefId = params.sourceRefId ?? null;
+  const sourceUrl = params.sourceUrl ?? null;
+  const sourceExcerpt = params.sourceExcerpt ?? null;
+
+  const issue = database.createSpaceIssue({
+    spaceId: params.spaceId,
+    title: params.title,
+    description: params.description,
+    severity: params.severity,
+    authorId: params.authorId,
+    impactedModels: params.impactedModels,
+    labels: params.labels,
+    linkedPrNumber: params.linkedPrNumber,
+    sourceType,
+    sourceRefId,
+    sourceUrl,
+    sourceExcerpt,
+  } as Parameters<LibraryDatabase["createSpaceIssue"]>[0]);
+
+  const record = issue as unknown as Record<string, unknown>;
+  const needsSync =
+    record["source_type"] !== sourceType ||
+    (sourceRefId !== null && record["source_ref_id"] !== sourceRefId) ||
+    (sourceUrl !== null && record["source_url"] !== sourceUrl) ||
+    (sourceExcerpt !== null && record["source_excerpt"] !== sourceExcerpt);
+
+  if (needsSync) {
+    database.db
+      .prepare(
+        `UPDATE space_issues
+         SET source_type = ?, source_ref_id = ?, source_url = ?, source_excerpt = ?
+         WHERE id = ?`,
+      )
+      .run(sourceType, sourceRefId, sourceUrl, sourceExcerpt, issue.id);
+    record["source_type"] = sourceType;
+    record["source_ref_id"] = sourceRefId;
+    record["source_url"] = sourceUrl;
+    record["source_excerpt"] = sourceExcerpt;
+  }
+
+  return issue;
+}
 
 function sanitizeJiraError(err: unknown, operation: string): { status: number; error: string } {
   const errMsg = err instanceof Error ? err.message : "";
@@ -29,6 +134,7 @@ function sanitizeJiraError(err: unknown, operation: string): { status: number; e
 
 export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  const expensiveActionLimiter = createExpensiveSpaceActionLimiter();
 
   // ── Space Problem Reports & Engineering Issues (ECR) ──────────────────────
 
@@ -42,6 +148,13 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       tags: ["spaces"],
       middleware: [optionalAuth],
       params: SPACE_PARAMS_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          offset: { type: "string", description: "Number of issues to skip." },
+          limit: { type: "string", description: "Maximum number of issues to return." },
+        },
+      } as const,
       responses: {
         200: {
           description: "List of issues in the Space",
@@ -54,14 +167,14 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ req, res, send }) => {
+    ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
       if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
         res.status(403).json({ error: "You do not have permission to view this Space" });
         return;
       }
-      send(200, { issues: database.getSpaceIssues(space.id) });
+      send(200, { issues: paginateSpaceItems(database.getSpaceIssues(space.id), query) });
     },
   );
 
@@ -74,7 +187,8 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       summary: "Create a Space engineering issue",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, spaceIdempotencyMiddleware],
+      validateRequestBody: true,
       params: SPACE_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -85,6 +199,13 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
           impactedModels: { type: "array", items: { type: "string" } },
           labels: { type: "array", items: { type: "string" } },
           linkedPrNumber: { type: "number", nullable: true },
+          sourceType: {
+            type: "string",
+            enum: ["manual", "post", "wiki", "transclusion", "chat", "rlvr_failure"] as const,
+          },
+          sourceRefId: { type: "string", nullable: true },
+          sourceUrl: { type: "string", nullable: true },
+          sourceExcerpt: { type: "string", nullable: true },
         },
       } as const,
       responses: {
@@ -103,8 +224,8 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have write access to create issues in this Space" });
+      if (!canUserFileSpaceIssue(database, space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to create issues in this Space" });
         return;
       }
       const title = String(body?.title ?? "").trim();
@@ -114,15 +235,27 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      const issue = database.createSpaceIssue({
+      const rawSourceType = body?.sourceType !== undefined ? String(body.sourceType).trim() : "manual";
+      if (!ALLOWED_ISSUE_SOURCE_TYPES.has(rawSourceType)) {
+        res.status(400).json({
+          error: "sourceType must be one of 'manual', 'post', 'wiki', 'transclusion', 'chat', or 'rlvr_failure'",
+        });
+        return;
+      }
+
+      const issue = createSpaceIssueWithProvenance(database, {
         spaceId: space.id,
         title,
         description,
-        severity: body?.severity || "standard",
+        severity: normalizeIssueSeverity(body?.severity),
         authorId: req.user!.id,
         impactedModels: Array.isArray(body?.impactedModels) ? body.impactedModels.map(String) : [],
         labels: Array.isArray(body?.labels) ? body.labels.map(String) : [],
         linkedPrNumber: body?.linkedPrNumber != null ? Number(body.linkedPrNumber) : null,
+        sourceType: rawSourceType as IssueSourceType,
+        sourceRefId: body?.sourceRefId != null ? String(body.sourceRefId).trim() || null : null,
+        sourceUrl: body?.sourceUrl != null ? String(body.sourceUrl).trim() || null : null,
+        sourceExcerpt: body?.sourceExcerpt != null ? String(body.sourceExcerpt).slice(0, 500) : null,
       });
 
       send(201, { issue, issues: database.getSpaceIssues(space.id) });
@@ -184,6 +317,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: {
         type: "object",
         properties: {
@@ -249,6 +383,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: {
         type: "object",
         properties: {
@@ -303,6 +438,119 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     },
   );
 
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/spaces",
+      path: "/:namespace/:slug/issues/:issueId/create-overlay-patch",
+      summary: "Create a dataset overlay patch from a Space engineering issue",
+      tags: ["spaces"],
+      security: SPACE_AUTH_SECURITY,
+      middleware: [requireAuth],
+      validateRequestBody: true,
+      params: {
+        type: "object",
+        properties: {
+          namespace: { type: "string", required: true },
+          slug: { type: "string", required: true },
+          issueId: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          recipeName: { type: "string" },
+          exampleId: { type: "string" },
+          action: { type: "string", enum: ["quarantine", "patch_source", "hypergraph_override"] as const },
+          reason: { type: "string" },
+          patchContent: { type: "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Created dataset overlay patch linked to the issue",
+          schema: {
+            type: "object",
+            properties: {
+              patchId: { type: "number", required: true },
+              issueId: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      const space = findSpaceOr404(database, req, res);
+      if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to create overlay patches in this Space" });
+        return;
+      }
+
+      const issue = database.getSpaceIssueById(space.id, String(params.issueId ?? ""));
+      if (!issue) {
+        res.status(404).json({ error: "Issue not found" });
+        return;
+      }
+
+      const action = typeof body?.action === "string" && body.action.trim() ? body.action.trim() : "quarantine";
+      if (!ALLOWED_OVERLAY_ACTIONS.has(action)) {
+        res.status(400).json({
+          error: "action must be one of 'quarantine', 'patch_source', or 'hypergraph_override'",
+        });
+        return;
+      }
+
+      const issueRecord = issue as unknown as { source_ref_id?: string | null };
+      const recipeName =
+        typeof body?.recipeName === "string" && body.recipeName.trim()
+          ? body.recipeName.trim()
+          : `space:${space.owner_namespace}/${space.slug}`;
+      const exampleId =
+        typeof body?.exampleId === "string" && body.exampleId.trim()
+          ? body.exampleId.trim()
+          : issueRecord.source_ref_id || issue.impacted_models[0] || issue.id;
+      const reason =
+        typeof body?.reason === "string" && body.reason.trim()
+          ? body.reason.trim()
+          : `Issue #${issue.issue_number}: ${issue.title}`;
+      const patchContent = typeof body?.patchContent === "string" ? body.patchContent : null;
+
+      if (action === "patch_source" && patchContent === null) {
+        res.status(400).json({ error: "patchContent is required when action is 'patch_source'" });
+        return;
+      }
+
+      const info = database.db
+        .prepare(
+          `INSERT INTO dataset_overlay_patches (
+             recipe_name, example_id, action, reason, patched_source, overrides_json, created_by, space_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          recipeName,
+          exampleId,
+          action,
+          reason,
+          action === "hypergraph_override" ? null : patchContent,
+          action === "hypergraph_override" ? patchContent : null,
+          req.user!.id,
+          space.id,
+        );
+
+      const patchId = Number(info.lastInsertRowid);
+
+      database.addSpaceIssueComment({
+        issueId: issue.id,
+        userId: req.user!.id,
+        content: `Created dataset overlay patch #${patchId} (${action}) for recipe '${recipeName}' / example '${exampleId}'.`,
+      });
+
+      send(201, { patchId, issueId: issue.id });
+    },
+  );
+
   // ── Jira Integration Configuration & Persistence ────────────────────────────
 
   const JIRA_INTEGRATION_SCHEMA = {
@@ -350,10 +598,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       const jql = String(saved["jql"] ?? "");
       const modelCustomField = String(saved["modelCustomField"] ?? "");
       const autoCommentOnSimulation = saved["autoCommentOnSimulation"] !== false;
-      const hasApiToken = Boolean(saved["apiToken"]);
+      const hasApiToken = false;
 
       send(200, {
-        configured: Boolean(baseUrl && hasApiToken),
+        configured: Boolean(baseUrl),
         baseUrl,
         email,
         jql,
@@ -374,6 +622,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: SPACE_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -420,11 +669,14 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       ).trim();
       const email =
         body?.email !== undefined ? String(body.email).trim() : saved["email"] ? String(saved["email"]).trim() : "";
-      const apiToken = body?.apiToken
-        ? String(body.apiToken).trim()
-        : saved["apiToken"]
-          ? String(saved["apiToken"]).trim()
-          : "";
+      const providedToken = typeof body?.apiToken === "string" ? body.apiToken.trim() : "";
+      if (providedToken) {
+        res.status(400).json({
+          error:
+            "Stored API tokens are not supported; ModelScript does not persist secrets. Pass a transient apiToken per sync request or run sync via the local msx CLI.",
+        });
+        return;
+      }
       const jql = body?.jql !== undefined ? String(body.jql).trim() : saved["jql"] ? String(saved["jql"]).trim() : "";
       const modelCustomField =
         body?.modelCustomField !== undefined
@@ -447,31 +699,16 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
         }
       }
 
-      // Optional test connection if requested or when saving new token
-      if (body?.testConnection && baseUrl && apiToken) {
-        try {
-          const connector = new JiraConnector({
-            baseUrl,
-            auth: { email: email || undefined, apiToken },
-            timeoutMs: 5000,
-          });
-          await connector.searchIssues({ maxResults: 1 });
-        } catch (err: unknown) {
-          const sanitized = sanitizeJiraError(err, "Jira connection verification failed");
-          res.status(400).json({ error: sanitized.error });
-          return;
-        }
-      }
-
+      const hasApiToken = false;
       const updatedSettings = {
         ...(space.settings || {}),
         jira: {
           baseUrl,
           email,
-          apiToken,
           jql,
           modelCustomField,
           autoCommentOnSimulation,
+          hasApiToken,
         },
       };
 
@@ -482,13 +719,13 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       send(200, {
         success: true,
         integration: {
-          configured: Boolean(baseUrl && apiToken),
+          configured: Boolean(baseUrl),
           baseUrl,
           email,
           jql,
           modelCustomField,
           autoCommentOnSimulation,
-          hasApiToken: Boolean(apiToken),
+          hasApiToken,
         },
         space: updated,
       });
@@ -506,7 +743,8 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       summary: "Synchronize issues from Jira into the Space",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, expensiveActionLimiter],
+      validateRequestBody: true,
       params: SPACE_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -556,7 +794,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       const jiraBaseUrl = String(
         body?.jiraBaseUrl ?? body?.baseUrl ?? savedJira["baseUrl"] ?? savedJira["jiraBaseUrl"] ?? "",
       ).trim();
-      const apiToken = String(body?.apiToken ?? body?.auth?.apiToken ?? savedJira["apiToken"] ?? "").trim();
+      const apiToken = String(body?.apiToken ?? body?.auth?.apiToken ?? "").trim();
       const email =
         body?.email || body?.auth?.email || savedJira["email"]
           ? String(body?.email || body?.auth?.email || savedJira["email"]).trim()
@@ -574,7 +812,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
         return;
       }
       if (!apiToken) {
-        res.status(400).json({ error: "apiToken is required or configure Jira in Space settings" });
+        res.status(400).json({ error: "Transient apiToken is required per sync request" });
         return;
       }
 
@@ -638,6 +876,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: {
         type: "object",
         properties: {
@@ -688,7 +927,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       const jiraBaseUrl = String(
         body?.jiraBaseUrl ?? body?.baseUrl ?? savedJira["baseUrl"] ?? savedJira["jiraBaseUrl"] ?? "",
       ).trim();
-      const apiToken = String(body?.apiToken ?? body?.auth?.apiToken ?? savedJira["apiToken"] ?? "").trim();
+      const apiToken = String(body?.apiToken ?? body?.auth?.apiToken ?? "").trim();
       const email =
         body?.email || body?.auth?.email || savedJira["email"]
           ? String(body?.email || body?.auth?.email || savedJira["email"]).trim()

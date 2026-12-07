@@ -1,0 +1,31 @@
+[
+  {
+    "id": "mimic-01-van-der-pol",
+    "lang": "mimic",
+    "subFormats": ["mimic"],
+    "difficulty": 1,
+    "title": "Van der Pol Oscillator",
+    "description": "Classic nonlinear relaxation oscillator written in MIDAS/MIMIC operational block cards (CON, PAR, MPY, SUB, INT, FIN, OUT).",
+    "category": "Retro Engineering",
+    "tags": ["mimic"],
+    "activeFile": "vanderpol.mim",
+    "fileNames": ["vanderpol.mim"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "* MIMIC VAN DER POL OSCILLATOR\n  CON(MU, 1.5)\n  PAR(X0, 2.0, Y0, 0.0)\n  DX    X     Y\n  DY1   MPY   X, X\n  DY2   SUB   1.0, DY1\n  DY3   MPY   MU, DY2\n  DY4   MPY   DY3, Y\n  DY    SUB   DY4, X\n  X     INT   DX, X0\n  Y     INT   DY, Y0\n  FIN(T, 20.0)\n  OUT(T, X, Y)\n  END\n"
+  },
+  {
+    "id": "mimic-02-damped-spring",
+    "lang": "mimic",
+    "subFormats": ["mimic"],
+    "difficulty": 2,
+    "title": "Damped Spring-Mass System",
+    "description": "Second-order damped harmonic oscillator expressed in MIMIC algebraic equation form with CON, PAR, INT, FIN, HDR, and OUT cards.",
+    "category": "Retro Engineering",
+    "tags": ["mimic"],
+    "activeFile": "spring.mimic",
+    "fileNames": ["spring.mimic"],
+    "fileCount": 1,
+    "code": "* MIMIC DAMPED SPRING MASS\n  CON(M, 2.0, K, 8.0, C, 0.4)\n  PAR(X0, 1.0, V0, 0.0)\n  XDD = (-C * V - K * X) / M\n  V = INT(XDD, V0)\n  X = INT(V, X0)\n  FIN(T, 10.0)\n  HDR(T, X, V)\n  OUT(T, X, V)\n  END\n"
+  }
+]

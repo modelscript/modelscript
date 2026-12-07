@@ -5,6 +5,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { FederationWorker } from "../../services/federation-worker.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -163,7 +164,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
           pendingCount: counts.pendingReports,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/moderation/queue error:", err);
+        logger.error("[AdminRouter] GET /admin/moderation/queue error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch moderation queue") });
       }
     },
@@ -468,7 +469,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
           flagActivity,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Resolve report error:", err);
+        logger.error("[AdminRouter] Resolve report error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to resolve report") });
       }
     },
@@ -622,7 +623,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
 
         send(200, { success: true, resolvedCount, status });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Bulk resolve reports error:", err);
+        logger.error("[AdminRouter] Bulk resolve reports error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to bulk resolve reports") });
       }
     },
@@ -713,7 +714,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
           tombstoneActivity,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Delete post error:", err);
+        logger.error("[AdminRouter] Delete post error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to delete post") });
       }
     },

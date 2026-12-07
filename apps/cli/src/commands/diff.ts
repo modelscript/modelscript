@@ -14,6 +14,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 const require = createRequire(import.meta.url);
 
@@ -77,12 +78,16 @@ export const Diff: CommandModule<{}, DiffArgs> = {
     const file2Path = path.resolve(process.cwd(), args.file2);
 
     if (!fs.existsSync(file1Path)) {
-      console.error(`Error: Base file not found at ${file1Path}`);
-      process.exit(1);
+      throw new CliError(`Error: Base file not found at ${file1Path}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     if (!fs.existsSync(file2Path)) {
-      console.error(`Error: Target file not found at ${file2Path}`);
-      process.exit(1);
+      throw new CliError(`Error: Target file not found at ${file2Path}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     let detectedLang: string = args.language || "";
@@ -374,7 +379,8 @@ export const Diff: CommandModule<{}, DiffArgs> = {
     }
 
     if (breakingOnly && hasBreaking) {
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
   },
 };

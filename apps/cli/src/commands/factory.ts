@@ -55,6 +55,7 @@ import {
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
 
 export type FactoryAction = "plan" | "layout" | "simulate" | "optimize" | "animate" | "emulate";
 
@@ -1007,11 +1008,16 @@ export const Factory: CommandModule<{}, FactoryArgs> = {
         console.log(outcome.text);
       }
       if (outcome.exitCode !== 0) {
-        process.exit(outcome.exitCode);
+        process.exitCode = outcome.exitCode;
+        return;
       }
     } catch (err) {
-      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        exitCode: 1,
+        code: "FACTORY_ERROR",
+        cause: err,
+      });
     }
   },
 };

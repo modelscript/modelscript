@@ -108,6 +108,18 @@ test("API Hardening & OpenAPI 3.1.0 Integration", async (t) => {
     assert.match(res.headers["content-type"] ?? "", /application\/json/i);
     assert.strictEqual(typeof res.body.error, "string");
   });
+
+  await t.test(
+    "/api/v1/libraries alias emits RFC 8594 Deprecation and Link headers while /api/v1/packages does not",
+    async () => {
+      const legacyRes = await request(app).get("/api/v1/libraries").expect(200);
+      assert.strictEqual(legacyRes.headers["deprecation"], "true");
+      assert.strictEqual(legacyRes.headers["link"], '</api/v1/packages>; rel="successor-version"');
+
+      const canonicalRes = await request(app).get("/api/v1/packages").expect(200);
+      assert.strictEqual(canonicalRes.headers["deprecation"], undefined);
+    },
+  );
 });
 
 test("validateObject() & validateBody() schema validation", async (t) => {

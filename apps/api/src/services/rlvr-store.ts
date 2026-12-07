@@ -12,6 +12,7 @@
  */
 
 import type { RlvrDiagnostic } from "@modelscript/ml";
+import type { RlvrIsolationTier } from "@modelscript/rlvr-core";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,6 +27,8 @@ export interface RlvrVerificationCertificate {
   keyId: string;
   algorithm: "Ed25519";
   signatureBase64: string;
+  isolationTierRequested?: RlvrIsolationTier | undefined;
+  isolationTierExecuted?: RlvrIsolationTier | undefined;
 }
 
 export interface RlvrCertificatePayloadData {
@@ -72,6 +75,8 @@ export interface RlvrStoredCertificate {
 
 export type RlvrEvalJobStatus = "queued" | "running" | "completed" | "failed";
 
+export type RlvrEvalJobRecord = RlvrEvalJob;
+
 export interface RlvrEvalJobGateSummary {
   gateId: string;
   gate: number;
@@ -91,6 +96,8 @@ export interface RlvrEvalJobResult {
   stlMargin: number | null;
   gates: RlvrEvalJobGateSummary[];
   certificate: RlvrVerificationCertificate;
+  isolationTierRequested?: RlvrIsolationTier | undefined;
+  isolationTierExecuted?: RlvrIsolationTier | undefined;
 }
 
 export interface RlvrEvalJob {
@@ -102,9 +109,15 @@ export interface RlvrEvalJob {
   status: RlvrEvalJobStatus;
   createdAtMs: number;
   updatedAtMs: number;
+  spaceId?: string | null | undefined;
+  ownerUserId?: number | null | undefined;
+  isolationTier?: RlvrIsolationTier | undefined;
+  isolationTierRequested?: RlvrIsolationTier | undefined;
+  isolationTierExecuted?: RlvrIsolationTier | undefined;
   startedAtMs?: number | undefined;
   completedAtMs?: number | undefined;
   result?: RlvrEvalJobResult | undefined;
+  certificate?: RlvrVerificationCertificate | undefined;
   error?: string | undefined;
 }
 
@@ -389,6 +402,28 @@ function hasRlvrSqliteTables(db: RlvrSqliteDatabaseLike): boolean {
   }
 }
 
+function hasExtendedEvalJobColumns(db: RlvrSqliteDatabaseLike): boolean {
+  try {
+    const cols = db.prepare(`PRAGMA table_info(rlvr_eval_jobs)`).all() as Array<{ name?: unknown }>;
+    const names = new Set(cols.map((c) => String(c?.name ?? "")));
+    return (
+      names.has("space_id") &&
+      names.has("owner_user_id") &&
+      names.has("isolation_tier") &&
+      names.has("certificate_json")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeIsolationTier(raw: unknown): RlvrIsolationTier | undefined {
+  if (raw === "worker_thread" || raw === "wasi_fuel" || raw === "container_gvisor") {
+    return raw;
+  }
+  return undefined;
+}
+
 /**
  * Durable store for RLVR Hub leaderboards, signed certificates, and async evaluation jobs.
  * Persists to SQLite when `database` is provided (with `rlvr_*` tables present), and
@@ -401,6 +436,7 @@ export class RlvrHubStore {
   readonly #evalJobsPath: string | null;
 
   readonly #db: RlvrSqliteDatabaseLike | null;
+  readonly #hasExtendedEvalJobCols: boolean;
   readonly #stmtInsertCert: RlvrSqliteStatementLike | null;
   readonly #stmtGetCert: RlvrSqliteStatementLike | null;
   readonly #stmtInsertLeaderboard: RlvrSqliteStatementLike | null;
@@ -410,6 +446,9 @@ export class RlvrHubStore {
   readonly #stmtUpdateEvalJob: RlvrSqliteStatementLike | null;
   readonly #stmtGetEvalJob: RlvrSqliteStatementLike | null;
   readonly #stmtListEvalJobs: RlvrSqliteStatementLike | null;
+  readonly #stmtCountActiveJobsForOwner: RlvrSqliteStatementLike | null;
+  readonly #stmtReclaimStaleRunningJobs: RlvrSqliteStatementLike | null;
+  readonly #stmtListPendingQueuedJobs: RlvrSqliteStatementLike | null;
 
   readonly #leaderboard = new Map<string, RlvrLeaderboardEntry[]>();
   readonly #certificates = new Map<string, RlvrStoredCertificate>();
@@ -419,6 +458,7 @@ export class RlvrHubStore {
     if (options.database && hasRlvrSqliteTables(options.database)) {
       const db = options.database;
       this.#db = db;
+      this.#hasExtendedEvalJobCols = hasExtendedEvalJobColumns(db);
       this.#stmtInsertCert = db.prepare(`
         INSERT INTO rlvr_certificates (
           certificate_id, env_id, model_id, seed, reward, hard_pass,
@@ -456,33 +496,98 @@ export class RlvrHubStore {
         FROM rlvr_leaderboard_entries
         ORDER BY hard_pass DESC, reward DESC, turns ASC, timestamp_ms ASC
       `);
-      this.#stmtInsertEvalJob = db.prepare(`
-        INSERT INTO rlvr_eval_jobs (
-          job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(job_id) DO UPDATE SET
-          status = excluded.status,
-          updated_at_ms = excluded.updated_at_ms,
-          result_json = excluded.result_json,
-          error_message = excluded.error_message
-      `);
-      this.#stmtUpdateEvalJob = db.prepare(`
+      if (this.#hasExtendedEvalJobCols) {
+        this.#stmtInsertEvalJob = db.prepare(`
+          INSERT INTO rlvr_eval_jobs (
+            job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message,
+            space_id, owner_user_id, isolation_tier, certificate_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(job_id) DO UPDATE SET
+            status = excluded.status,
+            updated_at_ms = excluded.updated_at_ms,
+            result_json = excluded.result_json,
+            error_message = excluded.error_message,
+            space_id = COALESCE(excluded.space_id, rlvr_eval_jobs.space_id),
+            owner_user_id = COALESCE(excluded.owner_user_id, rlvr_eval_jobs.owner_user_id),
+            isolation_tier = excluded.isolation_tier,
+            certificate_json = COALESCE(excluded.certificate_json, rlvr_eval_jobs.certificate_json)
+        `);
+        this.#stmtUpdateEvalJob = db.prepare(`
+          UPDATE rlvr_eval_jobs
+          SET status = ?, updated_at_ms = ?, result_json = ?, error_message = ?,
+              isolation_tier = COALESCE(?, isolation_tier),
+              certificate_json = COALESCE(?, certificate_json)
+          WHERE job_id = ?
+        `);
+        this.#stmtGetEvalJob = db.prepare(`
+          SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message,
+                 space_id, owner_user_id, isolation_tier, certificate_json
+          FROM rlvr_eval_jobs
+          WHERE job_id = ?
+        `);
+        this.#stmtListEvalJobs = db.prepare(`
+          SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message,
+                 space_id, owner_user_id, isolation_tier, certificate_json
+          FROM rlvr_eval_jobs
+          ORDER BY created_at_ms DESC
+        `);
+        this.#stmtCountActiveJobsForOwner = db.prepare(`
+          SELECT status, COUNT(*) AS cnt
+          FROM rlvr_eval_jobs
+          WHERE owner_user_id = ? AND status IN ('queued', 'running')
+          GROUP BY status
+        `);
+        this.#stmtListPendingQueuedJobs = db.prepare(`
+          SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message,
+                 space_id, owner_user_id, isolation_tier, certificate_json
+          FROM rlvr_eval_jobs
+          WHERE status = 'queued'
+          ORDER BY created_at_ms ASC
+          LIMIT ?
+        `);
+      } else {
+        this.#stmtInsertEvalJob = db.prepare(`
+          INSERT INTO rlvr_eval_jobs (
+            job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(job_id) DO UPDATE SET
+            status = excluded.status,
+            updated_at_ms = excluded.updated_at_ms,
+            result_json = excluded.result_json,
+            error_message = excluded.error_message
+        `);
+        this.#stmtUpdateEvalJob = db.prepare(`
+          UPDATE rlvr_eval_jobs
+          SET status = ?, updated_at_ms = ?, result_json = ?, error_message = ?
+          WHERE job_id = ?
+        `);
+        this.#stmtGetEvalJob = db.prepare(`
+          SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
+          FROM rlvr_eval_jobs
+          WHERE job_id = ?
+        `);
+        this.#stmtListEvalJobs = db.prepare(`
+          SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
+          FROM rlvr_eval_jobs
+          ORDER BY created_at_ms DESC
+        `);
+        this.#stmtCountActiveJobsForOwner = null;
+        this.#stmtListPendingQueuedJobs = db.prepare(`
+          SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
+          FROM rlvr_eval_jobs
+          WHERE status = 'queued'
+          ORDER BY created_at_ms ASC
+          LIMIT ?
+        `);
+      }
+      this.#stmtReclaimStaleRunningJobs = db.prepare(`
         UPDATE rlvr_eval_jobs
-        SET status = ?, updated_at_ms = ?, result_json = ?, error_message = ?
-        WHERE job_id = ?
-      `);
-      this.#stmtGetEvalJob = db.prepare(`
-        SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
-        FROM rlvr_eval_jobs
-        WHERE job_id = ?
-      `);
-      this.#stmtListEvalJobs = db.prepare(`
-        SELECT job_id, env_id, model_id, seed, status, created_at_ms, updated_at_ms, result_json, error_message
-        FROM rlvr_eval_jobs
-        ORDER BY created_at_ms DESC
+        SET status = 'queued', updated_at_ms = ?
+        WHERE status = 'running' AND updated_at_ms <= ?
       `);
     } else {
       this.#db = null;
+      this.#hasExtendedEvalJobCols = false;
       this.#stmtInsertCert = null;
       this.#stmtGetCert = null;
       this.#stmtInsertLeaderboard = null;
@@ -492,6 +597,9 @@ export class RlvrHubStore {
       this.#stmtUpdateEvalJob = null;
       this.#stmtGetEvalJob = null;
       this.#stmtListEvalJobs = null;
+      this.#stmtCountActiveJobsForOwner = null;
+      this.#stmtReclaimStaleRunningJobs = null;
+      this.#stmtListPendingQueuedJobs = null;
     }
 
     if (options.storageDir) {
@@ -627,8 +735,28 @@ export class RlvrHubStore {
         result = undefined;
       }
     }
+    let certificate: RlvrVerificationCertificate | undefined = cached?.certificate;
+    if (typeof raw["certificate_json"] === "string" && raw["certificate_json"].length > 0) {
+      try {
+        certificate = JSON.parse(raw["certificate_json"]) as RlvrVerificationCertificate;
+      } catch {
+        // Ignore malformed certificate_json
+      }
+    }
     const errorMessage =
       typeof raw["error_message"] === "string" && raw["error_message"].length > 0 ? raw["error_message"] : undefined;
+
+    const spaceId =
+      typeof raw["space_id"] === "string" && raw["space_id"].length > 0 ? raw["space_id"] : (cached?.spaceId ?? null);
+    const ownerUserId =
+      typeof raw["owner_user_id"] === "number" && Number.isFinite(raw["owner_user_id"])
+        ? raw["owner_user_id"]
+        : (cached?.ownerUserId ?? null);
+    const isolationTier = normalizeIsolationTier(raw["isolation_tier"]) ?? cached?.isolationTier ?? "worker_thread";
+    const isolationTierRequested =
+      result?.isolationTierRequested ?? certificate?.isolationTierRequested ?? cached?.isolationTierRequested;
+    const isolationTierExecuted =
+      result?.isolationTierExecuted ?? certificate?.isolationTierExecuted ?? cached?.isolationTierExecuted;
 
     return {
       jobId,
@@ -639,9 +767,15 @@ export class RlvrHubStore {
       status: String(raw["status"]) as RlvrEvalJobStatus,
       createdAtMs: Number(raw["created_at_ms"]),
       updatedAtMs: Number(raw["updated_at_ms"]),
+      spaceId,
+      ownerUserId,
+      isolationTier,
+      ...(isolationTierRequested !== undefined ? { isolationTierRequested } : {}),
+      ...(isolationTierExecuted !== undefined ? { isolationTierExecuted } : {}),
       ...(cached?.startedAtMs !== undefined ? { startedAtMs: cached.startedAtMs } : {}),
       ...(cached?.completedAtMs !== undefined ? { completedAtMs: cached.completedAtMs } : {}),
       ...(result !== undefined ? { result } : {}),
+      ...(certificate !== undefined ? { certificate } : {}),
       ...(errorMessage !== undefined ? { error: errorMessage } : {}),
     };
   }
@@ -760,21 +894,45 @@ export class RlvrHubStore {
   }
 
   enqueueEvalJob(job: RlvrEvalJob): RlvrEvalJob {
-    const stored: RlvrEvalJob = { ...job };
+    const stored: RlvrEvalJob = {
+      ...job,
+      spaceId: job.spaceId ?? null,
+      ownerUserId: job.ownerUserId ?? null,
+      isolationTier: job.isolationTier ?? job.isolationTierRequested ?? "worker_thread",
+    };
     this.#evalJobs.set(stored.jobId, stored);
     this.#persistEvalJobs();
     if (this.#stmtInsertEvalJob) {
-      this.#stmtInsertEvalJob.run(
-        stored.jobId,
-        stored.envId,
-        stored.modelId,
-        stored.seed,
-        stored.status,
-        stored.createdAtMs,
-        stored.updatedAtMs,
-        stored.result !== undefined ? JSON.stringify(stored.result) : null,
-        stored.error ?? null,
-      );
+      const certPayload = stored.certificate ?? stored.result?.certificate;
+      if (this.#hasExtendedEvalJobCols) {
+        this.#stmtInsertEvalJob.run(
+          stored.jobId,
+          stored.envId,
+          stored.modelId,
+          stored.seed,
+          stored.status,
+          stored.createdAtMs,
+          stored.updatedAtMs,
+          stored.result !== undefined ? JSON.stringify(stored.result) : null,
+          stored.error ?? null,
+          stored.spaceId ?? null,
+          stored.ownerUserId ?? null,
+          stored.isolationTier ?? "worker_thread",
+          certPayload !== undefined ? JSON.stringify(certPayload) : null,
+        );
+      } else {
+        this.#stmtInsertEvalJob.run(
+          stored.jobId,
+          stored.envId,
+          stored.modelId,
+          stored.seed,
+          stored.status,
+          stored.createdAtMs,
+          stored.updatedAtMs,
+          stored.result !== undefined ? JSON.stringify(stored.result) : null,
+          stored.error ?? null,
+        );
+      }
     }
     return stored;
   }
@@ -790,13 +948,26 @@ export class RlvrHubStore {
     this.#evalJobs.set(jobId, updated);
     this.#persistEvalJobs();
     if (this.#stmtUpdateEvalJob) {
-      this.#stmtUpdateEvalJob.run(
-        updated.status,
-        updated.updatedAtMs,
-        updated.result !== undefined ? JSON.stringify(updated.result) : null,
-        updated.error ?? null,
-        jobId,
-      );
+      const certPayload = updated.certificate ?? updated.result?.certificate;
+      if (this.#hasExtendedEvalJobCols) {
+        this.#stmtUpdateEvalJob.run(
+          updated.status,
+          updated.updatedAtMs,
+          updated.result !== undefined ? JSON.stringify(updated.result) : null,
+          updated.error ?? null,
+          updated.isolationTier ?? updated.isolationTierExecuted ?? null,
+          certPayload !== undefined ? JSON.stringify(certPayload) : null,
+          jobId,
+        );
+      } else {
+        this.#stmtUpdateEvalJob.run(
+          updated.status,
+          updated.updatedAtMs,
+          updated.result !== undefined ? JSON.stringify(updated.result) : null,
+          updated.error ?? null,
+          jobId,
+        );
+      }
     }
     return updated;
   }
@@ -814,6 +985,7 @@ export class RlvrHubStore {
 
   listEvalJobs(filter?: {
     envId?: string | undefined;
+    spaceId?: string | undefined;
     status?: RlvrEvalJobStatus | undefined;
     limit?: number | undefined;
   }): RlvrEvalJob[] {
@@ -833,6 +1005,9 @@ export class RlvrHubStore {
     if (filter?.envId) {
       jobs = jobs.filter((j) => j.envId === filter.envId);
     }
+    if (filter?.spaceId) {
+      jobs = jobs.filter((j) => j.spaceId === filter.spaceId);
+    }
     if (filter?.status) {
       jobs = jobs.filter((j) => j.status === filter.status);
     }
@@ -841,5 +1016,81 @@ export class RlvrHubStore {
       jobs = jobs.slice(0, filter.limit);
     }
     return jobs;
+  }
+
+  /**
+   * Counts active (`queued` and `running`) evaluation jobs owned by a given user.
+   */
+  countActiveJobsForOwner(ownerUserId: number): { queued: number; running: number; total: number } {
+    let queued = 0;
+    let running = 0;
+    if (this.#db && this.#stmtCountActiveJobsForOwner) {
+      const rows = this.#stmtCountActiveJobsForOwner.all(ownerUserId);
+      for (const row of rows) {
+        if (!isRecord(row)) continue;
+        const status = String(row["status"] ?? "");
+        const cnt = Number(row["cnt"] ?? 0);
+        if (!Number.isFinite(cnt) || cnt <= 0) continue;
+        if (status === "queued") queued += Math.trunc(cnt);
+        else if (status === "running") running += Math.trunc(cnt);
+      }
+      return { queued, running, total: queued + running };
+    }
+    for (const job of this.#evalJobs.values()) {
+      if (job.ownerUserId !== ownerUserId) continue;
+      if (job.status === "queued") queued++;
+      else if (job.status === "running") running++;
+    }
+    return { queued, running, total: queued + running };
+  }
+
+  /**
+   * Resets orphaned `running` evaluation jobs older than `olderThanMs` back to `queued`.
+   */
+  reclaimStaleRunningJobs(olderThanMs = 0): number {
+    const now = Date.now();
+    const cutoff = now - olderThanMs;
+    let memReclaimed = 0;
+    for (const [jobId, job] of this.#evalJobs.entries()) {
+      if (job.status === "running" && job.updatedAtMs <= cutoff) {
+        this.#evalJobs.set(jobId, {
+          ...job,
+          status: "queued",
+          updatedAtMs: now,
+        });
+        memReclaimed++;
+      }
+    }
+    if (memReclaimed > 0) {
+      this.#persistEvalJobs();
+    }
+    if (this.#db && this.#stmtReclaimStaleRunningJobs) {
+      const info = this.#stmtReclaimStaleRunningJobs.run(now, cutoff) as { changes?: unknown } | undefined;
+      const dbChanges = typeof info?.changes === "number" && Number.isFinite(info.changes) ? info.changes : 0;
+      return dbChanges > 0 ? dbChanges : memReclaimed;
+    }
+    return memReclaimed;
+  }
+
+  /**
+   * Lists pending `queued` evaluation jobs ordered oldest-first by `createdAtMs`.
+   */
+  listPendingQueuedJobs(limit = 50): RlvrEvalJobRecord[] {
+    const safeLimit = Number.isFinite(limit) && limit >= 0 ? Math.trunc(limit) : 50;
+    if (safeLimit === 0) return [];
+    if (this.#db && this.#stmtListPendingQueuedJobs) {
+      const jobs: RlvrEvalJobRecord[] = [];
+      for (const row of this.#stmtListPendingQueuedJobs.all(safeLimit)) {
+        const parsed = this.#parseEvalJobRow(row);
+        if (parsed) {
+          jobs.push(parsed);
+        }
+      }
+      return jobs;
+    }
+    return Array.from(this.#evalJobs.values())
+      .filter((job) => job.status === "queued")
+      .sort((a, b) => a.createdAtMs - b.createdAtMs)
+      .slice(0, safeLimit);
   }
 }

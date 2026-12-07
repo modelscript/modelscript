@@ -4,7 +4,6 @@ import type { DiagramData } from "@modelscript/diagram";
 import { renderDiagramDataToSvg } from "@modelscript/diagram/svg";
 import { Context } from "@modelscript/modelica/context";
 import { renderDiagramSvgString, renderIconSvgString } from "@modelscript/modelica/diagram";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -12,9 +11,9 @@ import { pathToFileURL } from "node:url";
 import xmlFormat from "xml-formatter";
 import type { CommandModule } from "yargs";
 import { NodeFileSystem } from "../util/filesystem.js";
+import { ensureModelicaParser } from "../util/parser-bootstrap.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 interface RenderArgs {
   name: string;
@@ -239,8 +238,7 @@ export const Render: CommandModule<{}, RenderArgs> = {
     }
 
     // 5. Modelica (.mo) — Default
-    const { parser } = await createWasmParser(modelicaWasmPath);
-    Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+    await ensureModelicaParser();
     const context = Context.createBatch(new NodeFileSystem());
 
     for (const p of filePaths) await context.addLibrary(p);

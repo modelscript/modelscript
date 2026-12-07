@@ -3,8 +3,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
-import { ApiError, apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { ApiError, apiRequest, buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 interface ArchiveArgs {
   action?: string | undefined;
@@ -100,8 +101,10 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
     const token = getToken();
 
     if (!token) {
-      console.error(c.red("Authentication required: Please log in using 'msx login' or set MODELSCRIPT_API_TOKEN."));
-      process.exit(1);
+      throw new CliError("Authentication required: Please log in using 'msx login' or set MODELSCRIPT_API_TOKEN.", {
+        exitCode: 1,
+        code: "AUTH_REQUIRED",
+      });
     }
 
     const headers = buildApiHeaders({ token, contentType: "application/json" });
@@ -136,12 +139,18 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
         console.log("");
       } catch (err: unknown) {
         if (err instanceof ApiError) {
-          console.error(c.red(`Failed to query archive status: ${err.message}`));
-          process.exit(1);
+          throw new CliError(`Failed to query archive status: ${err.message}`, {
+            exitCode: 1,
+            code: err.code ?? "API_ERROR",
+            cause: err,
+          });
         }
         const message = err instanceof Error ? err.message : String(err);
-        console.error(c.red(`Error connecting to ${apiUrl}: ${message}`));
-        process.exit(1);
+        throw new CliError(`Error connecting to ${apiUrl}: ${message}`, {
+          exitCode: 1,
+          code: "NETWORK_ERROR",
+          cause: err,
+        });
       }
       return;
     }
@@ -150,18 +159,18 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
       try {
         const statusData = await apiRequest(apiUrl, "get", "/api/v1/users/me/export/status", { token });
         if (!statusData.job || statusData.job.status !== "completed") {
-          console.error(
-            c.red(
-              `No completed archive job available to download (current status: ${statusData.job?.status ?? "none"}).`,
-            ),
+          throw new CliError(
+            `No completed archive job available to download (current status: ${statusData.job?.status ?? "none"}).`,
+            { exitCode: 1, code: "ARCHIVE_NOT_READY" },
           );
-          process.exit(1);
         }
         const downloadUrl = `${apiUrl}/api/v1/users/me/export/download?jobId=${encodeURIComponent(statusData.job.id)}`;
-        const downloadRes = await fetch(downloadUrl, { headers });
+        const downloadRes = await fetchWithTimeout(downloadUrl, { headers });
         if (!downloadRes.ok) {
-          console.error(c.red(`Failed to download archive: ${downloadRes.statusText}`));
-          process.exit(1);
+          throw new CliError(`Failed to download archive: ${downloadRes.statusText}`, {
+            exitCode: 1,
+            code: "DOWNLOAD_FAILED",
+          });
         }
         const buffer = Buffer.from(await downloadRes.arrayBuffer());
         const targetPath =
@@ -177,13 +186,20 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
           `  ${c.green("✔")} Stored archive to: ${c.bold(targetPath)} ${c.dim(`(${formatBytes(buffer.length)})`)}\n`,
         );
       } catch (err: unknown) {
+        if (err instanceof CliError) throw err;
         if (err instanceof ApiError) {
-          console.error(c.red(`Failed to query archive status: ${err.message}`));
-          process.exit(1);
+          throw new CliError(`Failed to query archive status: ${err.message}`, {
+            exitCode: 1,
+            code: err.code ?? "API_ERROR",
+            cause: err,
+          });
         }
         const message = err instanceof Error ? err.message : String(err);
-        console.error(c.red(`Archive download error: ${message}`));
-        process.exit(1);
+        throw new CliError(`Archive download error: ${message}`, {
+          exitCode: 1,
+          code: "ARCHIVE_DOWNLOAD_ERROR",
+          cause: err,
+        });
       }
       return;
     }
@@ -215,8 +231,11 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
         });
       } catch (err: unknown) {
         if (err instanceof ApiError) {
-          console.error(c.red(`\nFailed to enqueue archive request: ${err.message}`));
-          process.exit(1);
+          throw new CliError(`Failed to enqueue archive request: ${err.message}`, {
+            exitCode: 1,
+            code: err.code ?? "API_ERROR",
+            cause: err,
+          });
         }
         throw err;
       }
@@ -281,8 +300,10 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
       }
 
       if (!finalJob || finalJob.status === "failed") {
-        console.error(c.red(`\n✖ Archive compilation failed: ${finalJob?.error || "Unknown server error"}\n`));
-        process.exit(1);
+        throw new CliError(`Archive compilation failed: ${finalJob?.error || "Unknown server error"}`, {
+          exitCode: 1,
+          code: "ARCHIVE_FAILED",
+        });
       }
 
       console.log(
@@ -293,10 +314,12 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
       const downloadUrl = `${apiUrl}/api/v1/users/me/export/download?jobId=${encodeURIComponent(jobId)}`;
       console.log(`  ${c.dim("Downloading:")}  ${downloadUrl}`);
 
-      const downloadRes = await fetch(downloadUrl, { headers });
+      const downloadRes = await fetchWithTimeout(downloadUrl, { headers });
       if (!downloadRes.ok) {
-        console.error(c.red(`Failed to download archive: ${downloadRes.statusText}`));
-        process.exit(1);
+        throw new CliError(`Failed to download archive: ${downloadRes.statusText}`, {
+          exitCode: 1,
+          code: "DOWNLOAD_FAILED",
+        });
       }
 
       const buffer = Buffer.from(await downloadRes.arrayBuffer());
@@ -321,9 +344,13 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
         console.log(`  2. Double-click "index.html" to open the interactive offline viewer.\n`);
       }
     } catch (err: unknown) {
+      if (err instanceof CliError) throw err;
       const message = err instanceof Error ? err.message : String(err);
-      console.error(c.red(`\nArchive export error: ${message}\n`));
-      process.exit(1);
+      throw new CliError(`Archive export error: ${message}`, {
+        exitCode: 1,
+        code: "ARCHIVE_EXPORT_ERROR",
+        cause: err,
+      });
     }
   },
 };

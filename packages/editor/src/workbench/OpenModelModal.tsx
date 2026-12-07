@@ -540,6 +540,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
           title: item.title,
           className: item.fqn?.split(".").pop(),
           filename: item.suggestedFilename,
+          ...(item.files ? { files: item.files, activeFile: item.suggestedFilename } : {}),
           targetView,
         });
         onClose();

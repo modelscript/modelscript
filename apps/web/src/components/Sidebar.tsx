@@ -1006,7 +1006,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   }, [showLogoutMenu]);
 
   React.useEffect(() => {
-    if (location.pathname === "/inbox" || location.pathname === "/notifications") {
+    if (location.pathname === "/notifications") {
       setUnreadCount(0);
     }
   }, [location.pathname, setUnreadCount]);
@@ -1049,7 +1049,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
       communityLinks.push({ to: "/chat", icon: CommentDiscussionIcon, label: "Chat" });
     }
     if (hasSocial) {
-      communityLinks.push({ to: "/inbox", icon: InboxIcon, label: "Inbox" });
+      communityLinks.push({ to: "/notifications", icon: InboxIcon, label: "Inbox" });
     }
     if (hasFeeds) {
       communityLinks.push({ to: "/feeds", icon: RssIcon, label: "Feeds" });
@@ -1073,6 +1073,8 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   if (hasReferences) {
     registryLinks.push({ to: "/references", icon: BookIcon, label: "References" });
   }
+  registryLinks.push({ to: "/wiki", icon: BookIcon, label: "Encyclopedia" });
+  registryLinks.push({ to: "/qa", icon: CommentDiscussionIcon, label: "Q&A" });
   if (hasCae) {
     registryLinks.push({ to: "/jobs", icon: ServerIcon, label: "Jobs" });
   }
@@ -1085,11 +1087,8 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
       location.pathname === link.to ||
       location.pathname.startsWith(`${link.to}/`) ||
       (link.to === "/arena" && isMlArenaPathname(location.pathname)) ||
-      (link.to === "/inbox" &&
-        (location.pathname === "/notifications" ||
-          location.pathname.startsWith("/notifications/") ||
-          location.pathname === "/bookmarks" ||
-          location.pathname.startsWith("/bookmarks/")));
+      (link.to === "/notifications" &&
+        (location.pathname === "/bookmarks" || location.pathname.startsWith("/bookmarks/")));
     return (
       <NavItem
         key={link.to}
@@ -1122,7 +1121,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
             }}
           >
             <link.icon size={compact ? 16 : 19} />
-            {link.to === "/inbox" && unreadCount > 0 && (
+            {link.to === "/notifications" && unreadCount > 0 && (
               <div
                 style={{
                   position: "absolute",
@@ -1579,6 +1578,8 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
           {hasOpenData && (
             <>
               <Link to="/open-data">Open Data</Link>
+              <span>·</span>
+              <Link to="/stats">Stats</Link>
               <span>·</span>
             </>
           )}

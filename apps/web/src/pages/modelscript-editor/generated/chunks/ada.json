@@ -1,0 +1,31 @@
+[
+  {
+    "id": "ada-01-imu-filter",
+    "lang": "ada",
+    "subFormats": ["ada"],
+    "difficulty": 1,
+    "title": "Avionics IMU Complementary Filter",
+    "description": "Ada 95 package body implementing a complementary attitude filter combining gyroscope rate integration with accelerometer pitch.",
+    "category": "Retro Engineering",
+    "tags": ["ada"],
+    "activeFile": "imu_filter.adb",
+    "fileNames": ["imu_filter.adb"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "-- Ada 95 Avionics Attitude Filter\npackage body IMU_Filter is\n  Alpha : constant Float := 0.98;\n  Dt    : constant Float := 0.01;\n  Pitch : Float := 0.0;\n  procedure Update (Gyro_Rate : in Float; Accel_Angle : in Float) is\n  begin\n    Pitch := Alpha * (Pitch + Gyro_Rate * Dt) + (1.0 - Alpha) * Accel_Angle;\n  end Update;\nend IMU_Filter;\n"
+  },
+  {
+    "id": "ada-02-flight-control",
+    "lang": "ada",
+    "subFormats": ["ada"],
+    "difficulty": 2,
+    "title": "Flight Control Roll Spec",
+    "description": "Ada 83/95 package specification defining precision digits, bounded roll angle ranges, and autopilot step interface.",
+    "category": "Retro Engineering",
+    "tags": ["ada"],
+    "activeFile": "flight_ctrl.ads",
+    "fileNames": ["flight_ctrl.ads"],
+    "fileCount": 1,
+    "code": "package Flight_Ctrl is\n  type Angle_Deg is digits 6 range -180.0 .. 180.0;\n  Max_Roll : constant Angle_Deg := 45.0;\n  procedure Step_Autopilot (Target_Roll : in Angle_Deg);\nend Flight_Ctrl;\n"
+  }
+]

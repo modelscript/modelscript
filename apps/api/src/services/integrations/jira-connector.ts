@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { SpaceEcoProposalRecord, SpaceIssueRecord, SpaceRecord } from "../../database.js";
+import { logger } from "../../util/logger.js";
 import { safePublicFetch } from "../../util/ssrf.js";
 import type { EcoSimulationResult } from "../spaces/eco-simulation-gate-service.js";
 
@@ -563,7 +564,7 @@ export async function postAutomatedSimulationCommentsIfConfigured(params: {
         await connector.postVerificationComment(issue.external_key, comment);
         commentedKeys.push(issue.external_key);
       } catch (err) {
-        console.warn(`[JiraConnector] Failed to write simulation gate comment to ${issue.external_key}:`, err);
+        logger.warn(`[JiraConnector] Failed to write simulation gate comment to ${issue.external_key}`, { error: err });
       }
     }
   }

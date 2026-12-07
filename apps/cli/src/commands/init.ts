@@ -10,6 +10,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { parsePackageMo } from "../util/package-mo.js";
 
 interface InitArgs {
@@ -75,8 +76,10 @@ export const Init: CommandModule<{}, InitArgs> = {
     const manifestPath = path.join(projectDir, MANIFEST_FILENAME);
 
     if (existsSync(manifestPath)) {
-      console.error(`Error: ${MANIFEST_FILENAME} already exists at ${manifestPath}`);
-      process.exit(1);
+      throw new CliError(`Error: ${MANIFEST_FILENAME} already exists at ${manifestPath}`, {
+        exitCode: 1,
+        code: "MANIFEST_EXISTS",
+      });
     }
 
     // Try to auto-detect from package.mo

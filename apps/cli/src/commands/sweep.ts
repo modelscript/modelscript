@@ -5,8 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
-import { buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { registerShutdownHandler } from "../util/signals.js";
 import { detectPolyglotLanguage, discoverPolyglotFiles } from "./ci.js";
 
 export interface SweepTemplate {
@@ -667,6 +668,7 @@ export async function submitPolyglotSweepRemote(options: {
   token?: string | undefined;
   payload: Record<string, unknown>;
   bundle?: CompressedWorkspaceBundle | undefined;
+  signal?: AbortSignal | undefined;
 }): Promise<Record<string, unknown>> {
   const token = resolveSweepAuthToken(options.token);
   if (!token) {
@@ -680,10 +682,11 @@ export async function submitPolyglotSweepRemote(options: {
 
   if (options.bundle && options.bundle.fileCount > 0) {
     const bundleEndpoint = `${baseUrl}/api/v1/cae/sweeps/bundles`;
-    const bundleRes = await fetch(bundleEndpoint, {
+    const bundleRes = await fetchWithTimeout(bundleEndpoint, {
       method: "POST",
       headers: buildApiHeaders({ token, contentType: "application/gzip" }),
       body: new Uint8Array(options.bundle.gzipBuffer),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
 
     const bundleRawText = await bundleRes.text();
@@ -718,10 +721,11 @@ export async function submitPolyglotSweepRemote(options: {
   }
 
   const endpoint = `${baseUrl}/api/v1/cae/sweeps/polyglot`;
-  const res = await fetch(endpoint, {
+  const res = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: buildApiHeaders({ token, contentType: "application/json" }),
     body: JSON.stringify(dispatchPayload),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
 
   const rawText = await res.text();
@@ -910,269 +914,285 @@ export const Sweep: CommandModule<{}, SweepArgs> = {
       }) as unknown as Argv<SweepArgs>;
   },
   handler: async (args: ArgumentsCamelCase<SweepArgs>) => {
-    const action = (args.action || "").toLowerCase();
-    const asJson = Boolean(args.json);
+    let aborted = false;
+    const abortController = new AbortController();
+    const unregisterShutdown = registerShutdownHandler(() => {
+      aborted = true;
+      abortController.abort();
+    });
 
-    if (action === "templates") {
-      if (asJson) {
-        console.log(JSON.stringify({ templates: SWEEP_TEMPLATES }, null, 2));
-        return;
-      }
-      console.log(`\nAvailable Polyglot Sweep Templates (${SWEEP_TEMPLATES.length}):\n`);
-      console.log("ID".padEnd(28) + "DOMAIN".padEnd(14) + "STRATEGY".padEnd(14) + "SAMPLES".padEnd(9) + "EXTENSIONS");
-      console.log("-".repeat(92));
-      for (const t of SWEEP_TEMPLATES) {
-        console.log(
-          `${t.id.padEnd(28)}${t.domain.padEnd(14)}${t.strategy.padEnd(14)}${String(t.defaultSamples).padEnd(9)}${t.extensions.join(", ")}`,
-        );
-      }
-      console.log("");
-      return;
-    }
+    try {
+      const action = (args.action || "").toLowerCase();
+      const asJson = Boolean(args.json);
 
-    if (action === "estimate") {
-      try {
-        const template = resolveSweepTemplate(args.template);
-        const sampleCount = args.samples ?? template.defaultSamples;
-        const shardSize = args.shardSize ?? args["shard-size"];
-        const maxParallel = args.maxParallel ?? args["max-parallel"];
-        const profile = args.profile;
-        const apiUrl = args.apiUrl ?? args["api-url"];
-
-        let estimate: SweepCostEstimate;
-        if (apiUrl) {
-          const baseUrl = normalizeApiUrl(apiUrl);
-          const token = resolveSweepAuthToken();
-          const res = await fetch(`${baseUrl}/api/v1/cae/sweeps/polyglot/estimate`, {
-            method: "POST",
-            headers: buildApiHeaders({ token, contentType: "application/json" }),
-            body: JSON.stringify({
-              templateId: template.id,
-              sampling: { sampleCount },
-              ...(shardSize !== undefined || maxParallel !== undefined
-                ? {
-                    sharding: {
-                      ...(shardSize !== undefined ? { shardSize } : {}),
-                      ...(maxParallel !== undefined ? { maxParallelShards: maxParallel } : {}),
-                    },
-                  }
-                : {}),
-              ...(profile ? { options: { profile } } : {}),
-            }),
-          });
-          const rawText = await res.text();
-          let parsed: Record<string, unknown> = {};
-          if (rawText) {
-            try {
-              parsed = JSON.parse(rawText) as Record<string, unknown>;
-            } catch {
-              parsed = { raw: rawText };
-            }
-          }
-          if (!res.ok) {
-            const errMsg =
-              typeof parsed["error"] === "string" ? parsed["error"] : res.statusText || `HTTP ${res.status}`;
-            throw new Error(`Remote sweep estimate failed (${res.status}): ${errMsg}`);
-          }
-          estimate = parsed as unknown as SweepCostEstimate;
-        } else {
-          estimate = estimateSweepLocal({
-            templateId: template.id,
-            sampleCount,
-            shardSize,
-            maxParallel,
-            profile,
-          });
-        }
-
+      if (action === "templates") {
         if (asJson) {
-          console.log(JSON.stringify(estimate, null, 2));
-        } else {
-          console.log(`\nPre-Flight Polyglot Sweep Estimate (${estimate.templateId}):\n`);
-          console.log(`  Profile:           ${estimate.profileId}`);
-          console.log(
-            `  Samples / Shards:  ${estimate.totalSamples} sample(s) across ${estimate.totalShards} shard(s) (size=${estimate.shardSize}, maxParallel=${estimate.maxParallelShards})`,
-          );
-          console.log(
-            `  Desktop Baseline:  ${estimate.desktopBaselineSeconds}s (${estimate.perSampleSeconds}s/sample)`,
-          );
-          console.log(
-            `  Est. Wall Clock:   ${estimate.estimatedWallClockSeconds}s (~${estimate.estimatedSpeedupFactor}x speedup)`,
-          );
-          console.log(`  Est. Core-Hours:   ${estimate.estimatedCpuCoreHours} CPU core-h`);
-          console.log(`  Est. Credits:      ${estimate.estimatedCredits} credits`);
-          console.log(`  Cluster Directive: ${estimate.arrayDirective}\n`);
-        }
-      } catch (err: unknown) {
-        console.error(`Error [sweep estimate]: ${err instanceof Error ? err.message : String(err)}`);
-        process.exitCode = 1;
-      }
-      return;
-    }
-
-    if (action === "run") {
-      try {
-        const template = resolveSweepTemplate(args.template);
-        const inputPaths = args.paths && args.paths.length > 0 ? args.paths : ["."];
-        const workspace = packagePolyglotWorkspace(inputPaths);
-
-        if (workspace.files.length === 0) {
-          console.error(`Error: No supported polyglot engineering files found in: ${inputPaths.join(", ")}`);
-          process.exitCode = 1;
+          console.log(JSON.stringify({ templates: SWEEP_TEMPLATES }, null, 2));
           return;
         }
+        console.log(`\nAvailable Polyglot Sweep Templates (${SWEEP_TEMPLATES.length}):\n`);
+        console.log("ID".padEnd(28) + "DOMAIN".padEnd(14) + "STRATEGY".padEnd(14) + "SAMPLES".padEnd(9) + "EXTENSIONS");
+        console.log("-".repeat(92));
+        for (const t of SWEEP_TEMPLATES) {
+          console.log(
+            `${t.id.padEnd(28)}${t.domain.padEnd(14)}${t.strategy.padEnd(14)}${String(t.defaultSamples).padEnd(9)}${t.extensions.join(", ")}`,
+          );
+        }
+        console.log("");
+        return;
+      }
 
-        const samples = args.samples ?? template.defaultSamples;
-        const shardSize = args.shardSize ?? args["shard-size"] ?? 4;
-        const maxParallel = args.maxParallel ?? args["max-parallel"] ?? 4;
-        const target = (args.target ?? "local") as "local" | "appliance" | "hpc";
-        const reportHtmlArg = args.reportHtml ?? args["report-html"];
+      if (action === "estimate") {
+        try {
+          const template = resolveSweepTemplate(args.template);
+          const sampleCount = args.samples ?? template.defaultSamples;
+          const shardSize = args.shardSize ?? args["shard-size"];
+          const maxParallel = args.maxParallel ?? args["max-parallel"];
+          const profile = args.profile;
+          const apiUrl = args.apiUrl ?? args["api-url"];
 
-        const shardPlan = computeShardPlan({
-          templateId: template.id,
-          workspaceHash: workspace.workspaceHash,
-          samples,
-          shardSize,
-          maxParallel,
-        });
+          let estimate: SweepCostEstimate;
+          if (apiUrl) {
+            const baseUrl = normalizeApiUrl(apiUrl);
+            const token = resolveSweepAuthToken();
+            const res = await fetchWithTimeout(`${baseUrl}/api/v1/cae/sweeps/polyglot/estimate`, {
+              method: "POST",
+              headers: buildApiHeaders({ token, contentType: "application/json" }),
+              body: JSON.stringify({
+                templateId: template.id,
+                sampling: { sampleCount },
+                ...(shardSize !== undefined || maxParallel !== undefined
+                  ? {
+                      sharding: {
+                        ...(shardSize !== undefined ? { shardSize } : {}),
+                        ...(maxParallel !== undefined ? { maxParallelShards: maxParallel } : {}),
+                      },
+                    }
+                  : {}),
+                ...(profile ? { options: { profile } } : {}),
+              }),
+              signal: abortController.signal,
+            });
+            const rawText = await res.text();
+            let parsed: Record<string, unknown> = {};
+            if (rawText) {
+              try {
+                parsed = JSON.parse(rawText) as Record<string, unknown>;
+              } catch {
+                parsed = { raw: rawText };
+              }
+            }
+            if (!res.ok) {
+              const errMsg =
+                typeof parsed["error"] === "string" ? parsed["error"] : res.statusText || `HTTP ${res.status}`;
+              throw new Error(`Remote sweep estimate failed (${res.status}): ${errMsg}`);
+            }
+            estimate = parsed as unknown as SweepCostEstimate;
+          } else {
+            estimate = estimateSweepLocal({
+              templateId: template.id,
+              sampleCount,
+              shardSize,
+              maxParallel,
+              profile,
+            });
+          }
 
-        if (target === "local") {
-          const outDir = args.out ?? path.join(".modelscript-sweep", shardPlan.sweepId);
-          const written = writeLocalSweepArtifacts({
-            outDir,
-            template,
-            workspace,
-            shardPlan,
+          if (asJson) {
+            console.log(JSON.stringify(estimate, null, 2));
+          } else {
+            console.log(`\nPre-Flight Polyglot Sweep Estimate (${estimate.templateId}):\n`);
+            console.log(`  Profile:           ${estimate.profileId}`);
+            console.log(
+              `  Samples / Shards:  ${estimate.totalSamples} sample(s) across ${estimate.totalShards} shard(s) (size=${estimate.shardSize}, maxParallel=${estimate.maxParallelShards})`,
+            );
+            console.log(
+              `  Desktop Baseline:  ${estimate.desktopBaselineSeconds}s (${estimate.perSampleSeconds}s/sample)`,
+            );
+            console.log(
+              `  Est. Wall Clock:   ${estimate.estimatedWallClockSeconds}s (~${estimate.estimatedSpeedupFactor}x speedup)`,
+            );
+            console.log(`  Est. Core-Hours:   ${estimate.estimatedCpuCoreHours} CPU core-h`);
+            console.log(`  Est. Credits:      ${estimate.estimatedCredits} credits`);
+            console.log(`  Cluster Directive: ${estimate.arrayDirective}\n`);
+          }
+        } catch (err: unknown) {
+          if (aborted) return;
+          console.error(`Error [sweep estimate]: ${err instanceof Error ? err.message : String(err)}`);
+          process.exitCode = 1;
+        }
+        return;
+      }
+
+      if (action === "run") {
+        try {
+          const template = resolveSweepTemplate(args.template);
+          const inputPaths = args.paths && args.paths.length > 0 ? args.paths : ["."];
+          const workspace = packagePolyglotWorkspace(inputPaths);
+
+          if (workspace.files.length === 0) {
+            console.error(`Error: No supported polyglot engineering files found in: ${inputPaths.join(", ")}`);
+            process.exitCode = 1;
+            return;
+          }
+
+          const samples = args.samples ?? template.defaultSamples;
+          const shardSize = args.shardSize ?? args["shard-size"] ?? 4;
+          const maxParallel = args.maxParallel ?? args["max-parallel"] ?? 4;
+          const target = (args.target ?? "local") as "local" | "appliance" | "hpc";
+          const reportHtmlArg = args.reportHtml ?? args["report-html"];
+
+          const shardPlan = computeShardPlan({
+            templateId: template.id,
+            workspaceHash: workspace.workspaceHash,
+            samples,
+            shardSize,
+            maxParallel,
+          });
+
+          if (target === "local") {
+            const outDir = args.out ?? path.join(".modelscript-sweep", shardPlan.sweepId);
+            const written = writeLocalSweepArtifacts({
+              outDir,
+              template,
+              workspace,
+              shardPlan,
+            });
+
+            let reportHtmlPath: string | undefined;
+            if (reportHtmlArg) {
+              reportHtmlPath = path.resolve(process.cwd(), reportHtmlArg);
+              fs.mkdirSync(path.dirname(reportHtmlPath), { recursive: true });
+              fs.writeFileSync(reportHtmlPath, buildLocalSweepHtmlReport(written.manifest), "utf-8");
+            }
+
+            if (asJson) {
+              console.log(
+                JSON.stringify(
+                  {
+                    status: "planned",
+                    target: "local",
+                    outDir: written.outDir,
+                    manifestPath: written.manifestPath,
+                    shardFiles: written.shardFiles,
+                    ...(reportHtmlPath ? { reportHtmlPath } : {}),
+                    manifest: written.manifest,
+                  },
+                  null,
+                  2,
+                ),
+              );
+            } else {
+              console.log(`✔ Polyglot sweep '${shardPlan.sweepId}' staged locally`);
+              console.log(`  Template:       ${template.id} (${template.strategy})`);
+              console.log(`  Workspace Hash: ${workspace.workspaceHash}`);
+              console.log(`  Files Packaged: ${workspace.fileCount} (${workspace.languages.join(", ")})`);
+              console.log(
+                `  Shards:         ${shardPlan.totalShards} shard(s) x ${shardPlan.shardSize} sample(s) (total=${shardPlan.totalSamples}, maxParallel=${shardPlan.maxParallel})`,
+              );
+              console.log(`  Manifest:       ${written.manifestPath}`);
+              if (reportHtmlPath) {
+                console.log(`  HTML Report:    ${reportHtmlPath}`);
+              }
+            }
+            return;
+          }
+
+          // Remote dispatch: appliance | hpc
+          const apiUrl = args.apiUrl ?? args["api-url"];
+          const bundle = createCompressedWorkspaceBundle(inputPaths);
+          const serverStrategy = template.strategy === "monte-carlo" ? "random" : template.strategy;
+          const response = await submitPolyglotSweepRemote({
+            apiUrl,
+            target,
+            bundle,
+            signal: abortController.signal,
+            payload: {
+              sweepId: shardPlan.sweepId,
+              target,
+              templateId: template.id,
+              template,
+              samples: shardPlan.totalSamples,
+              shardSize: shardPlan.shardSize,
+              maxParallel: shardPlan.maxParallel,
+              sampling: {
+                strategy: serverStrategy,
+                sampleCount: shardPlan.totalSamples,
+              },
+              sharding: {
+                shardSize: shardPlan.shardSize,
+                maxParallelShards: shardPlan.maxParallel,
+              },
+              workspace,
+              shardPlan,
+            },
           });
 
           let reportHtmlPath: string | undefined;
           if (reportHtmlArg) {
-            reportHtmlPath = path.resolve(process.cwd(), reportHtmlArg);
-            fs.mkdirSync(path.dirname(reportHtmlPath), { recursive: true });
-            fs.writeFileSync(reportHtmlPath, buildLocalSweepHtmlReport(written.manifest), "utf-8");
+            const remoteSweepId = typeof response["sweepId"] === "string" ? response["sweepId"] : shardPlan.sweepId;
+            const token = resolveSweepAuthToken();
+            const baseUrl = normalizeApiUrl(apiUrl);
+            const reportRes = await fetchWithTimeout(
+              `${baseUrl}/api/v1/cae/sweeps/polyglot/${encodeURIComponent(remoteSweepId)}/report.html`,
+              {
+                method: "GET",
+                headers: buildApiHeaders({
+                  token,
+                  extra: { Accept: "text/html,application/xhtml+xml,*/*" },
+                }),
+                signal: abortController.signal,
+              },
+            );
+            if (reportRes.ok) {
+              const html = await reportRes.text();
+              reportHtmlPath = path.resolve(process.cwd(), reportHtmlArg);
+              fs.mkdirSync(path.dirname(reportHtmlPath), { recursive: true });
+              fs.writeFileSync(reportHtmlPath, html, "utf-8");
+            }
           }
 
           if (asJson) {
             console.log(
               JSON.stringify(
                 {
-                  status: "planned",
-                  target: "local",
-                  outDir: written.outDir,
-                  manifestPath: written.manifestPath,
-                  shardFiles: written.shardFiles,
+                  status: "submitted",
+                  target,
+                  sweepId: shardPlan.sweepId,
+                  bundleHash: bundle.bundleHash,
+                  workspace,
+                  shardPlan,
                   ...(reportHtmlPath ? { reportHtmlPath } : {}),
-                  manifest: written.manifest,
+                  remote: response,
                 },
                 null,
                 2,
               ),
             );
           } else {
-            console.log(`✔ Polyglot sweep '${shardPlan.sweepId}' staged locally`);
-            console.log(`  Template:       ${template.id} (${template.strategy})`);
+            console.log(`✔ Polyglot sweep '${shardPlan.sweepId}' submitted to ${target} (${normalizeApiUrl(apiUrl)})`);
             console.log(`  Workspace Hash: ${workspace.workspaceHash}`);
-            console.log(`  Files Packaged: ${workspace.fileCount} (${workspace.languages.join(", ")})`);
-            console.log(
-              `  Shards:         ${shardPlan.totalShards} shard(s) x ${shardPlan.shardSize} sample(s) (total=${shardPlan.totalSamples}, maxParallel=${shardPlan.maxParallel})`,
-            );
-            console.log(`  Manifest:       ${written.manifestPath}`);
+            console.log(`  Bundle Hash:    ${bundle.bundleHash}`);
+            console.log(`  Shards:         ${shardPlan.totalShards} (${shardPlan.totalSamples} samples)`);
+            if (typeof response["jobId"] === "string" || typeof response["sweepId"] === "string") {
+              console.log(`  Remote ID:      ${String(response["sweepId"] ?? response["jobId"])}`);
+            }
             if (reportHtmlPath) {
               console.log(`  HTML Report:    ${reportHtmlPath}`);
             }
           }
-          return;
+        } catch (err: unknown) {
+          if (aborted) return;
+          console.error(`Error [sweep run]: ${err instanceof Error ? err.message : String(err)}`);
+          process.exitCode = 1;
         }
-
-        // Remote dispatch: appliance | hpc
-        const apiUrl = args.apiUrl ?? args["api-url"];
-        const bundle = createCompressedWorkspaceBundle(inputPaths);
-        const serverStrategy = template.strategy === "monte-carlo" ? "random" : template.strategy;
-        const response = await submitPolyglotSweepRemote({
-          apiUrl,
-          target,
-          bundle,
-          payload: {
-            sweepId: shardPlan.sweepId,
-            target,
-            templateId: template.id,
-            template,
-            samples: shardPlan.totalSamples,
-            shardSize: shardPlan.shardSize,
-            maxParallel: shardPlan.maxParallel,
-            sampling: {
-              strategy: serverStrategy,
-              sampleCount: shardPlan.totalSamples,
-            },
-            sharding: {
-              shardSize: shardPlan.shardSize,
-              maxParallelShards: shardPlan.maxParallel,
-            },
-            workspace,
-            shardPlan,
-          },
-        });
-
-        let reportHtmlPath: string | undefined;
-        if (reportHtmlArg) {
-          const remoteSweepId = typeof response["sweepId"] === "string" ? response["sweepId"] : shardPlan.sweepId;
-          const token = resolveSweepAuthToken();
-          const baseUrl = normalizeApiUrl(apiUrl);
-          const reportRes = await fetch(
-            `${baseUrl}/api/v1/cae/sweeps/polyglot/${encodeURIComponent(remoteSweepId)}/report.html`,
-            {
-              method: "GET",
-              headers: buildApiHeaders({
-                token,
-                extra: { Accept: "text/html,application/xhtml+xml,*/*" },
-              }),
-            },
-          );
-          if (reportRes.ok) {
-            const html = await reportRes.text();
-            reportHtmlPath = path.resolve(process.cwd(), reportHtmlArg);
-            fs.mkdirSync(path.dirname(reportHtmlPath), { recursive: true });
-            fs.writeFileSync(reportHtmlPath, html, "utf-8");
-          }
-        }
-
-        if (asJson) {
-          console.log(
-            JSON.stringify(
-              {
-                status: "submitted",
-                target,
-                sweepId: shardPlan.sweepId,
-                bundleHash: bundle.bundleHash,
-                workspace,
-                shardPlan,
-                ...(reportHtmlPath ? { reportHtmlPath } : {}),
-                remote: response,
-              },
-              null,
-              2,
-            ),
-          );
-        } else {
-          console.log(`✔ Polyglot sweep '${shardPlan.sweepId}' submitted to ${target} (${normalizeApiUrl(apiUrl)})`);
-          console.log(`  Workspace Hash: ${workspace.workspaceHash}`);
-          console.log(`  Bundle Hash:    ${bundle.bundleHash}`);
-          console.log(`  Shards:         ${shardPlan.totalShards} (${shardPlan.totalSamples} samples)`);
-          if (typeof response["jobId"] === "string" || typeof response["sweepId"] === "string") {
-            console.log(`  Remote ID:      ${String(response["sweepId"] ?? response["jobId"])}`);
-          }
-          if (reportHtmlPath) {
-            console.log(`  HTML Report:    ${reportHtmlPath}`);
-          }
-        }
-      } catch (err: unknown) {
-        console.error(`Error [sweep run]: ${err instanceof Error ? err.message : String(err)}`);
-        process.exitCode = 1;
+        return;
       }
-      return;
-    }
 
-    console.error(`Error: Unknown sweep action '${args.action}'. Expected 'templates', 'estimate', or 'run'.`);
-    process.exitCode = 1;
+      console.error(`Error: Unknown sweep action '${args.action}'. Expected 'templates', 'estimate', or 'run'.`);
+      process.exitCode = 1;
+    } finally {
+      unregisterShutdown();
+    }
   },
 };

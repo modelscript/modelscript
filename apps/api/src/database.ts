@@ -23,7 +23,6 @@ import type {
   RegistryCatalogItem,
   RegistryCatalogQueryOptions,
   RegistryCatalogQueryResult,
-  RepoWebhookRecord,
   ScriptTemplateRow,
   SpaceChannelKind,
   SpaceChannelRecord,
@@ -47,7 +46,6 @@ import type {
   TwinProposalRow,
   TwinRow,
   UserBillingSummary,
-  WebhookDeliveryRecord,
 } from "./database/init/index.js";
 import {
   ActivityPubPostRepository,
@@ -173,7 +171,6 @@ export type {
   RemoteActorProfile,
   RemoteArtifactCacheRow,
   RemotePackageRow,
-  RepoWebhookRecord,
   RssFeedRow,
   ScriptTemplateRow,
   SolutionReleaseRow,
@@ -206,7 +203,6 @@ export type {
   UserReferralRow,
   UserRow,
   WaitlistSubmissionRow,
-  WebhookDeliveryRecord,
   WorkflowRunResult,
 };
 

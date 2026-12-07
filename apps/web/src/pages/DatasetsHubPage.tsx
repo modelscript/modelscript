@@ -22,6 +22,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 import { getCsrfHeaders } from "../api/client";
+import { CorpusMixtureBuilderModal } from "../components/CorpusMixtureBuilderModal";
 import { DataLineageGraphCard } from "../components/DataLineageGraphCard";
 import { usePageTitle } from "../util/title";
 
@@ -148,9 +149,9 @@ const DEFAULT_DIFF_AFTER = JSON.stringify(
 
 const PageRoot = styled.div`
   width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px 20px 56px;
+  max-width: none;
+  margin: 0;
+  padding: 20px 28px 56px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -574,6 +575,7 @@ export const DatasetsHubPage: React.FC = () => {
 
   // Quick Blast-Radius lineage preview
   const [lineageLookupId, setLineageLookupId] = useState<string | null>(null);
+  const [mixtureModalOpen, setMixtureModalOpen] = useState(false);
 
   const loadShards = useCallback(async () => {
     setLoading(true);
@@ -775,6 +777,10 @@ export const DatasetsHubPage: React.FC = () => {
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <SecondaryButton type="button" onClick={() => setMixtureModalOpen(true)}>
+            <DatabaseIcon size={14} />
+            Build Custom Corpus Mixture
+          </SecondaryButton>
           <SecondaryButton type="button" onClick={() => setLineageLookupId((prev) => (prev === null ? "" : null))}>
             <BeakerIcon size={14} />
             {lineageLookupId === null ? "Blast-Radius Lookup" : "Hide Blast-Radius"}
@@ -1448,6 +1454,11 @@ export const DatasetsHubPage: React.FC = () => {
           })}
         </ShardsGrid>
       )}
+      <CorpusMixtureBuilderModal
+        isOpen={mixtureModalOpen}
+        onClose={() => setMixtureModalOpen(false)}
+        onBuilt={() => void loadShards()}
+      />
     </PageRoot>
   );
 };

@@ -23,6 +23,8 @@ export interface OpenModelGalleryItem {
   /** Self-contained runnable source fallback so opening works instantaneously even before remote archive streaming finishes. */
   fallbackCode: string;
   suggestedFilename: string;
+  /** Optional multi-file workspace bundle loaded alongside `suggestedFilename`. */
+  files?: Record<string, string> | undefined;
 }
 
 const DIAG_ATTRS =
@@ -101,6 +103,216 @@ equation
   annotation(experiment(StopTime = 500, Interval = 0.5));
 end ChuaCircuit;
 `,
+  },
+  {
+    id: "syria-national-grid-reconstruction",
+    title: "Syria 400/230 kV National Grid + Palmyra 460 MVA Solar/BESS Study",
+    dialect: "psse",
+    dialectLabel: "PSS/E + PSCAD + SysML2 + Modelica + Fortran",
+    category: "electrical",
+    packageName: "PowerGrid-Showcase",
+    packageVersion: "1.0.0",
+    bundledByDefault: true,
+    summary:
+      "Multi-language 50 Hz transmission & IBR interconnection study pairing PSS/E power flow/dynamics, PSCAD EMT, Fortran 90 VSG control, Modelica twin, SysML v2 contracts, COMTRADE oscillography, and live report.",
+    nodeCount: 28,
+    edgeCount: 39,
+    keywords: ["syria", "palmyra", "psse", "pscad", "ibr", "grid", "solar", "bess", "fortran", "sysml2", "openipsl"],
+    diagramSvg: `<svg ${DIAG_ATTRS}>
+      <rect x="16" y="22" width="58" height="32" rx="5" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+      <text x="45" y="42" text-anchor="middle" font-size="8.5" font-weight="700" fill="#92400e" font-family="Inter,sans-serif">PV 360</text>
+      <rect x="16" y="98" width="58" height="32" rx="5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.8"/>
+      <text x="45" y="118" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1e3a8a" font-family="Inter,sans-serif">GFM 100</text>
+      <line x1="74" y1="38" x2="108" y2="78" stroke="#0284c7" stroke-width="2"/>
+      <line x1="74" y1="114" x2="108" y2="78" stroke="#0284c7" stroke-width="2"/>
+      <line x1="108" y1="24" x2="108" y2="132" stroke="#0f766e" stroke-width="3.5"/>
+      <text x="108" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="#0f766e" font-family="Inter,sans-serif">Palmyra 400kV</text>
+      <line x1="108" y1="42" x2="196" y2="42" stroke="#0f766e" stroke-width="2"/>
+      <line x1="108" y1="78" x2="196" y2="78" stroke="#0f766e" stroke-width="2"/>
+      <line x1="108" y1="114" x2="196" y2="114" stroke="#0f766e" stroke-width="2"/>
+      <circle cx="212" cy="42" r="14" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+      <text x="212" y="45" text-anchor="middle" font-size="7.5" font-weight="700" fill="#065f46" font-family="Inter,sans-serif">Homs</text>
+      <circle cx="212" cy="78" r="14" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+      <text x="212" y="81" text-anchor="middle" font-size="7.5" font-weight="700" fill="#065f46" font-family="Inter,sans-serif">Adraa</text>
+      <circle cx="212" cy="114" r="14" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+      <text x="212" y="117" text-anchor="middle" font-size="7.5" font-weight="700" fill="#991b1b" font-family="Inter,sans-serif">DEZ</text>
+      <text x="140" y="148" text-anchor="middle" font-size="8" font-weight="600" fill="#475569" font-family="Inter,sans-serif">5-Language Grid Reconstruction Thread</text>
+    </svg>`,
+    suggestedFilename: "SyriaGrid400kV.raw",
+    fallbackCode: `0, 100.0, 35, 0, 1, 50.0 / Syrian 400/230 kV National Grid (Synthetic)
+SYRIA 400 KV BACKBONE & PALMYRA 460 MVA SOLAR+BESS POI
+SYNTHETIC RECONSTRUCTION WORKSPACE
+101, 'DEIR_ALI_400', 400.000, 3, 1, 1, 1, 1.025, 0.0, 1.05, 0.95, 1.10, 0.90
+103, 'ADRAA_400   ', 400.000, 2, 1, 1, 1, 1.025, 0.0, 1.05, 0.95, 1.10, 0.90
+105, 'HOMS_400    ', 400.000, 1, 1, 1, 1, 1.010, 0.0, 1.05, 0.95, 1.10, 0.90
+109, 'PALMYRA_400 ', 400.000, 1, 1, 1, 1, 1.015, 0.0, 1.05, 0.95, 1.10, 0.90
+110, 'DEIRZOR_400 ', 400.000, 1, 1, 1, 1, 0.990, 0.0, 1.05, 0.95, 1.10, 0.90
+0 / END OF BUS DATA, BEGIN LOAD DATA
+103, '1 ', 1, 1, 1, 180.0, 50.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+105, '1 ', 1, 1, 1, 320.0, 90.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+109, '1 ', 1, 1, 1, 65.0, 22.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+110, '1 ', 1, 1, 1, 160.0, 45.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+101, '1 ', 520.0, 0.0, 400.0, -250.0, 1.025, 0, 0, 800.0, 0.0, 0.20, 0.0, 0.0, 1.0, 1, 100.0, 750.0, 100.0, 1, 1.0
+103, '1 ', 200.0, 0.0, 280.0, -180.0, 1.025, 0, 0, 600.0, 0.0, 0.20, 0.0, 0.0, 1.0, 1, 100.0, 550.0, 80.0, 1, 1.0
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+101, 103, '1 ', 0.00165, 0.00847, 0.25117, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 41.3, 1, 1.0
+105, 103, '1 ', 0.00514, 0.02637, 0.78197, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 128.6, 1, 1.0
+105, 109, '1 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
+105, 109, '2 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
+109, 103, '1 ', 0.00660, 0.03380, 1.00200, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 165.0, 1, 1.0
+110, 109, '1 ', 0.00765, 0.03919, 1.16221, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 191.2, 1, 1.0
+0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
+0 / END OF TRANSFORMER DATA
+Q`,
+    files: {
+      "SyriaGrid400kV.raw": `0, 100.0, 35, 0, 1, 50.0 / Syrian 400/230 kV National Grid (Synthetic)
+SYRIA 400 KV BACKBONE & PALMYRA 460 MVA SOLAR+BESS POI
+SYNTHETIC RECONSTRUCTION WORKSPACE
+101, 'DEIR_ALI_400', 400.000, 3, 1, 1, 1, 1.025, 0.0, 1.05, 0.95, 1.10, 0.90
+103, 'ADRAA_400   ', 400.000, 2, 1, 1, 1, 1.025, 0.0, 1.05, 0.95, 1.10, 0.90
+105, 'HOMS_400    ', 400.000, 1, 1, 1, 1, 1.010, 0.0, 1.05, 0.95, 1.10, 0.90
+109, 'PALMYRA_400 ', 400.000, 1, 1, 1, 1, 1.015, 0.0, 1.05, 0.95, 1.10, 0.90
+110, 'DEIRZOR_400 ', 400.000, 1, 1, 1, 1, 0.990, 0.0, 1.05, 0.95, 1.10, 0.90
+0 / END OF BUS DATA, BEGIN LOAD DATA
+103, '1 ', 1, 1, 1, 180.0, 50.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+105, '1 ', 1, 1, 1, 320.0, 90.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+109, '1 ', 1, 1, 1, 65.0, 22.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+110, '1 ', 1, 1, 1, 160.0, 45.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+101, '1 ', 520.0, 0.0, 400.0, -250.0, 1.025, 0, 0, 800.0, 0.0, 0.20, 0.0, 0.0, 1.0, 1, 100.0, 750.0, 100.0, 1, 1.0
+103, '1 ', 200.0, 0.0, 280.0, -180.0, 1.025, 0, 0, 600.0, 0.0, 0.20, 0.0, 0.0, 1.0, 1, 100.0, 550.0, 80.0, 1, 1.0
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+101, 103, '1 ', 0.00165, 0.00847, 0.25117, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 41.3, 1, 1.0
+105, 103, '1 ', 0.00514, 0.02637, 0.78197, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 128.6, 1, 1.0
+105, 109, '1 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
+105, 109, '2 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
+109, 103, '1 ', 0.00660, 0.03380, 1.00200, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 165.0, 1, 1.0
+110, 109, '1 ', 0.00765, 0.03919, 1.16221, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 191.2, 1, 1.0
+0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
+0 / END OF TRANSFORMER DATA
+Q`,
+      "SyriaGrid400kV.dyr": `// @thread: 101.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.deirAliInertiaSec
+101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 10.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
+101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /`,
+      "palmyra_gfm_vsg.f90": `! @thread: h_vsg <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.vsgInertiaSec
+subroutine palmyra_gfm_vsg_step(v_poi_pu, p_meas_pu, q_meas_pu, p_ref_pu, q_ref_pu, delt, timezero, df_state, f_cmd_hz, v_cmd_pu)
+  implicit none
+  real(8), intent(in)    :: v_poi_pu, p_meas_pu, q_meas_pu, p_ref_pu, q_ref_pu, delt
+  integer, intent(in)    :: timezero
+  real(8), intent(inout) :: df_state
+  real(8), intent(out)   :: f_cmd_hz, v_cmd_pu
+  real(8) :: h_vsg, d_vsg, f_nom, v_ref, v_tov_limit, k_q, df_prev, dv_dt, df_next
+  h_vsg = 4.0d0
+  d_vsg = 12.0d0
+  f_nom = 50.0d0
+  v_ref = 1.015d0
+  v_tov_limit = 1.20d0
+  k_q = 0.06d0
+  df_prev = df_state
+  if (timezero /= 0) then
+    df_prev = 0.0d0
+  end if
+  dv_dt = ((p_ref_pu - p_meas_pu) - d_vsg * df_prev) / (2.0d0 * h_vsg)
+  df_next = df_prev + dv_dt * delt
+  df_state = df_next
+  f_cmd_hz = f_nom * (1.0d0 + df_next)
+  v_cmd_pu = v_ref - k_q * (q_meas_pu - q_ref_pu)
+  if (v_poi_pu > v_tov_limit) then
+    v_cmd_pu = v_cmd_pu - 0.5d0 * (v_poi_pu - v_tov_limit)
+  end if
+end subroutine palmyra_gfm_vsg_step`,
+      "SyriaPalmyraPlant.mo": `model SyriaPalmyraPlant "Palmyra 460 MVA Hybrid Solar PV + GFM BESS Twin"
+  // @thread: H_vsg <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.vsgInertiaSec
+  parameter Real H_vsg = 4.0 "GFM BESS virtual inertia constant [s]";
+  parameter Real D_vsg = 12.0 "GFM BESS damping coefficient [pu]";
+  parameter Real S_pv_mva = 360.0 "Solar PV GFL plant rating [MVA]";
+  parameter Real S_bess_mva = 100.0 "GFM BESS stabilizer rating [MVA]";
+  parameter Real f_nom = 50.0 "Nominal frequency [Hz]";
+  parameter Real V_ref = 1.015 "POI voltage setpoint [pu]";
+  parameter Real X_grid = 0.0338 "Equivalent corridor reactance [pu]";
+  parameter Real Kp_lvrt = 1.8 "LVRT reactive gain [pu/pu]";
+  Real delta(start = 0.18), omega(start = 1.0), v_poi(start = 1.015), freq_hz, q_bess, p_export, fault_dip;
+equation
+  fault_dip = if time >= 0.12 and time <= 0.24 then 0.22 else 0.0;
+  p_export = ((S_pv_mva + S_bess_mva) / 500.0) * sin(delta) / (X_grid * 20.0 + 0.5) * (1.0 - 0.6 * fault_dip);
+  q_bess = Kp_lvrt * (V_ref - v_poi);
+  2.0 * H_vsg * der(omega) = 0.78 - p_export - D_vsg * (omega - 1.0);
+  der(delta) = 2.0 * 3.141592653589793 * f_nom * (omega - 1.0);
+  0.03 * der(v_poi) = (V_ref - fault_dip + 0.08 * q_bess) - v_poi;
+  freq_hz = f_nom * omega;
+  annotation(experiment(StopTime = 1.0, Interval = 0.005));
+end SyriaPalmyraPlant;`,
+      "SyriaReconstructionStudy.sysml": `package SyriaReconstructionStudy {
+  private import ScalarValues::*;
+  part def PalmyraSolarBessPlant {
+    attribute nominalFreqHz : Real = 50.0;
+    attribute solarPvMva : Real = 360.0;
+    attribute gfmBessMva : Real = 100.0;
+    attribute totalIbrMva : Real = 460.0;
+    attribute poiVoltageKv : Real = 400.0;
+    attribute movVrefKv : Real = 460.0;
+    attribute minScrRatio : Real = 2.0;
+    attribute maxThdPercent : Real = 1.5;
+    attribute maxPostFaultVpu : Real = 1.20;
+    attribute vsgInertiaSec : Real = 4.0;
+  }
+  part def SyriaBackboneGrid {
+    attribute nominalFreqHz : Real = 50.0;
+    attribute vMinLimitPu : Real = 0.90;
+    attribute vMaxLimitPu : Real = 1.10;
+    attribute deirAliInertiaSec : Real = 5.2;
+  }
+  requirement def VoltageBoundsReq {
+    doc /* National 400/230 kV backbone steady-state bus voltages shall remain within 0.90 to 1.10 pu. */
+    subject grid : SyriaBackboneGrid;
+    require constraint { grid.vMinLimitPu >= 0.90 }
+    require constraint { grid.vMaxLimitPu <= 1.10 }
+  }
+  requirement def WeakGridScrReq {
+    doc /* Palmyra 400 kV POI shall maintain SCR >= 1.5 with 100 MVA GFM BESS virtual inertia support. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.minScrRatio >= 1.5 }
+    require constraint { plant.gfmBessMva >= 80.0 }
+  }
+  requirement def HarmonicQualityReq {
+    doc /* IEEE 519 THD at 400 kV POI shall stay <= 1.5%. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.maxThdPercent <= 1.5 }
+  }
+  requirement def FaultRideThroughReq {
+    doc /* IEEE 2800 Clause 5.4.2 post-fault transient overvoltage <= 1.20 pu. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.maxPostFaultVpu <= 1.20 }
+  }
+  satisfy VoltageBoundsReq by SyriaBackboneGrid;
+  satisfy WeakGridScrReq by PalmyraSolarBessPlant;
+  satisfy HarmonicQualityReq by PalmyraSolarBessPlant;
+  satisfy FaultRideThroughReq by PalmyraSolarBessPlant;
+}`,
+      "ReconstructionReport.md": `# Syrian National Grid Reconstruction — IBR Interconnection Study Report
+
+**System:** Palmyra / Syrian Badia Hybrid Solar PV + Grid-Forming BESS (**{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} MVA** @ **{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.nominalFreqHz }} Hz**)
+
+| Metric | Live Result |
+| :--- | :--- |
+| PSS/E Power Flow | **{{ psse.converged }}** ({{ psse.iterations }} iterations) |
+| Voltage Envelope | {{ psse.vMinPu }} pu ({{ psse.vMinBus }}) / {{ psse.vMaxPu }} pu |
+| POI Short-Circuit / SCR | {{ psse.poiIscKa }} kA · **SCR = {{ psse.poiScr }}** |
+| N-1 Screening | **{{ psse.n1Status }}** ({{ psse.n1Violations }} violations / {{ psse.n1Total }}) |
+| Fortran VSG Inertia / Damping | {{ fortran.h_vsg }} s / {{ fortran.d_vsg }} pu |
+
+::diagram{model="SyriaGrid400kV.raw"}
+
+::requirements{target="SyriaReconstructionStudy"}
+`,
+    },
   },
 
   // ── VR 3D SHOWCASE (BUNDLED & INSTANTLY LAUNCHABLE) ─────────────────

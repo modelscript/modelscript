@@ -46,6 +46,152 @@ import {
 import { validateClassModifiers } from "./validation.js";
 import { getOrCreateWasmEnv } from "./wasm-env.js";
 
+function findTopLevelKeywordOutsideStrings(text: string, keyword: string): number {
+  let depthParen = 0;
+  let depthBracket = 0;
+  let depthBrace = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === '"' && (i === 0 || text[i - 1] !== "\\")) {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (ch === "(") depthParen++;
+    else if (ch === ")" && depthParen > 0) depthParen--;
+    else if (ch === "[") depthBracket++;
+    else if (ch === "]" && depthBracket > 0) depthBracket--;
+    else if (ch === "{") depthBrace++;
+    else if (ch === "}" && depthBrace > 0) depthBrace--;
+    else if (depthParen === 0 && depthBracket === 0 && depthBrace === 0 && text.startsWith(keyword, i)) {
+      const prevOk = i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]!);
+      const nextOk = i + keyword.length >= text.length || !/[A-Za-z0-9_]/.test(text[i + keyword.length]!);
+      if (prevOk && nextOk) return i;
+    }
+  }
+  return -1;
+}
+
+function getDaeArrayDimSize(dae: DAEBuilder, target: string, dimIdx: number, scopePrefix: string): number | null {
+  const candidates: string[] = [];
+  let p: string | null = scopePrefix;
+  while (p !== null) {
+    candidates.push(p ? `${p}.${target}` : target);
+    p = p.includes(".") ? p.split(".").slice(0, -1).join(".") : p === "" ? null : "";
+  }
+  for (const cand of candidates) {
+    const named = getNamedArrayShape(dae, cand);
+    if (named && dimIdx >= 0 && dimIdx < named.length && named[dimIdx]! > 0) {
+      return named[dimIdx]!;
+    }
+    const prefixMatch = `${cand}[`;
+    let maxIdx = 0;
+    for (let i = 0; i < dae.varCount; i++) {
+      if (dae.isVarRemoved(i)) continue;
+      const vn = dae.getVarName(i);
+      if (!vn.startsWith(prefixMatch)) continue;
+      const rest = vn.slice(prefixMatch.length);
+      const endBracket = rest.indexOf("]");
+      if (endBracket < 0) continue;
+      const parts = rest.slice(0, endBracket).split(",");
+      if (dimIdx < parts.length) {
+        const idxVal = parseInt(parts[dimIdx]!.trim(), 10);
+        if (!isNaN(idxVal) && idxVal > maxIdx) maxIdx = idxVal;
+      }
+    }
+    if (maxIdx > 0) return maxIdx;
+  }
+  return null;
+}
+
+function evalComprehensionBound(boundText: string, dae: DAEBuilder, scopePrefix: string): number | null {
+  const t = boundText.trim();
+  if (isAsciiDigitsOnly(t)) return parseInt(t, 10);
+  const sizeCall = parseSizeCallIdentDim(t);
+  if (sizeCall) {
+    return getDaeArrayDimSize(dae, sizeCall.target, sizeCall.dim - 1, scopePrefix);
+  }
+  return null;
+}
+
+function tryRegisterArrayShapeFromText(
+  dae: DAEBuilder,
+  fullName: string,
+  rawText: string,
+  scopePrefix: string,
+  allowMatrixBrackets: boolean,
+): boolean {
+  if (isArrayLiteral(rawText)) {
+    if (!containsWholeWordOutsideStrings(rawText, "for")) {
+      const elems = parseArrayLiteralElements(rawText);
+      if (elems.length > 0) {
+        if (isArrayLiteral(elems[0]?.trim() ?? "")) {
+          const inner = parseArrayLiteralElements(elems[0]!.trim());
+          setNamedArrayShape(dae, fullName, [elems.length, inner.length]);
+        } else {
+          setNamedArrayShape(dae, fullName, [elems.length]);
+        }
+        return true;
+      }
+      return false;
+    }
+    const innerText = rawText.slice(1, -1).trim();
+    const forPos = findTopLevelKeywordOutsideStrings(innerText, "for");
+    if (forPos > 0) {
+      const bodyText = innerText.slice(0, forPos).trim();
+      const iterText = innerText.slice(forPos + 3).trim();
+      const iterSpecs = splitTopLevel(iterText, ",");
+      const dims: number[] = [];
+      for (const spec of iterSpecs) {
+        const inPos = findTopLevelKeywordOutsideStrings(spec, "in");
+        if (inPos <= 0) {
+          dims.length = 0;
+          break;
+        }
+        const rangeText = spec.slice(inPos + 2).trim();
+        const rangeParts = splitTopLevel(rangeText, ":");
+        if (rangeParts.length === 2 || rangeParts.length === 3) {
+          const start = evalComprehensionBound(rangeParts[0]!, dae, scopePrefix);
+          const step = rangeParts.length === 3 ? evalComprehensionBound(rangeParts[1]!, dae, scopePrefix) : 1;
+          const stop = evalComprehensionBound(rangeParts[rangeParts.length - 1]!, dae, scopePrefix);
+          if (start !== null && step !== null && step !== 0 && stop !== null) {
+            const len = Math.max(0, Math.floor((stop - start) / step) + 1);
+            if (len > 0) {
+              dims.push(len);
+              continue;
+            }
+          }
+        }
+        dims.length = 0;
+        break;
+      }
+      if (dims.length > 0) {
+        if (isArrayLiteral(bodyText) && !containsWholeWordOutsideStrings(bodyText, "for")) {
+          const innerElems = parseArrayLiteralElements(bodyText);
+          if (innerElems.length > 0 && !isArrayLiteral(innerElems[0]?.trim() ?? "")) {
+            setNamedArrayShape(dae, fullName, [...dims, innerElems.length]);
+            return true;
+          }
+        } else if (!bodyText.startsWith("{")) {
+          setNamedArrayShape(dae, fullName, dims);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  if (allowMatrixBrackets && rawText.startsWith("[") && rawText.endsWith("]")) {
+    const rows = splitTopLevel(rawText.slice(1, -1), ";");
+    if (rows.length > 0) {
+      const cols = splitTopLevel(rows[0]!, ",");
+      setNamedArrayShape(dae, fullName, [rows.length, cols.length]);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function runPrePassAndOuterChecks(
   flattener: ComponentFlattener,
   elements: SymbolId[],
@@ -195,20 +341,18 @@ export function runPrePassAndOuterChecks(
     // so sibling components referencing `size(arr, d)` can resolve dimensions in any order.
     const elemCstForShape = getCstNode(flattener.db, elemId);
     const elemHasColonSubscript = hasColonSubscript(elemCstForShape?.text ?? "", true);
-    if (compInst?.name && elemHasColonSubscript && compInst?.modification?.bindingExpression?.text) {
+    const hasParentBindingOverride = Boolean(
+      parentMods?.args?.some((a) => !a.isBreak && a.name === compInst?.name && a.value != null),
+    );
+    if (
+      compInst?.name &&
+      elemHasColonSubscript &&
+      compInst?.modification?.bindingExpression?.text &&
+      !hasParentBindingOverride
+    ) {
       const fullName = prefix ? `${prefix}.${compInst.name}` : compInst.name;
       const rawText = stripLeadingEquals(compInst.modification.bindingExpression.text.trim());
-      if (isArrayLiteral(rawText) && !containsWholeWordOutsideStrings(rawText, "for")) {
-        const elems = parseArrayLiteralElements(rawText);
-        if (elems.length > 0) {
-          if (isArrayLiteral(elems[0]?.trim() ?? "")) {
-            const inner = parseArrayLiteralElements(elems[0]!.trim());
-            setNamedArrayShape(dae, fullName, [elems.length, inner.length]);
-          } else {
-            setNamedArrayShape(dae, fullName, [elems.length]);
-          }
-        }
-      } else {
+      if (!tryRegisterArrayShapeFromText(dae, fullName, rawText, prefix, false)) {
         const signedIdent = rawText.startsWith("+") || rawText.startsWith("-") ? rawText.slice(1).trimStart() : rawText;
         if (isAsciiIdentifier(signedIdent)) {
           const targetFull = prefix ? `${prefix}.${signedIdent}` : signedIdent;
@@ -255,23 +399,9 @@ export function runPrePassAndOuterChecks(
         if (prefix && arg.value?.text) {
           const fullName = `${prefix}.${arg.name}`;
           const rawText = stripLeadingEquals(arg.value.text.trim());
-          if (isArrayLiteral(rawText)) {
-            const elems = parseArrayLiteralElements(rawText);
-            if (elems.length > 0) {
-              if (isArrayLiteral(elems[0]?.trim() ?? "")) {
-                const inner = parseArrayLiteralElements(elems[0]!.trim());
-                setNamedArrayShape(dae, fullName, [elems.length, inner.length]);
-              } else {
-                setNamedArrayShape(dae, fullName, [elems.length]);
-              }
-            }
-          } else if (rawText.startsWith("[") && rawText.endsWith("]")) {
-            const rows = splitTopLevel(rawText.slice(1, -1), ";");
-            if (rows.length > 0) {
-              const cols = splitTopLevel(rows[0]!, ",");
-              setNamedArrayShape(dae, fullName, [rows.length, cols.length]);
-            }
-          }
+          const argScopePrefix =
+            arg.originPrefix ?? (prefix.includes(".") ? prefix.split(".").slice(0, -1).join(".") : "");
+          tryRegisterArrayShapeFromText(dae, fullName, rawText, argScopePrefix, true);
         }
       }
     }

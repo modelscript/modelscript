@@ -13,6 +13,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -103,8 +104,10 @@ export const QifCommand: CommandModule<Record<string, unknown>, Record<string, u
         case "reconcile-step": {
           const stepFile = argv["step"] as string | undefined;
           if (!stepFile) {
-            console.error("Error: --step <model.step> is required for 'reconcile-step'.");
-            process.exit(1);
+            throw new CliError("Error: --step <model.step> is required for 'reconcile-step'.", {
+              exitCode: 1,
+              code: "MISSING_OPTION",
+            });
           }
           const stepText = fs.readFileSync(path.resolve(process.cwd(), stepFile), "utf-8");
           const reconciliation = reconcileStepWithQif(stepText, doc);
@@ -139,8 +142,10 @@ export const QifCommand: CommandModule<Record<string, unknown>, Record<string, u
         }
 
         default:
-          console.error(`Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

@@ -15,7 +15,7 @@
 
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Worker, type ResourceLimits } from "node:worker_threads";
+import { Worker, type ResourceLimits, type WorkerOptions } from "node:worker_threads";
 
 import type {
   RlvrWorkerRequestMessage,
@@ -35,17 +35,26 @@ export type {
 
 export type RlvrWorkerStatus = "ok" | "timed-out" | "oom" | "error";
 
+export interface RlvrWorkerPoolProtocol {
+  buildRequest(requestId: number, task: RlvrWorkerTask): unknown;
+  parseResponse(msg: unknown): RlvrWorkerResponseMessage | null;
+}
+
 export interface RlvrWorkerPoolOptions {
   /** Number of worker threads maintained by the pool (default: 2). */
   workers?: number | undefined;
   /** Default hard wall-clock timeout per rollout in milliseconds (default: 2500). */
   defaultTimeoutMs?: number | undefined;
-  /** V8 old-generation memory ceiling per worker in MiB (default: 128). */
-  maxMemoryMb?: number | undefined;
+  /** V8 old-generation memory ceiling per worker in MiB (default: 128; pass 0 or null to disable). */
+  maxMemoryMb?: number | null | undefined;
   /** Recycle a worker automatically after N completed rollouts to avoid fragmentation (default: 500). */
   maxRolloutsPerWorker?: number | undefined;
   /** Optional custom worker script path or URL; defaults to `rlvr-worker-entry.js` or inline bootstrap. */
   workerScript?: string | URL | undefined;
+  /** Optional `workerData` forwarded to spawned workers. */
+  workerData?: unknown;
+  /** Optional custom message protocol adapter for custom `workerScript` entries. */
+  protocol?: RlvrWorkerPoolProtocol | undefined;
 }
 
 export interface RlvrWorkerResult<TResult = unknown> {
@@ -60,6 +69,7 @@ export interface RlvrWorkerResult<TResult = unknown> {
 export interface RlvrWorkerPoolStats {
   workers: number;
   activeTasks: number;
+  queuedTasks: number;
   completedTasks: number;
   timeouts: number;
   recycles: number;
@@ -289,9 +299,11 @@ self.onmessage = (event) => {
 export class RlvrWorkerPool {
   private readonly workerCount: number;
   private readonly defaultTimeoutMs: number;
-  private readonly maxMemoryMb: number;
+  private readonly maxMemoryMb: number | null;
   private readonly maxRolloutsPerWorker: number;
   private readonly workerScript: string | URL | undefined;
+  private readonly workerData: unknown;
+  private readonly protocol: RlvrWorkerPoolProtocol | undefined;
   private readonly compiledEntryUrl: URL | null;
 
   private readonly slots: WorkerSlot[] = [];
@@ -312,9 +324,14 @@ export class RlvrWorkerPool {
   constructor(options: RlvrWorkerPoolOptions = {}) {
     this.workerCount = Math.max(1, Math.floor(options.workers ?? 2));
     this.defaultTimeoutMs = Math.max(1, Math.floor(options.defaultTimeoutMs ?? 2500));
-    this.maxMemoryMb = Math.max(16, Math.floor(options.maxMemoryMb ?? 128));
+    this.maxMemoryMb =
+      options.maxMemoryMb === null || options.maxMemoryMb === 0
+        ? null
+        : Math.max(16, Math.floor(options.maxMemoryMb ?? 128));
     this.maxRolloutsPerWorker = Math.max(1, Math.floor(options.maxRolloutsPerWorker ?? 500));
     this.workerScript = options.workerScript;
+    this.workerData = options.workerData;
+    this.protocol = options.protocol;
     this.compiledEntryUrl = this.workerScript === undefined ? resolveCompiledWorkerEntryUrl() : null;
 
     for (let i = 0; i < this.workerCount; i++) {
@@ -380,6 +397,7 @@ export class RlvrWorkerPool {
     return {
       workers: this.shutDown ? 0 : this.slots.length,
       activeTasks: this.activeTasks,
+      queuedTasks: this.pendingQueue.length,
       completedTasks: this.completedTasks,
       timeouts: this.timeouts,
       recycles: this.recycles,
@@ -439,19 +457,26 @@ export class RlvrWorkerPool {
   }
 
   private spawnRawWorker(): Worker {
-    const resourceLimits: ResourceLimits = {
-      maxOldGenerationSizeMb: this.maxMemoryMb,
-    };
+    const workerOpts: WorkerOptions = {};
+    if (this.maxMemoryMb !== null) {
+      const resourceLimits: ResourceLimits = {
+        maxOldGenerationSizeMb: this.maxMemoryMb,
+      };
+      workerOpts.resourceLimits = resourceLimits;
+    }
+    if (this.workerData !== undefined) {
+      workerOpts.workerData = this.workerData;
+    }
 
     if (this.workerScript !== undefined) {
-      return new Worker(this.workerScript, { resourceLimits });
+      return new Worker(this.workerScript, workerOpts);
     }
     if (this.compiledEntryUrl !== null) {
-      return new Worker(this.compiledEntryUrl, { resourceLimits });
+      return new Worker(this.compiledEntryUrl, workerOpts);
     }
     return new Worker(INLINE_NODE_WORKER_BOOTSTRAP, {
+      ...workerOpts,
       eval: true,
-      resourceLimits,
     });
   }
 
@@ -482,12 +507,13 @@ export class RlvrWorkerPool {
   }
 
   private wireWorkerListeners(slot: WorkerSlot, worker: Worker): void {
-    worker.on("message", (msg: RlvrWorkerResponseMessage) => {
+    worker.on("message", (rawMsg: unknown) => {
       if (slot.worker !== worker || this.intentionallyTerminated.has(worker)) {
         return;
       }
+      const msg = this.protocol ? this.protocol.parseResponse(rawMsg) : (rawMsg as RlvrWorkerResponseMessage);
       const job = slot.activeJob;
-      if (!job || job.settled || msg.requestId !== job.requestId) {
+      if (!msg || !job || job.settled || msg.requestId !== job.requestId) {
         return;
       }
 
@@ -633,10 +659,12 @@ export class RlvrWorkerPool {
       resolve: pending.resolve,
     };
 
-    const message: RlvrWorkerRequestMessage = {
-      requestId,
-      task: pending.task,
-    };
+    const message: unknown = this.protocol
+      ? this.protocol.buildRequest(requestId, pending.task)
+      : ({
+          requestId,
+          task: pending.task,
+        } satisfies RlvrWorkerRequestMessage);
 
     try {
       slot.worker.postMessage(message);

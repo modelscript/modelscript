@@ -17,6 +17,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { getCsrfHeaders } from "../api/client";
+import { ClusterWorkbenchPanel } from "../components/ClusterWorkbenchPanel";
 import { useTheme } from "../theme";
 import { usePageTitle } from "../util/title";
 
@@ -465,6 +466,19 @@ export const RlhfQueuePage: React.FC = () => {
   const dialectFilter = searchParams.get("dialect") ?? "";
   const campaignIdFilter = searchParams.get("campaignId") ?? "";
   const challengeTypeFilter = searchParams.get("challengeType") ?? "";
+  const activeTab: "queue" | "clusters" = searchParams.get("tab") === "clusters" ? "clusters" : "queue";
+  const setActiveTab = useCallback(
+    (tab: "queue" | "clusters") => {
+      const next = new URLSearchParams(searchParams);
+      if (tab === "clusters") {
+        next.set("tab", "clusters");
+      } else {
+        next.delete("tab");
+      }
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
 
   const [challenge, setChallenge] = useState<QueueChallengeDetail | null>(null);
   const [remainingCount, setRemainingCount] = useState<number>(0);
@@ -870,6 +884,12 @@ export const RlhfQueuePage: React.FC = () => {
           >
             ← Arena Hub
           </Link>
+          <ActionButton type="button" $active={activeTab === "queue"} onClick={() => setActiveTab("queue")}>
+            RLHF Queue
+          </ActionButton>
+          <ActionButton type="button" $active={activeTab === "clusters"} onClick={() => setActiveTab("clusters")}>
+            Chat Clusters
+          </ActionButton>
           <HudPill $tone="emerald">Reviewed: {reviewedCount}</HudPill>
           <span>·</span>
           <HudPill $tone="sky">Remaining: {remainingCount}</HudPill>
@@ -960,7 +980,11 @@ export const RlhfQueuePage: React.FC = () => {
       </HudBar>
 
       {/* Main Content */}
-      {authRequired ? (
+      {activeTab === "clusters" ? (
+        <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
+          <ClusterWorkbenchPanel />
+        </div>
+      ) : authRequired ? (
         <EmptyCard>
           <h2 style={{ margin: 0, fontSize: 18 }}>Sign in to Annotate the Queue</h2>
           <p style={{ margin: 0, fontSize: 13, color: "var(--ms-text-3, #8b949e)" }}>

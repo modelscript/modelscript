@@ -20,6 +20,7 @@ import {
   standardExtension,
 } from "../../services/studies/study-standards.js";
 import type { StudyCategory, StudyKind, StudyStandardFormat } from "../../services/studies/study-types.js";
+import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   buildStudyRequestFromBody,
@@ -111,7 +112,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
           facets,
         });
       } catch (error) {
-        console.error("Error fetching study templates:", error);
+        logger.error("Error fetching study templates", { error });
         res.status(500).json({ error: "Failed to fetch templates" });
       }
     },
@@ -305,7 +306,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
           studyDefinition: (resolved ?? null) as unknown as Record<string, unknown> | null,
         });
       } catch (error) {
-        console.error("Error creating custom study template:", error);
+        logger.error("Error creating custom study template", { error });
         res.status(500).json({ error: "Failed to create study template" });
       }
     },
@@ -393,7 +394,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
           },
         );
       } catch (error) {
-        console.error("Error fetching linked package/artifact studies:", error);
+        logger.error("Error fetching linked package/artifact studies", { error });
         res.status(500).json({ error: "Failed to fetch linked studies" });
       }
     },
@@ -444,7 +445,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
         });
         send(200, { models: models as unknown as Array<Record<string, unknown>> });
       } catch (error) {
-        console.error("Error searching compatible models:", error);
+        logger.error("Error searching compatible models", { error });
         res.status(500).json({ error: "Failed to search compatible models" });
       }
     },
@@ -506,7 +507,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
           },
         );
       } catch (error) {
-        console.error("Error inspecting model source:", error);
+        logger.error("Error inspecting model source", { error });
         res.status(500).json({ error: "Failed to inspect model parameters" });
       }
     },
@@ -568,7 +569,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
           compatibleModels: compatibleModels as unknown as Array<Record<string, unknown>>,
         });
       } catch (error) {
-        console.error("Error fetching template:", error);
+        logger.error("Error fetching template", { error });
         res.status(500).json({ error: "Failed to fetch template" });
       }
     },
@@ -660,7 +661,7 @@ export function createTemplatesAndSynthesisRouter(db: LibraryDatabase): Router {
           },
         );
       } catch (error) {
-        console.error("Error synthesizing study instance artifact:", error);
+        logger.error("Error synthesizing study instance artifact", { error });
         res.status(500).json({ error: "Failed to synthesize study instance artifact" });
       }
     },

@@ -18,6 +18,7 @@ import { evaluateFormalGatesForCandidate } from "../routes/rlhf-arena.js";
 import { compileDatasetShards } from "../services/dataset-compiler.js";
 import { getOrCreateDiskAnnService, type MemoryModalityKind } from "../services/diskann-memory.js";
 import { recordAttributionWeights, recordProvenanceNode } from "../services/provenance-attribution.js";
+import { logger } from "./logger.js";
 
 export interface SeedMlArenaResult {
   skipped: boolean;
@@ -686,7 +687,7 @@ export async function seedMlArenaDemoData(
           }
         }
       } catch (err) {
-        console.warn(`[SeedMlArena] Skipping shard compile for ${job.recipeName}:`, err);
+        logger.warn(`[SeedMlArena] Skipping shard compile for ${job.recipeName}:`, err);
       }
     }
   }
@@ -1226,11 +1227,11 @@ export async function seedMlArenaDemoData(
         JSON.stringify({ campaign: "thermal-dae-rlvr-sprint" }),
       );
     } catch (err) {
-      console.warn("[SeedMlArena] Provenance/royalty seed skipped:", err);
+      logger.warn("[SeedMlArena] Provenance/royalty seed skipped:", err);
     }
   }
 
-  console.log(
+  logger.info(
     `[SeedMlArena] Populated demo data: ${seededCampaigns} campaigns, ${seededChallenges} challenges, ${seededShards} shards, ${seededModels} models, ${seededRuns} runs, ${seededTriggers} triggers, ${seededMemoryChunks} memory chunks, ${seededPeers} peers.`,
   );
 

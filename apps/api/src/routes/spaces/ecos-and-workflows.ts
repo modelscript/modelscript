@@ -9,12 +9,16 @@ import type { LibraryDatabase } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { postAutomatedSimulationCommentsIfConfigured } from "../../services/integrations/jira-connector.js";
+import { computeEcoSimulationVerificationWithDae } from "../../services/spaces/eco-simulation-gate-service.js";
+import { assertSafeGitPath, commitFilesToBareGitVault } from "../../services/spaces/space-git-vault.js";
 import { discoverWorkflowsInRepo, type WorkflowJob, type WorkflowManifest } from "../../services/workflows/index.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import {
   CREATE_ECO_TYPED_SCHEMA,
+  createExpensiveSpaceActionLimiter,
   findSpaceOr404,
   isCallerAdmin,
+  paginateSpaceItems,
   SPACE_AUTH_SECURITY,
   SPACE_ECO_BOM_SCHEMA,
   SPACE_ECO_DIFF_SCHEMA,
@@ -35,8 +39,29 @@ const ECO_PARAMS_SCHEMA = {
   },
 } as const;
 
+const SPACE_ECO_COMMENT_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", required: true },
+    eco_id: { type: "string", required: true },
+    space_id: { type: "string", required: true },
+    author_id: { type: "number", required: true },
+    author_username: { type: "string", required: true, nullable: true },
+    body: { type: "string", required: true },
+    created_at: { type: "string", required: true },
+  },
+} as const;
+
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  const expensiveActionLimiter = createExpensiveSpaceActionLimiter();
 
   // ── PLM Engineering Change Orders (ECOs) ────────────────────────────────────
 
@@ -50,6 +75,13 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       tags: ["spaces"],
       middleware: [optionalAuth],
       params: SPACE_PARAMS_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          offset: { type: "string", description: "Number of ECO proposals to skip." },
+          limit: { type: "string", description: "Maximum number of ECO proposals to return." },
+        },
+      } as const,
       responses: {
         200: {
           description: "List of Engineering Change Orders in the Space",
@@ -62,14 +94,14 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
         },
       },
     },
-    ({ req, res, send }) => {
+    ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
       if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
         res.status(403).json({ error: "You do not have permission to view this Space" });
         return;
       }
-      send(200, { ecos: database.getSpaceEcoProposals(space.id) });
+      send(200, { ecos: paginateSpaceItems(database.getSpaceEcoProposals(space.id), query) });
     },
   );
 
@@ -157,6 +189,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
       middleware: [requireAuth],
+      validateRequestBody: true,
       params: ECO_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -213,8 +246,25 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
               ? "lead_engineer"
               : "admin";
 
-      // 21 CFR Part 11 §11.200 dual-component identification: verify account password if supplied
-      if (body?.password) {
+      const plmGov = (space.settings as Record<string, unknown> | undefined)?.["plmGovernance"];
+      const requireEd25519 = Boolean(
+        plmGov && typeof plmGov === "object" && (plmGov as Record<string, unknown>)["requireEd25519"] === true,
+      );
+
+      // 21 CFR Part 11 §11.200 dual-component identification: mandatory when requireEd25519 is enabled
+      if (requireEd25519) {
+        const suppliedPassword = typeof body?.password === "string" ? body.password : "";
+        if (!suppliedPassword.trim()) {
+          res.status(401).json({ error: "Password is required for 21 CFR Part 11 electronic signature" });
+          return;
+        }
+        const hash = database.getPasswordHash(req.user!.id);
+        const validPassword = hash ? await bcrypt.compare(suppliedPassword, hash) : false;
+        if (!validPassword) {
+          res.status(401).json({ error: "Invalid password for 21 CFR Part 11 electronic signature" });
+          return;
+        }
+      } else if (body?.password) {
         const hash = database.getPasswordHash(req.user!.id);
         if (hash) {
           const validPassword = await bcrypt.compare(String(body.password), hash);
@@ -233,14 +283,63 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
             ? "changes_requested"
             : "approved";
 
+      const ecoId = String(params.ecoId ?? "");
+      const rawSignatureHex = typeof body?.signatureHex === "string" ? body.signatureHex.trim() : "";
+
+      if (requireEd25519 && rawSignatureHex) {
+        const userPublicKeys = database.getPublicKeysForUser(req.user!.id);
+        if (userPublicKeys.length > 0) {
+          if (!/^[0-9a-fA-F]+$/.test(rawSignatureHex) || rawSignatureHex.length % 2 !== 0) {
+            res.status(400).json({ error: "Invalid hex format for 21 CFR Part 11 signatureHex" });
+            return;
+          }
+          const sigBuf = Buffer.from(rawSignatureHex, "hex");
+          const intentStr = body?.intent ? String(body.intent) : "";
+          const candidateMessages = [
+            `eco:${ecoId}:user:${req.user!.id}:role:${derivedRole}:decision:${decision}:intent:${intentStr}`,
+            `eco:${ecoId}:user:${req.user!.id}:decision:${decision}:intent:${intentStr}`,
+            `eco:${ecoId}:decision:${decision}:intent:${intentStr}`,
+            `eco:${ecoId}:decision:${decision}`,
+            `${ecoId}:${decision}:${intentStr}`,
+            `${ecoId}:${decision}`,
+            `eco:${ecoId}`,
+            ecoId,
+          ].map((m) => Buffer.from(m, "utf8"));
+
+          let verified = false;
+          for (const keyRec of userPublicKeys) {
+            if (!keyRec.public_key_pem) continue;
+            try {
+              const keyObj = crypto.createPublicKey(keyRec.public_key_pem);
+              const alg =
+                keyObj.asymmetricKeyType === "ed25519" || keyObj.asymmetricKeyType === "ed448" ? null : "sha256";
+              for (const msgBuf of candidateMessages) {
+                if (crypto.verify(alg, msgBuf, keyObj, sigBuf)) {
+                  verified = true;
+                  break;
+                }
+              }
+            } catch {
+              // Skip unparseable key and try next registered key
+            }
+            if (verified) break;
+          }
+
+          if (!verified) {
+            res.status(400).json({ error: "Cryptographic signature verification failed for 21 CFR Part 11 review" });
+            return;
+          }
+        }
+      }
+
       const updated = database.reviewSpaceEcoProposal({
-        ecoId: String(params.ecoId ?? ""),
+        ecoId,
         spaceId: space.id,
         userId: req.user!.id,
         decision,
         role: derivedRole,
         intent: body?.intent ? String(body.intent) : undefined,
-        signatureHex: body?.signatureHex ? String(body.signatureHex) : undefined,
+        signatureHex: rawSignatureHex || undefined,
         comment: body?.comment ? String(body.comment) : null,
       });
       if (!updated) {
@@ -336,7 +435,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       summary: "Run simulation verification for a Space ECO",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, expensiveActionLimiter],
       params: ECO_PARAMS_SCHEMA,
       responses: {
         200: {
@@ -360,12 +459,50 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
           res.status(403).json({ error: "You do not have write access to run ECO simulations in this Space" });
           return;
         }
-        const result = await database.reverifySpaceEcoSimulation(space.id, String(params.ecoId ?? ""));
-        if (!result) {
+        const ecoId = String(params.ecoId ?? "");
+        const eco = database.getSpaceEcoProposalById(space.id, ecoId);
+        if (!eco) {
           res.status(404).json({ error: "ECO proposal not found" });
           return;
         }
-        send(200, { eco: result.eco, simulation: result.simulation, ecos: database.getSpaceEcoProposals(space.id) });
+
+        const verification = await computeEcoSimulationVerificationWithDae({
+          repoPath: space.git_repo_path,
+          baseRef: eco.target_branch,
+          targetRef: eco.source_branch,
+          impactedModels: eco.impacted_models,
+          severity: eco.severity,
+        });
+
+        database.spaces.updateEcoProposalSimulationGate(space.id, eco.id, verification.gateStatus, {
+          solver: verification.solver,
+          tolerance: verification.tolerance,
+          maxRelError: verification.maxRelError,
+          variablesCount: verification.variablesCount,
+          equationsCount: verification.equationsCount,
+          checkedAt: verification.checkedAt,
+          isSyntheticFallback: verification.isSyntheticFallback,
+        });
+
+        const updatedEco = database.getSpaceEcoProposalById(space.id, eco.id)!;
+        const runs = database.getSpaceWorkflowRuns(space.id, eco.id);
+        const latestRun = runs[0] || null;
+        const simulation = {
+          ...verification,
+          workflowRunsCount: runs.length,
+          latestWorkflowRun: latestRun
+            ? {
+                id: latestRun.id,
+                provider: latestRun.provider,
+                workflowName: latestRun.workflow_name,
+                status: latestRun.status,
+                durationMs: latestRun.duration_ms,
+                startedAt: latestRun.started_at,
+              }
+            : null,
+        };
+
+        send(200, { eco: updatedEco, simulation, ecos: database.getSpaceEcoProposals(space.id) });
       } catch (err: unknown) {
         res.status(500).json({ error: publicErrorMessage(err, "Failed to reverify ECO simulation") });
       }
@@ -477,7 +614,8 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       summary: "Run CI/CD workflows for a Space ECO",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, expensiveActionLimiter],
+      validateRequestBody: true,
       params: ECO_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -545,6 +683,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       summary: "Ingest external CI simulation report for a Space ECO",
       tags: ["spaces"],
       middleware: [optionalAuth],
+      validateRequestBody: true,
       params: ECO_PARAMS_SCHEMA,
       body: {
         type: "object",
@@ -583,14 +722,11 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
 
       const webhookSecret = process.env["SPACE_WEBHOOK_SECRET"];
       const providedSecret = (req.headers["x-webhook-secret"] as string | undefined) || "";
-      const hasValidSecret =
-        Boolean(webhookSecret) &&
-        providedSecret.length === webhookSecret!.length &&
-        crypto.timingSafeEqual(Buffer.from(providedSecret, "utf-8"), Buffer.from(webhookSecret!, "utf-8"));
+      const hasValidSecret = Boolean(webhookSecret) && timingSafeEqualStrings(providedSecret, webhookSecret!);
 
       if (!hasValidSecret) {
         const userId = req.user?.id;
-        const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
+        const isAdmin = isCallerAdmin(req);
         if (!userId) {
           res.status(401).json({ error: "Authentication or valid webhook secret required" });
           return;
@@ -602,7 +738,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       }
 
       const ecoId = String(params.ecoId ?? "");
-      const eco = database.getSpaceEcoProposals(space.id).find((e) => e.id === ecoId);
+      const eco = database.getSpaceEcoProposalById(space.id, ecoId);
       if (!eco) {
         res.status(404).json({ error: "ECO proposal not found" });
         return;
@@ -645,7 +781,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       // Update ECO simulation gate from external report
       database.spaces.updateEcoProposalSimulationGate(space.id, eco.id, status, simulationSummary);
 
-      const updatedEco = database.getSpaceEcoProposals(space.id).find((e) => e.id === eco.id)!;
+      const updatedEco = database.getSpaceEcoProposalById(space.id, eco.id)!;
       const simulation = database.getSpaceEcoSimulation(space.id, eco.id);
 
       if (simulation) {
@@ -676,6 +812,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       summary: "Receive GitHub/GitLab CI webhook events for a Space",
       tags: ["spaces"],
       middleware: [optionalAuth],
+      validateRequestBody: true,
       params: {
         type: "object",
         properties: {
@@ -720,26 +857,20 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
           const sig = String(req.headers["x-hub-signature-256"] || "");
           const rawPayload = req.rawBody ? req.rawBody.toString("utf-8") : JSON.stringify(body ?? {});
           const expectedSig = `sha256=${crypto.createHmac("sha256", expectedSecret).update(rawPayload).digest("hex")}`;
-          if (
-            sig.length !== expectedSig.length ||
-            !crypto.timingSafeEqual(Buffer.from(sig, "utf-8"), Buffer.from(expectedSig, "utf-8"))
-          ) {
+          if (!timingSafeEqualStrings(sig, expectedSig)) {
             res.status(401).json({ error: "Invalid GitHub webhook signature" });
             return;
           }
         } else {
           const token = String(req.headers["x-gitlab-token"] || req.headers["x-webhook-secret"] || "");
-          if (
-            token.length !== expectedSecret.length ||
-            !crypto.timingSafeEqual(Buffer.from(token, "utf-8"), Buffer.from(expectedSecret, "utf-8"))
-          ) {
+          if (!timingSafeEqualStrings(token, expectedSecret)) {
             res.status(401).json({ error: "Invalid webhook token" });
             return;
           }
         }
-      } else if (process.env["NODE_ENV"] === "production") {
+      } else if (process.env["ALLOW_UNAUTHENTICATED_DEV_WEBHOOKS"] !== "true") {
         const userId = req.user?.id;
-        const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
+        const isAdmin = isCallerAdmin(req);
         if (!userId || (!isAdmin && !database.canUserWriteSpace(space, userId, isAdmin))) {
           res.status(401).json({ error: "Webhook secret not configured and caller is not an authorized space writer" });
           return;
@@ -998,6 +1129,203 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
         const message = err instanceof Error ? err.message : String(err || "Failed to merge ECO");
         res.status(400).json({ error: message });
       }
+    },
+  );
+
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/spaces",
+      path: "/:namespace/:slug/ecos/:ecoId/resolve-conflict",
+      summary: "Commit a parameter conflict resolution to a Space ECO source branch",
+      tags: ["spaces"],
+      security: SPACE_AUTH_SECURITY,
+      middleware: [requireAuth],
+      validateRequestBody: true,
+      params: ECO_PARAMS_SCHEMA,
+      body: {
+        type: "object",
+        required: ["filePath", "content"],
+        properties: {
+          filePath: { type: "string", required: true, minLength: 1 },
+          content: { type: "string", required: true, minLength: 1 },
+          paramName: { type: "string" },
+          value: { type: "number" },
+          strategy: { type: "string" },
+          commitMessage: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Committed reconciled file to ECO source branch",
+          schema: {
+            type: "object",
+            properties: {
+              commitSha: { type: "string", required: true },
+              filePath: { type: "string", required: true },
+              branch: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      const space = findSpaceOr404(database, req, res);
+      if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to resolve ECO conflicts in this Space" });
+        return;
+      }
+
+      const ecoId = String(params.ecoId ?? "");
+      const eco = database.getSpaceEcoProposalById(space.id, ecoId);
+      if (!eco) {
+        res.status(404).json({ error: "ECO proposal not found" });
+        return;
+      }
+
+      let cleanPath: string;
+      try {
+        cleanPath = assertSafeGitPath(String(body?.filePath ?? ""), "filePath");
+      } catch {
+        res.status(400).json({ error: "Invalid file path" });
+        return;
+      }
+
+      const content = body?.content;
+      if (typeof content !== "string" || content.length === 0) {
+        res.status(400).json({ error: "Non-empty file content is required" });
+        return;
+      }
+
+      if (!space.git_repo_path || !fs.existsSync(space.git_repo_path)) {
+        res.status(400).json({ error: "Space Git repository is not initialized on disk" });
+        return;
+      }
+
+      const customMessage = typeof body?.commitMessage === "string" ? body.commitMessage.trim() : "";
+      const paramName = typeof body?.paramName === "string" ? body.paramName.trim() : "";
+      const strategy = typeof body?.strategy === "string" ? body.strategy.trim() : "";
+      const hasNumericVal = typeof body?.value === "number" && Number.isFinite(body.value);
+      const commitMessage =
+        customMessage ||
+        (paramName
+          ? `fix(eco): reconcile '${paramName}'${hasNumericVal ? ` to ${body.value}` : ""}${strategy ? ` via ${strategy}` : ""} in ${cleanPath}`
+          : `fix(eco): resolve parameter conflict in ${cleanPath}`);
+
+      const commitSha = commitFilesToBareGitVault({
+        repoPath: space.git_repo_path,
+        branch: eco.source_branch,
+        message: commitMessage,
+        authorName: req.user?.username || undefined,
+        files: [{ path: cleanPath, content }],
+      });
+
+      if (!commitSha) {
+        res.status(500).json({ error: "Failed to commit conflict resolution to ECO branch" });
+        return;
+      }
+
+      send(200, {
+        commitSha,
+        filePath: cleanPath,
+        branch: eco.source_branch,
+      });
+    },
+  );
+
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/spaces",
+      path: "/:namespace/:slug/ecos/:ecoId/comments",
+      summary: "List comments on a Space ECO proposal",
+      tags: ["spaces"],
+      middleware: [optionalAuth],
+      params: ECO_PARAMS_SCHEMA,
+      responses: {
+        200: {
+          description: "ECO discussion comments",
+          schema: {
+            type: "object",
+            properties: {
+              comments: { type: "array", required: true, items: SPACE_ECO_COMMENT_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }) => {
+      const space = findSpaceOr404(database, req, res);
+      if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
+      const ecoId = String(params.ecoId ?? "");
+      const eco = database.getSpaceEcoProposalById(space.id, ecoId);
+      if (!eco) {
+        res.status(404).json({ error: "ECO proposal not found" });
+        return;
+      }
+      send(200, { comments: database.getSpaceEcoComments(space.id, ecoId) });
+    },
+  );
+
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/spaces",
+      path: "/:namespace/:slug/ecos/:ecoId/comments",
+      summary: "Add a comment to a Space ECO proposal",
+      tags: ["spaces"],
+      security: SPACE_AUTH_SECURITY,
+      middleware: [requireAuth],
+      validateRequestBody: true,
+      params: ECO_PARAMS_SCHEMA,
+      body: {
+        type: "object",
+        properties: {
+          body: { type: "string" },
+          content: { type: "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Created ECO comment and updated comment list",
+          schema: {
+            type: "object",
+            properties: {
+              comment: { ...SPACE_ECO_COMMENT_SCHEMA, required: true },
+              comments: { type: "array", required: true, items: SPACE_ECO_COMMENT_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      const space = findSpaceOr404(database, req, res);
+      if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to comment on ECOs in this Space" });
+        return;
+      }
+      const ecoId = String(params.ecoId ?? "");
+      const eco = database.getSpaceEcoProposalById(space.id, ecoId);
+      if (!eco) {
+        res.status(404).json({ error: "ECO proposal not found" });
+        return;
+      }
+      const text = String(body?.body ?? body?.content ?? "").trim();
+      if (!text) {
+        res.status(400).json({ error: "Comment body is required" });
+        return;
+      }
+      const comment = database.addSpaceEcoComment(space.id, ecoId, req.user!.id, req.user!.username ?? null, text);
+      send(201, { comment, comments: database.getSpaceEcoComments(space.id, ecoId) });
     },
   );
 

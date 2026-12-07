@@ -29,6 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { computePackageContentHash } from "../util/package-verify.js";
 import { signPackageContentHash } from "../util/signing.js";
 
@@ -611,7 +612,8 @@ export const Mfg: CommandModule<{}, MfgArgs> = {
         console.log(outcome.text);
       }
       if (outcome.exitCode !== 0) {
-        process.exit(outcome.exitCode);
+        process.exitCode = outcome.exitCode;
+        return;
       }
 
       if (args.action === "calibrate" && args.upload) {
@@ -635,18 +637,26 @@ export const Mfg: CommandModule<{}, MfgArgs> = {
             signature: payload.audit.signature,
           });
           if (!uploadRes.ok) {
-            console.error(`Registry upload failed (${uploadRes.status}) at ${uploadRes.url}`);
-            process.exit(1);
+            throw new CliError(`Registry upload failed (${uploadRes.status}) at ${uploadRes.url}`, {
+              exitCode: 1,
+              code: "UPLOAD_FAILED",
+            });
           }
           console.log(`✓ Uploaded calibrated overlay to ${uploadRes.url} (status ${uploadRes.status}).`);
         } else if (!args.publishOverlay) {
-          console.error("Error: --upload requires --publish-overlay to create a .msx.zip bundle.");
-          process.exit(1);
+          throw new CliError("Error: --upload requires --publish-overlay to create a .msx.zip bundle.", {
+            exitCode: 1,
+            code: "MISSING_OPTION",
+          });
         }
       }
     } catch (err) {
-      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        exitCode: 1,
+        code: "MFG_ERROR",
+        cause: err,
+      });
     }
   },
 };

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -17,6 +16,7 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { ArchiveQueue } from "../src/services/archive-queue.js";
+import { readZipBufferEntries } from "../src/util/zip-helpers.js";
 
 describe("GDPR / CCPA Archive Async Queue & Batch Concurrency", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "archive-batch-test-"));
@@ -79,8 +79,7 @@ describe("GDPR / CCPA Archive Async Queue & Batch Concurrency", () => {
       assert.ok(finalJob.filePath && fs.existsSync(finalJob.filePath));
 
       // Verify the generated zip is valid and contains offline viewer
-      const zip = new AdmZip(finalJob.filePath);
-      const entries = zip.getEntries().map((e) => e.entryName);
+      const entries = (await readZipBufferEntries(fs.readFileSync(finalJob.filePath))).map((e) => e.entryName);
       assert.ok(entries.includes("index.html"), "Should include offline HTML viewer");
       assert.ok(entries.includes("data/manifest.json"), "Should include manifest.json");
       assert.ok(entries.includes("data/profile.json"), "Should include profile.json");
@@ -165,8 +164,7 @@ describe("GDPR / CCPA Archive Async Queue & Batch Concurrency", () => {
       const archiveFile = path.join(cliOutputDir, `modelscript-archive-${u.username}.zip`);
       assert.ok(fs.existsSync(archiveFile), `Archive should exist: ${archiveFile}`);
 
-      const zip = new AdmZip(archiveFile);
-      const entries = zip.getEntries().map((e) => e.entryName);
+      const entries = (await readZipBufferEntries(fs.readFileSync(archiveFile))).map((e) => e.entryName);
       assert.ok(entries.includes("index.html"));
       assert.ok(entries.includes("data/manifest.json"));
       assert.ok(entries.includes("data/compliance.json"));

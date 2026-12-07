@@ -4,6 +4,7 @@ import type { CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
 import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 interface WhoAmIArgs {
   apiUrl?: string | undefined;
@@ -32,10 +33,13 @@ export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
     if (!token) {
       if (args.json) {
         console.log(JSON.stringify({ authenticated: false, error: "Not logged in" }, null, 2));
-      } else {
-        console.error("Not logged in. Run 'msx login' to authenticate.");
+        process.exitCode = 1;
+        return;
       }
-      process.exit(1);
+      throw new CliError("Not logged in. Run 'msx login' to authenticate.", {
+        exitCode: 1,
+        code: "AUTH_REQUIRED",
+      });
     }
 
     const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
@@ -48,22 +52,34 @@ export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
         if (e.status === 401) {
           if (args.json) {
             console.log(JSON.stringify({ authenticated: false, error: "Session expired or invalid token" }, null, 2));
-          } else {
-            console.error("❌ Session expired or invalid token. Run 'msx login' to re-authenticate.");
+            process.exitCode = 1;
+            return;
           }
-          process.exit(1);
+          throw new CliError("❌ Session expired or invalid token. Run 'msx login' to re-authenticate.", {
+            exitCode: 1,
+            code: "UNAUTHORIZED",
+            cause: e,
+          });
         }
-        console.error(`Failed to fetch user profile: ${e.message}`);
-        process.exit(1);
+        throw new CliError(`Failed to fetch user profile: ${e.message}`, {
+          exitCode: 1,
+          code: e.code ?? "API_ERROR",
+          cause: e,
+        });
       }
-      console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
-      process.exit(1);
+      throw new CliError(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`, {
+        exitCode: 1,
+        code: "CONNECTION_FAILED",
+        cause: e,
+      });
     }
 
     const user = data.user;
     if (!user) {
-      console.error("Failed to fetch user profile: missing user payload");
-      process.exit(1);
+      throw new CliError("Failed to fetch user profile: missing user payload", {
+        exitCode: 1,
+        code: "INVALID_RESPONSE",
+      });
     }
 
     if (args.json) {

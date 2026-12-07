@@ -4,7 +4,10 @@ import { Context } from "@modelscript/modelica/context";
 import { UnifiedWorkspace } from "@modelscript/runtime";
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PolyglotHostLike, ServerContext } from "../types.js";
 
 /**
@@ -84,6 +87,29 @@ export interface WorkspaceHolder {
   unifiedWorkspace?: UnifiedWorkspace | undefined;
   getIndex?: ((options?: { eager?: boolean | undefined }) => ReturnType<UnifiedWorkspace["getIndex"]>) | undefined;
   polyglot?: PolyglotHostLike | undefined;
+}
+
+/**
+ * Standard MCP tool result carrying both human-readable JSON text and `structuredContent`.
+ */
+export type JsonToolResult<T extends Record<string, unknown> = Record<string, unknown>> = {
+  content: { type: "text"; text: string }[];
+  structuredContent: T;
+  isError?: boolean | undefined;
+};
+
+/**
+ * Formats a JSON object as an MCP tool result with both `content` text and `structuredContent`.
+ */
+export function jsonToolResult<T extends Record<string, unknown>>(
+  data: T,
+  isError: boolean = false,
+): JsonToolResult<T> {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+    structuredContent: data,
+    ...(isError ? { isError: true } : {}),
+  };
 }
 
 /**
@@ -175,22 +201,93 @@ export function resolveWorkspacePath(inputPath: string): string {
   return candidate;
 }
 
-export function resolveSourceOrWorkspaceFile(source: string): string {
+/**
+ * Options controlling inline detection and missing-file handling in {@link resolveSourceOrWorkspaceFile}.
+ */
+export interface ResolveSourceOrWorkspaceFileOptions {
+  /** Additional predicate (applied to trimmed `source`) to treat single-line strings as inline content. */
+  isInline?: ((trimmed: string) => boolean) | undefined;
+  /** When matched against trimmed `source`, throws if the resolved workspace file does not exist. */
+  requireFileFor?: RegExp | ((trimmed: string) => boolean) | undefined;
+  /** Whether to trim `source` before resolving on disk (default: false). */
+  trimPath?: boolean | undefined;
+}
+
+/**
+ * Resolves `source` as either inline text or a workspace-relative/contained file path.
+ * Enforces workspace containment via {@link resolveWorkspacePath} and {@link isPathInsideRoot}.
+ */
+export function resolveSourceOrWorkspaceFile(source: string, options?: ResolveSourceOrWorkspaceFileOptions): string {
   if (!source || source.includes("\n") || source.trimStart().startsWith("<")) {
     return source;
   }
+  const trimmed = source.trim();
+  if (options?.isInline?.(trimmed)) {
+    return source;
+  }
+  const target = options?.trimPath ? trimmed : source;
   const tenantRoot = mcpWorkspaceRootStorage.getStore();
   const allowedRoot = findAllowedWorkspaceRoot();
   const baseDir = tenantRoot && tenantRoot.trim() !== "" ? allowedRoot : process.cwd();
-  const candidate = path.resolve(baseDir, source);
-  if ((path.isAbsolute(source) || source.includes("..")) && !isPathInsideRoot(allowedRoot, candidate)) {
+  const candidate = path.resolve(baseDir, target);
+  if ((path.isAbsolute(target) || target.includes("..")) && !isPathInsideRoot(allowedRoot, candidate)) {
     throw new Error(`Access denied: path '${source}' resolves outside workspace root.`);
   }
   if (fs.existsSync(candidate)) {
-    const safePath = resolveWorkspacePath(source);
+    const safePath = resolveWorkspacePath(target);
     return fs.readFileSync(safePath, "utf-8");
   }
+  if (options?.requireFileFor) {
+    const mustExist =
+      typeof options.requireFileFor === "function"
+        ? options.requireFileFor(trimmed)
+        : options.requireFileFor.test(trimmed);
+    if (mustExist) {
+      throw new Error(`File not found in workspace: '${source}'.`);
+    }
+  }
   return source;
+}
+
+/**
+ * Return type of `@modelscript/dsl`'s `createWasmParser` for the SysML v2 / KerML parser bundle.
+ */
+export type DslWasmParserBundle = Awaited<ReturnType<(typeof import("@modelscript/dsl"))["createWasmParser"]>>;
+
+let cachedSysmlWasmBundle: DslWasmParserBundle | null = null;
+let pendingSysmlWasmBundle: Promise<DslWasmParserBundle> | null = null;
+
+/**
+ * Lazily loads and memoizes the SysML v2 / KerML WASM GLR parser bundle.
+ */
+export async function getSysmlWasmBundle(): Promise<DslWasmParserBundle> {
+  if (cachedSysmlWasmBundle) return cachedSysmlWasmBundle;
+  if (!pendingSysmlWasmBundle) {
+    pendingSysmlWasmBundle = (async () => {
+      const { createWasmParser } = await import("@modelscript/dsl");
+      const req = createRequire(import.meta.url);
+      let wasmPath: string;
+      try {
+        wasmPath = req.resolve("@modelscript/sysml2/parser.tables.bin");
+      } catch {
+        const currentDir = path.dirname(fileURLToPath(import.meta.url));
+        const fallbackPath = path.resolve(currentDir, "../../../../languages/sysml2/dist/parser.tables.bin");
+        const candidates = [
+          fallbackPath,
+          path.resolve(currentDir, "../../../languages/sysml2/dist/parser.tables.bin"),
+          path.resolve(currentDir, "../../languages/sysml2/dist/parser.tables.bin"),
+        ];
+        wasmPath = candidates.find((p) => fs.existsSync(p)) ?? fallbackPath;
+      }
+      const bundle = await createWasmParser(wasmPath);
+      cachedSysmlWasmBundle = bundle;
+      return bundle;
+    })().catch((err) => {
+      pendingSysmlWasmBundle = null;
+      throw err;
+    });
+  }
+  return pendingSysmlWasmBundle;
 }
 
 /**
@@ -321,4 +418,21 @@ export function extractEquationsFromCst(context: Context | null | undefined, fla
     walk(root);
   } catch {}
   return equations;
+}
+
+/**
+ * Creates an isolated temporary directory under `os.tmpdir()` with the given prefix,
+ * executes `fn`, and always removes the temporary directory in a `finally` block.
+ */
+export async function withTempDirectory<T>(prefix: string, fn: (tempDir: string) => Promise<T>): Promise<T> {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  try {
+    return await fn(tempDir);
+  } finally {
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // Ignore best-effort temporary directory cleanup errors
+    }
+  }
 }

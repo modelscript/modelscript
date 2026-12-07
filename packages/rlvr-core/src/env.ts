@@ -13,6 +13,7 @@
 
 import { SandboxedRolloutExecutor, type RolloutExecutionReport, type SandboxContext } from "@modelscript/ml";
 import { evaluateScad, parseScadSource } from "@modelscript/scad";
+import { parseSpaceAnchorManifest, runMujocoRollout } from "@modelscript/simulate";
 import { parseSpice, solveOp, solveTran } from "@modelscript/spice";
 import { getRlvrEnvSpec } from "./catalog.js";
 import { compileModelicaFiles, simulateModelicaArena } from "./modelica-bridge.js";
@@ -614,6 +615,22 @@ export class RlvrEnvironment {
       }
     }
 
+    if (dialect === "mjcf" || dialect === "mujoco") {
+      const hasRoot = /<mujoco\b[^>]*>[\s\S]*<\/mujoco>/i.test(entry.content);
+      const hasWorldbody = /<worldbody\b[^>]*>[\s\S]*<\/worldbody>/i.test(entry.content);
+      const bodyOrGeom = /<(?:body|geom)\b/i.test(entry.content);
+      if (!hasRoot || !hasWorldbody || !bodyOrGeom) {
+        return [
+          {
+            severity: "error",
+            message: "Invalid MJCF XML: requires <mujoco>, <worldbody>, and at least one <body> or <geom>.",
+            path: pathToCheck,
+          },
+        ];
+      }
+      return [];
+    }
+
     return [];
   }
 
@@ -739,6 +756,46 @@ export class RlvrEnvironment {
           states: ["totalGenMw", "totalLoadMw"],
           steps: 1,
           finalValues: { totalGenMw: totalGen, totalLoadMw: totalLoad },
+        },
+      };
+    }
+
+    if (dialect === "mjcf" || dialect === "mujoco") {
+      const entry = this.publicFileMap.get(this.spec.entryFile)?.content ?? "";
+      const anchorRaw = this.publicFileMap.get("space.anchor.json")?.content;
+      const spaceAnchor = anchorRaw ? parseSpaceAnchorManifest(anchorRaw) : this.spec.spaceAnchor;
+      const kpMatch = /\bkp\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(entry);
+      const kdMatch = /\b(?:kv|kd)\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(entry);
+      const kp = kpMatch ? Number.parseFloat(kpMatch[1] ?? kpMatch[2] ?? "") : Number.NaN;
+      const kd = kdMatch ? Number.parseFloat(kdMatch[1] ?? kdMatch[2] ?? "") : Number.NaN;
+      const sim = await runMujocoRollout({
+        mjcfXml: entry,
+        spaceAnchor,
+        durationSec: options.options?.stopTime ?? this.spec.simulation?.stopTime ?? 1.0,
+        dt: options.options?.step ?? this.spec.simulation?.step ?? 0.005,
+        controller: {
+          kp: Number.isFinite(kp) ? kp : 20,
+          kd: Number.isFinite(kd) ? kd : 2.0,
+          torqueLimitNm: 40,
+        },
+      });
+      const lastRow = sim.y[sim.y.length - 1] ?? [];
+      const finalValues: Record<string, number> = {};
+      for (let i = 0; i < sim.states.length; i++) {
+        finalValues[sim.states[i]!] = Number((lastRow[i] ?? 0).toFixed(6));
+      }
+      return {
+        diagnostics: [],
+        simSummary: {
+          states: sim.states,
+          steps: sim.t.length,
+          finalValues,
+          metrics: {
+            backendUsed: sim.backendUsed,
+            peakContactForceN: Number(sim.peakContactForceN.toFixed(4)),
+            peakTorqueNm: Number(sim.peakTorqueNm.toFixed(4)),
+            minKeepOutDistanceM: Number(Math.min(999, sim.minKeepOutDistanceM).toFixed(4)),
+          },
         },
       };
     }

@@ -13,4 +13,6 @@ export const PRESET_BADGES: Record<string, PresetBadge> = {
   aerospace_cad: { label: "3D CAD & Aerospace", color: "#8b5cf6" },
   pharma_chem_bio: { label: "Pharma & Bio", color: "#ec4899" },
   med_radiology: { label: "Medical & Biomech", color: "#06b6d4" },
+  ai_dataset: { label: "AI Datasets & Corpus", color: "#a855f7" },
+  rlvr_benchmark: { label: "RLVR & Benchmarks", color: "#14b8a6" },
 };

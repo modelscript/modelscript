@@ -2,18 +2,12 @@
 /* global document, window */
 
 /**
- * Scenario: ModelScript Flagship Launch Video (3-Example Dark-Theme Showcase)
- *   1. Modelica Robotic Arm (RoboticArmMultiBody.mo):
- *      - Start at top of dark landing page -> smooth scroll to workbench -> close README bubble
- *      - Show clean schematic -> Inject fault & watch compiler catch it -> Reset Clean (4-Gate Pass)
- *      - Run Simulation -> 3D Animation -> Return to Simulation, run Parameter Sweep, select tcpY + Bands (verification tubes)
- *      - Return to 3D and orbit translucent Path Tubes
- *   2. Polyglot Digital Thread — Synthetic Syrian 400/230 kV Grid (PSS/E + SysML v2 + Live Markdown Report):
- *      - Switch to SyriaBadiaSolarIbr / SyriaGrid400kV.raw (synthetic grid) -> show diagram & power flow
- *      - Switch to SyriaReconstructionStudy.sysml (SysML v2 formal requirements)
- *      - Switch to ReconstructionReport.md (live interpolated Markdown study report)
- *   3. KiCad PCB & 3D PCBA View (Retro64_Mainboard.kicad_pcb):
- *      - Switch to KiCad -> inspect 2D PCB layout -> switch to 3D view & orbit board
+ * Scenario: ModelScript Flagship Launch Video (Democratized Physical AI — 5-Scene Linear/Arc Showcase)
+ *   1. cleanroom-wasm: 174 Formats & 93 Clean-Room Stdlibs in zero-install browser WASM (RoboticArmMultiBody.mo)
+ *   2. anti-hack-rlvr: Block AI equation reward hacks (<5ms WASM GLR + CST span jump + Fix with Agent -> 4/4 Gates 1.00)
+ *   3. zonotope-3d-proofs: Formal Zonotope reachability envelope (tcpY Bands) -> 3D Swept Path Tubes collision clearance
+ *   4. polyglot-nelson-oppen: Merkle CSTs + TGG + 22 Nelson-Oppen theory oracles (SyriaGrid400kV.raw <-> SysML v2 <-> Report)
+ *   5. democratized-flywheel: Open Commons Catalog & RLVR Datasets (Universities) + 100k Air-Gapped HPC Sweeps (Sovereign Labs)
  */
 
 /**
@@ -57,6 +51,113 @@ async function setCursorVisible(page, visible) {
 }
 
 /**
+ * Isolates a target root element (`#polyglot-sandbox` or `#showcase`) by hiding
+ * existing sibling page chrome along its ancestor chain up to `document.body`,
+ * while leaving future body-appended portals/dialogs completely untouched.
+ *
+ * @param {import("playwright").Page} page
+ * @param {string} targetId
+ */
+async function isolateStageElement(page, targetId) {
+  await page
+    .evaluate((id) => {
+      let cur = document.getElementById(id);
+      while (cur && cur !== document.body) {
+        const parent = cur.parentElement;
+        if (parent) {
+          for (const sib of Array.from(parent.children)) {
+            if (
+              sib !== cur &&
+              sib.id !== "ms-automation-cursor-layer" &&
+              sib.tagName !== "STYLE" &&
+              sib.tagName !== "SCRIPT"
+            ) {
+              /** @type {HTMLElement} */ (sib).style.display = "none";
+            }
+          }
+        }
+        cur = parent;
+      }
+    }, targetId)
+    .catch(() => {});
+}
+
+/**
+ * Injects clean full-bleed studio framing on the homepage so `.sandbox-card--hero`
+ * fills 1920x1080 edge-to-edge without VitePress marketing navbars or footer cards.
+ *
+ * @param {import("playwright").Page} page
+ */
+async function enableFullBleedWorkbenchStage(page) {
+  await isolateStageElement(page, "polyglot-sandbox");
+  await page
+    .evaluate(() => {
+      if (!document.getElementById("ms-studio-fullbleed")) {
+        const style = document.createElement("style");
+        style.id = "ms-studio-fullbleed";
+        style.textContent = `
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #0d1117 !important;
+            overflow: hidden !important;
+          }
+          .VPNav, .VPLocalNav, .VPFooter, .VPSkipLink,
+          .sbs-poster, .sbs-try-anchor, .sb-hero-meta {
+            display: none !important;
+          }
+          .VPContent, .VPHome {
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          #polyglot-sandbox, #polyglot-sandbox .sbs-live {
+            margin: 0 !important;
+            padding: 0 !important;
+            max-width: 100vw !important;
+            width: 100vw !important;
+            height: 100vh !important;
+          }
+          .sandbox-card--hero {
+            --sb-stage-height: calc(100vh - 54px) !important;
+            margin: 0 !important;
+            max-width: 100vw !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            border-radius: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+          }
+          [data-testid="markdown-report-panel"] table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 14px 0 20px;
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            border-radius: 10px;
+            overflow: hidden;
+            background: rgba(15, 23, 42, 0.45);
+          }
+          [data-testid="markdown-report-panel"] th {
+            background: rgba(30, 41, 59, 0.78);
+            color: #e2e8f0;
+            font-weight: 700;
+            text-align: left;
+            padding: 10px 14px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+          }
+          [data-testid="markdown-report-panel"] td {
+            padding: 9px 14px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+          }
+        `;
+        document.head.appendChild(style);
+      }
+      window.scrollTo(0, 0);
+      window.dispatchEvent(new Event("resize"));
+    })
+    .catch(() => {});
+}
+
+/**
  * Switches the sandbox language via the toolbar language dropdown.
  *
  * @param {import("playwright").Page} page
@@ -66,63 +167,53 @@ async function setCursorVisible(page, visible) {
  * @param {RegExp} optionPattern
  */
 async function switchSandboxLanguage(page, sandboxCard, actor, query, optionPattern) {
-  await page
-    .evaluate(() => {
-      document.querySelectorAll(".editor-landing-cta, .editor-landing-cta *").forEach((el) => {
-        if (el && "style" in el) {
-          /** @type {{ style: { pointerEvents: string } }} */ (el).style.pointerEvents = "none";
-        }
-      });
-    })
-    .catch(() => {});
-
   const langTrigger = sandboxCard.locator('button[aria-label="Select engineering language"]').first();
   await langTrigger.waitFor({ state: "visible", timeout: 20_000 });
-  await actor.clickLocator(langTrigger, { hoverPauseMs: 160, afterPauseMs: 350 });
+  await langTrigger.click({ force: true }).catch(() => {});
 
   const filterInput = sandboxCard.locator('input[aria-label="Filter languages"]').first();
-  const openedFirstTry = await filterInput
-    .waitFor({ state: "visible", timeout: 2000 })
+  const opened = await filterInput
+    .waitFor({ state: "visible", timeout: 3000 })
     .then(() => true)
     .catch(() => false);
-  if (!openedFirstTry) {
+  if (!opened) {
     await langTrigger.click({ force: true }).catch(() => {});
   }
   await filterInput.waitFor({ state: "visible", timeout: 10_000 });
   await filterInput.fill(query);
-  await actor.pause(350);
+  await actor.pause(300);
 
   const option = sandboxCard
     .locator('[role="listbox"][aria-label="Engineering languages"] [role="option"]')
     .filter({ hasText: optionPattern })
     .first();
   await option.waitFor({ state: "visible", timeout: 10_000 });
-  await actor.clickLocator(option, { hoverPauseMs: 160, afterPauseMs: 500 });
+  await option.click({ force: true }).catch(() => {});
 
-  // Wait for language switch loading modal to clear
   await page
     .waitForFunction(() => !document.querySelector(".sandbox-card--hero .sb-lang-switch-modal"), { timeout: 30_000 })
     .catch(() => {});
-  await actor.pause(700);
+  await actor.pause(600);
 
   const readmeClose = sandboxCard.locator('[data-testid="readme-bubble-close"]').first();
   if (await readmeClose.isVisible().catch(() => false)) {
-    await actor.clickLocator(readmeClose, { hoverPauseMs: 120, afterPauseMs: 300 });
+    await readmeClose.click().catch(() => {});
   }
 }
 
 /** @type {import("../../lib/registry.mjs").AutomationScenario} */
 export default {
   id: "launch-video",
-  name: "ModelScript Launch Video — 3-Example Digital Thread, Formal Verification & 3D",
+  name: "ModelScript — Democratizing Physical AI Across 174 Engineering Formats",
   description:
-    "Coordinated launch video showing Modelica Robotic Arm (fault injection, tcpY verification tubes, 3D path tubes), Synthetic Syrian 400kV Grid (PSS/E + SysML v2 + Markdown report), and KiCad 3D PCB.",
+    "Linear/Arc-inspired flagship launch showcase: 174 clean-room WASM formats, anti-hack RLVR diagnostics, Zonotope & 3D path tubes, Merkle/TGG/Nelson-Oppen verification, and Open Commons + Air-Gapped Sovereign HPC sweeps.",
   defaultUrl: "http://localhost:4180/",
   defaultTheme: "dark",
 
   async run({ page, actor, url, log }) {
-    log("Loading ModelScript landing page in dark mode...");
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    const baseUrl = url.replace(/\/+$/, "");
+    log("Loading ModelScript Studio workbench in dark mode...");
+    await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page
       .evaluate(() => {
         document.documentElement.classList.add("dark");
@@ -137,8 +228,13 @@ export default {
 
     const sandboxCard = page.locator(".sandbox-card--hero").first();
     const readmeBubbleClose = sandboxCard.locator('[data-testid="readme-bubble-close"]').first();
+    const viewTablist = sandboxCard.locator('[role="tablist"][aria-label="Workbench view"]');
+    const diagramTab = viewTablist.getByRole("tab", { name: /^Diagram$/i });
+    const codeTab = viewTablist.getByRole("tab", { name: /^Code$/i });
+    const simulationTab = viewTablist.getByRole("tab", { name: /^Simulation$/i });
+    const threeDTab = viewTablist.getByRole("tab", { name: /^3D$/i });
 
-    // Warm up embedded WASM playground & diagram behind a cutSpan so Hero/Editor open with zero loading bars or README overlap
+    // Warm up WASM workbench & switch to full-bleed studio stage behind cutSpan
     await actor.cutSpan("page-warmup", async () => {
       await sandboxCard.waitFor({ state: "visible", timeout: 60_000 });
       await page.waitForSelector(".sb-toolbar", { timeout: 60_000 });
@@ -156,216 +252,85 @@ export default {
           { timeout: 35_000 },
         )
         .catch(() => {});
-      await actor.pause(400);
-      if (await readmeBubbleClose.isVisible().catch(() => false)) {
-        await readmeBubbleClose.click().catch(() => {});
-      }
-      await actor.pause(300);
-      if (await readmeBubbleClose.isVisible().catch(() => false)) {
-        await readmeBubbleClose.click().catch(() => {});
-      }
-      // Inject clean report table & metric badge typography polish + hide decorative hero arrow callouts
-      await page
-        .evaluate(() => {
-          if (!document.getElementById("ms-studio-report-polish")) {
-            const style = document.createElement("style");
-            style.id = "ms-studio-report-polish";
-            style.textContent = `
-              [data-testid="markdown-report-panel"] table {
-                width: 100%;
-                border-collapse: collapse;
-                margin: 14px 0 20px;
-                border: 1px solid rgba(148, 163, 184, 0.22);
-                border-radius: 10px;
-                overflow: hidden;
-                background: rgba(15, 23, 42, 0.45);
-              }
-              [data-testid="markdown-report-panel"] th {
-                background: rgba(30, 41, 59, 0.78);
-                color: #e2e8f0;
-                font-weight: 700;
-                text-align: left;
-                padding: 10px 14px;
-                border-bottom: 1px solid rgba(148, 163, 184, 0.24);
-              }
-              [data-testid="markdown-report-panel"] td {
-                padding: 9px 14px;
-                border-bottom: 1px solid rgba(148, 163, 184, 0.12);
-              }
-              [data-testid="markdown-report-panel"] tr:nth-child(even) td {
-                background: rgba(30, 41, 59, 0.24);
-              }
-            `;
-            document.head.appendChild(style);
-          }
-          const nodes = Array.from(document.querySelectorAll("div, span, p, svg"));
-          for (const node of nodes) {
-            const txt = (node.textContent ?? "").trim();
-            if (/^(Try me live\s*right here!|Zero-install\s*Editor & Studio!)$/i.test(txt)) {
-              const target =
-                node.parentElement && (node.parentElement.textContent ?? "").trim().length < 80
-                  ? node.parentElement
-                  : node;
-              if (target && "style" in target) {
-                target.style.display = "none";
-              }
-            }
-          }
-          window.scrollTo(0, 0);
-        })
-        .catch(() => {});
-      await setCursorVisible(page, false);
+
+      await enableFullBleedWorkbenchStage(page);
       await actor.pause(450);
-    });
 
-    actor.scene("hero", {
-      label: "Hero Landing Page",
-      narration:
-        "How do we trust a model an AI wrote? You compile, lint, formally verify, and simulate it on every change.",
-    });
-    await setCursorVisible(page, false);
-    await actor.pause(5200);
-
-    actor.scene("frame-editor", {
-      label: "Embedded Verification Workbench",
-      narration: "Every engineering language runs client-side in WebAssembly—right inside a browser tab.",
-    });
-    await setCursorVisible(page, true);
-    await actor.primeCursor(960, 240);
-    await actor.smoothScrollToLocator(sandboxCard, { topOffset: 108, durationMs: 1100 });
-    await actor.pause(1800);
-
-    // Early showcase: Package Registry + Add Component search & catalog browsing
-    actor.scene("package-registry", {
-      label: "Content-Addressable Package Registry",
-      narration:
-        "Pull verified Modelica libraries, SPICE parts, and grid components straight from the Ed25519 package registry inside the editor.",
-    });
-    const addCompBtn = sandboxCard.getByRole("button", { name: /Add Component/i }).first();
-    const addCompReady = await addCompBtn
-      .waitFor({ state: "visible", timeout: 8000 })
-      .then(() => true)
-      .catch(() => false);
-    if (addCompReady) {
-      log("Opening Add Component registry modal...");
-      await actor.clickLocator(addCompBtn, { hoverPauseMs: 120, afterPauseMs: 400 });
-      const modalSearch = page.locator('[role="dialog"] input[type="text"]').first();
-      if (
-        await modalSearch
-          .waitFor({ state: "visible", timeout: 8000 })
-          .then(() => true)
-          .catch(() => false)
-      ) {
-        await modalSearch.fill("Motor");
-        await actor.pause(750);
-        await modalSearch.fill("");
-        await actor.pause(400);
-        // Smoothly scroll the catalog grid to show many registry components
-        await page
-          .evaluate(() => {
-            const dlg = document.querySelector('[role="dialog"]');
-            if (!dlg) return;
-            const scrollers = Array.from(dlg.querySelectorAll("div")).filter(
-              (el) => el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 160,
-            );
-            scrollers[0]?.scrollBy({ top: 360, behavior: "smooth" });
-          })
-          .catch(() => {});
-        await actor.pause(900);
-        await page
-          .evaluate(() => {
-            const dlg = document.querySelector('[role="dialog"]');
-            if (!dlg) return;
-            const scrollers = Array.from(dlg.querySelectorAll("div")).filter(
-              (el) => el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 160,
-            );
-            scrollers[0]?.scrollBy({ top: 440, behavior: "smooth" });
-          })
-          .catch(() => {});
-        await actor.pause(1200);
-      }
-      const closeCompBtn = page.locator('button[aria-label="Close Add Component"]').first();
-      if (await closeCompBtn.isVisible().catch(() => false)) {
-        await actor.clickLocator(closeCompBtn, { hoverPauseMs: 100, afterPauseMs: 250 });
-      } else {
-        await page.keyboard.press("Escape").catch(() => {});
-      }
-    } else {
-      await actor.pause(3200);
-    }
-
-    // Ensure README is closed and reveal clean MultiBody schematic
-    actor.scene("close-readme-diagram", {
-      label: "Robotic Arm Schematic",
-      narration: "Open our 3-DOF robotic packing cell to inspect the MultiBody schematic and PID loops.",
-    });
-    const viewTablist = sandboxCard.locator('[role="tablist"][aria-label="Workbench view"]');
-    const diagramTab = viewTablist.getByRole("tab", { name: /^Diagram$/i });
-    const codeTab = viewTablist.getByRole("tab", { name: /^Code$/i });
-    const simulationTab = viewTablist.getByRole("tab", { name: /^Simulation$/i });
-    const threeDTab = viewTablist.getByRole("tab", { name: /^3D$/i });
-
-    await actor.cutSpan("diagram-ready", async () => {
       if (await readmeBubbleClose.isVisible().catch(() => false)) {
-        log("Closing README bubble immediately to reveal diagram...");
         await readmeBubbleClose.click().catch(() => {});
-        await actor.pause(200);
+        await actor.pause(250);
       }
-      await simulationTab.waitFor({ state: "visible", timeout: 60_000 });
-      await threeDTab.waitFor({ state: "visible", timeout: 60_000 });
       if (
         (await diagramTab.isVisible().catch(() => false)) &&
         (await diagramTab.getAttribute("aria-selected")) !== "true"
       ) {
         await diagramTab.click().catch(() => {});
       }
-      await page
-        .waitForFunction(
-          () => {
-            const card = document.querySelector(".sandbox-card--hero");
-            if (!card) return false;
-            return !/Loading Modelica|Rendering diagram/i.test(card.textContent ?? "");
-          },
-          { timeout: 20_000 },
-        )
-        .catch(() => {});
-      await actor.pause(300);
+      await actor.pause(450);
+      await setCursorVisible(page, true);
+      await actor.primeCursor(980, 420);
     });
 
-    const cardBox = await sandboxCard.boundingBox();
-    if (cardBox) {
-      await actor.moveTo(cardBox.x + cardBox.width * 0.56, cardBox.y + cardBox.height * 0.52, { durationMs: 1100 });
-      await actor.pause(3400);
-    } else {
-      await actor.pause(3800);
+    // -------------------------------------------------------------------------
+    // Scene 1: cleanroom-wasm (174 Formats & 93 Clean-Room Stdlibs in Browser WASM)
+    // -------------------------------------------------------------------------
+    actor.scene("cleanroom-wasm", {
+      label: "174 Formats & 93 Clean-Room Stdlibs in WASM",
+    });
+    await actor.pause(950);
+
+    const langTrigger = sandboxCard.locator('button[aria-label="Select engineering language"]').first();
+    if (await langTrigger.isVisible().catch(() => false)) {
+      await actor.clickLocator(langTrigger, { hoverPauseMs: 140, afterPauseMs: 380 });
+      const filterInput = sandboxCard.locator('input[aria-label="Filter languages"]').first();
+      if (
+        await filterInput
+          .waitFor({ state: "visible", timeout: 3500 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        await filterInput.fill("PSS/E");
+        await actor.pause(700);
+        await filterInput.fill("SysML");
+        await actor.pause(700);
+        await filterInput.fill("");
+        await actor.pause(850);
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await actor.pause(250);
     }
 
-    // Switch to Code & demonstrate live Fault Injection -> click diagnostic to scroll to fault line -> Fix with Agent
-    actor.scene("fault-inject", {
-      label: "Live Fault Injection & Quick Fix",
-      narration:
-        "Inject a structural fault—click the diagnostic to jump straight to the offending equation, then repair all four formal gates automatically.",
+    await actor.moveTo(960, 500, { durationMs: 850 });
+    await actor.pause(1500);
+
+    // -------------------------------------------------------------------------
+    // Scene 2: anti-hack-rlvr (Block AI Reward Hacks -> CST Span -> 4-Gate 1.00)
+    // -------------------------------------------------------------------------
+    await actor.cutSpan("code-tab-prep", async () => {
+      await codeTab.click().catch(() => {});
+      await sandboxCard
+        .locator(".monaco-editor .view-line")
+        .first()
+        .waitFor({ state: "visible", timeout: 8000 })
+        .catch(() => {});
+      await actor.pause(350);
     });
-    await setCursorVisible(page, true);
-    await actor.clickLocator(codeTab, { hoverPauseMs: 120, afterPauseMs: 350 });
+
+    actor.scene("anti-hack-rlvr", {
+      label: "Block AI Reward Hacks (<5ms 4-Gate Verifier)",
+    });
 
     const faultTrigger = sandboxCard.locator("button.sb-fault-trigger").first();
     const faultMenu = sandboxCard.locator('[role="menu"][aria-label="Inject stackable faults"]').first();
     if (await faultTrigger.isVisible({ timeout: 5000 }).catch(() => false)) {
-      log("Opening Inject fault menu...");
-      await actor.clickLocator(faultTrigger, { hoverPauseMs: 120, afterPauseMs: 280 });
-
+      log("Injecting reward-hack / structural contradiction fault...");
+      await actor.clickLocator(faultTrigger, { hoverPauseMs: 110, afterPauseMs: 240 });
       const firstFaultOption = faultMenu.locator('button[role="menuitemcheckbox"].sb-fault-option').first();
       if (await firstFaultOption.isVisible().catch(() => false)) {
-        log("Injecting fault into RoboticArmMultiBody.mo...");
-        await actor.clickLocator(firstFaultOption, { hoverPauseMs: 140, afterPauseMs: 220 });
+        await actor.clickLocator(firstFaultOption, { hoverPauseMs: 120, afterPauseMs: 200 });
         await page.keyboard.press("Escape").catch(() => {});
-        await actor.pause(150);
-        if (await faultMenu.isVisible().catch(() => false)) {
-          await actor.clickLocator(faultTrigger, { hoverPauseMs: 80, afterPauseMs: 180 });
-        }
+        await actor.pause(160);
 
-        // Click the M7101/M7803 diagnostic item so Monaco scrolls right to the injected equation line
         const diagItem = sandboxCard.locator(".sb-diag-item").first();
         if (
           await diagItem
@@ -373,12 +338,10 @@ export default {
             .then(() => true)
             .catch(() => false)
         ) {
-          log("Clicking diagnostic to scroll editor directly to fault line...");
-          await actor.clickLocator(diagItem, { hoverPauseMs: 140, afterPauseMs: 300 });
+          await actor.clickLocator(diagItem, { hoverPauseMs: 130, afterPauseMs: 280 });
         }
-        await actor.pause(1600);
+        await actor.pause(1350);
 
-        // Repair genuinely via closed-loop Fix with Agent (skipping inline disable-lint suppression)
         const agentFixBtn = sandboxCard.locator("button.sb-agent-fix-btn").first();
         if (
           await agentFixBtn
@@ -386,8 +349,8 @@ export default {
             .then(() => true)
             .catch(() => false)
         ) {
-          log("Clicking Fix with Agent to patch injected fault from CST span...");
-          await actor.clickLocator(agentFixBtn, { hoverPauseMs: 160, afterPauseMs: 400 });
+          log("Applying targeted CST repair via Fix with Agent...");
+          await actor.clickLocator(agentFixBtn, { hoverPauseMs: 140, afterPauseMs: 360 });
         }
         await sandboxCard
           .locator('[data-testid="verifier-clean-gates"]')
@@ -396,21 +359,22 @@ export default {
           .catch(() => {});
       }
     }
+    await actor.pause(1900);
 
-    // Hold briefly showing all 4 gates green (PASS) after agent repair, then collapse verifier drawer
-    await actor.pause(1400);
+    // -------------------------------------------------------------------------
+    // Scene 3: zonotope-3d-proofs (Formal Zonotope tcpY Envelope -> 3D Path Tubes)
+    // -------------------------------------------------------------------------
     const collapseVerifierBtn = sandboxCard.locator('[aria-label="Collapse Verifier drawer"]').first();
-    if (await collapseVerifierBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-      await actor.clickLocator(collapseVerifierBtn, { hoverPauseMs: 100, afterPauseMs: 220 });
-    }
-
-    // Transition to Simulation inside cutSpan so `simulate` opens directly on the solved DAE plot
-    await actor.cutSpan("sim-plot-render", async () => {
+    await actor.cutSpan("zonotope-verify-prep", async () => {
+      if (await collapseVerifierBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await collapseVerifierBtn.click().catch(() => {});
+        await actor.pause(180);
+      }
       await simulationTab.click().catch(() => {});
       await actor.pause(250);
-      const runSimButton = sandboxCard.getByRole("button", { name: /^Run Simulation$/i }).first();
-      if (await runSimButton.isVisible({ timeout: 1800 }).catch(() => false)) {
-        await runSimButton.click().catch(() => {});
+      const runSimBtn = sandboxCard.getByRole("button", { name: /^Run Simulation$/i }).first();
+      if (await runSimBtn.isVisible({ timeout: 1800 }).catch(() => false)) {
+        await runSimBtn.click().catch(() => {});
       }
       await page
         .waitForFunction(
@@ -418,445 +382,266 @@ export default {
             const card = document.querySelector(".sandbox-card--hero");
             if (!card) return false;
             const charts = card.querySelectorAll(".recharts-surface, svg.recharts-surface, canvas");
-            for (const el of charts) {
-              const rect = el.getBoundingClientRect();
-              if (rect.width >= 260 && rect.height >= 160) return true;
-            }
-            return false;
+            return Array.from(charts).some((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width >= 260 && r.height >= 160;
+            });
           },
-          { timeout: 60_000 },
+          { timeout: 45_000 },
         )
         .catch(() => {});
+      const verifyModeBtn = sandboxCard.locator('button[title="Formal set-based reachability verification"]').first();
+      if (
+        await verifyModeBtn
+          .waitFor({ state: "visible", timeout: 20_000 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        await verifyModeBtn.click().catch(() => {});
+        await actor.pause(220);
+      }
+      const verifySetBtn = sandboxCard.getByRole("button", { name: /^Verify Set$/i }).first();
+      if (
+        await verifySetBtn
+          .waitFor({ state: "visible", timeout: 8000 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        await verifySetBtn.click().catch(() => {});
+        await page
+          .waitForFunction(
+            () => {
+              const card = document.querySelector(".sandbox-card--hero");
+              if (!card) return true;
+              const btns = Array.from(card.querySelectorAll("button"));
+              return !btns.some((b) => /Verifying|Sweeping|Simulating|Sampling/i.test(b.textContent ?? ""));
+            },
+            { timeout: 45_000 },
+          )
+          .catch(() => {});
+      }
+      const ensembleControls = sandboxCard.locator('[data-testid="ensemble-toolbar-controls"]').first();
+      if (
+        await ensembleControls
+          .waitFor({ state: "visible", timeout: 12_000 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        const bandsBtn = ensembleControls.getByRole("button", { name: /^Bands$/i }).first();
+        if (await bandsBtn.isVisible().catch(() => false)) {
+          await bandsBtn.click().catch(() => {});
+        }
+      }
+      const varTree = sandboxCard.locator('[aria-label="Plot variables"]').first();
+      if (await varTree.isVisible().catch(() => false)) {
+        const tcpYRow = varTree
+          .locator('[role="treeitem"]')
+          .filter({ hasText: /^tcpY$/ })
+          .first();
+        if (await tcpYRow.isVisible().catch(() => false)) {
+          const cb = tcpYRow.locator('input[type="checkbox"]').first();
+          if (!(await cb.isChecked().catch(() => false))) {
+            await cb.click().catch(() => {});
+          }
+        }
+        const hideBoxes = varTree.locator('input[type="checkbox"][aria-label="Hide variable"]');
+        for (let i = 0; i < 6; i++) {
+          const countNow = await hideBoxes.count().catch(() => 0);
+          let hidOne = false;
+          for (let j = 0; j < countNow; j++) {
+            const cb = hideBoxes.nth(j);
+            const txt = await cb
+              .locator("xpath=ancestor::*[@role='treeitem'][1]")
+              .textContent()
+              .catch(() => "");
+            if (txt && txt.trim() !== "tcpY") {
+              await cb.click().catch(() => {});
+              hidOne = true;
+              break;
+            }
+          }
+          if (!hidOne) break;
+        }
+      }
       await setCursorVisible(page, false);
-      await actor.pause(550);
+      await actor.pause(450);
     });
 
-    // Run Simulation & inspect single trajectory (cursor hidden cleanly)
-    actor.scene("simulate", {
-      label: "DAE Simulation",
-      narration: "Solve the continuous DAE system directly in WebAssembly.",
+    actor.scene("zonotope-3d-proofs", {
+      label: "Zonotope Envelopes & 3D Swept Path Tubes",
     });
-    await actor.pause(3200);
+    await actor.pause(3100);
 
-    // Transition to 3D inside cutSpan with full Three.js mesh warmup so Frame 1 shows the robot
     const canvas3d = sandboxCard.locator("canvas:not(.ms-canvas2d-layer)").locator("visible=true").first();
-    await actor.cutSpan("3d-init", async () => {
+    await actor.cutSpan("3d-tubes-warmup", async () => {
       await threeDTab.click().catch(() => {});
       await waitFor3dCanvas(sandboxCard, canvas3d, 45_000);
+      const pathTubesBtn = sandboxCard.getByRole("button", { name: /Path Tubes/i }).first();
+      if (
+        await pathTubesBtn
+          .waitFor({ state: "visible", timeout: 15_000 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        if ((await pathTubesBtn.getAttribute("aria-pressed")) !== "true") {
+          await pathTubesBtn.click().catch(() => {});
+        }
+      }
       await setCursorVisible(page, true);
-      await actor.pause(1550);
+      await actor.pause(1500);
     });
-
-    // Show 3D animation
-    actor.scene("view-3d", {
-      label: "3D Multi-Body Animation",
-      narration: "Visualize the live actuated robotic packing cell in hardware WebGL.",
-    });
-    await actor.pause(1000);
 
     const canvasBox = await canvas3d.boundingBox();
     if (canvasBox) {
       const cx = canvasBox.x + canvasBox.width * 0.52;
       const cy = canvasBox.y + canvasBox.height * 0.52;
-      await actor.drag(cx - 95, cy, cx + 115, cy - 28, { durationMs: 1000 });
-      await actor.pause(1400);
+      await actor.drag(cx - 115, cy + 12, cx + 135, cy - 30, { durationMs: 1600 });
+      await setCursorVisible(page, false);
+      await actor.pause(1900);
     } else {
-      await actor.pause(1800);
+      await actor.pause(3400);
     }
 
-    // Return to Simulation -> Verify Mode (Zonotope Formal Reachability) + Bands + tcpY!
-    actor.scene("verification-tubes", {
-      label: "Formal Verification Tubes (tcpY)",
-      narration: "Switch to Verify mode for formal zonotope reachability, enable Bands, and isolate tcpY.",
-    });
-    const verifyModeBtn = sandboxCard.locator('button[title="Formal set-based reachability verification"]').first();
-    const verifyVisible = await actor.cutSpan("sim-return-init", async () => {
-      await simulationTab.click().catch(() => {});
-      const ok = await verifyModeBtn
-        .waitFor({ state: "visible", timeout: 25_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (ok) await actor.pause(250);
-      return ok;
-    });
-    if (verifyVisible) {
-      log("Switching simulation mode to Verify (Formal Zonotope Reachability)...");
-      await actor.clickLocator(verifyModeBtn, { hoverPauseMs: 90, afterPauseMs: 220 });
-
-      const verifySetBtn = sandboxCard.getByRole("button", { name: /^Verify Set$/i }).first();
-      const verifySetReady = await verifySetBtn
-        .waitFor({ state: "visible", timeout: 8000 })
-        .then(() => true)
-        .catch(() => false);
-      if (verifySetReady) {
-        log("Running Formal Zonotope Verification (Verify Set)...");
-        await actor.clickLocator(verifySetBtn, { hoverPauseMs: 90, afterPauseMs: 160 });
-        await actor.cutSpan("verify-run", async () => {
-          await page
-            .waitForFunction(
-              () => {
-                const card = document.querySelector(".sandbox-card--hero");
-                if (!card) return true;
-                const btns = Array.from(card.querySelectorAll("button"));
-                return !btns.some((b) => /Verifying|Sweeping|Simulating|Sampling/i.test(b.textContent ?? ""));
-              },
-              { timeout: 45_000 },
-            )
-            .catch(() => {});
-          await sandboxCard
-            .locator('[data-testid="ensemble-toolbar-controls"]')
-            .first()
-            .waitFor({ state: "visible", timeout: 15_000 })
-            .catch(() => {});
-          await actor.pause(350);
-        });
-      }
-    }
-
-    // Switch plot display to Bands for shaded verification tubes once ensemble controls render
-    const ensembleControls = sandboxCard.locator('[data-testid="ensemble-toolbar-controls"]').first();
-    const ensembleReady = await ensembleControls
-      .waitFor({ state: "visible", timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (ensembleReady) {
-      const bandsBtn = ensembleControls.getByRole("button", { name: /^Bands$/i }).first();
-      if (await bandsBtn.isVisible().catch(() => false)) {
-        log("Switching chart mode to Bands...");
-        await actor.clickLocator(bandsBtn, { hoverPauseMs: 80, afterPauseMs: 180 });
-      }
-    }
-
-    // Select tcpY in Plot variables and hide other wide-range signals so the tcpY tube fills the chart cleanly
-    const varTree = sandboxCard.locator('[aria-label="Plot variables"]').first();
-    const varTreeVisible = await varTree
-      .waitFor({ state: "visible", timeout: 8000 })
-      .then(() => true)
-      .catch(() => false);
-    if (varTreeVisible) {
-      const tcpYRow = varTree
-        .locator('[role="treeitem"]')
-        .filter({ hasText: /^tcpY$/ })
-        .first();
-      const tcpYVisible = await tcpYRow
-        .waitFor({ state: "visible", timeout: 5000 })
-        .then(() => true)
-        .catch(() => false);
-      if (tcpYVisible) {
-        const tcpYCheckbox = tcpYRow.locator('input[type="checkbox"]').first();
-        if (!(await tcpYCheckbox.isChecked().catch(() => false))) {
-          log("Selecting tcpY in Plot variables to show verification tube...");
-          await actor.clickLocator(tcpYCheckbox, { hoverPauseMs: 80, afterPauseMs: 180 });
-        }
-      }
-      // Hide other active signals (e.g. yawJoint.w) so tcpY [0.8m..1.4m] band scales cleanly
-      const hideBoxes = varTree.locator('input[type="checkbox"][aria-label="Hide variable"]');
-      const checkedCount = await hideBoxes.count().catch(() => 0);
-      for (let i = 0; i < Math.min(checkedCount, 5); i++) {
-        const countNow = await hideBoxes.count().catch(() => 0);
-        let clicked = false;
-        for (let j = 0; j < countNow; j++) {
-          const cb = hideBoxes.nth(j);
-          const itemText = await cb
-            .locator("xpath=ancestor::*[@role='treeitem'][1]")
-            .textContent()
-            .catch(() => "");
-          if (itemText && itemText.trim() !== "tcpY") {
-            await actor.clickLocator(cb, { hoverPauseMs: 70, afterPauseMs: 140 });
-            clicked = true;
-            break;
-          }
-        }
-        if (!clicked) break;
-      }
-    }
-    await actor.pause(1500);
-
-    // Transition to 3D Path Tubes inside cutSpan with full Three.js warmup so Frame 1 shows Path Tubes + Ghosts
-    await actor.cutSpan("3d-tubes-init", async () => {
-      await threeDTab.click().catch(() => {});
-      await waitFor3dCanvas(sandboxCard, canvas3d, 45_000);
-      const pathTubesBtn = sandboxCard.getByRole("button", { name: /Path Tubes/i }).first();
-      const pathTubesVisible = await pathTubesBtn
-        .waitFor({ state: "visible", timeout: 15_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (pathTubesVisible) {
-        const isPressed = (await pathTubesBtn.getAttribute("aria-pressed")) === "true";
-        if (!isPressed) {
-          log("Enabling 3D Path Tubes overlay...");
-          await pathTubesBtn.click().catch(() => {});
-        }
-      }
-      await actor.pause(1750);
-    });
-
-    // Orbit 3D Path Tubes
-    actor.scene("tubes-3d", {
-      label: "3D Swept Path Tubes",
-      narration: "Back in 3D, inspect the swept reachability tubes enclosing every robot trajectory.",
-    });
-    await actor.pause(1400);
-    if (canvasBox) {
-      const cx = canvasBox.x + canvasBox.width * 0.52;
-      const cy = canvasBox.y + canvasBox.height * 0.52;
-      await actor.drag(cx - 110, cy + 10, cx + 130, cy - 32, { durationMs: 1200 });
-      await actor.pause(2200);
-    } else {
-      await actor.pause(2400);
-    }
-
-    // Example 2: Polyglot Digital Thread — Synthetic Syrian 400/230 kV Grid (PSS/E + SysML v2 + Live Markdown Report)
-    actor.scene("syria-grid-psse", {
-      label: "Synthetic Syrian 400 kV Grid (PSS/E)",
-      narration:
-        "Next, a synthetic reconstruction model of Syria's 400 kilovolt grid, pairing PSS/E power flow with 50 hertz dynamics.",
-    });
-    await actor.cutSpan("psse-init", async () => {
+    // -------------------------------------------------------------------------
+    // Scene 4: polyglot-nelson-oppen (PSS/E <-> SysML v2 <-> Bound Study Report)
+    // -------------------------------------------------------------------------
+    await actor.cutSpan("polyglot-psse-prep", async () => {
       await switchSandboxLanguage(page, sandboxCard, actor, "PSCAD", /PSCAD/i);
       const psseTab = sandboxCard.locator(".sb-tab", { hasText: "SyriaGrid400kV.raw" }).first();
       if (await psseTab.isVisible({ timeout: 8000 }).catch(() => false)) {
-        log("Opening SyriaGrid400kV.raw...");
         await psseTab.click().catch(() => {});
-        await actor.pause(400);
+        await actor.pause(350);
       }
       if (await readmeBubbleClose.isVisible().catch(() => false)) {
         await readmeBubbleClose.click().catch(() => {});
-        await actor.pause(200);
       }
       if (await collapseVerifierBtn.isVisible().catch(() => false)) {
         await collapseVerifierBtn.click().catch(() => {});
-        await actor.pause(200);
       }
       if (await simulationTab.isVisible().catch(() => false)) {
         await simulationTab.click().catch(() => {});
       }
-      // Wait for PSS/E solver & chart surface to settle cleanly before cutting back in
-      const simChartReady = await page
+      await page
         .waitForFunction(
           () => {
             const card = document.querySelector(".sandbox-card--hero");
             if (!card) return false;
             if ((card.textContent ?? "").includes("Preparing simulation")) return false;
             const charts = card.querySelectorAll(".recharts-surface, svg.recharts-surface, canvas");
-            for (const el of charts) {
-              const rect = el.getBoundingClientRect();
-              if (rect.width >= 260 && rect.height >= 160) return true;
-            }
-            return false;
+            return Array.from(charts).some((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width >= 260 && r.height >= 160;
+            });
           },
           { timeout: 15_000 },
         )
-        .then(() => true)
-        .catch(() => false);
-      if (!simChartReady && (await diagramTab.isVisible().catch(() => false))) {
-        await diagramTab.click().catch(() => {});
-      }
-      await setCursorVisible(page, false);
-      await actor.pause(550);
+        .catch(() => {});
+      await setCursorVisible(page, true);
+      await actor.pause(500);
     });
-    await actor.pause(5600);
 
-    actor.scene("syria-grid-sysml", {
-      label: "SysML v2 Spec, Diagram & Inspector",
-      narration:
-        "Linked SysML v2 contracts unify source requirements, architecture diagrams, and inspector matrices in one workspace.",
+    actor.scene("polyglot-nelson-oppen", {
+      label: "Merkle CST + TGG + 22 Nelson-Oppen Oracles",
     });
+    await actor.pause(2400);
+
     const sysmlTab = sandboxCard.locator(".sb-tab", { hasText: "SyriaReconstructionStudy.sysml" }).first();
     const inspectorTab = viewTablist.getByRole("tab", { name: /^Inspector$/i }).first();
-    if (await sysmlTab.isVisible({ timeout: 8000 }).catch(() => false)) {
-      log("Opening SyriaReconstructionStudy.sysml (Code -> Diagram -> Inspector)...");
-      await actor.cutSpan("sysml-open", async () => {
-        await sysmlTab.click().catch(() => {});
-        await actor.pause(350);
-        if (await readmeBubbleClose.isVisible().catch(() => false)) {
-          await readmeBubbleClose.click().catch(() => {});
-          await actor.pause(150);
-        }
-        if (await codeTab.isVisible().catch(() => false)) {
-          await codeTab.click().catch(() => {});
-        }
-        await sandboxCard
-          .locator(".monaco-editor .view-line")
-          .first()
-          .waitFor({ state: "visible", timeout: 8000 })
-          .catch(() => {});
-        await setCursorVisible(page, true);
-        await actor.pause(450);
-      });
-      await actor.pause(1850);
+    if (await sysmlTab.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await actor.clickLocator(sysmlTab, { hoverPauseMs: 110, afterPauseMs: 320 });
       if (await diagramTab.isVisible().catch(() => false)) {
-        await actor.clickLocator(diagramTab, { hoverPauseMs: 100, afterPauseMs: 300 });
-        await actor.pause(1900);
+        await actor.clickLocator(diagramTab, { hoverPauseMs: 100, afterPauseMs: 280 });
+        await actor.pause(1650);
       }
       if (await inspectorTab.isVisible().catch(() => false)) {
-        await actor.clickLocator(inspectorTab, { hoverPauseMs: 100, afterPauseMs: 300 });
-        await actor.pause(1900);
-      }
-    }
-
-    actor.scene("syria-grid-report", {
-      label: "Live Markdown Study Report",
-      narration:
-        "A live Markdown report binds directly to both the SysML spec, the embedded schematic diagram, and converged PSS/E telemetry.",
-    });
-    const reportTab = sandboxCard.locator(".sb-tab", { hasText: "ReconstructionReport.md" }).first();
-    if (await reportTab.isVisible({ timeout: 8000 }).catch(() => false)) {
-      log("Opening ReconstructionReport.md...");
-      await actor.cutSpan("report-resolve", async () => {
-        // Leave Inspector mode first so switching to Markdown doesn't trigger the Inspector error boundary
-        if (await codeTab.isVisible().catch(() => false)) {
-          await codeTab.click().catch(() => {});
-          await actor.pause(150);
-        }
-        await reportTab.click().catch(() => {});
-        await actor.pause(200);
-        const previewTab = viewTablist.getByRole("tab", { name: /^Preview$/i }).first();
-        if (
-          (await previewTab.isVisible().catch(() => false)) &&
-          (await previewTab.getAttribute("aria-selected")) !== "true"
-        ) {
-          await previewTab.click().catch(() => {});
-        }
-        const retryViewBtn = sandboxCard.getByRole("button", { name: /^Retry$/i }).first();
-        if (await retryViewBtn.isVisible().catch(() => false)) {
-          await retryViewBtn.click().catch(() => {});
-        }
-        await sandboxCard
-          .locator('[data-testid="markdown-report-panel"]')
-          .first()
-          .waitFor({ state: "visible", timeout: 10_000 })
-          .catch(() => {});
-        await page
-          .waitForFunction(
-            () => {
-              const card = document.querySelector(".sandbox-card--hero");
-              if (!card) return true;
-              return !card.textContent?.includes("{{psse.converged}}");
-            },
-            { timeout: 12_000 },
-          )
-          .catch(() => {});
+        await actor.clickLocator(inspectorTab, { hoverPauseMs: 100, afterPauseMs: 280 });
         await setCursorVisible(page, false);
-        await actor.pause(450);
-      });
-      await actor.pause(1200);
-      // Scroll smoothly inside MarkdownReportPanel down to show the embedded SyriaGrid400kV diagram & Requirements Matrix
-      await page
-        .evaluate(() => {
-          const panel = document.querySelector('[data-testid="markdown-report-panel"]');
-          panel?.scrollBy({ top: 580, behavior: "smooth" });
-        })
-        .catch(() => {});
-      await actor.pause(2200);
-      await page
-        .evaluate(() => {
-          const panel = document.querySelector('[data-testid="markdown-report-panel"]');
-          panel?.scrollBy({ top: 560, behavior: "smooth" });
-        })
-        .catch(() => {});
-      await actor.pause(1600);
+        await actor.pause(2100);
+      }
+    } else {
+      await actor.pause(4200);
     }
 
-    // Example 2b: Polyglot Semantic Coordinator (Surgical Robot Harmonic Drive — TGG -> Merkle -> Nelson-Oppen)
-    actor.scene("semantic-coordinator", {
-      label: "Polyglot Nelson-Oppen Verification",
-      narration:
-        "In the multi-language coordinator, widening a STEP tolerance updates Merkle hashes and TGG links to flag an instant Nelson-Oppen conflict across all four domains.",
-    });
-    const coordTab = page.locator("#coord-tab-robotics-gdt-tolerance").first();
-    if (await coordTab.isVisible().catch(() => false)) {
-      await actor.cutSpan("coordinator-init", async () => {
-        await coordTab.scrollIntoViewIfNeeded().catch(() => {});
-        await coordTab.click().catch(() => {});
-        await setCursorVisible(page, true);
-        await actor.pause(600);
-      });
-      await actor.pause(1800);
-      const looseBtn = page.locator("button.preset-btn", { hasText: /Loosen STEP Bore Tolerance/i }).first();
-      if (await looseBtn.isVisible().catch(() => false)) {
-        await looseBtn.click().catch(() => {});
-        await actor.pause(2200);
+    // -------------------------------------------------------------------------
+    // Scene 5: democratized-flywheel (Open Commons Catalog + Sovereign HPC Sweeps)
+    // -------------------------------------------------------------------------
+    await actor.cutSpan("commons-prep", async () => {
+      await switchSandboxLanguage(page, sandboxCard, actor, "Modelica", /Modelica/i);
+      if (await diagramTab.isVisible().catch(() => false)) {
+        await diagramTab.click().catch(() => {});
       }
-      const nomBtn = page.locator("button.preset-btn", { hasText: /Nominal H7\/g6/i }).first();
-      if (await nomBtn.isVisible().catch(() => false)) {
-        await nomBtn.click().catch(() => {});
-        await actor.pause(1200);
-      }
-      await sandboxCard.scrollIntoViewIfNeeded().catch(() => {});
-      await actor.pause(400);
-    }
-
-    // Example 3: KiCad PCB & 3D Board View
-    actor.scene("kicad-pcb", {
-      label: "KiCad PCB Layout & Checks",
-      narration:
-        "Finally, switch to KiCad PCB to inspect copper traces and hardware design rules directly in WebAssembly.",
-    });
-    await actor.cutSpan("kicad-init", async () => {
-      await switchSandboxLanguage(page, sandboxCard, actor, "KiCad", /KiCad/i);
-      const kicadCodeTab = viewTablist.getByRole("tab", { name: /^Code$/i }).first();
-      if (await kicadCodeTab.isVisible().catch(() => false)) {
-        await kicadCodeTab.click().catch(() => {});
-      }
-      // Keep the DRC / Verifier drawer open so copper design rule gates are visible beside the KiCad layout
-      if (!(await collapseVerifierBtn.isVisible().catch(() => false))) {
-        const verifierToggle = sandboxCard.locator('[data-testid="sandbox-verifier-toggle"]').first();
-        if (await verifierToggle.isVisible().catch(() => false)) {
-          await verifierToggle.click().catch(() => {});
-        }
-      }
-      await page
-        .waitForFunction(
-          () => {
-            const card = document.querySelector(".sandbox-card--hero");
-            if (!card) return true;
-            const pill = card.querySelector('[data-testid="sandbox-verifier-toggle"]');
-            const txt = pill?.textContent ?? "";
-            return txt.includes("Live") && !txt.includes("Checking") && !txt.includes("Verifying");
-          },
-          { timeout: 30_000 },
-        )
-        .catch(() => {});
-      await setCursorVisible(page, false);
+      await setCursorVisible(page, true);
       await actor.pause(450);
     });
-    await actor.pause(4800);
 
-    actor.scene("kicad-3d", {
-      label: "KiCad 3D Board Assembly",
-      narration: "Switch to 3D mode to orbit the full printed circuit board assembly in WebGL.",
+    actor.scene("democratized-flywheel", {
+      label: "Open Commons & Air-Gapped Sovereign HPC",
     });
-    const kicad3dTab = viewTablist.getByRole("tab", { name: /^3D/i }).first();
-    const pcbCanvas3d = sandboxCard.locator("canvas:not(.ms-canvas2d-layer)").locator("visible=true").first();
-    await actor.cutSpan("kicad-3d-init", async () => {
-      // Ensure Verifier drawer is collapsed so KiCad 3D PCB fills the entire widescreen viewport
-      const verifierToggleBtn = sandboxCard.locator('[data-testid="sandbox-verifier-toggle"]').first();
-      if (await collapseVerifierBtn.isVisible().catch(() => false)) {
-        await collapseVerifierBtn.click().catch(() => {});
-      } else if ((await verifierToggleBtn.getAttribute("aria-pressed").catch(() => "false")) === "true") {
-        await verifierToggleBtn.click().catch(() => {});
-      }
-      await actor.pause(200);
-      await kicad3dTab.waitFor({ state: "visible", timeout: 20_000 });
-      await kicad3dTab.click().catch(() => {});
-      await waitFor3dCanvas(sandboxCard, pcbCanvas3d, 60_000);
-      await setCursorVisible(page, true);
-      await actor.pause(900);
-    });
-    await actor.pause(600);
 
-    const pcbBox = await pcbCanvas3d.boundingBox();
-    if (pcbBox) {
-      log("Orbiting KiCad 3D PCB assembly...");
-      const px = pcbBox.x + pcbBox.width * 0.52;
-      const py = pcbBox.y + pcbBox.height * 0.52;
-      await actor.drag(px - 110, py + 15, px + 135, py - 40, { durationMs: 1200 });
-      await actor.pause(2200);
+    const addCompBtn = sandboxCard.getByRole("button", { name: /Add Component/i }).first();
+    if (await addCompBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await actor.clickLocator(addCompBtn, { hoverPauseMs: 110, afterPauseMs: 350 });
+      await page
+        .evaluate(() => {
+          const dlg = document.querySelector('[role="dialog"]');
+          if (!dlg) return;
+          const scrollers = Array.from(dlg.querySelectorAll("div")).filter(
+            (el) => el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 160,
+          );
+          scrollers[0]?.scrollBy({ top: 340, behavior: "smooth" });
+        })
+        .catch(() => {});
+      await actor.pause(2100);
     } else {
-      await actor.pause(3400);
+      await actor.pause(2200);
     }
 
-    log("Recording complete.");
+    // Cut seamlessly to /enterprise#showcase for 100k-case Slurm HPC sweeps & Zero-Egress Appliance
+    await actor.cutSpan("enterprise-hpc-nav", async () => {
+      await page.goto(`${baseUrl}/enterprise.html`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      await isolateStageElement(page, "showcase");
+      await page
+        .evaluate(() => {
+          document.documentElement.classList.add("dark");
+          const style = document.createElement("style");
+          style.textContent = `
+            html, body {
+              background: #0d1117 !important;
+              overflow: hidden !important;
+            }
+            .VPNav, .VPLocalNav, .VPFooter, #roi {
+              display: none !important;
+            }
+            .VPContent, .VPHome {
+              padding: 0 !important;
+              margin: 0 !important;
+            }
+            #showcase, #showcase > section {
+              padding-top: 28px !important;
+              padding-bottom: 24px !important;
+              margin: 0 !important;
+            }
+          `;
+          document.head.appendChild(style);
+          window.scrollTo(0, 0);
+        })
+        .catch(() => {});
+      await actor.pause(550);
+      await setCursorVisible(page, true);
+    });
+
+    const hpcSweepsTab = page.getByRole("tab", { name: /Sharded HPC sweeps/i }).first();
+    const zeroEgressTab = page.getByRole("tab", { name: /Zero-egress appliance/i }).first();
+    if (await hpcSweepsTab.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await actor.clickLocator(hpcSweepsTab, { hoverPauseMs: 120, afterPauseMs: 320 });
+      await actor.pause(1850);
+    }
+    if (await zeroEgressTab.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await actor.clickLocator(zeroEgressTab, { hoverPauseMs: 120, afterPauseMs: 320 });
+      await setCursorVisible(page, false);
+      await actor.pause(1750);
+    } else {
+      await actor.pause(2000);
+    }
   },
 };

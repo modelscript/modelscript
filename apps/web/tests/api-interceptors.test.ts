@@ -201,4 +201,30 @@ describe("Axios Interceptors, CSRF Protection & Auth Lifecycle", () => {
     assert.equal(maint503Payload?.["maintenanceLevel"], "lockdown");
     assert.equal(maint503Payload?.["retryAfterSeconds"], 600);
   });
+
+  it("dispatches modelscript:rate-limited with parsed Retry-After on 429 response", async () => {
+    let rateLimitPayload: Record<string, unknown> | null = null;
+    dom.window.addEventListener("modelscript:rate-limited", (e: Event) => {
+      rateLimitPayload = (e as CustomEvent<Record<string, unknown>>).detail;
+    });
+
+    const responseManager = api.interceptors.response as unknown as InterceptorManagerInternal;
+    const errorHandler = responseManager.handlers[0]?.rejected;
+    assert.ok(errorHandler);
+
+    await assert.rejects(async () => {
+      await errorHandler({
+        config: { method: "post", url: "/auth/login" },
+        response: {
+          status: 429,
+          statusText: "Too Many Requests",
+          headers: { "retry-after": "45" },
+          data: { error: "Rate limit exceeded." },
+        },
+      });
+    });
+
+    assert.equal(rateLimitPayload?.["retryAfterSeconds"], 45);
+    assert.equal(rateLimitPayload?.["message"], "Rate limit exceeded.");
+  });
 });

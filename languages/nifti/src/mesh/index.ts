@@ -55,6 +55,12 @@ export interface ExtractIsoSurfaceOptions {
   labelId?: number | undefined;
 }
 
+export interface SmoothIsoSurfaceOptions extends ExtractIsoSurfaceOptions {
+  smoothingIterations?: number | undefined;
+  smoothingLambda?: number | undefined;
+  smoothingMu?: number | undefined;
+}
+
 /**
  * Constructs the 4x4 voxel-to-world RAS transformation matrix A from NIfTI sform or qform.
  */
@@ -120,6 +126,80 @@ export function voxelToWorldRAS(header: NiftiHeader, i: number, j: number, k: nu
   return [x, y, z];
 }
 
+function computeMeshGeometryMetrics(
+  verticesRAS: readonly [number, number, number][],
+  triangles: readonly [number, number, number][],
+): {
+  normals: [number, number, number][];
+  surfaceAreaMm2: number;
+  tetrahedralVolumeMm3: number;
+  boundingBoxRAS: { min: [number, number, number]; max: [number, number, number] };
+} {
+  const normals: [number, number, number][] = [];
+  let surfaceAreaMm2 = 0;
+  let signedTetVolSum = 0;
+
+  for (const tri of triangles) {
+    const p0 = verticesRAS[tri[0]]!;
+    const p1 = verticesRAS[tri[1]]!;
+    const p2 = verticesRAS[tri[2]]!;
+
+    const ux = p1[0] - p0[0];
+    const uy = p1[1] - p0[1];
+    const uz = p1[2] - p0[2];
+
+    const vx = p2[0] - p0[0];
+    const vy = p2[1] - p0[1];
+    const vz = p2[2] - p0[2];
+
+    const cx = uy * vz - uz * vy;
+    const cy = uz * vx - ux * vz;
+    const cz = ux * vy - uy * vx;
+
+    const normLen = Math.hypot(cx, cy, cz);
+    surfaceAreaMm2 += 0.5 * normLen;
+    if (normLen > 1e-12) {
+      normals.push([cx / normLen, cy / normLen, cz / normLen]);
+    } else {
+      normals.push([0, 0, 1]);
+    }
+
+    const crossP1P2X = p1[1] * p2[2] - p1[2] * p2[1];
+    const crossP1P2Y = p1[2] * p2[0] - p1[0] * p2[2];
+    const crossP1P2Z = p1[0] * p2[1] - p1[1] * p2[0];
+    signedTetVolSum += (p0[0] * crossP1P2X + p0[1] * crossP1P2Y + p0[2] * crossP1P2Z) / 6.0;
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const v of verticesRAS) {
+    if (v[0] < minX) minX = v[0];
+    if (v[1] < minY) minY = v[1];
+    if (v[2] < minZ) minZ = v[2];
+    if (v[0] > maxX) maxX = v[0];
+    if (v[1] > maxY) maxY = v[1];
+    if (v[2] > maxZ) maxZ = v[2];
+  }
+  if (!Number.isFinite(minX)) {
+    minX = minY = minZ = 0;
+    maxX = maxY = maxZ = 0;
+  }
+
+  return {
+    normals,
+    surfaceAreaMm2,
+    tetrahedralVolumeMm3: Math.abs(signedTetVolSum),
+    boundingBoxRAS: {
+      min: [minX, minY, minZ],
+      max: [maxX, maxY, maxZ],
+    },
+  };
+}
+
 /**
  * Extracts a watertight triangulated surface mesh in RAS world coordinates from a 3D voxel grid,
  * computes exact and tetrahedralized volumes, surface area, and anatomical label statistics.
@@ -167,7 +247,6 @@ export function extractIsoSurfaceMesh(doc: NiftiDocument, options?: ExtractIsoSu
   const verticesRAS: [number, number, number][] = [];
   const vertexMap = new Map<string, number>();
   const triangles: [number, number, number][] = [];
-  const normals: [number, number, number][] = [];
 
   const getOrAddGridCorner = (gi: number, gj: number, gk: number): number => {
     const key = `${gi},${gj},${gk}`;
@@ -295,62 +374,11 @@ export function extractIsoSurfaceMesh(doc: NiftiDocument, options?: ExtractIsoSu
     }
   }
 
-  let surfaceAreaMm2 = 0;
-  let signedTetVolSum = 0;
-
-  for (const tri of triangles) {
-    const p0 = verticesRAS[tri[0]]!;
-    const p1 = verticesRAS[tri[1]]!;
-    const p2 = verticesRAS[tri[2]]!;
-
-    const ux = p1[0] - p0[0];
-    const uy = p1[1] - p0[1];
-    const uz = p1[2] - p0[2];
-
-    const vx = p2[0] - p0[0];
-    const vy = p2[1] - p0[1];
-    const vz = p2[2] - p0[2];
-
-    const cx = uy * vz - uz * vy;
-    const cy = uz * vx - ux * vz;
-    const cz = ux * vy - uy * vx;
-
-    const normLen = Math.hypot(cx, cy, cz);
-    surfaceAreaMm2 += 0.5 * normLen;
-    if (normLen > 1e-12) {
-      normals.push([cx / normLen, cy / normLen, cz / normLen]);
-    } else {
-      normals.push([0, 0, 1]);
-    }
-
-    // Divergence theorem signed tetrahedron volume with origin (0,0,0)
-    const crossP1P2X = p1[1] * p2[2] - p1[2] * p2[1];
-    const crossP1P2Y = p1[2] * p2[0] - p1[0] * p2[2];
-    const crossP1P2Z = p1[0] * p2[1] - p1[1] * p2[0];
-    signedTetVolSum += (p0[0] * crossP1P2X + p0[1] * crossP1P2Y + p0[2] * crossP1P2Z) / 6.0;
-  }
-
+  const { normals, surfaceAreaMm2, tetrahedralVolumeMm3, boundingBoxRAS } = computeMeshGeometryMetrics(
+    verticesRAS,
+    triangles,
+  );
   const totalVolumeMm3 = foregroundVoxelCount * voxelVolumeMm3;
-  const tetrahedralVolumeMm3 = Math.abs(signedTetVolSum);
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  for (const v of verticesRAS) {
-    if (v[0] < minX) minX = v[0];
-    if (v[1] < minY) minY = v[1];
-    if (v[2] < minZ) minZ = v[2];
-    if (v[0] > maxX) maxX = v[0];
-    if (v[1] > maxY) maxY = v[1];
-    if (v[2] > maxZ) maxZ = v[2];
-  }
-  if (!Number.isFinite(minX)) {
-    minX = minY = minZ = 0;
-    maxX = maxY = maxZ = 0;
-  }
 
   const labelNameById = new Map<number, string>();
   for (const lbl of doc.labels) {
@@ -382,10 +410,7 @@ export function extractIsoSurfaceMesh(doc: NiftiDocument, options?: ExtractIsoSu
     verticesRAS,
     triangles,
     normals,
-    boundingBoxRAS: {
-      min: [minX, minY, minZ],
-      max: [maxX, maxY, maxZ],
-    },
+    boundingBoxRAS,
     affineMatrix,
     labelStats,
   };
@@ -393,6 +418,78 @@ export function extractIsoSurfaceMesh(doc: NiftiDocument, options?: ExtractIsoSu
     summary.labelId = targetLabelId;
   }
   return summary;
+}
+
+function applyLaplacianStep(
+  vertices: [number, number, number][],
+  neighbors: readonly Set<number>[],
+  factor: number,
+): void {
+  const next: [number, number, number][] = vertices.map((v) => [v[0], v[1], v[2]]);
+  for (let i = 0; i < vertices.length; i++) {
+    const nbrs = neighbors[i];
+    if (!nbrs || nbrs.size === 0) continue;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    for (const j of nbrs) {
+      const nv = vertices[j]!;
+      sx += nv[0];
+      sy += nv[1];
+      sz += nv[2];
+    }
+    const inv = 1 / nbrs.size;
+    const v = vertices[i]!;
+    next[i] = [v[0] + factor * (sx * inv - v[0]), v[1] + factor * (sy * inv - v[1]), v[2] + factor * (sz * inv - v[2])];
+  }
+  for (let i = 0; i < vertices.length; i++) {
+    vertices[i] = next[i]!;
+  }
+}
+
+/**
+ * Extracts a smooth, volume-preserving triangulated surface mesh in RAS world coordinates
+ * using iterative Taubin (lambda/mu) dual-pass relaxation over the manifold boundary mesh.
+ */
+export function extractSmoothIsoSurfaceMesh(
+  doc: NiftiDocument,
+  options?: SmoothIsoSurfaceOptions,
+): NiftiSurfaceMeshSummary {
+  const base = extractIsoSurfaceMesh(doc, options);
+  const iterations = Math.max(0, Math.floor(options?.smoothingIterations ?? 3));
+  const lambda = options?.smoothingLambda ?? 0.45;
+  const mu = options?.smoothingMu ?? -0.48;
+
+  if (iterations === 0 || base.verticesRAS.length === 0 || base.triangles.length === 0) {
+    return base;
+  }
+
+  const vertices: [number, number, number][] = base.verticesRAS.map((v) => [v[0], v[1], v[2]]);
+  const neighbors: Set<number>[] = Array.from({ length: vertices.length }, () => new Set<number>());
+  for (const [a, b, c] of base.triangles) {
+    neighbors[a]!.add(b).add(c);
+    neighbors[b]!.add(a).add(c);
+    neighbors[c]!.add(a).add(b);
+  }
+
+  for (let it = 0; it < iterations; it++) {
+    applyLaplacianStep(vertices, neighbors, lambda);
+    applyLaplacianStep(vertices, neighbors, mu);
+  }
+
+  const { normals, surfaceAreaMm2, tetrahedralVolumeMm3, boundingBoxRAS } = computeMeshGeometryMetrics(
+    vertices,
+    base.triangles,
+  );
+
+  return {
+    ...base,
+    verticesRAS: vertices,
+    normals,
+    surfaceAreaMm2,
+    tetrahedralVolumeMm3,
+    boundingBoxRAS,
+  };
 }
 
 /**

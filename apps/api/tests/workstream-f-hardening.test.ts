@@ -379,11 +379,6 @@ describe("Workstream F Security Hardening", () => {
       name: "Prop",
       visibility: "public",
     });
-    db.linkRepo(user.id, "github", "99", "wh_owner/prop", "main");
-    const repo = db.getLinkedRepos(user.id)[0]!;
-    const ghSecret = "wh-secret-123";
-    db.createRepoWebhook({ repoId: repo.id, userId: user.id, provider: "github", secret: ghSecret });
-
     const app = express();
     app.use(
       express.json({
@@ -394,28 +389,14 @@ describe("Workstream F Security Hardening", () => {
     );
     app.use("/api/v1/webhooks", webhooksRouter(db));
 
-    // 5a. X-GitHub-Delivery deduplication
+    // 5a. Stored repo webhooks removed across all editions (410 Gone)
     const ghBody = JSON.stringify({ repository: { full_name: "wh_owner/prop" }, ref: "refs/heads/main" });
-    const ghSig = "sha256=" + crypto.createHmac("sha256", ghSecret).update(ghBody).digest("hex");
-
-    const first = await request(app)
+    const ghRes = await request(app)
       .post("/api/v1/webhooks/incoming/github")
       .set("x-github-event", "push")
-      .set("x-github-delivery", "deliv-abc-123")
-      .set("x-hub-signature-256", ghSig)
       .set("Content-Type", "application/json")
       .send(ghBody);
-    assert.equal(first.status, 202);
-
-    const dup = await request(app)
-      .post("/api/v1/webhooks/incoming/github")
-      .set("x-github-event", "push")
-      .set("x-github-delivery", "deliv-abc-123")
-      .set("x-hub-signature-256", ghSig)
-      .set("Content-Type", "application/json")
-      .send(ghBody);
-    assert.equal(dup.status, 200);
-    assert.equal(dup.body.duplicate, true);
+    assert.equal(ghRes.status, 410);
 
     // 5b. Multi-byte UTF-8 secret does not throw 500 RangeError in timingSafeEqual
     process.env["JIRA_WEBHOOK_SECRET"] = "abc";

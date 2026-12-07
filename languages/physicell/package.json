@@ -1,7 +1,6 @@
 {
   "name": "@modelscript/physicell",
   "version": "0.1.0",
-  "private": true,
   "description": "PhysiCell / MultiCellDS XML multicellular agent-based simulation language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

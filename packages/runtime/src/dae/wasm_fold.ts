@@ -244,6 +244,91 @@ export function foldArenaConstants(
   maxIterations = 100,
   startEqIdx = 0,
 ): number {
+  const collectExprVarNames = (exprId: number, out: Set<string>, depth = 0): void => {
+    if (exprId < 0 || depth > 64) return;
+    const kind = arena.getExprKind(exprId);
+    switch (kind) {
+      case ExprKind.Name: {
+        const n = arena.interner.resolve(arena.getExprData1(exprId));
+        if (n) out.add(n);
+        break;
+      }
+      case ExprKind.Binary:
+        collectExprVarNames(arena.getExprLeft(exprId), out, depth + 1);
+        collectExprVarNames(arena.getExprRight(exprId), out, depth + 1);
+        break;
+      case ExprKind.Unary:
+      case ExprKind.Negate:
+        collectExprVarNames(arena.getExprLeft(exprId), out, depth + 1);
+        break;
+      case ExprKind.Der:
+      case ExprKind.Pre:
+        collectExprVarNames(arena.getExprData1(exprId), out, depth + 1);
+        break;
+      case ExprKind.Range: {
+        collectExprVarNames(arena.getExprData1(exprId), out, depth + 1);
+        const rStep = arena.getExprLeft(exprId);
+        if (rStep >= 0) collectExprVarNames(rStep, out, depth + 1);
+        collectExprVarNames(arena.getExprRight(exprId), out, depth + 1);
+        break;
+      }
+      case ExprKind.IfElse:
+        collectExprVarNames(arena.getExprData1(exprId), out, depth + 1);
+        collectExprVarNames(arena.getExprLeft(exprId), out, depth + 1);
+        collectExprVarNames(arena.getExprRight(exprId), out, depth + 1);
+        break;
+      case ExprKind.Call: {
+        const argc = arena.getExprRight(exprId);
+        for (let a = 0; a < argc; a++) {
+          const aId = a === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + a);
+          collectExprVarNames(aId, out, depth + 1);
+        }
+        break;
+      }
+      case ExprKind.Subscript: {
+        const baseId = arena.getExprData1(exprId);
+        const subCount = arena.getExprRight(exprId);
+        collectExprVarNames(baseId, out, depth + 1);
+        for (let s = 0; s < subCount; s++) {
+          const sId = s === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + s);
+          collectExprVarNames(sId, out, depth + 1);
+        }
+        break;
+      }
+      case ExprKind.ArrayCtor: {
+        const count = arena.getExprData1(exprId);
+        const redirect = arena.getExprRight(exprId);
+        const base = redirect >= 0 ? redirect : exprId;
+        for (let e = 0; e < count; e++) {
+          const elemId = e === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(base + e);
+          collectExprVarNames(elemId, out, depth + 1);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  // Snapshot pre-WASM parameter alias dependencies before dae_foldConstantsEx overwrites them with literals
+  const isOldFrontendInit = Boolean(
+    (arena as { extensionMetadata?: Record<string, unknown> }).extensionMetadata?.["isOldFrontend"],
+  );
+  const preWasmIsNameAlias = new Map<number, boolean>();
+  const preWasmExprRefs = new Map<number, Set<string>>();
+  if (!isOldFrontendInit) {
+    for (let i = 0; i < arena.varCount; i++) {
+      if (arena.isVarRemoved(i)) continue;
+      if (arena.getVarVariability(i) !== Variability.Parameter || !arena.isVarFixed(i)) continue;
+      const eId = arena.getVarExpression(i);
+      if (eId === undefined || eId < 0) continue;
+      preWasmIsNameAlias.set(i, arena.getExprKind(eId) === ExprKind.Name);
+      const deps = new Set<string>();
+      collectExprVarNames(eId, deps);
+      if (deps.size > 0) preWasmExprRefs.set(i, deps);
+    }
+  }
+
   const foldDb = db ? createMemoizedFoldDb(db) : undefined;
   let wasmFolded = 0;
   const wasmEligible = !foldDb && startEqIdx === 0 && canPreFoldInWasm(arena);
@@ -330,6 +415,122 @@ export function foldArenaConstants(
   const forwardEvalNames = new Set<string>(filteredEvalMeta);
   const evaluatedParamNames = new Set<string>(filteredEvalMeta);
   if (!isOldFrontendFold) {
+    const exprContainsDer = (eId: number, depth = 0): boolean => {
+      if (eId < 0 || depth > 64) return false;
+      const k = arena.getExprKind(eId);
+      if (k === ExprKind.Der) return true;
+      if (k === ExprKind.Binary) {
+        return (
+          exprContainsDer(arena.getExprLeft(eId), depth + 1) || exprContainsDer(arena.getExprRight(eId), depth + 1)
+        );
+      }
+      if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        return exprContainsDer(arena.getExprLeft(eId), depth + 1);
+      }
+      if (k === ExprKind.IfElse) {
+        return (
+          exprContainsDer(arena.getExprData1(eId), depth + 1) ||
+          exprContainsDer(arena.getExprLeft(eId), depth + 1) ||
+          exprContainsDer(arena.getExprRight(eId), depth + 1)
+        );
+      }
+      if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(eId);
+        for (let ai = 0; ai < argc; ai++) {
+          if (exprContainsDer(arena.getExprLeft(eId + ai), depth + 1)) return true;
+        }
+      }
+      return false;
+    };
+    const scanIfElseWithDer = (eId: number, depth = 0): void => {
+      if (eId < 0 || depth > 64) return;
+      const k = arena.getExprKind(eId);
+      if (k === ExprKind.IfElse) {
+        const condId = arena.getExprData1(eId);
+        const thenId = arena.getExprLeft(eId);
+        const elseId = arena.getExprRight(eId);
+        if (exprContainsDer(condId) || exprContainsDer(thenId) || exprContainsDer(elseId)) {
+          const condRefs = new Set<string>();
+          collectExprVarNames(condId, condRefs);
+          for (const refName of condRefs) {
+            const pIdx = nameToIdx.get(refName);
+            if (
+              pIdx !== undefined &&
+              arena.getVarVariability(pIdx) === Variability.Parameter &&
+              arena.isVarFixed(pIdx) &&
+              (arena.getVarExpression(pIdx) ?? -1) >= 0 &&
+              !isPendingRecordField(refName)
+            ) {
+              forwardEvalNames.add(refName);
+              evaluatedParamNames.add(refName);
+              if (!arena.isVarFinal(pIdx)) arena.setVarFinal(pIdx, true);
+            }
+          }
+        }
+        scanIfElseWithDer(condId, depth + 1);
+        scanIfElseWithDer(thenId, depth + 1);
+        scanIfElseWithDer(elseId, depth + 1);
+        return;
+      }
+      if (k === ExprKind.Binary) {
+        scanIfElseWithDer(arena.getExprLeft(eId), depth + 1);
+        scanIfElseWithDer(arena.getExprRight(eId), depth + 1);
+      } else if (k === ExprKind.Unary || k === ExprKind.Negate) {
+        scanIfElseWithDer(arena.getExprLeft(eId), depth + 1);
+      } else if (k === ExprKind.Call) {
+        const argc = arena.getExprRight(eId);
+        for (let ai = 0; ai < argc; ai++) {
+          scanIfElseWithDer(arena.getExprLeft(eId + ai), depth + 1);
+        }
+      } else if (k === ExprKind.ArrayCtor) {
+        const cnt = arena.getExprData1(eId);
+        const redir = arena.getExprRight(eId);
+        const base = redir >= 0 ? redir : eId;
+        for (let ei = 0; ei < cnt; ei++) {
+          const el = ei === 0 ? arena.getExprLeft(eId) : arena.getExprLeft(base + ei);
+          scanIfElseWithDer(el, depth + 1);
+        }
+      }
+    };
+    const scanStructuredEqsForDerIf = (list: StructuredBodyEquation[]): void => {
+      for (const b of list) {
+        if (b.lhsExprId >= 0) scanIfElseWithDer(b.lhsExprId);
+        if (b.rhsExprId >= 0) scanIfElseWithDer(b.rhsExprId);
+        if (Array.isArray(b.thenEquations)) scanStructuredEqsForDerIf(b.thenEquations);
+        for (const c of b.elseIfClauses || []) {
+          if (c.conditionExprId >= 0) scanIfElseWithDer(c.conditionExprId);
+          if (Array.isArray(c.bodyEquations)) scanStructuredEqsForDerIf(c.bodyEquations);
+        }
+        if (Array.isArray(b.elseEquations)) scanStructuredEqsForDerIf(b.elseEquations);
+        if (Array.isArray(b.bodyEquations)) scanStructuredEqsForDerIf(b.bodyEquations);
+      }
+    };
+    for (let eq = 0; eq < arena.eqCount; eq++) {
+      if (arena.isEqRemoved(eq)) continue;
+      const eqK = arena.getEqKind(eq);
+      if (eqK === EqKind.Simple || eqK === EqKind.InitialSimple) {
+        scanIfElseWithDer(arena.getEqLhs(eq));
+        scanIfElseWithDer(arena.getEqRhs(eq));
+      } else if (eqK === EqKind.When) {
+        const wm = arena.getWhenEquationMeta(eq);
+        if (wm) {
+          scanStructuredEqsForDerIf(wm.bodyEquations);
+          for (const ew of wm.elseWhenClauses) scanStructuredEqsForDerIf(ew.bodyEquations);
+          if (wm.elseEquations) scanStructuredEqsForDerIf(wm.elseEquations);
+        }
+      } else if (eqK === EqKind.If) {
+        const im = arena.getIfEquationMeta(eq);
+        if (im) {
+          scanStructuredEqsForDerIf(im.thenEquations);
+          for (const c of im.elseIfClauses) scanStructuredEqsForDerIf(c.bodyEquations);
+          if (im.elseEquations) scanStructuredEqsForDerIf(im.elseEquations);
+        }
+      } else if (eqK === EqKind.For || eqK === EqKind.InitialFor) {
+        const fm = arena.getForEquationMeta(eq);
+        if (fm) scanStructuredEqsForDerIf(fm.bodyEquations);
+      }
+    }
+
     for (let i = 0; i < arena.varCount; i++) {
       if (arena.isVarRemoved(i)) continue;
       if (arena.getVarVariability(i) === Variability.Parameter && arena.isVarEvaluate(i)) {
@@ -343,72 +544,6 @@ export function foldArenaConstants(
       }
     }
     if (evaluatedParamNames.size > 0) {
-      const collectExprVarNames = (exprId: number, out: Set<string>, depth = 0): void => {
-        if (exprId < 0 || depth > 64) return;
-        const kind = arena.getExprKind(exprId);
-        switch (kind) {
-          case ExprKind.Name: {
-            const n = arena.interner.resolve(arena.getExprData1(exprId));
-            if (n) out.add(n);
-            break;
-          }
-          case ExprKind.Binary:
-            collectExprVarNames(arena.getExprLeft(exprId), out, depth + 1);
-            collectExprVarNames(arena.getExprRight(exprId), out, depth + 1);
-            break;
-          case ExprKind.Unary:
-          case ExprKind.Negate:
-            collectExprVarNames(arena.getExprLeft(exprId), out, depth + 1);
-            break;
-          case ExprKind.Der:
-          case ExprKind.Pre:
-            collectExprVarNames(arena.getExprData1(exprId), out, depth + 1);
-            break;
-          case ExprKind.Range: {
-            collectExprVarNames(arena.getExprData1(exprId), out, depth + 1);
-            const rStep = arena.getExprLeft(exprId);
-            if (rStep >= 0) collectExprVarNames(rStep, out, depth + 1);
-            collectExprVarNames(arena.getExprRight(exprId), out, depth + 1);
-            break;
-          }
-          case ExprKind.IfElse:
-            collectExprVarNames(arena.getExprData1(exprId), out, depth + 1);
-            collectExprVarNames(arena.getExprLeft(exprId), out, depth + 1);
-            collectExprVarNames(arena.getExprRight(exprId), out, depth + 1);
-            break;
-          case ExprKind.Call: {
-            const argc = arena.getExprRight(exprId);
-            for (let a = 0; a < argc; a++) {
-              const aId = a === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + a);
-              collectExprVarNames(aId, out, depth + 1);
-            }
-            break;
-          }
-          case ExprKind.Subscript: {
-            const baseId = arena.getExprData1(exprId);
-            const subCount = arena.getExprRight(exprId);
-            collectExprVarNames(baseId, out, depth + 1);
-            for (let s = 0; s < subCount; s++) {
-              const sId = s === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(exprId + s);
-              collectExprVarNames(sId, out, depth + 1);
-            }
-            break;
-          }
-          case ExprKind.ArrayCtor: {
-            const count = arena.getExprData1(exprId);
-            const redirect = arena.getExprRight(exprId);
-            const base = redirect >= 0 ? redirect : exprId;
-            for (let e = 0; e < count; e++) {
-              const elemId = e === 0 ? arena.getExprLeft(exprId) : arena.getExprLeft(base + e);
-              collectExprVarNames(elemId, out, depth + 1);
-            }
-            break;
-          }
-          default:
-            break;
-        }
-      };
-
       const expandNameRefs = (refs: Set<string>): string[] => {
         const expanded: string[] = [];
         for (const r of refs) {
@@ -424,9 +559,8 @@ export function foldArenaConstants(
         return expanded;
       };
 
-      const paramBindingDeps = (
-        arena as { extensionMetadata?: { paramBindingDeps?: Map<string, Set<string>> } }
-      ).extensionMetadata?.paramBindingDeps;
+      const paramBindingDeps = (arena as { extensionMetadata?: { paramBindingDeps?: Map<string, Set<string>> } })
+        .extensionMetadata?.paramBindingDeps;
 
       // Expand any whole-array base names already in evaluatedParamNames to their scalarized elements
       for (const ep of [...evaluatedParamNames]) {
@@ -455,6 +589,10 @@ export function foldArenaConstants(
           const name = arena.getVarName(i);
           const refs = new Set<string>();
           collectExprVarNames(exprId, refs);
+          const preWasmDeps = preWasmExprRefs.get(i);
+          if (preWasmDeps) {
+            for (const dep of preWasmDeps) refs.add(dep);
+          }
           const preFoldDeps = paramBindingDeps?.get(name);
           if (preFoldDeps) {
             for (const dep of preFoldDeps) refs.add(dep);
@@ -523,8 +661,8 @@ export function foldArenaConstants(
             if (
               allKnown &&
               hasEvalDep &&
-              arena.getExprKind(exprId) === ExprKind.Name &&
-              (arena.getVarType(i) !== VarType.Real || arena.isVarFinal(i))
+              (preWasmIsNameAlias.get(i) === true || arena.getExprKind(exprId) === ExprKind.Name) &&
+              !(name.includes("[") && arena.getVarType(i) === VarType.Real && !arena.isVarFinal(i))
             ) {
               if (!arena.isVarFinal(i)) arena.setVarFinal(i, true);
               forwardEvalNames.add(name);
@@ -661,8 +799,16 @@ export function foldArenaConstants(
             (v === Variability.Parameter &&
               arena.isVarFinal(i) &&
               (litVal !== null ||
-                evaluateConstantArenaExpression(arena, exprId, finalParamOrConstMap, nameToIdx, 0, foldDb, scopeId, true) !==
-                  null));
+                evaluateConstantArenaExpression(
+                  arena,
+                  exprId,
+                  finalParamOrConstMap,
+                  nameToIdx,
+                  0,
+                  foldDb,
+                  scopeId,
+                  true,
+                ) !== null));
           loop1CanFoldFinal.set(i, canFoldFinalParam);
           if (typeof foldedValue === "number") {
             paramMap.set(name, foldedValue);
@@ -962,7 +1108,15 @@ export function foldArenaConstants(
             attrName !== "fixed" &&
             attrName !== "stateSelect";
           const attrFoldMap = isIfAttr ? (isOldFrontend ? constMap : finalParamOrConstMap) : paramMap;
-          const evalVal = evaluateConstantArenaExpression(arena, attrExprId, attrFoldMap, nameToIdx, 0, foldDb, scopeId);
+          const evalVal = evaluateConstantArenaExpression(
+            arena,
+            attrExprId,
+            attrFoldMap,
+            nameToIdx,
+            0,
+            foldDb,
+            scopeId,
+          );
           if (evalVal !== null && !isExprAlreadyLiteral(arena, attrExprId, evalVal)) {
             const varType = arena.getVarType(i);
             const ssLiterals = ["never", "avoid", "default", "prefer", "always"];
@@ -1131,7 +1285,11 @@ export function foldArenaConstants(
       if (!evaluatedParamNames.has(e.elemName)) allEval = false;
       if (!finalParamOrConstMap.has(e.elemName)) allFinalOrConst = false;
     }
-    const buildArrFrom = (sourceMap: ArenaFoldParamMap, dimIdx: number, prefix: number[]): ArenaConstantValue | null => {
+    const buildArrFrom = (
+      sourceMap: ArenaFoldParamMap,
+      dimIdx: number,
+      prefix: number[],
+    ): ArenaConstantValue | null => {
       const dSize = dims[dimIdx]!;
       const arr: ArenaConstantValue[] = [];
       for (let idx = 1; idx <= dSize; idx++) {
@@ -1202,10 +1360,7 @@ export function foldArenaConstants(
       if (rhsIsScalarLit && (lhsKind === ExprKind.Name || lhsKind === ExprKind.Der)) {
         continue;
       }
-      const eqLhsName =
-        lhsKind === ExprKind.Name
-          ? arena.interner.resolve(arena.getExprData1(lhsExpr)) || ""
-          : "";
+      const eqLhsName = lhsKind === ExprKind.Name ? arena.interner.resolve(arena.getExprData1(lhsExpr)) || "" : "";
       const eqInstName = computeInstanceName(eqLhsName);
       eqFoldMap._instanceName = eqInstName;
       eqSubMap._instanceName = eqInstName;
@@ -1397,241 +1552,252 @@ export function foldArenaConstants(
           }
         }
       }
-    } else if (eqKind === EqKind.When) {
-      const meta = arena.getWhenEquationMeta(eq);
-      if (meta) {
-        const foldWhenCond = (condExprId: number): number => {
-          if (condExprId < 0) return condExprId;
-          let cur = condExprId;
-          const foldedCond = evaluateConstantArenaExpression(
-            arena,
-            cur,
-            eqFoldMap,
-            nameToIdx,
-            0,
-            foldDb,
-            scopeId,
-            omcCompatibility,
-          );
-          if (typeof foldedCond === "boolean" && !isExprAlreadyLiteral(arena, cur, foldedCond)) {
-            cur = arena.addBoolLiteral(foldedCond);
+    } else if (eqKind === EqKind.When || eqKind === EqKind.If) {
+      const foldIfCond = (condExprId: number): number => {
+        if (condExprId < 0) return condExprId;
+        let cur = simplifyArenaIfElse(arena, condExprId, ifElseFoldMap, nameToIdx, omcCompatibility);
+        cur = substituteArenaConstants(arena, cur, eqSubMap, nameToIdx);
+        const v = evaluateConstantArenaExpression(
+          arena,
+          cur,
+          eqFoldMap,
+          nameToIdx,
+          0,
+          foldDb,
+          scopeId,
+          omcCompatibility,
+        );
+        if (typeof v === "boolean") return arena.addBoolLiteral(v);
+        return cur;
+      };
+      const foldStructuredBodyEqs = (list: StructuredBodyEquation[], pruneTrueAsserts: boolean) => {
+        for (let bi = list.length - 1; bi >= 0; bi--) {
+          const bodyEq = list[bi]!;
+          if (bodyEq.kind === EqKind.If) {
+            if (bodyEq.lhsExprId >= 0) {
+              bodyEq.lhsExprId = foldIfCond(bodyEq.lhsExprId);
+            }
+            if (Array.isArray(bodyEq.thenEquations)) foldStructuredBodyEqs(bodyEq.thenEquations, pruneTrueAsserts);
+            for (const c of bodyEq.elseIfClauses || []) {
+              if (c.conditionExprId >= 0) {
+                c.conditionExprId = foldIfCond(c.conditionExprId);
+              }
+              if (Array.isArray(c.bodyEquations)) foldStructuredBodyEqs(c.bodyEquations, pruneTrueAsserts);
+            }
+            if (Array.isArray(bodyEq.elseEquations)) foldStructuredBodyEqs(bodyEq.elseEquations, pruneTrueAsserts);
+            continue;
           }
-          const simplified = simplifyArenaIfElse(arena, cur, ifElseFoldMap, nameToIdx, omcCompatibility);
-          if (simplified !== cur) cur = simplified;
-          const subbed = substituteArenaConstants(arena, cur, eqSubMap, nameToIdx);
-          if (subbed !== cur) cur = subbed;
-          return cur;
-        };
-        const foldWhenBody = (list: { kind: EqKind; lhsExprId: number; rhsExprId: number }[]) => {
-          for (const bodyEq of list) {
-            if (bodyEq.kind !== EqKind.Simple) continue;
+          if (
+            (bodyEq.kind === EqKind.For || bodyEq.kind === EqKind.InitialFor) &&
+            Array.isArray(bodyEq.bodyEquations)
+          ) {
             if (bodyEq.rhsExprId >= 0) {
-              const foldedRhs = evaluateConstantArenaExpression(
-                arena,
-                bodyEq.rhsExprId,
-                eqFoldMap,
-                nameToIdx,
-                0,
-                foldDb,
-                scopeId,
-                omcCompatibility,
-              );
-
-              if (foldedRhs !== null && !isExprAlreadyLiteral(arena, bodyEq.rhsExprId, foldedRhs)) {
-                let varType = VarType.Real;
-                if (arena.getExprKind(bodyEq.lhsExprId) === ExprKind.Name) {
-                  const varName = arena.interner.resolve(arena.getExprData1(bodyEq.lhsExprId));
-                  const varIdx = nameToIdx.get(varName);
-                  if (varIdx !== undefined) {
-                    varType = arena.getVarType(varIdx);
-                  }
-                }
-
-                let newRhs: number;
-                if (Array.isArray(foldedRhs)) {
-                  newRhs = arrayValueToArenaExpr(arena, foldedRhs, varType);
-                } else if (varType === VarType.Boolean && typeof foldedRhs === "boolean") {
-                  newRhs = arena.addBoolLiteral(foldedRhs);
-                } else if (varType === VarType.Integer && typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
-                  newRhs = arena.addIntLiteral(Math.trunc(foldedRhs));
-                } else if (varType === VarType.String || typeof foldedRhs === "string") {
-                  newRhs = arena.addStringLiteral(String(foldedRhs));
-                } else if (typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
-                  newRhs = arena.addRealLiteral(foldedRhs);
-                } else if (typeof foldedRhs === "boolean") {
-                  newRhs = arena.addBoolLiteral(foldedRhs);
-                } else {
-                  newRhs = bodyEq.rhsExprId;
-                }
-
-                if (newRhs !== bodyEq.rhsExprId) {
-                  bodyEq.rhsExprId = newRhs;
-                }
-              }
-
-              const simplifiedRhs = simplifyArenaIfElse(
-                arena,
-                bodyEq.rhsExprId,
-                ifElseFoldMap,
-                nameToIdx,
-                omcCompatibility,
-              );
-              if (simplifiedRhs !== bodyEq.rhsExprId) {
-                bodyEq.rhsExprId = simplifiedRhs;
-              }
-              const constSub = substituteArenaConstants(arena, bodyEq.rhsExprId, eqSubMap, nameToIdx);
-              if (constSub !== bodyEq.rhsExprId) {
-                bodyEq.rhsExprId = constSub;
-              }
+              bodyEq.rhsExprId = substituteArenaConstants(arena, bodyEq.rhsExprId, eqSubMap, nameToIdx);
             }
+            foldStructuredBodyEqs(bodyEq.bodyEquations, pruneTrueAsserts);
+            continue;
           }
-        };
-
-        const newCond = foldWhenCond(meta.conditionExprId);
-        if (newCond !== meta.conditionExprId) {
-          meta.conditionExprId = newCond;
-          arena.setEqLhs(eq, newCond);
-        }
-        foldWhenBody(meta.bodyEquations);
-        for (const ew of meta.elseWhenClauses) {
-          ew.conditionExprId = foldWhenCond(ew.conditionExprId);
-          foldWhenBody(ew.bodyEquations);
-        }
-        if (meta.elseEquations) {
-          foldWhenBody(meta.elseEquations);
-        }
-      }
-    } else if (eqKind === EqKind.If) {
-      const meta = arena.getIfEquationMeta(eq);
-      if (meta) {
-        const foldIfCond = (condExprId: number): number => {
-          if (condExprId < 0) return condExprId;
-          let cur = simplifyArenaIfElse(arena, condExprId, ifElseFoldMap, nameToIdx, omcCompatibility);
-          cur = substituteArenaConstants(arena, cur, eqSubMap, nameToIdx);
-          const v = evaluateConstantArenaExpression(arena, cur, eqFoldMap, nameToIdx, 0, foldDb, scopeId, omcCompatibility);
-          if (typeof v === "boolean") return arena.addBoolLiteral(v);
-          return cur;
-        };
-        const foldEqList = (list: StructuredBodyEquation[]) => {
-          for (let bi = list.length - 1; bi >= 0; bi--) {
-            const bodyEq = list[bi]!;
-            if (bodyEq.kind === EqKind.If) {
-              if (bodyEq.lhsExprId >= 0) {
-                bodyEq.lhsExprId = foldIfCond(bodyEq.lhsExprId);
-              }
-              if (Array.isArray(bodyEq.thenEquations)) foldEqList(bodyEq.thenEquations);
-              for (const c of bodyEq.elseIfClauses || []) {
-                if (c.conditionExprId >= 0) {
-                  c.conditionExprId = foldIfCond(c.conditionExprId);
-                }
-                if (Array.isArray(c.bodyEquations)) foldEqList(c.bodyEquations);
-              }
-              if (Array.isArray(bodyEq.elseEquations)) foldEqList(bodyEq.elseEquations);
-              continue;
-            }
-            if (bodyEq.kind === EqKind.FunctionCall || bodyEq.kind === EqKind.InitialFunctionCall) {
-              if (bodyEq.lhsExprId >= 0) {
-                const subCall = substituteArenaConstants(arena, bodyEq.lhsExprId, eqSubMap, nameToIdx);
-                if (subCall !== bodyEq.lhsExprId) bodyEq.lhsExprId = subCall;
-                if (arena.getExprKind(bodyEq.lhsExprId) === ExprKind.Call) {
-                  const fnName = arena.interner.resolve(arena.getExprData1(bodyEq.lhsExprId));
-                  if (fnName === "assert" && arena.getExprRight(bodyEq.lhsExprId) >= 2) {
-                    const condVal = evaluateConstantArenaExpression(
-                      arena,
-                      arena.getExprLeft(bodyEq.lhsExprId),
-                      assertEvalMap,
-                      nameToIdx,
-                      0,
-                      foldDb,
-                      scopeId,
-                      omcCompatibility,
-                    );
-                    if (condVal === true) {
-                      list.splice(bi, 1);
-                    }
+          if (bodyEq.kind === EqKind.FunctionCall || bodyEq.kind === EqKind.InitialFunctionCall) {
+            if (bodyEq.lhsExprId >= 0) {
+              const subCall = substituteArenaConstants(arena, bodyEq.lhsExprId, eqSubMap, nameToIdx);
+              if (subCall !== bodyEq.lhsExprId) bodyEq.lhsExprId = subCall;
+              if (pruneTrueAsserts && arena.getExprKind(bodyEq.lhsExprId) === ExprKind.Call) {
+                const fnName = arena.interner.resolve(arena.getExprData1(bodyEq.lhsExprId));
+                if (fnName === "assert" && arena.getExprRight(bodyEq.lhsExprId) >= 2) {
+                  const condVal = evaluateConstantArenaExpression(
+                    arena,
+                    arena.getExprLeft(bodyEq.lhsExprId),
+                    assertEvalMap,
+                    nameToIdx,
+                    0,
+                    foldDb,
+                    scopeId,
+                    omcCompatibility,
+                  );
+                  if (condVal === true) {
+                    list.splice(bi, 1);
                   }
                 }
               }
-              continue;
             }
-            if (bodyEq.kind !== EqKind.Simple && bodyEq.kind !== EqKind.InitialSimple) continue;
-            if (bodyEq.rhsExprId >= 0) {
-              let foldedRhs = evaluateConstantArenaExpression(
-                arena,
-                bodyEq.rhsExprId,
-                eqFoldMap,
-                nameToIdx,
-                0,
-                foldDb,
-                scopeId,
-                omcCompatibility,
-              );
+            continue;
+          }
+          if (bodyEq.kind !== EqKind.Simple && bodyEq.kind !== EqKind.InitialSimple) continue;
+          if (bodyEq.rhsExprId >= 0) {
+            const foldedRhs = evaluateConstantArenaExpression(
+              arena,
+              bodyEq.rhsExprId,
+              eqFoldMap,
+              nameToIdx,
+              0,
+              foldDb,
+              scopeId,
+              omcCompatibility,
+            );
 
-              if (foldedRhs !== null && !isExprAlreadyLiteral(arena, bodyEq.rhsExprId, foldedRhs)) {
-                let varType = VarType.Real;
-                if (arena.getExprKind(bodyEq.lhsExprId) === ExprKind.Name) {
-                  const varName = arena.interner.resolve(arena.getExprData1(bodyEq.lhsExprId));
-                  const varIdx = nameToIdx.get(varName);
-                  if (varIdx !== undefined) {
-                    varType = arena.getVarType(varIdx);
-                  }
-                }
-
-                let newRhs: number;
-                if (Array.isArray(foldedRhs)) {
-                  newRhs = arrayValueToArenaExpr(arena, foldedRhs, varType);
-                } else if (varType === VarType.Boolean && typeof foldedRhs === "boolean") {
-                  newRhs = arena.addBoolLiteral(foldedRhs);
-                } else if (varType === VarType.Integer && typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
-                  newRhs = arena.addIntLiteral(Math.trunc(foldedRhs));
-                } else if (varType === VarType.String || typeof foldedRhs === "string") {
-                  newRhs = arena.addStringLiteral(String(foldedRhs));
-                } else if (typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
-                  newRhs = arena.addRealLiteral(foldedRhs);
-                } else if (typeof foldedRhs === "boolean") {
-                  newRhs = arena.addBoolLiteral(foldedRhs);
-                } else {
-                  newRhs = bodyEq.rhsExprId;
-                }
-
-                if (newRhs !== bodyEq.rhsExprId) {
-                  bodyEq.rhsExprId = newRhs;
+            if (foldedRhs !== null && !isExprAlreadyLiteral(arena, bodyEq.rhsExprId, foldedRhs)) {
+              let varType = VarType.Real;
+              if (arena.getExprKind(bodyEq.lhsExprId) === ExprKind.Name) {
+                const varName = arena.interner.resolve(arena.getExprData1(bodyEq.lhsExprId));
+                const varIdx = nameToIdx.get(varName);
+                if (varIdx !== undefined) {
+                  varType = arena.getVarType(varIdx);
                 }
               }
 
-              const simplifiedRhs = simplifyArenaIfElse(
-                arena,
-                bodyEq.rhsExprId,
-                ifElseFoldMap,
-                nameToIdx,
-                omcCompatibility,
-              );
-              if (simplifiedRhs !== bodyEq.rhsExprId) {
-                bodyEq.rhsExprId = simplifiedRhs;
+              let newRhs: number;
+              if (Array.isArray(foldedRhs)) {
+                newRhs = arrayValueToArenaExpr(arena, foldedRhs, varType);
+              } else if (varType === VarType.Boolean && typeof foldedRhs === "boolean") {
+                newRhs = arena.addBoolLiteral(foldedRhs);
+              } else if (varType === VarType.Integer && typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
+                newRhs = arena.addIntLiteral(Math.trunc(foldedRhs));
+              } else if (varType === VarType.String || typeof foldedRhs === "string") {
+                newRhs = arena.addStringLiteral(String(foldedRhs));
+              } else if (typeof foldedRhs === "number" && Number.isFinite(foldedRhs)) {
+                newRhs = arena.addRealLiteral(foldedRhs);
+              } else if (typeof foldedRhs === "boolean") {
+                newRhs = arena.addBoolLiteral(foldedRhs);
+              } else {
+                newRhs = bodyEq.rhsExprId;
               }
-              const constSub = substituteArenaConstants(arena, bodyEq.rhsExprId, eqSubMap, nameToIdx);
-              if (constSub !== bodyEq.rhsExprId) {
-                bodyEq.rhsExprId = constSub;
+
+              if (newRhs !== bodyEq.rhsExprId) {
+                bodyEq.rhsExprId = newRhs;
               }
             }
-          }
-        };
-        if (meta.conditionExprId >= 0) {
-          const fc = foldIfCond(meta.conditionExprId);
-          if (fc !== meta.conditionExprId) {
-            meta.conditionExprId = fc;
-            arena.setEqLhs(eq, fc);
+
+            const simplifiedRhs = simplifyArenaIfElse(
+              arena,
+              bodyEq.rhsExprId,
+              ifElseFoldMap,
+              nameToIdx,
+              omcCompatibility,
+            );
+            if (simplifiedRhs !== bodyEq.rhsExprId) {
+              bodyEq.rhsExprId = simplifiedRhs;
+            }
+            const constSub = substituteArenaConstants(arena, bodyEq.rhsExprId, eqSubMap, nameToIdx);
+            if (constSub !== bodyEq.rhsExprId) {
+              bodyEq.rhsExprId = constSub;
+            }
           }
         }
-        foldEqList(meta.thenEquations);
-        for (const clause of meta.elseIfClauses) {
-          if (clause.conditionExprId >= 0) {
-            clause.conditionExprId = foldIfCond(clause.conditionExprId);
+      };
+
+      if (eqKind === EqKind.When) {
+        const meta = arena.getWhenEquationMeta(eq);
+        if (meta) {
+          const foldWhenCond = (condExprId: number): number => {
+            if (condExprId < 0) return condExprId;
+            let cur = condExprId;
+            const foldedCond = evaluateConstantArenaExpression(
+              arena,
+              cur,
+              eqFoldMap,
+              nameToIdx,
+              0,
+              foldDb,
+              scopeId,
+              omcCompatibility,
+            );
+            if (typeof foldedCond === "boolean" && !isExprAlreadyLiteral(arena, cur, foldedCond)) {
+              cur = arena.addBoolLiteral(foldedCond);
+            }
+            const simplified = simplifyArenaIfElse(arena, cur, ifElseFoldMap, nameToIdx, omcCompatibility);
+            if (simplified !== cur) cur = simplified;
+            const subbed = substituteArenaConstants(arena, cur, eqSubMap, nameToIdx);
+            if (subbed !== cur) cur = subbed;
+            return cur;
+          };
+          const newCond = foldWhenCond(meta.conditionExprId);
+          if (newCond !== meta.conditionExprId) {
+            meta.conditionExprId = newCond;
+            arena.setEqLhs(eq, newCond);
           }
-          foldEqList(clause.bodyEquations);
+          // Prune duplicate inferFactor superSample branches emitted as sibling Simple equations by when-eq
+          const pruneWhenInferFactorDuplicates = (list: { kind: EqKind; lhsExprId: number; rhsExprId: number }[]) => {
+            const getSuperSampleFactor = (rhsId: number): number | null => {
+              if (rhsId < 0 || arena.getExprKind(rhsId) !== ExprKind.Call) return null;
+              const fn = arena.interner.resolve(arena.getExprData1(rhsId));
+              if (fn !== "superSample" || arena.getExprRight(rhsId) < 2) return null;
+              const factorArg = arena.getExprLeft(rhsId + 1);
+              if (factorArg >= 0 && arena.getExprKind(factorArg) === ExprKind.IntLiteral) {
+                return arena.getExprData1(factorArg);
+              }
+              return null;
+            };
+            const byLhs = new Map<string, { idx: number; factor: number }[]>();
+            for (let li = 0; li < list.length; li++) {
+              const be = list[li]!;
+              if (be.kind !== EqKind.Simple || be.lhsExprId < 0 || arena.getExprKind(be.lhsExprId) !== ExprKind.Name) {
+                continue;
+              }
+              const factor = getSuperSampleFactor(be.rhsExprId);
+              if (factor === null) continue;
+              const lhsName = arena.interner.resolve(arena.getExprData1(be.lhsExprId));
+              if (!lhsName) continue;
+              const bucket = byLhs.get(lhsName) ?? [];
+              bucket.push({ idx: li, factor });
+              byLhs.set(lhsName, bucket);
+            }
+            const toRemove = new Set<number>();
+            for (const [lhsName, entries] of byLhs) {
+              if (entries.length < 2) continue;
+              const dot = lhsName.lastIndexOf(".");
+              if (dot <= 0) continue;
+              const inferName = `${lhsName.slice(0, dot)}.inferFactor`;
+              const inferVal = eqFoldMap.get(inferName);
+              const inferBool =
+                inferVal === true || inferVal === 1 ? true : inferVal === false || inferVal === 0 ? false : null;
+              if (inferBool === null) continue;
+              const hasZero = entries.some((e) => e.factor === 0);
+              const hasNonZero = entries.some((e) => e.factor !== 0);
+              if (!hasZero || !hasNonZero) continue;
+              for (const e of entries) {
+                if ((inferBool && e.factor !== 0) || (!inferBool && e.factor === 0)) {
+                  toRemove.add(e.idx);
+                }
+              }
+            }
+            if (toRemove.size > 0) {
+              const kept = list.filter((_, idx) => !toRemove.has(idx));
+              list.length = 0;
+              list.push(...kept);
+            }
+          };
+          foldStructuredBodyEqs(meta.bodyEquations as unknown as StructuredBodyEquation[], false);
+          pruneWhenInferFactorDuplicates(meta.bodyEquations);
+          for (const ew of meta.elseWhenClauses) {
+            ew.conditionExprId = foldWhenCond(ew.conditionExprId);
+            foldStructuredBodyEqs(ew.bodyEquations as unknown as StructuredBodyEquation[], false);
+            pruneWhenInferFactorDuplicates(ew.bodyEquations);
+          }
+          if (meta.elseEquations) {
+            foldStructuredBodyEqs(meta.elseEquations as unknown as StructuredBodyEquation[], false);
+            pruneWhenInferFactorDuplicates(meta.elseEquations);
+          }
         }
-        if (meta.elseEquations) {
-          foldEqList(meta.elseEquations);
+      } else {
+        const meta = arena.getIfEquationMeta(eq);
+        if (meta) {
+          if (meta.conditionExprId >= 0) {
+            const fc = foldIfCond(meta.conditionExprId);
+            if (fc !== meta.conditionExprId) {
+              meta.conditionExprId = fc;
+              arena.setEqLhs(eq, fc);
+            }
+          }
+          foldStructuredBodyEqs(meta.thenEquations, true);
+          for (const clause of meta.elseIfClauses) {
+            if (clause.conditionExprId >= 0) {
+              clause.conditionExprId = foldIfCond(clause.conditionExprId);
+            }
+            foldStructuredBodyEqs(clause.bodyEquations, true);
+          }
+          if (meta.elseEquations) {
+            foldStructuredBodyEqs(meta.elseEquations, true);
+          }
         }
       }
     } else if (eqKind === EqKind.For || eqKind === EqKind.InitialFor) {
@@ -1871,7 +2037,8 @@ export function foldArenaConstants(
               return false;
             }
             return (
-              exprRefsShadowed(arena.getExprLeft(eId), depth + 1) || exprRefsShadowed(arena.getExprRight(eId), depth + 1)
+              exprRefsShadowed(arena.getExprLeft(eId), depth + 1) ||
+              exprRefsShadowed(arena.getExprRight(eId), depth + 1)
             );
           };
           if (exprRefsShadowed(rhsExpr)) continue;

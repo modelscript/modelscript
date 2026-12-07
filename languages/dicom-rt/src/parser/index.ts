@@ -24,7 +24,10 @@ import type {
   RtRoiStructure,
   RtTreatmentDeliveryType,
 } from "../types.js";
+import { isDicomPart10Binary, parseDicomRtBinary } from "./dicom-binary.js";
 import { parseDicomRtXmlDocument } from "./wasm-loader.js";
+
+export * from "./dicom-binary.js";
 
 export function computeLineOffsets(text: string): number[] {
   const offsets = [0];
@@ -71,10 +74,26 @@ export function makeRange(startOffset: number, endOffset: number, lineOffsets: n
 }
 
 export function parseDicomRt(
-  text: string,
+  input: string | Uint8Array | ArrayBuffer,
   uri?: string,
   options?: { cstTree?: { rootNode?: unknown } | null | undefined },
 ): DicomRtDocument {
+  if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    if (isDicomPart10Binary(bytes)) {
+      return parseDicomRtBinary(bytes, uri);
+    }
+    const decoded = new TextDecoder("utf8").decode(bytes);
+    return parseDicomRt(decoded, uri, options);
+  }
+
+  const text = input;
+  if (text.length >= 132 && text.slice(128, 132) === "DICM") {
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff;
+    return parseDicomRtBinary(bytes, uri);
+  }
+
   const trimmed = text.trim();
   const lineOffsets = computeLineOffsets(text);
   const fullRange = makeRange(0, text.length, lineOffsets);

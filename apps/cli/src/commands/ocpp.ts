@@ -14,6 +14,7 @@ import { lintOcpp, lowerOcppToDae, parseOcpp, scheduleSmartCharging } from "@mod
 import { printArenaDAE } from "@modelscript/runtime";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
@@ -129,8 +130,10 @@ export const OcppCommand: CommandModule<Record<string, unknown>, Record<string, 
         }
 
         default:
-          console.error(`[ocpp] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[ocpp] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

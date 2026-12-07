@@ -28,6 +28,7 @@ import { SpatialVrSurface } from "../../components/canvas/SpatialVrSurface";
 export interface SpaceCanvasTabProps {
   spaceSlug: string;
   spaceName?: string | undefined;
+  viewerState?: { canWrite?: boolean } | undefined;
 }
 
 function generatePeerId(): string {
@@ -77,7 +78,8 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
  * offline IndexedDB caching, single-context scissor 3D viewports, 3D/VR Spatial Surface
  * toggling with full write-back editing, and a one-click fullscreen link to `/canvas/:boardId`.
  */
-export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): React.ReactElement {
+export function SpaceCanvasTab({ spaceSlug, spaceName, viewerState }: SpaceCanvasTabProps): React.ReactElement {
+  const canWrite = viewerState?.canWrite !== false;
   const boardId = `space_${spaceSlug}`;
   const [peerId] = useState<string>(generatePeerId);
   const [cache] = useState<CanvasIndexedDbCache>(() => new CanvasIndexedDbCache());
@@ -204,35 +206,39 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
 
   const handleTileMove = useCallback(
     (tileId: string, x: number, y: number) => {
+      if (!canWrite) return;
       store.moveTile(tileId, x, y);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleTileResize = useCallback(
     (tileId: string, width: number, height: number) => {
+      if (!canWrite) return;
       store.resizeTile(tileId, width, height);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleTileDrop = useCallback(
     (tile: CanvasTile) => {
+      if (!canWrite) return;
       store.upsertTile(tile);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleWireCreate = useCallback(
     (wire: CanvasWire) => {
+      if (!canWrite) return;
       store.upsertWire(wire);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleCreateSpatialWire = useCallback(
     (sourceTileId: string, targetTileId: string, sourceAnchor = "CADPort") => {
-      if (sourceTileId === targetTileId) return;
+      if (!canWrite || sourceTileId === targetTileId) return;
       const current = store.toDocument();
       const sourceTile = current.tiles[sourceTileId];
       const targetTile = current.tiles[targetTileId];
@@ -259,11 +265,12 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
       };
       store.upsertWire(wire);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleParameterEdit = useCallback(
     (tileId: string, anchorPath: string, numericValue: number) => {
+      if (!canWrite) return;
       const propagated = propagateParameterEdit(store.toDocument(), {
         tileId,
         anchorPath,
@@ -272,11 +279,12 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
       });
       store.applyDocumentSnapshot(propagated.document);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleCodeChange = useCallback(
     (tileId: string, code: string) => {
+      if (!canWrite) return;
       const latestTile = store.toDocument().tiles[tileId];
       if (!latestTile) return;
       store.upsertTile({
@@ -284,34 +292,37 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
         viewState: { ...latestTile.viewState, code },
       });
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleCommentCreate = useCallback(
     (comment: CanvasCommentThread) => {
+      if (!canWrite) return;
       store.upsertComment(comment);
     },
-    [store],
+    [canWrite, store],
   );
 
   const handleUndo = useCallback(() => {
+    if (!canWrite) return;
     const delta = store.undo();
     if (delta) {
       setCanUndo(store.canUndo());
       setCanRedo(store.canRedo());
     }
-  }, [store]);
+  }, [canWrite, store]);
 
   const handleRedo = useCallback(() => {
+    if (!canWrite) return;
     const delta = store.redo();
     if (delta) {
       setCanUndo(store.canUndo());
       setCanRedo(store.canRedo());
     }
-  }, [store]);
+  }, [canWrite, store]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !canWrite) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (isEditableKeyboardTarget(e.target)) return;
@@ -331,7 +342,7 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [canWrite, handleUndo, handleRedo]);
 
   const handleExportSsp = useCallback((currentDoc: CanvasDocument) => {
     const xml = exportCanvasToSspXml(currentDoc);
@@ -375,12 +386,27 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
           <span style={{ color: connected ? "#34d399" : "#94a3b8" }}>
             {connected ? `Live (${peers.length + 1} online)` : "Local Mode"}
           </span>
+          {!canWrite && (
+            <span
+              style={{
+                padding: "2px 7px",
+                borderRadius: 999,
+                border: "1px solid #475569",
+                background: "#1e293b",
+                color: "#cbd5e1",
+                fontSize: 10.5,
+                fontWeight: 600,
+              }}
+            >
+              Read-Only
+            </span>
+          )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button
             type="button"
             data-testid="canvas-crdt-undo"
-            disabled={!canUndo}
+            disabled={!canWrite || !canUndo}
             onClick={handleUndo}
             title="Undo (Ctrl/Cmd+Z)"
             aria-label="Undo"
@@ -389,10 +415,10 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
               borderRadius: 6,
               border: "1px solid #334155",
               background: "#1e293b",
-              color: canUndo ? "#f8fafc" : "#64748b",
-              cursor: canUndo ? "pointer" : "not-allowed",
+              color: canWrite && canUndo ? "#f8fafc" : "#64748b",
+              cursor: canWrite && canUndo ? "pointer" : "not-allowed",
               fontSize: 11,
-              opacity: canUndo ? 1 : 0.55,
+              opacity: canWrite && canUndo ? 1 : 0.55,
             }}
           >
             ↶ Undo
@@ -400,7 +426,7 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
           <button
             type="button"
             data-testid="canvas-crdt-redo"
-            disabled={!canRedo}
+            disabled={!canWrite || !canRedo}
             onClick={handleRedo}
             title="Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)"
             aria-label="Redo"
@@ -409,10 +435,10 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
               borderRadius: 6,
               border: "1px solid #334155",
               background: "#1e293b",
-              color: canRedo ? "#f8fafc" : "#64748b",
-              cursor: canRedo ? "pointer" : "not-allowed",
+              color: canWrite && canRedo ? "#f8fafc" : "#64748b",
+              cursor: canWrite && canRedo ? "pointer" : "not-allowed",
               fontSize: 11,
-              opacity: canRedo ? 1 : 0.55,
+              opacity: canWrite && canRedo ? 1 : 0.55,
             }}
           >
             ↷ Redo
@@ -508,12 +534,12 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
               simulationTime={simulationTime}
               simulationEndTime={10}
               onSimulationTimeChange={setSimulationTime}
-              onTileMove={handleTileMove}
-              onTileResize={handleTileResize}
-              onTileDrop={handleTileDrop}
-              onWireCreate={handleWireCreate}
-              onParameterEdit={handleParameterEdit}
-              onCommentCreate={handleCommentCreate}
+              onTileMove={canWrite ? handleTileMove : undefined}
+              onTileResize={canWrite ? handleTileResize : undefined}
+              onTileDrop={canWrite ? handleTileDrop : undefined}
+              onWireCreate={canWrite ? handleWireCreate : undefined}
+              onParameterEdit={canWrite ? handleParameterEdit : undefined}
+              onCommentCreate={canWrite ? handleCommentCreate : undefined}
               onExportSsp={handleExportSsp}
               renderTileContent={(tile: CanvasTile, lod: TileLodTier, isWebGlLive: boolean) =>
                 renderLiveWebTileContent(tile, lod, isWebGlLive, {
@@ -521,8 +547,8 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
                   onTimeScrub: setSimulationTime,
                   highlightedRowIds,
                   onBrushLinkedIds: setHighlightedRowIds,
-                  onCodeChange: handleCodeChange,
-                  onParameterEdit: handleParameterEdit,
+                  onCodeChange: canWrite ? handleCodeChange : undefined,
+                  onParameterEdit: canWrite ? handleParameterEdit : undefined,
                 })
               }
             />
@@ -543,10 +569,10 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
               setPreviewScenarioId(null);
               setSurfaceMode("desktop-2d");
             }}
-            onMoveTile={previewDoc ? undefined : handleTileMove}
-            onCreateSpatialWire={previewDoc ? undefined : handleCreateSpatialWire}
+            onMoveTile={!canWrite || previewDoc ? undefined : handleTileMove}
+            onCreateSpatialWire={!canWrite || previewDoc ? undefined : handleCreateSpatialWire}
             onDiagramEdit={
-              previewDoc
+              !canWrite || previewDoc
                 ? undefined
                 : (_actions, ctx) => {
                     const latestTile = store.toDocument().tiles[ctx.tileId];

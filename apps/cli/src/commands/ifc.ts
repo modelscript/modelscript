@@ -44,6 +44,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { formatLintSeverity, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 /** Supported `msx ifc <action>` subcommands. */
@@ -689,8 +690,10 @@ export const IfcCommand: CommandModule<Record<string, unknown>, Record<string, u
     const action = argv["action"] as string;
     const file = argv["file"] as string | undefined;
     if (!file) {
-      console.error("Error: No input IFC file provided.");
-      process.exit(1);
+      throw new CliError("Error: No input IFC file provided.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     try {
@@ -719,8 +722,12 @@ export const IfcCommand: CommandModule<Record<string, unknown>, Record<string, u
         process.exitCode = 1;
       }
     } catch (err: unknown) {
-      console.error(err instanceof Error ? err.message : String(err));
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(err instanceof Error ? err.message : String(err), {
+        exitCode: 1,
+        code: "IFC_ERROR",
+        cause: err,
+      });
     }
   },
 };

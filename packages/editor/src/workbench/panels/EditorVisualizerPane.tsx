@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { AmplOptimizationResults } from "@modelscript/ampl/ui/AmplOptimizationResults";
-import type { DynamicBindingConfig, GdtOverlayPayload } from "@modelscript/cad";
-import type {
-  CadComponent,
+import type { DynamicBindingConfig, GdtOverlayPayload, Verification3DOverlayPayload } from "@modelscript/cad";
+import {
+  CadParameterItem,
   CalloutPin3D,
   CameraTour,
   CommitAssemblyJointPayload,
+  CommitDeleteFacePayload,
   CommitDimensionPayload,
+  CommitEdgeBlendPayload,
   CommitFaceTagPayload,
+  CommitMatePayload,
+  CommitPatternPayload,
+  CommitPushPullPayload,
+  CommitShellPayload,
+  CommitSketchPayload,
   GizmoCommitPayload,
+  runMujocoRolloutAsync,
+  type CadComponent,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { computeCadSafeInsets } from "@modelscript/cad-viewer/viewport-safe-area";
@@ -30,7 +39,7 @@ import {
   type RotundaModelEntry,
   type RotundaModelKind,
 } from "@modelscript/rotunda/types";
-import type { EnsembleResult } from "@modelscript/simulate";
+import { parseSpaceAnchorManifest, type EnsembleResult, type GhostPoseSample } from "@modelscript/simulate";
 import { PulseIcon, StackIcon, TableIcon, WorkflowIcon, type Icon } from "@primer/octicons-react";
 import { Breadcrumbs, UnderlineNav } from "@primer/react";
 import type { editor } from "monaco-editor";
@@ -196,6 +205,34 @@ export interface EditorVisualizerPaneProps {
   handleCommitCadDimensionDelta?: ((payload: CommitDimensionPayload) => void) | undefined;
   handleCommitCadFaceTag?: ((payload: CommitFaceTagPayload) => void) | undefined;
   handleCommitCadAssemblyJoint?: ((payload: CommitAssemblyJointPayload) => void) | undefined;
+  handleCommitCadPushPull?: ((payload: CommitPushPullPayload) => void) | undefined;
+  handleCommitCadEdgeBlend?: ((payload: CommitEdgeBlendPayload) => void) | undefined;
+  handleCommitCadShell?: ((payload: CommitShellPayload) => void) | undefined;
+  handleCommitCadDeleteFace?: ((payload: CommitDeleteFacePayload) => void) | undefined;
+  handlePromoteStepToMsx?: (() => void) | undefined;
+  handleCommitCadSketch?: ((payload: CommitSketchPayload) => void) | undefined;
+  handleCommitCadPattern?: ((payload: CommitPatternPayload) => void) | undefined;
+  handleToggleSuppressCadFeature?: ((featureId: string) => void) | undefined;
+  handleUpdateCadParameter?: ((name: string, value: number | boolean | string) => void) | undefined;
+  handleEditCadFeature?: ((featureId: string) => void) | undefined;
+  handleCommitCadMate?: ((payload: CommitMatePayload) => void) | undefined;
+  handleCommitCadHole?:
+    | ((payload: { diameter?: number | undefined; depth?: number | undefined; holeKind?: string | undefined }) => void)
+    | undefined;
+  handleCommitCadMirror?: ((plane: "XY" | "XZ" | "YZ") => void) | undefined;
+  handleCommitCadDraft?: ((angleDeg: number) => void) | undefined;
+  cadParameters?: readonly CadParameterItem[] | undefined;
+  cadRollbackIndex?: number | undefined;
+  onChangeCadRollbackIndex?: ((index: number | undefined) => void) | undefined;
+  cadFeatureTree?:
+    | ReadonlyArray<{
+        id: string;
+        label: string;
+        op: string;
+        line: number;
+        suppressed?: boolean | undefined;
+      }>
+    | undefined;
   simulationVariables: string[];
   selectedSimulationVariables: string[];
   onToggleSimulationVariable?: ((variable: string) => void) | undefined;
@@ -390,6 +427,24 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   handleCommitCadDimensionDelta,
   handleCommitCadFaceTag,
   handleCommitCadAssemblyJoint,
+  handleCommitCadPushPull,
+  handleCommitCadEdgeBlend,
+  handleCommitCadShell,
+  handleCommitCadDeleteFace,
+  handlePromoteStepToMsx,
+  handleCommitCadSketch,
+  handleCommitCadPattern,
+  handleToggleSuppressCadFeature,
+  handleUpdateCadParameter,
+  handleEditCadFeature,
+  handleCommitCadMate,
+  handleCommitCadHole,
+  handleCommitCadMirror,
+  handleCommitCadDraft,
+  cadParameters,
+  cadRollbackIndex,
+  onChangeCadRollbackIndex,
+  cadFeatureTree,
   simulationVariables,
   selectedSimulationVariables,
   onToggleSimulationVariable,
@@ -475,6 +530,38 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   const [isEmptyStateDismissed, setIsEmptyStateDismissed] = useState(false);
   const [createdCaeStudySource, setCreatedCaeStudySource] = useState<string | null>(null);
   const [companionCadComponents, setCompanionCadComponents] = useState<CadComponent[]>([]);
+  const [mujocoPreviewOverlay, setMujocoPreviewOverlay] = useState<Verification3DOverlayPayload | null>(null);
+  const [mujocoPreviewGhosts, setMujocoPreviewGhosts] = useState<GhostPoseSample[] | undefined>(undefined);
+  const handlePreview3dRollout = useCallback(
+    async (payload: {
+      traceId: string;
+      stepIndex: number;
+      dialect: string;
+      codeSnapshot: string;
+      spaceAnchorId?: string | undefined;
+    }) => {
+      const anchorRaw = projectFiles?.["space.anchor.json"] ?? projectFiles?.["harness/space.anchor.json"];
+      let spaceAnchor: ReturnType<typeof parseSpaceAnchorManifest> | undefined;
+      if (anchorRaw) {
+        try {
+          spaceAnchor = parseSpaceAnchorManifest(anchorRaw);
+        } catch {
+          spaceAnchor = undefined;
+        }
+      }
+      const bundle = await runMujocoRolloutAsync({
+        mjcfXml: payload.codeSnapshot,
+        spaceAnchor,
+        durationSec: 0.8,
+        dt: 0.005,
+      });
+      setMujocoPreviewOverlay(bundle.overlay);
+      setMujocoPreviewGhosts(bundle.ghostSamples);
+      setShowCadView(true);
+      onSelectView?.("3d");
+    },
+    [projectFiles, setShowCadView, onSelectView],
+  );
   useEffect(() => {
     if (cadComponents.length > 0) {
       setCompanionCadComponents(cadComponents);
@@ -2588,6 +2675,24 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
             handleCommitCadFaceTag={handleCommitCadFaceTag}
             handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
+            handleCommitCadPushPull={handleCommitCadPushPull}
+            handleCommitCadEdgeBlend={handleCommitCadEdgeBlend}
+            handleCommitCadShell={handleCommitCadShell}
+            handleCommitCadDeleteFace={handleCommitCadDeleteFace}
+            handlePromoteStepToMsx={handlePromoteStepToMsx}
+            handleCommitCadSketch={handleCommitCadSketch}
+            handleCommitCadPattern={handleCommitCadPattern}
+            handleToggleSuppressCadFeature={handleToggleSuppressCadFeature}
+            handleUpdateCadParameter={handleUpdateCadParameter}
+            handleEditCadFeature={handleEditCadFeature}
+            handleCommitCadMate={handleCommitCadMate}
+            handleCommitCadHole={handleCommitCadHole}
+            handleCommitCadMirror={handleCommitCadMirror}
+            handleCommitCadDraft={handleCommitCadDraft}
+            cadParameters={cadParameters}
+            cadRollbackIndex={cadRollbackIndex}
+            onChangeCadRollbackIndex={onChangeCadRollbackIndex}
+            cadFeatureTree={cadFeatureTree}
             editorValue={editorValue}
             editor={editor}
             editorRef={editorRef}
@@ -2637,6 +2742,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             onSimulate={onSimulate}
             ensembleResult={ensembleResult}
             onSelectEnsembleTime={onSelectTime}
+            verificationOverlay={mujocoPreviewOverlay}
+            ghostPoseSamples={mujocoPreviewGhosts}
             scadSource={isScadActive ? editorValue : undefined}
             onScadParamChange={isScadActive ? handleScadParamChange : undefined}
             onScadReset={isScadActive ? handleScadReset : undefined}
@@ -2725,6 +2832,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
           onClearPendingOverrides={onClearPendingOverrides}
           onWorstCaseXiChange={onWorstCaseXiChange}
           trainingStudioContext={trainingStudioContext}
+          onPreview3dRollout={handlePreview3dRollout}
           pcbSolderMaskColor={pcbSolderMaskColor}
           onChangePcbSolderMaskColor={onChangePcbSolderMaskColor}
           pcbAnalysisMode={pcbAnalysisMode}

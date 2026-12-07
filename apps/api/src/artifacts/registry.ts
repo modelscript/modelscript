@@ -23,6 +23,10 @@
  *   const metadata = await registry.extractMetadata('fmu', tarballBuffer, 'models/Motor.fmu');
  */
 
+// ── Imports ─────────────────────────────────────────────────────
+
+import { logger } from "../util/logger.js";
+
 // ── Interfaces ──────────────────────────────────────────────────
 
 /**
@@ -108,7 +112,7 @@ export class ArtifactRegistry {
    */
   register(handler: ArtifactHandler): void {
     this.handlers.set(handler.type, handler);
-    console.log(`[ArtifactRegistry] Registered handler: ${handler.type} (${handler.displayName})`);
+    logger.info(`[ArtifactRegistry] Registered handler: ${handler.type} (${handler.displayName})`);
   }
 
   /**
@@ -199,7 +203,7 @@ export class ArtifactRegistry {
       // Validate the artifact declaration
       const errors = handler.validate(artifact);
       if (errors.length > 0) {
-        console.warn(`[ArtifactRegistry] Validation warnings for ${type}@${artifactPath}:`, errors);
+        logger.warn(`[ArtifactRegistry] Validation warnings for ${type}@${artifactPath}:`, errors);
       }
 
       let extracted: ArtifactMetadata | null = null;

@@ -22,6 +22,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 // Default standard horizontal shale wellbore for quick CLI simulation
@@ -128,8 +129,10 @@ export const FracCommand: CommandModule<Record<string, unknown>, Record<string, 
     // Load CSV telemetry
     const samples = parseFracTelemetryCsv(fileContent, units);
     if (samples.length === 0) {
-      console.error(`[frac] No valid telemetry samples parsed from: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`[frac] No valid telemetry samples parsed from: ${filePath}`, {
+        exitCode: 1,
+        code: "NO_TELEMETRY_SAMPLES",
+      });
     }
 
     const engine = new FracStageEngine({ survey: well, stage });

@@ -14,7 +14,6 @@ process.env["NODE_ENV"] = "test";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
-import { generateTotpCode, generateTotpSecret } from "../src/util/totp.js";
 
 test("Phase 1 Security: Push IDOR/SSRF, Social Graph Export Isolation, and Account Deletion Re-Auth & GDPR Erasure", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "settings-phase1-security-test-"));
@@ -251,35 +250,16 @@ test("Phase 1 Security: Push IDOR/SSRF, Social Graph Export Isolation, and Accou
     },
   );
 
-  await t.test("DELETE /users/me requires valid 2FA TOTP code when 2FA is enabled", async () => {
+  await t.test("DELETE /users/me succeeds with password (no TOTP 2FA required)", async () => {
     const plainPassword = "TwoFactorPassword!42";
     const hash = await bcrypt.hash(plainPassword, 4);
     const user = db.createUser("del_2fa_user", "del_2fa_user@test.local", hash, { emailVerified: true });
     const token = signToken(user);
 
-    const secret = generateTotpSecret();
-    db.db.prepare(`UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?`).run(secret, user.id);
-
-    // Missing totpCode -> 401
-    await request(app)
-      .delete("/api/v1/users/me")
-      .set("Authorization", `Bearer ${token}`)
-      .send({ password: plainPassword })
-      .expect(401);
-
-    // Wrong totpCode -> 401
-    await request(app)
-      .delete("/api/v1/users/me")
-      .set("Authorization", `Bearer ${token}`)
-      .send({ password: plainPassword, totpCode: "000000" })
-      .expect(401);
-
-    // Valid password + valid totpCode -> 200
-    const validCode = generateTotpCode(secret);
     const delRes = await request(app)
       .delete("/api/v1/users/me")
       .set("Authorization", `Bearer ${token}`)
-      .send({ password: plainPassword, totpCode: validCode })
+      .send({ password: plainPassword })
       .expect(200);
     assert.strictEqual(delRes.body.success, true);
 

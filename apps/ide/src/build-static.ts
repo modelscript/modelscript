@@ -16,7 +16,7 @@ const MODELSCRIPT_EXT_DIR = resolve(APP_ROOT, "dist", "extension");
 const GITHUB_FS_EXT_DIR = resolve(APP_ROOT, "github-fs");
 const STUDIO_BASE_PATH = (process.env["STUDIO_BASE_PATH"] ?? "").replace(/\/+$/, "");
 const STUDIO_AIRGAPPED = process.env["MODELSCRIPT_AIRGAPPED"] === "true" || process.env["STUDIO_AIRGAPPED"] === "true";
-const STUDIO_CNAME = (process.env["STUDIO_CNAME"] ?? "studio.modelscript.net").trim();
+const STUDIO_CNAME = (process.env["STUDIO_CNAME"] ?? "").trim();
 
 if (!existsSync(VSCODE_WEB_DIR)) {
   console.error("VS Code Web not found. Run: npm run download-vscode");
@@ -578,7 +578,7 @@ writeFileSync(join(workbenchDir, "index.html"), renderStaticWorkbench());
 
 // 5. Generate 2-level tile landing page
 console.log("  Generating 2-level tile landing page...");
-const landingHtml = renderLandingPageHtml();
+const landingHtml = renderLandingPageHtml(STUDIO_BASE_PATH);
 
 writeFileSync(join(OUT_DIR, "index.html"), landingHtml);
 

@@ -5,7 +5,9 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import tls from "node:tls";
+import { brokerSendMail, isBrokerEnabled } from "../broker/client.js";
 import { escapeHtml } from "../util/escape.js";
+import { logger } from "../util/logger.js";
 
 export type MailerDriver = "console" | "smtp" | "sendgrid" | "resend";
 export type MailerDriverPreference = "auto" | MailerDriver;
@@ -491,9 +493,37 @@ export class MailerService {
       return success ? { success: true, messageId: id } : { success: false, error };
     };
 
+    if (isBrokerEnabled()) {
+      try {
+        const brokerRes = await brokerSendMail({
+          to: opts.to,
+          subject: opts.subject,
+          text: opts.text,
+          html: opts.html,
+          from: effectiveFrom,
+          replyTo: effectiveReplyTo,
+          driver: this.explicitDriver ?? this.runtimeConfig.driver ?? "auto",
+          smtpHost: this.resolveSmtpHost(),
+          smtpPort: this.resolveSmtpPort(),
+          smtpUser: this.resolveSmtpUser(),
+        });
+        if (
+          brokerRes.driver === "smtp" ||
+          brokerRes.driver === "sendgrid" ||
+          brokerRes.driver === "resend" ||
+          brokerRes.driver === "console"
+        ) {
+          record.driver = brokerRes.driver;
+        }
+        return finalize(brokerRes.success, brokerRes.error);
+      } catch (err: unknown) {
+        return finalize(false, (err instanceof Error ? err.message : String(err)) || "Broker mail delivery failed");
+      }
+    }
+
     if (activeDriver === "console") {
       if (process.env["NODE_ENV"] !== "test") {
-        console.log(`[Mailer:console] To: ${opts.to} | Subject: ${opts.subject} | ID: ${id}`);
+        logger.info(`[Mailer:console] To: ${opts.to} | Subject: ${opts.subject} | ID: ${id}`);
       }
       return finalize(true);
     }
@@ -601,7 +631,7 @@ export class MailerService {
       }
 
       if (process.env["NODE_ENV"] !== "production") {
-        console.warn(`[Mailer:smtp] Non-production fallback after SMTP connection error:`, lastErr);
+        logger.warn(`[Mailer:smtp] Non-production fallback after SMTP connection error`, { error: lastErr });
         return finalize(true);
       }
       return finalize(false, (lastErr instanceof Error ? lastErr.message : String(lastErr)) || "SMTP delivery failed");

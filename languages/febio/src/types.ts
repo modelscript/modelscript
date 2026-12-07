@@ -49,6 +49,8 @@ export type FebioMaterialType =
   | "isotropic elastic"
   | "Ogden"
   | "Holmes-Mow"
+  | "HGO"
+  | "Holzapfel-Gasser-Ogden"
   | "biphasic"
   | "poroelastic"
   | "veronda-westmann"
@@ -64,6 +66,11 @@ export interface FebioMaterial {
   c1?: number | undefined;
   c2?: number | undefined;
   k?: number | undefined;
+  k1?: number | undefined;
+  k2?: number | undefined;
+  fiberDirection?: [number, number, number] | undefined;
+  ogdenMu?: number | undefined;
+  ogdenAlpha?: number | undefined;
   perm?: number | undefined;
   phi0?: number | undefined;
   range: FebioSourceRange;

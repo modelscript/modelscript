@@ -46,56 +46,66 @@ describe("Admin Email & SMTP Studio, Template Engine, Rich Social Emails & Diges
     } catch {}
   });
 
-  it("1. Persists SMTP & provider credentials encrypted at rest (AES-256-GCM) and hot-reloads defaultMailer", async () => {
-    const getRes = await request(app)
-      .get("/api/v1/admin/email/config")
-      .set("Authorization", `Bearer ${adminToken}`)
-      .expect(200);
-    assert.equal(getRes.body.config.driver, "auto");
-    assert.equal(getRes.body.config.smtpPassConfigured, false);
-
-    const putRes = await request(app)
-      .put("/api/v1/admin/email/config")
-      .set("Authorization", `Bearer ${adminToken}`)
-      .send({
-        driver: "smtp",
-        fromName: "Acme Engineering Hub",
-        fromEmail: "alerts@acme.internal",
-        replyTo: "helpdesk@acme.internal",
-        smtpHost: "smtp.acme.internal",
-        smtpPort: 587,
-        smtpUser: "svc-modelscript",
-        smtpPass: "SuperSecretSmtpPass!2026",
-        smtpTlsMode: "starttls",
-        smtpTlsRejectUnauthorized: false,
-      })
-      .expect(200);
-
-    assert.equal(putRes.body.success, true);
-    assert.equal(putRes.body.config.driver, "smtp");
-    assert.equal(putRes.body.config.activeDriver, "smtp");
-    assert.equal(putRes.body.config.configuredForLiveDelivery, true);
-    assert.equal(putRes.body.config.fromName, "Acme Engineering Hub");
-    assert.equal(putRes.body.config.fromEmail, "alerts@acme.internal");
-    assert.equal(putRes.body.config.smtpHost, "smtp.acme.internal");
-    assert.equal(putRes.body.config.smtpPassConfigured, true);
-    assert.match(putRes.body.config.smtpPassMasked, /^Sup••••••026$/);
-
-    // Verify raw SQLite storage is encrypted with AES-256-GCM (enc:v1:...)
-    const rawSettings = db.getEmailConfig();
-    assert.equal(rawSettings.smtpPassConfigured, true);
-    assert.equal(defaultMailer.getDriver(), "smtp");
-    assert.equal(defaultMailer.isConfiguredForLiveDelivery(), true);
-
-    // Simulate server restart: reset defaultMailer to console, then open a fresh LibraryDatabase on the same SQLite path
-    defaultMailer.configure({ driver: "console", smtpHost: "" });
-    assert.equal(defaultMailer.getDriver(), "console");
-    const restartedDb = new LibraryDatabase(path.join(tmpDir, "db"));
+  it("1. Persists non-secret SMTP settings and reads SMTP_PASS from env (never SQLite)", async () => {
+    const prevSmtpPass = process.env["SMTP_PASS"];
+    delete process.env["SMTP_PASS"];
     try {
+      const getRes = await request(app)
+        .get("/api/v1/admin/email/config")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .expect(200);
+      assert.equal(getRes.body.config.driver, "auto");
+      assert.equal(getRes.body.config.smtpPassConfigured, false);
+
+      process.env["SMTP_PASS"] = "SuperSecretSmtpPass!2026";
+      const putRes = await request(app)
+        .put("/api/v1/admin/email/config")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          driver: "smtp",
+          fromName: "Acme Engineering Hub",
+          fromEmail: "alerts@acme.internal",
+          replyTo: "helpdesk@acme.internal",
+          smtpHost: "smtp.acme.internal",
+          smtpPort: 587,
+          smtpUser: "svc-modelscript",
+          smtpTlsMode: "starttls",
+          smtpTlsRejectUnauthorized: false,
+        })
+        .expect(200);
+
+      assert.equal(putRes.body.success, true);
+      assert.equal(putRes.body.config.driver, "smtp");
+      assert.equal(putRes.body.config.activeDriver, "smtp");
+      assert.equal(putRes.body.config.configuredForLiveDelivery, true);
+      assert.equal(putRes.body.config.fromName, "Acme Engineering Hub");
+      assert.equal(putRes.body.config.fromEmail, "alerts@acme.internal");
+      assert.equal(putRes.body.config.smtpHost, "smtp.acme.internal");
+      assert.equal(putRes.body.config.smtpPassConfigured, true);
+      assert.match(putRes.body.config.smtpPassMasked, /^Sup••••••026$/);
+
+      // Verify SQLite never stores encrypted SMTP credentials
+      const storedPassRow = db.db.prepare(`SELECT value FROM instance_settings WHERE key = 'smtpPassEncrypted'`).get();
+      assert.equal(storedPassRow, undefined);
+
+      const rawSettings = db.getEmailConfig();
+      assert.equal(rawSettings.smtpPassConfigured, true);
       assert.equal(defaultMailer.getDriver(), "smtp");
       assert.equal(defaultMailer.isConfiguredForLiveDelivery(), true);
+
+      // Simulate server restart: reset defaultMailer to console, then open a fresh LibraryDatabase on the same SQLite path
+      defaultMailer.configure({ driver: "console", smtpHost: "" });
+      assert.equal(defaultMailer.getDriver(), "console");
+      const restartedDb = new LibraryDatabase(path.join(tmpDir, "db"));
+      try {
+        assert.equal(defaultMailer.getDriver(), "smtp");
+        assert.equal(defaultMailer.isConfiguredForLiveDelivery(), true);
+      } finally {
+        restartedDb.db.close();
+      }
     } finally {
-      restartedDb.db.close();
+      if (prevSmtpPass === undefined) delete process.env["SMTP_PASS"];
+      else process.env["SMTP_PASS"] = prevSmtpPass;
     }
   });
 

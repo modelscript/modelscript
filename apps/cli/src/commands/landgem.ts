@@ -14,6 +14,7 @@ import { lintLandgem, lowerLandgemToDae, parseLandgem, solveBiogas } from "@mode
 import { printArenaDAE } from "@modelscript/runtime";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   hasErrorDiagnostics,
@@ -125,8 +126,10 @@ export const LandgemCommand: CommandModule<Record<string, unknown>, Record<strin
         }
 
         default:
-          console.error(`[landgem] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[landgem] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

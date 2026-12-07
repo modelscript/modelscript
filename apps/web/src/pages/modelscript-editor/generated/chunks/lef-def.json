@@ -1,0 +1,31 @@
+[
+  {
+    "id": "lef-def-01-inv-cell",
+    "lang": "lef-def",
+    "subFormats": ["lef-def"],
+    "difficulty": 1,
+    "title": "Standard Cell Inverter Abstract (LEF)",
+    "description": "Cadence LEF 5.8 technology layer rules (metal1 pitch/width) and INVX1 standard-cell macro abstract with input/output pins.",
+    "category": "Retro Engineering",
+    "tags": ["lef-def"],
+    "activeFile": "inv.lef",
+    "fileNames": ["inv.lef"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "# Cadence LEF Standard Cell\nVERSION 5.8 ;\nUNITS\n  DATABASE MICRONS 1000 ;\nEND UNITS\nLAYER metal1\n  TYPE ROUTING ;\n  WIDTH 0.14 ;\n  PITCH 0.28 ;\nEND metal1\nMACRO INVX1\n  CLASS CORE ;\n  SIZE 0.56 BY 2.80 ;\n  PIN A\n    DIRECTION INPUT ;\n  END A\n  PIN Y\n    DIRECTION OUTPUT ;\n  END Y\nEND INVX1\nEND LIBRARY\n"
+  },
+  {
+    "id": "lef-def-02-top-floorplan",
+    "lang": "lef-def",
+    "subFormats": ["lef-def"],
+    "difficulty": 2,
+    "title": "Top-Level Chip Floorplan (DEF)",
+    "description": "Cadence DEF 5.8 floorplan with DIEAREA bounding box, placed standard-cell COMPONENTS, and signal NETS connectivity.",
+    "category": "Retro Engineering",
+    "tags": ["lef-def"],
+    "activeFile": "chip.def",
+    "fileNames": ["chip.def"],
+    "fileCount": 1,
+    "code": "VERSION 5.8 ;\nDESIGN mini_alu ;\nUNITS DISTANCE MICRONS 1000 ;\nDIEAREA ( 0 0 ) ( 50000 50000 ) ;\nCOMPONENTS 2 ;\n  - u0 INVX1 + PLACED ( 1000 2000 ) N ;\n  - u1 NAND2X1 + PLACED ( 4000 2000 ) N ;\nEND COMPONENTS\nNETS 1 ;\n  - n_mid ( u0 Y ) ( u1 A ) ;\nEND NETS\nEND DESIGN\n"
+  }
+]

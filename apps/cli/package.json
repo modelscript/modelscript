@@ -33,11 +33,10 @@
     "dist/**/*.js",
     "dist/**/*.js.map",
     "dist/**/*.d.ts",
-    "dist/**/*.d.ts.map",
-    "dist/vendor/**"
+    "dist/**/*.d.ts.map"
   ],
   "scripts": {
-    "build": "tsc && mkdir -p dist/vendor && cp -r src/vendor/* dist/vendor/ && chmod +x dist/main.js",
+    "build": "tsc && chmod +x dist/main.js",
     "clean": "rimraf dist",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js --timeout=120000",
@@ -45,9 +44,9 @@
     "watch": "tsc --watch"
   },
   "dependencies": {
-    "@babel/standalone": "^8.1.3",
     "@modelscript/adams": "workspace:*",
     "@modelscript/ampl": "workspace:*",
+    "@modelscript/api-types": "workspace:*",
     "@modelscript/asam-osi": "workspace:*",
     "@modelscript/c": "workspace:*",
     "@modelscript/cad": "workspace:*",
@@ -59,6 +58,7 @@
     "@modelscript/dsl": "workspace:*",
     "@modelscript/eda": "workspace:*",
     "@modelscript/edif": "workspace:*",
+    "@modelscript/editor-dev": "workspace:*",
     "@modelscript/epanet": "workspace:*",
     "@modelscript/exchange": "workspace:*",
     "@modelscript/fea": "workspace:*",
@@ -101,7 +101,6 @@
     "@modelscript/vhdl": "workspace:*",
     "@modelscript/webgpu-slm": "workspace:*",
     "adm-zip": "^0.6.1",
-    "assemblyscript": "^0.28.19",
     "esbuild": "^0.28.1",
     "express": "^5.1.0",
     "jiti": "^2.6.1",

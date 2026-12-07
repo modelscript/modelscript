@@ -11,6 +11,7 @@ import request from "supertest";
 process.env["NODE_ENV"] = "test";
 process.env["FEATURE_FLAG_TEST_STRICT"] = "true";
 process.env["FEATURE_FLAG_MODELICA_SIMULATION"] = "true";
+process.env["FEATURE_FLAG_CAE_CLOUD_SOLVER"] = "true";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
@@ -219,7 +220,7 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
       const regResult = checkComputeSandboxing(regularUserRow);
       assert.strictEqual(regResult.sandboxed, false);
 
-      // 3. HTTP endpoint check on /api/v1/simulate
+      // 3. HTTP endpoint check on /api/v1/hpc/jobs
       const app = createApp({ database: db });
 
       // Generate JWT for federated user
@@ -234,9 +235,10 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
         { expiresIn: "1h" },
       );
 
-      const simRes = await request(app).post("/api/v1/simulate").set("Authorization", `Bearer ${fedToken}`).send({
-        modelName: "TestModel",
-        modelSource: "model TestModel Real x; equation der(x) = -x; end TestModel;",
+      const simRes = await request(app).post("/api/v1/hpc/jobs").set("Authorization", `Bearer ${fedToken}`).send({
+        domain: "modelica",
+        name: "TestModel",
+        sourceContent: "model TestModel Real x; equation der(x) = -x; end TestModel;",
         profile: "high-memory",
       });
 
@@ -257,11 +259,12 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
       );
 
       const verifiedSimRes = await request(app)
-        .post("/api/v1/simulate")
+        .post("/api/v1/hpc/jobs")
         .set("Authorization", `Bearer ${verifiedToken}`)
         .send({
-          modelName: "TestModel",
-          modelSource: "model TestModel Real x; equation der(x) = -x; end TestModel;",
+          domain: "modelica",
+          name: "TestModel",
+          sourceContent: "model TestModel Real x; equation der(x) = -x; end TestModel;",
           profile: "standard",
         });
 

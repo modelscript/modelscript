@@ -33,6 +33,7 @@ import {
 } from "@modelscript/ran";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { resolveCliInputFiles } from "../util/language-command-helpers.js";
 
 export const RanCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
@@ -489,8 +490,10 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
       }
 
       default:
-        console.error(`[ran] Unknown action: ${action}`);
-        process.exit(1);
+        throw new CliError(`[ran] Unknown action: ${action}`, {
+          exitCode: 1,
+          code: "UNKNOWN_ACTION",
+        });
     }
   },
 };

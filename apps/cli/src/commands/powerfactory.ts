@@ -56,6 +56,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 /**
@@ -149,8 +150,10 @@ export const PowerFactoryCommand: CommandModule<Record<string, unknown>, Record<
     const files = (args["files"] as string[] | undefined) || [];
 
     if (files.length === 0) {
-      console.error("[powerfactory] No PowerFactory input files specified.");
-      process.exit(1);
+      throw new CliError("[powerfactory] No PowerFactory input files specified.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     for (const file of files) {

@@ -14,6 +14,7 @@
 import { lintSbml, lowerSbmlToDae, parseSbml, sbmlToModelica, solveReactions } from "@modelscript/sbml";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -134,8 +135,10 @@ export const SbmlCommand: CommandModule<Record<string, unknown>, Record<string, 
         }
 
         default:
-          console.error(`[sbml] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[sbml] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

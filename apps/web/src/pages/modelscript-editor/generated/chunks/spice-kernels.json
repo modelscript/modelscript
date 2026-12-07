@@ -1,0 +1,31 @@
+[
+  {
+    "id": "spice-kernels-01-earth-pck",
+    "lang": "spice-kernels",
+    "subFormats": ["spice-kernels"],
+    "difficulty": 1,
+    "title": "Earth Planetary Constants Kernel (PCK)",
+    "description": "NASA JPL SPICE Text PCK defining Earth's gravitational parameter GM, triaxial ellipsoid radii, and J2 zonal harmonic.",
+    "category": "Retro Engineering",
+    "tags": ["spice-kernels"],
+    "activeFile": "earth.tpc",
+    "fileNames": ["earth.tpc"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "KPL/PCK\nEarth Planetary Constants Kernel\n\\begindata\nBODY399_GM = ( 398600.435436 )\nBODY399_RADII = ( 6378.1366 6378.1366 6356.7519 )\nBODY399_J2 = ( 1.0826269e-3 )\n\\begintext\n"
+  },
+  {
+    "id": "spice-kernels-02-spacecraft-frame",
+    "lang": "spice-kernels",
+    "subFormats": ["spice-kernels"],
+    "difficulty": 2,
+    "title": "Spacecraft Bus Reference Frame Kernel (FK)",
+    "description": "NASA JPL SPICE Frame Kernel declaring a spacecraft CK-based attitude reference frame ID, name, class, and center body.",
+    "category": "Retro Engineering",
+    "tags": ["spice-kernels"],
+    "activeFile": "bus.tf",
+    "fileNames": ["bus.tf"],
+    "fileCount": 1,
+    "code": "KPL/FK\nSpacecraft Frame Definition\n\\begindata\nFRAME_SC_BUS = -100001\nFRAME_-100001_NAME = 'SC_BUS'\nFRAME_-100001_CLASS = 3\nFRAME_-100001_CENTER = -100\n\\begintext\n"
+  }
+]

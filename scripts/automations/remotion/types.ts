@@ -13,8 +13,10 @@ export interface TimelineMeta {
 
 export interface TimelineMedia {
   rawVideo: string;
+  brollFiles?: string[];
   clickSfx: string | null;
   whooshSfx?: string | null;
+  passSfx?: string | null;
   chimeSfx?: string | null;
   music: string | null;
   voiceovers: string[];
@@ -25,6 +27,92 @@ export interface TimelineMedia {
 export interface InfoTile {
   title: string;
   subtitle: string;
+}
+
+export interface KenBurnsSpec {
+  fromScale: number;
+  toScale: number;
+  fromX: number;
+  toX: number;
+  fromY: number;
+  toY: number;
+}
+
+export interface HookCutSpec {
+  id: string;
+  src: string;
+  startFrame: number;
+  endFrame: number;
+  kicker?: string | undefined;
+  headline: string;
+  subheadline?: string | undefined;
+  basmalaArabic?: string | undefined;
+  basmalaEnglish?: string | undefined;
+  showLogo?: boolean | undefined;
+  kenBurns: KenBurnsSpec;
+}
+
+export interface HookSectionSpec {
+  startFrame: number;
+  endFrame: number;
+  cuts: HookCutSpec[];
+}
+
+export interface CameraKeyframe {
+  frame: number;
+  scale: number;
+  focusX: number;
+  focusY: number;
+}
+
+export interface ShowcaseClipSpec {
+  id: string;
+  kind: "video";
+  src: string;
+  timelineStartFrame: number;
+  timelineEndFrame: number;
+  localStartFrame: number;
+  localEndFrame: number;
+  sourceInFrame: number;
+  sourceOutFrame: number;
+  playbackRate: number;
+}
+
+export interface ShowcaseSceneSpec {
+  id: string;
+  startFrame: number;
+  endFrame: number;
+  browserUrl: string;
+  statusBadge: string;
+  transition: "fade" | "slide-right";
+  topCropPx?: number | undefined;
+  kicker?: string | undefined;
+  calloutTitle?: string | undefined;
+  calloutSubtitle?: string | undefined;
+  clips: ShowcaseClipSpec[];
+  cameraKeyframes: CameraKeyframe[];
+}
+
+export interface ShowcaseSectionSpec {
+  startFrame: number;
+  endFrame: number;
+  transitionFrames: number;
+  scenes: ShowcaseSceneSpec[];
+}
+
+export interface OutroSectionSpec {
+  startFrame: number;
+  endFrame: number;
+  headline: string;
+  subheadline?: string | undefined;
+  cta: string;
+  bgVideoSrc?: string | undefined;
+  infoTiles?: InfoTile[] | undefined;
+}
+
+export interface SpeechInterval {
+  startFrame: number;
+  endFrame: number;
 }
 
 export interface V1Clip {
@@ -77,13 +165,7 @@ export interface AudioClip {
   endFrame: number;
   volume: number;
   duckVolume?: number;
-}
-
-export interface CameraKeyframe {
-  frame: number;
-  scale: number;
-  focusX: number;
-  focusY: number;
+  playbackRate?: number;
 }
 
 export interface TimelineMarker {
@@ -97,6 +179,10 @@ export interface TimelineProject {
   version: number;
   meta: TimelineMeta;
   media: TimelineMedia;
+  hook?: HookSectionSpec | undefined;
+  showcase?: ShowcaseSectionSpec | undefined;
+  outro?: OutroSectionSpec | undefined;
+  speechIntervals?: SpeechInterval[] | undefined;
   tracks: {
     v1: V1Clip[];
     v2: V2CalloutClip[];

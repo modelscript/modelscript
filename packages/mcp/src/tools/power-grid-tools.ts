@@ -10,7 +10,7 @@ import { evaluateRelayProtection, parseSELSettings } from "@modelscript/sel";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveWorkspacePath } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveWorkspacePath } from "./shared.js";
 export function registerPowerGridTools(server: McpServer, ctx: ServerContext): void {
   // ── pscad_lint ──────────────────────────────────────────────────────────
 
@@ -60,48 +60,37 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         );
         const fmuCount = netlist.fmuInstances.length;
 
-        return {
-          content: [
+        return jsonToolResult({
+          project: project.name,
+          file: resolved,
+          totalDiagnostics: lints.length,
+          diagnostics: lints.map((l) => ({
+            code: l.code,
+            rule: l.rule,
+            severity: l.severity,
+            message: l.message,
+            location: `${l.line}:${l.column}`,
+            componentId: l.componentId,
+          })),
+          resultTitle: `PSCAD Netlist & Weak-Grid Audit (${project.name})`,
+          metrics: [
             {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  project: project.name,
-                  file: resolved,
-                  totalDiagnostics: lints.length,
-                  diagnostics: lints.map((l) => ({
-                    code: l.code,
-                    rule: l.rule,
-                    severity: l.severity,
-                    message: l.message,
-                    location: `${l.line}:${l.column}`,
-                    componentId: l.componentId,
-                  })),
-                  resultTitle: `PSCAD Netlist & Weak-Grid Audit (${project.name})`,
-                  metrics: [
-                    {
-                      label: "Floating Buses",
-                      value: `${floatingBuses} (${netlist.buses.size} buses valid)`,
-                      status: floatingBuses === 0 ? ("pass" as const) : ("fail" as const),
-                    },
-                    {
-                      label: "Grid Strength",
-                      value: scrDiag ? "Weak Grid (PLL check)" : "SCR >= 2.5 (Strong)",
-                      status: scrDiag ? ("info" as const) : ("pass" as const),
-                    },
-                    {
-                      label: "IBR FMU Co-Sim",
-                      value: fmuCount > 0 ? `${fmuCount} FMU(s) Coupled` : "Native EMT Branches",
-                      status: "pass" as const,
-                    },
-                  ],
-                },
-                null,
-                2,
-              ),
+              label: "Floating Buses",
+              value: `${floatingBuses} (${netlist.buses.size} buses valid)`,
+              status: floatingBuses === 0 ? ("pass" as const) : ("fail" as const),
+            },
+            {
+              label: "Grid Strength",
+              value: scrDiag ? "Weak Grid (PLL check)" : "SCR >= 2.5 (Strong)",
+              status: scrDiag ? ("info" as const) : ("pass" as const),
+            },
+            {
+              label: "IBR FMU Co-Sim",
+              value: fmuCount > 0 ? `${fmuCount} FMU(s) Coupled` : "Native EMT Branches",
+              status: "pass" as const,
             },
           ],
-        };
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `PSCAD Linting error: ${getErrorMessage(err)}` }],
@@ -212,22 +201,11 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
             for (const [k, v] of result.busVoltages.entries()) {
               busObj[k] = Array.from(v);
             }
-            return {
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify(
-                    {
-                      time: Array.from(result.time),
-                      busVoltages: busObj,
-                      metrics: result.metrics,
-                    },
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
+            return jsonToolResult({
+              time: Array.from(result.time),
+              busVoltages: busObj,
+              metrics: result.metrics,
+            });
           }
 
           // Summary format:
@@ -251,25 +229,14 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
             busSummary[busName] = entry;
           }
 
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    project: project.name,
-                    totalSteps: result.time.length,
-                    timeSpan: `${result.time[0]}s to ${result.time[result.time.length - 1]}s (dt = ${(dt ?? 20e-6) * 1e6} µs)`,
-                    buses: Array.from(result.busVoltages.keys()),
-                    busVoltagesKv: busSummary,
-                    metrics: result.metrics,
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({
+            project: project.name,
+            totalSteps: result.time.length,
+            timeSpan: `${result.time[0]}s to ${result.time[result.time.length - 1]}s (dt = ${(dt ?? 20e-6) * 1e6} µs)`,
+            buses: Array.from(result.busVoltages.keys()),
+            busVoltagesKv: busSummary,
+            metrics: result.metrics,
+          });
         } catch (err: unknown) {
           return {
             content: [{ type: "text" as const, text: `PSCAD Simulation error: ${getErrorMessage(err)}` }],
@@ -444,14 +411,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
             verdict: `IEEE 2800-2022 Clause 7.2.2.3 & 9.2 LVRT audit ${compliance.overallStatus} (${compliance.summary}).`,
           };
 
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(structuredOutput, null, 2),
-              },
-            ],
-          };
+          return jsonToolResult(structuredOutput);
         } catch (err: unknown) {
           return {
             content: [{ type: "text" as const, text: `IEEE 2800 verification failed: ${getErrorMessage(err)}` }],
@@ -543,28 +503,17 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
       for (const [name, b] of result.buses) {
         buses[name] = { vMagPu: b.vMagPu, vAngleDeg: b.vAngleDeg, voltageKv: b.voltageKv };
       }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                converged: result.converged,
-                iterations: result.iterations,
-                totalLoadKw: result.totalLoadKw,
-                totalLoadKvar: result.totalLoadKvar,
-                totalGenKw: result.totalGenKw,
-                lossesKw: result.lossesKw,
-                diagnostics,
-                buses,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        converged: result.converged,
+        iterations: result.iterations,
+        totalLoadKw: result.totalLoadKw,
+        totalLoadKvar: result.totalLoadKvar,
+        totalGenKw: result.totalGenKw,
+        lossesKw: result.lossesKw,
+        diagnostics,
+        buses,
+      });
     }),
   );
 
@@ -588,22 +537,11 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
       for (const [name, b] of result.buses) {
         buses[name] = b;
       }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                maxFaultCurrentAmps: result.maxFaultCurrentAmps,
-                buses,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        maxFaultCurrentAmps: result.maxFaultCurrentAmps,
+        buses,
+      });
     }),
   );
 
@@ -627,23 +565,12 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
       for (const [name, b] of result.buses) {
         buses[name] = b;
       }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                maxThdPercent: result.maxThdPercent,
-                harmonicOrders: result.harmonicOrders,
-                buses,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        maxThdPercent: result.maxThdPercent,
+        harmonicOrders: result.harmonicOrders,
+        buses,
+      });
     }),
   );
 
@@ -679,22 +606,11 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         if (meanTimeToRepairHours !== undefined) opts.meanTimeToRepairHours = meanTimeToRepairHours;
         if (kwPerCustomer !== undefined) opts.kwPerCustomer = kwPerCustomer;
         const result = solveReliability(deck, opts);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  system: result.system,
-                  criticalBranches: result.criticalBranches,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          system: result.system,
+          criticalBranches: result.criticalBranches,
+        });
       },
     ),
   );
@@ -725,24 +641,13 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         for (const [name, b] of result.buses) {
           buses[name] = b;
         }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  maxNeutralCurrentAmps: result.maxNeutralCurrentAmps,
-                  totalGicLossMvar: result.totalGicLossMvar,
-                  atRiskTransformers: result.atRiskTransformers,
-                  buses,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          maxNeutralCurrentAmps: result.maxNeutralCurrentAmps,
+          totalGicLossMvar: result.totalGicLossMvar,
+          atRiskTransformers: result.atRiskTransformers,
+          buses,
+        });
       },
     ),
   );
@@ -785,28 +690,17 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         if (stepKw !== undefined) opts.stepKw = stepKw;
         if (maxKw !== undefined) opts.maxKw = maxKw;
         const result = solveHostingCapacity(deck, opts);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  targetBus: result.targetBus,
-                  hostingCapacityKw: result.hostingCapacityKw,
-                  limitingCriterion: result.limitingCriterion,
-                  limitingElement: result.limitingElement,
-                  limitingValue: result.limitingValue,
-                  iterations: result.iterations,
-                  baselineMaxVoltagePu: result.baselineMaxVoltagePu,
-                  baselineMinVoltagePu: result.baselineMinVoltagePu,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          targetBus: result.targetBus,
+          hostingCapacityKw: result.hostingCapacityKw,
+          limitingCriterion: result.limitingCriterion,
+          limitingElement: result.limitingElement,
+          limitingValue: result.limitingValue,
+          iterations: result.iterations,
+          baselineMaxVoltagePu: result.baselineMaxVoltagePu,
+          baselineMinVoltagePu: result.baselineMinVoltagePu,
+        });
       },
     ),
   );
@@ -838,30 +732,19 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         if (adjacentFeederCapacityKw !== undefined) opts.adjacentFeederCapacityKw = adjacentFeederCapacityKw;
         if (manualRepairHours !== undefined) opts.manualRepairHours = manualRepairHours;
         const result = solveFlisr(deck, faultedLine, opts);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  faultedLine: result.faultedLine,
-                  restorationSuccess: result.restorationSuccess,
-                  isolatedLineNames: result.isolatedLineNames,
-                  upstreamRestoredBuses: result.upstreamRestoredBuses,
-                  downstreamRestoredBuses: result.downstreamRestoredBuses,
-                  tieSwitchOperated: result.tieSwitchOperated,
-                  customersRestoredUpstream: result.customersRestoredUpstream,
-                  customersRestoredDownstream: result.customersRestoredDownstream,
-                  customersRemainingUnserved: result.customersRemainingUnserved,
-                  customerInterruptionHoursSaved: result.customerInterruptionHoursSaved,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          faultedLine: result.faultedLine,
+          restorationSuccess: result.restorationSuccess,
+          isolatedLineNames: result.isolatedLineNames,
+          upstreamRestoredBuses: result.upstreamRestoredBuses,
+          downstreamRestoredBuses: result.downstreamRestoredBuses,
+          tieSwitchOperated: result.tieSwitchOperated,
+          customersRestoredUpstream: result.customersRestoredUpstream,
+          customersRestoredDownstream: result.customersRestoredDownstream,
+          customersRemainingUnserved: result.customersRemainingUnserved,
+          customerInterruptionHoursSaved: result.customerInterruptionHoursSaved,
+        });
       },
     ),
   );
@@ -880,26 +763,15 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         const record = parseComtradeDatAscii(datContent, cfg);
         const phasors = extractPhasorSeries(record, channelIndex);
         const chName = cfg.analogChannels[channelIndex]?.name ?? `CH_${channelIndex}`;
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  stationName: cfg.stationName,
-                  channelIndex,
-                  channelName: chName,
-                  nominalFrequencyHz: cfg.nominalFrequency ?? cfg.lineFrequencyHz,
-                  totalWindows: phasors.length,
-                  phasors: phasors.slice(0, 100),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          stationName: cfg.stationName,
+          channelIndex,
+          channelName: chName,
+          nominalFrequencyHz: cfg.nominalFrequency ?? cfg.lineFrequencyHz,
+          totalWindows: phasors.length,
+          phasors: phasors.slice(0, 100),
+        });
       } catch (err) {
         return {
           isError: true,
@@ -922,28 +794,17 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         const doc = parseSclXml(sclXml);
         const report = validateGooseStreams(doc);
         const topology = sclToGridTopology(doc);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  substationName: doc.substation?.name ?? doc.header.id,
-                  totalGooseStreams: report.totalGooseStreams,
-                  totalPublishers: report.totalPublishers,
-                  totalSubscribers: report.totalSubscribers,
-                  isValid: report.isValid,
-                  diagnostics: report.diagnostics,
-                  breakersInTopology: topology.breakerCount,
-                  disconnectorsInTopology: topology.disconnectorCount,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          substationName: doc.substation?.name ?? doc.header.id,
+          totalGooseStreams: report.totalGooseStreams,
+          totalPublishers: report.totalPublishers,
+          totalSubscribers: report.totalSubscribers,
+          isValid: report.isValid,
+          diagnostics: report.diagnostics,
+          breakersInTopology: topology.breakerCount,
+          disconnectorsInTopology: topology.disconnectorCount,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -969,26 +830,15 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         for (const [node, series] of result.nodeVoltages) {
           summaryVoltages[node] = series[series.length - 1] ?? 0.0;
         }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  title: atpCase.title,
-                  stepCount: result.stepCount,
-                  monitoredNodes: Array.from(result.nodeVoltages.keys()),
-                  finalVoltages: summaryVoltages,
-                  residualMax: result.residualMax,
-                  rmse: result.rmse,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          title: atpCase.title,
+          stepCount: result.stepCount,
+          monitoredNodes: Array.from(result.nodeVoltages.keys()),
+          finalVoltages: summaryVoltages,
+          residualMax: result.residualMax,
+          rmse: result.rmse,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -1021,26 +871,15 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           units: "Units",
         };
         const res = processTelemetryStream(samples, ai);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  rawSampleCount: res.rawSampleCount,
-                  reportedEventCount: res.reportedEventCount,
-                  compressionRatio: res.compressionRatio,
-                  residualMax: res.residualMax,
-                  rmse: res.rmse,
-                  converged: res.converged,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          rawSampleCount: res.rawSampleCount,
+          reportedEventCount: res.reportedEventCount,
+          compressionRatio: res.compressionRatio,
+          residualMax: res.residualMax,
+          rmse: res.rmse,
+          converged: res.converged,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -1067,29 +906,18 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           throw new Error("No buses found in OneLiner case.");
         }
         const fault = calculateBusFaultCurrents(oneCase, targetBus);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  busId: fault.busId,
-                  vNominalVolts: fault.vNominalVolts,
-                  i3PhaseA: fault.i3PhaseA,
-                  iSlgA: fault.iSlgA,
-                  z1Thevenin: fault.z1Thevenin,
-                  z0Thevenin: fault.z0Thevenin,
-                  converged: fault.converged,
-                  residualMax: fault.residualMax,
-                  rmse: fault.rmse,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          busId: fault.busId,
+          vNominalVolts: fault.vNominalVolts,
+          i3PhaseA: fault.i3PhaseA,
+          iSlgA: fault.iSlgA,
+          z1Thevenin: fault.z1Thevenin,
+          z0Thevenin: fault.z0Thevenin,
+          converged: fault.converged,
+          residualMax: fault.residualMax,
+          rmse: fault.rmse,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -1118,27 +946,16 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           groundCurrentA,
           phaseVoltageV,
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  tripped: result.tripped,
-                  closed: result.closed,
-                  overcurrentTripTimeSeconds: result.overcurrentTripTimeSeconds,
-                  equationsState: result.equationsState,
-                  distanceZonePickups: result.distanceZonePickups,
-                  converged: result.converged,
-                  iterations: result.iterations,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          tripped: result.tripped,
+          closed: result.closed,
+          overcurrentTripTimeSeconds: result.overcurrentTripTimeSeconds,
+          equationsState: result.equationsState,
+          distanceZonePickups: result.distanceZonePickups,
+          converged: result.converged,
+          iterations: result.iterations,
+        });
       } catch (err) {
         return {
           isError: true,

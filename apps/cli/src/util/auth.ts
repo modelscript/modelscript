@@ -147,7 +147,9 @@ export interface HostCredential {
   headers?: Record<string, string> | undefined;
 }
 
-const HOST_CREDENTIALS_PATH = path.join(homedir(), ".modelscript", "credentials.json");
+export function getHostCredentialsPath(): string {
+  return process.env["MODELSCRIPT_HOST_CREDENTIALS_PATH"] || path.join(homedir(), ".modelscript", "credentials.json");
+}
 
 function normalizeHostEnvKey(host: string): string {
   return host.toUpperCase().replace(/[^A-Z0-9]/g, "_");
@@ -155,8 +157,9 @@ function normalizeHostEnvKey(host: string): string {
 
 function readHostCredentialsFile(): Record<string, HostCredential> {
   try {
-    if (existsSync(HOST_CREDENTIALS_PATH)) {
-      return JSON.parse(readFileSync(HOST_CREDENTIALS_PATH, "utf-8"));
+    const credPath = getHostCredentialsPath();
+    if (existsSync(credPath)) {
+      return JSON.parse(readFileSync(credPath, "utf-8"));
     }
   } catch {
     // Corrupt credentials file; return empty
@@ -180,20 +183,28 @@ export function getHostAuth(host: string): HostCredential {
 }
 
 export function saveHostAuth(host: string, creds: HostCredential): void {
-  const dir = path.dirname(HOST_CREDENTIALS_PATH);
+  const credPath = getHostCredentialsPath();
+  const dir = path.dirname(credPath);
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
   const all = readHostCredentialsFile();
   all[host.toLowerCase()] = creds;
-  writeFileSync(HOST_CREDENTIALS_PATH, JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
+  writeFileSync(credPath, JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
+  if (process.platform !== "win32") {
+    chmodSync(credPath, 0o600);
+  }
 }
 
 export function clearHostAuth(host: string): boolean {
+  const credPath = getHostCredentialsPath();
   const all = readHostCredentialsFile();
   const key = host.toLowerCase();
   if (!(key in all)) return false;
   const next = Object.fromEntries(Object.entries(all).filter(([k]) => k !== key));
-  writeFileSync(HOST_CREDENTIALS_PATH, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  writeFileSync(credPath, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  if (process.platform !== "win32") {
+    chmodSync(credPath, 0o600);
+  }
   return true;
 }

@@ -6,6 +6,7 @@ import { initBltWasm } from "@modelscript/runtime";
 import { simulateGrad } from "@modelscript/simulate";
 import { createRequire } from "node:module";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { NodeFileSystem } from "../util/filesystem.js";
 
 const require = createRequire(import.meta.url);
@@ -79,8 +80,10 @@ export const Grad: CommandModule<{}, GradArgs> = {
 
     const arena = context.flattenArena(args.name, undefined, undefined, { omcCompatibility: true });
     if (!arena) {
-      console.error(`Error: '${args.name}' could not be flattened.`);
-      process.exit(1);
+      throw new CliError(`Error: '${args.name}' could not be flattened.`, {
+        exitCode: 1,
+        code: "FLATTEN_FAILED",
+      });
     }
 
     const paramList = args.params.split(",").map((s) => s.trim());

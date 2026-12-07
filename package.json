@@ -171,6 +171,7 @@
     "@remotion/bundler": "^4.0.548",
     "@remotion/cli": "^4.0.548",
     "@remotion/renderer": "^4.0.548",
+    "@remotion/transitions": "4.0.548",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.3",

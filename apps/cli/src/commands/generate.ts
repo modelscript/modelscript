@@ -6,6 +6,7 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
 
 type LanguageDefinition = Extract<Parameters<typeof bundleExtension>[0], unknown[]>[number];
 
@@ -116,8 +117,10 @@ export const Generate: CommandModule<{}, GenerateArgs> = {
       }
 
       if (languageDefs.length === 0) {
-        console.error("Error: Could not find any valid language export in the specified entry files.");
-        process.exit(1);
+        throw new CliError("Error: Could not find any valid language export in the specified entry files.", {
+          exitCode: 1,
+          code: "LANGUAGE_EXPORT_NOT_FOUND",
+        });
       }
 
       if (isExtension) {
@@ -213,12 +216,12 @@ export const Generate: CommandModule<{}, GenerateArgs> = {
         console.log(`Parser tables generated at: ${absoluteOutDir}`);
       }
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        console.error(err.stack || err.message);
-      } else {
-        console.error(err);
-      }
-      process.exit(1);
+      if (isCliError(err)) throw err;
+      throw new CliError(err instanceof Error ? err.stack || err.message : String(err), {
+        exitCode: 1,
+        code: "GENERATE_ERROR",
+        cause: err,
+      });
     }
   },
 };

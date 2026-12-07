@@ -1,0 +1,31 @@
+[
+  {
+    "id": "fasta-01-ecoli-gene",
+    "lang": "fasta",
+    "subFormats": ["fasta"],
+    "difficulty": 1,
+    "title": "E. coli lacZ Gene Fragment (FASTA)",
+    "description": "Classic Lipman & Pearson FASTA nucleotide sequence record for an Escherichia coli NC_000913 beta-galactosidase (lacZ) coding fragment.",
+    "category": "Retro Engineering",
+    "tags": ["fasta"],
+    "activeFile": "lacz.fasta",
+    "fileNames": ["lacz.fasta"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": ">NC_000913_lacZ E. coli beta-galactosidase fragment\nATGACCATGATTACGGATTCACTGGCCGTCGTTTTACAACGTCGTGACTGGGAAAACCCT\nGGCGTTACCCAACTTAATCGCCTTGCAGCACATCCCCCTTTCGCCAGCTGGCGTAATAGC\nGAAGAGGCCCGCACCGATCGCCCTTCCCAACAGTTGCGCAGCCTGAATGGCGAATGGCGC\n"
+  },
+  {
+    "id": "fasta-02-reads-fastq",
+    "lang": "fasta",
+    "subFormats": ["fastq"],
+    "difficulty": 2,
+    "title": "Paired Sequencing Reads (FASTQ)",
+    "description": "Sanger Phred+33 FASTQ sequencing reads with nucleotide base calls and per-base ASCII quality score strings.",
+    "category": "Retro Engineering",
+    "tags": ["fasta", "fastq"],
+    "activeFile": "reads.fastq",
+    "fileNames": ["reads.fastq"],
+    "fileCount": 1,
+    "code": "@READ_0001 length=36\nGATTTGGGGTTCAAAGCAGTATCGATCAAATAGTAA\n+\n!''*((((***+))%%%++)(%%%%).1***-+*''\n@READ_0002 length=36\nCGTAGCTAGCTAGCATCGATCGATCGATCGTAGCTA\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\n"
+  }
+]

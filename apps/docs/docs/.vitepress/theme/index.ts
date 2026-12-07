@@ -127,6 +127,10 @@ export default {
       "HomeStats",
       defineAsyncComponent(() => import("./components/HomeStats.vue")),
     );
+    app.component(
+      "HomePhysicalAi",
+      defineAsyncComponent(() => import("./components/HomePhysicalAi.vue")),
+    );
     if (__FEATURE_FLAG_BENCHMARKS__) {
       app.component(
         "HomeBenchmarks",

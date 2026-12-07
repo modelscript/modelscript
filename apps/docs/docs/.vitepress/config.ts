@@ -17,7 +17,7 @@ import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./t
 const require = createRequire(import.meta.url);
 const vitepressDir = path.dirname(require.resolve("vitepress/package.json"));
 
-const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${METRICS.languages} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
+const SITE_DESCRIPTION = `Open-core, clean-room WebAssembly compiler, 22-oracle formal verifier, and sovereign data engine across ${METRICS.languages} engineering formats — built for engineers, Physical AI RLVR & datasets, and air-gapped enterprise enclaves.`;
 
 /** Maps a language's primary group to the industry slug whose name labels the sidebar group. */
 const GROUP_TO_INDUSTRY: Partial<Record<LanguageGroupId, string>> = {
@@ -379,6 +379,13 @@ export default defineConfig({
       ),
       __FEATURE_FLAG_PRICING__: JSON.stringify(isPricingEnabled),
       __FEATURE_FLAG_BENCHMARKS__: JSON.stringify(isBenchmarksEnabled),
+      __APP_VERSION__: JSON.stringify(
+        (
+          JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../package.json"), "utf-8")) as {
+            version: string;
+          }
+        ).version,
+      ),
       __DOCS_EDITOR_BUILD_ID__: JSON.stringify(process.env.DOCS_EDITOR_BUILD_ID || String(Date.now())),
     },
     build: {
@@ -704,7 +711,7 @@ export default defineConfig({
       {
         name: "keywords",
         content:
-          "Modelica, simulation, modeling, open-source, compiler, DAE, ODE, GLR, WebAssembly, AssemblyScript, VS Code, ModelScript, systems engineering, differential equations, digital thread, computable digital thread, Modelica Standard Library, MSL, SysML, CAD, STEP",
+          "Physical AI, RLVR, verifiable rewards, engineering datasets, cleanroom standard libraries, Modelica, simulation, compiler, DAE, GLR, WebAssembly, SysML v2, PSS/E, PSCAD, STEP, SPICE, Nelson-Oppen, zonotope, formal verification, air-gapped appliance, sovereign AI, ModelScript",
       },
     ],
     ["meta", { name: "author", content: "Mohamad Omar Nachawati" }],
@@ -729,7 +736,7 @@ export default defineConfig({
           priceCurrency: "USD",
         },
         description:
-          "Open-core computable digital thread for polyglot engineering and simulation — compiler, simulator, optimizer, language server, multi-domain theory coordinator, and enterprise appliance.",
+          "Open-core clean-room WebAssembly compiler, DAE simulator, 22-oracle formal verifier, RLVR & certified dataset engine, and air-gapped sovereign enterprise appliance across polyglot engineering formats.",
         url: "https://modelscript.org",
         license: "https://www.gnu.org/licenses/agpl-3.0.html",
         author: {
@@ -766,35 +773,41 @@ export default defineConfig({
             { text: "Introduction", link: "/guide/introduction" },
             { text: "Installation", link: "/guide/installation" },
             { text: "Getting Started", link: "/guide/getting-started" },
+            { text: "Cleanroom Standard Libraries", link: "/guide/cleanroom-standard-libraries" },
           ],
         },
         {
-          text: "Guides & Operations",
+          text: "Physical AI, RLVR & Datasets",
           items: [
+            { text: "RLVR, Datasets & Compact SLMs", link: "/guide/rlvr-and-slm" },
             { text: "AI Agents & MCP Workflows", link: "/guide/ai-agents" },
-            { text: "RLVR & Compact SLMs", link: "/guide/rlvr-and-slm" },
+            { text: "22-Oracle Theory Coordinator", link: "/architecture/theory-coordinator" },
+            { text: "MCP Server & IDE Workbench", link: "/reference/mcp-and-ide" },
+          ],
+        },
+        {
+          text: "Enterprise, Air-Gap & HPC",
+          items: [
+            { text: "Air-Gapped Enterprise Appliance", link: "/guide/air-gapped-appliance" },
+            { text: "InfoSec, Compliance & Procurement", link: "/guide/security-and-procurement" },
+            { text: "Sharded Polyglot HPC Sweeps", link: "/guide/hpc-batch-sweeps" },
+            { text: "CI/CD & GitHub Actions", link: "/guide/ci-cd" },
+            { text: "Enterprise Administration", link: "/guide/administration" },
+            ...(isPricingEnabled ? [{ text: "Pricing & Sovereign Pilots", link: "/pricing" }] : []),
+          ],
+        },
+        {
+          text: "Domain & Engineering Guides",
+          items: [
             { text: "Digital EDA & Open PDKs", link: "/guide/digital-eda-and-pdks" },
             { text: "Unit Manufacturing Processes", link: "/guide/unit-manufacturing-processes" },
             { text: "Generative Factory Compiler", link: "/guide/generative-factory-compiler" },
             { text: "Bio & Chemical Engineering", link: "/guide/biochem-engineering" },
             { text: "Spatial Canvas, 3D & WebXR", link: "/guide/spatial-canvas-and-xr" },
-            { text: "CI/CD & GitHub Actions", link: "/guide/ci-cd" },
-            { text: "Sharded Polyglot HPC Sweeps", link: "/guide/hpc-batch-sweeps" },
             { text: "Coexistence & Migration Guides", link: "/guide/migration-and-interoperability" },
             { text: "ALM & API Integration", link: "/guide/alm-integration" },
             { text: "Embedding Artifacts", link: "/guide/embedding" },
             { text: "Programmatic SDKs & Examples", link: "/guide/sdk-and-examples" },
-            { text: "Enterprise Administration", link: "/guide/administration" },
-            { text: "Air-Gapped Enterprise Appliance", link: "/guide/air-gapped-appliance" },
-            { text: "InfoSec, Compliance & Procurement", link: "/guide/security-and-procurement" },
-            ...(isPricingEnabled ? [{ text: "Pricing & Licensing", link: "/pricing" }] : []),
-            { text: "About ModelScript", link: "/about" },
-            { text: "Contact", link: "/contact" },
-            { text: "Trademark Policy", link: "/trademark" },
-            { text: "Terms of Service", link: "/terms" },
-            { text: "Privacy Policy", link: "/privacy" },
-            { text: "Cookie Policy", link: "/cookies" },
-            { text: "Security Policy", link: "/security" },
           ],
         },
         {
@@ -804,24 +817,34 @@ export default defineConfig({
             { text: "CLI Command Reference", link: "/cli/commands" },
             { text: "Optimal Power Flow CLI (OPF)", link: "/cli/opf" },
             { text: "Polyglot Languages Matrix", link: "/languages/overview" },
-            { text: "Cleanroom Standard Libraries", link: "/guide/cleanroom-standard-libraries" },
             { text: "Compiler Linter Rules", link: "/reference/linter-rules" },
             { text: "SysML v2 Lints & Formal", link: "/languages/sysml2-lints" },
             { text: "Radiology & Surgical CAS", link: "/reference/radiology-and-surgery" },
             { text: "Standards & Export Formats", link: "/reference/export-formats" },
-            { text: "MCP Server & IDE Workbench", link: "/reference/mcp-and-ide" },
           ],
         },
         {
-          text: "ModelScript Network",
+          text: "ModelScript Commons & Network",
           items: [
-            { text: "Overview & Architecture", link: "/network/overview" },
-            { text: "Workflow Replacement Guide", link: "/network/workflow-replacement" },
-            { text: "ActivityPub Federation", link: "/network/federation" },
-            { text: "Federated Engineering Memory", link: "/network/engineering-memory" },
+            { text: "Commons & Network Overview", link: "/network/overview" },
             { text: "Package Registry", link: "/network/package-registry" },
+            { text: "Federated Engineering Memory", link: "/network/engineering-memory" },
+            { text: "Workflow Replacement Guide", link: "/network/workflow-replacement" },
             { text: "Cloud HPC Simulation", link: "/network/cloud-hpc" },
             { text: "Self-Hosting Guide", link: "/network/self-hosting" },
+            { text: "ActivityPub Federation", link: "/network/federation" },
+          ],
+        },
+        {
+          text: "Company & Governance",
+          items: [
+            { text: "About ModelScript", link: "/about" },
+            { text: "Contact", link: "/contact" },
+            { text: "Trademark Policy", link: "/trademark" },
+            { text: "Terms of Service", link: "/terms" },
+            { text: "Privacy Policy", link: "/privacy" },
+            { text: "Cookie Policy", link: "/cookies" },
+            { text: "Security Policy", link: "/security" },
           ],
         },
       ];
@@ -919,7 +942,7 @@ export default defineConfig({
       message:
         "Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License.",
       copyright:
-        'Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.<br><a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a> • <a href="/cookies">Cookies</a>',
+        'Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.<br><a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a> • <a href="/cookies">Cookies</a> • <a href="/security">Security</a>',
     },
   },
   buildEnd() {

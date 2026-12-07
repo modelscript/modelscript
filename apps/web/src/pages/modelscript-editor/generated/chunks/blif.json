@@ -1,0 +1,31 @@
+[
+  {
+    "id": "blif-01-full-adder",
+    "lang": "blif",
+    "subFormats": ["blif"],
+    "difficulty": 1,
+    "title": "1-Bit Full Adder",
+    "description": "Combinational 1-bit full adder in Berkeley BLIF using PLA truth-table cubes for sum and carry-out.",
+    "category": "Retro Engineering",
+    "tags": ["blif"],
+    "activeFile": "full_adder.blif",
+    "fileNames": ["full_adder.blif"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "# Berkeley BLIF 1-bit Full Adder\n.model full_adder\n.inputs a b cin\n.outputs sum cout\n.names a b cin sum\n100 1\n010 1\n001 1\n111 1\n.names a b cin cout\n11- 1\n1-1 1\n-11 1\n.end\n"
+  },
+  {
+    "id": "blif-02-toggle-latch",
+    "lang": "blif",
+    "subFormats": ["blif"],
+    "difficulty": 2,
+    "title": "Edge-Triggered Toggle Flip-Flop",
+    "description": "Sequential toggle flip-flop with rising-edge clocked latch and XOR next-state feedback logic.",
+    "category": "Retro Engineering",
+    "tags": ["blif"],
+    "activeFile": "toggle.blif",
+    "fileNames": ["toggle.blif"],
+    "fileCount": 1,
+    "code": ".model toggle\n.inputs clk en\n.outputs q\n.clock clk\n.latch d q re clk 0\n.names q en d\n01 1\n10 1\n.end\n"
+  }
+]

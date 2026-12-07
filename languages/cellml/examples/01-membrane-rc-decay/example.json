@@ -7,6 +7,5 @@
   "description": "Passive cellular membrane equivalent RC circuit modeling exponential voltage relaxation toward resting potential via a linear Ohmic leak conductance in CellML 1.1.",
   "category": "Electrophysiology & Systems Biology",
   "tags": ["cellml", "membrane", "rc-circuit", "ode"],
-  "activeFile": "rc_membrane.cellml",
-  "isDefaultStarter": true
+  "activeFile": "rc_membrane.cellml"
 }

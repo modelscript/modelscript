@@ -12,6 +12,8 @@
 import { computeMetricsFromBins, interpolateVolumeAtDose } from "../parser/index.js";
 import type { DicomRtDocument, RoiInterpretedType, RtRoiDvh, RtRoiStructure } from "../types.js";
 
+export * from "./voxel-dvh.js";
+
 export interface DicomRtDosimetryOptions {
   alphaBetaTumorGy?: number | undefined;
   alphaBetaOarGy?: number | undefined;

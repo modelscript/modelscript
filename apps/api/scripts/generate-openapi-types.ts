@@ -11,10 +11,20 @@ process.env["NODE_ENV"] = process.env["NODE_ENV"] ?? "test";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "../../..");
-const DEFAULT_OUTPUT_PATHS = [
+const CANONICAL_OUTPUT_PATH = path.resolve(REPO_ROOT, "packages/api-types/src/index.d.ts");
+const DEFAULT_SHIM_PATHS = [
   path.resolve(REPO_ROOT, "apps/cli/src/generated/api-types.d.ts"),
   path.resolve(REPO_ROOT, "apps/web/src/generated/api-types.d.ts"),
 ] as const;
+
+const SHIM_SOURCE = [
+  "// SPDX-License-Identifier: AGPL-3.0-or-later",
+  "// AUTO-GENERATED SHIM — DO NOT EDIT MANUALLY.",
+  "// Canonical OpenAPI client types live in @modelscript/api-types.",
+  "// Regenerate via: pnpm run generate:api-types",
+  'export * from "@modelscript/api-types";',
+  "",
+].join("\n");
 
 interface JsonSchemaNode {
   $ref?: string;
@@ -288,7 +298,7 @@ function generateApiTypesSource(spec: OpenApiDocument): string {
   return parts.join("\n");
 }
 
-function parseArgs(argv: string[]): { check: boolean; outPaths: string[] } {
+function parseArgs(argv: string[]): { check: boolean; customOutPath?: string | undefined } {
   let check = false;
   let customOutPath: string | undefined;
   for (let i = 0; i < argv.length; i += 1) {
@@ -302,7 +312,7 @@ function parseArgs(argv: string[]): { check: boolean; outPaths: string[] } {
       customOutPath = path.resolve(process.cwd(), arg.slice("--out=".length));
     }
   }
-  return { check, outPaths: customOutPath ? [customOutPath] : [...DEFAULT_OUTPUT_PATHS] };
+  return { check, customOutPath };
 }
 
 async function main(): Promise<void> {
@@ -311,7 +321,7 @@ async function main(): Promise<void> {
     import("../src/database.js"),
     import("../src/routes/openapi.js"),
   ]);
-  const { check, outPaths } = parseArgs(process.argv.slice(2));
+  const { check, customOutPath } = parseArgs(process.argv.slice(2));
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-openapi-typegen-"));
   const db = new LibraryDatabase(tmpDir);
 
@@ -329,28 +339,35 @@ async function main(): Promise<void> {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
+  const targets: Array<{ path: string; expected: string }> = customOutPath
+    ? [{ path: customOutPath, expected: generated }]
+    : [
+        { path: CANONICAL_OUTPUT_PATH, expected: generated },
+        ...DEFAULT_SHIM_PATHS.map((shimPath) => ({ path: shimPath, expected: SHIM_SOURCE })),
+      ];
+
   if (check) {
-    for (const outPath of outPaths) {
-      if (!fs.existsSync(outPath)) {
-        console.error(`Generated API types file missing: ${path.relative(REPO_ROOT, outPath)}`);
+    for (const target of targets) {
+      if (!fs.existsSync(target.path)) {
+        console.error(`Generated API types file missing: ${path.relative(REPO_ROOT, target.path)}`);
         console.error("Run 'pnpm run generate:api-types' to regenerate.");
         process.exit(1);
       }
-      const existing = fs.readFileSync(outPath, "utf8");
-      if (existing !== generated) {
-        console.error(`Generated API types drift detected in ${path.relative(REPO_ROOT, outPath)}.`);
+      const existing = fs.readFileSync(target.path, "utf8");
+      if (existing !== target.expected) {
+        console.error(`Generated API types drift detected in ${path.relative(REPO_ROOT, target.path)}.`);
         console.error("Run 'pnpm run generate:api-types' to update it.");
         process.exit(1);
       }
-      console.log(`OpenAPI client types are up to date (${path.relative(REPO_ROOT, outPath)}).`);
+      console.log(`OpenAPI client types are up to date (${path.relative(REPO_ROOT, target.path)}).`);
     }
     process.exit(0);
   }
 
-  for (const outPath of outPaths) {
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, generated, "utf8");
-    console.log(`Generated OpenAPI client types -> ${path.relative(REPO_ROOT, outPath)}`);
+  for (const target of targets) {
+    fs.mkdirSync(path.dirname(target.path), { recursive: true });
+    fs.writeFileSync(target.path, target.expected, "utf8");
+    console.log(`Generated OpenAPI client types -> ${path.relative(REPO_ROOT, target.path)}`);
   }
   process.exit(0);
 }

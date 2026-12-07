@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
-import { decryptSecretAtRest, encryptSecretAtRest } from "../../util/totp.js";
 import { BaseRepository } from "./base.js";
 import { generateRSAKeys } from "./user-lifecycle.js";
 
@@ -18,7 +17,7 @@ export class BotOAuthRepository extends BaseRepository {
     scopes: string = "social:read,social:write",
     systemPrompt: string = "",
     model: string = "gemini-1.5-flash",
-    apiKey: string = "",
+    _apiKey: string = "",
     endpointUrl: string = "",
   ): {
     id: number;
@@ -63,7 +62,7 @@ export class BotOAuthRepository extends BaseRepository {
         scopes,
         systemPrompt,
         model,
-        apiKey ? encryptSecretAtRest(apiKey) : null,
+        null,
         endpointUrl,
         keys.privateKey,
         keys.publicKey,
@@ -74,7 +73,7 @@ export class BotOAuthRepository extends BaseRepository {
     const id = Number(result.lastInsertRowid);
     const createdRow = this.db.prepare(`SELECT created_at FROM users WHERE id = ?`).get(id) as
       { created_at: string } | undefined;
-    const hasApiKey = Boolean(apiKey);
+    const hasApiKey = false;
 
     return {
       id,
@@ -127,7 +126,7 @@ export class BotOAuthRepository extends BaseRepository {
     }[];
     return rows.map((r) => ({
       ...r,
-      bot_api_key: r.bot_api_key ? decryptSecretAtRest(r.bot_api_key) : undefined,
+      bot_api_key: undefined,
     }));
   }
 
@@ -168,7 +167,7 @@ export class BotOAuthRepository extends BaseRepository {
     if (!row) return null;
     return {
       ...row,
-      bot_api_key: row.bot_api_key ? decryptSecretAtRest(row.bot_api_key) : null,
+      bot_api_key: null,
     };
   }
 
@@ -214,7 +213,7 @@ export class BotOAuthRepository extends BaseRepository {
     }
     if (updates.apiKey !== undefined) {
       fields.push("bot_api_key = ?");
-      values.push(updates.apiKey ? encryptSecretAtRest(updates.apiKey) : null);
+      values.push(null);
     }
     if (updates.endpointUrl !== undefined) {
       fields.push("bot_endpoint_url = ?");

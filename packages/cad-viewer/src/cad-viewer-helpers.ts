@@ -4,6 +4,7 @@
  * Shared types and pure geometry/CAE helper functions for CadViewer.
  */
 
+import type { BrepSubShapeTopology, Sketch2DDocument, SketchPlaneFrame, SketchProfileLoop2D } from "@modelscript/cad";
 import * as THREE from "three";
 import type { BoundaryActionPayload, BoundaryConditionKind } from "./BoundaryPicker";
 import type { CaeCfdStudyOptions, CaeFeaStudyOptions } from "./cae-local-runner";
@@ -15,7 +16,94 @@ import type { VtkProbePoint } from "./VtkRenderer";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-export type GizmoMode = "select" | "translate" | "rotate" | "scale" | "tag_face" | "mate";
+export type GizmoMode =
+  | "select"
+  | "translate"
+  | "rotate"
+  | "scale"
+  | "tag_face"
+  | "mate"
+  | "push_pull"
+  | "fillet_edge"
+  | "chamfer_edge"
+  | "sketch";
+
+export type SketchToolId =
+  "select" | "line" | "rect" | "circle" | "arc" | "spline" | "trim" | "offset" | "project" | "slot" | "mirror";
+
+export interface CommitSketchPayload {
+  componentName?: string | undefined;
+  plane: SketchPlaneFrame;
+  sketch: Sketch2DDocument;
+  profiles: SketchProfileLoop2D[];
+  operation: "extrude" | "cut" | "revolve" | "sketch_only";
+  depth?: number | undefined;
+  angle?: number | undefined;
+}
+
+export interface FeatureTimelineEntry {
+  id: string;
+  name: string;
+  op: string;
+  line: number;
+  suppressed?: boolean | undefined;
+}
+
+export interface CommitPatternPayload {
+  componentName?: string | undefined;
+  kind: "linear" | "circular";
+  axis: [number, number, number];
+  spacing?: number | undefined;
+  totalAngleDeg?: number | undefined;
+  count: number;
+}
+
+export type SelectionFilter = "body" | "face" | "edge" | "vertex";
+
+export interface SelectedSubShape {
+  componentName: string;
+  kind: "face" | "edge" | "vertex";
+  ids: string[];
+  primaryId: string;
+  normal?: [number, number, number] | undefined;
+  centroid?: [number, number, number] | undefined;
+  midpoint?: [number, number, number] | undefined;
+  surfaceKind?: string | undefined;
+  area?: number | undefined;
+  length?: number | undefined;
+  convexity?: string | undefined;
+}
+
+export interface CommitPushPullPayload {
+  componentName: string;
+  faceId: string;
+  distance: number;
+  normal?: [number, number, number] | undefined;
+  centroid?: [number, number, number] | undefined;
+  isDelta?: boolean | undefined;
+  sourceMetadata?: CadSourceMetadata | undefined;
+}
+
+export interface CommitEdgeBlendPayload {
+  componentName: string;
+  blendKind: "fillet" | "chamfer";
+  edgeIds: string[];
+  amount: number;
+  sourceMetadata?: CadSourceMetadata | undefined;
+}
+
+export interface CommitShellPayload {
+  componentName: string;
+  openFaceIds: string[];
+  thickness: number;
+  sourceMetadata?: CadSourceMetadata | undefined;
+}
+
+export interface CommitDeleteFacePayload {
+  componentName: string;
+  faceIds: string[];
+  sourceMetadata?: CadSourceMetadata | undefined;
+}
 
 export interface CommitAssemblyJointPayload {
   jointName: string;
@@ -127,6 +215,7 @@ export interface ProceduralMeshData {
   material?: string | undefined;
   metallic?: number | undefined;
   roughness?: number | undefined;
+  topology?: BrepSubShapeTopology | undefined;
 }
 
 export interface CadTransformCapabilities {

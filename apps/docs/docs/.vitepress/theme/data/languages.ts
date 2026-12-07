@@ -717,6 +717,15 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     tier: "pre-alpha",
   },
   {
+    slug: "zener",
+    name: "Zener",
+    sidebar: "Zener (.zen)",
+    ext: ".zen",
+    role: "Diode Zener code-first electronic hardware & PCB design",
+    group: "electronics",
+    tier: "pre-alpha",
+  },
+  {
     slug: "kicad",
     name: "KiCad ECAD",
     sidebar: "KiCad PCB & Schematics",

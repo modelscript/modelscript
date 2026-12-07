@@ -144,6 +144,51 @@ export interface ResolvedSplatEnvironmentConfig {
   floorShadowOpacity: number;
 }
 
+export interface SpaceAnchorVisualSceneLike {
+  visualScene?:
+    | {
+        kind: string;
+        url: string;
+        position?: [number, number, number] | undefined;
+        rotation?: [number, number, number] | undefined;
+        scale?: number | [number, number, number] | undefined;
+      }
+    | undefined;
+}
+
+/**
+ * Hydrates a `RotundaEnvironmentSplatConfig` directly from a Space's `space.anchor.json`
+ * `visualScene` when `kind === "splat"`, so Rotunda and MuJoCo physics share one anchor.
+ */
+export function spaceAnchorToRotundaSplatConfig(
+  anchor: SpaceAnchorVisualSceneLike | null | undefined,
+  resolveVaultUrl?: (vaultUrl: string) => string,
+): RotundaEnvironmentSplatConfig | null {
+  const vs = anchor?.visualScene;
+  if (!vs || vs.kind !== "splat" || typeof vs.url !== "string" || !vs.url.trim()) {
+    return null;
+  }
+  const rawUrl = vs.url.trim();
+  const resolvedUrl = rawUrl.toLowerCase().startsWith("vault://")
+    ? resolveVaultUrl
+      ? resolveVaultUrl(rawUrl)
+      : `/${rawUrl.slice("vault://".length).replace(/^\/+/, "")}`
+    : rawUrl;
+  if (!isSupportedSplatUrl(resolvedUrl)) {
+    return null;
+  }
+  return {
+    url: resolvedUrl,
+    ...(vs.position ? { position: [...vs.position] as [number, number, number] } : {}),
+    ...(vs.rotation ? { rotation: [...vs.rotation] as [number, number, number] } : {}),
+    ...(vs.scale !== undefined
+      ? {
+          scale: Array.isArray(vs.scale) ? ([...vs.scale] as [number, number, number]) : vs.scale,
+        }
+      : {}),
+  };
+}
+
 /**
  * Validates that a splat asset URL uses a safe, supported scheme or relative path.
  * Allows `https://`, `http://`, `/`, `./`, `../`, `blob:`, and `data:`, while rejecting

@@ -4,6 +4,7 @@ import express, { type Request, type Response, type Router } from "express";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -83,7 +84,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         const domains = database.listFederationDomains();
         send(200, { domains, count: domains.length });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/federation/domains error:", err);
+        logger.error("[AdminRouter] GET /admin/federation/domains error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list federation domains") });
       }
     },
@@ -140,7 +141,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         }
         send(200, { format, count: domains.length, content });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/federation/domains/export error:", err);
+        logger.error("[AdminRouter] GET /admin/federation/domains/export error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export federation domains") });
       }
     },
@@ -361,7 +362,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           probeResult: null,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/federation/test-domain error:", err);
+        logger.error("[AdminRouter] POST /admin/federation/test-domain error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to test remote domain") });
       }
     },
@@ -502,7 +503,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           verifiedAt: new Date().toISOString(),
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/federation/verify-ingress error:", err);
+        logger.error("[AdminRouter] POST /admin/federation/verify-ingress error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to verify ingress reachability") });
       }
     },
@@ -632,7 +633,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           ...options,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Set domain tier error:", err);
+        logger.error("[AdminRouter] Set domain tier error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to set domain tier") });
       }
     },
@@ -686,7 +687,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
 
         send(200, { success: true, domain: domain.toLowerCase() });
       } catch (err: unknown) {
-        console.error("[AdminRouter] Delete domain tier error:", err);
+        logger.error("[AdminRouter] Delete domain tier error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to delete domain tier") });
       }
     },
@@ -769,7 +770,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         const deliveries = database.listFederationDeliveries(status, domain, limit);
         send(200, { stats, deliveries, count: deliveries.length });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/federation/queue error:", err);
+        logger.error("[AdminRouter] GET /admin/federation/queue error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch federation delivery queue") });
       }
     },
@@ -824,7 +825,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
 
         send(200, { success: true, ...result });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/federation/queue/retry error:", err);
+        logger.error("[AdminRouter] POST /admin/federation/queue/retry error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to retry federation deliveries") });
       }
     },
@@ -881,7 +882,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
 
         send(200, { success: true, ...result });
       } catch (err: unknown) {
-        console.error("[AdminRouter] DELETE /admin/federation/queue error:", err);
+        logger.error("[AdminRouter] DELETE /admin/federation/queue error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to purge federation delivery queue") });
       }
     },
@@ -951,7 +952,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         const queueStats = database.getFederationQueueStats();
         send(200, { domains, queueStats });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/federation/health error:", err);
+        logger.error("[AdminRouter] GET /admin/federation/health error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch federation domain health") });
       }
     },
@@ -1102,7 +1103,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           ...migration,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/federation/move error:", err);
+        logger.error("[AdminRouter] POST /admin/federation/move error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to broadcast ActivityPub Move") });
       }
     },
@@ -1139,7 +1140,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
       try {
         send(200, { relays: database.listFederationRelays() });
       } catch (err: unknown) {
-        console.error("[AdminRouter] GET /admin/federation/relays error:", err);
+        logger.error("[AdminRouter] GET /admin/federation/relays error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list federation relays") });
       }
     },
@@ -1443,7 +1444,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
           ...accountsResult,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/federation/prune error:", err);
+        logger.error("[AdminRouter] POST /admin/federation/prune error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to prune remote federation cache") });
       }
     },

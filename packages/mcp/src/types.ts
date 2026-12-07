@@ -116,12 +116,13 @@ export interface PolyglotConflictDiagnosis {
   conflictId: string;
   slot?: number | undefined;
   status: string;
-  strategy: string;
-  sourceProposal: { domain: string; value: number; unit: string };
-  targetProposal: { domain: string; value: number; unit: string };
-  physicsEnvelope: { min: number; max: number };
-  simplexConsensus: number;
-  recommendation: string;
+  strategy?: string | undefined;
+  sourceProposal?: { domain: string; value: number; unit: string } | undefined;
+  targetProposal?: { domain: string; value: number; unit: string } | undefined;
+  physicsEnvelope?: { min: number; max: number } | undefined;
+  simplexConsensus?: number | undefined;
+  recommendation?: string | undefined;
+  error?: string | undefined;
 }
 
 /**
@@ -131,8 +132,9 @@ export interface PolyglotReconciliationResult {
   conflictId: string;
   status: string;
   strategy: string;
-  resolvedValue: number;
+  resolvedValue?: number | undefined;
   isSynchronized: boolean;
+  error?: string | undefined;
 }
 
 /**
@@ -201,6 +203,138 @@ export interface ServerContext {
     | undefined;
   /** Optional sandbox execution resource constraints (timeouts, memory limits) for AI agent tools. */
   sandboxLimits?: import("./sandbox.js").McpExecutionLimits | undefined;
+  /** Optional in-memory ECAD board sessions keyed by session ID. */
+  ecadBoards?: Map<string, EcadBoardSession> | undefined;
+  /** Optional asynchronous job manager for long-running HITL MCP workflows. */
+  jobManager?: import("./jobs.js").McpJobManager | undefined;
+  /** Optional active toolset profiles controlling which MCP tools are registered. */
+  profiles?: Set<import("./profiles.js").McpToolsetProfile> | undefined;
+  /** Optional per-context ROS 2 rosbridge sessions keyed by session ID. */
+  ros2Sessions?: Map<string, Ros2SessionLike> | undefined;
+  /** Optional per-context embedded debug probe sessions keyed by session ID. */
+  probeSessions?: Map<string, ProbeSessionLike> | undefined;
+  /** Optional per-context FPGA Tcl sessions keyed by session ID. */
+  fpgaSessions?: Map<string, FpgaSessionLike> | undefined;
+  /** Optional per-context incremental EDA tapeout workspace manager. */
+  edaSessionManager?: EdaSessionManagerLike | null | undefined;
+  /** Optional disposal hook that closes and clears all per-context sessions. */
+  dispose?: (() => Promise<void>) | undefined;
+}
+
+/**
+ * Minimal structural interface for a per-context ROS 2 rosbridge session.
+ */
+export interface Ros2SessionLike {
+  readonly sessionId: string;
+  readonly client: { disconnect: () => void };
+}
+
+/**
+ * Minimal structural interface for a per-context embedded debug probe session.
+ */
+export interface ProbeSessionLike {
+  readonly sessionId: string;
+  readonly probe: { disconnect: () => void };
+}
+
+/**
+ * Minimal structural interface for a per-context FPGA Tcl session.
+ */
+export interface FpgaSessionLike {
+  readonly sessionId: string;
+  readonly session: { close: () => Promise<void> | void };
+}
+
+/**
+ * Minimal structural interface for a per-context incremental EDA workspace manager.
+ */
+export interface EdaSessionManagerLike {
+  disposeAll?: (() => void) | undefined;
+  reset?: ((sessionId?: string | undefined) => number) | undefined;
+}
+
+/**
+ * Disposes and clears all stateful sessions (ROS 2, debug probes, FPGA Tcl,
+ * incremental EDA tapeout manager, and in-memory ECAD boards) attached to a
+ * {@link ServerContext}. Safe to call multiple times.
+ */
+export async function disposeServerContext(ctx: ServerContext): Promise<void> {
+  if (ctx.ros2Sessions) {
+    for (const sess of ctx.ros2Sessions.values()) {
+      try {
+        sess.client.disconnect();
+      } catch {
+        // Ignore errors while tearing down context sessions
+      }
+    }
+    ctx.ros2Sessions.clear();
+  }
+
+  if (ctx.probeSessions) {
+    for (const entry of ctx.probeSessions.values()) {
+      try {
+        entry.probe.disconnect();
+      } catch {
+        // Ignore errors while tearing down context sessions
+      }
+    }
+    ctx.probeSessions.clear();
+  }
+
+  if (ctx.fpgaSessions) {
+    for (const entry of ctx.fpgaSessions.values()) {
+      try {
+        await entry.session.close();
+      } catch {
+        // Ignore errors while tearing down context sessions
+      }
+    }
+    ctx.fpgaSessions.clear();
+  }
+
+  if (ctx.edaSessionManager) {
+    try {
+      if (typeof ctx.edaSessionManager.disposeAll === "function") {
+        ctx.edaSessionManager.disposeAll();
+      } else if (typeof ctx.edaSessionManager.reset === "function") {
+        ctx.edaSessionManager.reset();
+      }
+    } catch {
+      // Ignore errors while tearing down context sessions
+    }
+    ctx.edaSessionManager = null;
+  }
+
+  if (ctx.ecadBoards) {
+    ctx.ecadBoards.clear();
+  }
+}
+
+/**
+ * Creates a fresh {@link ServerContext} with `dispose()` wired to {@link disposeServerContext}.
+ */
+export function createServerContext(init?: Partial<ServerContext>): ServerContext {
+  const ctx: ServerContext = {
+    current: null,
+    ...init,
+  };
+  if (!ctx.dispose) {
+    ctx.dispose = (): Promise<void> => disposeServerContext(ctx);
+  }
+  return ctx;
+}
+
+/**
+ * Active in-memory ECAD board session tracked across MCP tool calls.
+ */
+export interface EcadBoardSession {
+  id: string;
+  name: string;
+  kicadPcb: string;
+  kicadSch?: string | undefined;
+  updatedAt: string;
+  drcSummary?: unknown;
+  bomSummary?: unknown;
 }
 
 /**

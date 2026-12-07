@@ -10,6 +10,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 interface DdpArtifactItem {
   id: string;
@@ -55,8 +56,10 @@ const DdpInspectCommand: CommandModule<{}, DdpInspectArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: File not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: File not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const buffer = fs.readFileSync(filePath);
@@ -64,8 +67,11 @@ const DdpInspectCommand: CommandModule<{}, DdpInspectArgs> = {
     try {
       extracted = DdpPackager.extractDdp(buffer);
     } catch (err) {
-      console.error(`Error parsing DDP archive: ${(err as Error).message}`);
-      process.exit(1);
+      throw new CliError(`Error parsing DDP archive: ${(err as Error).message}`, {
+        exitCode: 1,
+        code: "DDP_PARSE_ERROR",
+        cause: err,
+      });
     }
 
     const m = extracted.manifest;
@@ -148,8 +154,10 @@ const DdpPackCommand: CommandModule<{}, DdpPackArgs> = {
   handler: async (args) => {
     const manifestPath = path.resolve(process.cwd(), args.manifest);
     if (!fs.existsSync(manifestPath)) {
-      console.error(`Error: Manifest not found: ${manifestPath}`);
-      process.exit(1);
+      throw new CliError(`Error: Manifest not found: ${manifestPath}`, {
+        exitCode: 1,
+        code: "MANIFEST_NOT_FOUND",
+      });
     }
 
     const manifestContent = fs.readFileSync(manifestPath, "utf-8");
@@ -157,8 +165,11 @@ const DdpPackCommand: CommandModule<{}, DdpPackArgs> = {
     try {
       manifest = DdpManifestParser.parse(manifestContent);
     } catch (err) {
-      console.error(`Error parsing manifest: ${(err as Error).message}`);
-      process.exit(1);
+      throw new CliError(`Error parsing manifest: ${(err as Error).message}`, {
+        exitCode: 1,
+        code: "MANIFEST_PARSE_ERROR",
+        cause: err,
+      });
     }
 
     const validation = DdpManifestParser.validate(manifest);
@@ -245,8 +256,10 @@ const DdpToAasxCommand: CommandModule<{}, DdpToAasxArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: File not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: File not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const ddpBuffer = fs.readFileSync(filePath);
@@ -256,8 +269,11 @@ const DdpToAasxCommand: CommandModule<{}, DdpToAasxArgs> = {
         assetKind: args.kind as "Type" | "Instance",
       });
     } catch (err) {
-      console.error(`Error cross-compiling DDP to AASX: ${(err as Error).message}`);
-      process.exit(1);
+      throw new CliError(`Error cross-compiling DDP to AASX: ${(err as Error).message}`, {
+        exitCode: 1,
+        code: "DDP_BRIDGE_ERROR",
+        cause: err,
+      });
     }
 
     const outPath = args.output

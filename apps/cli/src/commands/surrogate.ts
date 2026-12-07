@@ -8,6 +8,7 @@ import { buildArenaSurrogate, emitModelicaROM, exportROMToONNX, importONNXToROM 
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { NodeFileSystem } from "../util/filesystem.js";
 
 const require = createRequire(import.meta.url);
@@ -182,12 +183,16 @@ export const Surrogate: CommandModule<{}, SurrogateArgs> = {
       );
     } else {
       if (!args.paths || args.paths.length === 0) {
-        console.error("Error: Positional [paths..] must be specified when training from Modelica source.");
-        process.exit(1);
+        throw new CliError("Error: Positional [paths..] must be specified when training from Modelica source.", {
+          exitCode: 1,
+          code: "NO_INPUT_PATHS",
+        });
       }
       if (!args.inputs || !args.outputs) {
-        console.error("Error: --inputs and --outputs must be specified when training from Modelica source.");
-        process.exit(1);
+        throw new CliError("Error: --inputs and --outputs must be specified when training from Modelica source.", {
+          exitCode: 1,
+          code: "MISSING_OPTION",
+        });
       }
 
       const { parser } = await createWasmParser(modelicaWasmPath);
@@ -197,8 +202,10 @@ export const Surrogate: CommandModule<{}, SurrogateArgs> = {
       for (const p of args.paths) await context.addLibrary(p);
       const arena = context.flattenArena(args.name);
       if (!arena) {
-        console.error(`'${args.name}' not found or had flattening errors.`);
-        process.exit(1);
+        throw new CliError(`'${args.name}' not found or had flattening errors.`, {
+          exitCode: 1,
+          code: "FLATTEN_FAILED",
+        });
       }
 
       const inputNames = args.inputs.split(",").map((s) => s.trim());

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { logger } from "../util/logger.js";
 import type { ArtifactHandler, ArtifactMetadata, ArtifactViewDescriptor } from "./registry.js";
 
 export class MermaidArtifactHandler implements ArtifactHandler {
@@ -23,7 +24,7 @@ export class MermaidArtifactHandler implements ArtifactHandler {
         },
       };
     } catch (err) {
-      console.error(`[MermaidArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
+      logger.error(`[MermaidArtifactHandler] Failed to extract metadata from ${filePath}:`, err);
       return null;
     }
   }

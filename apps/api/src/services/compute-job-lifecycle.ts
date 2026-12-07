@@ -13,6 +13,7 @@ import fs from "node:fs";
 import type { LibraryDatabase } from "../database.js";
 import type { JobInfo, JobQueue } from "../jobs.js";
 import { checkComputeSandboxing } from "../util/compute-sandboxing.js";
+import { logger } from "../util/logger.js";
 import { calculateCostCredits, getComputeProfile } from "./hpc/compute-profiles.js";
 import type { ComputeProfile } from "./hpc/hpc-types.js";
 import { checkComputeQuota, resolveRequestUserId } from "./hpc/quota-guard.js";
@@ -280,7 +281,7 @@ export function completeComputeJob(options: CompleteComputeJobOptions): void {
       try {
         database.createNotification(userId, userId, notificationType);
       } catch (err) {
-        console.warn(`[compute-job-lifecycle] Notification dispatch failed for job #${dbJobId}:`, err);
+        logger.warn(`[compute-job-lifecycle] Notification dispatch failed for job #${dbJobId}`, { error: err });
       }
     }
     if (grantReferralReward) {

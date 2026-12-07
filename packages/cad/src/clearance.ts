@@ -234,7 +234,12 @@ export function computeSolidAABB(solid: Solid, currentTransform: Mat4 = IDENTITY
     }
     case SolidKind.Fillet:
     case SolidKind.Chamfer:
-    case SolidKind.TaggedPatch: {
+    case SolidKind.Shell:
+    case SolidKind.OffsetFace:
+    case SolidKind.DeleteFaces:
+    case SolidKind.TaggedPatch:
+    case SolidKind.LinearPattern:
+    case SolidKind.CircularPattern: {
       // Conservative bounding box from primary solid
       return computeSolidAABB(solid.child, currentTransform);
     }

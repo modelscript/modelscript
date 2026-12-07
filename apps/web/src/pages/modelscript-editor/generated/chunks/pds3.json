@@ -1,0 +1,31 @@
+[
+  {
+    "id": "pds3-01-viking-image",
+    "lang": "pds3",
+    "subFormats": ["pds3"],
+    "difficulty": 1,
+    "title": "Viking Orbiter 1 Mars Image Label",
+    "description": "Planetary Data System (PDS3) ODL detached/attached label describing a Viking Orbiter 1 Mars image frame, spacecraft slant geometry, and raster dimensions.",
+    "category": "Retro Engineering",
+    "tags": ["pds3", "viking", "mars", "imagery"],
+    "activeFile": "viking.lbl",
+    "fileNames": ["viking.lbl"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "PDS_VERSION_ID = PDS3\nRECORD_TYPE = FIXED_LENGTH\nRECORD_BYTES = 1204\nTARGET_NAME = MARS\nSPACECRAFT_NAME = VIKING_ORBITER_1\nSLANT_DISTANCE = 1850.5 <KM>\nEXPOSURE_DURATION = 0.045 <S>\nOBJECT = IMAGE\n  LINES = 1056\n  LINE_SAMPLES = 1204\n  SAMPLE_BITS = 8\nEND_OBJECT = IMAGE\nEND\n"
+  },
+  {
+    "id": "pds3-02-mgs-mola",
+    "lang": "pds3",
+    "subFormats": ["pds3"],
+    "difficulty": 2,
+    "title": "Mars Global Surveyor MOLA Calibration",
+    "description": "PDS3 ODL instrument label for the Mars Orbiter Laser Altimeter (MOLA) recording spacecraft orbital altitude and laser calibration parameters.",
+    "category": "Retro Engineering",
+    "tags": ["pds3", "mola", "lidar", "calibration"],
+    "activeFile": "mola.odl",
+    "fileNames": ["mola.odl"],
+    "fileCount": 1,
+    "code": "PDS_VERSION_ID = PDS3\nINSTRUMENT_ID = MOLA\nSPACECRAFT_ALTITUDE = 378.2 <KM>\nGROUP = CALIBRATION\n  LASER_WAVELENGTH = 1064.0 <NM>\n  PULSE_RATE = 10.0 <HZ>\nEND_GROUP = CALIBRATION\nEND\n"
+  }
+]

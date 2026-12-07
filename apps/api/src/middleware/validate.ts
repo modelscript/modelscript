@@ -5,7 +5,7 @@ import type { NextFunction, Request, Response } from "express";
 export type FieldSchemaType = "string" | "number" | "boolean" | "array" | "object";
 
 export interface FieldSchema {
-  type: FieldSchemaType;
+  type: FieldSchemaType | ReadonlyArray<FieldSchemaType>;
   required?: boolean;
   nullable?: boolean;
   minLength?: number;
@@ -55,8 +55,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validateFieldValue(fieldPath: string, value: unknown, schema: FieldSchema, issues: ValidationIssue[]): void {
-  switch (schema.type) {
+function formatExpectedType(type: FieldSchemaType | ReadonlyArray<FieldSchemaType>): string {
+  return Array.isArray(type) ? type.join(" | ") : (type as FieldSchemaType);
+}
+
+function validateSingleFieldType(
+  fieldPath: string,
+  value: unknown,
+  singleType: FieldSchemaType,
+  schema: FieldSchema,
+  issues: ValidationIssue[],
+): void {
+  switch (singleType) {
     case "string": {
       if (typeof value !== "string") {
         issues.push({ field: fieldPath, message: "must be a string", expected: "string" });
@@ -161,21 +171,49 @@ function validateFieldValue(fieldPath: string, value: unknown, schema: FieldSche
   }
 }
 
+function validateFieldValue(fieldPath: string, value: unknown, schema: FieldSchema, issues: ValidationIssue[]): void {
+  if (!Array.isArray(schema.type)) {
+    validateSingleFieldType(fieldPath, value, schema.type as FieldSchemaType, schema, issues);
+    return;
+  }
+
+  const candidateTypes = schema.type as ReadonlyArray<FieldSchemaType>;
+  for (const candidate of candidateTypes) {
+    const probeIssues: ValidationIssue[] = [];
+    validateSingleFieldType(fieldPath, value, candidate, schema, probeIssues);
+    if (probeIssues.length === 0) {
+      return;
+    }
+  }
+
+  const allowedTypes = candidateTypes.join(" or ");
+  issues.push({
+    field: fieldPath,
+    message: `must be of type ${allowedTypes}`,
+    expected: formatExpectedType(schema.type),
+  });
+}
+
 /**
  * Validate an unknown value against a typed `ObjectSchema`, returning any validation issues.
  */
 export function validateObject(value: unknown, schema: ObjectSchema): ValidationIssue[] {
-  if (!isPlainObject(value)) {
-    return [{ field: "$", message: "Request body must be a JSON object", expected: "object" }];
-  }
-
-  const issues: ValidationIssue[] = [];
   const requiredFields = new Set<string>(schema.required ?? []);
   for (const [fieldName, fieldSchema] of Object.entries(schema.properties)) {
     if (fieldSchema.required) {
       requiredFields.add(fieldName);
     }
   }
+
+  if (value === undefined && requiredFields.size === 0) {
+    return [];
+  }
+
+  if (!isPlainObject(value)) {
+    return [{ field: "$", message: "Request body must be a JSON object", expected: "object" }];
+  }
+
+  const issues: ValidationIssue[] = [];
 
   for (const fieldName of requiredFields) {
     const fieldValue = value[fieldName];
@@ -184,7 +222,7 @@ export function validateObject(value: unknown, schema: ObjectSchema): Validation
       issues.push({
         field: fieldName,
         message: "is required",
-        ...(fieldSchema?.type !== undefined ? { expected: fieldSchema.type } : {}),
+        ...(fieldSchema?.type !== undefined ? { expected: formatExpectedType(fieldSchema.type) } : {}),
       });
     }
   }
@@ -221,15 +259,19 @@ export function validateObject(value: unknown, schema: ObjectSchema): Validation
  */
 export function toJsonSchema(schema: ObjectSchema | FieldSchema): Record<string, unknown> {
   const isNullable = "nullable" in schema && schema.nullable === true;
+  const baseTypes = Array.isArray(schema.type) ? [...schema.type] : [schema.type];
   const out: Record<string, unknown> = {
-    type: isNullable ? [schema.type, "null"] : schema.type,
+    type: isNullable ? [...baseTypes, "null"] : Array.isArray(schema.type) ? baseTypes : schema.type,
   };
 
   if (schema.description !== undefined) {
     out["description"] = schema.description;
   }
 
-  if (schema.type === "object") {
+  const hasType = (t: FieldSchemaType): boolean =>
+    Array.isArray(schema.type) ? schema.type.includes(t) : schema.type === t;
+
+  if (schema.type === "object" || hasType("object")) {
     if ("properties" in schema && schema.properties) {
       const props: Record<string, unknown> = {};
       const requiredSet = new Set<string>(
@@ -254,17 +296,21 @@ export function toJsonSchema(schema: ObjectSchema | FieldSchema): Record<string,
           ? schema.additionalProperties
           : toJsonSchema(schema.additionalProperties);
     }
-    return out;
+    if (schema.type === "object") {
+      return out;
+    }
   }
 
   const field = schema as FieldSchema;
-  if (field.type === "string") {
+  if (hasType("string")) {
     if (field.minLength !== undefined) out["minLength"] = field.minLength;
     if (field.maxLength !== undefined) out["maxLength"] = field.maxLength;
-  } else if (field.type === "number") {
+  }
+  if (hasType("number")) {
     if (field.min !== undefined) out["minimum"] = field.min;
     if (field.max !== undefined) out["maximum"] = field.max;
-  } else if (field.type === "array") {
+  }
+  if (hasType("array")) {
     if (field.minLength !== undefined) out["minItems"] = field.minLength;
     if (field.maxLength !== undefined) out["maxItems"] = field.maxLength;
     if (field.items) out["items"] = toJsonSchema(field.items);
@@ -278,6 +324,23 @@ export function toJsonSchema(schema: ObjectSchema | FieldSchema): Record<string,
 }
 
 /**
+ * Build a standard `{ error, details }` 400 payload from validation issues.
+ */
+export function formatValidationError(issues: ValidationIssue[]): {
+  error: string;
+  details: ValidationIssue[];
+} {
+  const first = issues[0]!;
+  const message =
+    issues.length === 1
+      ? first.field === "$"
+        ? first.message
+        : `Validation failed: '${first.field}' ${first.message}`
+      : `Validation failed (${issues.length} errors)`;
+  return { error: message, details: issues };
+}
+
+/**
  * Express middleware that validates `req.body` against a typed JSON-Schema-compatible `ObjectSchema`.
  * Responds with `400 { error: "...", details: [...] }` on validation failure.
  */
@@ -285,14 +348,7 @@ export function validateBody(schema: ObjectSchema) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const issues = validateObject(req.body, schema);
     if (issues.length > 0) {
-      const first = issues[0]!;
-      const message =
-        issues.length === 1
-          ? first.field === "$"
-            ? first.message
-            : `Validation failed: '${first.field}' ${first.message}`
-          : `Validation failed (${issues.length} errors)`;
-      res.status(400).json({ error: message, details: issues });
+      res.status(400).json(formatValidationError(issues));
       return;
     }
 

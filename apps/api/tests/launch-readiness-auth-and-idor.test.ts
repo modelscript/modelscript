@@ -223,33 +223,33 @@ test("Launch Readiness: Auth, IDOR, Secret Hygiene, MCP & Enumeration", async (t
       const gqlQuery = { query: "{ classes { className } }" };
       const sparqlQuery = "SELECT ?s WHERE { ?s ?p ?o } LIMIT 5";
 
-      // Unauthenticated & outsider must get 404 on private package across GraphQL, RDF, versioned SPARQL, and global SPARQL
+      // Open Commons: spaces are open-read across GraphQL, RDF, versioned SPARQL, and global SPARQL
       for (const authHeaders of [{}, { Authorization: `Bearer ${outsiderToken}` }]) {
         const gqlRes = await request(kgApp)
           .post("/api/v1/libraries/@pkg_owner/secret-propulsion/1.0.0/graphql")
           .set(authHeaders)
           .send(gqlQuery);
-        assert.strictEqual(gqlRes.status, 404);
+        assert.strictEqual(gqlRes.status, 200);
 
         const rdfRes = await request(kgApp)
           .get("/api/v1/libraries/@pkg_owner/secret-propulsion/1.0.0/rdf")
           .set(authHeaders);
-        assert.strictEqual(rdfRes.status, 404);
+        assert.strictEqual(rdfRes.status, 200);
 
         const sparqlVerRes = await request(kgApp)
           .post("/api/v1/libraries/@pkg_owner/secret-propulsion/1.0.0/sparql")
           .set(authHeaders)
           .send({ query: sparqlQuery });
-        assert.strictEqual(sparqlVerRes.status, 404);
+        assert.strictEqual(sparqlVerRes.status, 200);
 
         const sparqlGlobalRes = await request(kgApp)
           .get("/api/v1/sparql")
           .set(authHeaders)
           .query({ library: "@pkg_owner/secret-propulsion", version: "1.0.0", query: sparqlQuery });
-        assert.strictEqual(sparqlGlobalRes.status, 404);
+        assert.strictEqual(sparqlGlobalRes.status, 200);
       }
 
-      // Owner can access private package across all endpoints
+      // Owner can also access space package across all endpoints
       const ownerGql = await request(kgApp)
         .post("/api/v1/libraries/@pkg_owner/secret-propulsion/1.0.0/graphql")
         .set("Authorization", `Bearer ${ownerToken}`)
@@ -269,12 +269,12 @@ test("Launch Readiness: Auth, IDOR, Secret Hygiene, MCP & Enumeration", async (t
         .query({ library: "@pkg_owner/secret-propulsion", version: "1.0.0", query: sparqlQuery });
       assert.strictEqual(ownerSparql.status, 200);
 
-      // Org internal package: outsider gets 404, org member gets 200
+      // Org space package: open-read across Open Commons
       const outsiderOrgGql = await request(kgApp)
         .post("/api/v1/libraries/@aerolabs/internal-avionics/1.0.0/graphql")
         .set("Authorization", `Bearer ${outsiderToken}`)
         .send(gqlQuery);
-      assert.strictEqual(outsiderOrgGql.status, 404);
+      assert.strictEqual(outsiderOrgGql.status, 200);
 
       const memberOrgGql = await request(kgApp)
         .post("/api/v1/libraries/@aerolabs/internal-avionics/1.0.0/graphql")
@@ -453,14 +453,8 @@ test("Launch Readiness: Auth, IDOR, Secret Hygiene, MCP & Enumeration", async (t
       const prevForceReset = process.env["ADMIN_INIT_FORCE_RESET"];
 
       try {
-        // TOTP & AUDIT_HMAC_SECRET reject missing/weak keys in production
+        // AUDIT_HMAC_SECRET rejects missing/weak keys in production; TOTP_ENCRYPTION_KEY is optional (TOTP removed)
         process.env["NODE_ENV"] = "production";
-        delete process.env["TOTP_ENCRYPTION_KEY"];
-        assert.throws(() => resolveSecretKeyMaterial(), /TOTP_ENCRYPTION_KEY/);
-
-        process.env["TOTP_ENCRYPTION_KEY"] = "change-me-placeholder-totp-key-32-chars";
-        assert.throws(() => resolveSecretKeyMaterial(), /TOTP_ENCRYPTION_KEY/);
-
         process.env["TOTP_ENCRYPTION_KEY"] = "9f2b6c1e4a8d0f3e5b7c9a1d2e4f6b8c0a2d4e6f8b1c3e5a";
         assert.strictEqual(resolveSecretKeyMaterial(), "9f2b6c1e4a8d0f3e5b7c9a1d2e4f6b8c0a2d4e6f8b1c3e5a");
 

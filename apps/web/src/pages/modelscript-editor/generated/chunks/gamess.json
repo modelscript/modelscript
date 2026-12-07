@@ -1,0 +1,31 @@
+[
+  {
+    "id": "gamess-01-water-rhf",
+    "lang": "gamess",
+    "subFormats": ["gamess"],
+    "difficulty": 1,
+    "title": "GAMESS Water RHF Single-Point Energy",
+    "description": "Restricted Hartree-Fock 6-31G(d) energy calculation on H2O using C2v (CNV 2) molecular point-group symmetry in GAMESS.",
+    "category": "Retro Engineering",
+    "tags": ["gamess"],
+    "activeFile": "water.gms",
+    "fileNames": ["water.gms"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "! GAMESS Water RHF Input\n $CONTRL SCFTYP=RHF RUNTYP=ENERGY ICHARG=0 MULT=1 $END\n $SYSTEM TIMLIM=10 MEMORY=1000000 $END\n $BASIS GBASIS=N31 NGAUSS=6 NDFUNC=1 $END\n $DATA\nWater molecule\nCNV 2\n\nO  8.0  0.00000  0.00000  0.11730\nH  1.0  0.00000  0.75720 -0.46920\n $END\n"
+  },
+  {
+    "id": "gamess-02-methane-pm3",
+    "lang": "gamess",
+    "subFormats": ["gamess"],
+    "difficulty": 2,
+    "title": "MOPAC Methane PM3 Z-Matrix Optimization",
+    "description": "Semi-empirical PM3 Eigenvector Following geometry optimization specified with internal Z-matrix coordinates in MOPAC.",
+    "category": "Retro Engineering",
+    "tags": ["gamess"],
+    "activeFile": "methane.mop",
+    "fileNames": ["methane.mop"],
+    "fileCount": 1,
+    "code": "PM3 EF PRECISE\nMethane Geometry Optimization\n\nC   0.0000  1   0.0000  1   0.0000  1\nH   1.0900  1   0.0000  1   0.0000  1  1 0 0\nH   1.0900  1 109.4712  1   0.0000  1  1 2 0\n"
+  }
+]

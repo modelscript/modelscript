@@ -1,0 +1,31 @@
+[
+  {
+    "id": "hpgl-01-plotter-box",
+    "lang": "hpgl",
+    "subFormats": ["hpgl"],
+    "difficulty": 1,
+    "title": "Plotter Calibration Box & Circle",
+    "description": "Classic HP-GL calibration square with centered circle using IN, SP, PU, PD, CI, and PG commands.",
+    "category": "Retro Engineering",
+    "tags": ["hpgl"],
+    "activeFile": "box.hpgl",
+    "fileNames": ["box.hpgl"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "IN;SP1;\nPU0,0;\nPD1000,0,1000,1000,0,1000,0,0;\nPU500,500;\nCI250;\nSP0;PG;\n"
+  },
+  {
+    "id": "hpgl-02-bode-grid",
+    "lang": "hpgl",
+    "subFormats": ["hpgl"],
+    "difficulty": 2,
+    "title": "Bode Plot Axes & Label Grid",
+    "description": "Scaled Bode magnitude grid using VS velocity selection, IP physical reference window, SC user scaling, and LB text annotation.",
+    "category": "Retro Engineering",
+    "tags": ["hpgl"],
+    "activeFile": "bode.plt",
+    "fileNames": ["bode.plt"],
+    "fileCount": 1,
+    "code": "IN;VS10;SP2;\nIP0,0,10000,7500;\nSC0,100,-60,20;\nPU0,0;PD100,0;\nPU0,-60;PD0,20;\nLBGAIN (dB);\nSP0;\n"
+  }
+]

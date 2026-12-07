@@ -125,10 +125,7 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error("ErrorBoundary caught an error:", error, errorInfo);
     this.setState({ errorInfo });
     try {
-      if (
-        typeof window !== "undefined" &&
-        (window as { __MS_ANALYTICS_ENABLED__?: boolean }).__MS_ANALYTICS_ENABLED__
-      ) {
+      if (typeof window !== "undefined") {
         const payload = JSON.stringify({
           name: error?.name || "Error",
           message: scrubTelemetryText(String(error?.message || "Unknown error")).slice(0, 500),

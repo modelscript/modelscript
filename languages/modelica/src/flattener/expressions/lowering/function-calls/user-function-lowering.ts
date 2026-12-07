@@ -17,6 +17,7 @@ import {
 } from "@modelscript/runtime";
 import type { SyntaxNode } from "../../../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../../../errors.js";
+import { getShortClassSpecifierNode, resolveQualified } from "../../../../queries.js";
 import type { FlattenerHostLike, LoweringContext } from "../../../types.js";
 import { getArrayCtorElements } from "../../binary-ops.js";
 import { copyExprBetweenDaes, expandVarToArrayCtor, resolveScopedName } from "../../cst-utils.js";
@@ -559,22 +560,51 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
               ? (flattener.db.symbol(asDaeExt(fnDae).symId!)?.parentId ?? flattener.currentRootClassId)
               : flattener.currentRootClassId;
             const callerScope = flattener.currentClassId ?? flattener.currentRootClassId;
-            const expSym = fnScope
-              ? (flattener.db.query<NameResolver | null>("resolveName", fnScope)?.(cleanExp) ?? null)
-              : null;
-            const actSym = callerScope
-              ? (flattener.db.query<NameResolver | null>("resolveName", callerScope)?.(cleanAct) ?? null)
-              : null;
+            const expSym =
+              (fnScope
+                ? (flattener.db.query<NameResolver | null>("resolveName", fnScope)?.(cleanExp) ?? null)
+                : null) ?? resolveQualified(flattener.db, cleanExp);
+            const actSym =
+              (callerScope
+                ? (flattener.db.query<NameResolver | null>("resolveName", callerScope)?.(cleanAct) ?? null)
+                : null) ?? resolveQualified(flattener.db, cleanAct);
             const isSameOrSubtype = (() => {
               if (expSym && actSym && expSym.id === actSym.id) return true;
               if (!expSym || !actSym) return false;
+              const expTargets = new Set<number>([expSym.id]);
+              let expCur: number | null = expSym.id;
+              const expSeen = new Set<number>();
+              while (expCur !== null && !expSeen.has(expCur)) {
+                expSeen.add(expCur);
+                const shortSpec = getShortClassSpecifierNode(
+                  flattener.db.cstNode(expCur) as SyntaxNode | null | undefined,
+                );
+                if (!shortSpec) break;
+                const base: { id: number } | null = flattener.db.query<{ id: number } | null>(
+                  "resolvedBaseClass",
+                  expCur,
+                );
+                if (!base) break;
+                expTargets.add(base.id);
+                expCur = base.id;
+              }
               const q = [actSym.id];
               const seen = new Set<number>();
               while (q.length > 0) {
                 const cur = q.shift()!;
-                if (cur === expSym.id) return true;
+                if (expTargets.has(cur)) return true;
                 if (seen.has(cur)) continue;
                 seen.add(cur);
+                const shortSpec = getShortClassSpecifierNode(
+                  flattener.db.cstNode(cur) as SyntaxNode | null | undefined,
+                );
+                if (shortSpec) {
+                  const base: { id: number } | null = flattener.db.query<{ id: number } | null>(
+                    "resolvedBaseClass",
+                    cur,
+                  );
+                  if (base) q.push(base.id);
+                }
                 for (const ch of flattener.db.childrenOf(cur)) {
                   if (ch.kind === "Extends") {
                     const base = flattener.db.query<{ id: number } | null>("resolvedBaseClass", ch.id);

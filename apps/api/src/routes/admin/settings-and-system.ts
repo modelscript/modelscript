@@ -10,6 +10,7 @@ import { defaultMailer } from "../../services/mailer.js";
 import { getSharedSimWorkerPool } from "../../services/simulation/sim-worker-pool.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, auditorAuth, type AdminRouteContext } from "./admin-helpers.js";
@@ -125,7 +126,7 @@ export function createSettingsAndSystemRouter({
         const flags = featureFlagService.listAllForAdmin();
         send(200, { flags });
       } catch (err: unknown) {
-        console.error("[AdminSettings] GET /admin/flags error:", err);
+        logger.error("[AdminSettings] GET /admin/flags error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch feature flags") });
       }
     },
@@ -200,7 +201,7 @@ export function createSettingsAndSystemRouter({
 
         send(200, { success: true, key, isEnabled });
       } catch (err: unknown) {
-        console.error("[AdminSettings] PATCH /admin/flags/:key error:", err);
+        logger.error("[AdminSettings] PATCH /admin/flags/:key error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to update feature flag") });
       }
     },
@@ -239,7 +240,7 @@ export function createSettingsAndSystemRouter({
         const settings = database.getInstanceSettings();
         send(200, { settings });
       } catch (err: unknown) {
-        console.error("[AdminSettings] GET /admin/settings error:", err);
+        logger.error("[AdminSettings] GET /admin/settings error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch instance settings") });
       }
     },
@@ -279,7 +280,7 @@ export function createSettingsAndSystemRouter({
         const exported = database.exportEnvConfigSnippet();
         send(200, exported);
       } catch (err: unknown) {
-        console.error("[AdminSettings] GET /admin/settings/export-env error:", err);
+        logger.error("[AdminSettings] GET /admin/settings/export-env error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to export .env configuration") });
       }
     },
@@ -349,7 +350,7 @@ export function createSettingsAndSystemRouter({
 
         send(200, { success: true, settings });
       } catch (err: unknown) {
-        console.error("[AdminSettings] PATCH /admin/settings error:", err);
+        logger.error("[AdminSettings] PATCH /admin/settings error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to update instance settings") });
       }
     },
@@ -456,7 +457,7 @@ export function createSettingsAndSystemRouter({
           settings,
         });
       } catch (err: unknown) {
-        console.error("[AdminSettings] GET /admin/system error:", err);
+        logger.error("[AdminSettings] GET /admin/system error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch system diagnostics") });
       }
     },
@@ -662,7 +663,7 @@ export function createSettingsAndSystemRouter({
 
         send(200, bundle);
       } catch (err: unknown) {
-        console.error("[AdminSettings] GET /admin/system/support-bundle error:", err);
+        logger.error("[AdminSettings] GET /admin/system/support-bundle error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to generate support bundle") });
       }
     },
@@ -765,7 +766,7 @@ export function createSettingsAndSystemRouter({
       res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
       res.send(lines.join("\n"));
     } catch (err: unknown) {
-      console.error("[AdminSettings] GET /admin/metrics error:", err);
+      logger.error("[AdminSettings] GET /admin/metrics error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to export Prometheus metrics") });
     }
   });
@@ -816,7 +817,7 @@ export function createSettingsAndSystemRouter({
           quarantinedCount: diagnostics.counts.quarantinedResources,
         });
       } catch (err: unknown) {
-        console.error("[AdminSettings] GET /admin/ee/posture error:", err);
+        logger.error("[AdminSettings] GET /admin/ee/posture error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch EE compliance posture") });
       }
     },

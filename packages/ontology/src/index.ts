@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./anatomy_packs.js";
 export * from "./bfo_vocabulary.js";
 export { bgpIndexRemoveFact, compactBgpIndex } from "./bgp-engine.js";
 export * from "./biochem_packs.js";

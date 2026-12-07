@@ -6,6 +6,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { allMigrations } from "../../migrations/index.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, type AdminRouteContext } from "./admin-helpers.js";
 
@@ -281,7 +282,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
           backup,
         });
       } catch (err: unknown) {
-        console.error("[AdminRouter] POST /admin/backup error:", err);
+        logger.error("[AdminRouter] POST /admin/backup error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to create hot database backup") });
       }
     },

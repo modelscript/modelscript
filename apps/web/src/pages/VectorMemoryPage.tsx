@@ -192,7 +192,9 @@ export default function VectorMemoryPage() {
   };
 
   return (
-    <div style={{ maxWidth: 1120, margin: "0 auto", padding: "20px 20px 56px", color: "var(--color-text-primary)" }}>
+    <div
+      style={{ width: "100%", boxSizing: "border-box", padding: "20px 28px 56px", color: "var(--color-text-primary)" }}
+    >
       <div
         style={{
           display: "flex",

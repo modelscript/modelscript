@@ -22,6 +22,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 function loadGridCase(filePath: string, content: string): GenericPowerCase {
@@ -247,7 +248,9 @@ export const OpfCommand: CommandModule<Record<string, unknown>, Record<string, u
       return;
     }
 
-    console.error(`Unknown action: ${action}`);
-    process.exit(1);
+    throw new CliError(`Unknown action: ${action}`, {
+      exitCode: 1,
+      code: "UNKNOWN_ACTION",
+    });
   },
 };

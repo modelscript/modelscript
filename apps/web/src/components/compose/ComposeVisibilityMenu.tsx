@@ -8,9 +8,7 @@ import {
   CircleIcon,
   EyeClosedIcon,
   GlobeIcon,
-  MailIcon,
   MentionIcon,
-  PeopleIcon,
   PersonIcon,
 } from "@primer/octicons-react";
 import { Text } from "@primer/react";
@@ -21,8 +19,8 @@ import { CommandPill } from "./styles";
 export interface ComposeVisibilityMenuProps {
   replyVisibility: "everyone" | "following" | "mentioned";
   setReplyVisibility: (v: "everyone" | "following" | "mentioned") => void;
-  postVisibility?: "public" | "unlisted" | "followers" | "direct" | undefined;
-  setPostVisibility?: ((v: "public" | "unlisted" | "followers" | "direct") => void) | undefined;
+  postVisibility?: "public" | "unlisted" | undefined;
+  setPostVisibility?: ((v: "public" | "unlisted") => void) | undefined;
   showVisibilityMenu: boolean;
   setShowVisibilityMenu: (show: boolean) => void;
   visible?: boolean;
@@ -131,14 +129,6 @@ export const ComposeVisibilityMenu: React.FC<ComposeVisibilityMenuProps> = ({
                 <span style={{ color: "var(--ms-brand, var(--color-accent-cyan))", display: "inline-flex" }}>
                   <EyeClosedIcon size={15} />
                 </span>
-              ) : postVisibility === "followers" ? (
-                <span style={{ color: "var(--ms-brand, var(--color-accent-cyan))", display: "inline-flex" }}>
-                  <PeopleIcon size={15} />
-                </span>
-              ) : postVisibility === "direct" ? (
-                <span style={{ color: "var(--ms-brand, var(--color-accent-cyan))", display: "inline-flex" }}>
-                  <MailIcon size={15} />
-                </span>
               ) : (
                 <>
                   {replyVisibility === "everyone" && (
@@ -167,8 +157,6 @@ export const ComposeVisibilityMenu: React.FC<ComposeVisibilityMenuProps> = ({
                 }}
               >
                 {postVisibility === "unlisted" && "Unlisted · "}
-                {postVisibility === "followers" && "Followers · "}
-                {postVisibility === "direct" && "Direct · "}
                 {replyVisibility === "everyone" && "Everyone can reply"}
                 {replyVisibility === "following" && "Accounts you follow can reply"}
                 {replyVisibility === "mentioned" && "Only accounts you mention can reply"}
@@ -257,18 +245,6 @@ export const ComposeVisibilityMenu: React.FC<ComposeVisibilityMenuProps> = ({
                     desc: "Visible to all, but omitted from discovery feeds",
                     icon: EyeClosedIcon,
                   },
-                  {
-                    id: "followers" as const,
-                    label: "Followers only",
-                    desc: "Only visible to your followers",
-                    icon: PeopleIcon,
-                  },
-                  {
-                    id: "direct" as const,
-                    label: "Direct message",
-                    desc: "Visible only to mentioned accounts",
-                    icon: MailIcon,
-                  },
                 ] as const
               ).map((pv) => {
                 const PvIcon = pv.icon;
@@ -291,11 +267,6 @@ export const ComposeVisibilityMenu: React.FC<ComposeVisibilityMenuProps> = ({
                     onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
                     onClick={() => {
                       setPostVisibility(pv.id);
-                      if (pv.id === "followers" && replyVisibility === "everyone") {
-                        setReplyVisibility("following");
-                      } else if (pv.id === "direct") {
-                        setReplyVisibility("mentioned");
-                      }
                       setShowVisibilityMenu(false);
                     }}
                   >

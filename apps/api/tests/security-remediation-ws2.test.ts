@@ -29,11 +29,8 @@ import { canvasRouter } from "../src/routes/canvas.js";
 import { attachCollabWebSocket } from "../src/routes/collab-ws.js";
 import { graphqlRouter } from "../src/routes/graphql.js";
 import { ogRouter } from "../src/routes/og.js";
-import { physicsRouter } from "../src/routes/physics.js";
 import { provisioningRouter } from "../src/routes/provisioning.js";
-import { pscadRouter } from "../src/routes/pscad.js";
 import { rfqRouter } from "../src/routes/rfq.js";
-import { simulateRouter } from "../src/routes/simulate.js";
 import { sparqlRouter } from "../src/routes/sparql.js";
 import { twinsRouter } from "../src/routes/twins.js";
 import { attachCanvasWebSocket, CanvasRoomManager } from "../src/services/canvas-collab-service.js";
@@ -403,7 +400,7 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
   );
 
   await t.test(
-    "Reliability: JobQueue maxQueueDepth, BackupRepository streaming SHA-256, Prometheus HTTP metrics, simulate/pscad caps",
+    "Reliability: JobQueue maxQueueDepth, BackupRepository streaming SHA-256, Prometheus HTTP metrics, HPC job caps",
     async () => {
       // 1. JobQueue maxQueueDepth
       const q = new JobQueue({ concurrency: 1, maxQueueDepth: 2 });
@@ -436,31 +433,25 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
       assert.ok(metricsRes.text.includes("modelscript_http_request_duration_ms_avg"));
       assert.ok(metricsRes.text.includes("modelscript_audit_chain_valid 1"));
 
-      // 4. simulate.ts rejects oversized modelSource
-      const simApp = express();
-      simApp.use(express.json({ limit: "5mb" }));
-      simApp.use("/api/v1", simulateRouter(storage, q, db));
+      // 4. /api/v1/hpc/jobs rejects oversized sourceContent (> 2 MB cap)
       const hugeSource = "model M\n" + "a".repeat(2 * 1024 * 1024 + 100) + "\nend M;";
-      const simRes = await request(simApp).post("/api/v1/simulate").send({ modelName: "M", modelSource: hugeSource });
+      const simRes = await request(app)
+        .post("/api/v1/hpc/jobs")
+        .send({ domain: "modelica", name: "M", sourceContent: hugeSource });
       assert.equal(simRes.status, 413);
 
-      // 5. pscad.ts rejects oversized documentText
-      const pscadApp = express();
-      pscadApp.use(express.json({ limit: "10mb" }));
-      pscadApp.use("/api/v1/pscad", pscadRouter());
-      const pscadRes = await request(pscadApp)
-        .post("/api/v1/pscad/lint")
-        .send({ documentText: "x".repeat(5 * 1024 * 1024 + 10) });
-      assert.equal(pscadRes.status, 413);
-
-      // 6. physics.ts upload streaming SHA-256 + cache works
-      const physicsApp = express();
-      physicsApp.use("/api/v1", physicsRouter(q, db));
+      // 5. cae.ts upload SHA-256 + cache works
+      const caeApp = express();
+      caeApp.use("/api/v1", caeRouter(q, db));
       const stepPayload = Buffer.from(`ISO-10303-21; /* ${crypto.randomUUID()} */ END-ISO-10303-21;`);
       const expectedSha = crypto.createHash("sha256").update(stepPayload).digest("hex");
-      const upRes = await request(physicsApp).post("/api/v1/physics/upload").attach("file", stepPayload, "ws2.step");
-      assert.equal(upRes.status, 200);
-      assert.equal(upRes.body.hash, expectedSha);
+      try {
+        const upRes = await request(caeApp).post("/api/v1/cae/upload").attach("file", stepPayload, "ws2.step");
+        assert.equal(upRes.status, 200);
+        assert.equal(upRes.body.hash, expectedSha);
+      } finally {
+        fs.rmSync(path.join(process.cwd(), "data", "physics-cache", expectedSha), { recursive: true, force: true });
+      }
     },
   );
 
@@ -761,10 +752,15 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
 
       // Unauthenticated rejected
       await request(app).get(`/api/v1/spaces/${ownerSpace.id}/rfq/latest`).expect(401);
-      // Non-member rejected with 403
+      // Non-member read reaches open-read handler (404 when no RFQ exists yet), while write endpoints are 403 Forbidden
       await request(app)
         .get(`/api/v1/spaces/${ownerSpace.id}/rfq/latest`)
         .set("Authorization", `Bearer ${otherToken}`)
+        .expect(404);
+      await request(app)
+        .post(`/api/v1/spaces/${ownerSpace.id}/rfq`)
+        .set("Authorization", `Bearer ${otherToken}`)
+        .send({ layout: { traces: [], pads: [], vias: [] }, bomComponents: [] })
         .expect(403);
       await request(app)
         .post(`/api/v1/spaces/${ownerSpace.id}/eq`)
@@ -964,7 +960,7 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
       const twoFaRes = await request(app)
         .post("/api/v1/auth/2fa/challenge")
         .send({ tempToken: hs384Token, code: "000000" });
-      assert.equal(twoFaRes.status, 401);
+      assert.equal(twoFaRes.status, 410);
 
       const appealsRes = await request(app)
         .post("/api/v1/users/me/appeals")

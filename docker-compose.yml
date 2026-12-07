@@ -115,6 +115,63 @@ services:
       retries: 5
     restart: unless-stopped
 
+  broker:
+    image: ghcr.io/modelscript/broker:${IMAGE_TAG:-latest}
+    profiles:
+      ["local", "standalone", "internal", "federated", "flagship", "federated-lite", "corporate", "quick-tunnel"]
+    build:
+      context: .
+      target: broker
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: "0.25"
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - broker-sock:/run/msx-broker
+    environment:
+      - NODE_ENV=production
+      - MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
+      - MSX_MASTER_KEY=${MSX_MASTER_KEY:-}
+      - JWT_SECRET=${JWT_SECRET:-}
+      - MSX_JWT_ALGORITHM=${MSX_JWT_ALGORITHM:-}
+      - MSX_CNSA_2_MODE=${MSX_CNSA_2_MODE:-}
+      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-${OAUTH_GITHUB_CLIENT_ID:-}}
+      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-${OAUTH_GITHUB_CLIENT_SECRET:-}}
+      - GITLAB_CLIENT_ID=${GITLAB_CLIENT_ID:-${OAUTH_GITLAB_CLIENT_ID:-}}
+      - GITLAB_CLIENT_SECRET=${GITLAB_CLIENT_SECRET:-${OAUTH_GITLAB_CLIENT_SECRET:-}}
+      - GITLAB_URL=${GITLAB_URL:-https://gitlab.com}
+      - GITHUB_SPONSORS_WEBHOOK_SECRET=${GITHUB_SPONSORS_WEBHOOK_SECRET:-}
+      - SENDGRID_API_KEY=${SENDGRID_API_KEY:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_DRIVER=${EMAIL_DRIVER:-}
+      - EMAIL_FROM=${EMAIL_FROM:-}
+      - EMAIL_REPLY_TO=${EMAIL_REPLY_TO:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_SECURE=${SMTP_SECURE:-}
+      - SMTP_IGNORE_STARTTLS=${SMTP_IGNORE_STARTTLS:-}
+      - SMTP_TLS_REJECT_UNAUTHORIZED=${SMTP_TLS_REJECT_UNAUTHORIZED:-}
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/msx-broker/broker.sock || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
   api:
     image: ghcr.io/modelscript/api-ee:${IMAGE_TAG:-latest}
     profiles:
@@ -144,9 +201,14 @@ services:
       - api-thumbnails:/app/apps/api/public/thumbnails
       - api-packages:/app/apps/api/storage
       - sim-scratch:/tmp/sim-jobs
+      - broker-sock:/run/msx-broker
+    depends_on:
+      broker:
+        condition: service_healthy
     environment:
       - NODE_ENV=production
       - PORT=3001
+      - MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
       - STORAGE_DIR=/app/apps/api/storage
       - MSX_EDITION=${MSX_EDITION:-ee}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
@@ -182,7 +244,6 @@ services:
       - ADMIN_INIT_EMAIL=${ADMIN_INIT_EMAIL:-}
       - ADMIN_INIT_PASSWORD=${ADMIN_INIT_PASSWORD:-}
       - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:-}
-      - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:-${BOT_SECRET_ENCRYPTION_KEY:-}}
       - REQUIRE_ADMIN_SUDO=${REQUIRE_ADMIN_SUDO:-}
       - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
       - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
@@ -605,3 +666,4 @@ volumes:
   timescale-data:
   caddy-data:
   caddy-config:
+  broker-sock:

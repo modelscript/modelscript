@@ -80,6 +80,9 @@ importers:
       '@remotion/renderer':
         specifier: ^4.0.548
         version: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/transitions':
+        specifier: 4.0.548
+        version: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -281,9 +284,6 @@ importers:
       '@resvg/resvg-js':
         specifier: ^2.6.2
         version: 2.6.2
-      adm-zip:
-        specifier: ^0.6.1
-        version: 0.6.1
       bcryptjs:
         specifier: ^3.0.3
         version: 3.0.3
@@ -360,9 +360,6 @@ importers:
       '@modelscript/ee':
         specifier: workspace:*
         version: link:../../ee
-      '@types/adm-zip':
-        specifier: ^0.6.0
-        version: 0.6.0
       '@types/bcryptjs':
         specifier: ^3.0.0
         version: 3.0.0
@@ -493,15 +490,15 @@ importers:
 
   apps/cli:
     dependencies:
-      '@babel/standalone':
-        specifier: ^8.1.3
-        version: 8.1.4
       '@modelscript/adams':
         specifier: workspace:*
         version: link:../../languages/adams
       '@modelscript/ampl':
         specifier: workspace:*
         version: link:../../languages/ampl
+      '@modelscript/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@modelscript/asam-osi':
         specifier: workspace:*
         version: link:../../languages/asam-osi
@@ -535,6 +532,9 @@ importers:
       '@modelscript/edif':
         specifier: workspace:*
         version: link:../../languages/edif
+      '@modelscript/editor-dev':
+        specifier: workspace:*
+        version: link:../../packages/editor-dev
       '@modelscript/epanet':
         specifier: workspace:*
         version: link:../../languages/epanet
@@ -661,9 +661,6 @@ importers:
       adm-zip:
         specifier: ^0.6.1
         version: 0.6.1
-      assemblyscript:
-        specifier: ^0.28.19
-        version: 0.28.20
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
@@ -1268,6 +1265,9 @@ importers:
       '@mlc-ai/web-llm':
         specifier: ^0.2.85
         version: 0.2.89
+      '@modelscript/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../../packages/cad
@@ -6360,6 +6360,31 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/zener:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../../packages/eda
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/api-types:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/cad:
     dependencies:
       '@modelscript/runtime':
@@ -6747,6 +6772,46 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/editor-dev:
+    dependencies:
+      '@babel/standalone':
+        specifier: ^8.1.3
+        version: 8.1.4
+      '@modelscript/diagram':
+        specifier: workspace:*
+        version: link:../diagram
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../dsl
+      '@modelscript/ide-packager':
+        specifier: workspace:*
+        version: link:../ide-packager
+      '@modelscript/modelica':
+        specifier: workspace:*
+        version: link:../../languages/modelica
+      assemblyscript:
+        specifier: ^0.28.19
+        version: 0.28.20
+      lz-string:
+        specifier: ^1.5.0
+        version: 1.5.0
+      monaco-editor:
+        specifier: ^0.58.0
+        version: 0.58.0
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      eslint:
+        specifier: ^10.16.0
+        version: 10.16.0(jiti@2.7.0)
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/embed:
     dependencies:
       pako:
@@ -7033,6 +7098,9 @@ importers:
       '@modelscript/adams':
         specifier: workspace:*
         version: link:../../languages/adams
+      '@modelscript/allotrope':
+        specifier: workspace:*
+        version: link:../../languages/allotrope
       '@modelscript/ampl':
         specifier: workspace:*
         version: link:../../languages/ampl
@@ -7042,6 +7110,12 @@ importers:
       '@modelscript/asam-osi':
         specifier: workspace:*
         version: link:../../languages/asam-osi
+      '@modelscript/autoprotocol':
+        specifier: workspace:*
+        version: link:../../languages/autoprotocol
+      '@modelscript/batchml':
+        specifier: workspace:*
+        version: link:../../languages/batchml
       '@modelscript/bibtex':
         specifier: workspace:*
         version: link:../../languages/bibtex
@@ -7069,6 +7143,9 @@ importers:
       '@modelscript/cldf':
         specifier: workspace:*
         version: link:../../languages/cldf
+      '@modelscript/cobra':
+        specifier: workspace:*
+        version: link:../../languages/cobra
       '@modelscript/conllu':
         specifier: workspace:*
         version: link:../../languages/conllu
@@ -7081,6 +7158,9 @@ importers:
       '@modelscript/cts':
         specifier: workspace:*
         version: link:../../languages/cts
+      '@modelscript/dexpi':
+        specifier: workspace:*
+        version: link:../../languages/dexpi
       '@modelscript/diagram':
         specifier: workspace:*
         version: link:../diagram
@@ -7090,6 +7170,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../dsl
+      '@modelscript/dwsim':
+        specifier: workspace:*
+        version: link:../../languages/dwsim
       '@modelscript/eac-cpf':
         specifier: workspace:*
         version: link:../../languages/eac-cpf
@@ -7135,6 +7218,9 @@ importers:
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
+      '@modelscript/gromacs':
+        specifier: workspace:*
+        version: link:../../languages/gromacs
       '@modelscript/harris-matrix':
         specifier: workspace:*
         version: link:../../languages/harris-matrix
@@ -7144,9 +7230,18 @@ importers:
       '@modelscript/iiif':
         specifier: workspace:*
         version: link:../../languages/iiif
+      '@modelscript/inchi':
+        specifier: workspace:*
+        version: link:../../languages/inchi
+      '@modelscript/kappa':
+        specifier: workspace:*
+        version: link:../../languages/kappa
       '@modelscript/kicad':
         specifier: workspace:*
         version: link:../../languages/kicad
+      '@modelscript/lammps':
+        specifier: workspace:*
+        version: link:../../languages/lammps
       '@modelscript/las':
         specifier: workspace:*
         version: link:../../languages/las
@@ -7168,6 +7263,9 @@ importers:
       '@modelscript/ml':
         specifier: workspace:*
         version: link:../ml
+      '@modelscript/mmcif':
+        specifier: workspace:*
+        version: link:../../languages/mmcif
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../../languages/modelica
@@ -7198,6 +7296,12 @@ importers:
       '@modelscript/owl2':
         specifier: workspace:*
         version: link:../../languages/owl2
+      '@modelscript/pharmml':
+        specifier: workspace:*
+        version: link:../../languages/pharmml
+      '@modelscript/physicell':
+        specifier: workspace:*
+        version: link:../../languages/physicell
       '@modelscript/pscad':
         specifier: workspace:*
         version: link:../../languages/pscad
@@ -7249,6 +7353,9 @@ importers:
       '@modelscript/textgrid':
         specifier: workspace:*
         version: link:../../languages/textgrid
+      '@modelscript/thermoml':
+        specifier: workspace:*
+        version: link:../../languages/thermoml
       '@modelscript/urdf':
         specifier: workspace:*
         version: link:../../languages/urdf
@@ -8004,6 +8111,9 @@ importers:
       '@modelscript/waterml':
         specifier: workspace:*
         version: link:../../languages/waterml
+      '@modelscript/zener':
+        specifier: workspace:*
+        version: link:../../languages/zener
 
   packages/ml:
     dependencies:
@@ -8306,6 +8416,10 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+    optionalDependencies:
+      mujoco-js:
+        specifier: 0.0.7
+        version: 0.0.7
 
   packages/solve:
     devDependencies:
@@ -9931,6 +10045,12 @@ packages:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
+  '@remotion/motion-blur@4.0.548':
+    resolution: {integrity: sha512-3gyAmjeah5u8autbBH7xc3M72t5Q+cgsBJ4+cZAR6BAPdBEAum053LTqJwD9bYNYLDUmGEI6/xZT89/AvFSthg==}
+    peerDependencies:
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
+
   '@remotion/openai-whisper@4.0.548':
     resolution: {integrity: sha512-NxJO9/oeVsSUj5VH2vSH8ozMMVTG2bvien4LNY7v7lGSMeydONKJ+Wv7F8Rd+iPvwNizsRITSF9bIrrKX5/8kQ==}
 
@@ -9951,6 +10071,12 @@ packages:
 
   '@remotion/sdk@4.0.548':
     resolution: {integrity: sha512-ySKy8ozFA8MF5Lo1EQ2Dvli0/EzNmDEJ0MMRwZADXqtxNmv6p40a5Iwb+488PzLbd7HPWBBQoWHA7vMXKwqiHQ==}
+    peerDependencies:
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
+
+  '@remotion/shapes@4.0.548':
+    resolution: {integrity: sha512-51w4MGGb+QosXrilukAoiJq6WMFSkoP38RIzu04dDxC6bKFrUWyL1WyST4nrbvMgwLMUc1OxkrHCjJxw46jBow==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
@@ -9982,6 +10108,12 @@ packages:
 
   '@remotion/timeline-utils@4.0.548':
     resolution: {integrity: sha512-bc9NTpciek3fLP+wY1XzYUXuFaj3OWGwNWWNQeBG/zbkZezZn65FOf+YbUBMnsZDBN0+ghg3VXC8IaRODT0H+A==}
+
+  '@remotion/transitions@4.0.548':
+    resolution: {integrity: sha512-5k+QnBLY9NM4WngJTndaub626k2pmKRU3R4SVMBaNRwJ/oHAygPzS7uh5WXp1di6PLBerI2MtL+z3DRqhp/GnA==}
+    peerDependencies:
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
 
   '@remotion/web-renderer@4.0.548':
     resolution: {integrity: sha512-8HS5+O+zhyE5rKRUobFMGyR2/zDXdnR8+Om7+zwrXFUsVEcNu9Iq+9r1rFJDGJJJjJN2YPznZ+G9inKRx9VsPg==}
@@ -13666,6 +13798,10 @@ packages:
 
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
+
+  mujoco-js@0.0.7:
+    resolution: {integrity: sha512-MXCudYo+QCncFEQVxDy9GjELOGRNKsSucKpHgz9hNeRSWXP01xhtZr5GNvY30Rvs/mtfV/jPb3uIsiYXPJ2V2g==}
+    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
 
   multer@2.5.0:
     resolution: {integrity: sha512-BsqOzYGVq49JcW2IzoSAxeKYRevb+dGGPPWleOR8Lrlk4igwxu1/9pwSXlByhCb7MVZDrNJFC0IBP5/O5nLYRw==}
@@ -17499,6 +17635,12 @@ snapshots:
       remotion: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       zod: 4.6.7
 
+  '@remotion/motion-blur@4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      remotion: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+
   '@remotion/openai-whisper@4.0.548':
     dependencies:
       '@remotion/captions': 4.0.548
@@ -17543,6 +17685,13 @@ snapshots:
     dependencies:
       '@remotion/player': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@remotion/studio-shared': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      remotion: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+
+  '@remotion/shapes@4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@remotion/paths': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       remotion: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -17643,6 +17792,15 @@ snapshots:
     transitivePeerDependencies:
       - react
       - react-dom
+
+  '@remotion/transitions@4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@remotion/motion-blur': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/paths': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@remotion/shapes': 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      remotion: 4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
   '@remotion/web-renderer@4.0.548(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -21555,6 +21713,9 @@ snapshots:
   ms@2.0.0: {}
 
   ms@2.1.3: {}
+
+  mujoco-js@0.0.7:
+    optional: true
 
   multer@2.5.0:
     dependencies:

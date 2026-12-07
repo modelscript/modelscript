@@ -283,6 +283,7 @@ export interface SpaceRecord {
   banner_url: string | null;
   default_branch: string;
   git_repo_path: string | null;
+  meta_git_repo_path?: string | null | undefined;
   enabled_tabs: string[];
   settings: Record<string, unknown>;
   follower_count: number;
@@ -454,28 +455,6 @@ export interface PackageCollaboratorRecord {
   username?: string | undefined;
   permission: CollaboratorPermission;
   created_at: string;
-}
-
-export interface RepoWebhookRecord {
-  id: number;
-  repo_id: number;
-  provider: "github" | "gitlab" | "local" | "custom";
-  secret: string;
-  events: string;
-  auto_publish: number;
-  tag_pattern: string;
-  is_active: number;
-  created_at: string;
-}
-
-export interface WebhookDeliveryRecord {
-  id: number;
-  webhook_id: number;
-  event_type: string;
-  payload: string;
-  response_status: number | null;
-  error_message: string | null;
-  delivered_at: string;
 }
 
 export interface RawAccountWarningRow {

@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  allotropeLanguage,
+  getAllotropeDocumentSymbols,
+  getAllotropeHover,
+  validateAllotrope,
+} from "@modelscript/allotrope";
+import {
   antimonyLanguage,
   getAntimonyDocumentSymbols,
   getAntimonyHover,
   validateAntimony,
 } from "@modelscript/antimony";
+import {
+  autoprotocolLanguage,
+  getAutoprotocolDocumentSymbols,
+  getAutoprotocolHover,
+  validateAutoprotocol,
+} from "@modelscript/autoprotocol";
+import { batchmlLanguage, getBatchmlDocumentSymbols, getBatchmlHover, validateBatchml } from "@modelscript/batchml";
 import { bnglLanguage, getBnglDocumentSymbols, getBnglHover, validateBngl } from "@modelscript/bngl";
 import {
   canteraLanguage,
@@ -15,12 +28,20 @@ import {
   validateCantera,
 } from "@modelscript/cantera";
 import { cellmlLanguage, getCellmlDocumentSymbols, getCellmlHover, validateCellml } from "@modelscript/cellml";
+import { cobraLanguage, getCobraDocumentSymbols, getCobraHover, validateCobra } from "@modelscript/cobra";
+import { dexpiLanguage, getDexpiDocumentSymbols, getDexpiHover, validateDexpi } from "@modelscript/dexpi";
 import { dicomRtLanguage, getDicomRtDocumentSymbols, getDicomRtHover, validateDicomRt } from "@modelscript/dicom-rt";
+import { dwsimLanguage, getDwsimDocumentSymbols, getDwsimHover, validateDwsim } from "@modelscript/dwsim";
 import { febioLanguage, getFebioDocumentSymbols, getFebioHover, validateFebio } from "@modelscript/febio";
 import { genbankLanguage, getGenbankDocumentSymbols, getGenbankHover, validateGenbank } from "@modelscript/genbank";
 import { getGpromsDocumentSymbols, getGpromsHover, gpromsLanguage, validateGproms } from "@modelscript/gproms";
+import { getGromacsDocumentSymbols, getGromacsHover, gromacsLanguage, validateGromacs } from "@modelscript/gromacs";
 import { getIgtlDocumentSymbols, getIgtlHover, igtlLanguage, validateIgtl } from "@modelscript/igtl";
+import { getInchiDocumentSymbols, getInchiHover, inchiLanguage, validateInchi } from "@modelscript/inchi";
+import { getKappaDocumentSymbols, getKappaHover, kappaLanguage, validateKappa } from "@modelscript/kappa";
+import { getLammpsDocumentSymbols, getLammpsHover, lammpsLanguage, validateLammps } from "@modelscript/lammps";
 import { getMlxtranDocumentSymbols, getMlxtranHover, mlxtranLanguage, validateMlxtran } from "@modelscript/mlxtran";
+import { getMmcifDocumentSymbols, getMmcifHover, mmcifLanguage, validateMmcif } from "@modelscript/mmcif";
 import { getNiftiDocumentSymbols, getNiftiHover, niftiLanguage, validateNifti } from "@modelscript/nifti";
 import {
   getNmodlDocumentSymbols,
@@ -32,7 +53,14 @@ import {
 import { getNmtranDocumentSymbols, getNmtranHover, nmtranLanguage, validateNmtran } from "@modelscript/nmtran";
 import { getOpenSimDocumentSymbols, getOpenSimHover, openSimLanguage, validateOpenSim } from "@modelscript/opensim";
 import { getPdbDocumentSymbols, getPdbHover, pdbLanguage, validatePdb } from "@modelscript/pdb";
+import { getPharmmlDocumentSymbols, getPharmmlHover, pharmmlLanguage, validatePharmml } from "@modelscript/pharmml";
 import { getPhreeqcDocumentSymbols, getPhreeqcHover, phreeqcLanguage, validatePhreeqc } from "@modelscript/phreeqc";
+import {
+  getPhysicellDocumentSymbols,
+  getPhysicellHover,
+  physicellLanguage,
+  validatePhysicell,
+} from "@modelscript/physicell";
 import {
   getSbmlDocumentSymbols,
   getSbmlHover,
@@ -43,10 +71,38 @@ import {
 import { getSbolDocumentSymbols, getSbolHover, sbolLanguage, validateSbol } from "@modelscript/sbol";
 import { getSedmlDocumentSymbols, getSedmlHover, sedmlLanguage, validateSedml } from "@modelscript/sedml";
 import { getSmilesDocumentSymbols, getSmilesHover, smilesLanguage, validateSmiles } from "@modelscript/smiles";
+import {
+  getThermoMLDocumentSymbols,
+  getThermoMLHover,
+  thermomlLanguage,
+  validateThermoML,
+} from "@modelscript/thermoml";
 import { getTopasDocumentSymbols, getTopasHover, topasLanguage, validateTopas } from "@modelscript/topas";
 import type { WorkspaceManager } from "../../services/workspace-manager.js";
 import { globalLanguageRegistry } from "../LanguageRegistry.js";
 import { offsetToPos, registerStandardPlugin, toCompletionItems, toHover } from "../standard-plugin.js";
+import { buildOpenSimCadComponents, simulateOpenSimWalkingGait } from "./opensim-3d-anatomy.js";
+
+type OpenSimCadContext =
+  | {
+      code?: string;
+      documentUri?: string;
+      documentManager?: { documents?: { get?: (uri: string) => { getText?: () => string } | undefined } };
+    }
+  | null
+  | undefined;
+type OpenSimCadParams =
+  | {
+      documentText?: string;
+      text?: string;
+      uri?: string;
+      atlasBaseUrl?: string;
+      startTime?: number;
+      stopTime?: number;
+      interval?: number;
+    }
+  | null
+  | undefined;
 
 export const BIO_CHEM_MEDICAL_PLUGIN_IDS: readonly string[] = [
   "sbml",
@@ -70,10 +126,24 @@ export const BIO_CHEM_MEDICAL_PLUGIN_IDS: readonly string[] = [
   "topas",
   "mlxtran",
   "nmodl",
+  "dexpi",
+  "batchml",
+  "dwsim",
+  "thermoml",
+  "lammps",
+  "gromacs",
+  "inchi",
+  "pharmml",
+  "mmcif",
+  "cobra",
+  "kappa",
+  "autoprotocol",
+  "allotrope",
+  "physicell",
 ];
 
 /**
- * Registers the 21 chemistry, systems/synthetic biology, pharmacology, radiology, and medical language plugins.
+ * Registers the 35 chemistry, systems/synthetic biology, pharmacology, radiology, and medical language plugins.
  */
 export function registerBioChemMedicalPlugins(workspaceManager?: WorkspaceManager): void {
   // 1. SBML
@@ -231,6 +301,32 @@ export function registerBioChemMedicalPlugins(workspaceManager?: WorkspaceManage
     symbols: getOpenSimDocumentSymbols,
     hoverOffset: getOpenSimHover,
     validateWithTree: validateOpenSim,
+    handlers: {
+      "modelscript/getCadComponents": async (context: OpenSimCadContext, params: OpenSimCadParams) => {
+        const text =
+          params?.documentText ??
+          params?.text ??
+          context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+          "";
+        if (typeof text !== "string" || !text.trim()) return [];
+        return buildOpenSimCadComponents(text, { uri: params?.uri, atlasBaseUrl: params?.atlasBaseUrl });
+      },
+      "modelscript/simulate": async (context: OpenSimCadContext, params: OpenSimCadParams) => {
+        const text =
+          context?.code ??
+          params?.documentText ??
+          params?.text ??
+          context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+          "";
+        if (typeof text !== "string" || !text.trim()) return null;
+        return simulateOpenSimWalkingGait(text, {
+          uri: context?.documentUri ?? params?.uri,
+          startTime: params?.startTime,
+          stopTime: params?.stopTime,
+          interval: params?.interval,
+        });
+      },
+    },
   });
 
   // 14. PDB
@@ -335,6 +431,160 @@ export function registerBioChemMedicalPlugins(workspaceManager?: WorkspaceManage
       complete: (offset: number, text: string) =>
         toCompletionItems(provideNmodlCompletions(text, offsetToPos(text, offset))),
     },
+  });
+
+  // 22. DEXPI
+  registerStandardPlugin({
+    id: "dexpi",
+    name: "DEXPI / Proteus P&ID",
+    extensions: [".dexpi", ".pid.xml"],
+    languageDef: dexpiLanguage,
+    symbols: getDexpiDocumentSymbols,
+    hoverPos: getDexpiHover,
+    validateWithTree: validateDexpi,
+  });
+
+  // 23. BatchML
+  registerStandardPlugin({
+    id: "batchml",
+    name: "ISA-88 BatchML",
+    extensions: [".batchml", ".b2mml.xml"],
+    languageDef: batchmlLanguage,
+    symbols: getBatchmlDocumentSymbols,
+    hoverPos: getBatchmlHover,
+    validateWithTree: validateBatchml,
+  });
+
+  // 24. DWSIM
+  registerStandardPlugin({
+    id: "dwsim",
+    name: "DWSIM",
+    extensions: [".dwxmz", ".dwsim.xml", ".xml"],
+    languageDef: dwsimLanguage,
+    symbols: getDwsimDocumentSymbols,
+    hoverPos: getDwsimHover,
+    validateWithTree: validateDwsim,
+  });
+
+  // 25. ThermoML
+  registerStandardPlugin({
+    id: "thermoml",
+    name: "ThermoML",
+    extensions: [".thermoml", ".tml.xml", ".xml"],
+    languageDef: thermomlLanguage,
+    symbols: getThermoMLDocumentSymbols,
+    hoverPos: getThermoMLHover,
+    validateWithTree: validateThermoML,
+  });
+
+  // 26. LAMMPS
+  registerStandardPlugin({
+    id: "lammps",
+    name: "LAMMPS",
+    extensions: [".in", ".lmp", ".lammps"],
+    languageDef: lammpsLanguage,
+    symbols: getLammpsDocumentSymbols,
+    hoverPos: getLammpsHover,
+    validate: validateLammps,
+  });
+
+  // 27. GROMACS
+  registerStandardPlugin({
+    id: "gromacs",
+    name: "GROMACS",
+    extensions: [".mdp", ".top", ".itp"],
+    languageDef: gromacsLanguage,
+    symbols: getGromacsDocumentSymbols,
+    hoverPos: getGromacsHover,
+    validate: validateGromacs,
+  });
+
+  // 28. InChI / SMARTS / SMIRKS
+  registerStandardPlugin({
+    id: "inchi",
+    name: "InChI",
+    extensions: [".inchi", ".smarts", ".smirks"],
+    languageDef: inchiLanguage,
+    symbols: getInchiDocumentSymbols,
+    hoverPos: getInchiHover,
+    validate: validateInchi,
+  });
+
+  // 29. PharmML
+  registerStandardPlugin({
+    id: "pharmml",
+    name: "PharmML",
+    extensions: [".pharmml", ".xml"],
+    languageDef: pharmmlLanguage,
+    symbols: getPharmmlDocumentSymbols,
+    hoverPos: getPharmmlHover,
+    validateWithTree: validatePharmml,
+  });
+
+  // 30. mmCIF
+  registerStandardPlugin({
+    id: "mmcif",
+    name: "mmCIF",
+    extensions: [".cif", ".mmcif"],
+    languageDef: mmcifLanguage,
+    symbols: getMmcifDocumentSymbols,
+    hoverPos: getMmcifHover,
+    validate: validateMmcif,
+  });
+
+  // 31. COBRA / Escher
+  registerStandardPlugin({
+    id: "cobra",
+    name: "COBRA",
+    extensions: [".cobra.json", ".escher.json", ".cobra", ".escher"],
+    languageDef: cobraLanguage,
+    symbols: getCobraDocumentSymbols,
+    hoverPos: getCobraHover,
+    validate: validateCobra,
+  });
+
+  // 32. Kappa
+  registerStandardPlugin({
+    id: "kappa",
+    name: "Kappa",
+    extensions: [".ka"],
+    languageDef: kappaLanguage,
+    symbols: getKappaDocumentSymbols,
+    hoverPos: getKappaHover,
+    validate: validateKappa,
+  });
+
+  // 33. Autoprotocol
+  registerStandardPlugin({
+    id: "autoprotocol",
+    name: "Autoprotocol",
+    extensions: [".ap.json", ".autoprotocol.json"],
+    languageDef: autoprotocolLanguage,
+    symbols: getAutoprotocolDocumentSymbols,
+    hoverPos: getAutoprotocolHover,
+    validate: validateAutoprotocol,
+  });
+
+  // 34. Allotrope ASM
+  registerStandardPlugin({
+    id: "allotrope",
+    name: "Allotrope ASM",
+    extensions: [".asm.json", ".allotrope.json"],
+    languageDef: allotropeLanguage,
+    symbols: getAllotropeDocumentSymbols,
+    hoverPos: getAllotropeHover,
+    validateWithTree: validateAllotrope,
+  });
+
+  // 35. PhysiCell / MultiCellDS
+  registerStandardPlugin({
+    id: "physicell",
+    name: "PhysiCell",
+    extensions: [".physicell.xml", ".multicellds.xml", ".xml"],
+    languageDef: physicellLanguage,
+    symbols: getPhysicellDocumentSymbols,
+    hoverPos: getPhysicellHover,
+    validateWithTree: validatePhysicell,
   });
 
   if (

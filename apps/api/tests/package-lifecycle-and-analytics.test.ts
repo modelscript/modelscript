@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -15,18 +14,20 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createMockLibraryZip(name: string, version: string): Buffer {
-  const zip = new AdmZip();
+async function createMockLibraryZip(name: string, version: string): Promise<Buffer> {
   const packageMo = `
 package ${name}
   annotation(version="${version}");
   parameter Real param1 = 42.0;
 end ${name};
   `.trim();
-  zip.addFile("package.mo", Buffer.from(packageMo, "utf-8"));
-  zip.addFile(`${name}/package.mo`, Buffer.from(packageMo, "utf-8"));
-  return zip.toBuffer();
+  const data = Buffer.from(packageMo, "utf-8");
+  return createZipBuffer([
+    { name: "package.mo", data },
+    { name: `${name}/package.mo`, data },
+  ]);
 }
 
 test("Package Lifecycle Management & Download Analytics", async (t) => {
@@ -60,7 +61,7 @@ test("Package Lifecycle Management & Download Analytics", async (t) => {
 
   const pkgName = "SecureEngine";
   const pkgVersion = "1.0.0";
-  const zipBuffer = createMockLibraryZip(pkgName, pkgVersion);
+  const zipBuffer = await createMockLibraryZip(pkgName, pkgVersion);
 
   // Publish package as Alice
   await t.test("Alice publishes SecureEngine@1.0.0", async () => {
@@ -141,9 +142,19 @@ test("Package Lifecycle Management & Download Analytics", async (t) => {
   });
 
   await t.test("Download analytics records download and serves aggregated stats", async () => {
-    // Perform several downloads
-    await request(app).get(`/api/v1/libraries/${pkgName}/${pkgVersion}/download`).expect(200);
-    await request(app).get(`/api/v1/libraries/${pkgName}/${pkgVersion}/download`).expect(200);
+    // Perform downloads from distinct client IPs (same-IP downloads are deduplicated within 1h)
+    await request(app)
+      .get(`/api/v1/libraries/${pkgName}/${pkgVersion}/download`)
+      .set("X-Forwarded-For", "203.0.113.10")
+      .expect(200);
+    await request(app)
+      .get(`/api/v1/libraries/${pkgName}/${pkgVersion}/download`)
+      .set("X-Forwarded-For", "203.0.113.11")
+      .expect(200);
+    await request(app)
+      .get(`/api/v1/libraries/${pkgName}/${pkgVersion}/download`)
+      .set("X-Forwarded-For", "203.0.113.12")
+      .expect(200);
 
     const statsRes = await request(app).get(`/api/v1/libraries/${pkgName}/stats`).expect(200);
     assert.strictEqual(statsRes.body.name, pkgName);

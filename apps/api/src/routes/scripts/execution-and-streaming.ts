@@ -36,6 +36,7 @@ import type {
   StudyStandardFormat,
 } from "../../services/studies/study-types.js";
 import { enforceExportCompliance } from "../../util/compliance.js";
+import { logger } from "../../util/logger.js";
 import { cancelActiveCloudJob, enqueueRetriedCloudJob, getActiveCloudJob, type CloudJobRecord } from "../cloud.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
@@ -77,7 +78,7 @@ const STUDY_RUN_BODY_SCHEMA = {
     studyInputs: { type: "object", properties: {}, additionalProperties: true },
     parameterOverrides: { type: "object", properties: {}, additionalProperties: { type: "number" } },
     observables: { type: "array", items: { type: "string" } },
-    saveInstanceToPackage: { type: "string" },
+    saveInstanceToPackage: { type: ["boolean", "string"] as const },
     studyInstanceSource: { type: "string" },
   },
   additionalProperties: true,
@@ -197,7 +198,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
           studyResults: runOutput.results as unknown as Record<string, unknown>,
         });
       } catch (error) {
-        console.error("Error executing study run:", error);
+        logger.error("Error executing study run", { error });
         res.status(500).json({ error: "Failed to run study" });
       }
     },
@@ -256,7 +257,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
         }
         send(200, { jobs });
       } catch (error) {
-        console.error("Error fetching jobs:", error);
+        logger.error("Error fetching jobs", { error });
         res.status(500).json({ error: "Failed to fetch jobs" });
       }
     },
@@ -345,7 +346,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
 
         res.status(404).json({ error: "Job not found" });
       } catch (error) {
-        console.error("Error cancelling job:", error);
+        logger.error("Error cancelling job", { error });
         res.status(500).json({ error: "Failed to cancel job" });
       }
     },
@@ -448,7 +449,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
             );
             retried.dbJobId = dbJobId;
           } catch (err) {
-            console.error("[ScriptsRouter] Failed to create DB job record for cloud retry:", err);
+            logger.error("[ScriptsRouter] Failed to create DB job record for cloud retry", { error: err });
             if (billingActive) {
               res.status(503).json({
                 error: "Compute billing service temporarily unavailable. Please try again later.",
@@ -477,7 +478,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
               return;
             }
           } catch (err) {
-            console.error("[ScriptsRouter] Failed to hold compute escrow for cloud retry:", err);
+            logger.error("[ScriptsRouter] Failed to hold compute escrow for cloud retry", { error: err });
             if (billingActive) {
               res.status(503).json({
                 error: "Compute billing service temporarily unavailable. Please try again later.",
@@ -608,7 +609,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
 
         res.status(404).json({ error: "Job not found" });
       } catch (error) {
-        console.error("Error retrying job:", error);
+        logger.error("Error retrying job", { error });
         res.status(500).json({ error: "Failed to retry job" });
       }
     },
@@ -747,7 +748,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
           studyResults: runOutput.results as unknown as Record<string, unknown>,
         });
       } catch (error) {
-        console.error("Error re-running study instance:", error);
+        logger.error("Error re-running study instance", { error });
         res.status(500).json({ error: "Failed to re-run study instance" });
       }
     },
@@ -905,7 +906,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
           studyDefinition: (resolved ?? null) as unknown as Record<string, unknown> | null,
         });
       } catch (error) {
-        console.error("Error saving job as study template:", error);
+        logger.error("Error saving job as study template", { error });
         res.status(500).json({ error: "Failed to save job as study template" });
       }
     },
@@ -991,7 +992,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
 
         send(200, { studyInstance: studyInstance as unknown as Record<string, unknown> });
       } catch (error) {
-        console.error("Error fetching job study instance:", error);
+        logger.error("Error fetching job study instance", { error });
         res.status(500).json({ error: "Failed to fetch job study instance" });
       }
     },
@@ -1172,7 +1173,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
 
         res.status(404).json({ error: "Job not found" });
       } catch (error) {
-        console.error("Error fetching job details:", error);
+        logger.error("Error fetching job details", { error });
         res.status(500).json({ error: "Failed to fetch job details" });
       }
     },
@@ -1244,7 +1245,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
         `[Study Run #${job.id}] Status: ${job.status}\nName: ${job.name}\nCategory: ${job.type}\nStarted: ${job.started_at || "N/A"}\nCompleted: ${job.completed_at || "N/A"}`,
       );
     } catch (error) {
-      console.error("Error fetching logs:", error);
+      logger.error("Error fetching logs", { error });
       res.status(500).json({ error: "Failed to fetch logs" });
     }
   });
@@ -1475,7 +1476,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
       req.on("close", cleanupTimers);
       res.on("close", cleanupTimers);
     } catch (error) {
-      console.error("Error in stream:", error);
+      logger.error("Error in stream", { error });
       if (!res.headersSent) {
         res.status(500).end();
       } else if (!res.writableEnded) {
@@ -1564,7 +1565,7 @@ export function createExecutionAndStreamingRouter(db: LibraryDatabase): Router {
 
       res.status(404).json({ error: "Results not available for this job" });
     } catch (error) {
-      console.error("Error streaming job result:", error);
+      logger.error("Error streaming job result", { error });
       res.status(500).json({ error: "Failed to download result" });
     }
     return;

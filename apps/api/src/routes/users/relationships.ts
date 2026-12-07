@@ -44,7 +44,7 @@ const SAFETY_USER_ID_QUERY_SCHEMA = {
 const SAFETY_USER_ID_BODY_SCHEMA = {
   type: "object",
   properties: {
-    userId: { type: "number" as "number" | "string", description: "Optional explicit target user ID." },
+    userId: { type: ["number", "string"] as const, description: "Optional explicit target user ID." },
   },
 } as const;
 

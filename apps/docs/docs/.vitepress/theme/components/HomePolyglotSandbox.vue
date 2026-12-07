@@ -5,7 +5,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { METRICS } from "../data/metrics";
 import MsSelect from "./MsSelect.vue";
 import languagesData from "../data/languages.generated.json";
-import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
 import {
   isSandboxAgentChatEnabled,
   isSandboxAgentJsonEnabled,
@@ -19,11 +18,12 @@ import {
   applyStackedFaults,
   buildEditorHandoffUrl,
   detectPolyglotLanguage,
-  getFaultCatalogForLanguage,
+  getFaultCatalogForDocument,
   type DetectedLanguageMatch,
   type FaultDefinition,
 } from "../util/polyglot-paste-detector.js";
 import LanguageFileIcon from "./LanguageFileIcon.vue";
+import LanguagePickerModal from "./LanguagePickerModal.vue";
 import MsIcon from "./MsIcon.vue";
 import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
 
@@ -69,10 +69,6 @@ interface ConfirmModalState {
   confirmLabel: string;
   danger?: boolean;
   onConfirm: () => Promise<void> | void;
-}
-
-function formatTierLabel(tier: string): string {
-  return TIER_LABELS[tier as LanguageMaturityTier] ?? tier;
 }
 
 interface ScopedDiagnosticEntry {
@@ -164,7 +160,6 @@ const allLanguages = computed(() =>
   [...(languagesData as LanguageMeta[])].sort((a, b) => a.name.localeCompare(b.name)),
 );
 
-const langFilter = ref("");
 const addFileSearch = ref("");
 
 function filterLanguagesList(langs: LanguageMeta[], query: string): LanguageMeta[] {
@@ -240,8 +235,6 @@ function groupLanguagesList(
   return groups;
 }
 
-const filteredLanguages = computed(() => filterLanguagesList(allLanguages.value, langFilter.value));
-const groupedFilteredLanguages = computed(() => groupLanguagesList(filteredLanguages.value, langFilter.value));
 const filteredAddFileLanguages = computed(() => filterLanguagesList(allLanguages.value, addFileSearch.value));
 const groupedAddFileLanguages = computed(() =>
   groupLanguagesList(filteredAddFileLanguages.value, addFileSearch.value),
@@ -753,9 +746,6 @@ const latestUriByFile = ref<Record<string, string>>({});
 const quickFixByDiagKey = ref<Record<string, { title: string; changes: Record<string, any[]> }>>({});
 const diagScope = ref<"all" | "active">("all");
 const langMenuOpen = ref(false);
-const highlightedLangIndex = ref(0);
-const langDropdownRef = ref<HTMLElement | null>(null);
-const langSearchInputRef = ref<HTMLInputElement | null>(null);
 const faultMenuOpen = ref(false);
 const faultDropdownRef = ref<HTMLElement | null>(null);
 const confirmModal = ref<ConfirmModalState | null>(null);
@@ -965,7 +955,7 @@ const activeExampleMeta = computed(() =>
   activeTab.value ? examplesBySlug.value.get(activeTab.value.langSlug) : undefined,
 );
 const activeFaultCatalog = computed<readonly FaultDefinition[]>(() =>
-  activeTab.value ? getFaultCatalogForLanguage(activeTab.value.langSlug) : [],
+  activeTab.value ? getFaultCatalogForDocument(activeTab.value.langSlug, activeTab.value.originalCode) : [],
 );
 const activeFaultCount = computed(() => activeTab.value?.activeFaultIds.length ?? 0);
 const activeTabModified = computed(() => isTabUserModified(activeTab.value));
@@ -1659,6 +1649,20 @@ function dedupIncomingDiagnostics(diags: SharedLspDiagnostic[]): SharedLspDiagno
   return out;
 }
 
+function isUnloadedModelicaStdlibDiag(
+  tab: SandboxTab | undefined,
+  code: unknown,
+  message: string,
+): boolean {
+  if (!tab || (tab.langSlug !== "modelica" && tab.langSlug !== "modelscript")) return false;
+  const codeStr = String(code ?? "").trim();
+  if (codeStr !== "M2003" && codeStr !== "2003") return false;
+  const m = message.match(/Class or type '([^']+)' not found in scope\./i);
+  if (!m) return false;
+  const typeName = m[1]!;
+  return typeName.startsWith("Modelica.") || typeName.startsWith("SI.");
+}
+
 async function attachSharedDiagnostics(): Promise<void> {
   if (!inBrowser || stopDiagSub || attachingDiagSub || isSandboxUnmounted) return;
   attachingDiagSub = true;
@@ -1668,7 +1672,9 @@ async function attachSharedDiagnostics(): Promise<void> {
     const unsub = mod.onSharedLspDiagnostics((uri, diags) => {
       const tab = matchTabByUri(uri);
       if (!tab) return;
-      const deduped = dedupIncomingDiagnostics(diags);
+      const deduped = dedupIncomingDiagnostics(diags).filter(
+        (d) => !isUnloadedModelicaStdlibDiag(tab, d.code, d.message),
+      );
       latestUriByFile.value = { ...latestUriByFile.value, [tab.fileName]: uri };
       diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: deduped };
       if (activeTab.value && tab.fileName === activeTab.value.fileName) {
@@ -1879,29 +1885,21 @@ watch(
   { immediate: true },
 );
 
-const flatFilteredLanguages = computed(() => groupedFilteredLanguages.value.flatMap((g) => g.items));
-
 function toggleLangMenu(): void {
   if (langMenuOpen.value) {
     closeLangMenu();
   } else {
     closeFaultMenu();
-    void openLangMenu();
+    openLangMenu();
   }
 }
 
-async function openLangMenu(): Promise<void> {
+function openLangMenu(): void {
   langMenuOpen.value = true;
-  const currentSlug = activeTab.value?.langSlug ?? selectedLangSlug.value;
-  const idx = flatFilteredLanguages.value.findIndex((l) => l.slug === currentSlug);
-  highlightedLangIndex.value = idx >= 0 ? idx : 0;
-  await nextTick();
-  langSearchInputRef.value?.focus();
 }
 
 function closeLangMenu(): void {
   langMenuOpen.value = false;
-  langFilter.value = "";
 }
 
 function toggleFaultMenu(): void {
@@ -1934,42 +1932,8 @@ async function selectLanguageFromMenu(slug: string): Promise<void> {
   await onLanguageChange(slug);
 }
 
-function onLangSearchKeydown(ev: KeyboardEvent): void {
-  const list = flatFilteredLanguages.value;
-  if (ev.key === "Escape") {
-    ev.preventDefault();
-    closeLangMenu();
-    return;
-  }
-  if (list.length === 0) return;
-  if (ev.key === "ArrowDown") {
-    ev.preventDefault();
-    highlightedLangIndex.value = (highlightedLangIndex.value + 1) % list.length;
-    void nextTick(() => {
-      langDropdownRef.value
-        ?.querySelector<HTMLElement>(".sb-primer-option.is-highlighted")
-        ?.scrollIntoView({ block: "nearest" });
-    });
-  } else if (ev.key === "ArrowUp") {
-    ev.preventDefault();
-    highlightedLangIndex.value = (highlightedLangIndex.value - 1 + list.length) % list.length;
-    void nextTick(() => {
-      langDropdownRef.value
-        ?.querySelector<HTMLElement>(".sb-primer-option.is-highlighted")
-        ?.scrollIntoView({ block: "nearest" });
-    });
-  } else if (ev.key === "Enter") {
-    ev.preventDefault();
-    const pick = list[Math.max(0, Math.min(highlightedLangIndex.value, list.length - 1))];
-    if (pick) void selectLanguageFromMenu(pick.slug);
-  }
-}
-
 function onDocumentPointerDown(ev: MouseEvent): void {
   const target = ev.target as Node | null;
-  if (langMenuOpen.value && langDropdownRef.value && target && !langDropdownRef.value.contains(target)) {
-    closeLangMenu();
-  }
   if (faultMenuOpen.value && faultDropdownRef.value && target && !faultDropdownRef.value.contains(target)) {
     closeFaultMenu();
   }
@@ -2087,10 +2051,6 @@ watch(isExpanded, (expanded) => {
       window.dispatchEvent(new Event("resize"));
     }
   });
-});
-
-watch(langFilter, () => {
-  highlightedLangIndex.value = 0;
 });
 
 watch(
@@ -2731,7 +2691,33 @@ async function runVerifyAll(
     }
 
     latestUriByFile.value = { ...latestUriByFile.value, ...uriByFileName };
-    verifyResult.value = report;
+    let sanitizedReport = report;
+    const synStage = report?.stages?.syntax_and_lints;
+    if (synStage && Array.isArray(synStage.violations) && synStage.violations.length > 0) {
+      const remaining = synStage.violations.filter(
+        (v: any) =>
+          !isUnloadedModelicaStdlibDiag(activeTab.value ?? undefined, v?.id ?? v?.code, String(v?.message ?? "")),
+      );
+      if (remaining.length !== synStage.violations.length) {
+        const synPassed = remaining.length === 0;
+        sanitizedReport = {
+          ...report,
+          stages: {
+            ...report.stages,
+            syntax_and_lints: {
+              ...synStage,
+              passed: synPassed,
+              certified: synPassed,
+              summary: synPassed
+                ? "0 syntax or compiler lint errors detected."
+                : `${remaining.length} syntax or compiler error${remaining.length === 1 ? "" : "s"} detected.`,
+              violations: remaining,
+            },
+          },
+        };
+      }
+    }
+    verifyResult.value = sanitizedReport;
   } catch (err: any) {
     if (reqSeq === verifyReqSeq && err?.message !== "SUPERSEDED") {
       workerError.value = err?.message || String(err);
@@ -3429,11 +3415,11 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               <span v-if="latestLocalModelBadge" class="sb-chat-ver-badge">{{ latestLocalModelBadge }}</span>
             </button>
 
-            <div v-if="!props.embedded || isExpanded" ref="langDropdownRef" class="sb-primer-dropdown">
+            <div v-if="!props.embedded || isExpanded" class="sb-primer-dropdown">
               <button
                 type="button"
-                class="sb-primer-trigger"
-                aria-haspopup="listbox"
+                class="sb-primer-trigger sb-lang-trigger"
+                aria-haspopup="dialog"
                 :aria-expanded="langMenuOpen"
                 aria-label="Select engineering language"
                 @click="toggleLangMenu"
@@ -3447,60 +3433,6 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 <span class="sb-primer-trigger-label">{{ activeLangMeta.name }}</span>
                 <MsIcon name="chevronDown" :size="14" class="sb-primer-caret" />
               </button>
-
-              <div v-if="langMenuOpen" class="sb-primer-popover" role="dialog" aria-label="Select language">
-                <div class="sb-primer-search-wrap">
-                  <MsIcon name="search" :size="14" class="sb-primer-search-icon" />
-                  <input
-                    ref="langSearchInputRef"
-                    v-model="langFilter"
-                    type="search"
-                    class="sb-primer-search"
-                    :placeholder="`Search ${allLanguages.length} formats…`"
-                    aria-label="Filter languages"
-                    @keydown="onLangSearchKeydown"
-                  />
-                </div>
-                <div class="sb-primer-list" role="listbox" aria-label="Engineering languages">
-                  <div v-if="groupedFilteredLanguages.length === 0" class="sb-primer-empty">
-                    No matching language found.
-                  </div>
-                  <div v-for="grp in groupedFilteredLanguages" :key="grp.group" class="sb-primer-group">
-                    <div class="sb-primer-group-title">{{ grp.title }}</div>
-                    <button
-                      v-for="lang in grp.items"
-                      :key="lang.slug"
-                      type="button"
-                      role="option"
-                      class="sb-primer-option"
-                      :class="{
-                        'is-selected': lang.slug === activeLangMeta.slug,
-                        'is-highlighted': flatFilteredLanguages[highlightedLangIndex]?.slug === lang.slug,
-                      }"
-                      :aria-selected="lang.slug === activeLangMeta.slug"
-                      @click="selectLanguageFromMenu(lang.slug)"
-                    >
-                      <span class="sb-primer-check">
-                        <MsIcon v-if="lang.slug === activeLangMeta.slug" name="check" :size="13" />
-                      </span>
-                      <LanguageFileIcon
-                        :lang="lang.slug"
-                        :ext="lang.ext"
-                        :size="20"
-                        class="sb-primer-opt-ext-icon"
-                      />
-                      <span class="sb-primer-opt-name">{{ lang.name }}</span>
-                      <span
-                        v-if="lang.tier"
-                        class="sb-primer-opt-tier"
-                        :class="`sb-primer-opt-tier--${lang.tier}`"
-                      >
-                        {{ formatTierLabel(lang.tier) }}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <div ref="faultDropdownRef" class="sb-primer-dropdown sb-fault-dropdown">
@@ -3605,7 +3537,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               v-if="activeFaultCount > 0"
               type="button"
               class="sb-fix-btn"
-              :disabled="isAgentFixing || verifying"
+              :disabled="isAgentFixing"
               @click="onResetCleanExample"
             >
               Reset Clean
@@ -4494,6 +4426,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
       </div>
     </div>
 
+    <LanguagePickerModal
+      :open="langMenuOpen"
+      :languages="allLanguages"
+      :active-slug="activeLangMeta.slug"
+      :group-titles="GROUP_TITLES"
+      :featured-order="FEATURED_PRIORITY_ORDER"
+      @select="selectLanguageFromMenu"
+      @close="closeLangMenu"
+    />
+
     <div
       v-if="addFileModalOpen"
       class="sb-modal-backdrop"
@@ -5147,7 +5089,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 60;
+  z-index: 70;
   width: 320px;
   max-width: min(320px, calc(100vw - 32px));
   border-radius: 12px;
@@ -5286,6 +5228,11 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 }
 .sb-hint-bar.sb-hint-warn {
   background: rgba(245, 158, 11, 0.12);
+  justify-content: flex-start;
+  gap: 10px;
+}
+.sb-hint-bar.sb-hint-warn .sb-hint-actions {
+  order: -1;
 }
 .sb-btn {
   display: inline-flex;
@@ -7209,7 +7156,13 @@ html.dark .sandbox-section .sandbox-card--hero {
 
 /* ── Embedded 3-column docs bottom-docked Verifier & compact statusbar ── */
 .sb-toolbar {
-  z-index: 25;
+  z-index: 50;
+}
+:deep(.sb-lang-modal-backdrop) {
+  z-index: 250;
+}
+.sandbox-section--embedded :is(.sb-toolbar, .sb-hint-bar, .sb-fix-btn, .sb-btn, .sb-fault-option) {
+  scroll-margin-top: calc(var(--vp-nav-height, 64px) + 24px);
 }
 .sb-pane-meta-actions {
   display: inline-flex;

@@ -8,9 +8,16 @@ import { socialEngageLimiter, socialWriteLimiter } from "../../middleware/rate-l
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
+import {
+  canUserFileSpaceIssue,
+  createSpaceIssueWithProvenance,
+  normalizeIssueSeverity,
+} from "../spaces/issues-and-jira.js";
+import { isCallerAdmin, SPACE_ISSUE_SCHEMA } from "../spaces/space-helpers.js";
 import {
   canViewPost,
   clampLimit,
@@ -640,9 +647,130 @@ export function createTimelinesAndEngagementRouter(
           message: "Report submitted successfully. Content will be reviewed by moderation.",
         });
       } catch (err: unknown) {
-        console.error("POST /posts/:id/report error:", err);
+        logger.error("POST /posts/:id/report error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to submit report") });
       }
+    },
+  );
+
+  /**
+   * POST /api/v1/social/posts/:id/escalate-issue
+   * Escalates a social post into an engineering issue on a target Space.
+   */
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/social",
+      path: "/posts/:id/escalate-issue",
+      summary: "Escalate a social post into a Space engineering issue",
+      tags: ["social", "spaces"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          spaceNamespace: { type: "string", required: true },
+          spaceSlug: { type: "string", required: true },
+          title: { type: "string" },
+          description: { type: "string" },
+          severity: { type: "string", enum: ["minor", "standard", "major", "safety_critical"] as const },
+          labels: { type: "array", items: { type: "string" } },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Created Space issue linked to the social post",
+          schema: {
+            type: "object",
+            properties: {
+              issue: { ...SPACE_ISSUE_SCHEMA, required: true },
+              space: {
+                type: "object",
+                required: true,
+                properties: {
+                  id: { type: "string", required: true },
+                  namespace: { type: "string", required: true },
+                  slug: { type: "string", required: true },
+                },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      const userId = req.user!.id;
+      const postId = params.id;
+      const spaceNamespace = String(body?.spaceNamespace ?? "")
+        .trim()
+        .replace(/^@/, "");
+      const spaceSlug = String(body?.spaceSlug ?? "").trim();
+
+      if (!spaceNamespace || !spaceSlug) {
+        res.status(400).json({ error: "spaceNamespace and spaceSlug are required" });
+        return;
+      }
+
+      const post = database.getPost(postId, userId);
+      if (!post) {
+        res.status(404).json({ error: "Post not found" });
+        return;
+      }
+      if (!canViewPost(database, post, req)) {
+        res.status(403).json({ error: "Forbidden: You do not have permission to view or escalate this post" });
+        return;
+      }
+
+      const space = database.getSpaceByNamespaceAndSlug(spaceNamespace, spaceSlug);
+      if (!space) {
+        res.status(404).json({ error: "Target Space not found" });
+        return;
+      }
+
+      if (!canUserFileSpaceIssue(database, space, userId, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to escalate issues to this Space" });
+        return;
+      }
+
+      const postContent = String(post.content || "");
+      const derivedTitle =
+        (typeof body?.title === "string" && body.title.trim()) ||
+        postContent.replace(/[#*`]/g, "").split("\n")[0]?.slice(0, 72).trim() ||
+        `Escalated from post #${post.id}`;
+      const description =
+        (typeof body?.description === "string" && body.description.trim()) ||
+        postContent.trim() ||
+        `Escalated from social post #${post.id}`;
+      const labels = Array.isArray(body?.labels) ? body.labels.map(String) : ["from-post"];
+
+      const issue = createSpaceIssueWithProvenance(database, {
+        spaceId: space.id,
+        title: derivedTitle,
+        description,
+        severity: normalizeIssueSeverity(body?.severity),
+        authorId: userId,
+        labels,
+        sourceType: "post",
+        sourceRefId: String(post.id),
+        sourceUrl: `/posts/${post.id}`,
+        sourceExcerpt: postContent.slice(0, 500),
+      });
+
+      send(201, {
+        issue,
+        space: {
+          id: space.id,
+          namespace: space.owner_namespace,
+          slug: space.slug,
+        },
+      });
     },
   );
 
@@ -796,7 +924,7 @@ export function createTimelinesAndEngagementRouter(
           .filter((p) => isPostLanguageAllowed(p, featureFlagService, req.user) && canViewPost(database, p, req));
         send(200, { quotes, posts: quotes });
       } catch (err: unknown) {
-        console.error("GET /posts/:id/quotes error:", err);
+        logger.error("GET /posts/:id/quotes error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch quotes") });
       }
     },
@@ -847,7 +975,7 @@ export function createTimelinesAndEngagementRouter(
           .filter((p) => isPostLanguageAllowed(p, featureFlagService, req.user) && canViewPost(database, p, req));
         send(200, { reposts, posts: reposts });
       } catch (err: unknown) {
-        console.error("GET /posts/:id/reposts error:", err);
+        logger.error("GET /posts/:id/reposts error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch reposts") });
       }
     },

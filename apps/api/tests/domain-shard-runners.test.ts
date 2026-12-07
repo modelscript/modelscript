@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import assert from "node:assert";
 import fs from "node:fs";
 import http from "node:http";
@@ -27,6 +26,7 @@ import type {
   HpcUsageMetrics,
 } from "../src/services/hpc/hpc-types.js";
 import { defaultPolyglotShardRunner, type ShardRunnerContext } from "../src/services/hpc/polyglot-shard-executor.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -693,9 +693,10 @@ test("Live Domain Solver Shard Runners", async (t) => {
       fs.mkdirSync(workspaceDir, { recursive: true });
       fs.mkdirSync(shardsDir, { recursive: true });
 
-      const zip = new AdmZip();
-      zip.addFile("SystemStructure.ssd", Buffer.from(SAMPLE_SSD_XML, "utf8"));
-      zip.writeZip(path.join(workspaceDir, "dual_drive.ssp"));
+      const zipBuf = await createZipBuffer([
+        { name: "SystemStructure.ssd", data: Buffer.from(SAMPLE_SSD_XML, "utf8") },
+      ]);
+      fs.writeFileSync(path.join(workspaceDir, "dual_drive.ssp"), zipBuf);
 
       const manifest = {
         sweepId: "psweep_ssp_live",

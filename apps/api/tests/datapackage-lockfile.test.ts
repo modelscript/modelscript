@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -16,10 +15,13 @@ import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createDataPackageZip(name: string, version: string, dependencies?: Record<string, string>): Buffer {
-  const zip = new AdmZip();
-
+async function createDataPackageZip(
+  name: string,
+  version: string,
+  dependencies?: Record<string, string>,
+): Promise<Buffer> {
   const datapackageJson = {
     $schema: "https://datapackage.org/profiles/2.0/datapackage.json",
     profile: "engineering-data-package",
@@ -59,8 +61,6 @@ function createDataPackageZip(name: string, version: string, dependencies?: Reco
     ],
   };
 
-  zip.addFile("datapackage.json", Buffer.from(JSON.stringify(datapackageJson, null, 2), "utf-8"));
-
   // CSV with physical unit annotations in header as well
   const csvContent = [
     "time [s],rotor_speed [rad/s],blade_temp (K),torque [N.m]",
@@ -68,9 +68,11 @@ function createDataPackageZip(name: string, version: string, dependencies?: Reco
     "0.5,1.35,294.00,4850.5",
     "1.0,1.50,295.20,5100.0",
   ].join("\n");
-  zip.addFile("data/rotor_telemetry.csv", Buffer.from(csvContent, "utf-8"));
 
-  return zip.toBuffer();
+  return createZipBuffer([
+    { name: "datapackage.json", data: Buffer.from(JSON.stringify(datapackageJson, null, 2), "utf-8") },
+    { name: "data/rotor_telemetry.csv", data: Buffer.from(csvContent, "utf-8") },
+  ]);
 }
 
 test("Frictionless Engineering Data Package & Reproducible Lockfile Pipeline", async (t) => {
@@ -101,7 +103,7 @@ test("Frictionless Engineering Data Package & Reproducible Lockfile Pipeline", a
   // 1. Publish a base dataset package (@alice/wind-blade-loads@1.0.0)
   const baseName = "@alice/wind-blade-loads";
   const baseVersion = "1.0.0";
-  const baseZip = createDataPackageZip(baseName, baseVersion);
+  const baseZip = await createDataPackageZip(baseName, baseVersion);
 
   const pubBaseRes = await request(app)
     .post(`/api/v1/libraries/@alice/wind-blade-loads/${baseVersion}`)
@@ -117,7 +119,7 @@ test("Frictionless Engineering Data Package & Reproducible Lockfile Pipeline", a
   // 2. Publish a dependent package (@alice/wind-turbine-twin@2.1.0) depending on @alice/wind-blade-loads@^1.0.0
   const twinName = "@alice/wind-turbine-twin";
   const twinVersion = "2.1.0";
-  const twinZip = createDataPackageZip(twinName, twinVersion, {
+  const twinZip = await createDataPackageZip(twinName, twinVersion, {
     [baseName]: "^1.0.0",
   });
 

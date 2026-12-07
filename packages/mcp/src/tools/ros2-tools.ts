@@ -15,8 +15,8 @@ import { parseUrdf } from "@modelscript/urdf";
 import fs from "node:fs";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
-import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import { disposeServerContext, type Ros2SessionLike, type ServerContext } from "../types.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
 
 interface Ros2Session {
   readonly sessionId: string;
@@ -26,8 +26,14 @@ interface Ros2Session {
   readonly loadedUrdfRobot?: string | undefined;
 }
 
-const ros2Sessions = new Map<string, Ros2Session>();
 let testTransportFactory: RosbridgeTransportFactory | undefined;
+
+function getRos2Sessions(ctx: ServerContext): Map<string, Ros2Session> {
+  if (!ctx.ros2Sessions) {
+    ctx.ros2Sessions = new Map<string, Ros2SessionLike>();
+  }
+  return ctx.ros2Sessions as Map<string, Ros2Session>;
+}
 
 /**
  * Allows unit tests to inject an in-process mock rosbridge transport factory
@@ -54,8 +60,8 @@ function extractUrdfJointLimits(urdfSource: string): { robotName: string; limits
   return { robotName: robot.name, limits };
 }
 
-function requireSession(sessionId = "default"): Ros2Session {
-  const sess = ros2Sessions.get(sessionId);
+function requireSession(ctx: ServerContext, sessionId = "default"): Ros2Session {
+  const sess = getRos2Sessions(ctx).get(sessionId);
   if (!sess || !sess.client.isConnected()) {
     throw new Error(`No active ROS 2 session '${sessionId}'. Call 'ros2_connect' first.`);
   }
@@ -95,7 +101,10 @@ function parseSeriesInput(
  * Registers live ROS 2 runtime control (via rosbridge v2 WebSocket), URDF-guarded
  * command verification, and sim-to-real trajectory diff MCP tools.
  */
-export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void {
+export function registerRos2Tools(server: McpServer, ctx: ServerContext): void {
+  if (!ctx.dispose) {
+    ctx.dispose = (): Promise<void> => disposeServerContext(ctx);
+  }
   server.tool(
     "ros2_connect",
     "Connects to a ROS 2 rosbridge v2 WebSocket endpoint and optionally loads a URDF model and speed/geofence safety policy into Ros2CommandGuard.",
@@ -125,11 +134,12 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
     },
     withSandbox("ros2_connect", async (args) => {
       try {
+        const sessions = getRos2Sessions(ctx);
         const sessionId = args.sessionId?.trim() || "default";
-        const prev = ros2Sessions.get(sessionId);
+        const prev = sessions.get(sessionId);
         if (prev) {
           prev.client.disconnect();
-          ros2Sessions.delete(sessionId);
+          sessions.delete(sessionId);
         }
 
         let jointLimits: Ros2JointLimit[] = [];
@@ -157,7 +167,7 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
         await client.connect(args.url, args.timeoutMs ?? 5000);
 
         const guard = new Ros2CommandGuard(policy);
-        ros2Sessions.set(sessionId, {
+        sessions.set(sessionId, {
           sessionId,
           url: args.url,
           client,
@@ -165,25 +175,14 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
           loadedUrdfRobot,
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  connected: true,
-                  sessionId,
-                  url: args.url,
-                  loadedUrdfRobot,
-                  guardedJointCount: jointLimits.length,
-                  policy,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          connected: true,
+          sessionId,
+          url: args.url,
+          loadedUrdfRobot,
+          guardedJointCount: jointLimits.length,
+          policy,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ros2_connect error: ${getErrorMessage(err)}` }],
@@ -201,20 +200,14 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
     },
     withSandbox("ros2_disconnect", async (args) => {
       try {
+        const sessions = getRos2Sessions(ctx);
         const sessionId = args.sessionId?.trim() || "default";
-        const sess = ros2Sessions.get(sessionId);
+        const sess = sessions.get(sessionId);
         if (sess) {
           sess.client.disconnect();
-          ros2Sessions.delete(sessionId);
+          sessions.delete(sessionId);
         }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ disconnected: true, sessionId, existed: Boolean(sess) }, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult({ disconnected: true, sessionId, existed: Boolean(sess) });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ros2_disconnect error: ${getErrorMessage(err)}` }],
@@ -233,11 +226,9 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
     },
     withSandbox("ros2_introspect", async (args) => {
       try {
-        const sess = requireSession(args.sessionId);
+        const sess = requireSession(ctx, args.sessionId);
         const snapshot = await sess.client.introspect(args.timeoutMs ?? 5000);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(snapshot, null, 2) }],
-        };
+        return jsonToolResult(snapshot as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ros2_introspect error: ${getErrorMessage(err)}` }],
@@ -259,28 +250,17 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
     },
     withSandbox("ros2_topic_echo", async (args) => {
       try {
-        const sess = requireSession(args.sessionId);
+        const sess = requireSession(ctx, args.sessionId);
         const messages = await sess.client.echo(args.topic, {
           count: args.count ?? 5,
           timeoutMs: args.timeoutMs ?? 3000,
           type: args.type,
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  topic: args.topic,
-                  capturedCount: messages.length,
-                  messages,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          topic: args.topic,
+          capturedCount: messages.length,
+          messages,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ros2_topic_echo error: ${getErrorMessage(err)}` }],
@@ -302,54 +282,32 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
     },
     withSandbox("ros2_topic_publish", async (args) => {
       try {
-        const sess = requireSession(args.sessionId);
+        const sess = requireSession(ctx, args.sessionId);
         const dryRun = args.dryRun ?? true;
         const verdict = sess.guard.verifyPublish(args.topic, args.msgType, args.message);
 
         if (!verdict.allowed) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    topic: args.topic,
-                    msgType: args.msgType,
-                    dryRun,
-                    blocked: true,
-                    published: false,
-                    verdict,
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({
+            topic: args.topic,
+            msgType: args.msgType,
+            dryRun,
+            blocked: true,
+            published: false,
+            verdict,
+          });
         }
 
         if (!dryRun) {
           sess.client.publish(args.topic, args.message, args.msgType);
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  topic: args.topic,
-                  msgType: args.msgType,
-                  dryRun,
-                  published: !dryRun,
-                  verdict,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          topic: args.topic,
+          msgType: args.msgType,
+          dryRun,
+          published: !dryRun,
+          verdict,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ros2_topic_publish error: ${getErrorMessage(err)}` }],
@@ -373,10 +331,14 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
     },
     withSandbox("ros2_service_call", async (args) => {
       try {
-        const sess = requireSession(args.sessionId);
-        const res = await sess.client.callService(args.service, args.args, args.timeoutMs ?? 5000);
+        const sess = requireSession(ctx, args.sessionId);
+        const res: unknown = await sess.client.callService(args.service, args.args, args.timeoutMs ?? 5000);
+        if (typeof res === "object" && res !== null && !Array.isArray(res)) {
+          return jsonToolResult(res as Record<string, unknown>);
+        }
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(res, null, 2) ?? "null" }],
+          structuredContent: Array.isArray(res) ? { items: res } : { value: res ?? null },
         };
       } catch (err: unknown) {
         return {
@@ -404,9 +366,7 @@ export function registerRos2Tools(server: McpServer, _ctx: ServerContext): void 
         const simSeries = parseSeriesInput(args.simulated);
         const measSeries = parseSeriesInput(args.measured);
         const diff = computeSimToRealDiff(simSeries, measSeries, args.rmseThreshold ?? 0.05);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(diff, null, 2) }],
-        };
+        return jsonToolResult(diff as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `ros2_sim_to_real_diff error: ${getErrorMessage(err)}` }],

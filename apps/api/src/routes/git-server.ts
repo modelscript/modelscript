@@ -12,6 +12,7 @@ import type { LibraryDatabase } from "../database.js";
 import { isAccountBlocked, verifySessionJwt } from "../middleware/auth-middleware.js";
 import { getOrCreateDiskAnnService, type GitDiffFileChange } from "../services/diskann-memory.js";
 import { LocalGitVaultService, SAFE_GIT_SEGMENT_RE } from "../services/local-git-vault.js";
+import { indexBareRepoWikiFiles } from "../services/wiki-git-sync.js";
 import { isIpInAllowlist } from "../util/cidr-matcher.js";
 import { getClientIp } from "../util/client-ip.js";
 import {
@@ -24,6 +25,7 @@ import {
   killAfter,
   limitedRequestBody,
 } from "../util/git-hardening.js";
+import { logger } from "../util/logger.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -202,6 +204,11 @@ function scheduleBestEffortDiskAnnGitIndex(
         void indexBareRepoCommitIntoDiskAnn(database, repoPath, namespace, cleanProj, localGitVault).catch(() => {
           // Best-effort background indexing: never surface errors to Git push callers
         });
+        try {
+          indexBareRepoWikiFiles(database, repoPath, namespace, cleanProj);
+        } catch {
+          // Best-effort wiki/QA indexing: never surface errors to Git push callers
+        }
       } catch {
         // Guard against synchronous exceptions during shutdown/teardown
       }
@@ -238,6 +245,22 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
   }
   const localGitVault = new LocalGitVaultService({ gitReposBaseDirs: [path.resolve(baseDir)] });
 
+  function parseProjectTarget(project: string): { rawProj: string; isSidecar: boolean; spaceSlug: string } | null {
+    if (!project || project.includes("..")) {
+      return null;
+    }
+    const rawProj = project.replace(/\.git$/i, "");
+    if (!SAFE_GIT_SEGMENT_RE.test(rawProj)) {
+      return null;
+    }
+    const isSidecar = /\.space$/i.test(rawProj);
+    const spaceSlug = isSidecar ? rawProj.replace(/\.space$/i, "") : rawProj;
+    if (isSidecar && !spaceSlug) {
+      return null;
+    }
+    return { rawProj, isSidecar, spaceSlug };
+  }
+
   function resolveRepoPath(namespace: string, project: string): string | null {
     if (
       !namespace ||
@@ -250,13 +273,27 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
       return null;
     }
 
-    const rawProj = project.replace(/\.git$/i, "");
-    if (!SAFE_GIT_SEGMENT_RE.test(namespace) || !SAFE_GIT_SEGMENT_RE.test(rawProj)) {
+    const target = parseProjectTarget(project);
+    if (!target || !SAFE_GIT_SEGMENT_RE.test(namespace)) {
       return null;
     }
 
     const resolvedBase = path.resolve(baseDir);
-    const resolved = path.resolve(resolvedBase, namespace, `${rawProj}.git`);
+    if (target.isSidecar) {
+      const space = database.getSpaceByNamespaceAndSlug(namespace, target.spaceSlug);
+      if (space?.meta_git_repo_path) {
+        const resolvedMeta = path.resolve(space.meta_git_repo_path);
+        if (resolvedMeta.startsWith(resolvedBase + path.sep) && fs.existsSync(resolvedMeta)) {
+          return resolvedMeta;
+        }
+      }
+      const lowerResolved = path.resolve(resolvedBase, namespace.toLowerCase(), `${target.rawProj.toLowerCase()}.git`);
+      if (lowerResolved.startsWith(resolvedBase + path.sep) && fs.existsSync(lowerResolved)) {
+        return lowerResolved;
+      }
+    }
+
+    const resolved = path.resolve(resolvedBase, namespace, `${target.rawProj}.git`);
     if (!resolved.startsWith(resolvedBase + path.sep)) {
       return null;
     }
@@ -398,7 +435,62 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
     }
   }
 
+  function checkSidecarSpaceWriteAccess(
+    req: Request,
+    res: Response,
+    namespace: string,
+    spaceSlug: string,
+    requireWriteScope: boolean,
+  ): AuthResult | null {
+    const auth = authenticate(req);
+    if (!auth.user) {
+      res.setHeader(
+        "WWW-Authenticate",
+        `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
+      );
+      res
+        .status(401)
+        .send(
+          requireWriteScope
+            ? "Authentication required for push"
+            : "Authentication required to access Space sidecar repository",
+        );
+      return null;
+    }
+    if (auth.tokenScopes) {
+      const hasScope = requireWriteScope
+        ? auth.tokenScopes.includes("*") ||
+          auth.tokenScopes.includes("admin") ||
+          auth.tokenScopes.includes("repos:write")
+        : auth.tokenScopes.includes("*") ||
+          auth.tokenScopes.includes("admin") ||
+          auth.tokenScopes.includes("repos:read") ||
+          auth.tokenScopes.includes("repos:write");
+      if (!hasScope) {
+        res
+          .status(403)
+          .send(
+            requireWriteScope
+              ? "Forbidden: Personal access token lacks 'repos:write' scope"
+              : "Forbidden: Personal access token lacks repository access scope",
+          );
+        return null;
+      }
+    }
+    const space = database.getSpaceByNamespaceAndSlug(namespace, spaceSlug);
+    const isAdmin = auth.user.account_type === "admin" || (auth.user as { role?: string | undefined }).role === "admin";
+    if (!space || !database.canUserWriteSpace(space, auth.user.id, isAdmin)) {
+      res.status(403).send("Forbidden: Space writer or admin permission required for sidecar repository");
+      return null;
+    }
+    return auth;
+  }
+
   function checkRepoReadAccess(req: Request, res: Response, namespace: string, project: string): boolean {
+    const target = parseProjectTarget(project);
+    if (target?.isSidecar) {
+      return checkSidecarSpaceWriteAccess(req, res, namespace, target.spaceSlug, false) !== null;
+    }
     const unauthAccess = localGitVault.checkLocalRepoAccess(database, undefined, namespace, project);
     if (unauthAccess.allowed) {
       return true;
@@ -469,7 +561,7 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
     gitProc.stdout.pipe(res);
 
     gitProc.on("error", (err) => {
-      console.error("[git-server] Upload-pack failed:", err);
+      logger.error("[git-server] Upload-pack failed", { error: err });
       if (!res.headersSent) res.status(500).send("Upload-pack error");
     });
   }
@@ -487,49 +579,65 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
 
     const namespace = String(req.params["namespace"] || "");
     const project = String(req.params["project"] || "");
+    const target = parseProjectTarget(project);
 
     const repoPath = resolveRepoPath(namespace, project);
 
-    if (!repoPath) {
+    if (!repoPath || !target) {
       res.status(400).json({ error: "Invalid repository path" });
       return;
     }
 
-    const { user, tokenScopes } = authenticate(req);
-
     // Push discovery requires authentication
     if (service === "git-receive-pack") {
-      if (!user) {
-        res.setHeader(
-          "WWW-Authenticate",
-          `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
-        );
-        res.status(401).send("Authentication required for push");
-        return;
-      }
-      if (
-        tokenScopes &&
-        !tokenScopes.includes("*") &&
-        !tokenScopes.includes("admin") &&
-        !tokenScopes.includes("repos:write")
-      ) {
-        res.status(403).send("Forbidden: Personal access token lacks 'repos:write' scope");
-        return;
-      }
-      if (!isAuthorizedToPush(user, namespace)) {
-        res.status(403).send("Forbidden: Insufficient permissions to push to this namespace");
-        return;
+      if (target.isSidecar) {
+        if (!checkSidecarSpaceWriteAccess(req, res, namespace, target.spaceSlug, true)) {
+          return;
+        }
+      } else {
+        const { user, tokenScopes } = authenticate(req);
+        if (!user) {
+          res.setHeader(
+            "WWW-Authenticate",
+            `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
+          );
+          res.status(401).send("Authentication required for push");
+          return;
+        }
+        if (
+          tokenScopes &&
+          !tokenScopes.includes("*") &&
+          !tokenScopes.includes("admin") &&
+          !tokenScopes.includes("repos:write")
+        ) {
+          res.status(403).send("Forbidden: Personal access token lacks 'repos:write' scope");
+          return;
+        }
+        if (!isAuthorizedToPush(user, namespace)) {
+          res.status(403).send("Forbidden: Insufficient permissions to push to this namespace");
+          return;
+        }
       }
       // Auto-create bare repository if pushing to user's namespace or organization
       ensureBareRepo(repoPath);
     } else {
       // Clone/fetch discovery
-      if (!fs.existsSync(repoPath)) {
-        res.status(404).send("Repository not found");
-        return;
-      }
-      if (!checkRepoReadAccess(req, res, namespace, project)) {
-        return;
+      if (target.isSidecar) {
+        if (!checkRepoReadAccess(req, res, namespace, project)) {
+          return;
+        }
+        if (!fs.existsSync(repoPath)) {
+          res.status(404).send("Repository not found");
+          return;
+        }
+      } else {
+        if (!fs.existsSync(repoPath)) {
+          res.status(404).send("Repository not found");
+          return;
+        }
+        if (!checkRepoReadAccess(req, res, namespace, project)) {
+          return;
+        }
       }
     }
 
@@ -554,11 +662,11 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
 
     gitProc.stdout.pipe(res);
     gitProc.stderr.on("data", (data) => {
-      console.error(`[git-server error] ${data.toString()}`);
+      logger.error(`[git-server error] ${data.toString()}`);
     });
     gitProc.on("error", (err) => {
       cancelRefsTimer();
-      console.error("[git-server] info/refs failed:", err);
+      logger.error("[git-server] info/refs failed", { error: err });
       if (!res.headersSent) res.status(500).send("Git info/refs error");
     });
   });
@@ -570,16 +678,31 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
   router.post("/:namespace/:project/git-upload-pack", (req: Request, res: Response): void => {
     const namespace = String(req.params["namespace"] || "");
     const project = String(req.params["project"] || "");
+    const target = parseProjectTarget(project);
 
     const repoPath = resolveRepoPath(namespace, project);
 
-    if (!repoPath || !fs.existsSync(repoPath)) {
+    if (!repoPath || !target) {
       res.status(404).send("Repository not found");
       return;
     }
 
-    if (!checkRepoReadAccess(req, res, namespace, project)) {
-      return;
+    if (target.isSidecar) {
+      if (!checkRepoReadAccess(req, res, namespace, project)) {
+        return;
+      }
+      if (!fs.existsSync(repoPath)) {
+        res.status(404).send("Repository not found");
+        return;
+      }
+    } else {
+      if (!fs.existsSync(repoPath)) {
+        res.status(404).send("Repository not found");
+        return;
+      }
+      if (!checkRepoReadAccess(req, res, namespace, project)) {
+        return;
+      }
     }
 
     streamUploadPack(req, res, repoPath);
@@ -592,35 +715,46 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
   router.post("/:namespace/:project/git-receive-pack", (req: Request, res: Response): void => {
     const namespace = String(req.params["namespace"] || "");
     const project = String(req.params["project"] || "");
+    const target = parseProjectTarget(project);
 
     const repoPath = resolveRepoPath(namespace, project);
 
-    if (!repoPath) {
+    if (!repoPath || !target) {
       res.status(400).send("Invalid repository path");
       return;
     }
 
-    const { user, tokenScopes } = authenticate(req);
-    if (!user) {
-      res.setHeader(
-        "WWW-Authenticate",
-        `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
-      );
-      res.status(401).send("Authentication required for push");
-      return;
-    }
-    if (
-      tokenScopes &&
-      !tokenScopes.includes("*") &&
-      !tokenScopes.includes("admin") &&
-      !tokenScopes.includes("repos:write")
-    ) {
-      res.status(403).send("Forbidden: Personal access token lacks 'repos:write' scope");
-      return;
-    }
-    if (!isAuthorizedToPush(user, namespace)) {
-      res.status(403).send("Forbidden: Insufficient permissions to push to this namespace");
-      return;
+    let pushUser: NonNullable<ReturnType<LibraryDatabase["getUserById"]>>;
+    if (target.isSidecar) {
+      const sidecarAuth = checkSidecarSpaceWriteAccess(req, res, namespace, target.spaceSlug, true);
+      if (!sidecarAuth?.user) {
+        return;
+      }
+      pushUser = sidecarAuth.user;
+    } else {
+      const { user, tokenScopes } = authenticate(req);
+      if (!user) {
+        res.setHeader(
+          "WWW-Authenticate",
+          `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
+        );
+        res.status(401).send("Authentication required for push");
+        return;
+      }
+      if (
+        tokenScopes &&
+        !tokenScopes.includes("*") &&
+        !tokenScopes.includes("admin") &&
+        !tokenScopes.includes("repos:write")
+      ) {
+        res.status(403).send("Forbidden: Personal access token lacks 'repos:write' scope");
+        return;
+      }
+      if (!isAuthorizedToPush(user, namespace)) {
+        res.status(403).send("Forbidden: Insufficient permissions to push to this namespace");
+        return;
+      }
+      pushUser = user;
     }
 
     const limits = getReceivePackLimits();
@@ -647,7 +781,7 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
       applyHardenedRepoConfig(repoPath, limits.maxBytes);
     } catch (err) {
       slot.release();
-      console.error("[git-server] Failed to prepare repository for push:", err);
+      logger.error("[git-server] Failed to prepare repository for push", { error: err });
       res.status(500).send("Failed to prepare repository");
       return;
     }
@@ -688,27 +822,42 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
     });
     gitProc.stdout.pipe(res);
     gitProc.stderr.on("data", (data) => {
-      console.error(`[git-server receive-pack] ${data.toString()}`);
+      logger.error(`[git-server receive-pack] ${data.toString()}`);
     });
 
     gitProc.on("close", (code) => {
       finish();
       if (timedOut) {
-        console.error(`[git-server] Receive-pack for ${namespace}/${project} timed out`);
+        logger.error(`[git-server] Receive-pack for ${namespace}/${project} timed out`);
         if (!res.writableEnded) res.end();
         return;
       }
       if (code === 0) {
-        // Link repo in database if not already linked
-        const cleanProj = project.replace(/\.git$/, "");
-        database.linkRepo(user.id, "local", `${namespace}/${cleanProj}`, `${namespace}/${cleanProj}`, "main");
-        scheduleBestEffortDiskAnnGitIndex(database, repoPath, namespace, cleanProj, localGitVault);
+        if (target.isSidecar) {
+          // Index sidecar wiki/QA docs only; never link as public repo or index hidden RLVR harnesses into public DiskANN.
+          try {
+            setImmediate(() => {
+              try {
+                indexBareRepoWikiFiles(database, repoPath, namespace, target.spaceSlug);
+              } catch {
+                // Best-effort wiki/QA indexing
+              }
+            });
+          } catch {
+            // Ignore scheduling failures
+          }
+        } else {
+          // Link repo in database if not already linked
+          const cleanProj = project.replace(/\.git$/, "");
+          database.linkRepo(pushUser.id, "local", `${namespace}/${cleanProj}`, `${namespace}/${cleanProj}`, "main");
+          scheduleBestEffortDiskAnnGitIndex(database, repoPath, namespace, cleanProj, localGitVault);
+        }
       }
     });
 
     gitProc.on("error", (err) => {
       finish();
-      console.error("[git-server] Receive-pack failed:", err);
+      logger.error("[git-server] Receive-pack failed", { error: err });
       if (!res.headersSent) res.status(500).send("Receive-pack error");
     });
   });

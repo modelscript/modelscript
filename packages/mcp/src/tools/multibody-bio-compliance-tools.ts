@@ -6,7 +6,7 @@ import { analyzeMobility, lintSimpackModel, parseSimDeck, parseSpckXml } from "@
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile } from "./shared.js";
 export function registerMultibodyBioComplianceTools(server: McpServer, ctx: ServerContext): void {
   // ── gensys_lint ──────────────────────────────────────────────────────────
   server.tool(
@@ -20,7 +20,12 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
         const content = resolveSourceOrWorkspaceFile(source);
         const model = parseGensysDeck(content);
         const diags = lintGensysModel(model);
-        return { content: [{ type: "text" as const, text: JSON.stringify(diags, null, 2) }] };
+        return Array.isArray(diags)
+          ? {
+              content: [{ type: "text" as const, text: JSON.stringify(diags, null, 2) }],
+              structuredContent: { items: diags },
+            }
+          : jsonToolResult(diags as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `GENSYS lint error: ${getErrorMessage(err)}` }],
@@ -43,7 +48,7 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       "gensys_verify_en14363",
       async (params) => {
         const result = evaluateEn14363(params);
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -76,7 +81,7 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
           poissonRatio: 0.28,
           frictionCoeff: params.frictionCoeff,
         });
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -95,7 +100,12 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
         const isXml = content.trimStart().startsWith("<");
         const model = isXml ? parseSpckXml(content) : parseSimDeck(content);
         const diags = lintSimpackModel(model);
-        return { content: [{ type: "text" as const, text: JSON.stringify(diags, null, 2) }] };
+        return Array.isArray(diags)
+          ? {
+              content: [{ type: "text" as const, text: JSON.stringify(diags, null, 2) }],
+              structuredContent: { items: diags },
+            }
+          : jsonToolResult(diags as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `SIMPACK lint error: ${getErrorMessage(err)}` }],
@@ -120,7 +130,7 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
           const isXml = content.trimStart().startsWith("<");
           const model = isXml ? parseSpckXml(content) : parseSimDeck(content);
           const mobility = analyzeMobility(model);
-          return { content: [{ type: "text" as const, text: JSON.stringify(mobility, null, 2) }] };
+          return jsonToolResult(mobility as unknown as Record<string, unknown>);
         } catch (err: unknown) {
           return {
             content: [{ type: "text" as const, text: `SIMPACK mobility error: ${getErrorMessage(err)}` }],
@@ -149,24 +159,13 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const diagnostics = lintQifDocument(doc);
       const spc = evaluateQifSpc(doc);
       const stepReconciliation = stepContent ? reconcileStepWithQif(stepContent, doc) : undefined;
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                qpId: doc.qpId,
-                diagnostics,
-                spc,
-                stepReconciliation,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        qpId: doc.qpId,
+        diagnostics,
+        spc,
+        stepReconciliation,
+      });
     },
   );
 
@@ -200,25 +199,14 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
           isSafetyCritical: c.type === "plc" || c.type === "ied" || c.type === "ot-controller",
         }));
       const cpsAudit = auditCpsArchitectureCompliance(doc, comps);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                uuid: doc.uuid,
-                kind: doc.kind,
-                diagnostics,
-                resolvedControlCount: resolvedProfile.controls.length,
-                cpsAudit,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        uuid: doc.uuid,
+        kind: doc.kind,
+        diagnostics,
+        resolvedControlCount: resolvedProfile.controls.length,
+        cpsAudit,
+      });
     },
   );
 
@@ -236,24 +224,13 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const doc = parseAutomationML(amlContent);
       const diagnostics = lintAutomationML(doc);
       const commissioning = runAmlVirtualCommissioning(doc, { cycles, dtMs });
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                fileName: doc.fileName,
-                schemaVersion: doc.schemaVersion,
-                diagnostics,
-                commissioning,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        fileName: doc.fileName,
+        schemaVersion: doc.schemaVersion,
+        diagnostics,
+        commissioning,
+      });
     },
   );
 
@@ -276,25 +253,14 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const diagnostics = lintOpenSimDocument(doc);
       const simulation = simulateMuscleDynamics(doc, { duration, dt });
       const dae = lowerOpenSimToDae(doc);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                modelName: doc.modelName,
-                diagnostics,
-                daeVariableCount: dae.getVarCount(),
-                daeEquationCount: dae.getEqCount(),
-                simulation,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        modelName: doc.modelName,
+        diagnostics,
+        daeVariableCount: dae.getVarCount(),
+        daeEquationCount: dae.getEqCount(),
+        simulation,
+      });
     },
   );
 
@@ -309,25 +275,14 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const doc = parseDicomRt(dicomRtContent);
       const diagnostics = lintDicomRtDocument(doc);
       const dosimetry = evaluateDicomRtDosimetry(doc);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                planId: doc.planId,
-                prescribedDoseGy: doc.prescribedDoseGy,
-                fractions: doc.fractions,
-                diagnostics,
-                dosimetry,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        planId: doc.planId,
+        prescribedDoseGy: doc.prescribedDoseGy,
+        fractions: doc.fractions,
+        diagnostics,
+        dosimetry,
+      });
     },
   );
 
@@ -345,25 +300,14 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const diagnostics = lintCellmlDocument(doc);
       const simulation = solveCellml(doc, { duration, dt });
       const dae = lowerCellmlToDae(doc);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                modelName: doc.name,
-                diagnostics,
-                daeVariableCount: dae.getVarCount(),
-                daeEquationCount: dae.getEqCount(),
-                simulation,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        modelName: doc.name,
+        diagnostics,
+        daeVariableCount: dae.getVarCount(),
+        daeEquationCount: dae.getEqCount(),
+        simulation,
+      });
     },
   );
 
@@ -378,22 +322,11 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const doc = parseIgtl(igtlContent);
       const diagnostics = lintIgtlDocument(doc);
       const navigation = solveTransformChainAndPivot(doc);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                diagnostics,
-                navigation,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        diagnostics,
+        navigation,
+      });
     },
   );
 
@@ -408,22 +341,11 @@ export function registerMultibodyBioComplianceTools(server: McpServer, ctx: Serv
       const doc = parseThreeMf(threeMfContent);
       const diagnostics = lintThreeMfDocument(doc);
       const topology = verifyMeshTopology(doc);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                diagnostics,
-                topology,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        diagnostics,
+        topology,
+      });
     },
   );
 }

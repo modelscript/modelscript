@@ -145,43 +145,16 @@ const STRICT_FAULT_SLUGS = new Set<string>([...STRICT_CLEAN_SLUGS, "asam-osi"]);
  * Ratcheted strictly so any new clean-validation regression fails CI immediately.
  */
 const KNOWN_CLEAN_ERROR_FILES = new Set<string>([
-  "ampl/SecurityConstrainedOPF.mod",
   "oscal/AvionicsSSP.oscal.json",
   "usd/MicroduckBiped.usda",
-  "rocets/LoxLh2ExpanderCycle.roc",
-  "easy5/ElectroHydraulicFlightActuator.ez5",
-  "gtsuite/TurboGdiEngine1D.gtm",
-  "asam-osi/HighwayGroundTruth.json",
   "mcap/AutonomyDriveLog.mcap.json",
   "mdf4/DynoCalibrationSweep.mf4.json",
-  "simpack/DoubleWishboneAxle.spck",
-  "pslf/WECC_2Bus_Gencc.epc",
-  "tough/GeothermalReservoir.tgh",
-  "dnp3/SubstationOutstation.dnp3",
-  "c37118/SubstationPmu.c37118",
-  "cyme/UrbanFeeder.sxst",
-  "gridlabd/IEEE4NodeFeeder.glm",
-  "sima/SparFloatingWindTurbine.sima",
-  "atopile/Retro64AudioPower.ato",
-  "plcopen/DuplexPumpStation.st",
-  "swmm/UrbanWatershedDetention.inp",
-  "sedml/GlycolysisExperiment.sedml",
-  "mlxtran/OneCmtOralPK.mlxtran",
-  "dicom-rt/ProstateIMRTPlan.dcm.json",
   "csmp/SpringMassDamper.csmp",
   "dynamo/LogisticGrowth.dyn",
-  "simscript/HarborQueue.sim",
   "mcnp/GodivaCriticalSphere.mcnp",
-  "trasys/ParallelDisksViewFactor.tra",
-  "gams/DietAllocation.gms",
   "iges/BracketProfile.igs",
-  "lsdyna/SteelBarImpact.k",
   "gaussian/WaterFreq.gjf",
-  "segy/MarineSurvey2D.sgy",
-  "rinex/GnssStation.obs",
-  "endf6/U235CrossSection.endf",
   "jcamp-dx/CarbonylIr.jdx",
-  "jedec/Pal16L8GlueLogic.jed",
 ]);
 
 /**
@@ -248,15 +221,26 @@ describe("All Landing Page & Docs Examples E2E (Parse, Lint, SVG Render, Simulat
   function ensureShardsRun(): Promise<ShardResult[]> {
     if (!shardsPromise) {
       const { workers, cpus, availGiB } = computeSafeWorkerCount();
+      // Keep per-shard WASM parser heap well under 2 GiB even when RAM limits concurrency to 1 worker.
+      const shardCount = Math.max(4, workers);
       console.log(
-        `[landing-examples-e2e] Hardware budget: cpus=${cpus}, availMem=${availGiB.toFixed(1)}GiB -> spawning ${workers} workers`,
+        `[landing-examples-e2e] Hardware budget: cpus=${cpus}, availMem=${availGiB.toFixed(1)}GiB -> running ${shardCount} shards with concurrency ${workers}`,
       );
-      shardsPromise = Promise.all(Array.from({ length: workers }, (_, idx) => runShardWorker(idx, workers))).then(
-        (res) => {
-          shardResults = res;
-          return res;
-        },
-      );
+      shardsPromise = (async () => {
+        const results: ShardResult[] = new Array(shardCount);
+        let nextShard = 0;
+        await Promise.all(
+          Array.from({ length: Math.min(workers, shardCount) }, async () => {
+            while (true) {
+              const idx = nextShard++;
+              if (idx >= shardCount) break;
+              results[idx] = await runShardWorker(idx, shardCount);
+            }
+          }),
+        );
+        shardResults = results;
+        return results;
+      })();
     }
     return shardsPromise;
   }
@@ -280,10 +264,18 @@ describe("All Landing Page & Docs Examples E2E (Parse, Lint, SVG Render, Simulat
       }
     }
 
+    const requiredCompanions = [
+      "SyriaGrid400kV.dyr",
+      "SyriaReconstructionStudy.sysml",
+      "palmyra_gfm_vsg.f90",
+      "SyriaPalmyraPlant.mo",
+      "PalmyraFaultRecord.cff",
+      "ReconstructionReport.md",
+    ];
     const pscadEx = allExamples.find((e) => e.slug === "pscad");
     assert.ok(pscadEx, "Missing pscad example");
     const pscadCompanions = (pscadEx.companionFiles ?? []).map((c) => c.filename);
-    for (const reqFile of ["SyriaGrid400kV.raw", "SyriaReconstructionStudy.sysml", "ReconstructionReport.md"]) {
+    for (const reqFile of ["SyriaGrid400kV.raw", ...requiredCompanions]) {
       assert.ok(
         pscadCompanions.includes(reqFile),
         `PSCAD example must bundle companion file '${reqFile}' (found: ${pscadCompanions.join(", ")})`,
@@ -293,7 +285,12 @@ describe("All Landing Page & Docs Examples E2E (Parse, Lint, SVG Render, Simulat
     const psseEx = allExamples.find((e) => e.slug === "psse");
     assert.ok(psseEx, "Missing psse example");
     const psseCompanions = (psseEx.companionFiles ?? []).map((c) => c.filename);
-    assert.ok(psseCompanions.includes("SyriaGrid400kV.dyr"), "PSSE example must include SyriaGrid400kV.dyr");
+    for (const reqFile of ["SyriaBadiaSolarIbr.pscx", ...requiredCompanions]) {
+      assert.ok(
+        psseCompanions.includes(reqFile),
+        `PSSE example must bundle companion file '${reqFile}' (found: ${psseCompanions.join(", ")})`,
+      );
+    }
   });
 
   it("2. parses and validates all clean examples and non-markdown companion files without error diagnostics", () => {
@@ -372,5 +369,50 @@ describe("All Landing Page & Docs Examples E2E (Parse, Lint, SVG Render, Simulat
         }
       }
     }
+
+    // Strict Syria 50 Hz grid compliance & N-1 robustness verification
+    const pscadEx = allExamples.find((e) => e.slug === "pscad")!;
+    const { parsePscx, lintPscx, runEmtSimulationFromXmlAsync, evaluateHarmonicDistortion, verifyIeee2800Compliance } =
+      await import("@modelscript/pscad");
+    const pscadProj = parsePscx(pscadEx.code);
+    assert.equal(lintPscx(pscadProj, { tier: "fast" }).length, 0, "SyriaBadiaSolarIbr.pscx must pass fast lints");
+    assert.equal(lintPscx(pscadProj, { tier: "full" }).length, 0, "SyriaBadiaSolarIbr.pscx must pass full lints");
+    const { netlist, result: emtRes } = await runEmtSimulationFromXmlAsync(pscadEx.code, {
+      timeStepSec: 40e-6,
+      durationSec: 0.4,
+    });
+    const vPoi = emtRes.busVoltages.get("B_PALMYRA");
+    assert.ok(vPoi && vPoi.length > 0, "Expected B_PALMYRA voltage trajectory");
+    const brId = netlist.buses.get("B_PALMYRA")?.connectedBranchIds.find((id) => emtRes.branchCurrents.has(id));
+    const iIbr = brId ? emtRes.branchCurrents.get(brId) : undefined;
+    assert.ok(iIbr && iIbr.length > 0, "Expected B_PALMYRA branch current trajectory");
+    const harm = evaluateHarmonicDistortion(emtRes.time, vPoi, 50);
+    assert.ok(harm.thdPercent <= 1.5, `Expected IEEE 519 THD <= 1.5% at 400 kV, got ${harm.thdPercent.toFixed(2)}%`);
+    const ieee2800 = verifyIeee2800Compliance(
+      "SyriaBadiaSolarIbr",
+      netlist,
+      { time: emtRes.time, vPoi, iIbr },
+      { faultStartSec: 0.12, faultDurationSec: 0.12, vPreFaultKv: 400, vFaultKv: 200 },
+    );
+    assert.equal(
+      ieee2800.overallStatus,
+      "PASS",
+      `Expected IEEE 2800 PASS on SyriaBadiaSolarIbr.pscx:\n${ieee2800.summary}`,
+    );
+
+    const psseEx = allExamples.find((e) => e.slug === "psse")!;
+    const { parseRaw, parseDyr, lintPsse, solvePowerFlow, analyzeN1Contingencies } = await import("@modelscript/psse");
+    const rawCase = parseRaw(psseEx.code);
+    const dyrText = psseEx.companionFiles?.find((c) => c.filename.endsWith(".dyr"))?.code ?? "";
+    const psseLints = lintPsse(rawCase, parseDyr(dyrText));
+    assert.equal(
+      psseLints.filter((d) => d.severity === "error").length,
+      0,
+      "SyriaGrid400kV.raw/.dyr must have 0 error lints",
+    );
+    const pf = solvePowerFlow(rawCase, { algorithm: "newton_raphson", adjustTaps: true, adjustSwitchedShunts: true });
+    assert.equal(pf.converged, true, "SyriaGrid400kV power flow must converge");
+    const n1 = analyzeN1Contingencies(rawCase, { vMinPu: 0.9, vMaxPu: 1.1 });
+    assert.equal(n1.collapseCount, 0, "SyriaGrid400kV must have 0 N-1 voltage collapses");
   });
 });

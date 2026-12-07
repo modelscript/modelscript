@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
 
 process.env["NODE_ENV"] = "test";
 
@@ -105,6 +106,24 @@ test("scrubDatabaseForPublicMode sanitizes legacy databases and guards new write
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
         .run("chk_org_1", "package-doc", "modelica://org/secret", "org", "internal docs", 1, Buffer.from([1, 2]));
+
+      // Legacy space_secrets table populated before migration 0007
+      db.db.exec(`
+        CREATE TABLE IF NOT EXISTS space_secrets (
+          space_id TEXT NOT NULL,
+          secret_key TEXT NOT NULL,
+          encrypted_value TEXT NOT NULL,
+          iv TEXT NOT NULL,
+          auth_tag TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (space_id, secret_key)
+        );
+      `);
+      db.db
+        .prepare(
+          `INSERT INTO space_secrets (space_id, secret_key, encrypted_value, iv, auth_tag) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run("spc_pub", "jira_api_token", "cipher", "iv", "tag");
     });
     tx();
     db.close();
@@ -120,9 +139,11 @@ test("scrubDatabaseForPublicMode sanitizes legacy databases and guards new write
       assert.ok(dirtyTargets.has("spaces:visibility"));
       assert.ok(dirtyTargets.has("reference_collections:is_public"));
       assert.ok(dirtyTargets.has("memory_chunks:tenant_scope"));
+      assert.ok(dirtyTargets.has("space_secrets:*"));
 
       const scrubRes = scrubDatabaseForPublicMode(rawDb);
       assert.equal(scrubRes.audit.ok, true);
+      assert.equal(scrubRes.clearedTables["space_secrets"], 1);
       assert.equal(scrubRes.removedPrivatePosts, 1);
       assert.equal(scrubRes.removedPrivateSpaces, 2);
       assert.equal(scrubRes.removedPrivateChannels, 1);
@@ -180,6 +201,81 @@ test("scrubDatabaseForPublicMode sanitizes legacy databases and guards new write
       assert.equal(updatedOrg?.billing_email ?? null, null);
 
       assert.equal(verifyPublicDbSafety(db.db).ok, true);
+
+      // Populate new open-commons analytics tables + sub-threshold geo cells (< 5) and verify snapshot k-anonymity rollup
+      const today = new Date().toISOString().slice(0, 10);
+      const post = db.createPost(user.id, "Open telemetry post");
+      for (let i = 0; i < 2; i++) {
+        db.recordPageView({
+          surface: "web",
+          path: "/stats",
+          trafficClass: "human",
+          isUniqueVisitor: i === 0,
+          isSiteUniqueVisitor: i === 0,
+          isAllSurfaceUniqueVisitor: i === 0,
+          referrerHost: "github.com",
+          countryCode: "CA",
+          regionCode: "ON",
+          date: today,
+        });
+        db.incrementPostView(post.id, "CA", "ON");
+      }
+      for (let i = 0; i < 6; i++) {
+        db.recordPageView({
+          surface: "web",
+          path: "/stats",
+          trafficClass: "human",
+          isUniqueVisitor: false,
+          isSiteUniqueVisitor: false,
+          isAllSurfaceUniqueVisitor: false,
+          countryCode: "DE",
+          regionCode: "BY",
+          date: today,
+        });
+      }
+      db.recordClientError("ChunkLoadError", "/editor", today);
+      db.recordCommonsActivity("wasm_sim_runs", "modelica", 12, today);
+
+      const snap = db.createPublicDbSnapshot("k-anon");
+      const snapPath = db.resolvePublicDbSnapshotPath(snap.fileName)!;
+      const rawBytes = zlib.gunzipSync(fs.readFileSync(snapPath));
+      const unpackedPath = path.join(tmpDir, "pub-k-anon.db");
+      fs.writeFileSync(unpackedPath, rawBytes);
+      const snapDb = new Database(unpackedPath, { readonly: true });
+      try {
+        assert.equal(verifyPublicDbSafety(snapDb).ok, true);
+        // Sub-threshold CA/ON (2 views < 5) must be folded to country-only (region_code = '')
+        const caSub = snapDb
+          .prepare(`SELECT views_count FROM page_location_stats_daily WHERE country_code = 'CA' AND region_code = 'ON'`)
+          .get();
+        assert.equal(caSub, undefined);
+        const caCountry = snapDb
+          .prepare(`SELECT views_count FROM page_location_stats_daily WHERE country_code = 'CA' AND region_code = ''`)
+          .get() as { views_count: number } | undefined;
+        assert.equal(caCountry?.views_count, 2);
+
+        // Above-threshold DE/BY (6 views >= 5) must remain intact
+        const deRegion = snapDb
+          .prepare(`SELECT views_count FROM page_location_stats_daily WHERE country_code = 'DE' AND region_code = 'BY'`)
+          .get() as { views_count: number } | undefined;
+        assert.equal(deRegion?.views_count, 6);
+
+        // Post sub-threshold CA/ON (2 views < 5) must also be folded to NULL region_code
+        const postSub = snapDb
+          .prepare(
+            `SELECT view_count FROM post_location_stats WHERE post_id = ? AND country_code = 'CA' AND region_code = 'ON'`,
+          )
+          .get(post.id);
+        assert.equal(postSub, undefined);
+        const postCountry = snapDb
+          .prepare(
+            `SELECT view_count FROM post_location_stats WHERE post_id = ? AND country_code = 'CA' AND (region_code IS NULL OR region_code = '')`,
+          )
+          .get(post.id) as { view_count: number } | undefined;
+        assert.equal(postCountry?.view_count, 2);
+      } finally {
+        snapDb.close();
+      }
     } finally {
       db.close();
     }

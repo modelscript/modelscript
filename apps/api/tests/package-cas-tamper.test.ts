@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import crypto from "node:crypto";
@@ -16,17 +15,16 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createMockLibraryZip(name: string, version: string, extraContent = ""): Buffer {
-  const zip = new AdmZip();
+async function createMockLibraryZip(name: string, version: string, extraContent = ""): Promise<Buffer> {
   const packageMo = `
 package ${name}
   annotation(version="${version}");
   ${extraContent}
 end ${name};
   `.trim();
-  zip.addFile("package.mo", Buffer.from(packageMo, "utf-8"));
-  return zip.toBuffer();
+  return createZipBuffer([{ name: "package.mo", data: Buffer.from(packageMo, "utf-8") }]);
 }
 
 test("Package Content-Addressed Storage (CAS) & Supply Chain Integrity", async (t) => {
@@ -54,7 +52,7 @@ test("Package Content-Addressed Storage (CAS) & Supply Chain Integrity", async (
   const token = jwt.sign({ id: publisher.id, username: publisher.username }, JWT_SECRET);
 
   let correctHash = "";
-  const zipBuffer = createMockLibraryZip("SecurePump", "1.0.0", "parameter Real pressure=100.0;");
+  const zipBuffer = await createMockLibraryZip("SecurePump", "1.0.0", "parameter Real pressure=100.0;");
   correctHash = `sha256:${crypto.createHash("sha256").update(zipBuffer).digest("hex")}`;
 
   await t.test(

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { createPostProof, parseSshPublicKey, type PostProofDocument, verifyPostProof } from "../util/signing.js";
 
 interface SignArgs {
@@ -55,8 +56,10 @@ export const SignCommand: CommandModule<{}, SignArgs> = {
   handler: async (args) => {
     const postFilePath = path.resolve(args.file);
     if (!fs.existsSync(postFilePath)) {
-      console.error(`Post file not found: ${postFilePath}`);
-      process.exit(1);
+      throw new CliError(`Post file not found: ${postFilePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const postContent = fs.readFileSync(postFilePath, "utf8");
@@ -80,8 +83,10 @@ export const SignCommand: CommandModule<{}, SignArgs> = {
     if (args.verify) {
       // Verification mode
       if (!fs.existsSync(proofPath)) {
-        console.error(`Proof file not found: ${proofPath}`);
-        process.exit(1);
+        throw new CliError(`Proof file not found: ${proofPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       const proofDoc = JSON.parse(fs.readFileSync(proofPath, "utf8")) as PostProofDocument;
 
@@ -97,8 +102,10 @@ export const SignCommand: CommandModule<{}, SignArgs> = {
       }
 
       if (!pubKeyStr) {
-        console.error("Public key required for verification. Specify with --pubkey <path>.");
-        process.exit(1);
+        throw new CliError("Public key required for verification. Specify with --pubkey <path>.", {
+          exitCode: 1,
+          code: "KEY_REQUIRED",
+        });
       }
 
       const parsedKey = parseSshPublicKey(pubKeyStr);
@@ -125,8 +132,10 @@ export const SignCommand: CommandModule<{}, SignArgs> = {
         console.log(`  Verification Method: ${proofDoc.proof.verificationMethod}`);
         console.log(`  Cryptosuite:         ${proofDoc.proof.cryptosuite}`);
       } else {
-        console.error("\n✗ Signature verification: INVALID (Signature does not match post content)");
-        process.exit(1);
+        throw new CliError("✗ Signature verification: INVALID (Signature does not match post content)", {
+          exitCode: 1,
+          code: "SIGNATURE_INVALID",
+        });
       }
       return;
     }
@@ -136,16 +145,18 @@ export const SignCommand: CommandModule<{}, SignArgs> = {
     const privKeyPath = args.key ? path.resolve(args.key) : defaultPriv;
 
     if (!fs.existsSync(privKeyPath)) {
-      console.error(
+      throw new CliError(
         `Private key not found at ${privKeyPath}. Generate one with 'msx keys generate' or pass --key <path>.`,
+        { exitCode: 1, code: "FILE_NOT_FOUND" },
       );
-      process.exit(1);
     }
 
     const pubKeyPath = args.pubkey ? path.resolve(args.pubkey) : `${privKeyPath}.pub`;
     if (!fs.existsSync(pubKeyPath)) {
-      console.error(`Public key not found at ${pubKeyPath}. Pass --pubkey <path>.`);
-      process.exit(1);
+      throw new CliError(`Public key not found at ${pubKeyPath}. Pass --pubkey <path>.`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const pubKeyStr = fs.readFileSync(pubKeyPath, "utf8");

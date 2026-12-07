@@ -22,11 +22,14 @@ import { useRetainGltfUrl } from "./gltf-cache-guard";
 import {
   buildCleanCreaseEdgeGeometry,
   CadEdgeOverlay,
+  createCurvatureInspectionMaterial,
+  createZebraInspectionMaterial,
   ensureGeometryBrushedUvs,
   isEcadComponent,
   resolveEcadLayerMaterial,
   resolveHeroAlloyConfig,
   SplitSectionGeometryPasses,
+  type CadInspectionShaderMode,
 } from "./HeroCadMaterials";
 
 /** Port indicator sphere rendered at a CADPort position. */
@@ -75,6 +78,7 @@ export function ProceduralMeshObject({
   wirePlane = null,
   sectionSplit = false,
   showEdges = true,
+  inspectionShader = "none",
 }: {
   mesh: ProceduralMeshData;
   name?: string | undefined;
@@ -85,6 +89,7 @@ export function ProceduralMeshObject({
   wirePlane?: THREE.Plane | null | undefined;
   sectionSplit?: boolean | undefined;
   showEdges?: boolean | undefined;
+  inspectionShader?: CadInspectionShaderMode | undefined;
 }) {
   const { gl } = useThree();
   const hasVertexColors = Boolean(mesh.vertexColors && mesh.vertexColors.length === mesh.vertices.length);
@@ -144,77 +149,98 @@ export function ProceduralMeshObject({
   const clipPlanes = useMemo(() => (solidPlane ? [solidPlane] : EMPTY_CLIP_PLANES), [solidPlane]);
   const effectiveOpacity = ecadProps ? ecadProps.opacity : rgba[3];
   const isTranslucent = effectiveOpacity < 0.999;
-  const renderEdges = showEdges && !sectionSplit && !isDenseMesh && !ecadPart;
+  const isOrganicAnatomy = Boolean(uri?.startsWith("urdf://opensim/") || uri?.includes("/assets/anatomy/"));
+  const renderEdges = showEdges && !sectionSplit && !isDenseMesh && !ecadPart && !isOrganicAnatomy;
   const castPartShadow = !isDenseMesh && !ecadProps?.isOverlay;
   const receivePartShadow = !isDenseMesh && !ecadProps?.isOverlay;
 
+  const inspectMat = useMemo(() => {
+    if (inspectionShader === "zebra") return createZebraInspectionMaterial();
+    if (inspectionShader === "curvature") return createCurvatureInspectionMaterial();
+    return null;
+  }, [inspectionShader]);
+
+  useEffect(() => {
+    return () => {
+      inspectMat?.dispose();
+    };
+  }, [inspectMat]);
+
   return (
     <group>
-      <mesh geometry={geometry} castShadow={castPartShadow} receiveShadow={receivePartShadow}>
-        {ecadProps ? (
-          isDenseMesh ? (
+      <mesh
+        name={name ? `${name}::mesh` : undefined}
+        userData={name ? { cadComponentName: name } : undefined}
+        geometry={geometry}
+        material={inspectMat ?? undefined}
+        castShadow={castPartShadow}
+        receiveShadow={receivePartShadow}
+      >
+        {!inspectMat &&
+          (ecadProps ? (
+            isDenseMesh ? (
+              <meshStandardMaterial
+                color={hasVertexColors ? "#ffffff" : ecadProps.color}
+                metalness={ecadProps.metalness}
+                roughness={ecadProps.roughness}
+                envMapIntensity={ecadProps.envMapIntensity}
+                emissive={ecadProps.emissive}
+                emissiveIntensity={ecadProps.emissiveIntensity}
+                vertexColors={hasVertexColors}
+                transparent={isTranslucent}
+                opacity={effectiveOpacity}
+                depthWrite={!isTranslucent}
+                side={THREE.DoubleSide}
+                clippingPlanes={clipPlanes}
+              />
+            ) : (
+              <meshPhysicalMaterial
+                color={hasVertexColors ? "#ffffff" : ecadProps.color}
+                metalness={ecadProps.metalness}
+                roughness={ecadProps.roughness}
+                envMapIntensity={ecadProps.envMapIntensity}
+                emissive={ecadProps.emissive}
+                emissiveIntensity={ecadProps.emissiveIntensity}
+                clearcoat={ecadProps.clearcoat}
+                clearcoatRoughness={ecadProps.clearcoatRoughness}
+                iridescence={ecadProps.iridescence}
+                iridescenceIOR={1.38}
+                vertexColors={hasVertexColors}
+                transparent={isTranslucent}
+                opacity={effectiveOpacity}
+                depthWrite={!isTranslucent}
+                side={THREE.DoubleSide}
+                clippingPlanes={clipPlanes}
+              />
+            )
+          ) : isDenseMesh ? (
             <meshStandardMaterial
-              color={hasVertexColors ? "#ffffff" : ecadProps.color}
-              metalness={ecadProps.metalness}
-              roughness={ecadProps.roughness}
-              envMapIntensity={ecadProps.envMapIntensity}
-              emissive={ecadProps.emissive}
-              emissiveIntensity={ecadProps.emissiveIntensity}
+              color={hasVertexColors ? "#ffffff" : alloyProps!.color}
+              metalness={alloyProps!.metalness ?? 0.35}
+              roughness={alloyProps!.roughness ?? 0.45}
               vertexColors={hasVertexColors}
               transparent={isTranslucent}
               opacity={effectiveOpacity}
               depthWrite={!isTranslucent}
-              side={THREE.DoubleSide}
+              side={THREE.FrontSide}
               clippingPlanes={clipPlanes}
             />
           ) : (
             <meshPhysicalMaterial
-              color={hasVertexColors ? "#ffffff" : ecadProps.color}
-              metalness={ecadProps.metalness}
-              roughness={ecadProps.roughness}
-              envMapIntensity={ecadProps.envMapIntensity}
-              emissive={ecadProps.emissive}
-              emissiveIntensity={ecadProps.emissiveIntensity}
-              clearcoat={ecadProps.clearcoat}
-              clearcoatRoughness={ecadProps.clearcoatRoughness}
-              iridescence={ecadProps.iridescence}
-              iridescenceIOR={1.38}
+              {...alloyProps!}
+              color={hasVertexColors ? "#ffffff" : alloyProps!.color}
               vertexColors={hasVertexColors}
               transparent={isTranslucent}
               opacity={effectiveOpacity}
               depthWrite={!isTranslucent}
+              polygonOffset={renderEdges}
+              polygonOffsetFactor={1}
+              polygonOffsetUnits={1}
               side={THREE.DoubleSide}
               clippingPlanes={clipPlanes}
+              clipShadows={true}
             />
-          )
-        ) : isDenseMesh ? (
-          <meshStandardMaterial
-            color={hasVertexColors ? "#ffffff" : alloyProps!.color}
-            metalness={alloyProps!.metalness ?? 0.35}
-            roughness={alloyProps!.roughness ?? 0.45}
-            vertexColors={hasVertexColors}
-            transparent={isTranslucent}
-            opacity={effectiveOpacity}
-            depthWrite={!isTranslucent}
-            side={THREE.FrontSide}
-            clippingPlanes={clipPlanes}
-          />
-        ) : (
-          <meshPhysicalMaterial
-            {...alloyProps!}
-            color={hasVertexColors ? "#ffffff" : alloyProps!.color}
-            vertexColors={hasVertexColors}
-            transparent={isTranslucent}
-            opacity={effectiveOpacity}
-            depthWrite={!isTranslucent}
-            polygonOffset={renderEdges}
-            polygonOffsetFactor={1}
-            polygonOffsetUnits={1}
-            side={THREE.DoubleSide}
-            clippingPlanes={clipPlanes}
-            clipShadows={true}
-          />
-        )}
+          ))}
       </mesh>
       {renderEdges && (
         <CadEdgeOverlay
@@ -292,6 +318,7 @@ export function GltfMeshObject({
   useEffect(() => {
     const planes = solidPlane ? [solidPlane] : EMPTY_CLIP_PLANES;
     const hasClip = planes.length > 0;
+    const isOrganicAnatomy = url.includes("/assets/anatomy/") || url.includes("anatomy/");
     const createdEdges: THREE.LineSegments[] = [];
     cloned.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -305,7 +332,7 @@ export function GltfMeshObject({
               { transparent: boolean; opacity: number; depthWrite: boolean } | undefined;
             m.clippingPlanes = planes;
             m.clipShadows = true;
-            m.polygonOffset = showEdges;
+            m.polygonOffset = showEdges && !isOrganicAnatomy;
             m.polygonOffsetFactor = 1;
             m.polygonOffsetUnits = 1;
             if (ghost) {
@@ -322,7 +349,7 @@ export function GltfMeshObject({
             }
           }
         }
-        if (showEdges && mesh.geometry) {
+        if (showEdges && !isOrganicAnatomy && mesh.geometry) {
           const edgeGeo = buildCleanCreaseEdgeGeometry(mesh.geometry, 32);
           const edgeMat = new THREE.LineBasicMaterial({
             color: dark ? "#0f172a" : "#111827",
@@ -346,7 +373,7 @@ export function GltfMeshObject({
         (lines.material as THREE.Material).dispose();
       }
     };
-  }, [cloned, solidPlane, showEdges, dark, ghost]);
+  }, [cloned, solidPlane, showEdges, dark, ghost, url]);
 
   // Only dispose cloned materials created by this instance; never dispose shared
   // cached scene geometries/textures or synchronously call useGLTF.clear(url).
@@ -378,6 +405,7 @@ export function CadModel({
   sectionSplit = false,
   showEdges = true,
   ghost = false,
+  inspectionShader = "none",
   onPickFace,
 }: {
   component: CadComponent;
@@ -395,6 +423,7 @@ export function CadModel({
   sectionSplit?: boolean | undefined;
   showEdges?: boolean | undefined;
   ghost?: boolean | undefined;
+  inspectionShader?: CadInspectionShaderMode | undefined;
   onPickFace?: ((label: string) => void) | undefined;
 }) {
   const url = useMemo(() => resolveModelicaUri(component.cad.uri, assetBaseUrl), [component.cad.uri, assetBaseUrl]);
@@ -710,6 +739,7 @@ export function CadModel({
             wirePlane={wirePlane}
             sectionSplit={sectionSplit}
             showEdges={showEdges}
+            inspectionShader={inspectionShader}
           />
         ) : Boolean(component.cad.uri?.trim()) && !component.cad.uri.startsWith("procedural://") ? (
           <Suspense fallback={null}>

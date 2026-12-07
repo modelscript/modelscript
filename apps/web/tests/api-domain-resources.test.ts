@@ -88,7 +88,6 @@ import {
   reviewThreadProposal,
   revokeApiToken,
   setAdminFederationDomainTier,
-  setup2FA,
   submitCloudSimulation,
   submitModerationAppeal,
   topUpCredits,
@@ -102,7 +101,6 @@ import {
   updateNotificationSettings,
   updateUserProfile,
   uploadArtifactThumbnail,
-  verify2FA,
   verifyAdminAuditLogsChain,
 } from "../src/api";
 
@@ -142,11 +140,11 @@ describe("Modular API Domain Resources Client Suite", () => {
   }
 
   describe("Packages Domain API", () => {
-    it("getLibraries calls /libraries with correct query parameters", async () => {
+    it("getLibraries calls /packages with correct query parameters", async () => {
       mockApiCall("get", { packages: [{ name: "Modelica", versions: ["4.0.0"] }] });
       const res = await getLibraries("electrical");
 
-      assert.equal(lastRequest?.url, "/libraries");
+      assert.equal(lastRequest?.url, "/packages");
       assert.deepEqual(lastRequest?.params, {
         q: "electrical",
       });
@@ -158,7 +156,7 @@ describe("Modular API Domain Resources Client Suite", () => {
       mockApiCall("get", { name: "PowerSystems", version: "2.1.0" });
       const res = await getLibraryDetail("PowerSystems", "2.1.0");
 
-      assert.equal(lastRequest?.url, "/libraries/PowerSystems/2.1.0");
+      assert.equal(lastRequest?.url, "/packages/PowerSystems/2.1.0");
       assert.equal(res.name, "PowerSystems");
     });
 
@@ -166,7 +164,7 @@ describe("Modular API Domain Resources Client Suite", () => {
       mockApiCall("get", { name: "Modelica", versions: ["4.1.0", "4.0.0"] });
       const res = await getLibraryVersions("Modelica");
 
-      assert.equal(lastRequest?.url, "/libraries/Modelica");
+      assert.equal(lastRequest?.url, "/packages/Modelica");
       assert.equal(res.name, "Modelica");
       assert.deepEqual(res.versions, ["4.1.0", "4.0.0"]);
     });
@@ -174,35 +172,35 @@ describe("Modular API Domain Resources Client Suite", () => {
     it("package collaborators and transfers interact with package endpoints", async () => {
       mockApiCall("get", { package: "Modelica", collaborators: [{ username: "alice", role: "maintainer" }] });
       const collabs = await getPackageCollaborators("Modelica");
-      assert.equal(lastRequest?.url, "/libraries/Modelica/collaborators");
+      assert.equal(lastRequest?.url, "/packages/Modelica/collaborators");
       assert.equal(collabs.collaborators[0]!.username, "alice");
 
       mockApiCall("post", { success: true });
       await addPackageCollaborator("Modelica", "bob", "write");
-      assert.equal(lastRequest?.url, "/libraries/Modelica/collaborators");
+      assert.equal(lastRequest?.url, "/packages/Modelica/collaborators");
       assert.deepEqual(lastRequest?.data, { username: "bob", permission: "write" });
 
       mockApiCall("delete", { success: true });
       await removePackageCollaborator("Modelica", 123);
-      assert.equal(lastRequest?.url, "/libraries/Modelica/collaborators/123");
+      assert.equal(lastRequest?.url, "/packages/Modelica/collaborators/123");
 
       mockApiCall("get", { transfers: [{ id: 1, package_name: "Modelica" }] });
       const transfers = await getPendingPackageTransfers();
-      assert.equal(lastRequest?.url, "/libraries/transfers/pending");
+      assert.equal(lastRequest?.url, "/packages/transfers/pending");
       assert.equal(transfers.length, 1);
 
       mockApiCall("post", { success: true });
       await transferPackageOwnership("Modelica", "new_owner");
-      assert.equal(lastRequest?.url, "/libraries/Modelica/transfer-ownership");
+      assert.equal(lastRequest?.url, "/packages/Modelica/transfer-ownership");
       assert.deepEqual(lastRequest?.data, { targetUsername: "new_owner" });
 
       mockApiCall("post", { success: true });
       await acceptPackageTransfer(1);
-      assert.equal(lastRequest?.url, "/libraries/transfers/1/accept");
+      assert.equal(lastRequest?.url, "/packages/transfers/1/accept");
 
       mockApiCall("post", { success: true });
       await cancelPackageTransfer(1);
-      assert.equal(lastRequest?.url, "/libraries/transfers/1/cancel");
+      assert.equal(lastRequest?.url, "/packages/transfers/1/cancel");
     });
   });
 
@@ -262,18 +260,7 @@ describe("Modular API Domain Resources Client Suite", () => {
       assert.equal(lastRequest?.url, "/auth/connected-accounts/github");
     });
 
-    it("manages 2FA and API tokens lifecycle", async () => {
-      mockApiCall("post", { secret: "XYZ123", otpauthUri: "otpauth://..." });
-      const setup = await setup2FA();
-      assert.equal(lastRequest?.url, "/auth/2fa/setup");
-      assert.equal(setup.secret, "XYZ123");
-
-      mockApiCall("post", { success: true, message: "Verified", backupCodes: ["code1"] });
-      const verify = await verify2FA("123456", "XYZ123");
-      assert.equal(lastRequest?.url, "/auth/2fa/verify");
-      assert.deepEqual(lastRequest?.data, { code: "123456", secret: "XYZ123" });
-      assert.equal(verify.success, true);
-
+    it("manages API tokens lifecycle", async () => {
       mockApiCall("get", { tokens: [{ id: 42, name: "CI Token" }] });
       const tokens = await getApiTokens();
       assert.equal(lastRequest?.url, "/auth/tokens");
@@ -329,17 +316,17 @@ describe("Modular API Domain Resources Client Suite", () => {
         numberOfIntervals: 1000,
         profile: "hpc_gpu",
       });
-      assert.equal(lastRequest?.url, "/simulate");
+      assert.equal(lastRequest?.url, "/hpc/jobs");
       assert.equal(submitRes.jobId, "job_slurm_999");
 
       mockApiCall("get", { id: "job_slurm_999", status: "completed" });
       const statusRes = await getCloudSimulationStatus("job_slurm_999");
-      assert.equal(lastRequest?.url, "/simulate/job_slurm_999");
+      assert.equal(lastRequest?.url, "/hpc/jobs/job_slurm_999");
       assert.equal(statusRes.status, "completed");
 
       mockApiCall("get", "time,v1,v2\n0,0,0\n1,1,2");
       const csv = await getCloudSimulationResultCsv("job_slurm_999");
-      assert.equal(lastRequest?.url, "/simulate/job_slurm_999/result");
+      assert.equal(lastRequest?.url, "/hpc/jobs/job_slurm_999/result");
       assert.match(csv, /^time,v1,v2/);
     });
   });
@@ -624,7 +611,7 @@ describe("Modular API Domain Resources Client Suite", () => {
       const iconUrl = getIconUrl("Modelica", "4.0.0", "Modelica.Electrical.Analog.Basic.Resistor");
       assert.equal(
         iconUrl,
-        "/api/v1/libraries/Modelica/4.0.0/classes/Modelica.Electrical.Analog.Basic.Resistor/icon.svg",
+        "/api/v1/packages/Modelica/4.0.0/classes/Modelica.Electrical.Analog.Basic.Resistor/icon.svg",
       );
     });
   });

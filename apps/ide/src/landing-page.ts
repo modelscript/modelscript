@@ -1896,7 +1896,9 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
   },
 ];
 
-export function renderLandingPageHtml(): string {
+export function renderLandingPageHtml(basePath = ""): string {
+  const normalizedBase = basePath.replace(/\/+$/, "");
+  const workbenchBase = `${normalizedBase}/vscode/workbench/`;
   const catalogPayload = JSON.stringify({
     groups: LANDING_LANGUAGE_GROUPS,
     languages: LANDING_LANGUAGE_TILES,
@@ -2693,7 +2695,7 @@ export function renderLandingPageHtml(): string {
 
     <!-- Main Tile Row: Empty Workspace + Remote GitHub Repo -->
     <section class="ms-main-tile-grid" aria-label="Primary Workspace Launcher">
-      <a href="/vscode/workbench/#memfs:empty" class="ms-empty-workspace-tile" id="main-empty-workspace-tile">
+      <a href="${workbenchBase}#memfs:empty" class="ms-empty-workspace-tile" id="main-empty-workspace-tile">
         <div class="ms-empty-top">
           <div class="ms-empty-left">
             <div class="ms-empty-icon">+</div>
@@ -2767,7 +2769,7 @@ export function renderLandingPageHtml(): string {
             <a id="level2-docs-link" href="https://modelscript.org/languages/" target="_blank" rel="noopener" class="ms-nav-link">
               Language Specification Docs &nearr;
             </a>
-            <a id="level2-empty-link" href="/vscode/workbench/#memfs:empty" class="ms-cta-btn">
+            <a id="level2-empty-link" href="${workbenchBase}#memfs:empty" class="ms-cta-btn">
               + Empty Workspace
             </a>
           </div>
@@ -2796,6 +2798,7 @@ export function renderLandingPageHtml(): string {
   <script>
     (function() {
       var CATALOG = ${catalogPayload};
+      var WORKBENCH_BASE = ${JSON.stringify(workbenchBase)};
       var activeGroup = 'all';
       var searchQuery = '';
 
@@ -2857,7 +2860,7 @@ export function renderLandingPageHtml(): string {
         var val = input.value.trim();
         if (!val) val = 'modelscript/modelscript';
         val = val.replace(/^https?:\\/\\//, '').replace(/^github\\.com\\//, '');
-        window.location.href = '/vscode/workbench/#' + val;
+        window.location.href = WORKBENCH_BASE + '#' + val;
       };
 
       function escapeHtml(str) {
@@ -3000,7 +3003,7 @@ export function renderLandingPageHtml(): string {
         if (extEl) extEl.textContent = lang.ext;
         if (sumEl) sumEl.textContent = lang.summary;
         if (docsEl) docsEl.setAttribute('href', lang.docsUrl);
-        if (emptyEl) emptyEl.setAttribute('href', '/vscode/workbench/#memfs:empty?stdlib=' + encodeURIComponent(lang.id));
+        if (emptyEl) emptyEl.setAttribute('href', WORKBENCH_BASE + '#memfs:empty?stdlib=' + encodeURIComponent(lang.id));
 
         var examples = getExamplesForLanguage(lang.id);
         if (exCountEl) {
@@ -3020,7 +3023,7 @@ export function renderLandingPageHtml(): string {
               capsHtml += '<span class="ms-cap-pill">&check; ' + escapeHtml(ex.capabilities[c]) + '</span>';
             }
             html +=
-              '<a href="/vscode/workbench/#memfs:' + escapeHtml(ex.id) + '" class="ms-tile" data-example-id="' + escapeHtml(ex.id) + '">' +
+              '<a href="' + escapeHtml(WORKBENCH_BASE) + '#memfs:' + escapeHtml(ex.id) + '" class="ms-tile" data-example-id="' + escapeHtml(ex.id) + '">' +
                 '<div>' +
                   '<div class="ms-tile-top">' +
                     '<span class="ms-tile-badge tone-' + escapeHtml(ex.tone) + '">' + escapeHtml(ex.badge) + '</span>' +

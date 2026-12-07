@@ -25,6 +25,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 function byteToLineCol(text: string, byteOffset: number): { line: number; col: number } {
   const slice = text.slice(0, Math.max(0, byteOffset));
@@ -112,8 +113,10 @@ export const SysMLExportCommand: CommandModule<{}, SysMLExportArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -199,8 +202,10 @@ const SysMLImportCommand: CommandModule<{}, SysMLImportArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -208,8 +213,11 @@ const SysMLImportCommand: CommandModule<{}, SysMLImportArgs> = {
       JSON.parse(content);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`\x1b[31mError:\x1b[0m Failed to parse '${args.file}' as valid JSON-LD: ${msg}`);
-      process.exit(1);
+      throw new CliError(`Error: Failed to parse '${args.file}' as valid JSON-LD: ${msg}`, {
+        exitCode: 1,
+        code: "INVALID_JSON",
+        cause: err,
+      });
     }
 
     console.log(`\x1b[1m[SysML v2]\x1b[0m Importing OMG Interchange document ${args.file}...`);
@@ -392,7 +400,7 @@ export const SysMLCheckCommand: CommandModule<{}, SysMLCheckArgs> = {
       console.log(`\nFound ${errors} error(s) and ${warnings} warning(s).\n`);
 
       if (errors > 0 || (args.strict && warnings > 0)) {
-        process.exit(1);
+        process.exitCode = 1;
       }
     }
   },
@@ -424,8 +432,10 @@ export const SysMLInfoCommand: CommandModule<{}, SysMLInfoArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const content = fs.readFileSync(filePath, "utf-8");
@@ -553,8 +563,10 @@ const SysMLSyncPullCommand: CommandModule<{}, SysMLSyncPullArgs> = {
     let result;
     if (args.target === "twc") {
       if (!args.resource) {
-        console.error(`\x1b[31mError:\x1b[0m --resource <resourceId> is required for Teamwork Cloud`);
-        process.exit(1);
+        throw new CliError("Error: --resource <resourceId> is required for Teamwork Cloud", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       result = await SysML2EnterpriseSyncGateway.pullFromTwc({
         baseUrl: args.url,
@@ -564,8 +576,10 @@ const SysMLSyncPullCommand: CommandModule<{}, SysMLSyncPullArgs> = {
       });
     } else {
       if (!args.org || !args.resource) {
-        console.error(`\x1b[31mError:\x1b[0m --org <orgId> and --resource <projectId> are required for OpenMBEE MMS`);
-        process.exit(1);
+        throw new CliError("Error: --org <orgId> and --resource <projectId> are required for OpenMBEE MMS", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       result = await SysML2EnterpriseSyncGateway.pullFromMms({
         baseUrl: args.url,
@@ -656,8 +670,10 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args.file);
     if (!fs.existsSync(filePath)) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const content = fs.readFileSync(filePath, "utf-8");
 
@@ -666,8 +682,10 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
     try {
       if (args.target === "twc") {
         if (!args.resource) {
-          console.error(`\x1b[31mError:\x1b[0m --resource <resourceId> is required for Teamwork Cloud`);
-          process.exit(1);
+          throw new CliError("Error: --resource <resourceId> is required for Teamwork Cloud", {
+            exitCode: 1,
+            code: "INVALID_ARGUMENTS",
+          });
         }
         result = await SysML2EnterpriseSyncGateway.pushToTwc(
           {
@@ -684,8 +702,10 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
         );
       } else {
         if (!args.org || !args.resource) {
-          console.error(`\x1b[31mError:\x1b[0m --org <orgId> and --resource <projectId> are required for OpenMBEE MMS`);
-          process.exit(1);
+          throw new CliError("Error: --org <orgId> and --resource <projectId> are required for OpenMBEE MMS", {
+            exitCode: 1,
+            code: "INVALID_ARGUMENTS",
+          });
         }
         result = await SysML2EnterpriseSyncGateway.pushToMms(
           {
@@ -707,9 +727,13 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
         `\x1b[32m✔ Successfully committed revision\x1b[0m '${result.newRevision}' (${result.elementsCommitted} elements: +${result.diffSummary.added} ~${result.diffSummary.modified} -${result.diffSummary.deleted})`,
       );
     } catch (err: unknown) {
+      if (err instanceof CliError) throw err;
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`\x1b[31mCommit Error:\x1b[0m ${msg}`);
-      process.exit(1);
+      throw new CliError(`Commit Error: ${msg}`, {
+        exitCode: 1,
+        code: "SYNC_PUSH_FAILED",
+        cause: err,
+      });
     }
   },
 };
@@ -803,8 +827,10 @@ const SysMLEvalCommand: CommandModule<{}, SysMLEvalArgs> = {
   handler: async (args) => {
     const { qdb, missingFiles } = await buildWorkspaceForSysmlFiles(args.files);
     if (missingFiles.length > 0) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${missingFiles[0]}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const evaluator = new SysML2ModelEvaluator(qdb);
     const fmtOpts = { style: args["number-format"] };
@@ -934,8 +960,10 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
   handler: async (args) => {
     const { qdb, sourceTexts, missingFiles } = await buildWorkspaceForSysmlFiles(args.files);
     if (missingFiles.length > 0) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${missingFiles[0]}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const useZ3 = args.z3 !== undefined;
@@ -963,16 +991,21 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
     if (args["stl-trace"]) {
       const tracePath = path.resolve(process.cwd(), args["stl-trace"]);
       if (!fs.existsSync(tracePath)) {
-        console.error(`\x1b[31mError:\x1b[0m STL trace file not found: ${tracePath}`);
-        process.exit(1);
+        throw new CliError(`Error: STL trace file not found: ${tracePath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
       let traceData: unknown;
       try {
         traceData = JSON.parse(fs.readFileSync(tracePath, "utf-8"));
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error(`\x1b[31mError:\x1b[0m invalid JSON in STL trace file '${tracePath}': ${msg}`);
-        process.exit(1);
+        throw new CliError(`Error: invalid JSON in STL trace file '${tracePath}': ${msg}`, {
+          exitCode: 1,
+          code: "INVALID_JSON",
+          cause: err,
+        });
       }
       if (
         !traceData ||
@@ -983,17 +1016,20 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
         (traceData as { signals?: unknown }).signals === null ||
         Array.isArray((traceData as { signals?: unknown }).signals)
       ) {
-        console.error(
-          `\x1b[31mError:\x1b[0m STL trace file '${tracePath}' must contain { times: number[], signals: Record<string, number[]> }`,
+        throw new CliError(
+          `Error: STL trace file '${tracePath}' must contain { times: number[], signals: Record<string, number[]> }`,
+          { exitCode: 1, code: "INVALID_STL_TRACE" },
         );
-        process.exit(1);
       }
       try {
         stlReport = evaluateSysmlRequirementsAsStl(qdb, traceData as SysmlStlTrajectoryInput);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error(`\x1b[31mSTL Evaluation Error:\x1b[0m ${msg}`);
-        process.exit(1);
+        throw new CliError(`STL Evaluation Error: ${msg}`, {
+          exitCode: 1,
+          code: "STL_EVALUATION_ERROR",
+          cause: err,
+        });
       }
     }
 
@@ -1192,7 +1228,7 @@ const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
     }
 
     if (report.violatedCount > 0 || (stlReport && stlReport.violatedCount > 0)) {
-      process.exit(1);
+      process.exitCode = 1;
     }
   },
 };
@@ -1236,8 +1272,10 @@ const SysMLQueryCommand: CommandModule<{}, SysMLQueryArgs> = {
   handler: async (args) => {
     const { qdb, missingFiles } = await buildWorkspaceForSysmlFiles(args.files);
     if (missingFiles.length > 0) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${missingFiles[0]}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const evaluator = new SysML2ModelEvaluator(qdb);
     const report = evaluator.evaluateExpressionReport(args.expr);
@@ -1302,8 +1340,10 @@ const SysMLRenderCommand: CommandModule<{}, SysMLRenderArgs> = {
   handler: async (args) => {
     const { unified, sourceTexts, missingFiles } = await buildWorkspaceForSysmlFiles([args.file]);
     if (missingFiles.length > 0) {
-      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${missingFiles[0]}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     const docUri = Array.from(sourceTexts.keys())[0] ?? `file://${path.resolve(process.cwd(), args.file)}`;
     const diagram = buildSysML2DiagramData(

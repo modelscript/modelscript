@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { logger } from "../util/logger.js";
 import type { StepSvgPreviewResult } from "./artifact-preprocessor/cad-step-renderer.js";
 import { preprocessStepArtifact, renderStepIsometricSvg } from "./artifact-preprocessor/cad-step-renderer.js";
 import {
@@ -150,7 +151,7 @@ export async function pregenerateServerSvgThumbnail(
   try {
     content = fs.readFileSync(safeFilePath, "utf-8");
   } catch (err) {
-    console.warn("[ArtifactPreprocessor] Failed to read file:", safeFilePath, err);
+    logger.warn("[ArtifactPreprocessor] Failed to read file", { safeFilePath, error: err });
     return result;
   }
 
@@ -174,7 +175,7 @@ export async function pregenerateServerSvgThumbnail(
       result = dispatched;
     }
   } catch (err) {
-    console.warn("[ArtifactPreprocessor] Pre-processing failed:", viewType, originalFilename, err);
+    logger.warn("[ArtifactPreprocessor] Pre-processing failed", { viewType, originalFilename, error: err });
   }
 
   // Universal Stage 4 fallback: If no diagram/simulation SVG was produced for a code/model artifact, generate the code editor thumbnail
@@ -217,7 +218,7 @@ export async function pregenerateServerSvgThumbnail(
         result.thumbnailUrl = `/api/v1/storage/uploads/${thumbFilename}`;
       }
     } catch (saveErr) {
-      console.warn("[ArtifactPreprocessor] Failed to save SVG thumbnail:", originalFilename, saveErr);
+      logger.warn("[ArtifactPreprocessor] Failed to save SVG thumbnail", { originalFilename, error: saveErr });
     }
   }
 

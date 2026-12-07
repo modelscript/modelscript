@@ -1,0 +1,11 @@
+{
+  "id": "modelica-06-pulsatile-cardio-respiratory",
+  "lang": "modelica",
+  "subFormats": ["mo"],
+  "difficulty": 3,
+  "title": "Pulsatile Suga-Sagawa Heart & Tidal Lung Mechanics",
+  "description": "Whole-body pulsatile Modelica model coupling time-varying left-ventricular elastance (FMA:7088), diode heart valves, Windkessel aorta (FMA:3734), and tidal lung mechanics (FMA:7195).",
+  "category": "Biomedical & Physiological Systems",
+  "tags": ["modelica", "anatomy", "cardiovascular", "respiratory", "windkessel", "fma"],
+  "activeFile": "PulsatileCardioRespiratory.mo"
+}

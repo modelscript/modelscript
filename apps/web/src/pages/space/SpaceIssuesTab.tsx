@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -16,11 +17,13 @@ import {
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
+import { api } from "../../api/client.js";
 import type { SpaceDetailResponse, SpaceIssueCommentRecord, SpaceIssueRecord } from "../../api/spaces.js";
 import {
   addSpaceIssueComment,
   createSpaceIssue,
   getSpaceIssueDetail,
+  getSpaceIssues,
   syncSpaceJiraIssues,
   updateSpaceIssue,
 } from "../../api/spaces.js";
@@ -99,6 +102,17 @@ const IssueSectionHeader = styled.div`
   flex-wrap: wrap;
 `;
 
+type SpaceIssueWithProvenance = SpaceIssueRecord & {
+  sourceType?: string | null | undefined;
+  sourceRefId?: string | null | undefined;
+  sourceUrl?: string | null | undefined;
+  sourceExcerpt?: string | null | undefined;
+  source_type?: string | null | undefined;
+  source_ref_id?: string | null | undefined;
+  source_url?: string | null | undefined;
+  source_excerpt?: string | null | undefined;
+};
+
 export interface SpaceIssuesTabProps {
   detail: SpaceDetailResponse | null;
   viewerState: {
@@ -132,13 +146,14 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
 
   // Detailed issue with comments
   const [activeIssueDetail, setActiveIssueDetail] = useState<
-    (SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] }) | null
+    (SpaceIssueWithProvenance & { comments: SpaceIssueCommentRecord[] }) | null
   >(null);
-  const [_loadingIssueDetail, setLoadingIssueDetail] = useState(false);
+  const [loadingIssueDetail, setLoadingIssueDetail] = useState(false);
 
-  // New Comment state
+  // New Comment & Overlay Patch state
   const [commentInput, setCommentInput] = useState("");
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [creatingOverlayPatch, setCreatingOverlayPatch] = useState(false);
 
   // New Issue Modal state
   const [showNewIssueModal, setShowNewIssueModal] = useState(false);
@@ -162,8 +177,41 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
   const [jiraCustomField, setJiraCustomField] = useState(String(savedJira["modelCustomField"] ?? ""));
   const [isSyncingJira, setIsSyncingJira] = useState(false);
 
-  const issuesList = useMemo(() => detail?.issues || [], [detail?.issues]);
+  const ISSUES_PAGE_SIZE = 25;
+  const [appendedIssues, setAppendedIssues] = useState<SpaceIssueWithProvenance[]>([]);
+  const [hasMoreIssues, setHasMoreIssues] = useState<boolean>(() => (detail?.issues?.length ?? 0) >= ISSUES_PAGE_SIZE);
+  const [loadingMoreIssues, setLoadingMoreIssues] = useState(false);
+
+  const detailSpaceId = detail?.space?.id;
+  useEffect(() => {
+    setAppendedIssues([]);
+    setHasMoreIssues((detail?.issues?.length ?? 0) >= ISSUES_PAGE_SIZE);
+  }, [detailSpaceId]);
+
+  const issuesList = useMemo(() => {
+    const base = (detail?.issues || []) as SpaceIssueWithProvenance[];
+    if (appendedIssues.length === 0) return base;
+    const seen = new Set(base.map((i) => i.id));
+    return [...base, ...appendedIssues.filter((i) => !seen.has(i.id))];
+  }, [detail?.issues, appendedIssues]);
   const ecosList = detail?.ecos || [];
+
+  const allowPublicIssues =
+    detail?.space?.visibility === "public" &&
+    (detail?.space?.settings as Record<string, unknown> | undefined)?.["allowPublicIssues"] !== false;
+  const canCreateIssue = viewerState.canWrite || (Boolean(_user) && allowPublicIssues);
+
+  useEffect(() => {
+    if (!showNewIssueModal && !showJiraModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowNewIssueModal(false);
+        setShowJiraModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showNewIssueModal, showJiraModal]);
 
   // Metrics
   const totalIssues = issuesList.length;
@@ -249,6 +297,27 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
     setSearchParams(nextParams);
   };
 
+  const handleLoadMoreIssues = async () => {
+    if (!detail || loadingMoreIssues) return;
+    setLoadingMoreIssues(true);
+    try {
+      const nextPage = await getSpaceIssues(detail.space.owner_namespace, detail.space.slug, {
+        limit: ISSUES_PAGE_SIZE,
+        offset: issuesList.length,
+      });
+      setAppendedIssues((prev) => {
+        const existingIds = new Set([...(detail.issues || []).map((i) => i.id), ...prev.map((i) => i.id)]);
+        const fresh = (nextPage as SpaceIssueWithProvenance[]).filter((i) => !existingIds.has(i.id));
+        return [...prev, ...fresh];
+      });
+      setHasMoreIssues(nextPage.length >= ISSUES_PAGE_SIZE);
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to load more issues"));
+    } finally {
+      setLoadingMoreIssues(false);
+    }
+  };
+
   const handleCreateIssue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newIssueTitle.trim() || !detail) return;
@@ -285,7 +354,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
     e.preventDefault();
     if (!detail) return;
     const effectiveBaseUrl = jiraBaseUrl.trim() || String(savedJira["baseUrl"] ?? savedJira["jiraBaseUrl"] ?? "");
-    const effectiveToken = jiraApiToken.trim() || String(savedJira["apiToken"] ?? "");
+    const effectiveToken = jiraApiToken.trim();
     if (!effectiveBaseUrl || !effectiveToken) return;
 
     try {
@@ -346,6 +415,48 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
     } finally {
       setSubmittingComment(false);
     }
+  };
+
+  const handleCreateOverlayPatch = async () => {
+    if (!activeIssueDetail || !detail || !viewerState.canWrite || creatingOverlayPatch) return;
+    try {
+      setCreatingOverlayPatch(true);
+      await api.post(
+        `/spaces/${encodeURIComponent(detail.space.owner_namespace)}/${encodeURIComponent(detail.space.slug)}/issues/${encodeURIComponent(activeIssueDetail.id)}/create-overlay-patch`,
+        {},
+      );
+      const refreshed = await getSpaceIssueDetail(
+        detail.space.owner_namespace,
+        detail.space.slug,
+        activeIssueDetail.id,
+      );
+      setActiveIssueDetail(refreshed as SpaceIssueWithProvenance & { comments: SpaceIssueCommentRecord[] });
+      toast.success("Created dataset overlay patch from issue");
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to create dataset overlay patch"));
+    } finally {
+      setCreatingOverlayPatch(false);
+    }
+  };
+
+  const getSourceProvenanceBadge = (issue: SpaceIssueWithProvenance) => {
+    const sourceType = (issue.sourceType ?? issue.source_type ?? "").trim();
+    if (!sourceType || sourceType === "manual") return null;
+    const sourceUrl = issue.sourceUrl ?? issue.source_url ?? null;
+    const sourceExcerpt = issue.sourceExcerpt ?? issue.source_excerpt ?? null;
+    const labelMap: Record<string, string> = {
+      wiki: "Wiki",
+      transclusion: "Transclusion",
+      post: "Post",
+      chat: "Chat",
+      rlvr_failure: "RLVR",
+    };
+    return {
+      sourceType,
+      label: labelMap[sourceType] ?? sourceType,
+      sourceUrl,
+      sourceExcerpt,
+    };
   };
 
   const getSeverityBadge = (severity: SpaceIssueRecord["severity"]) => {
@@ -441,55 +552,59 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
               </div>
 
               {/* Action Buttons: Sync Jira & New Issue */}
-              {viewerState.canWrite && (
+              {(viewerState.canWrite || canCreateIssue) && (
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowJiraModal(true)}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "6px 14px",
-                      borderRadius: "6px",
-                      border: "1px solid var(--color-border-default)",
-                      background: "var(--color-canvas-subtle)",
-                      color: "var(--color-fg-default)",
-                      fontSize: "13px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                    title="Pull and synchronize tickets from Atlassian Jira into this space"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#0052cc">
-                      <path d="M11.53 2c0 2.4 1.97 4.35 4.39 4.35h1.78v1.74c0 2.4 1.97 4.35 4.39 4.35V2h-10.56zm-4.39 4.35c0 2.4 1.97 4.35 4.39 4.35h1.78v1.74c0 2.4 1.97 4.35 4.39 4.35V6.35H7.14zm-4.39 4.35c0 2.4 1.97 4.35 4.39 4.35h1.78v1.74c0 2.4 1.97 4.35 4.39 4.35V10.7H2.75z" />
-                    </svg>
-                    <span>Sync Jira</span>
-                  </button>
+                  {viewerState.canWrite && (
+                    <button
+                      type="button"
+                      onClick={() => setShowJiraModal(true)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "6px 14px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--color-border-default)",
+                        background: "var(--color-canvas-subtle)",
+                        color: "var(--color-fg-default)",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                      title="Pull and synchronize tickets from Atlassian Jira into this space"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="#0052cc">
+                        <path d="M11.53 2c0 2.4 1.97 4.35 4.39 4.35h1.78v1.74c0 2.4 1.97 4.35 4.39 4.35V2h-10.56zm-4.39 4.35c0 2.4 1.97 4.35 4.39 4.35h1.78v1.74c0 2.4 1.97 4.35 4.39 4.35V6.35H7.14zm-4.39 4.35c0 2.4 1.97 4.35 4.39 4.35h1.78v1.74c0 2.4 1.97 4.35 4.39 4.35V10.7H2.75z" />
+                      </svg>
+                      <span>Sync Jira</span>
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => setShowNewIssueModal(true)}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "6px 16px",
-                      borderRadius: "6px",
-                      border: "1px solid rgba(27, 31, 36, 0.15)",
-                      background: "#1f883d",
-                      color: "#ffffff",
-                      fontSize: "13px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      boxShadow: "0 1px 0 rgba(27, 31, 36, 0.1)",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <PlusIcon size={14} />
-                    <span>New issue</span>
-                  </button>
+                  {canCreateIssue && (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewIssueModal(true)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "6px 16px",
+                        borderRadius: "6px",
+                        border: "1px solid rgba(27, 31, 36, 0.15)",
+                        background: "#1f883d",
+                        color: "#ffffff",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        boxShadow: "0 1px 0 rgba(27, 31, 36, 0.1)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <PlusIcon size={14} />
+                      <span>New issue</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -646,7 +761,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                         : "No issues match the active filter or search term."}
                     </p>
                   </div>
-                  {viewerState.canWrite && (
+                  {canCreateIssue && (
                     <button
                       type="button"
                       onClick={() => setShowNewIssueModal(true)}
@@ -670,6 +785,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                 <div>
                   {filteredIssues.map((issue) => {
                     const severityBadge = getSeverityBadge(issue.severity);
+                    const provenanceBadge = getSourceProvenanceBadge(issue);
                     const isOpen = issue.status === "open";
                     const linkedPr = issue.linked_pr_number
                       ? ecosList.find((e) => e.eco_number === issue.linked_pr_number)
@@ -710,6 +826,26 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                               >
                                 {severityBadge.icon} {severityBadge.label}
                               </span>
+
+                              {provenanceBadge && (
+                                <span
+                                  data-testid={`issue-provenance-badge-${provenanceBadge.sourceType}`}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    padding: "1px 7px",
+                                    borderRadius: "2em",
+                                    background: "var(--color-accent-subtle, rgba(9, 105, 218, 0.1))",
+                                    color: "var(--ms-accent, var(--color-accent-fg))",
+                                    border: "1px solid var(--color-accent-muted, rgba(9, 105, 218, 0.25))",
+                                  }}
+                                >
+                                  <span>{provenanceBadge.label}</span>
+                                </span>
+                              )}
 
                               {linkedPr && (
                                 <span
@@ -812,6 +948,35 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                       </IssueTableRow>
                     );
                   })}
+                  {hasMoreIssues && (
+                    <div
+                      style={{
+                        padding: "12px 18px",
+                        borderTop: "1px solid var(--color-border-default)",
+                        background: "var(--color-canvas-subtle)",
+                        display: "flex",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadMoreIssues()}
+                        disabled={loadingMoreIssues}
+                        style={{
+                          padding: "6px 16px",
+                          borderRadius: "6px",
+                          border: "1px solid var(--color-border-default)",
+                          background: "var(--color-canvas-default)",
+                          color: "var(--color-fg-default)",
+                          fontSize: "13px",
+                          fontWeight: 600,
+                          cursor: loadingMoreIssues ? "wait" : "pointer",
+                        }}
+                      >
+                        {loadingMoreIssues ? "Loading..." : "Load more issues"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -821,11 +986,28 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
         {/* ═══════════════════════════════════════════════════════════════════════
             MODE 2: Dedicated Issue Conversation Detail View
            ═══════════════════════════════════════════════════════════════════════ */}
+        {viewMode === "detail" && loadingIssueDetail && !activeIssueDetail && (
+          <div
+            style={{
+              padding: "48px 24px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "12px",
+            }}
+          >
+            <Spinner size="medium" srText="Loading issue details..." />
+            <span style={{ fontSize: "13px", color: "var(--color-fg-muted)" }}>Loading issue details...</span>
+          </div>
+        )}
+
         {viewMode === "detail" &&
           activeIssueDetail &&
           (() => {
             const isOpen = activeIssueDetail.status === "open";
             const severityBadge = getSeverityBadge(activeIssueDetail.severity);
+            const provenanceBadge = getSourceProvenanceBadge(activeIssueDetail);
             const linkedPr = activeIssueDetail.linked_pr_number
               ? ecosList.find((e) => e.eco_number === activeIssueDetail.linked_pr_number)
               : null;
@@ -920,8 +1102,109 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                     >
                       {severityBadge.icon} {severityBadge.label}
                     </span>
+
+                    {provenanceBadge && (
+                      <span
+                        data-testid={`issue-detail-provenance-${provenanceBadge.sourceType}`}
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: "2em",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          background: "var(--color-accent-subtle, rgba(9, 105, 218, 0.1))",
+                          color: "var(--ms-accent, var(--color-accent-fg))",
+                          border: "1px solid var(--color-accent-muted, rgba(9, 105, 218, 0.25))",
+                        }}
+                      >
+                        Source: {provenanceBadge.label}
+                      </span>
+                    )}
+
+                    {loadingIssueDetail && <Spinner size="small" srText="Refreshing issue details..." />}
                   </div>
                 </div>
+
+                {/* Source Provenance Banner */}
+                {provenanceBadge && (
+                  <div
+                    data-testid="issue-source-provenance-banner"
+                    style={{
+                      padding: "12px 16px",
+                      borderRadius: "6px",
+                      background: "var(--color-canvas-subtle)",
+                      border: "1px solid var(--color-border-default)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--color-fg-default)" }}>
+                        Escalated from {provenanceBadge.label}
+                      </span>
+                      {provenanceBadge.sourceUrl &&
+                        (provenanceBadge.sourceUrl.startsWith("/") ? (
+                          <Link
+                            to={provenanceBadge.sourceUrl}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              fontSize: "12.5px",
+                              fontWeight: 600,
+                              color: "var(--ms-accent, var(--color-accent-fg))",
+                              textDecoration: "none",
+                            }}
+                          >
+                            <span>View Source</span>
+                            <LinkExternalIcon size={12} />
+                          </Link>
+                        ) : (
+                          <a
+                            href={provenanceBadge.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              fontSize: "12.5px",
+                              fontWeight: 600,
+                              color: "var(--ms-accent, var(--color-accent-fg))",
+                              textDecoration: "none",
+                            }}
+                          >
+                            <span>View Source</span>
+                            <LinkExternalIcon size={12} />
+                          </a>
+                        ))}
+                    </div>
+                    {provenanceBadge.sourceExcerpt && (
+                      <blockquote
+                        style={{
+                          margin: 0,
+                          padding: "8px 12px",
+                          borderLeft: "3px solid var(--ms-accent, var(--color-accent-emphasis))",
+                          background: "var(--color-canvas-default)",
+                          color: "var(--color-fg-muted)",
+                          fontSize: "12.5px",
+                          lineHeight: 1.5,
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
+                        {provenanceBadge.sourceExcerpt}
+                      </blockquote>
+                    )}
+                  </div>
+                )}
 
                 {/* Jira External Sync HUD */}
                 {activeIssueDetail.external_source === "jira" && (
@@ -1318,6 +1601,27 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                           <span>• Traceable to SysML</span>
                           <span>• Verifiable by CVODE</span>
                         </div>
+                        {viewerState.canWrite && (
+                          <button
+                            type="button"
+                            disabled={creatingOverlayPatch}
+                            onClick={() => void handleCreateOverlayPatch()}
+                            style={{
+                              marginTop: "12px",
+                              width: "100%",
+                              padding: "7px 12px",
+                              borderRadius: "6px",
+                              border: "1px solid var(--color-border-default)",
+                              background: "var(--color-canvas-subtle)",
+                              color: "var(--color-fg-default)",
+                              fontSize: "12.5px",
+                              fontWeight: 600,
+                              cursor: creatingOverlayPatch ? "not-allowed" : "pointer",
+                            }}
+                          >
+                            {creatingOverlayPatch ? "Creating Overlay Patch..." : "Create Dataset Overlay Patch"}
+                          </button>
+                        )}
                       </div>
                     </IssueSectionCard>
                   </div>
@@ -1330,6 +1634,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
       {/* ── Modal: Create New Issue ── */}
       {showNewIssueModal && (
         <div
+          onClick={() => setShowNewIssueModal(false)}
           style={{
             position: "fixed",
             top: 0,
@@ -1346,6 +1651,10 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="New Issue / Problem Report"
+            onClick={(e) => e.stopPropagation()}
             style={{
               width: "100%",
               maxWidth: "580px",
@@ -1586,6 +1895,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
          ═══════════════════════════════════════════════════════════════════════ */}
       {showJiraModal && (
         <div
+          onClick={() => setShowJiraModal(false)}
           style={{
             position: "fixed",
             top: 0,
@@ -1602,6 +1912,10 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Sync Atlassian Jira Tickets"
+            onClick={(e) => e.stopPropagation()}
             style={{
               width: "100%",
               maxWidth: "580px",
@@ -1723,11 +2037,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                   </label>
                   <input
                     type="password"
-                    placeholder={
-                      savedJira["apiToken"]
-                        ? "•••••••••••••••• (using saved token from Space Settings)"
-                        : "Atlassian API token / PAT"
-                    }
+                    placeholder="Atlassian API token / PAT (transient per sync)"
                     value={jiraApiToken}
                     onChange={(e) => setJiraApiToken(e.target.value)}
                     style={{
@@ -1868,7 +2178,7 @@ export const SpaceIssuesTab: React.FC<SpaceIssuesTabProps> = ({
                   disabled={
                     isSyncingJira ||
                     (!jiraBaseUrl.trim() && !savedJira["baseUrl"] && !savedJira["jiraBaseUrl"]) ||
-                    (!jiraApiToken.trim() && !savedJira["apiToken"])
+                    !jiraApiToken.trim()
                   }
                   style={{
                     padding: "7px 18px",

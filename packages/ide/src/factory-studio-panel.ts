@@ -6,6 +6,7 @@ import {
   type FactoryFloorplanSvgInput,
   type UtilizationGanttEntry,
 } from "@modelscript/diagram";
+import { getNonce } from "./utils/nonce.js";
 
 export interface FactoryAnimationKeyframe {
   readonly timeSec: number;
@@ -763,6 +764,7 @@ function buildViewportScript(): string {
  * embedded Utilization Gantt SVG, and a bottleneck & station utilization table.
  */
 export function renderFactoryStudioPanelHtml(input: FactoryStudioPanelInput): string {
+  const nonce = getNonce();
   const theme = input.theme === "light" ? "light" : "dark";
   const floorplanSvg = buildFactoryFloorplanSvg({
     ...input.floorplan,
@@ -811,7 +813,7 @@ export function renderFactoryStudioPanelHtml(input: FactoryStudioPanelInput): st
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(input.factoryId)} — Factory Twin Studio</title>
   <style>
@@ -1153,7 +1155,7 @@ export function renderFactoryStudioPanelHtml(input: FactoryStudioPanelInput): st
   </section>${usdaSection}
 
   <script id="factory-3d-data" type="application/json">${serializeSafeJson(scenePayload)}</script>
-  <script>${buildViewportScript()}</script>
+  <script nonce="${nonce}">${buildViewportScript()}</script>
 </body>
 </html>`;
 }

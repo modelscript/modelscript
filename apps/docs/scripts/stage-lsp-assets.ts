@@ -9,6 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { stageAnatomyAtlasAssets } from "../../../scripts/fetch-anatomy-atlas.js";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
 import { stageSlmDatasets } from "./stage-slm-datasets.js";
 
@@ -304,14 +305,20 @@ const examplesJsonPath = path.join(docsRoot, "docs", ".vitepress", "theme", "dat
 const examplesOutDir = stageToDist
   ? path.join(docsRoot, "docs", ".vitepress", "dist", "data", "examples")
   : publicExamplesDir;
+
+function escapePreviewHtml(str: string): string {
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 if (fs.existsSync(examplesJsonPath)) {
   const srcStat = fs.statSync(examplesJsonPath);
   const stampPath = path.join(examplesOutDir, ".stamp");
-  const expectedStamp = `v2:${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
+  const expectedStamp = `v3:${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
   const currentStamp = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf-8").trim() : "";
   if (currentStamp !== expectedStamp) {
     fs.mkdirSync(examplesOutDir, { recursive: true });
     const examples = JSON.parse(fs.readFileSync(examplesJsonPath, "utf-8")) as Array<Record<string, unknown>>;
+    const codePreviews: Record<string, { filename: string; lines: string[] }> = {};
     for (const ex of examples) {
       if (!ex?.slug || typeof ex.slug !== "string") continue;
       fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.json`), JSON.stringify(ex), "utf-8");
@@ -329,7 +336,28 @@ if (fs.existsSync(examplesJsonPath)) {
         companionFiles: ex.companionFiles,
       };
       fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.live.json`), JSON.stringify(livePayload), "utf-8");
+
+      if (typeof ex.svgDark === "string" && ex.svgDark.trim()) {
+        fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.dark.svg`), ex.svgDark, "utf-8");
+      }
+      if (typeof ex.svgLight === "string" && ex.svgLight.trim()) {
+        fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.light.svg`), ex.svgLight, "utf-8");
+      }
+
+      const filename = typeof ex.filename === "string" ? ex.filename : "";
+      let previewLines: string[];
+      if (Array.isArray(ex.highlightedLines) && ex.highlightedLines.length > 0) {
+        previewLines = ex.highlightedLines.slice(0, 7).map((l) => String(l));
+      } else {
+        const rawCode = typeof ex.code === "string" ? ex.code : "";
+        previewLines = rawCode
+          .split(/\r?\n/)
+          .slice(0, 7)
+          .map((l) => `<span>${escapePreviewHtml(l)}</span>`);
+      }
+      codePreviews[ex.slug] = { filename, lines: previewLines };
     }
+    fs.writeFileSync(path.join(examplesOutDir, "code-previews.json"), JSON.stringify(codePreviews), "utf-8");
     fs.writeFileSync(stampPath, expectedStamp, "utf-8");
     console.log(
       `[stage-lsp-assets] Staged ${examples.length} per-slug language examples in ${path.relative(repoRoot, examplesOutDir)}`,
@@ -339,3 +367,11 @@ if (fs.existsSync(examplesJsonPath)) {
 
 const slmBundlePath = await stageSlmDatasets();
 console.log(`[stage-lsp-assets] Staged SLM starter datasets in ${path.relative(repoRoot, slmBundlePath)}`);
+
+const anatomyStage = await stageAnatomyAtlasAssets({
+  repoRoot,
+  distAssetsDir: stageToDist ? path.join(docsRoot, "docs", ".vitepress", "dist", "assets", "anatomy") : undefined,
+});
+console.log(
+  `[stage-lsp-assets] Staged anatomy GLB atlas in ${path.relative(repoRoot, anatomyStage.outDir)} (${anatomyStage.stagedGlbs} fetched, ${anatomyStage.cachedGlbs} cached)`,
+);

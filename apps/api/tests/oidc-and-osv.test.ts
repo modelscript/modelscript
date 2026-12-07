@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import assert from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,13 +22,15 @@ import {
   registerOsvAdvisory,
   scanPackageVulnerabilities,
 } from "../src/util/osv-scanner.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createZipWithFiles(files: Record<string, string | Buffer>): Buffer {
-  const zip = new AdmZip();
-  for (const [name, content] of Object.entries(files)) {
-    zip.addFile(name, typeof content === "string" ? Buffer.from(content, "utf-8") : content);
-  }
-  return zip.toBuffer();
+async function createZipWithFiles(files: Record<string, string | Buffer>): Promise<Buffer> {
+  return createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({
+      name,
+      data: typeof content === "string" ? Buffer.from(content, "utf-8") : content,
+    })),
+  );
 }
 
 test("Keyless OIDC CI/CD Signing & OSV Vulnerability Database Feed", async (t) => {
@@ -102,7 +103,7 @@ test("Keyless OIDC CI/CD Signing & OSV Vulnerability Database Feed", async (t) =
       actor: "octocat",
     });
 
-    const pkgZip = createZipWithFiles({
+    const pkgZip = await createZipWithFiles({
       "package.json": JSON.stringify({
         name: "@octocat/sensors",
         version: "1.0.0",
@@ -144,7 +145,7 @@ test("Keyless OIDC CI/CD Signing & OSV Vulnerability Database Feed", async (t) =
       workflow: "Hijack Attack",
     });
 
-    const pkgZip = createZipWithFiles({
+    const pkgZip = await createZipWithFiles({
       "package.json": JSON.stringify({
         name: "@octocat/sensors",
         version: "1.0.1",

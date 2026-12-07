@@ -49,27 +49,48 @@ const WarningDot = styled.span`
 
 export const OfflineBanner: React.FC = () => {
   const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" ? !navigator.onLine : false);
+  const [isApiUnreachable, setIsApiUnreachable] = useState(false);
 
   useEffect(() => {
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
+    const handleApiUnreachable = (event: Event) => {
+      const unreachable = Boolean((event as CustomEvent<{ unreachable?: boolean }>).detail?.unreachable);
+      setIsApiUnreachable(unreachable);
+      if (clearTimer) {
+        clearTimeout(clearTimer);
+        clearTimer = null;
+      }
+      if (unreachable) {
+        clearTimer = setTimeout(() => {
+          setIsApiUnreachable(false);
+          clearTimer = null;
+        }, 12_000);
+      }
+    };
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    window.addEventListener("modelscript:api-unreachable", handleApiUnreachable);
 
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("modelscript:api-unreachable", handleApiUnreachable);
+      if (clearTimer) clearTimeout(clearTimer);
     };
   }, []);
 
-  if (!isOffline) return null;
+  if (!isOffline && !isApiUnreachable) return null;
 
   return (
     <BannerContainer role="status" aria-live="polite">
       <WarningDot />
       <CloudOfflineIcon size={14} fill="#d29922" />
-      <span>Offline Mode — Viewing cached models &amp; packages.</span>
+      <span>
+        {isOffline ? "Offline Mode — Viewing cached models & packages." : "API temporarily unreachable — retrying…"}
+      </span>
       <span style={{ color: "var(--color-fg-muted)", display: "inline-flex", alignItems: "center", gap: "3px" }}>
         <ZapIcon size={12} fill="#06b6d4" /> Local WASM active
       </span>

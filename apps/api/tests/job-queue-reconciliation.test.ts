@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { LibraryDatabase } from "../src/database.js";
 import { JobQueue, reconcilePendingJobs } from "../src/jobs.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const stubWorkerScript = path.resolve(__dirname, "fixtures/resilience-workers.cjs");
@@ -29,14 +29,11 @@ describe("JobQueue boot-time reconciliation (reconcilePendingJobs)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    const createZip = (pkgName: string) => {
-      const zip = new AdmZip();
-      zip.addFile("package.mo", Buffer.from(`package ${pkgName}\nend ${pkgName};\n`));
-      return zip.toBuffer();
-    };
+    const createZip = (pkgName: string) =>
+      createZipBuffer([{ name: "package.mo", data: Buffer.from(`package ${pkgName}\nend ${pkgName};\n`) }]);
 
     // 1. Unindexed package release (stored in storage + DB, 0 classes)
-    await storage.store("UnindexedLib", "1.0.0", createZip("UnindexedLib"));
+    await storage.store("UnindexedLib", "1.0.0", await createZip("UnindexedLib"));
     db.saveLibraryRelease({
       libraryName: "UnindexedLib",
       libraryVersion: "1.0.0",
@@ -46,7 +43,7 @@ describe("JobQueue boot-time reconciliation (reconcilePendingJobs)", () => {
     });
 
     // 2. Indexed package release (stored in storage + DB, has indexed class)
-    await storage.store("IndexedLib", "2.0.0", createZip("IndexedLib"));
+    await storage.store("IndexedLib", "2.0.0", await createZip("IndexedLib"));
     db.saveLibraryRelease({
       libraryName: "IndexedLib",
       libraryVersion: "2.0.0",

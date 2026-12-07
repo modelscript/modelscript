@@ -62,6 +62,10 @@
       "types": "./dist/src/schematic-and-eco.d.ts",
       "default": "./dist/src/schematic-and-eco.js"
     },
+    "./kicad-import": {
+      "types": "./dist/src/kicad-import.d.ts",
+      "default": "./dist/src/kicad-import.js"
+    },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {

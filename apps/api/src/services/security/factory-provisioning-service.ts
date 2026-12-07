@@ -3,9 +3,6 @@
 import crypto from "node:crypto";
 
 export type ProvisioningRootAlgorithm = "ed25519" | "ml-dsa-65" | "ml-dsa-87";
-export type DeviceKemAlgorithm = "ml-kem-768" | "ml-kem-1024";
-
-const PERSONALIZATION_HKDF_SALT = Buffer.from("msx-factory-prov-v1", "utf8");
 
 function generateRootKeyPair(algorithm: ProvisioningRootAlgorithm): { publicKey: string; privateKey: string } {
   const encoding = {
@@ -16,52 +13,6 @@ function generateRootKeyPair(algorithm: ProvisioningRootAlgorithm): { publicKey:
     return crypto.generateKeyPairSync("ed25519", encoding);
   }
   return crypto.generateKeyPairSync(algorithm, encoding);
-}
-
-function derivePersonalizationAesKey(sharedKey: Buffer, deviceId: string): Buffer {
-  return Buffer.from(
-    crypto.hkdfSync("sha384", sharedKey, PERSONALIZATION_HKDF_SALT, Buffer.from(deviceId, "utf8"), 32),
-  );
-}
-
-function resolveKemPublicKey(
-  deviceKemPublicKey: string | undefined,
-  devicePublicKey: string,
-): { algorithm: DeviceKemAlgorithm; keyObject: crypto.KeyObject } | null {
-  if (deviceKemPublicKey !== undefined) {
-    const keyObject = crypto.createPublicKey(deviceKemPublicKey);
-    const keyType = String(keyObject.asymmetricKeyType ?? "").toLowerCase();
-    if (keyType !== "ml-kem-768" && keyType !== "ml-kem-1024") {
-      throw new Error(
-        `Unsupported deviceKemPublicKey algorithm '${keyType || "unknown"}'. Expected 'ml-kem-768' or 'ml-kem-1024'.`,
-      );
-    }
-    return { algorithm: keyType, keyObject };
-  }
-
-  try {
-    const keyObject = crypto.createPublicKey(devicePublicKey);
-    const keyType = String(keyObject.asymmetricKeyType ?? "").toLowerCase();
-    if (keyType === "ml-kem-768" || keyType === "ml-kem-1024") {
-      return { algorithm: keyType, keyObject };
-    }
-  } catch {
-    // Non-PEM or non-KEM device public key falls back to legacy personalization wrapping
-  }
-  return null;
-}
-
-/**
- * Generates an ML-KEM-768 or ML-KEM-1024 keypair in SPKI/PKCS#8 PEM format for device personalization.
- */
-export function generateDeviceKemKeyPair(algorithm: DeviceKemAlgorithm = "ml-kem-768"): {
-  publicKey: string;
-  privateKey: string;
-} {
-  return crypto.generateKeyPairSync(algorithm, {
-    publicKeyEncoding: { type: "spki", format: "pem" },
-    privateKeyEncoding: { type: "pkcs8", format: "pem" },
-  });
 }
 
 export interface ProductionBatch {
@@ -90,7 +41,6 @@ export interface ProvisionDeviceParams {
   ateFixtureId: string;
   devicePublicKey: string; // Public key generated in device secure element
   deviceUid: string; // Hardware unique silicon identifier (e.g. 96-bit MCU UID)
-  deviceKemPublicKey?: string | undefined; // Optional ML-KEM-768 or ML-KEM-1024 SPKI PEM for PQC key wrapping
 }
 
 export interface ProvisionedDevice {
@@ -100,6 +50,7 @@ export interface ProvisionedDevice {
   deviceUid: string;
   devicePublicKey: string;
   certificate: string;
+  signedPersonalizationManifest: string;
   provisionedAt: string;
   ateFixtureId: string;
   status: "provisioned" | "activated" | "quarantined";
@@ -110,7 +61,7 @@ export interface ProvisionResult {
   deviceId: string;
   serialNumber: string;
   deviceCertificate: string;
-  encryptedPersonalizationBlob: string;
+  signedPersonalizationManifest: string;
   remainingBatchQuota: number;
 }
 
@@ -226,7 +177,7 @@ export class FactoryProvisioningService {
         deviceId: existing.deviceId,
         serialNumber: existing.serialNumber,
         deviceCertificate: existing.certificate,
-        encryptedPersonalizationBlob: "DUPLICATE_CHIP_REPROVISION_BLOCKED",
+        signedPersonalizationManifest: "DUPLICATE_CHIP_REPROVISION_BLOCKED",
         remainingBatchQuota: batch.authorizedQuota - batch.unitsProvisioned,
       };
     }
@@ -261,41 +212,22 @@ export class FactoryProvisioningService {
       rootPublicKey: this.rootKeyPair.publicKey,
     });
 
-    // Encrypt device-specific personalization secret (e.g., cloud MQTT client keys)
-    const secretPayload = JSON.stringify({
-      provisioningToken: crypto.randomBytes(16).toString("hex"),
+    // Sign public personalization manifest (integrity & authentication only; no confidential payloads)
+    const manifestPayload = JSON.stringify({
+      deviceId,
+      batchId: batch.batchId,
+      sku: batch.sku,
       fleetEndpoint: "https://modelscript.net/telemetry",
+      signatureAlgorithm: this.rootAlgorithm,
+      issuedAt: new Date().toISOString(),
     });
-
-    const kemTarget = resolveKemPublicKey(params.deviceKemPublicKey, params.devicePublicKey);
-    let encryptedBlob: string;
-    if (kemTarget) {
-      const { ciphertext: kemCiphertext, sharedKey } = crypto.encapsulate(kemTarget.keyObject);
-      const aesKey = derivePersonalizationAesKey(sharedKey, deviceId);
-      const iv = crypto.randomBytes(12);
-      const cipher = crypto.createCipheriv("aes-256-gcm", aesKey, iv);
-      const encrypted = Buffer.concat([cipher.update(secretPayload, "utf8"), cipher.final()]);
-      const tag = cipher.getAuthTag();
-      encryptedBlob = JSON.stringify({
-        alg: `${kemTarget.algorithm}+hkdf-sha384+aes-256-gcm`,
-        kemCiphertext: kemCiphertext.toString("base64"),
-        iv: iv.toString("base64"),
-        ciphertext: encrypted.toString("base64"),
-        tag: tag.toString("base64"),
-      });
-    } else {
-      const aesKey = crypto.randomBytes(32);
-      const iv = crypto.randomBytes(12);
-      const cipher = crypto.createCipheriv("aes-256-gcm", aesKey, iv);
-      const encrypted = Buffer.concat([cipher.update(secretPayload, "utf8"), cipher.final()]);
-      const tag = cipher.getAuthTag();
-      encryptedBlob = JSON.stringify({
-        iv: iv.toString("base64"),
-        ciphertext: encrypted.toString("base64"),
-        tag: tag.toString("base64"),
-        wrappedKey: aesKey.toString("base64"), // Legacy fallback when no ML-KEM key is provided
-      });
-    }
+    const manifestSig = crypto.sign(null, Buffer.from(manifestPayload, "utf8"), this.rootKeyPair.privateKey);
+    const signedPersonalizationManifest = JSON.stringify({
+      payload: manifestPayload,
+      signature: manifestSig.toString("base64"),
+      signatureAlgorithm: this.rootAlgorithm,
+      rootPublicKey: this.rootKeyPair.publicKey,
+    });
 
     const provisioned: ProvisionedDevice = {
       deviceId,
@@ -304,6 +236,7 @@ export class FactoryProvisioningService {
       deviceUid: params.deviceUid,
       devicePublicKey: params.devicePublicKey,
       certificate,
+      signedPersonalizationManifest,
       provisionedAt: new Date().toISOString(),
       ateFixtureId: params.ateFixtureId,
       status: "provisioned",
@@ -317,9 +250,40 @@ export class FactoryProvisioningService {
       deviceId,
       serialNumber,
       deviceCertificate: certificate,
-      encryptedPersonalizationBlob: encryptedBlob,
+      signedPersonalizationManifest,
       remainingBatchQuota: batch.authorizedQuota - batch.unitsProvisioned,
     };
+  }
+
+  /**
+   * Verifies a signed personalization manifest against the batch/OEM root public key.
+   */
+  public static verifyPersonalizationManifest(manifestJson: string, expectedRootPublicKey?: string): boolean {
+    try {
+      const parsed = JSON.parse(manifestJson) as {
+        payload?: unknown;
+        signature?: unknown;
+        rootPublicKey?: unknown;
+      };
+      if (
+        typeof parsed.payload !== "string" ||
+        typeof parsed.signature !== "string" ||
+        typeof parsed.rootPublicKey !== "string"
+      ) {
+        return false;
+      }
+      if (expectedRootPublicKey && parsed.rootPublicKey !== expectedRootPublicKey) {
+        return false;
+      }
+      return crypto.verify(
+        null,
+        Buffer.from(parsed.payload, "utf8"),
+        parsed.rootPublicKey,
+        Buffer.from(parsed.signature, "base64"),
+      );
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -376,51 +340,6 @@ export class FactoryProvisioningService {
         error: `Attestation verification exception: ${(err as Error).message}`,
       };
     }
-  }
-
-  /**
-   * Decrypts an ML-KEM wrapped personalization blob on the target device using its KEM private key.
-   */
-  public static decryptPersonalizationBlob(
-    encryptedBlobJson: string,
-    deviceKemPrivateKeyPem: string,
-    deviceId: string,
-  ): string {
-    const parsed = JSON.parse(encryptedBlobJson) as {
-      alg?: unknown;
-      kemCiphertext?: unknown;
-      iv?: unknown;
-      ciphertext?: unknown;
-      tag?: unknown;
-    };
-
-    if (
-      typeof parsed.alg !== "string" ||
-      typeof parsed.kemCiphertext !== "string" ||
-      typeof parsed.iv !== "string" ||
-      typeof parsed.ciphertext !== "string" ||
-      typeof parsed.tag !== "string"
-    ) {
-      throw new Error("Invalid ML-KEM personalization blob structure.");
-    }
-
-    const privateKeyObj = crypto.createPrivateKey(deviceKemPrivateKeyPem);
-    const keyType = String(privateKeyObj.asymmetricKeyType ?? "").toLowerCase();
-    if (keyType !== "ml-kem-768" && keyType !== "ml-kem-1024") {
-      throw new Error(`Unsupported KEM private key algorithm '${keyType || "unknown"}'.`);
-    }
-
-    const expectedAlg = `${keyType}+hkdf-sha384+aes-256-gcm`;
-    if (parsed.alg !== expectedAlg) {
-      throw new Error(`Algorithm mismatch: blob specifies '${parsed.alg}', expected '${expectedAlg}'.`);
-    }
-
-    const sharedKey = crypto.decapsulate(privateKeyObj, Buffer.from(parsed.kemCiphertext, "base64"));
-    const aesKey = derivePersonalizationAesKey(sharedKey, deviceId);
-    const decipher = crypto.createDecipheriv("aes-256-gcm", aesKey, Buffer.from(parsed.iv, "base64"));
-    decipher.setAuthTag(Buffer.from(parsed.tag, "base64"));
-    const decrypted = Buffer.concat([decipher.update(Buffer.from(parsed.ciphertext, "base64")), decipher.final()]);
-    return decrypted.toString("utf8");
   }
 
   /**

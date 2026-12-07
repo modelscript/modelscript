@@ -172,6 +172,7 @@ languages/modelica/testsuite/OpenModelica/flattening/modelica/**/*.h
 # Staged browser LSP & WASM assets for docs showcase
 apps/docs/docs/public/lsp/
 apps/docs/docs/public/assets/docs-editor/
+apps/docs/docs/public/assets/anatomy/
 
 # Generated OpenGraph social preview cards (built during docs build)
 apps/docs/docs/public/og/

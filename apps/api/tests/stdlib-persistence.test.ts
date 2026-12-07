@@ -15,6 +15,7 @@ import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { LibraryStorage } from "../src/storage.js";
 import { seedPrepackagedLibraries } from "../src/util/seed-examples.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
 describe("Standard Library Persistence, Self-Healing & Registry Parity", () => {
   let tmpDir: string;
@@ -118,10 +119,8 @@ describe("Standard Library Persistence, Self-Healing & Registry Parity", () => {
       const zipPath = path.join(libDir, `${lib.version}.zip`);
       if (!fs.existsSync(zipPath)) {
         // Create minimal valid zip
-        const AdmZip = (await import("adm-zip")).default;
-        const zip = new AdmZip();
-        zip.addFile("metadata.json", Buffer.from(fs.readFileSync(metaPath)));
-        zip.writeZip(zipPath);
+        const zipBuf = await createZipBuffer([{ name: "metadata.json", data: Buffer.from(fs.readFileSync(metaPath)) }]);
+        fs.writeFileSync(zipPath, zipBuf);
       }
     }
 

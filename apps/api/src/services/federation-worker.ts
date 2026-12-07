@@ -4,6 +4,7 @@ import dns from "node:dns/promises";
 import type { LibraryDatabase } from "../database.js";
 import { computeFollowersSyncDigest, sendSignedRequest } from "../util/activitypub-crypto.js";
 import { isOfacSanctioned } from "../util/compliance.js";
+import { logger } from "../util/logger.js";
 import { isFederationDisabled } from "../util/tier-presets.js";
 import {
   getDefaultDatasetSigningKeyPair,
@@ -53,7 +54,7 @@ export class FederationWorker {
     if (this.timer || process.env["NODE_ENV"] === "test") return;
     this.timer = setInterval(() => {
       this.processQueue().catch((err) => {
-        console.error("[FederationWorker] Error in processQueue tick:", err);
+        logger.error("[FederationWorker] Error in processQueue tick", { error: err });
       });
     }, intervalMs);
     // Don't prevent Node process from exiting
@@ -352,7 +353,7 @@ export class FederationWorker {
     // Trigger queue processing asynchronously outside of tests
     if (process.env["NODE_ENV"] !== "test") {
       void this.processQueue().catch((err) => {
-        console.error("[FederationWorker] Error processing broadcast queue:", err);
+        logger.error("[FederationWorker] Error processing broadcast queue", { error: err });
       });
     }
     return enqueued;
@@ -513,7 +514,7 @@ export class FederationWorker {
     // Trigger queue processing asynchronously outside of tests (best-effort, non-blocking)
     if (enqueued > 0 && process.env["NODE_ENV"] !== "test") {
       void this.processQueue().catch((err) => {
-        console.error("[FederationWorker] Error processing signed dataset manifest broadcast queue:", err);
+        logger.error("[FederationWorker] Error processing signed dataset manifest broadcast queue", { error: err });
       });
     }
 

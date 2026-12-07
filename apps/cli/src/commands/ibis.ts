@@ -21,6 +21,7 @@ import {
 } from "@modelscript/ibis";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const IbisCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
@@ -121,8 +122,10 @@ export const IbisCommand: CommandModule<Record<string, unknown>, Record<string, 
         }
 
         default:
-          console.error(`[ibis] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[ibis] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

@@ -6,6 +6,7 @@ import type { LibraryDatabase } from "../database.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 export function normalizeSolutionBundleUrl(url: string | null | undefined, slug?: string): string {
@@ -296,7 +297,7 @@ export function solutionsRouter(database: LibraryDatabase): Router {
         }));
         send(200, { solutions });
       } catch (err: unknown) {
-        console.error("[SolutionsRouter] Error:", err);
+        logger.error("[SolutionsRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process solution request") });
       }
     },
@@ -351,7 +352,7 @@ export function solutionsRouter(database: LibraryDatabase): Router {
         }
         send(200, result);
       } catch (err: unknown) {
-        console.error("[SolutionsRouter] Error:", err);
+        logger.error("[SolutionsRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process solution request") });
       }
     },
@@ -398,7 +399,7 @@ export function solutionsRouter(database: LibraryDatabase): Router {
         }));
         send(200, { releases });
       } catch (err: unknown) {
-        console.error("[SolutionsRouter] Error:", err);
+        logger.error("[SolutionsRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process solution request") });
       }
     },
@@ -530,7 +531,7 @@ export function solutionsRouter(database: LibraryDatabase): Router {
           url: `/solutions/${req.user!.username}/${slug}`,
         });
       } catch (err: unknown) {
-        console.error("[SolutionsRouter] Error:", err);
+        logger.error("[SolutionsRouter] Error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to process solution request") });
       }
     },

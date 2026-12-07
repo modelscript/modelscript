@@ -262,6 +262,30 @@ export function createMeAccountAndDataRouter(
         return;
       }
 
+      const rawDefaultPostVisibility =
+        default_post_visibility !== undefined
+          ? default_post_visibility
+          : (body as Record<string, unknown> | undefined)?.["defaultPostVisibility"];
+      let validatedDefaultPostVisibility: "public" | "unlisted" | undefined;
+      if (rawDefaultPostVisibility !== undefined) {
+        if (typeof rawDefaultPostVisibility !== "string") {
+          res.status(400).json({
+            error:
+              "Direct, followers-only, and private posts are not supported; default_post_visibility must be public or unlisted.",
+          });
+          return;
+        }
+        const normalizedDefaultVis = rawDefaultPostVisibility.trim().toLowerCase();
+        if (normalizedDefaultVis !== "public" && normalizedDefaultVis !== "unlisted") {
+          res.status(400).json({
+            error:
+              "Direct, followers-only, and private posts are not supported; default_post_visibility must be public or unlisted.",
+          });
+          return;
+        }
+        validatedDefaultPostVisibility = normalizedDefaultVis;
+      }
+
       const rawFields = profile_fields !== undefined ? profile_fields : profileFields;
       const rawAliases = also_known_as !== undefined ? also_known_as : alsoKnownAs;
 
@@ -275,7 +299,7 @@ export function createMeAccountAndDataRouter(
         discoverable: typeof discoverable === "boolean" ? discoverable : undefined,
         indexable: typeof indexable === "boolean" ? indexable : undefined,
         locked: typeof locked === "boolean" ? locked : undefined,
-        default_post_visibility: typeof default_post_visibility === "string" ? default_post_visibility : undefined,
+        default_post_visibility: validatedDefaultPostVisibility,
         also_known_as: Array.isArray(rawAliases) ? rawAliases.map(String) : undefined,
         profile_fields: Array.isArray(rawFields) ? rawFields : undefined,
       });
@@ -422,7 +446,7 @@ export function createMeAccountAndDataRouter(
         discoverable: fedInfo.discoverable !== undefined ? Boolean(fedInfo.discoverable) : true,
         indexable: fedInfo.indexable !== undefined ? Boolean(fedInfo.indexable) : true,
         locked: Boolean(fedInfo.locked),
-        default_post_visibility: fedInfo.default_post_visibility || "public",
+        default_post_visibility: fedInfo.default_post_visibility === "unlisted" ? "unlisted" : "public",
         profile_fields: profileFields,
         also_known_as: alsoKnownAs,
         moved_to_actor_url: fedInfo.moved_to_actor_url ?? null,
@@ -1461,7 +1485,7 @@ export function createMeAccountAndDataRouter(
     requireAuth,
     requireAccountWriteScope,
     defaultArchiveExportLimiter.middleware(),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response): Promise<void> => {
       const userId = req.user!.id;
       const format = (req.query["format"] as string)?.toLowerCase();
       const isZip = format === "zip" || (!format && req.headers.accept === "application/zip");
@@ -1475,7 +1499,7 @@ export function createMeAccountAndDataRouter(
       });
 
       if (isZip) {
-        const zipBuffer = generateUserArchiveZip(database, userId);
+        const zipBuffer = await generateUserArchiveZip(database, userId);
         if (!zipBuffer) {
           res.status(404).json({ error: "User not found" });
           return;

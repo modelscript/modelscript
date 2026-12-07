@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
 import { getClientIp } from "../util/client-ip.js";
+import { logger } from "../util/logger.js";
 import { assertSafePublicUrl, safePublicFetch } from "../util/ssrf.js";
 
 interface CachedPublicKey {
@@ -592,7 +593,11 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
             isValid = verifier.verify(publicKeyPem, signatureValue, "base64");
           }
         } catch (err) {
-          console.error("RFC 9421 signature verification exception:", err);
+          logger.error("RFC 9421 signature verification exception", {
+            component: "ActivityPub",
+            requestId: (req as { requestId?: string }).requestId,
+            error: err,
+          });
           isValid = false;
         }
 
@@ -818,7 +823,11 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
           isValid = verifier.verify(publicKeyPem, parts["signature"], "base64");
         }
       } catch (err) {
-        console.error("Cavage signature verification exception:", err);
+        logger.error("Cavage signature verification exception", {
+          component: "ActivityPub",
+          requestId: (req as { requestId?: string }).requestId,
+          error: err,
+        });
         isValid = false;
       }
 
@@ -853,7 +862,11 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
 
       next();
     } catch (err) {
-      console.error("Signature verification failed:", err);
+      logger.error("Signature verification failed", {
+        component: "ActivityPub",
+        requestId: (req as { requestId?: string }).requestId,
+        error: err,
+      });
       res.status(500).json({ error: "Internal server error during signature verification" });
     }
   };

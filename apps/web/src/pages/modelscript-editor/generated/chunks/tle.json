@@ -1,0 +1,31 @@
+[
+  {
+    "id": "tle-01-iss-zarya",
+    "lang": "tle",
+    "subFormats": ["tle"],
+    "difficulty": 1,
+    "title": "ISS (ZARYA) LEO Orbit",
+    "description": "NORAD Three-Line Element Set for the International Space Station (NORAD #25544) in Low Earth Orbit.",
+    "category": "Retro Engineering",
+    "tags": ["tle"],
+    "activeFile": "iss.tle",
+    "fileNames": ["iss.tle"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "ISS (ZARYA)\n1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9009\n2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537\n"
+  },
+  {
+    "id": "tle-02-noaa19",
+    "lang": "tle",
+    "subFormats": ["tle"],
+    "difficulty": 2,
+    "title": "NOAA 19 Sun-Synchronous Polar Orbit",
+    "description": "NORAD Three-Line Element Set for the NOAA 19 meteorological satellite (NORAD #33591) in sun-synchronous polar orbit.",
+    "category": "Retro Engineering",
+    "tags": ["tle"],
+    "activeFile": "noaa19.3le",
+    "fileNames": ["noaa19.3le"],
+    "fileCount": 1,
+    "code": "NOAA 19\n1 33591U 09005A   24001.42100000  .00000112  00000-0  86420-4 0  9997\n2 33591  99.1850  42.3100 0014200 215.4000 144.6000 14.12450000765431\n"
+  }
+]

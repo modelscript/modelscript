@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Database from "better-sqlite3";
 import assert from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
 
 process.env["NODE_ENV"] = "test";
 
@@ -236,5 +238,122 @@ test("AnalyticsBuffer: In-Memory Write Coalescing & High-Concurrency Telemetry",
 
     const surviving = db.getPost(survivingPost.id);
     assert.strictEqual(surviving?.view_count, 1);
+  });
+
+  await t.test(
+    "Tracks site-wide uniques separately from per-page uniques, referrers, client errors, and commons activity",
+    () => {
+      const buffer = db.analyticsBuffer;
+      const today = new Date().toISOString().slice(0, 10);
+
+      // 1 visitor views 3 distinct web pages on the same day -> 1 site-wide unique, 3 per-page uniques
+      const paths = ["/explore", "/packages", "/repos"];
+      for (let i = 0; i < paths.length; i++) {
+        buffer.recordPageView({
+          surface: "web",
+          path: paths[i]!,
+          trafficClass: "human",
+          isUniqueVisitor: true,
+          isSiteUniqueVisitor: i === 0,
+          isAllSurfaceUniqueVisitor: i === 0,
+          referrerHost: i === 0 ? "github.com" : null,
+          countryCode: "CA",
+          regionCode: "ON",
+          date: today,
+        });
+      }
+
+      // 2 bot hits and 1 automated CLI hit
+      buffer.recordPageView({
+        surface: "docs",
+        path: "/guide/intro",
+        trafficClass: "bot",
+        isSiteUniqueVisitor: true,
+        isAllSurfaceUniqueVisitor: true,
+        date: today,
+      });
+      buffer.recordPageView({
+        surface: "docs",
+        path: "/guide/intro",
+        trafficClass: "bot",
+        isSiteUniqueVisitor: false,
+        isAllSurfaceUniqueVisitor: false,
+        date: today,
+      });
+      buffer.recordPageView({
+        surface: "web",
+        path: "/packages",
+        trafficClass: "automated",
+        isSiteUniqueVisitor: true,
+        isAllSurfaceUniqueVisitor: true,
+        date: today,
+      });
+
+      buffer.recordClientError("WasmCompileError", "/editor?foo=bar", today);
+      buffer.recordClientError("WasmCompileError", "/editor", today);
+      buffer.recordCommonsActivity("wasm_sim_runs", "modelica", 4, today);
+
+      const summary = db.getPageAnalyticsSummary(7);
+      assert.ok(summary.trafficByClass.human >= 3);
+      assert.ok(summary.trafficByClass.bot >= 2);
+      assert.ok(summary.trafficByClass.automated >= 1);
+      assert.ok(summary.siteUniqueVisitors < summary.uniqueVisitors);
+      assert.ok(summary.topReferrers.some((r) => r.referrerHost === "github.com" && r.views >= 1));
+      assert.ok(
+        summary.clientErrors.some(
+          (e) => e.errorName === "WasmCompileError" && e.path === "/editor" && e.occurrences >= 2,
+        ),
+      );
+      assert.ok(
+        summary.commonsActivity.some(
+          (a) => a.metricKey === "wasm_sim_runs" && a.dimension === "modelica" && a.count >= 4,
+        ),
+      );
+    },
+  );
+
+  await t.test("createPublicDbSnapshot flushes pending AnalyticsBuffer deltas before VACUUM INTO", () => {
+    const prevEdition = process.env["MSX_EDITION"];
+    process.env["MSX_EDITION"] = "fe";
+    const pubSnapDir = path.join(tmpDir, "pub-flush-snap");
+    const pubDb = new LibraryDatabase(pubSnapDir);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      pubDb.analyticsBuffer.recordPageView({
+        surface: "web",
+        path: "/stats",
+        trafficClass: "human",
+        isUniqueVisitor: true,
+        isSiteUniqueVisitor: true,
+        isAllSurfaceUniqueVisitor: true,
+        referrerHost: "news.ycombinator.com",
+        date: today,
+      });
+      assert.ok(pubDb.analyticsBuffer.pendingCount > 0);
+
+      const entry = pubDb.createPublicDbSnapshot("flush-check");
+      assert.strictEqual(pubDb.analyticsBuffer.pendingCount, 0);
+
+      const gzPath = pubDb.resolvePublicDbSnapshotPath(entry.fileName)!;
+      const rawDbBytes = zlib.gunzipSync(fs.readFileSync(gzPath));
+      const snapTmp = path.join(tmpDir, "unpacked-flush.db");
+      fs.writeFileSync(snapTmp, rawDbBytes);
+      const snapDb = new Database(snapTmp, { readonly: true });
+      try {
+        const pv = snapDb.prepare(`SELECT views_count FROM page_views_daily WHERE path = '/stats'`).get() as
+          { views_count: number } | undefined;
+        assert.strictEqual(pv?.views_count, 1);
+        const ref = snapDb
+          .prepare(`SELECT views_count FROM page_referrers_daily WHERE referrer_host = 'news.ycombinator.com'`)
+          .get() as { views_count: number } | undefined;
+        assert.strictEqual(ref?.views_count, 1);
+      } finally {
+        snapDb.close();
+      }
+    } finally {
+      pubDb.close();
+      if (prevEdition === undefined) delete process.env["MSX_EDITION"];
+      else process.env["MSX_EDITION"] = prevEdition;
+    }
   });
 });

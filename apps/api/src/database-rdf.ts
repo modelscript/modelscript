@@ -157,6 +157,79 @@ export class SqliteRdfSource implements Source {
       // manufacturing_capabilities table may not exist in legacy unit-test DBs
     }
 
+    // Emit Federated Encyclopedia Wiki, Transclusion & Q&A triples
+    try {
+      const wikiRows = this.#db
+        .prepare(
+          `SELECT slug, title, domain, split, tier, license, commit_sha
+           FROM wiki_articles
+           LIMIT 500`,
+        )
+        .all() as Array<{
+        slug: string;
+        title: string;
+        domain: string;
+        split: string;
+        tier: string;
+        license: string;
+        commit_sha: string;
+      }>;
+      for (const w of wikiRows) {
+        const wikiUri = `urn:modelscript:wiki:${w.slug}`;
+        const conceptUri = `${NS}concept/${w.slug}`;
+        emitUri(wikiUri, RDF_TYPE, `${NS}WikiArticle`);
+        emitUri(wikiUri, `${NS}aboutConcept`, conceptUri);
+        emitLit(wikiUri, `${NS}title`, w.title);
+        emitLit(wikiUri, `${NS}domain`, w.domain);
+        emitLit(wikiUri, `${NS}split`, w.split);
+        emitLit(wikiUri, `${NS}tier`, w.tier);
+        emitLit(wikiUri, `${NS}license`, w.license);
+        emitLit(wikiUri, `${NS}commitSha`, w.commit_sha);
+        if (w.split === "rlvr-train" || w.split === "rlvr-eval-heldout") {
+          emitUri(conceptUri, `${NS}hasRlvrTask`, wikiUri);
+        }
+      }
+
+      const transRows = this.#db
+        .prepare(
+          `SELECT host_slug, target_kind, target_ref, status
+           FROM wiki_transclusions
+           WHERE status = 'ok'
+           LIMIT 1000`,
+        )
+        .all() as Array<{ host_slug: string; target_kind: string; target_ref: string; status: string }>;
+      for (const t of transRows) {
+        emitUri(
+          `urn:modelscript:wiki:${t.host_slug}`,
+          `${NS}transcludes`,
+          `urn:modelscript:${t.target_kind}:${t.target_ref}`,
+        );
+      }
+
+      const qaRows = this.#db
+        .prepare(
+          `SELECT id, wiki_slug, domain, status, split
+           FROM qa_threads
+           LIMIT 500`,
+        )
+        .all() as Array<{ id: string; wiki_slug: string | null; domain: string; status: string; split: string }>;
+      for (const q of qaRows) {
+        const qaUri = `urn:modelscript:qa:${q.id}`;
+        emitUri(qaUri, RDF_TYPE, `${NS}QaThread`);
+        emitLit(qaUri, `${NS}domain`, q.domain);
+        emitLit(qaUri, `${NS}status`, q.status);
+        if (q.wiki_slug) {
+          emitUri(`urn:modelscript:wiki:${q.wiki_slug}`, `${NS}hasQA`, qaUri);
+          emitUri(qaUri, `${NS}aboutConcept`, `${NS}concept/${q.wiki_slug}`);
+        }
+        if (q.split === "rlvr-train" || q.split === "rlvr-eval-heldout") {
+          emitUri(qaUri, `${NS}hasRlvrTask`, qaUri);
+        }
+      }
+    } catch {
+      // Encyclopedia tables may not exist in legacy unit-test DBs
+    }
+
     const classes = this.#db
       .prepare(
         `SELECT id, class_name, class_kind, description

@@ -4,8 +4,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type { LibraryDatabase } from "../../database.js";
 import { isWeakSecret } from "../../middleware/auth-middleware.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
-import { decryptSecretAtRest, encryptSecretAtRest, maskSecretPreview } from "../../util/totp.js";
+import { maskSecretPreview } from "../../util/totp.js";
 import type { AccountWarningRow, AdminUserSummaryRow, AuditLogRow, StaffNoteRow } from "../types.js";
 import { BaseRepository } from "./base.js";
 
@@ -247,7 +248,7 @@ export class InstanceAdminRepository extends BaseRepository {
   }): void {
     if (isPublicDbModeEnabled()) {
       if (process.env["MSX_AUDIT_STDOUT"] === "true") {
-        console.log(
+        logger.info(
           JSON.stringify({
             type: "audit_event",
             timestamp: new Date().toISOString(),
@@ -321,7 +322,7 @@ export class InstanceAdminRepository extends BaseRepository {
       insertAuditTx.immediate();
     } catch (e) {
       this.#auditChainCache = null;
-      console.error("[AuditLog] Failed to insert audit log entry:", e);
+      logger.error("[AuditLog] Failed to insert audit log entry:", e);
     }
   }
 
@@ -867,10 +868,7 @@ export class InstanceAdminRepository extends BaseRepository {
       ""
     ).trim();
     const githubClientSecretRaw =
-      process.env["GITHUB_CLIENT_SECRET"] ||
-      process.env["OAUTH_GITHUB_CLIENT_SECRET"] ||
-      decryptSecretAtRest(map.get("githubClientSecretEncrypted") || "") ||
-      "";
+      process.env["GITHUB_CLIENT_SECRET"] || process.env["OAUTH_GITHUB_CLIENT_SECRET"] || "";
     const gitlabClientId = (
       process.env["GITLAB_CLIENT_ID"] ||
       process.env["OAUTH_GITLAB_CLIENT_ID"] ||
@@ -878,10 +876,7 @@ export class InstanceAdminRepository extends BaseRepository {
       ""
     ).trim();
     const gitlabClientSecretRaw =
-      process.env["GITLAB_CLIENT_SECRET"] ||
-      process.env["OAUTH_GITLAB_CLIENT_SECRET"] ||
-      decryptSecretAtRest(map.get("gitlabClientSecretEncrypted") || "") ||
-      "";
+      process.env["GITLAB_CLIENT_SECRET"] || process.env["OAUTH_GITLAB_CLIENT_SECRET"] || "";
     const gitlabUrl = (process.env["GITLAB_URL"] || map.get("gitlabUrl") || "https://gitlab.com")
       .trim()
       .replace(/\/$/, "");
@@ -1028,12 +1023,7 @@ export class InstanceAdminRepository extends BaseRepository {
           map.get("githubClientId") ||
           ""
         ).trim(),
-        clientSecret: (
-          process.env["GITHUB_CLIENT_SECRET"] ||
-          process.env["OAUTH_GITHUB_CLIENT_SECRET"] ||
-          decryptSecretAtRest(map.get("githubClientSecretEncrypted") || "") ||
-          ""
-        ).trim(),
+        clientSecret: (process.env["GITHUB_CLIENT_SECRET"] || process.env["OAUTH_GITHUB_CLIENT_SECRET"] || "").trim(),
         baseUrl: "https://github.com",
       };
     }
@@ -1046,12 +1036,7 @@ export class InstanceAdminRepository extends BaseRepository {
           map.get("gitlabClientId") ||
           ""
         ).trim(),
-        clientSecret: (
-          process.env["GITLAB_CLIENT_SECRET"] ||
-          process.env["OAUTH_GITLAB_CLIENT_SECRET"] ||
-          decryptSecretAtRest(map.get("gitlabClientSecretEncrypted") || "") ||
-          ""
-        ).trim(),
+        clientSecret: (process.env["GITLAB_CLIENT_SECRET"] || process.env["OAUTH_GITLAB_CLIENT_SECRET"] || "").trim(),
         baseUrl: (process.env["GITLAB_URL"] || map.get("gitlabUrl") || "https://gitlab.com").trim().replace(/\/$/, ""),
       };
     }
@@ -1225,29 +1210,9 @@ export class InstanceAdminRepository extends BaseRepository {
       }
       if (normalizedPatch["clearGithubClientSecret"] === true) {
         deleteStmt.run("githubClientSecretEncrypted");
-      } else if (
-        !isPublicDbModeEnabled() &&
-        typeof normalizedPatch["githubClientSecret"] === "string" &&
-        normalizedPatch["githubClientSecret"].trim().length > 0
-      ) {
-        upsertStmt.run(
-          "githubClientSecretEncrypted",
-          encryptSecretAtRest(normalizedPatch["githubClientSecret"].trim()),
-          validActorId,
-        );
       }
       if (normalizedPatch["clearGitlabClientSecret"] === true) {
         deleteStmt.run("gitlabClientSecretEncrypted");
-      } else if (
-        !isPublicDbModeEnabled() &&
-        typeof normalizedPatch["gitlabClientSecret"] === "string" &&
-        normalizedPatch["gitlabClientSecret"].trim().length > 0
-      ) {
-        upsertStmt.run(
-          "gitlabClientSecretEncrypted",
-          encryptSecretAtRest(normalizedPatch["gitlabClientSecret"].trim()),
-          validActorId,
-        );
       }
     });
     tx();

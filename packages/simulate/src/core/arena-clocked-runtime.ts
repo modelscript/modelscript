@@ -526,10 +526,69 @@ export interface ClockedRuntimeSnapshot {
   tableNextBreakpoints?: Float64Array;
 }
 
+function exprHasPreOrChange(arena: DAEBuilder, rootExprId: number): boolean {
+  if (rootExprId < 0) return false;
+  const stack = [rootExprId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (id < 0) continue;
+    const k = arena.getExprKind(id);
+    if (k === ExprKind.Binary) {
+      stack.push(arena.getExprLeft(id), arena.getExprRight(id));
+    } else if (k === ExprKind.Negate || k === ExprKind.Unary) {
+      stack.push(arena.getExprLeft(id));
+    } else if (k === ExprKind.IfElse) {
+      stack.push(arena.getExprData1(id), arena.getExprLeft(id), arena.getExprRight(id));
+    } else if (k === ExprKind.ArrayCtor) {
+      const cnt = arena.getExprLeft(id);
+      const base = arena.getExprRight(id);
+      for (let i = 0; i < cnt; i++) stack.push(base + i);
+    } else if (k === ExprKind.Call) {
+      const fn = arena.interner.resolve(arena.getExprData1(id));
+      if (fn === "pre" || fn === "change" || fn === "edge") return true;
+      const argc = arena.getExprRight(id);
+      const first = arena.getExprLeft(id);
+      for (let a = 0; a < argc; a++) {
+        stack.push(a === 0 ? first : arena.getExprLeft(id + a));
+      }
+    }
+  }
+  return false;
+}
+
+function hasNonClockedPreOrChangeCalls(arena: DAEBuilder, clockedEqIndices: Set<number>): boolean {
+  if (arena.algorithmSections.length > 0) return true;
+  for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+    if (clockedEqIndices.has(eqIdx)) continue;
+    const kind = arena.getEqKind(eqIdx);
+    if (kind === EqKind.Simple) {
+      if (exprHasPreOrChange(arena, arena.getEqLhs(eqIdx)) || exprHasPreOrChange(arena, arena.getEqRhs(eqIdx))) {
+        return true;
+      }
+    } else if (kind === EqKind.When) {
+      const meta = arena.getWhenEquationMeta(eqIdx);
+      if (!meta) return true;
+      if (exprHasPreOrChange(arena, meta.conditionExprId)) return true;
+      for (const eq of meta.bodyEquations) {
+        if (exprHasPreOrChange(arena, eq.lhsExprId) || exprHasPreOrChange(arena, eq.rhsExprId)) return true;
+      }
+      for (const ew of meta.elseWhenClauses) {
+        if (exprHasPreOrChange(arena, ew.conditionExprId)) return true;
+        for (const eq of ew.bodyEquations) {
+          if (exprHasPreOrChange(arena, eq.lhsExprId) || exprHasPreOrChange(arena, eq.rhsExprId)) return true;
+        }
+      }
+    } else if (kind === EqKind.If) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface ClockedEventHostCallbacks {
   evaluateBlocks(valuesByStringId: Float64Array): void;
   evaluateDerivativeEquations(valuesByStringId: Float64Array): void;
-  processWhenClauses(valuesByStringId: Float64Array): void;
+  processWhenClauses(valuesByStringId: Float64Array): unknown;
   bumpDiscreteEventEpoch(): void;
 }
 
@@ -625,6 +684,7 @@ export class ArenaClockedRuntime {
   private executionBlocksRef: ArenaExecutionBlock[] | null = null;
   private cachedHoldDepBlocks: Array<{ nameId: number; exprId: number }> | null = null;
   private keepToAliasNameIds: Map<number, number[]> | null = null;
+  private readonly hasContinuousPreOrChange: boolean;
 
   private constructor(
     arena: DAEBuilder,
@@ -654,6 +714,7 @@ export class ArenaClockedRuntime {
     this.timeTables = timeTables;
     this.timeId = arena.interner.intern("time");
     this.hasClocks = clockedVarIndices.size > 0 || clockedEqIndices.size > 0;
+    this.hasContinuousPreOrChange = hasNonClockedPreOrChangeCalls(arena, clockedEqIndices);
   }
 
   /**
@@ -2240,10 +2301,7 @@ export class ArenaClockedRuntime {
    * evaluation (`sim_evalFlatBytecode`) and re-evaluates topologically dependent continuous
    * scalar blocks so downstream algebraics and `der(...)` inputs stay consistent.
    */
-  public syncHoldTargetsAndDependents(
-    valuesByStringId: Float64Array,
-    preValuesByStringId?: Float64Array,
-  ): boolean {
+  public syncHoldTargetsAndDependents(valuesByStringId: Float64Array, preValuesByStringId?: Float64Array): boolean {
     if (this.holdOps.length === 0) return false;
     let changed = false;
     for (const h of this.holdOps) {
@@ -2319,6 +2377,7 @@ export class ArenaClockedRuntime {
     dir: 1 | -1 = 1,
     allowEventClocks = true,
     triggeredIndicatorExprId = -1,
+    simultaneousTriggers?: ReadonlyArray<{ exprId: number; dir: 1 | -1 }>,
   ): boolean {
     this.preValuesRef = preValuesByStringId;
     let anyPartitionTicked = false;
@@ -2361,9 +2420,21 @@ export class ArenaClockedRuntime {
         for (const p of this.eventClockPartitions) {
           if (p.condExprId === undefined) continue;
           let condActive = evaluateArenaRuntime(this.arena, p.condExprId, valuesByStringId, preValuesByStringId) !== 0;
+          let matchedTriggerDir: 0 | 1 | -1 = 0;
           if (!condActive && iter === 0 && triggeredEventIdx >= 0) {
-            if (this.condSharesVarsWithIndicator(p.condExprId, triggeredIndicatorExprId)) {
-              condActive = this.evalBooleanCondAtEventRoot(p.condExprId, valuesByStringId, preValuesByStringId, dir);
+            matchedTriggerDir = this.findMatchingTriggeredIndicatorDir(
+              p.condExprId,
+              triggeredIndicatorExprId,
+              dir,
+              simultaneousTriggers,
+            );
+            if (matchedTriggerDir !== 0) {
+              condActive = this.evalBooleanCondAtEventRoot(
+                p.condExprId,
+                valuesByStringId,
+                preValuesByStringId,
+                matchedTriggerDir,
+              );
             }
           }
           if (
@@ -2371,8 +2442,14 @@ export class ArenaClockedRuntime {
             !p.prevCondActive &&
             !didProbeNearZero &&
             triggeredEventIdx >= 0 &&
-            (this.condSharesVarsWithIndicator(p.condExprId, triggeredIndicatorExprId) ||
-              this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId))
+            (matchedTriggerDir !== 0 ||
+              this.findMatchingTriggeredIndicatorDir(
+                p.condExprId,
+                triggeredIndicatorExprId,
+                dir,
+                simultaneousTriggers,
+              ) !== 0) &&
+            this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId, 1e-5)
           ) {
             nearZeroCandidates.push(p);
           }
@@ -2396,7 +2473,7 @@ export class ArenaClockedRuntime {
         for (const p of nearZeroCandidates) {
           if (
             p.condExprId !== undefined &&
-            this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId)
+            this.condIsNearZeroBoundary(p.condExprId, valuesByStringId, preValuesByStringId, 1e-5)
           ) {
             const pEnv = this.probeCondRightOfRoot(p.condExprId, t, valuesByStringId, preValuesByStringId, callbacks);
             if (pEnv) {
@@ -2471,18 +2548,36 @@ export class ArenaClockedRuntime {
       this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
 
       // 7. Process continuous when-clauses (e.g. TriggeredSampler in AssignClockToTriggerHold)
-      callbacks.processWhenClauses(valuesByStringId);
-      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
+      const when1Res = callbacks.processWhenClauses(valuesByStringId);
+      const when1Fired = when1Res === undefined ? true : Boolean(when1Res);
+      if (when1Fired) {
+        this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
+      }
 
       // 8. Commit pre-values and settle continuous pre()/change() feedback (e.g. InputMemory SR flip-flops
       //    in Logical clocks, and resetting change(hold) back to false before next event iteration)
       const commitLen = Math.min(preValuesByStringId.length, valuesByStringId.length);
-      preValuesByStringId.set(
-        commitLen === valuesByStringId.length ? valuesByStringId : valuesByStringId.subarray(0, commitLen),
-      );
-      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
-      callbacks.processWhenClauses(valuesByStringId);
-      this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
+      let preChanged = false;
+      if (this.hasContinuousPreOrChange) {
+        for (let i = 0; i < commitLen; i++) {
+          const v = valuesByStringId[i]!;
+          if (preValuesByStringId[i] !== v) {
+            preValuesByStringId[i] = v;
+            preChanged = true;
+          }
+        }
+      } else {
+        preValuesByStringId.set(
+          commitLen === valuesByStringId.length ? valuesByStringId : valuesByStringId.subarray(0, commitLen),
+        );
+      }
+      if ((preChanged && this.hasContinuousPreOrChange) || when1Fired) {
+        this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
+        const when2Res = callbacks.processWhenClauses(valuesByStringId);
+        if (when2Res === undefined || Boolean(when2Res)) {
+          this.evalCallbacksBlocksAndPre(callbacks, valuesByStringId, preValuesByStringId);
+        }
+      }
     }
 
     return anyPartitionTicked;
@@ -2512,7 +2607,12 @@ export class ArenaClockedRuntime {
     const dt = p.currentInterval;
     const prevTimeInEnv = valuesByStringId[this.timeId] ?? t;
     const prevPreTime = this.preTickContinuousEnv ? (this.preTickContinuousEnv[this.timeId] ?? t) : t;
-    const exactEvalTime = p.scheduleKind === "periodic" && Number.isFinite(p.nextTickTime) ? p.nextTickTime : t;
+    const exactEvalTime =
+      p.scheduleKind === "periodic" && Number.isFinite(p.nextTickTime)
+        ? p.nextTickTime
+        : this.preTickContinuousEnv
+          ? (this.preTickContinuousEnv[this.timeId] ?? t)
+          : t;
     valuesByStringId[this.timeId] = exactEvalTime;
     if (this.preTickContinuousEnv) {
       this.preTickContinuousEnv[this.timeId] = exactEvalTime;
@@ -2709,7 +2809,10 @@ export class ArenaClockedRuntime {
         return;
       }
       if (
-        (cleanName === "subSample" || cleanName === "superSample" || cleanName === "shiftSample" || cleanName === "backSample") &&
+        (cleanName === "subSample" ||
+          cleanName === "superSample" ||
+          cleanName === "shiftSample" ||
+          cleanName === "backSample") &&
         argc >= 1
       ) {
         const edge = this.edgeOpByExprId.get(rhsExprId);
@@ -2721,7 +2824,13 @@ export class ArenaClockedRuntime {
         }
         const srcP = edge ? this.partitions[edge.srcPartitionId]! : p;
         const flatVals: number[] = [];
-        this.evalClockedArgFlat(edge ? edge.arg0ExprId : firstArg, srcP, valuesByStringId, preValuesByStringId, flatVals);
+        this.evalClockedArgFlat(
+          edge ? edge.arg0ExprId : firstArg,
+          srcP,
+          valuesByStringId,
+          preValuesByStringId,
+          flatVals,
+        );
         for (let k = 0; k < targetNameIds.length && k < flatVals.length; k++) {
           const tId = targetNameIds[k]!;
           if (tId >= 0) valuesByStringId[tId] = Number.isFinite(flatVals[k]) ? flatVals[k]! : 0;
@@ -3224,77 +3333,135 @@ export class ArenaClockedRuntime {
     return res;
   }
 
-  /** Returns true if expanding `condExprId` shares any leaf variable with `indicatorExprId`. */
-  private condSharesVarsWithIndicator(condExprId: number, indicatorExprId: number): boolean {
-    if (indicatorExprId < 0) return true;
-    const indNames = new Set<number>();
-    const collectSimple = (eId: number, out: Set<number>, depth = 0) => {
-      if (eId < 0 || depth > 24) return;
-      const k = this.arena.getExprKind(eId);
-      if (k === ExprKind.Name) {
-        out.add(this.arena.getExprData1(eId));
-        return;
+  private areClockedExprsEqual(a: number, b: number, depth = 0): boolean {
+    if (a === b) return true;
+    if (a < 0 || b < 0 || depth > 24) return false;
+    const ka = this.arena.getExprKind(a);
+    const kb = this.arena.getExprKind(b);
+    if (ka !== kb) return false;
+    if (
+      ka === ExprKind.Name ||
+      ka === ExprKind.IntLiteral ||
+      ka === ExprKind.EnumLiteral ||
+      ka === ExprKind.BoolLiteral
+    ) {
+      return this.arena.getExprData1(a) === this.arena.getExprData1(b);
+    }
+    if (ka === ExprKind.RealLiteral) {
+      return this.arena.getExprRealValue(a) === this.arena.getExprRealValue(b);
+    }
+    if (ka === ExprKind.Unary || ka === ExprKind.Negate) {
+      return (
+        this.arena.getExprData1(a) === this.arena.getExprData1(b) &&
+        this.areClockedExprsEqual(this.arena.getExprLeft(a), this.arena.getExprLeft(b), depth + 1)
+      );
+    }
+    if (ka === ExprKind.Binary) {
+      return (
+        this.arena.getExprData1(a) === this.arena.getExprData1(b) &&
+        this.areClockedExprsEqual(this.arena.getExprLeft(a), this.arena.getExprLeft(b), depth + 1) &&
+        this.areClockedExprsEqual(this.arena.getExprRight(a), this.arena.getExprRight(b), depth + 1)
+      );
+    }
+    if (ka === ExprKind.IfElse) {
+      return (
+        this.areClockedExprsEqual(this.arena.getExprData1(a), this.arena.getExprData1(b), depth + 1) &&
+        this.areClockedExprsEqual(this.arena.getExprLeft(a), this.arena.getExprLeft(b), depth + 1) &&
+        this.areClockedExprsEqual(this.arena.getExprRight(a), this.arena.getExprRight(b), depth + 1)
+      );
+    }
+    if (ka === ExprKind.Call) {
+      const argc = this.arena.getExprRight(a);
+      if (this.arena.getExprData1(a) !== this.arena.getExprData1(b) || argc !== this.arena.getExprRight(b))
+        return false;
+      const fa = this.arena.getExprLeft(a);
+      const fb = this.arena.getExprLeft(b);
+      for (let i = 0; i < argc; i++) {
+        const aa = i === 0 ? fa : this.arena.getExprLeft(a + i);
+        const ab = i === 0 ? fb : this.arena.getExprLeft(b + i);
+        if (!this.areClockedExprsEqual(aa, ab, depth + 1)) return false;
       }
-      if (k === ExprKind.Unary) {
-        collectSimple(this.arena.getExprLeft(eId), out, depth + 1);
-      } else if (k === ExprKind.Binary) {
-        collectSimple(this.arena.getExprLeft(eId), out, depth + 1);
-        collectSimple(this.arena.getExprRight(eId), out, depth + 1);
-      } else if (k === ExprKind.IfElse) {
-        collectSimple(this.arena.getExprData1(eId), out, depth + 1);
-        collectSimple(this.arena.getExprLeft(eId), out, depth + 1);
-        collectSimple(this.arena.getExprRight(eId), out, depth + 1);
-      } else if (k === ExprKind.Call) {
-        const argc = this.arena.getExprRight(eId);
-        const fst = this.arena.getExprLeft(eId);
-        for (let a = 0; a < argc; a++) collectSimple(a === 0 ? fst : this.arena.getExprLeft(eId + a), out, depth + 1);
+      return true;
+    }
+    return false;
+  }
+
+  private findMatchingTriggeredIndicatorDir(
+    condExprId: number,
+    triggeredIndicatorExprId: number,
+    dir: 1 | -1,
+    simultaneousTriggers?: ReadonlyArray<{ exprId: number; dir: 1 | -1 }>,
+  ): 0 | 1 | -1 {
+    if (this.condMatchesIndicatorRel(condExprId, triggeredIndicatorExprId)) {
+      return dir;
+    }
+    if (simultaneousTriggers) {
+      for (const trig of simultaneousTriggers) {
+        if (this.condMatchesIndicatorRel(condExprId, trig.exprId)) {
+          return trig.dir;
+        }
       }
-    };
-    collectSimple(indicatorExprId, indNames);
-    if (indNames.size === 0) return false;
+    }
+    return 0;
+  }
+
+  private condMatchesIndicatorRel(condExprId: number, indicatorExprId: number): boolean {
+    if (condExprId < 0 || indicatorExprId < 0) return false;
+    if (
+      this.arena.getExprKind(indicatorExprId) !== ExprKind.Binary ||
+      this.arena.getExprData1(indicatorExprId) !== BinOp.Sub
+    ) {
+      return this.areClockedExprsEqual(condExprId, indicatorExprId);
+    }
+    const indL = this.arena.getExprLeft(indicatorExprId);
+    const indR = this.arena.getExprRight(indicatorExprId);
     const visited = new Set<number>();
-    const hasMatch = (eId: number, depth = 0): boolean => {
+    const check = (eId: number, depth = 0): boolean => {
       if (eId < 0 || depth > 24) return false;
       const k = this.arena.getExprKind(eId);
       if (k === ExprKind.Name) {
         const nid = this.arena.getExprData1(eId);
-        if (indNames.has(nid)) return true;
         if (visited.has(nid)) return false;
         visited.add(nid);
         const defs = this.eventCondBoolDefs.get(nid);
         if (defs) {
-          for (const d of defs) if (hasMatch(d, depth + 1)) return true;
+          for (const d of defs) if (check(d, depth + 1)) return true;
         }
         return false;
       }
-      if (k === ExprKind.Unary) return hasMatch(this.arena.getExprLeft(eId), depth + 1);
+      if (k === ExprKind.Unary) return check(this.arena.getExprLeft(eId), depth + 1);
       if (k === ExprKind.Binary) {
-        return hasMatch(this.arena.getExprLeft(eId), depth + 1) || hasMatch(this.arena.getExprRight(eId), depth + 1);
-      }
-      if (k === ExprKind.IfElse) {
-        return (
-          hasMatch(this.arena.getExprData1(eId), depth + 1) ||
-          hasMatch(this.arena.getExprLeft(eId), depth + 1) ||
-          hasMatch(this.arena.getExprRight(eId), depth + 1)
-        );
-      }
-      if (k === ExprKind.Call) {
-        const argc = this.arena.getExprRight(eId);
-        const fst = this.arena.getExprLeft(eId);
-        for (let a = 0; a < argc; a++) {
-          if (hasMatch(a === 0 ? fst : this.arena.getExprLeft(eId + a), depth + 1)) return true;
+        const op = this.arena.getExprData1(eId) as BinOp;
+        const l = this.arena.getExprLeft(eId);
+        const r = this.arena.getExprRight(eId);
+        if (op === BinOp.And || op === BinOp.Or) {
+          return check(l, depth + 1) || check(r, depth + 1);
+        }
+        if (
+          op === BinOp.Lt ||
+          op === BinOp.Lte ||
+          op === BinOp.Gt ||
+          op === BinOp.Gte ||
+          op === BinOp.Eq ||
+          op === BinOp.Neq
+        ) {
+          return (
+            (this.areClockedExprsEqual(l, indL) && this.areClockedExprsEqual(r, indR)) ||
+            (this.areClockedExprsEqual(l, indR) && this.areClockedExprsEqual(r, indL))
+          );
         }
       }
       return false;
     };
-    return hasMatch(condExprId);
+    return check(condExprId);
   }
 
-  /** Returns true if expanding `exprId` hits a relational comparison within `1e-7` of zero. */
+  /** Returns true if expanding `exprId` hits a relational comparison within `tol` of zero. */
   private condIsNearZeroBoundary(
     exprId: number,
     valuesByStringId: Float64Array,
     preValuesByStringId: Float64Array,
+    tol = 1e-7,
     depth = 0,
     visited = new Set<number>(),
   ): boolean {
@@ -3307,7 +3474,8 @@ export class ArenaClockedRuntime {
       const defs = this.eventCondBoolDefs.get(nid);
       if (defs) {
         for (const d of defs) {
-          if (this.condIsNearZeroBoundary(d, valuesByStringId, preValuesByStringId, depth + 1, visited)) return true;
+          if (this.condIsNearZeroBoundary(d, valuesByStringId, preValuesByStringId, tol, depth + 1, visited))
+            return true;
         }
       }
       return false;
@@ -3317,6 +3485,7 @@ export class ArenaClockedRuntime {
         this.arena.getExprLeft(exprId),
         valuesByStringId,
         preValuesByStringId,
+        tol,
         depth + 1,
         visited,
       );
@@ -3327,14 +3496,14 @@ export class ArenaClockedRuntime {
       const r = this.arena.getExprRight(exprId);
       if (op === BinOp.And || op === BinOp.Or) {
         return (
-          this.condIsNearZeroBoundary(l, valuesByStringId, preValuesByStringId, depth + 1, visited) ||
-          this.condIsNearZeroBoundary(r, valuesByStringId, preValuesByStringId, depth + 1, visited)
+          this.condIsNearZeroBoundary(l, valuesByStringId, preValuesByStringId, tol, depth + 1, visited) ||
+          this.condIsNearZeroBoundary(r, valuesByStringId, preValuesByStringId, tol, depth + 1, visited)
         );
       }
       if (op === BinOp.Lt || op === BinOp.Lte || op === BinOp.Gt || op === BinOp.Gte) {
         const lv = evaluateArenaRuntime(this.arena, l, valuesByStringId, preValuesByStringId);
         const rv = evaluateArenaRuntime(this.arena, r, valuesByStringId, preValuesByStringId);
-        return Math.abs(lv - rv) <= 1e-7;
+        return Math.abs(lv - rv) <= tol;
       }
     }
     return false;
@@ -3657,11 +3826,7 @@ function stepXorshift64star(loIn: number, hiIn: number): [number, number, number
   return [y, Number(BigInt.asIntN(32, x)), Number(BigInt.asIntN(32, x >> 32n))];
 }
 
-function evalExternalRandomFunction(
-  fnArena: DAEBuilder,
-  flatArgs: number[],
-  fnNameHint?: string,
-): number[] | null {
+function evalExternalRandomFunction(fnArena: DAEBuilder, flatArgs: number[], fnNameHint?: string): number[] | null {
   if (Boolean(fnNameHint?.endsWith("Xorshift64star.initialState")) && flatArgs.length >= 2) {
     let lo = Math.trunc(flatArgs[0] ?? 0);
     let hi = Math.trunc(flatArgs[1] ?? 0);

@@ -110,19 +110,38 @@ export const MaintenanceExperienceHost: React.FC = () => {
     return () => clearInterval(timer);
   }, [isMaintenanceActive, branding.maintenanceLevel]);
 
-  // Listen for 503 API interceptor events and show an actionable notice
+  // Listen for 503 maintenance and 429 rate-limit API interceptor events and show an actionable notice
   useEffect(() => {
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
+    const showNotice = (msg: string) => {
+      setNoticeBanner(msg);
+      if (clearTimer) clearTimeout(clearTimer);
+      clearTimer = setTimeout(() => setNoticeBanner(null), 6000);
+    };
     const handle503 = (e: Event) => {
       const detail = (e as CustomEvent<{ error?: string; maintenanceLevel?: string; retryAfterSeconds?: number }>)
         .detail;
       const msg =
         detail?.error ||
         "Instance is currently in read-only maintenance mode. Any local edits remain safely in your browser.";
-      setNoticeBanner(msg);
-      setTimeout(() => setNoticeBanner(null), 6000);
+      showNotice(msg);
+    };
+    const handle429 = (e: Event) => {
+      const detail = (e as CustomEvent<{ message?: string; retryAfterSeconds?: number | null }>).detail;
+      const msg =
+        detail?.message ||
+        (detail?.retryAfterSeconds
+          ? `Too many requests. Please wait ${detail.retryAfterSeconds}s and try again.`
+          : "Too many requests. Please wait a moment and try again.");
+      showNotice(msg);
     };
     window.addEventListener("modelscript:maintenance-503", handle503);
-    return () => window.removeEventListener("modelscript:maintenance-503", handle503);
+    window.addEventListener("modelscript:rate-limited", handle429);
+    return () => {
+      window.removeEventListener("modelscript:maintenance-503", handle503);
+      window.removeEventListener("modelscript:rate-limited", handle429);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
   }, []);
 
   // Auto-poll `/api/v1/instance/banner` every 15s while maintenance is active so recovery is automatic

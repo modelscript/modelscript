@@ -1,0 +1,12 @@
+{
+  "id": "nifti-06-full-body-heart-segmentation",
+  "lang": "nifti",
+  "subFormats": ["nii.json"],
+  "difficulty": 3,
+  "title": "Full-Body Thoracic Heart Segmentation (FMA:7088)",
+  "description": "NIfTI-2 volumetric segmentation header anchored to the full-body thoracic heart origin in RAS+ coordinates for Taubin-smoothed 3D mesh extraction.",
+  "category": "Medical Imaging & Volumetric Formats",
+  "tags": ["nifti", "anatomy", "heart", "segmentation", "ras", "fma"],
+  "activeFile": "heart_fma7088.nii.json",
+  "isDefaultStarter": true
+}

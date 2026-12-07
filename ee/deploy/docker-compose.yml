@@ -4,6 +4,46 @@
 # Compliance: FERC CEII (18 CFR § 388.113), NERC CIP-005/007/010/011/013
 
 services:
+  broker:
+    image: ghcr.io/modelscript/broker:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      target: broker
+    container_name: modelscript-intranet-broker
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: "0.25"
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - broker-sock:/run/msx-broker
+    environment:
+      - NODE_ENV=production
+      - MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
+      - MSX_MASTER_KEY=${MSX_MASTER_KEY:-}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a cryptographically strong secret}
+      - MSX_JWT_ALGORITHM=${MSX_JWT_ALGORITHM:-}
+      - MSX_CNSA_2_MODE=${MSX_CNSA_2_MODE:-}
+    networks:
+      - appliance-net
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/msx-broker/broker.sock || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   modelscript-appliance:
     image: ghcr.io/modelscript/appliance:${IMAGE_TAG:-latest}
     build:
@@ -24,6 +64,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    depends_on:
+      broker:
+        condition: service_healthy
     ports:
       - "${APPLIANCE_BIND_HOST:-127.0.0.1}:${APPLIANCE_PORT:-8080}:8080"
     volumes:
@@ -33,12 +76,14 @@ services:
       - appliance-thumbnails:/app/apps/api/public/thumbnails
       - appliance-storage:/app/apps/api/storage
       - offline-bundle:/var/lib/modelscript/offline-bundle:ro
+      - broker-sock:/run/msx-broker
     environment:
       - NODE_ENV=production
       - PORT=8080
       - MSX_EDITION=ee
       - MSX_LICENSE_ENFORCE=true
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:?Set MSX_LICENSE_KEY to your signed Enterprise Appliance license token}
+      - MSX_BROKER_SOCKET=/run/msx-broker/broker.sock
       - ENTERPRISE_APPLIANCE=true
       - AIRGAP_ENFORCED=true
       - MSX_AIRGAP_OFFLINE_BUNDLE_DIR=/var/lib/modelscript/offline-bundle
@@ -47,16 +92,13 @@ services:
       - FEDERATION_MODE=disabled
       - MSX_FEDERATION_MODE=disabled
       - MSX_REGISTRATION_MODE=domain_allowlist
-      - MSX_REQUIRE_ADMIN_2FA=true
       - TRUST_PROXY=true
       - DATA_DIR=/app/apps/api/data
       - DB_PATH=/app/apps/api/data/modelscript.db
       - STORAGE_DIR=/app/apps/api/storage
       - GEOIP_DB_PATH=/app/apps/api/data/GeoLite2-City.mmdb
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
-      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a cryptographically strong secret}
       - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:?Set AUDIT_HMAC_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}
-      - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:-}
       - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
       - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
       - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
@@ -144,4 +186,6 @@ volumes:
   appliance-storage:
     driver: local
   offline-bundle:
+    driver: local
+  broker-sock:
     driver: local

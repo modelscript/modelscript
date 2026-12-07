@@ -91,6 +91,10 @@
       "types": "./dist/charts/index.d.ts",
       "default": "./dist/charts/index.js"
     },
+    "./mujoco": {
+      "types": "./dist/wasm/mujoco-wasm.d.ts",
+      "default": "./dist/wasm/mujoco-wasm.js"
+    },
     "./*.js": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -130,6 +134,9 @@
     "assemblyscript": "^0.28.19",
     "rimraf": "^6.1.0",
     "typescript": "^5.9.3"
+  },
+  "optionalDependencies": {
+    "mujoco-js": "0.0.7"
   },
   "modelscript": {
     "tier": "beta",

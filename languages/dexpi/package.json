@@ -1,7 +1,6 @@
 {
   "name": "@modelscript/dexpi",
   "version": "0.1.0",
-  "private": true,
   "description": "DEXPI / Proteus XML Process & Instrumentation Diagram (P&ID) language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

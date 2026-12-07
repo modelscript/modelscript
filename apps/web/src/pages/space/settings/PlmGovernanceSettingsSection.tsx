@@ -9,6 +9,7 @@ import type { MinApproversOption } from "./types";
 
 export interface PlmGovernanceSettingsSectionProps {
   canAdmin: boolean;
+  saving?: boolean;
   minApprovers: MinApproversOption;
   setMinApprovers: (value: MinApproversOption) => void;
   requireEd25519: boolean;
@@ -19,11 +20,12 @@ export interface PlmGovernanceSettingsSectionProps {
   setImmutableGitNotesAudit: (value: boolean) => void;
   emergencyBypassAllowed: boolean;
   setEmergencyBypassAllowed: (value: boolean) => void;
-  onSavePolicy: () => void;
+  onSavePolicy: () => void | Promise<void>;
 }
 
 export const PlmGovernanceSettingsSection: React.FC<PlmGovernanceSettingsSectionProps> = ({
   canAdmin,
+  saving = false,
   minApprovers,
   setMinApprovers,
   requireEd25519,
@@ -136,8 +138,8 @@ export const PlmGovernanceSettingsSection: React.FC<PlmGovernanceSettingsSection
 
         {canAdmin && (
           <Box alignSelf="flex-start" mt={2}>
-            <Button variant="primary" onClick={onSavePolicy}>
-              Save Governance Policy
+            <Button variant="primary" disabled={saving} onClick={() => void onSavePolicy()}>
+              {saving ? "Saving..." : "Save Governance Policy"}
             </Button>
           </Box>
         )}

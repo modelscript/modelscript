@@ -446,3 +446,44 @@ export class CollaborationSessionManager {
     return Array.from(this.#sessions.values());
   }
 }
+
+export interface CadPresenceState {
+  readonly peerId: string;
+  readonly displayName: string;
+  readonly color: string;
+  readonly selectedComponent?: string | undefined;
+  readonly hoveredFaceId?: string | undefined;
+  readonly hoveredEdgeId?: string | undefined;
+  readonly cameraPosition?: readonly [number, number, number] | undefined;
+  readonly cameraTarget?: readonly [number, number, number] | undefined;
+  readonly sketchCursor2D?: readonly [number, number] | undefined;
+  readonly updatedAt: number;
+}
+
+/** Tracks ephemeral 3D viewport camera/selection/sketch cursors per document URI. */
+export class CadPresenceTracker {
+  private readonly byDoc = new Map<string, Map<string, CadPresenceState>>();
+
+  updatePresence(uri: string, state: Omit<CadPresenceState, "updatedAt">): CadPresenceState {
+    let peers = this.byDoc.get(uri);
+    if (!peers) {
+      peers = new Map();
+      this.byDoc.set(uri, peers);
+    }
+    const next: CadPresenceState = { ...state, updatedAt: Date.now() };
+    peers.set(state.peerId, next);
+    return next;
+  }
+
+  getPresence(uri: string, maxAgeMs = 15_000): CadPresenceState[] {
+    const peers = this.byDoc.get(uri);
+    if (!peers) return [];
+    const now = Date.now();
+    const active: CadPresenceState[] = [];
+    for (const [id, p] of peers) {
+      if (now - p.updatedAt <= maxAgeMs) active.push(p);
+      else peers.delete(id);
+    }
+    return active;
+  }
+}

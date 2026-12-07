@@ -367,6 +367,160 @@ export const BUILTIN_OPERATION_SPECS: ReadonlyArray<{
     },
   },
   {
+    method: "get",
+    path: "/api/v1/spaces/{namespace}/{slug}/files/raw",
+    spec: {
+      summary: "Fetch raw file content from a Space Git vault",
+      tags: ["spaces"],
+      parameters: [
+        {
+          name: "namespace",
+          in: "path",
+          required: true,
+          description: "Owner user or organization namespace slug.",
+          schema: { type: "string" },
+        },
+        {
+          name: "slug",
+          in: "path",
+          required: true,
+          description: "Space slug.",
+          schema: { type: "string" },
+        },
+        {
+          name: "path",
+          in: "query",
+          required: true,
+          description: "Repository-relative file path.",
+          schema: { type: "string" },
+        },
+        {
+          name: "ref",
+          in: "query",
+          required: false,
+          description: "Git branch, tag, or commit ref.",
+          schema: { type: "string" },
+        },
+      ],
+      responses: {
+        "200": {
+          description: "Raw file content.",
+          content: {
+            "text/plain": {
+              schema: { type: "string" },
+            },
+          },
+        },
+        "400": {
+          description: "Missing file path query parameter.",
+          content: jsonContentRef("ApiError"),
+        },
+        "403": {
+          description: "Insufficient permissions to view this Space.",
+          content: jsonContentRef("ApiError"),
+        },
+        "404": {
+          description: "Space or file not found.",
+          content: jsonContentRef("ApiError"),
+        },
+      },
+    },
+  },
+  {
+    method: "get",
+    path: "/api/v1/spaces/{namespace}/{slug}/packages/{filename}",
+    spec: {
+      summary: "Download a generated PLM package (AASX, ProSTEP DDP, or FMU) for a Space",
+      tags: ["spaces"],
+      parameters: [
+        {
+          name: "namespace",
+          in: "path",
+          required: true,
+          description: "Owner user or organization namespace slug.",
+          schema: { type: "string" },
+        },
+        {
+          name: "slug",
+          in: "path",
+          required: true,
+          description: "Space slug.",
+          schema: { type: "string" },
+        },
+        {
+          name: "filename",
+          in: "path",
+          required: true,
+          description: "Generated package archive filename.",
+          schema: { type: "string" },
+        },
+      ],
+      responses: {
+        "200": {
+          description: "Binary PLM package archive.",
+          content: {
+            "application/octet-stream": {
+              schema: { type: "string", format: "binary" },
+            },
+          },
+        },
+        "403": {
+          description: "Insufficient permissions to view this Space.",
+          content: jsonContentRef("ApiError"),
+        },
+        "404": {
+          description: "Space or package file not found.",
+          content: jsonContentRef("ApiError"),
+        },
+      },
+    },
+  },
+  {
+    method: "get",
+    path: "/api/v1/spaces/{namespace}/{slug}/sysml2",
+    spec: {
+      summary: "Get Space-scoped OMG SysML v2 Project descriptor",
+      tags: ["spaces", "sysml2"],
+      parameters: [
+        {
+          name: "namespace",
+          in: "path",
+          required: true,
+          description: "Owner user or organization namespace slug.",
+          schema: { type: "string" },
+        },
+        {
+          name: "slug",
+          in: "path",
+          required: true,
+          description: "Space slug.",
+          schema: { type: "string" },
+        },
+      ],
+      responses: {
+        "200": {
+          description: "OMG SysML v2 Project JSON-LD descriptor.",
+          content: {
+            "application/json": { schema: { type: "object" } },
+            "application/ld+json": { schema: { type: "object" } },
+          },
+        },
+        "401": {
+          description: "Authentication required for non-public Space.",
+          content: jsonContentRef("ApiError"),
+        },
+        "403": {
+          description: "Access denied to Space.",
+          content: jsonContentRef("ApiError"),
+        },
+        "404": {
+          description: "Space not found.",
+          content: jsonContentRef("ApiError"),
+        },
+      },
+    },
+  },
+  {
     method: "post",
     path: "/api/v1/social/posts",
     spec: {
@@ -587,13 +741,20 @@ export function collectOpenApiPaths(app: express.Express): Record<string, OpenAp
 
   traverse(rootStack, "");
 
-  // Attach built-in operation schemas to matching discovered routes
+  // Attach built-in operation schemas to matching discovered routes (creating entries when Express 5 router omits mount prefixes)
   for (const builtin of BUILTIN_OPERATION_SPECS) {
-    const pathItem = discoveredPaths.get(builtin.path);
-    const operation = pathItem?.[builtin.method];
-    if (operation) {
-      applyOperationSpec(operation, builtin.spec);
+    let pathItem = discoveredPaths.get(builtin.path);
+    if (!pathItem) {
+      pathItem = {};
+      discoveredPaths.set(builtin.path, pathItem);
     }
+    let operation = pathItem[builtin.method];
+    if (!operation) {
+      const { path: openApiPath, params } = normalizeOpenApiPath("", builtin.path);
+      operation = createDefaultOperation(builtin.method, openApiPath, params, usedOperationIds);
+      pathItem[builtin.method] = operation;
+    }
+    applyOperationSpec(operation, builtin.spec);
   }
 
   // Merge all dynamically registered operation specs (enriching discovered routes or adding registered-only routes)

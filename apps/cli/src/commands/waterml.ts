@@ -24,6 +24,7 @@ import {
 } from "@modelscript/waterml";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -98,8 +99,10 @@ export const WatermlCommand: CommandModule<Record<string, unknown>, Record<strin
       if (action === "fit-rating") {
         const ts = doc.timeSeriesList[0];
         if (!ts || ts.points.length < 3) {
-          console.error("Error: At least 3 observation points required to fit rating curve.");
-          process.exit(1);
+          throw new CliError("Error: At least 3 observation points required to fit rating curve.", {
+            exitCode: 1,
+            code: "INSUFFICIENT_OBSERVATIONS",
+          });
         }
         const pairs = ts.points.map((p: WaterObservation, idx: number) => ({
           stageM: 1.0 + idx * 0.5,
@@ -118,8 +121,10 @@ export const WatermlCommand: CommandModule<Record<string, unknown>, Record<strin
       if (action === "to-hec-ras") {
         const ts = doc.timeSeriesList[0];
         if (!ts) {
-          console.error("Error: No timeseries found in WaterML document.");
-          process.exit(1);
+          throw new CliError("Error: No timeseries found in WaterML document.", {
+            exitCode: 1,
+            code: "NO_TIMESERIES",
+          });
         }
         const rasText = projectWaterMlToHecRas(ts);
         const outTarget = outArg ?? path.join(path.dirname(filePath), `${baseName}.u01`);
@@ -132,8 +137,10 @@ export const WatermlCommand: CommandModule<Record<string, unknown>, Record<strin
       if (action === "to-epanet") {
         const ts = doc.timeSeriesList[0];
         if (!ts) {
-          console.error("Error: No timeseries found in WaterML document.");
-          process.exit(1);
+          throw new CliError("Error: No timeseries found in WaterML document.", {
+            exitCode: 1,
+            code: "NO_TIMESERIES",
+          });
         }
         const epanetText = projectWaterMlToEpanet(ts);
         const outTarget = outArg ?? path.join(path.dirname(filePath), `${baseName}_pattern.inp`);

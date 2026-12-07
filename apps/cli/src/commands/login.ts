@@ -3,8 +3,9 @@
 import { createInterface } from "node:readline";
 import type { Argv, CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
-import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { ApiError, apiFetchJson, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { saveApiUrl, saveHostAuth, saveToken, validateRegistryUrl } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 interface LoginArgs {
   email?: string | undefined;
@@ -135,11 +136,17 @@ export const Login: CommandModule<{}, LoginArgs> = {
         return;
       } catch (e) {
         if (e instanceof ApiError) {
-          console.error(`Invalid token: ${e.message}`);
-          process.exit(1);
+          throw new CliError(`Invalid token: ${e.message}`, {
+            exitCode: 1,
+            code: e.code ?? "AUTH_FAILED",
+            cause: e,
+          });
         }
-        console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
-        process.exit(1);
+        throw new CliError(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`, {
+          exitCode: 1,
+          code: "NETWORK_ERROR",
+          cause: e,
+        });
       }
     }
 
@@ -148,8 +155,10 @@ export const Login: CommandModule<{}, LoginArgs> = {
     const password = args.password || (await prompt("Password: ", true));
 
     if (!email || !password) {
-      console.error("Email and password are required.");
-      process.exit(1);
+      throw new CliError("Email and password are required.", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     let data: ApiPaths["/api/v1/auth/login"]["post"]["responses"][200];
@@ -160,11 +169,17 @@ export const Login: CommandModule<{}, LoginArgs> = {
       });
     } catch (e) {
       if (e instanceof ApiError) {
-        console.error(`Login failed: ${e.message}`);
-        process.exit(1);
+        throw new CliError(`Login failed: ${e.message}`, {
+          exitCode: 1,
+          code: e.code ?? "AUTH_FAILED",
+          cause: e,
+        });
       }
-      console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
-      process.exit(1);
+      throw new CliError(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`, {
+        exitCode: 1,
+        code: "NETWORK_ERROR",
+        cause: e,
+      });
     }
 
     // Handle 2FA challenge if required
@@ -172,14 +187,20 @@ export const Login: CommandModule<{}, LoginArgs> = {
       console.log("🔐 Two-Factor Authentication required.");
       const code = args.otp || (await prompt("Enter 6-digit authenticator or backup recovery code: "));
       if (!code) {
-        console.error("Authentication code required.");
-        process.exit(1);
+        throw new CliError("Authentication code required.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
 
       try {
-        const sessionData = await apiRequest(apiUrl, "post", "/api/v1/auth/2fa/challenge", {
+        const sessionData = await apiFetchJson<{
+          token?: string;
+          user?: { username?: string; email?: string };
+        }>(apiUrl, "/api/v1/auth/2fa/challenge", {
+          method: "POST",
+          body: JSON.stringify({ tempToken: data.tempToken ?? "", code }),
           token: "",
-          body: { tempToken: data.tempToken ?? "", code },
         });
         saveToken(sessionData.token ?? "");
         console.log(`✅ Logged in as ${sessionData.user?.username} (${sessionData.user?.email})`);
@@ -187,11 +208,17 @@ export const Login: CommandModule<{}, LoginArgs> = {
         return;
       } catch (e) {
         if (e instanceof ApiError) {
-          console.error(`Verification failed: ${e.message}`);
-          process.exit(1);
+          throw new CliError(`Verification failed: ${e.message}`, {
+            exitCode: 1,
+            code: e.code ?? "AUTH_FAILED",
+            cause: e,
+          });
         }
-        console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
-        process.exit(1);
+        throw new CliError(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`, {
+          exitCode: 1,
+          code: "NETWORK_ERROR",
+          cause: e,
+        });
       }
     }
 

@@ -1,6 +1,6 @@
 # ModelScript
 
-> Open-core computable digital thread for polyglot engineering and simulation. Imports 250 simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.
+> Open-core, clean-room WebAssembly compiler, DAE solver, 22-oracle formal verifier, and Physical AI RLVR & dataset engine across 251 engineering formats — shipping with 93 built-in clean-room standard libraries for browser tabs, Python RL clusters, and zero-egress air-gapped enterprise appliances.
 
 ## Quick Links
 - [Official Website](https://modelscript.org/)
@@ -8,11 +8,15 @@
 - [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript.
 - [Full Documentation (Single File)](https://modelscript.org/llms-full.txt)
 
-## Guides & Learning
-- [Introduction](https://modelscript.org/guide/introduction): Architectural vision, computable digital thread, and key differentiators.
+## Guides, Physical AI & Air-Gapped Operations
+- [Introduction](https://modelscript.org/guide/introduction): Architectural vision, clean-room compiler, computable digital thread, and Physical AI overview.
 - [Installation](https://modelscript.org/guide/installation): CLI installation, VS Code extension, and local setup.
 - [Getting Started](https://modelscript.org/guide/getting-started): First steps, project scaffolding, and simulation execution.
+- [Cleanroom Standard Libraries](https://modelscript.org/guide/cleanroom-standard-libraries): 93 built-in zero-I/O WebAssembly standard libraries with open standards provenance.
+- [RLVR, Certified Datasets & Compact SLMs](https://modelscript.org/guide/rlvr-and-slm): Anti-hack 22-oracle RLVR environments (`modelscript-rlvr`), 4-gate Croissant/Zonotope datasets (`msx dataset`), and WebGPU/PyTorch SLMs.
 - [AI Agents & MCP Workflows](https://modelscript.org/guide/ai-agents): Closed-loop AI engineering workflows and Model Context Protocol setup.
+- [Air-Gapped Enterprise Appliance](https://modelscript.org/guide/air-gapped-appliance): Zero-egress Kubernetes/Docker deployment, offline Ed25519 licensing, SHA-256 bundles, and sovereign HPC/AI workers.
+- [InfoSec, Compliance & Procurement](https://modelscript.org/guide/security-and-procurement): Zero-egress data flow, container hardening, OIDC workload auth, and NERC CIP / FERC CEII / ITAR / FDA 21 CFR Part 11 controls.
 - [CI/CD & GitHub Actions](https://modelscript.org/guide/ci-cd): Automated linting, formal verification, and SARIF code scanning.
 - [Embedding ModelScript](https://modelscript.org/guide/embedding): Headless programmatic usage in Node.js, browsers, and WebAssembly.
 - [Administration](https://modelscript.org/guide/administration): Enterprise deployment, licensing, and security disclosures.
@@ -56,10 +60,10 @@
 
 ## Command-Line Interface (`msx`)
 - [CLI Overview](https://modelscript.org/cli/overview): Overview of the `msx` binary, global flags, and architecture.
-- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 189 CLI commands and subcommands.
+- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 190 CLI commands and subcommands.
 
-## Polyglot Languages (250 Formats)
-- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 250 formats.
+## Polyglot Languages (251 Formats)
+- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 251 formats.
 - [Modelica (.mo) [alpha]](https://modelscript.org/languages/modelica): Acausal multi-domain physics.
 - [AMPL (.mod, .dat, .run, .nl, .mps) [alpha]](https://modelscript.org/languages/ampl): Mathematical programming & optimization (LP, MILP, NLP).
 - [SysML v2 / KerML (.sysml) [alpha]](https://modelscript.org/languages/sysml2): Systems architecture & requirements.
@@ -128,6 +132,7 @@
 - [SIMA / SIMO / RIFLEX (.sima) [pre-alpha]](https://modelscript.org/languages/sima): Marine operations & riser dynamics.
 - [SPICE (.cir) [alpha]](https://modelscript.org/languages/spice): Analog circuit simulation.
 - [atopile (.ato) [pre-alpha]](https://modelscript.org/languages/atopile): Code-first electronic hardware & PCB design.
+- [Zener (.zen) [pre-alpha]](https://modelscript.org/languages/zener): Diode Zener code-first electronic hardware & PCB design.
 - [KiCad ECAD (.kicad_pcb, .kicad_sch, .kicad_sym, .kicad_mod) [alpha]](https://modelscript.org/languages/kicad): PCB layouts, schematics, footprints & DRC/DFM verification.
 - [Verilog-A / AMS (.va, .vams) [pre-alpha]](https://modelscript.org/languages/verilog-a): Analog compact device models.
 - [IBIS (.ibs) [pre-alpha]](https://modelscript.org/languages/ibis): I/O buffer behavioral models.
@@ -327,7 +332,7 @@
 - [Life Sciences, Healthcare & Medical](https://modelscript.org/industries/life-sciences): Systems biology, pharmacometrics, radiotherapy & surgical CAS (SBML L2/L3 & SED-ML, SBOL3 & GenBank, NONMEM NMTRAN & Monolix MLXTRAN).
 
 ## Reference & Tooling
-- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of 3247 diagnostics across 251 engineering languages.
+- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of 3257 diagnostics across 252 engineering languages.
 - [Export Formats](https://modelscript.org/reference/export-formats): Exporting to FMI 2.0/3.0 FMUs, SSP, STEP, CSV, and C code.
 - [MCP & IDE Integration](https://modelscript.org/reference/mcp-and-ide): Model Context Protocol server for AI coding agents and VS Code integration.
 - [Radiology & Surgical CAS](https://modelscript.org/reference/radiology-and-surgery): Radiation oncology, medical imaging, and computer-assisted surgery suite.

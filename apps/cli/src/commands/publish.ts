@@ -6,8 +6,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
-import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { apiRequest, buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getToken, requireToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 import {
   buildPackageZip,
   collectPackageFiles,
@@ -117,8 +118,10 @@ export const Publish: CommandModule<{}, PublishArgs> = {
     const targetPath = path.resolve(args.path ?? ".");
 
     if (!existsSync(targetPath)) {
-      console.error(`Error: Path does not exist: ${targetPath}`);
-      process.exit(1);
+      throw new CliError(`Error: Path does not exist: ${targetPath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const stat = statSync(targetPath);
@@ -143,25 +146,30 @@ export const Publish: CommandModule<{}, PublishArgs> = {
             console.log(`🏭 Validated manufacturing manifest: kind=${mfg.kind}${targetsInfo}${certInfo}`);
           }
         } catch (err) {
-          console.error(`Error: Failed to parse ${manifestPath}: ${err instanceof Error ? err.message : err}`);
-          process.exit(1);
+          throw new CliError(`Error: Failed to parse ${manifestPath}: ${err instanceof Error ? err.message : err}`, {
+            exitCode: 1,
+            code: "INVALID_MANIFEST",
+            cause: err,
+          });
         }
       } else if (existsSync(packageMoPath)) {
         const content = readFileSync(packageMoPath, "utf-8");
         const parsed = parsePackageMo(content);
 
         if (!parsed.name) {
-          console.error(`Error: Could not determine package name from ${packageMoPath}`);
-          process.exit(1);
+          throw new CliError(`Error: Could not determine package name from ${packageMoPath}`, {
+            exitCode: 1,
+            code: "INVALID_PACKAGE",
+          });
         }
 
         name = parsed.name;
         version = parsed.version || "0.0.0";
       } else {
-        console.error(
+        throw new CliError(
           `Error: Directory must contain either a '${MANIFEST_FILENAME}' or 'package.mo' file: ${targetPath}`,
+          { exitCode: 1, code: "INVALID_PACKAGE" },
         );
-        process.exit(1);
       }
 
       files = collectPackageFiles(targetPath);
@@ -171,8 +179,10 @@ export const Publish: CommandModule<{}, PublishArgs> = {
       const parsed = parsePackageMo(content);
 
       if (!parsed.name) {
-        console.error(`Error: Could not determine package name from file: ${targetPath}`);
-        process.exit(1);
+        throw new CliError(`Error: Could not determine package name from file: ${targetPath}`, {
+          exitCode: 1,
+          code: "INVALID_PACKAGE",
+        });
       }
 
       name = parsed.name;
@@ -182,15 +192,19 @@ export const Publish: CommandModule<{}, PublishArgs> = {
       zip.addFile("package.mo", Buffer.from(content, "utf-8"));
       files = [{ relPath: "package.mo", fullPath: targetPath, size: stat.size }];
     } else {
-      console.error(`Error: Path must be a directory or a single .mo file`);
-      process.exit(1);
+      throw new CliError("Error: Path must be a directory or a single .mo file", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     if (!args.noVerify) {
       const validation = validatePackageManifest(name!, version!, stat.isDirectory() ? targetPath : undefined);
       if (!validation.valid) {
-        console.error(`Pre-publish verification failed:\n  - ${validation.errors.join("\n  - ")}`);
-        process.exit(1);
+        throw new CliError(`Pre-publish verification failed:\n  - ${validation.errors.join("\n  - ")}`, {
+          exitCode: 1,
+          code: "PACKAGE_VALIDATION_FAILED",
+        });
       }
     }
 
@@ -220,14 +234,16 @@ export const Publish: CommandModule<{}, PublishArgs> = {
           }
           console.log(`🔏 Signed package release with key: ${resolvedKeyPath}`);
         } catch (err) {
-          console.error(
+          throw new CliError(
             `Failed to sign package with ${resolvedKeyPath}: ${err instanceof Error ? err.message : String(err)}`,
+            { exitCode: 1, code: "SIGNING_FAILED", cause: err },
           );
-          process.exit(1);
         }
       } else if (args.key) {
-        console.error(`Error: Signing key not found at ${args.key}`);
-        process.exit(1);
+        throw new CliError(`Error: Signing key not found at ${args.key}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
     }
 
@@ -245,7 +261,7 @@ export const Publish: CommandModule<{}, PublishArgs> = {
         try {
           const audience = encodeURIComponent("modelscript-registry");
           const idTokenUrl = `${process.env["ACTIONS_ID_TOKEN_REQUEST_URL"]}&audience=${audience}`;
-          const oidcRes = await fetch(idTokenUrl, {
+          const oidcRes = await fetchWithTimeout(idTokenUrl, {
             headers: { Authorization: `bearer ${process.env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}` },
           });
           if (oidcRes.ok) {
@@ -334,7 +350,7 @@ export const Publish: CommandModule<{}, PublishArgs> = {
         extra,
       });
 
-      const res = await fetch(endpoint, {
+      const res = await fetchWithTimeout(endpoint, {
         method: "POST",
         body: formData,
         headers,
@@ -348,8 +364,10 @@ export const Publish: CommandModule<{}, PublishArgs> = {
         } catch {
           // ignore parsing error if it's not JSON
         }
-        console.error(`Publish failed (${res.status}): ${errMessage}`);
-        process.exit(1);
+        throw new CliError(`Publish failed (${res.status}): ${errMessage}`, {
+          exitCode: 1,
+          code: "PUBLISH_FAILED",
+        });
       }
 
       const data = (await res.json()) as { message?: string | undefined };
@@ -366,8 +384,10 @@ export const Publish: CommandModule<{}, PublishArgs> = {
         pollAttempts++;
         if (pollAttempts > MAX_POLL_ATTEMPTS) {
           process.stdout.write(`\r`);
-          console.error(`\n❌ Processing timed out after 5 minutes.`);
-          process.exit(1);
+          throw new CliError("❌ Processing timed out after 5 minutes.", {
+            exitCode: 1,
+            code: "PUBLISH_TIMEOUT",
+          });
         }
 
         await new Promise((r) => setTimeout(r, 2000));
@@ -390,18 +410,23 @@ export const Publish: CommandModule<{}, PublishArgs> = {
               break;
             case "failed":
               process.stdout.write(`\r`);
-              console.error(`❌ Processing failed: ${status.error || "Unknown error"}`);
-              done = true;
-              process.exit(1);
-              break;
+              throw new CliError(`❌ Processing failed: ${status.error || "Unknown error"}`, {
+                exitCode: 1,
+                code: "PUBLISH_FAILED",
+              });
           }
-        } catch {
+        } catch (pollErr) {
+          if (pollErr instanceof CliError) throw pollErr;
           // Network error during polling — keep trying
         }
       }
     } catch (e) {
-      console.error(`Error connecting to registry: ${(e as Error).message}`);
-      process.exit(1);
+      if (e instanceof CliError) throw e;
+      throw new CliError(`Error connecting to registry: ${(e as Error).message}`, {
+        exitCode: 1,
+        code: "NETWORK_ERROR",
+        cause: e,
+      });
     }
   },
 };

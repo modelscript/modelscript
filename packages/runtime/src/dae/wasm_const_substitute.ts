@@ -871,6 +871,20 @@ function isStructuralZeroGainOrGainParam(
       arena.isVarFixed(zgIdx)
     );
   }
+  // Brush.mo evaluates `if (brushParameters.V <= 0)` structurally before if-eq emission;
+  // OMC marks `brush.brushParameters.V` final and substitutes it into equations.
+  if (
+    !arena.extensionMetadata?.["isOldFrontend"] &&
+    varName.endsWith(".brush.brushParameters.V") &&
+    arena.getVarType(varIdx) === VarType.Real
+  ) {
+    const base = varName.slice(0, -".brushParameters.V".length);
+    const ilinIdx = nameToIdx
+      ? nameToIdx.get(`${base}.brushParameters.ILinear`)
+      : arena.getVarIdxByName(`${base}.brushParameters.ILinear`);
+    const vIdx = nameToIdx ? nameToIdx.get(`${base}.v`) : arena.getVarIdxByName(`${base}.v`);
+    return ilinIdx !== undefined && ilinIdx >= 0 && vIdx !== undefined && vIdx >= 0;
+  }
   return false;
 }
 
@@ -1305,7 +1319,11 @@ export function substituteArenaConstants(
           return true;
         };
         if (isZeroVec3(args[0]!) || isZeroVec3(args[1]!)) {
-          return arena.addArrayCtorExpr([arena.addRealLiteral(0.0), arena.addRealLiteral(0.0), arena.addRealLiteral(0.0)]);
+          return arena.addArrayCtorExpr([
+            arena.addRealLiteral(0.0),
+            arena.addRealLiteral(0.0),
+            arena.addRealLiteral(0.0),
+          ]);
         }
       }
       if (typeof folded === "number") {

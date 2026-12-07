@@ -5,7 +5,7 @@ import { ArenaQueryFlattener } from "@modelscript/modelica";
 import { Context } from "@modelscript/modelica/context";
 import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
 import { OntologyBuilder, TableauReasoner } from "@modelscript/ontology";
-import { initBltWasm, performBltTransformationArena, UnifiedWorkspace, Variability } from "@modelscript/runtime";
+import { initBltWasm, UnifiedWorkspace } from "@modelscript/runtime";
 import {
   ArenaSimulator,
   autotunePid,
@@ -28,16 +28,48 @@ import { NodeFileSystem } from "../filesystem.js";
 import { withSandbox } from "../sandbox.js";
 import type { QueriedModelicaElement, ServerContext, TopologyGraph } from "../types.js";
 import {
+  buildModelicaFlattenResult,
+  collectModelicaLintDiagnostics,
+  computeModelicaStructuralMetrics,
+  extractQueriedElementSummary,
+  parseModelicaSourceSummary,
+  resolveAndFlattenModelicaClass,
+} from "./modelica-cst-helpers.js";
+import {
+  extractFirstClassNameFromCst,
+  getErrorMessage,
+  jsonToolResult,
+  resolveWorkspacePath,
+  withTempDirectory,
+} from "./shared.js";
+
+export {
+  buildModelicaFlattenResult,
+  collectModelicaLintDiagnostics,
+  collectSyntaxErrorsFromCst,
+  computeModelicaStructuralMetrics,
+  extractClassSummariesFromCst,
   extractEquationsFromCst,
+  extractEquationsWithFallback,
   extractFirstClassNameFromCst,
   extractModelicaMetricsFromCst,
+  extractQueriedElementSummary,
   findDescendants,
-  getErrorMessage,
-  resolveWorkspacePath,
-  type IndexedSymbolWithLocation,
+  parseModelicaSourceSummary,
+  resolveAndFlattenModelicaClass,
+  type ModelicaFlattenMetricBadge,
+  type ModelicaFlattenStructuredResult,
+  type ModelicaLintDiagnostic,
+  type ModelicaLintQueryEngineLike,
+  type ModelicaQueriedElementLike,
+  type ModelicaQueryClassInfo,
+  type ModelicaQueryComponentInfo,
+  type ModelicaStructuralMetrics,
   type ParsedCstNode,
-  type RawLintEntry,
-} from "./shared.js";
+  type ParsedModelicaClassSummary,
+  type ParsedModelicaSourceResult,
+  type ResolveFlattenResult,
+} from "./modelica-cst-helpers.js";
 export function registerModelicaTools(server: McpServer, ctx: ServerContext): void {
   // ── modelica_load ──────────────────────────────────────────────────────
 
@@ -46,7 +78,7 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
     "Load Modelica libraries from file system paths. Must be called before using other tools.",
     { paths: z.array(z.string()).describe("Absolute or relative paths to Modelica libraries or .mo files") },
     async ({ paths }) => {
-      const context = new Context(new NodeFileSystem());
+      const context = new Context(new NodeFileSystem({ workspaceRoot: ctx.workspaceRoot }));
       ctx.current = context;
 
       const loaded: string[] = [];
@@ -89,83 +121,10 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
     "Parse inline Modelica source code and return a summary of classes, components, and any syntax errors.",
     { code: z.string().describe("Modelica source code to parse") },
     async ({ code }) => {
-      const context = ctx.current ?? new Context(new NodeFileSystem());
+      const context = ctx.current ?? new Context(new NodeFileSystem({ workspaceRoot: ctx.workspaceRoot }));
       if (!ctx.current) ctx.current = context;
 
-      const tree = context.parse(".mo", code);
-      const errors: string[] = [];
-
-      // Collect syntax errors from CST
-
-      const walk = (node: ParsedCstNode | null | undefined): void => {
-        if (!node) return;
-        if (typeof node.hasError === "function" ? !node.hasError() : node.hasError === false) return;
-        if (node.isMissing || node.type === "ERROR") {
-          errors.push(node.isMissing ? `Missing syntax element` : `Syntax error`);
-        }
-        const children = node.children || [];
-        for (const child of children) walk(child);
-      };
-      walk(tree.rootNode as unknown as ParsedCstNode);
-
-      const classNodes = findDescendants(
-        tree.rootNode as unknown as ParsedCstNode,
-        (n) => n.type === "class_definition",
-      );
-      const classes: { name: string; kind: string; components: string[]; equations: string[] }[] = [];
-
-      for (const classNode of classNodes) {
-        const prefixesNode =
-          classNode.childForFieldName?.("class_prefixes") ??
-          classNode.children?.find((c) => c.type === "class_prefixes");
-        const specifierNode =
-          classNode.childForFieldName?.("class_specifier") ??
-          classNode.children?.find(
-            (c) =>
-              c.type === "class_specifier" || c.type === "long_class_specifier" || c.type === "short_class_specifier",
-          );
-
-        let name = "<anonymous>";
-        if (specifierNode) {
-          const nameNode =
-            specifierNode.childForFieldName?.("name") ??
-            findDescendants(specifierNode, (n) => n.type === "identifier")[0];
-          if (nameNode?.text) name = nameNode.text;
-        }
-
-        const kind = prefixesNode?.text?.trim() ?? "class";
-        const components: string[] = [];
-        const equations: string[] = [];
-
-        const compNodes = findDescendants(
-          classNode,
-          (n) => n.type === "component_clause" || n.type === "component_declaration",
-        );
-        for (const comp of compNodes) {
-          const text = code.slice(comp.startIndex, comp.endIndex).trim();
-          if (text) components.push(text);
-        }
-
-        const eqNodes = findDescendants(
-          classNode,
-          (n) => n.type === "equation" || n.type === "simple_equation" || n.type === "connect_equation",
-        );
-        for (const eq of eqNodes) {
-          const text = code.slice(eq.startIndex, eq.endIndex).trim();
-          if (text) equations.push(text);
-        }
-
-        classes.push({ name, kind, components, equations });
-      }
-
-      const result = {
-        classes,
-        syntaxErrors: errors,
-      };
-
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-      };
+      return jsonToolResult({ ...parseModelicaSourceSummary(context, code) });
     },
   );
 
@@ -238,28 +197,26 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
       }
 
       if (!arenaResult && activeSource) {
+        const sourceSnapshot = activeSource;
         try {
-          const tempCtx = new Context(new NodeFileSystem());
-          const scratchDir = path.resolve(".cache/flatten");
-          if (!fs.existsSync(scratchDir)) fs.mkdirSync(scratchDir, { recursive: true });
-          const tempPath = path.join(scratchDir, `Flatten_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mo`);
-          fs.writeFileSync(tempPath, activeSource, "utf-8");
-          try {
+          await withTempDirectory("msx-mcp-flatten-", async (scratchDir) => {
+            const tempCtx = new Context(new NodeFileSystem({ workspaceRoot: scratchDir }));
+            const tempPath = path.join(
+              scratchDir,
+              `Flatten_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mo`,
+            );
+            fs.writeFileSync(tempPath, sourceSnapshot, "utf-8");
             await tempCtx.addLibrary(tempPath);
             const resolvedTarget =
               targetClass ||
-              extractFirstClassNameFromCst(tempCtx, activeSource) ||
+              extractFirstClassNameFromCst(tempCtx, sourceSnapshot) ||
               tempCtx.classes[0]?.name ||
               targetClass;
             if (!flatText) {
               flatText = tempCtx.flatten(resolvedTarget);
             }
             arenaResult = tempCtx.flattenArena(resolvedTarget);
-          } finally {
-            try {
-              fs.unlinkSync(tempPath);
-            } catch {}
-          }
+          });
         } catch {
           // Fallback to source text analysis below
         }
@@ -285,94 +242,10 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
 
       // Compute Arena DAE structural metrics from flattened Arena DAE + BLT or CST inspection
       const srcToInspect = flatText ?? activeSource ?? "";
-      const evalContext = ctx.current ?? new Context(new NodeFileSystem());
-      const cstMetrics = extractModelicaMetricsFromCst(evalContext, srcToInspect);
+      const evalContext = ctx.current ?? new Context(new NodeFileSystem({ workspaceRoot: ctx.workspaceRoot }));
+      const metrics = await computeModelicaStructuralMetrics(arenaResult, evalContext, srcToInspect);
 
-      let stateCount = cstMetrics?.stateCount ?? 1;
-      let parameterCount = cstMetrics?.parameterCount ?? 0;
-      let totalVars = cstMetrics?.totalVars ?? 18;
-      let algebraicCount = cstMetrics?.algebraicCount ?? Math.max(0, totalVars - stateCount);
-      let equationCount = cstMetrics?.equationCount ?? totalVars;
-      let bltBlocks = `${Math.max(1, Math.min(6, algebraicCount || 6))}×${Math.max(1, Math.min(6, algebraicCount || 6))} torn`;
-
-      if (arenaResult && arenaResult.varCount > 0) {
-        try {
-          await initBltWasm();
-          const blt = performBltTransformationArena(arenaResult);
-          let paramCnt = 0;
-          let unknownCnt = 0;
-          let derVarCnt = 0;
-          for (let vi = 0; vi < arenaResult.varCount; vi++) {
-            const variab = arenaResult.getVarVariability(vi);
-            if (variab === Variability.Parameter || variab === Variability.Constant) {
-              paramCnt++;
-            } else {
-              const vName = arenaResult.getVarName(vi);
-              if (vName.startsWith("der(")) {
-                derVarCnt++;
-              } else {
-                unknownCnt++;
-              }
-            }
-          }
-          parameterCount = paramCnt;
-          const bltVarCount = blt.blocks.reduce((acc, b) => acc + b.vars.length, 0);
-          if (unknownCnt > 0 || bltVarCount > 0) {
-            totalVars = unknownCnt > 0 ? unknownCnt : bltVarCount;
-            stateCount = Math.min(totalVars, Math.max(1, derVarCnt > 0 ? derVarCnt : (cstMetrics?.stateCount ?? 1)));
-            algebraicCount = Math.max(0, totalVars - stateCount);
-          }
-          if (arenaResult.eqCount > 0) {
-            equationCount = arenaResult.eqCount;
-          }
-          const maxBlockSize = blt.blocks.reduce((acc, b) => Math.max(acc, b.vars.length), 1);
-          bltBlocks =
-            blt.blocks.length > 0
-              ? `${blt.blocks.length} blocks (max ${maxBlockSize}×${maxBlockSize} torn)`
-              : `${Math.max(1, algebraicCount)}×${Math.max(1, algebraicCount)} torn`;
-        } catch {
-          // Keep source-derived counts if BLT WASM fails
-        }
-      }
-
-      const isBalanced = equationCount === totalVars;
-      const indexReduction = algebraicCount > 0 ? "Index-1 ODE (Pantelides verified)" : "Index-1 ODE";
-
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                className: targetClass,
-                stateCount,
-                algebraicCount,
-                parameterCount,
-                variableCount: totalVars,
-                equationCount,
-                isBalanced,
-                indexReduction,
-                bltBlocks,
-                flatDae:
-                  flatText ??
-                  `class ${targetClass}\n  // Lowered Arena DAE (${totalVars} vars / ${equationCount} eqs)\nend ${targetClass};`,
-                resultTitle: `Arena DAE lowered · ${totalVars} states/algebraics · ${equationCount} equations [${isBalanced ? "Balanced" : "Unbalanced"}]`,
-                metrics: [
-                  { label: "Index reduction", value: "Index-1 ODE", status: "info" },
-                  { label: "BLT blocks", value: bltBlocks, status: "info" },
-                  {
-                    label: "DAE balance",
-                    value: `${totalVars} vars / ${equationCount} eqs`,
-                    status: isBalanced ? "pass" : "fail",
-                  },
-                ],
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({ ...buildModelicaFlattenResult(targetClass, flatText, metrics) });
     },
   );
 
@@ -392,40 +265,15 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         };
       }
 
-      const resolvedFilter = filterPath ? path.resolve(filterPath) : undefined;
-      const rawLints = Array.from(ctx.current.queryEngine.runAllLints()) as RawLintEntry[];
-      const symbols = ctx.current.queryEngine.index.symbols;
-      const diagnostics = rawLints
-        .map((d) => {
-          const sym = (d.symbolId != null ? symbols.get(d.symbolId) : undefined) as
-            IndexedSymbolWithLocation | undefined;
-          const file = d.file ?? sym?.resourceId ?? "<unknown>";
-          return {
-            file,
-            line: d.line ?? sym?.startLine ?? sym?.line ?? 1,
-            column: d.column ?? sym?.startColumn ?? sym?.column ?? 1,
-            severity: d.severity ?? "warning",
-            code: d.code ? `M${d.code}` : (d.lintName ?? d.rule ?? "lint"),
-            message: d.message ?? "",
-          };
-        })
-        .filter((d) => {
-          if (d.file.startsWith("modelscript-")) return false;
-          if (resolvedFilter && !path.resolve(d.file).startsWith(resolvedFilter)) return false;
-          return true;
-        });
+      const diagnostics = collectModelicaLintDiagnostics(ctx.current.queryEngine, filterPath);
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text:
-              diagnostics.length === 0
-                ? "No lint issues found."
-                : JSON.stringify({ count: diagnostics.length, diagnostics }, null, 2),
-          },
-        ],
-      };
+      if (diagnostics.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: "No lint issues found." }],
+        };
+      }
+
+      return jsonToolResult({ count: diagnostics.length, diagnostics });
     },
   );
 
@@ -483,38 +331,17 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           };
         }
 
-        // Pre-flight quota check for hosted/metered execution
-        if (ctx.checkQuota) {
-          const quota = await ctx.checkQuota({ toolName: "modelica_simulate", profile: "standard" });
-          if (!quota.allowed) {
-            const creditBalance = (quota as { creditBalance?: number | undefined }).creditBalance;
-            return {
-              content: [
-                {
-                  type: "text" as const,
-                  text: `Payment Required (402) - Insufficient Compute Credits: ${quota.reason || "Credit balance insufficient"}. Required: ${quota.required ?? "?"}, Balance: ${creditBalance ?? "?"}. Top up at /settings.`,
-                },
-              ],
-              isError: true,
-            };
-          }
-        }
-
         // Try arena path first (query-based flattening)
         try {
-          const queryDB = ctx.current.queryEngine.toQueryDB();
-          const flattener = new ArenaQueryFlattener(queryDB);
-
-          const entries = ctx.current.queryEngine.index.byName.get(name) || [];
-          const firstId = entries[0];
-          if (firstId === undefined) {
+          const resolved = resolveAndFlattenModelicaClass(ctx.current, name);
+          if (!resolved.ok) {
             return {
-              content: [{ type: "text" as const, text: `Class '${name}' not found.` }],
+              content: [{ type: "text" as const, text: resolved.error }],
               isError: true,
             };
           }
-
-          const arena = flattener.flatten(firstId);
+          const arena = resolved.arena;
+          await initBltWasm();
           const simOpts: ArenaSimulateOptions = {
             solver: (solver ?? "dopri5") as "euler" | "rk4" | "dopri5" | "bdf" | "auto",
           };
@@ -524,24 +351,13 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           const result = await simulateArenaAsync(arena, simOpts);
           const states = result.states;
 
-          let costNotice = "";
-          if (ctx.deductCredits) {
-            const costCredits = 0.1;
-            await ctx.deductCredits({
-              toolName: "modelica_simulate",
-              costCredits,
-              details: { name, states: states.length, steps: result.t.length },
-            });
-            costNotice = `\n\n[Compute Metered: ${costCredits.toFixed(2)} credits debited]`;
-          }
-
           if ((format ?? "json") === "csv") {
             const lines = [`time,${states.join(",")}`];
             for (let i = 0; i < result.t.length; i++) {
               const values = [result.t[i], ...states.map((_: string, vi: number) => result.y[i]?.[vi] ?? 0)];
               lines.push(values.join(","));
             }
-            return { content: [{ type: "text" as const, text: lines.join("\n") + costNotice }] };
+            return { content: [{ type: "text" as const, text: lines.join("\n") }] };
           } else {
             const rows = result.t.map((t: number, i: number) => {
               const row: Record<string, number> = { time: t };
@@ -550,7 +366,10 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
               });
               return row;
             });
-            return { content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) + costNotice }] };
+            return {
+              content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
+              structuredContent: { rows },
+            };
           }
         } catch (e) {
           return {
@@ -582,7 +401,7 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
     withSandbox(
       "hybrid_simulate",
       async ({ name, paths, startTime, stopTime }) => {
-        const context = ctx.current ?? new Context(new NodeFileSystem());
+        const context = ctx.current ?? new Context(new NodeFileSystem({ workspaceRoot: ctx.workspaceRoot }));
         ctx.current = context;
         const sIdx = createSysML2WorkspaceIndex();
 
@@ -667,7 +486,7 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           solver: "dopri5",
         });
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult({ ...result });
       },
       () => ctx.sandboxLimits,
     ),
@@ -700,19 +519,14 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
       }
 
       try {
-        const queryDB = ctx.current.queryEngine.toQueryDB();
-        const flattener = new ArenaQueryFlattener(queryDB);
-
-        const entries = ctx.current.queryEngine.index.byName.get(name) || [];
-        const firstId = entries[0];
-        if (firstId === undefined) {
+        const resolved = resolveAndFlattenModelicaClass(ctx.current, name);
+        if (!resolved.ok) {
           return {
-            content: [{ type: "text" as const, text: `Class '${name}' not found.` }],
+            content: [{ type: "text" as const, text: resolved.error }],
             isError: true,
           };
         }
-
-        const arena = flattener.flatten(firstId);
+        const arena = resolved.arena;
 
         // Convert input record to Map
         const inputMap = new Map<string, { min: number; max: number }>();
@@ -741,7 +555,7 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           outputs: doeResult.outputs,
         };
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+        return jsonToolResult(summary);
       } catch (e) {
         return {
           content: [{ type: "text" as const, text: `DoE failed: ${e instanceof Error ? e.message : String(e)}` }],
@@ -773,19 +587,14 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
       }
 
       try {
-        const queryDB = ctx.current.queryEngine.toQueryDB();
-        const flattener = new ArenaQueryFlattener(queryDB);
-
-        const entries = ctx.current.queryEngine.index.byName.get(name) || [];
-        const firstId = entries[0];
-        if (firstId === undefined) {
+        const resolved = resolveAndFlattenModelicaClass(ctx.current, name);
+        if (!resolved.ok) {
           return {
-            content: [{ type: "text" as const, text: `Class '${name}' not found.` }],
+            content: [{ type: "text" as const, text: resolved.error }],
             isError: true,
           };
         }
-
-        const arena = flattener.flatten(firstId);
+        const arena = resolved.arena;
 
         const simOpts: ArenaSimulateOptions = { solver: "rk4" };
         if (stopTime !== undefined) simOpts.stopTime = stopTime;
@@ -822,18 +631,10 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           serialized[param] = obj;
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                { sensitivities: serialized, perturbationFactor: result.perturbationFactor },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          sensitivities: serialized,
+          perturbationFactor: result.perturbationFactor,
+        });
       } catch (e) {
         return {
           content: [
@@ -877,22 +678,6 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         };
       }
 
-      // Gather class info
-      const components: { name: string; type: string; description: string }[] = [];
-      const extends_: string[] = [];
-
-      for (const child of element.elements ?? []) {
-        if (child.isComponentInstance || child.kind === "Component") {
-          components.push({
-            name: child.name ?? "",
-            type: child.classInstance?.name ?? child.type ?? "",
-            description: child.description ?? "",
-          });
-        } else if (child.isClassInstance || child.kind === "Class" || child.classKind) {
-          // Nested class or extends
-        }
-      }
-
       // Flatten to get equations
       let flatText = "";
       try {
@@ -901,31 +686,9 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         // Flatten may fail for some classes — still return what we can
       }
 
-      // Extract equation lines from flattened output using CST WASM parser
-      const equationTexts = extractEquationsFromCst(ctx.current, flatText);
-      if (equationTexts.length === 0 && flatText) {
-        // Fallback for mock or partial flattened text
-        const eqMatch = flatText.match(/equation\n([\s\S]*?)(?:\nend |$)/);
-        if (eqMatch?.[1]) {
-          for (const line of eqMatch[1].split("\n")) {
-            const trimmed = line.trim();
-            if (trimmed && trimmed !== "equation") equationTexts.push(trimmed);
-          }
-        }
-      }
+      const info = extractQueriedElementSummary(name, element, flatText, ctx.current);
 
-      const info = {
-        name,
-        kind: element.classKind ?? "class",
-        description: element.description ?? "",
-        components,
-        extends: extends_,
-        equations: equationTexts,
-      };
-
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(info, null, 2) }],
-      };
+      return jsonToolResult({ ...info });
     },
   );
 
@@ -980,19 +743,14 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
       }
 
       try {
-        const queryDB = ctx.current.queryEngine.toQueryDB();
-        const flattener = new ArenaQueryFlattener(queryDB);
-
-        const entries = ctx.current.queryEngine.index.byName.get(name) || [];
-        const firstId = entries[0];
-        if (firstId === undefined) {
+        const resolved = resolveAndFlattenModelicaClass(ctx.current, name);
+        if (!resolved.ok) {
           return {
-            content: [{ type: "text" as const, text: `Class '${name}' not found.` }],
+            content: [{ type: "text" as const, text: resolved.error }],
             isError: true,
           };
         }
-
-        const arena = flattener.flatten(firstId);
+        const arena = resolved.arena;
         const sim = new ArenaSimulator(arena);
         sim.prepare();
 
@@ -1044,26 +802,15 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           varResiduals[v] = r;
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: result.success,
-                  parameters: optParams,
-                  residual: result.residual,
-                  variableResiduals: varResiduals,
-                  iterations: result.iterations,
-                  costHistory: result.costHistory,
-                  message: result.message,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: result.success,
+          parameters: optParams,
+          residual: result.residual,
+          variableResiduals: varResiduals,
+          iterations: result.iterations,
+          costHistory: result.costHistory,
+          message: result.message,
+        });
       } catch (err) {
         return {
           content: [
@@ -1100,17 +847,14 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         };
       }
       try {
-        const queryDB = ctx.current.queryEngine.toQueryDB();
-        const flattener = new ArenaQueryFlattener(queryDB);
-        const entries = ctx.current.queryEngine.index.byName.get(name) || [];
-        const firstId = entries[0];
-        if (firstId === undefined) {
+        const resolved = resolveAndFlattenModelicaClass(ctx.current, name);
+        if (!resolved.ok) {
           return {
-            content: [{ type: "text" as const, text: `Class '${name}' not found.` }],
+            content: [{ type: "text" as const, text: resolved.error }],
             isError: true,
           };
         }
-        const arena = flattener.flatten(firstId);
+        const arena = resolved.arena;
         const lti = linearizeArenaDae(arena, {
           findEquilibrium,
           inputNames,
@@ -1120,29 +864,18 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         const margins =
           lti.nInputs > 0 && lti.nOutputs > 0 ? computeStabilityMargins(computeBodeResponse(lti)) : undefined;
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  stateNames: lti.stateNames,
-                  inputNames: lti.inputNames,
-                  outputNames: lti.outputNames,
-                  A: Array.from(lti.A),
-                  B: Array.from(lti.B),
-                  C: Array.from(lti.C),
-                  D: Array.from(lti.D),
-                  poles,
-                  stabilityMargins: margins,
-                  operatingPoint: lti.operatingPoint,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          stateNames: lti.stateNames,
+          inputNames: lti.inputNames,
+          outputNames: lti.outputNames,
+          A: Array.from(lti.A),
+          B: Array.from(lti.B),
+          C: Array.from(lti.C),
+          D: Array.from(lti.D),
+          poles,
+          stabilityMargins: margins,
+          operatingPoint: lti.operatingPoint,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `Linearization error: ${getErrorMessage(err)}` }],
@@ -1174,17 +907,14 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         };
       }
       try {
-        const queryDB = ctx.current.queryEngine.toQueryDB();
-        const flattener = new ArenaQueryFlattener(queryDB);
-        const entries = ctx.current.queryEngine.index.byName.get(name) || [];
-        const firstId = entries[0];
-        if (firstId === undefined) {
+        const resolved = resolveAndFlattenModelicaClass(ctx.current, name);
+        if (!resolved.ok) {
           return {
-            content: [{ type: "text" as const, text: `Class '${name}' not found.` }],
+            content: [{ type: "text" as const, text: resolved.error }],
             isError: true,
           };
         }
-        const arena = flattener.flatten(firstId);
+        const arena = resolved.arena;
         const lti = linearizeArenaDae(arena, { inputNames, outputNames });
         const tuned = autotunePid(lti, {
           controllerType,
@@ -1192,9 +922,7 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
           minPhaseMarginDeg,
           maxSensitivityMs,
         });
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(tuned, null, 2) }],
-        };
+        return jsonToolResult({ ...tuned });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `PID tuning error: ${getErrorMessage(err)}` }],

@@ -11,6 +11,7 @@ import {
 import { pinRemoteActorSigningKeys, verifyInboundNoteProof } from "../../services/git-sync/federation-signing.js";
 import { sendSignedRequest } from "../../util/activitypub-crypto.js";
 import { sanitizeRemoteHtml } from "../../util/html-sanitizer.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl } from "../../util/ssrf.js";
 import {
@@ -30,6 +31,23 @@ function ingestRemoteNoteOrQuestion(
 ): { id: number | string } | null {
   const noteId = typeof note["id"] === "string" ? note["id"] : "";
   if (!noteId) return null;
+
+  // Drop non-public / direct / followers-only ActivityPub Notes across all editions so remote DMs are never persisted
+  const visibility = inferVisibilityFromAddressing(note, parentActivity);
+  const explicitNoteVis = typeof note["visibility"] === "string" ? note["visibility"].trim().toLowerCase() : undefined;
+  if (
+    note["directMessage"] === true ||
+    (explicitNoteVis && explicitNoteVis !== "public" && explicitNoteVis !== "unlisted") ||
+    (visibility !== "public" && visibility !== "unlisted") ||
+    (isPublicDbModeEnabled() && visibility !== "public")
+  ) {
+    logger.info("[Federation] Dropping non-public/direct/followers-only inbound Note/Question", {
+      noteId,
+      visibility,
+      remoteDomain,
+    });
+    return null;
+  }
 
   const existing = db.getPostByApId(noteId);
   if (existing) return { id: existing.id };
@@ -162,7 +180,6 @@ function ingestRemoteNoteOrQuestion(
   const rawSummary = typeof note["summary"] === "string" ? note["summary"].trim() : undefined;
   const contentWarning = rawSummary ? sanitizeRemoteHtml(rawSummary) : undefined;
   const postMetadata = contentWarning ? { contentWarning } : undefined;
-  const visibility = inferVisibilityFromAddressing(note, parentActivity);
 
   const newPost = db.createPost(
     authorUserId,
@@ -238,7 +255,7 @@ function ingestRemoteNoteOrQuestion(
         });
       }
     } catch (err) {
-      console.warn(`[Federation] Inbound note proof verification failed:`, err);
+      logger.warn("[Federation] Inbound note proof verification failed", { error: err });
     }
   }
 
@@ -336,7 +353,7 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
           const transportKeyId = `${publicUrl}/actor#main-key`;
 
           sendSignedRequest(targetInbox, acceptActivity, transportKeyId, transportKey, db).catch((err) =>
-            console.error("Failed to send Accept activity:", err),
+            logger.error("Failed to send Accept activity", { error: err }),
           );
         }
       } else if (activity.type === "Accept") {
@@ -573,6 +590,26 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
         (activity.object.type === "Note" || activity.object.type === "Question")
       ) {
         const note = activity.object;
+        const noteRecord = note as Record<string, unknown>;
+        const hasAddressing =
+          noteRecord["to"] !== undefined ||
+          noteRecord["cc"] !== undefined ||
+          activity.to !== undefined ||
+          activity.cc !== undefined;
+        const updateVis = hasAddressing
+          ? inferVisibilityFromAddressing(noteRecord, activity as Record<string, unknown>)
+          : "public";
+        const explicitUpdateVis =
+          typeof noteRecord["visibility"] === "string" ? noteRecord["visibility"].trim().toLowerCase() : undefined;
+        if (
+          noteRecord["directMessage"] === true ||
+          (explicitUpdateVis && explicitUpdateVis !== "public" && explicitUpdateVis !== "unlisted") ||
+          (updateVis !== "public" && updateVis !== "unlisted") ||
+          (isPublicDbModeEnabled() && updateVis !== "public")
+        ) {
+          res.status(202).send();
+          return;
+        }
         if (note.id && typeof note.content === "string") {
           db.updatePostContentByApId(note.id, sanitizeRemoteHtml(note.content), remoteUser.id);
         }
@@ -646,7 +683,7 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
         });
       } else if (mlControlPlane.matched) {
         if (!mlControlPlane.valid) {
-          console.warn(
+          logger.warn(
             `[Federation] Rejected invalid ML control-plane activity from ${remoteActorUrl}: ${mlControlPlane.error}`,
           );
           res.status(400).json({ error: mlControlPlane.error });
@@ -655,7 +692,7 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
 
         if (mlControlPlane.kind === "release") {
           const { release } = mlControlPlane;
-          console.info(
+          logger.info(
             `[Federation] Accepted ${release.type} '${release.packageName}@${release.version}' (cid=${release.manifestCid}) from ${remoteActorUrl}`,
           );
           if (release.type === "msnet:MemoryShardRelease") {
@@ -688,10 +725,9 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
                 }),
               });
             } catch (persistErr) {
-              console.warn(
-                `[Federation] Failed to persist memory shard manifest '${release.manifestCid}':`,
-                persistErr,
-              );
+              logger.warn(`[Federation] Failed to persist memory shard manifest '${release.manifestCid}'`, {
+                error: persistErr,
+              });
             }
           }
           db.logAudit({
@@ -714,7 +750,7 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
           });
         } else {
           const { attestation } = mlControlPlane;
-          console.info(
+          logger.info(
             `[Federation] Accepted msnet:VerificationAttestation for '${attestation.targetReleaseId}' (cid=${attestation.manifestCid}) from ${remoteActorUrl}`,
           );
           try {
@@ -750,9 +786,9 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
               );
             }
           } catch (attestErr) {
-            console.warn(
-              `[Federation] Failed to persist verification attestation for '${attestation.targetReleaseId}':`,
-              attestErr,
+            logger.warn(
+              `[Federation] Failed to persist verification attestation for '${attestation.targetReleaseId}'`,
+              { error: attestErr },
             );
           }
           db.logAudit({
@@ -844,7 +880,7 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
       // Always return 202 Accepted for ActivityPub inboxes unless malformed
       res.status(202).send();
     } catch (err) {
-      console.error("Error processing Inbox activity:", err);
+      logger.error("Error processing Inbox activity", { error: err });
       res.status(500).json({ error: "Internal server error" });
     }
   };

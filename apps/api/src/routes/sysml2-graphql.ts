@@ -81,15 +81,6 @@ function assertProjectReadAuthorized(ctx: Sysml2GraphQLContext, projectId: strin
       extensions: { code: "FORBIDDEN" },
     });
   }
-  if (ctx.isAdmin) return;
-  const space = resolveSpaceForProjectId(projectId, ctx.database);
-  if (space && space.visibility === "private" && ctx.database) {
-    if (!ctx.database.canUserViewSpace(space, ctx.user?.id, ctx.isAdmin)) {
-      throw new GraphQLError("Forbidden: access denied to private space", {
-        extensions: { code: ctx.user ? "FORBIDDEN" : "UNAUTHENTICATED" },
-      });
-    }
-  }
 }
 
 function assertProjectMutationAuthorized(
@@ -280,14 +271,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
             const scoped = omgService.getProject(ctx.scopedSpaceProjectId);
             return scoped ? [scoped] : [];
           }
-          return omgService.listProjects().filter((proj) => {
-            if (ctx.isAdmin) return true;
-            const space = resolveSpaceForProjectId(proj["@id"], ctx.database);
-            if (space && space.visibility === "private" && ctx.database) {
-              return ctx.database.canUserViewSpace(space, ctx.user?.id, ctx.isAdmin);
-            }
-            return true;
-          });
+          return omgService.listProjects();
         },
       },
       project: {

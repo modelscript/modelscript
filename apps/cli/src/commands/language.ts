@@ -2,6 +2,7 @@
 
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   getRegistryDir,
   listAllLanguages,
@@ -68,16 +69,24 @@ export const Language: CommandModule<{}, LanguageArgs> = {
         );
         console.log(`  Installed at: ${path.join(getRegistryDir(), manifest.id)}`);
       } catch (err: unknown) {
-        console.error(`Failed to register language: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
+        throw new CliError(`Failed to register language: ${err instanceof Error ? err.message : String(err)}`, {
+          exitCode: 1,
+          code: "LANGUAGE_REGISTER_FAILED",
+          cause: err,
+        });
       }
       return;
     }
 
     if (action === "unregister") {
       if (!target) {
-        console.error("Error: Please specify the language ID to unregister (e.g. 'msx language unregister mylang').");
-        process.exit(1);
+        throw new CliError(
+          "Error: Please specify the language ID to unregister (e.g. 'msx language unregister mylang').",
+          {
+            exitCode: 1,
+            code: "MISSING_LANGUAGE_ID",
+          },
+        );
       }
       const success = unregisterLanguage(target);
       if (success) {

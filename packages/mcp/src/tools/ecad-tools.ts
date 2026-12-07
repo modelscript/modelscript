@@ -5,19 +5,22 @@ import type { DistributorName } from "@modelscript/kicad";
 import type { EdaIncrementalWorkspaceManager } from "@modelscript/lsp";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
-import type { ServerContext } from "../types.js";
+import { disposeServerContext, type ServerContext } from "../types.js";
 import { registerConstructiveEcadTools } from "./ecad-constructive-tools.js";
+import { registerEcadHarnessTools } from "./ecad-harness-tools.js";
+import { jsonToolResult } from "./shared.js";
 
-let sharedEdaSessionManager: EdaIncrementalWorkspaceManager | null = null;
-
-async function getSharedEdaSessionManager(): Promise<EdaIncrementalWorkspaceManager> {
-  if (!sharedEdaSessionManager) {
+async function getEdaSessionManager(ctx: ServerContext): Promise<EdaIncrementalWorkspaceManager> {
+  if (!ctx.edaSessionManager) {
     const { EdaIncrementalWorkspaceManager: ManagerCtor } = await import("@modelscript/lsp");
-    sharedEdaSessionManager = new ManagerCtor();
+    ctx.edaSessionManager = new ManagerCtor();
   }
-  return sharedEdaSessionManager;
+  return ctx.edaSessionManager as EdaIncrementalWorkspaceManager;
 }
 export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
+  if (!ctx.dispose) {
+    ctx.dispose = (): Promise<void> => disposeServerContext(ctx);
+  }
   server.tool(
     "ecad_dfm_audit",
     "Runs Design for Manufacturing, Assembly, and Test (DFM/DFA/DFT) design rule checks on PCB layout data.",
@@ -102,25 +105,14 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         components: components ?? undefined,
       });
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                tier,
-                totalChecks: res.totalChecks,
-                passRate: Math.round(res.passRate * 1000) / 10,
-                violationCount: res.violations.length,
-                violations: res.violations,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        tier,
+        totalChecks: res.totalChecks,
+        passRate: Math.round(res.passRate * 1000) / 10,
+        violationCount: res.violations.length,
+        violations: res.violations,
+      });
     },
   );
 
@@ -249,14 +241,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         result["gerber_layers_generated"] = mfgFiles.map((f) => f.filename);
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
+      return jsonToolResult(result);
     },
   );
 
@@ -311,29 +296,18 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
       const eolCount = plans.filter((p) => p.riskFlags.includes("EOL")).length;
       const healthScore = Math.max(0, 100 - (oosCount * 25 + eolCount * 20));
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                targetQuantity,
-                totalComponents: components.length,
-                totalExtendedPrice: Math.round(totalExtPrice * 100) / 100,
-                overallHealthScore: healthScore,
-                riskSummary: {
-                  outOfStockCount: oosCount,
-                  eolCount: eolCount,
-                },
-                componentPlans: plans,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
+      return jsonToolResult({
+        success: true,
+        targetQuantity,
+        totalComponents: components.length,
+        totalExtendedPrice: Math.round(totalExtPrice * 100) / 100,
+        overallHealthScore: healthScore,
+        riskSummary: {
+          outOfStockCount: oosCount,
+          eolCount: eolCount,
+        },
+        componentPlans: plans,
+      });
     },
   );
 
@@ -413,7 +387,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           payload["netlist"] = netRes.netlist;
         }
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
+        return jsonToolResult(payload);
       },
       () => ctx.sandboxLimits,
     ),
@@ -434,30 +408,19 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         const diagnostics = lintAtopile(parsed);
         const dae = lowerAtopileToDAE(parsed, entryModule);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  entryModule: dae.elaboration.entryModule,
-                  diagnostics,
-                  netlist: dae.elaboration.netlist,
-                  bom: dae.elaboration.bom,
-                  dae: {
-                    groundNet: dae.groundNet,
-                    nodeCount: dae.nodeCount,
-                    loweredComponentCount: dae.loweredComponentCount,
-                    varCount: dae.arena.varCount,
-                    eqCount: dae.arena.eqCount,
-                  },
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          entryModule: dae.elaboration.entryModule,
+          diagnostics,
+          netlist: dae.elaboration.netlist,
+          bom: dae.elaboration.bom,
+          dae: {
+            groundNet: dae.groundNet,
+            nodeCount: dae.nodeCount,
+            loweredComponentCount: dae.loweredComponentCount,
+            varCount: dae.arena.varCount,
+            eqCount: dae.arena.eqCount,
+          },
+        });
       },
       () => ctx.sandboxLimits,
     ),
@@ -491,7 +454,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         if (target === "kicad_pcb") result["kicadPcb"] = exportToKiCadPcb(parsed.layout);
         if (target === "specctra_dsn") result["specctraDsn"] = exportToSpecctraDsn(parsed.layout);
 
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return jsonToolResult(result);
       },
       () => ctx.sandboxLimits,
     ),
@@ -527,7 +490,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         includeGdsBase64?: boolean | undefined;
       }) => {
         const { summarizeTapeoutSessionResult } = await import("@modelscript/lsp");
-        const manager = await getSharedEdaSessionManager();
+        const manager = await getEdaSessionManager(ctx);
         const res = manager.run({
           sessionId: args.sessionId,
           rtlSource: args.rtlSource,
@@ -540,7 +503,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           forceColdRebuild: args.forceColdRebuild,
         });
         const summary = summarizeTapeoutSessionResult(args.sessionId, res, args.includeGdsBase64 === true);
-        return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+        return jsonToolResult(summary as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -555,16 +518,9 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
     withSandbox(
       "eda_tapeout_session_reset",
       async ({ sessionId }: { sessionId?: string | undefined }) => {
-        const manager = await getSharedEdaSessionManager();
+        const manager = await getEdaSessionManager(ctx);
         const resetCount = manager.reset(sessionId);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({ sessionId: sessionId ?? null, resetCount }, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult({ sessionId: sessionId ?? null, resetCount });
       },
       () => ctx.sandboxLimits,
     ),
@@ -607,25 +563,14 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           ...(args.netCurrentsA !== undefined ? { netCurrentsA: args.netCurrentsA } : {}),
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  sat: report.sat,
-                  summary: report.summary,
-                  certificates: report.certificates,
-                  repairs: report.repairs,
-                  skewDiagnosticsCount: report.skewDiagnosticsCount,
-                  proofManifest: report.proofManifest,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          sat: report.sat,
+          summary: report.summary,
+          certificates: report.certificates,
+          repairs: report.repairs,
+          skewDiagnosticsCount: report.skewDiagnosticsCount,
+          proofManifest: report.proofManifest,
+        });
       },
       () => ctx.sandboxLimits,
     ),
@@ -691,9 +636,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           payload["updatedBoardSource"] = exportToKiCadPcb(kicadBoardToPcbLayout(updatedBoard));
         }
 
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-        };
+        return jsonToolResult(payload);
       },
       () => ctx.sandboxLimits,
     ),
@@ -774,9 +717,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           };
         }
 
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-        };
+        return jsonToolResult(payload);
       },
       () => ctx.sandboxLimits,
     ),
@@ -821,22 +762,13 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
             ...(args.seed !== undefined ? { seed: args.seed } : {}),
             ...(args.count !== undefined ? { count: args.count } : {}),
           });
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify({ mode: "fault_repair", count: samples.length, samples }, null, 2),
-              },
-            ],
-          };
+          return jsonToolResult({ mode: "fault_repair", count: samples.length, samples });
         }
 
         const schematic = args.schematicSource !== undefined ? parseKiCadSchematic(args.schematicSource) : undefined;
         const hypergraph =
           schematic !== undefined ? compileKiCadHypergraph(board, schematic) : compileKiCadHypergraph(board);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(hypergraph, null, 2) }],
-        };
+        return jsonToolResult(hypergraph as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -880,26 +812,15 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
             ...(args.maxIterations !== undefined ? { maxIterations: args.maxIterations } : {}),
           },
         );
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  converged: result.converged,
-                  initialSat: result.initialReport.sat,
-                  finalSat: result.finalReport.sat,
-                  appliedRepairs: result.appliedRepairs,
-                  iterations: result.iterations,
-                  proofManifest: result.proofManifest,
-                  repairedSource: result.repairedSource,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          converged: result.converged,
+          initialSat: result.initialReport.sat,
+          finalSat: result.finalReport.sat,
+          appliedRepairs: result.appliedRepairs,
+          iterations: result.iterations,
+          proofManifest: result.proofManifest,
+          repairedSource: result.repairedSource,
+        });
       },
       () => ctx.sandboxLimits,
     ),
@@ -952,21 +873,10 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           ...(args.skipRoutedNets !== undefined ? { skipRoutedNets: args.skipRoutedNets } : {}),
           ...(args.preserveExistingTracks !== undefined ? { preserveExistingTracks: args.preserveExistingTracks } : {}),
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  report: result.report,
-                  routedSource: result.kicadSexpr,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          report: result.report,
+          routedSource: result.kicadSexpr,
+        });
       },
       () => ctx.sandboxLimits,
     ),
@@ -1003,32 +913,21 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
             : {}),
           ...(args.preferredDistributors !== undefined ? { preferredDistributors: args.preferredDistributors } : {}),
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  boardQuantity: report.boardQuantity,
-                  uniqueLines: report.uniqueLines,
-                  matchedLines: report.matchedLines,
-                  unmatchedLines: report.unmatchedLines,
-                  bomCostPerBoardUsd: report.bomCostPerBoardUsd,
-                  extendedFeederFeesUsd: report.extendedFeederFeesUsd,
-                  totalBuildCostUsd: report.totalBuildCostUsd,
-                  jlcpcbBasicCount: report.jlcpcbBasicCount,
-                  jlcpcbExtendedCount: report.jlcpcbExtendedCount,
-                  risks: report.risks,
-                  lines: report.lines,
-                  jlcpcbBomCsv: report.jlcpcbBomCsv,
-                  digikeyBomCsv: report.digikeyBomCsv,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          boardQuantity: report.boardQuantity,
+          uniqueLines: report.uniqueLines,
+          matchedLines: report.matchedLines,
+          unmatchedLines: report.unmatchedLines,
+          bomCostPerBoardUsd: report.bomCostPerBoardUsd,
+          extendedFeederFeesUsd: report.extendedFeederFeesUsd,
+          totalBuildCostUsd: report.totalBuildCostUsd,
+          jlcpcbBasicCount: report.jlcpcbBasicCount,
+          jlcpcbExtendedCount: report.jlcpcbExtendedCount,
+          risks: report.risks,
+          lines: report.lines,
+          jlcpcbBomCsv: report.jlcpcbBomCsv,
+          digikeyBomCsv: report.digikeyBomCsv,
+        });
       },
       () => ctx.sandboxLimits,
     ),
@@ -1055,14 +954,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           ...(args.nyquistGHz !== undefined ? { nyquistGHz: args.nyquistGHz } : {}),
           ...(args.targetSignalNets !== undefined ? { targetSignalNets: args.targetSignalNets } : {}),
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(report, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(report as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -1104,31 +996,20 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           ...(args.rotateAlternateRows !== undefined ? { rotateAlternateRows: args.rotateAlternateRows } : {}),
         });
         const mfgFiles = generateManufacturingFiles(panel.layout);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  panelWidthMm: panel.panelWidthMm,
-                  panelHeightMm: panel.panelHeightMm,
-                  boardWidthMm: panel.boardWidthMm,
-                  boardHeightMm: panel.boardHeightMm,
-                  rows: panel.rows,
-                  cols: panel.cols,
-                  instanceCount: panel.instanceCount,
-                  fiducials: panel.fiducials.length,
-                  toolingHoles: panel.toolingHoles.length,
-                  vScoreLines: panel.vScoreLines.length,
-                  mouseBiteDrills: panel.mouseBiteDrills.length,
-                  gerberFilenames: mfgFiles.map((f) => f.filename),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          panelWidthMm: panel.panelWidthMm,
+          panelHeightMm: panel.panelHeightMm,
+          boardWidthMm: panel.boardWidthMm,
+          boardHeightMm: panel.boardHeightMm,
+          rows: panel.rows,
+          cols: panel.cols,
+          instanceCount: panel.instanceCount,
+          fiducials: panel.fiducials.length,
+          toolingHoles: panel.toolingHoles.length,
+          vScoreLines: panel.vScoreLines.length,
+          mouseBiteDrills: panel.mouseBiteDrills.length,
+          gerberFilenames: mfgFiles.map((f) => f.filename),
+        });
       },
       () => ctx.sandboxLimits,
     ),
@@ -1157,14 +1038,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           ...(args.revision !== undefined ? { revision: args.revision } : {}),
           ...(args.ipcClass !== undefined ? { ipcClass: args.ipcClass } : {}),
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(drawing, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(drawing as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -1183,14 +1057,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         const { evaluateHighSpeedConstraints } = await import("@modelscript/kicad");
         const constraints = JSON.parse(args.constraintsJson) as import("@modelscript/kicad").HighSpeedConstraintSet;
         const report = evaluateHighSpeedConstraints(args.boardSource, constraints);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(report, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(report as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -1234,18 +1101,12 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
             ? { attenuationDbPerMmAt10GHz: args.attenuationDbPerMmAt10GHz }
             : {}),
         });
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(eye, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(eye as unknown as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
   );
 
   registerConstructiveEcadTools(server, ctx);
+  registerEcadHarnessTools(server, ctx);
 }

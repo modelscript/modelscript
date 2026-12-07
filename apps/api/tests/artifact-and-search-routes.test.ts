@@ -232,7 +232,14 @@ end Network;`;
   await t.test("Search: GET /api/v1/search/completions returns empty structure on empty query", async () => {
     const res = await request(app).get("/api/v1/search/completions");
     assert.strictEqual(res.status, 200);
-    assert.deepStrictEqual(res.body, { topics: [], users: [], packages: [], repositories: [] });
+    assert.deepStrictEqual(res.body, {
+      topics: [],
+      users: [],
+      packages: [],
+      repositories: [],
+      wikiArticles: [],
+      qaThreads: [],
+    });
   });
 
   await t.test("Search: GET /api/v1/search/completions finds seeded user and package", async () => {

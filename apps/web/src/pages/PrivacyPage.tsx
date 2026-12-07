@@ -113,6 +113,21 @@ export default function PrivacyPage() {
           <Link to="/settings/dataArchive">Data Archive</Link> and <Link to="/settings/privacy">Privacy Settings</Link>,
           or contact <a href={`mailto:${contactEmail}`}>{contactEmail}</a> for privacy inquiries or deletion requests.
         </p>
+        <p>
+          <strong>First-Party Cookieless Analytics:</strong> When enabled, ModelScript collects first-party aggregate
+          page view, referrer-hostname, and client-error metrics without analytics cookies or raw IP persistence. Daily
+          unique counts use an ephemeral RAM-only rotating HMAC salt, and geographic breakdowns apply small-cell
+          k-anonymity suppression (rolling up regions below 5 views and countries below 3 views). Because these metrics
+          are strictly cookieless and non-identifying, <InlineCode>Sec-GPC</InlineCode> and <InlineCode>DNT</InlineCode>{" "}
+          signals are counted as anonymous aggregates.
+          {hasOpenData && (
+            <>
+              {" "}
+              Aggregate statistics and CSV/JSON exports are published publicly under CC0-1.0 at{" "}
+              <Link to="/stats">/stats</Link> and <Link to="/open-data">/open-data</Link>.
+            </>
+          )}
+        </p>
       </LegalSection>
     </LegalLayout>
   );

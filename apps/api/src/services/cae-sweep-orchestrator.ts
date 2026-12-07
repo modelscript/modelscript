@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import { logger } from "../util/logger.js";
 import { CaeDoeSampler, type DoEStrategy, type ParametricSweepVariable } from "./cae-doe-sampler.js";
 import type { CaeScalarSummary, FeaMeshPayload } from "./cae-result-processor.js";
 import { CaeSolverRunner, type CaeJobSpec } from "./cae-solver-runner.js";
@@ -1407,10 +1408,9 @@ export class CaeSweepOrchestrator {
           nodeCoordinates: meshPayload.geometry.positions,
         });
       } catch (err: unknown) {
-        console.warn(
-          `[CaeSweepOrchestrator] Failed to parse result files for run #${run.runIndex}:`,
-          err instanceof Error ? err.message : String(err),
-        );
+        logger.warn(`[CaeSweepOrchestrator] Failed to parse result files for run #${run.runIndex}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 
@@ -1478,10 +1478,9 @@ export class CaeSweepOrchestrator {
           materializedDeck = materializeCalculixDeck(spec.templateDeck, { evaluator: run.parameters });
         }
       } catch (err: unknown) {
-        console.warn(
-          `[CaeSweepOrchestrator] Deck materialization error for run #${run.runIndex}:`,
-          err instanceof Error ? err.message : String(err),
-        );
+        logger.warn(`[CaeSweepOrchestrator] Deck materialization error for run #${run.runIndex}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
 
       fs.mkdirSync(run.resultDir, { recursive: true });

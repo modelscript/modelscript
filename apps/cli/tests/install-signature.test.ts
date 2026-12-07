@@ -8,6 +8,7 @@ import http from "node:http";
 import path from "node:path";
 import test, { after, before, describe } from "node:test";
 import { Install, verifyDownloadedPackageSignature } from "../src/commands/install.js";
+import { isCliError } from "../src/util/cli-error.js";
 import { generateEd25519KeyPair, signPackageContentHash } from "../src/util/signing.js";
 
 describe("CLI Ed25519 package signature verification on install", () => {
@@ -209,26 +210,44 @@ describe("CLI Ed25519 package signature verification on install", () => {
           `Expected '✓ Verified Ed25519 signature' in logs, got: ${logs.join("\n")}`,
         );
 
-        // 2. Invalid signature aborts with process.exit(1)
+        // 2. Invalid signature aborts with CliError (exitCode 1) or process.exit(1)
         let exitCode: number | undefined;
         (process as unknown as { exit: (code?: number) => never }).exit = ((code?: number) => {
           exitCode = code ?? 0;
           throw new Error(`EXIT_${exitCode}`);
         }) as (code?: number) => never;
 
-        await assert.rejects(async () => {
-          await Install.handler({
-            _: ["install"],
-            $0: "msx",
-            package: "SignedBadPkg@1.0.0",
-            save: false,
-          });
-        }, /EXIT_1/);
-        assert.strictEqual(exitCode, 1);
-        assert.ok(
-          errors.some((e) => e.includes("Ed25519 signature verification failed")),
-          `Expected signature failure error, got: ${errors.join("\n")}`,
+        let capturedErr: unknown;
+        await assert.rejects(
+          async () => {
+            await Install.handler({
+              _: ["install"],
+              $0: "msx",
+              package: "SignedBadPkg@1.0.0",
+              save: false,
+            });
+          },
+          (err: unknown) => {
+            capturedErr = err;
+            if (isCliError(err)) {
+              return err.exitCode === 1;
+            }
+            return err instanceof Error && /EXIT_1/.test(err.message);
+          },
         );
+        if (isCliError(capturedErr)) {
+          assert.strictEqual(capturedErr.exitCode, 1);
+          assert.ok(
+            capturedErr.message.includes("Ed25519 signature verification failed"),
+            `Expected signature failure error, got: ${capturedErr.message}`,
+          );
+        } else {
+          assert.strictEqual(exitCode, 1);
+          assert.ok(
+            errors.some((e) => e.includes("Ed25519 signature verification failed")),
+            `Expected signature failure error, got: ${errors.join("\n")}`,
+          );
+        }
       } finally {
         console.log = origLog;
         console.error = origErr;

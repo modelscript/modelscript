@@ -17,6 +17,7 @@ export interface OverlayPatchRow {
   patched_source: string | null;
   overrides_json: string | null;
   created_by: number | null;
+  space_id?: string | null;
   created_at: string;
 }
 
@@ -120,6 +121,7 @@ export interface ReleaseAnnotationRow {
 export interface ListOverlayPatchesFilter {
   recipeName?: string | undefined;
   exampleId?: string | undefined;
+  spaceId?: string | undefined;
 }
 
 export interface CreateOverlayPatchInput {
@@ -130,6 +132,7 @@ export interface CreateOverlayPatchInput {
   patchedSource: string | null;
   overridesJson: string | null;
   createdBy: number | null;
+  spaceId?: string | null | undefined;
 }
 
 export interface BulkQuarantineOverlayPatchesInput {
@@ -137,6 +140,7 @@ export interface BulkQuarantineOverlayPatchesInput {
   exampleIds: string[];
   reason: string;
   createdBy: number;
+  spaceId?: string | null | undefined;
 }
 
 export interface CreateCampaignChallengeInput {
@@ -194,6 +198,10 @@ export class RecipeDebugRepository extends BaseRepository {
       where.push("example_id = ?");
       params.push(filter.exampleId);
     }
+    if (filter?.spaceId) {
+      where.push("space_id = ?");
+      params.push(filter.spaceId);
+    }
 
     const sql =
       where.length > 0
@@ -207,8 +215,8 @@ export class RecipeDebugRepository extends BaseRepository {
     return this.transaction(() => {
       const info = this.run(
         `INSERT INTO dataset_overlay_patches (
-           recipe_name, example_id, action, reason, patched_source, overrides_json, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+           recipe_name, example_id, action, reason, patched_source, overrides_json, created_by, space_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         input.recipeName,
         input.exampleId,
         input.action,
@@ -216,6 +224,7 @@ export class RecipeDebugRepository extends BaseRepository {
         input.patchedSource,
         input.overridesJson,
         input.createdBy,
+        input.spaceId ?? null,
       );
       return this.get<OverlayPatchRow>(`SELECT * FROM dataset_overlay_patches WHERE id = ?`, info.lastInsertRowid)!;
     });
@@ -302,15 +311,15 @@ export class RecipeDebugRepository extends BaseRepository {
   bulkQuarantineOverlayPatches(input: BulkQuarantineOverlayPatchesInput): OverlayPatchRow[] {
     const insertStmt = this.prepare(
       `INSERT INTO dataset_overlay_patches (
-         recipe_name, example_id, action, reason, patched_source, overrides_json, created_by
-       ) VALUES (?, ?, 'quarantine', ?, NULL, NULL, ?)`,
+         recipe_name, example_id, action, reason, patched_source, overrides_json, created_by, space_id
+       ) VALUES (?, ?, 'quarantine', ?, NULL, NULL, ?, ?)`,
     );
     const selectStmt = this.prepare(`SELECT * FROM dataset_overlay_patches WHERE id = ?`);
 
     return this.transaction(() => {
       const created: OverlayPatchRow[] = [];
       for (const exId of input.exampleIds) {
-        const info = insertStmt.run(input.recipeName, exId, input.reason, input.createdBy);
+        const info = insertStmt.run(input.recipeName, exId, input.reason, input.createdBy, input.spaceId ?? null);
         const row = selectStmt.get(info.lastInsertRowid) as OverlayPatchRow;
         created.push(row);
       }

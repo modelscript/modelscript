@@ -1,0 +1,31 @@
+[
+  {
+    "id": "scpi-01-dmm-sweep",
+    "lang": "scpi",
+    "subFormats": ["scpi"],
+    "difficulty": 1,
+    "title": "Automated DMM Bench Sweep",
+    "description": "IEEE-488.2 reset and clear sequence configuring a programmable DC voltage source, current compliance limit, and digital multimeter measurement.",
+    "category": "Retro Engineering",
+    "tags": ["scpi", "ieee-488.2", "gpib", "dmm"],
+    "activeFile": "sweep.scpi",
+    "fileNames": ["sweep.scpi"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "# SCPI Automated Bench Test\n*RST\n*CLS\n:SOURce:VOLTage 5.0\n:SOURce:CURRent:LIMit 0.5\n:CONFigure:VOLTage:DC 10, 0.001\n:TRIGger:SOURce IMMediate\n:MEASure:VOLTage:DC?\n*OPC?\n"
+  },
+  {
+    "id": "scpi-02-scope-capture",
+    "lang": "scpi",
+    "subFormats": ["gpib"],
+    "difficulty": 2,
+    "title": "Oscilloscope Edge-Triggered Capture",
+    "description": "GPIB oscilloscope acquisition sequence setting horizontal timebase scale, channel 1 vertical sensitivity, edge trigger level, and waveform digitization.",
+    "category": "Retro Engineering",
+    "tags": ["scpi", "gpib", "oscilloscope", "trigger"],
+    "activeFile": "scope.gpib",
+    "fileNames": ["scope.gpib"],
+    "fileCount": 1,
+    "code": "*IDN?\n:TIMebase:SCALe 0.001\n:CHANnel1:SCALe 2.0\n:TRIGger:EDGE:LEVel 1.25\n:DIGitize CHANnel1\n"
+  }
+]

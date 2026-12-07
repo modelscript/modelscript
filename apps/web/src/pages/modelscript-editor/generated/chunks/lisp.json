@@ -1,0 +1,31 @@
+[
+  {
+    "id": "lisp-01-horner-poly",
+    "lang": "lisp",
+    "subFormats": ["lisp"],
+    "difficulty": 1,
+    "title": "LISP 1.5 Horner Polynomial Evaluation",
+    "description": "Evaluates a quadratic polynomial in Horner's nested form using LISP 1.5 SETQ bindings and DEFUN.",
+    "category": "Retro Engineering",
+    "tags": ["lisp"],
+    "activeFile": "poly.lsp",
+    "fileNames": ["poly.lsp"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "; LISP 1.5 Horner Polynomial Evaluation\n(SETQ A0 1.5)\n(SETQ A1 -2.0)\n(SETQ A2 0.75)\n(DEFUN EVAL-POLY (X)\n  (+ A0 (* X (+ A1 (* X A2)))))\n"
+  },
+  {
+    "id": "lisp-02-macsyma-ode",
+    "lang": "lisp",
+    "subFormats": ["lisp"],
+    "difficulty": 2,
+    "title": "Macsyma Symbolic Harmonic Oscillator ODE",
+    "description": "Formulates a second-order harmonic oscillator differential equation in Macsyma using quoted 'diff and ode2.",
+    "category": "Retro Engineering",
+    "tags": ["lisp"],
+    "activeFile": "harmonic.mac",
+    "fileNames": ["harmonic.mac"],
+    "fileCount": 1,
+    "code": "/* Macsyma Symbolic Differential Equation */\nomega : 2.5;\nz0 : 1.0;\neq : 'diff(x, t, 2) + omega^2 * x = 0;\nsol : ode2(eq, x, t);\n"
+  }
+]

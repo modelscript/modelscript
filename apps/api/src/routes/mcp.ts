@@ -2,7 +2,12 @@
 
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { createModelScriptMcpServer, type ServerContext } from "@modelscript/mcp";
+import {
+  createModelScriptMcpServer,
+  disposeServerContext,
+  InvalidMcpProfileError,
+  type ServerContext,
+} from "@modelscript/mcp";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import crypto from "node:crypto";
@@ -30,6 +35,14 @@ interface McpAuthResult {
   error?: string;
   requiredScopes?: string[];
   currentScopes?: string[];
+}
+
+function extractMcpProfile(req: Request): string | undefined {
+  const q = req.query?.["profile"];
+  if (typeof q === "string" && q.trim() !== "") return q.trim();
+  const hdr = req.headers["x-modelscript-profile"];
+  if (typeof hdr === "string" && hdr.trim() !== "") return hdr.trim();
+  return undefined;
 }
 
 export function mcpRouter(database: LibraryDatabase): Router {
@@ -186,9 +199,25 @@ export function mcpRouter(database: LibraryDatabase): Router {
     }
     const userId = auth.userId;
 
+    const profileQuery = extractMcpProfile(req);
+    const ctx = buildServerContext(userId);
+    let mcpServer: ReturnType<typeof createModelScriptMcpServer>;
+    try {
+      mcpServer = createModelScriptMcpServer(ctx, profileQuery !== undefined ? { profile: profileQuery } : undefined);
+    } catch (err: unknown) {
+      ctx.jobManager?.cancelAll();
+      void disposeServerContext(ctx);
+      if (err instanceof InvalidMcpProfileError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+
     const transport = new StreamableHTTPServerTransport({});
-    const mcpServer = createModelScriptMcpServer(buildServerContext(userId));
     res.on("close", () => {
+      ctx.jobManager?.cancelAll();
+      void disposeServerContext(ctx);
       void transport.close();
       void mcpServer.close();
     });
@@ -241,14 +270,30 @@ export function mcpRouter(database: LibraryDatabase): Router {
     }
 
     const ctx = buildServerContext(userId);
-    const transport = new SSEServerTransport("/api/v1/mcp/messages", res);
-    const mcpServer = createModelScriptMcpServer(ctx);
+    const profileQuery = extractMcpProfile(req);
+    let mcpServer: ReturnType<typeof createModelScriptMcpServer>;
+    try {
+      mcpServer = createModelScriptMcpServer(ctx, profileQuery !== undefined ? { profile: profileQuery } : undefined);
+    } catch (err: unknown) {
+      ctx.jobManager?.cancelAll();
+      void disposeServerContext(ctx);
+      if (err instanceof InvalidMcpProfileError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
 
+    const transport = new SSEServerTransport("/api/v1/mcp/messages", res);
     const sessionId = transport.sessionId;
     sessions.set(sessionId, { transport, server: mcpServer, ctx, userId });
 
     req.on("close", () => {
       sessions.delete(sessionId);
+      ctx.jobManager?.cancelAll();
+      void disposeServerContext(ctx);
+      void transport.close();
+      void mcpServer.close();
     });
 
     await mcpServer.connect(transport);
@@ -285,6 +330,10 @@ export function mcpRouter(database: LibraryDatabase): Router {
     const owner = database.getUserById(session.userId);
     if (!owner || isAccountBlocked(owner.status)) {
       sessions.delete(sessionId);
+      session.ctx.jobManager?.cancelAll();
+      void disposeServerContext(session.ctx);
+      void session.transport.close();
+      void session.server.close();
       res.status(403).json({ error: "Account is suspended or blocked." });
       return;
     }

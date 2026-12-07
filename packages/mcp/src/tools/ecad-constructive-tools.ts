@@ -4,8 +4,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PCBLayout } from "@modelscript/eda/ecad";
 import type { KiCadBoard } from "@modelscript/kicad";
 import { z } from "zod";
+import { upsertEcadBoardSession } from "../resources.js";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
+import { jsonToolResult } from "./shared.js";
 
 // Typed bridges for constructive exports integrated into package barrels in Phase 2.
 interface ConstructiveKiCadExports {
@@ -321,17 +323,6 @@ async function loadEdaExports(): Promise<ConstructiveEdaExports> {
   return (await import("@modelscript/eda/ecad")) as unknown as ConstructiveEdaExports;
 }
 
-function jsonResponse(payload: unknown): { content: Array<{ type: "text"; text: string }> } {
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: JSON.stringify(payload, null, 2),
-      },
-    ],
-  };
-}
-
 /**
  * Registers the 18 constructive KiCad / Atopile / Collaboration / Firmware /
  * Enclosure / Fulfillment MCP tools for end-to-end LLM hardware engineering.
@@ -385,7 +376,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
 
         const blocks = searchBlocksEnabled ? searchHardwareBlocks(args.query, blockCategory) : [];
 
-        return jsonResponse({
+        return jsonToolResult({
           query: args.query,
           parts,
           blocks,
@@ -436,7 +427,12 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.originYMm !== undefined ? { originYMm: args.originYMm } : {}),
           ...(args.polygonVertices !== undefined ? { polygonVertices: args.polygonVertices } : {}),
         });
-        return jsonResponse({
+        const session = upsertEcadBoardSession(ctx, {
+          name: args.boardName ?? "new-board",
+          kicadPcb: kicadSexpr,
+        });
+        return jsonToolResult({
+          boardId: session.id,
           kicadSexpr,
           widthMm: args.widthMm ?? 100,
           heightMm: args.heightMm ?? 80,
@@ -501,7 +497,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(p.pinCount !== undefined ? { pinCount: p.pinCount } : {}),
         }));
         const result = addFootprintsToKiCadBoard(args.kicadSexpr, cleanedParts);
-        return jsonResponse({
+        return jsonToolResult({
           kicadSexpr: result.kicadSexpr,
           added: result.added,
           addedCount: result.added.length,
@@ -530,7 +526,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
       async (args: { kicadSexpr: string; connections: Array<{ netName: string; pins: string[] }> }) => {
         const { connectKiCadNets } = await loadKiCadExports();
         const result = connectKiCadNets(args.kicadSexpr, args.connections);
-        return jsonResponse({
+        return jsonToolResult({
           kicadSexpr: result.kicadSexpr,
           netsUpdated: result.netsUpdated,
           netCount: result.netsUpdated.length,
@@ -572,7 +568,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.originYMm !== undefined ? { originYMm: args.originYMm } : {}),
           ...(args.vertices !== undefined ? { vertices: args.vertices } : {}),
         });
-        return jsonResponse({ kicadSexpr });
+        return jsonToolResult({ kicadSexpr });
       },
       () => ctx.sandboxLimits,
     ),
@@ -616,7 +612,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(m.layer !== undefined ? { layer: m.layer } : {}),
         }));
         const result = moveKiCadFootprint(args.kicadSexpr, cleanedMoves);
-        return jsonResponse({
+        return jsonToolResult({
           kicadSexpr: result.kicadSexpr,
           moved: result.moved,
           movedCount: result.moved.length,
@@ -670,7 +666,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.seed !== undefined ? { seed: args.seed } : {}),
           ...(args.preserveTraces !== undefined ? { preserveTraces: args.preserveTraces } : {}),
         });
-        return jsonResponse({
+        return jsonToolResult({
           kicadSexpr: result.kicadSexpr,
           placements: result.report.placements,
           initialHpwlMm: result.report.initialHpwlMm,
@@ -715,7 +711,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.minThicknessMm !== undefined ? { minThicknessMm: args.minThicknessMm } : {}),
           ...(args.pourNow !== undefined ? { pourNow: args.pourNow } : {}),
         });
-        return jsonResponse({
+        return jsonToolResult({
           kicadSexpr: result.kicadSexpr,
           filledAreaMm2: result.filledAreaMm2,
           polygonCount: result.polygonCount,
@@ -787,8 +783,19 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
         });
 
         const kicadSexpr = exportToKiCadPcb(compiled.layout);
+        const drcSummary = {
+          passed: compiled.drcReport.violations.length === 0,
+          totalChecks: compiled.drcReport.totalChecks,
+          violationCount: compiled.drcReport.violations.length,
+        };
+        const session = upsertEcadBoardSession(ctx, {
+          name: compiled.elaboration.entryModule ?? args.blockId ?? "atopile-board",
+          kicadPcb: kicadSexpr,
+          drcSummary,
+        });
 
-        return jsonResponse({
+        return jsonToolResult({
+          boardId: session.id,
           kicadSexpr,
           ...(args.blockId !== undefined ? { blockId: args.blockId } : {}),
           ...(resolvedBlockName !== undefined ? { blockName: resolvedBlockName } : {}),
@@ -804,11 +811,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
             overlapCount: compiled.placementReport.overlapCount,
           },
           ...(compiled.routeReport !== undefined ? { routeReport: compiled.routeReport } : {}),
-          drcReport: {
-            passed: compiled.drcReport.violations.length === 0,
-            totalChecks: compiled.drcReport.totalChecks,
-            violationCount: compiled.drcReport.violations.length,
-          },
+          drcReport: drcSummary,
         });
       },
       () => ctx.sandboxLimits,
@@ -863,7 +866,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.boardThicknessMm !== undefined ? { boardThicknessMm: args.boardThicknessMm } : {}),
         });
 
-        return jsonResponse({
+        return jsonToolResult({
           dimensions: enc.dimensionsMm,
           cutouts: enc.cutouts,
           standoffs: enc.standoffs,
@@ -911,7 +914,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.assembleSmt !== undefined ? { assembleSmt: args.assembleSmt } : {}),
           ...(args.vendors !== undefined ? { vendors: args.vendors } : {}),
         });
-        return jsonResponse(quote);
+        return jsonToolResult(quote as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -928,7 +931,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
       async (args: { datasheetText: string }) => {
         const { parseDatasheetSpec } = await loadKiCadExports();
         const spec = parseDatasheetSpec(args.datasheetText);
-        return jsonResponse(spec);
+        return jsonToolResult(spec as Record<string, unknown>);
       },
       () => ctx.sandboxLimits,
     ),
@@ -968,7 +971,14 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.includeQuote !== undefined ? { includeQuote: args.includeQuote } : {}),
           ...(args.seed !== undefined ? { seed: args.seed } : {}),
         });
-        return jsonResponse(result);
+        const session = upsertEcadBoardSession(ctx, {
+          name: result.boardName,
+          kicadPcb: result.kicadPcb,
+          kicadSch: result.kicadSch,
+          drcSummary: result.drcReport,
+          bomSummary: result.bom,
+        });
+        return jsonToolResult({ boardId: session.id, ...result });
       },
       () => ctx.sandboxLimits,
     ),
@@ -1010,14 +1020,14 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           const card = computeKiCadDiffCard(args.beforeSexpr ?? "", args.afterSexpr ?? "", {
             ...(args.includeDrc !== undefined ? { includeDrc: args.includeDrc } : {}),
           });
-          return jsonResponse(card);
+          return jsonToolResult(card as Record<string, unknown>);
         }
         if (args.action === "plugin_script") {
           const pythonScript = generateKiCadActionPluginPy({
             ...(args.serverUrl !== undefined ? { serverUrl: args.serverUrl } : {}),
             ...(args.pluginName !== undefined ? { pluginName: args.pluginName } : {}),
           });
-          return jsonResponse({ pythonScript });
+          return jsonToolResult({ pythonScript });
         }
 
         if (!args.projectDir) {
@@ -1026,19 +1036,19 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
         const manager = new KiCadLocalProjectManager({ projectDir: args.projectDir });
         switch (args.action) {
           case "open":
-            return jsonResponse(await manager.openProject());
+            return jsonToolResult((await manager.openProject()) as Record<string, unknown>);
           case "stage":
             if (!args.proposedPcbSexpr) throw new Error("proposedPcbSexpr is required for action 'stage'.");
-            return jsonResponse(await manager.stageDiff(args.proposedPcbSexpr));
+            return jsonToolResult((await manager.stageDiff(args.proposedPcbSexpr)) as Record<string, unknown>);
           case "apply":
             if (!args.proposedPcbSexpr) throw new Error("proposedPcbSexpr is required for action 'apply'.");
-            return jsonResponse(await manager.applyDiffCard(args.proposedPcbSexpr));
+            return jsonToolResult((await manager.applyDiffCard(args.proposedPcbSexpr)) as Record<string, unknown>);
           case "rollback":
-            return jsonResponse(await manager.rollbackLastChange());
+            return jsonToolResult((await manager.rollbackLastChange()) as Record<string, unknown>);
           case "check":
-            return jsonResponse(await manager.runLocalChecks());
+            return jsonToolResult((await manager.runLocalChecks()) as Record<string, unknown>);
           case "export":
-            return jsonResponse(await manager.exportLocalArtifacts(args.outDir));
+            return jsonToolResult((await manager.exportLocalArtifacts(args.outDir)) as Record<string, unknown>);
         }
       },
       () => ctx.sandboxLimits,
@@ -1117,7 +1127,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           session.createSnapshot(args.snapshotLabel);
         }
         const convergedLayout = session.getLayout();
-        return jsonResponse({
+        return jsonToolResult({
           mergeResult,
           kicadSexpr: exportToKiCadPcb(convergedLayout),
           comments: session.getComments(),
@@ -1162,7 +1172,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           }
         }
         const result = sim.runForMs(args.durationMs ?? 50);
-        return jsonResponse({
+        return jsonToolResult({
           tick: result.tick,
           timeUs: result.timeUs,
           leds: result.leds,
@@ -1211,7 +1221,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
           ...(args.entryModule !== undefined ? { entryModule: args.entryModule } : {}),
         });
 
-        return jsonResponse({
+        return jsonToolResult({
           kicadSexpr: exportToKiCadPcb(eco.layout),
           kicadSch: atopileSchematicToKiCadSch(schModel),
           ecoSummary: eco.ecoSummary,
@@ -1267,7 +1277,7 @@ export function registerConstructiveEcadTools(server: McpServer, ctx: ServerCont
         const submission = await submitFabOrder(payload, {
           dryRun: args.dryRun ?? true,
         });
-        return jsonResponse({ payload, submission });
+        return jsonToolResult({ payload, submission });
       },
       () => ctx.sandboxLimits,
     ),

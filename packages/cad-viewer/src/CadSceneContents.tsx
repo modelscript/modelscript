@@ -4,7 +4,14 @@
  * 3D Canvas scene graph (lights, grid, models, overlays, controls, and WebXR bridge) for CadViewer.
  */
 
-import type { GdtOverlayPayload, Verification3DOverlayPayload } from "@modelscript/cad";
+import type {
+  BrepSubShapeTopology,
+  GdtOverlayPayload,
+  Sketch2DDocument,
+  SketchProfileLoop2D,
+  SketchSolveResult,
+  Verification3DOverlayPayload,
+} from "@modelscript/cad";
 import type { Ensemble3DTube, GhostPoseSample } from "@modelscript/simulate";
 import { ContactShadows, GizmoHelper, GizmoViewport, Grid, OrbitControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
@@ -21,8 +28,12 @@ import type {
   AssignedBoundaryCondition,
   CadComponent,
   CfdDomainPreviewState,
+  CommitPushPullPayload,
   FaceTagHit,
   GizmoCommitPayload,
+  SelectedSubShape,
+  SelectionFilter,
+  SketchToolId,
 } from "./cad-viewer-helpers";
 import type { CadGizmoMode } from "./CadCommandIsland";
 import { CadMeasureOverlay } from "./CadMeasureOverlay";
@@ -49,13 +60,16 @@ import {
 import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import { InstancedCadAssembly } from "./InstancedCadAssembly";
 import { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
+import { collectMateConnectorsFromTopology, MateOverlay3D } from "./MateOverlay3D";
 import { ReachabilityTubeOverlay } from "./ReachabilityTubeOverlay";
+import { Sketch3DCanvas } from "./SketchOverlay3D";
 import {
   accumulateWheelZoomLog,
   computeZoomedDistance,
   normalizeWheelDeltaY,
   stepSmoothZoomLog,
 } from "./smooth-wheel-zoom";
+import { SubShape3DOverlay } from "./SubShapeOverlay";
 import { VtkRenderer, type VtkColormapId, type VtkProbePoint, type VtkSlicePlane } from "./VtkRenderer";
 import type { EnsembleTubeColorMode, WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
 import type { LinearConstraintSpec, ZonotopePendingOverride, ZonotopeWorkbenchState } from "./zonotope-workbench-state";
@@ -150,9 +164,70 @@ export interface SceneContentsProps {
   showEnsembleTubes?: boolean | undefined;
   showGhostPoses?: boolean | undefined;
   onSelectEnsembleTime?: ((time: number) => void) | undefined;
+  selectionFilter?: SelectionFilter | undefined;
+  topologyByComponent?: ReadonlyMap<string, BrepSubShapeTopology> | undefined;
+  hoveredSubShape?: SelectedSubShape | null | undefined;
+  selectedSubShape?: SelectedSubShape | null | undefined;
+  onHoverSubShape?: ((sub: SelectedSubShape | null) => void) | undefined;
+  onSelectSubShape?: ((sub: SelectedSubShape | null, additive?: boolean) => void) | undefined;
+  onCommitPushPull?: ((payload: CommitPushPullPayload) => void) | undefined;
+  activeSketch?: Sketch2DDocument | null | undefined;
+  sketchSolveResult?: SketchSolveResult | null | undefined;
+  sketchProfiles?: readonly SketchProfileLoop2D[] | undefined;
+  sketchTool?: SketchToolId | undefined;
+  sketchConstruction?: boolean | undefined;
+  sketchSelectedEntityIds?: readonly string[] | undefined;
+  sketchSelectedPointIds?: readonly string[] | undefined;
+  onUpdateSketch?: ((updater: (prev: Sketch2DDocument) => Sketch2DDocument) => void) | undefined;
+  onSelectSketchEntity?: ((entityId: string, additive: boolean) => void) | undefined;
+  onSelectSketchPoint?: ((pointId: string, additive: boolean) => void) | undefined;
+  isDraggingSketch?: boolean | undefined;
+  onDraggingSketchChange?: ((dragging: boolean) => void) | undefined;
+  sketchAlignNormalTick?: number | undefined;
+  pendingMateConnector?: import("@modelscript/cad").MateConnector | null | undefined;
+  onPickMateConnector?: ((connector: import("@modelscript/cad").MateConnector) => void) | undefined;
+  remotePresence?:
+    | readonly { peerId: string; color: string; cameraPosition?: readonly [number, number, number] | undefined }[]
+    | undefined;
+  inspectionShader?: import("./HeroCadMaterials").CadInspectionShaderMode | undefined;
+  onCommitEdgeBlend?: ((payload: import("./cad-viewer-helpers").CommitEdgeBlendPayload) => void) | undefined;
 }
 
 const CAD_CAMERA_SYNC_EVENT = "msnet:cad-camera-sync";
+
+function SketchNormalCameraSnap({
+  activeSketch,
+  alignTick,
+  sceneRadius,
+  controlsRef,
+}: {
+  activeSketch: Sketch2DDocument | null | undefined;
+  alignTick: number;
+  sceneRadius: number;
+  controlsRef: React.RefObject<React.ComponentRef<typeof OrbitControls> | null>;
+}) {
+  const { camera } = useThree();
+  const prevTickRef = useRef(0);
+  useEffect(() => {
+    if (!activeSketch || alignTick <= 0 || alignTick === prevTickRef.current) return;
+    prevTickRef.current = alignTick;
+    const p = activeSketch.plane;
+    const dist = Math.max(8, sceneRadius * 2.2);
+    camera.position.set(
+      p.origin[0] + p.normal[0] * dist,
+      p.origin[1] + p.normal[1] * dist,
+      p.origin[2] + p.normal[2] * dist,
+    );
+    if (controlsRef.current?.target) {
+      controlsRef.current.target.set(p.origin[0], p.origin[1], p.origin[2]);
+      controlsRef.current.update();
+    } else {
+      camera.lookAt(p.origin[0], p.origin[1], p.origin[2]);
+    }
+    camera.updateProjectionMatrix();
+  }, [activeSketch, alignTick, sceneRadius, camera, controlsRef]);
+  return null;
+}
 
 interface CadCameraSyncEventDetail {
   syncGroup: string;
@@ -249,6 +324,31 @@ export function SceneContents({
   showEnsembleTubes = true,
   showGhostPoses = true,
   onSelectEnsembleTime,
+  selectionFilter = "body",
+  topologyByComponent,
+  hoveredSubShape = null,
+  selectedSubShape = null,
+  onHoverSubShape,
+  onSelectSubShape,
+  onCommitPushPull,
+  activeSketch = null,
+  sketchSolveResult = null,
+  sketchProfiles = [],
+  sketchTool = "line",
+  sketchConstruction = false,
+  sketchSelectedEntityIds = [],
+  sketchSelectedPointIds = [],
+  onUpdateSketch,
+  onSelectSketchEntity,
+  onSelectSketchPoint,
+  isDraggingSketch = false,
+  onDraggingSketchChange,
+  sketchAlignNormalTick = 0,
+  pendingMateConnector = null,
+  onPickMateConnector,
+  remotePresence,
+  inspectionShader = "none",
+  onCommitEdgeBlend,
 }: SceneContentsProps) {
   const { gl, scene, camera, size, invalidate } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
@@ -732,6 +832,187 @@ export function SceneContents({
     };
   }, [gizmoMode, onAddMeasurePoint, gl, camera]);
 
+  // Sub-shape hover & selection raycasting when Face/Edge/Vertex filter or direct CAD mode is active
+  const effectiveSubShapeFilter: SelectionFilter =
+    gizmoMode === "push_pull"
+      ? "face"
+      : gizmoMode === "fillet_edge" || gizmoMode === "chamfer_edge"
+        ? "edge"
+        : selectionFilter;
+
+  useEffect(() => {
+    if (
+      effectiveSubShapeFilter === "body" ||
+      !topologyByComponent ||
+      topologyByComponent.size === 0 ||
+      (!onHoverSubShape && !onSelectSubShape)
+    ) {
+      return;
+    }
+
+    const dom = gl.domElement;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const invWorld = new THREE.Matrix4();
+    const localPt = new THREE.Vector3();
+    let downX = 0;
+    let downY = 0;
+    let rafId: number | null = null;
+
+    const resolveHitSubShape = (clientX: number, clientY: number): SelectedSubShape | null => {
+      const group = assemblyGroupRef.current;
+      if (!group) return null;
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObject(group, true);
+      const hit = hits.find(
+        (h) => h.object.visible && h.object instanceof THREE.Mesh && typeof h.faceIndex === "number",
+      );
+      if (!hit) return null;
+
+      let cur: THREE.Object3D | null = hit.object;
+      let compName: string | null = null;
+      while (cur) {
+        const udName = (cur.userData as { cadComponentName?: unknown } | undefined)?.cadComponentName;
+        if (typeof udName === "string" && topologyByComponent.has(udName)) {
+          compName = udName;
+          break;
+        }
+        if (cur.name && topologyByComponent.has(cur.name)) {
+          compName = cur.name;
+          break;
+        }
+        cur = cur.parent;
+      }
+      if (!compName) return null;
+      const topo = topologyByComponent.get(compName);
+      if (!topo) return null;
+
+      if (effectiveSubShapeFilter === "face" && typeof hit.faceIndex === "number") {
+        const faceIdx = topo.faceIndexByTriangle?.[hit.faceIndex];
+        const face =
+          faceIdx !== undefined
+            ? topo.faces[faceIdx]
+            : topo.faces.find((f) => hit.faceIndex! >= f.triStart && hit.faceIndex! < f.triEnd);
+        if (!face) return null;
+        return {
+          componentName: compName,
+          kind: "face",
+          ids: [face.id],
+          primaryId: face.id,
+          normal: [face.normal[0], face.normal[1], face.normal[2]],
+          centroid: [face.centroid[0], face.centroid[1], face.centroid[2]],
+          surfaceKind: face.surfaceKind,
+          area: face.area,
+        };
+      }
+
+      invWorld.copy(hit.object.matrixWorld).invert();
+      localPt.copy(hit.point).applyMatrix4(invWorld);
+
+      if (effectiveSubShapeFilter === "edge" && topo.edges.length > 0) {
+        let bestEdge = topo.edges[0]!;
+        let bestDistSq = Infinity;
+        let bestMid: [number, number, number] = [0, 0, 0];
+        for (const edge of topo.edges) {
+          for (let i = 1; i < edge.points.length; i++) {
+            const a = edge.points[i - 1]!;
+            const b = edge.points[i]!;
+            const abx = b[0] - a[0];
+            const aby = b[1] - a[1];
+            const abz = b[2] - a[2];
+            const lenSq = abx * abx + aby * aby + abz * abz;
+            const t =
+              lenSq > 1e-12
+                ? Math.max(
+                    0,
+                    Math.min(
+                      1,
+                      ((localPt.x - a[0]) * abx + (localPt.y - a[1]) * aby + (localPt.z - a[2]) * abz) / lenSq,
+                    ),
+                  )
+                : 0;
+            const px = a[0] + abx * t;
+            const py = a[1] + aby * t;
+            const pz = a[2] + abz * t;
+            const dSq = (localPt.x - px) ** 2 + (localPt.y - py) ** 2 + (localPt.z - pz) ** 2;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              bestEdge = edge;
+              const midIdx = Math.floor(edge.points.length / 2);
+              const mp = edge.points[midIdx] ?? a;
+              bestMid = [mp[0], mp[1], mp[2]];
+            }
+          }
+        }
+        return {
+          componentName: compName,
+          kind: "edge",
+          ids: [bestEdge.id],
+          primaryId: bestEdge.id,
+          midpoint: bestMid,
+          length: bestEdge.length,
+          convexity: bestEdge.convexity,
+        };
+      }
+
+      if (effectiveSubShapeFilter === "vertex" && topo.vertices.length > 0) {
+        let bestVert = topo.vertices[0]!;
+        let bestDistSq = Infinity;
+        for (const v of topo.vertices) {
+          const dSq =
+            (localPt.x - v.position[0]) ** 2 + (localPt.y - v.position[1]) ** 2 + (localPt.z - v.position[2]) ** 2;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestVert = v;
+          }
+        }
+        return {
+          componentName: compName,
+          kind: "vertex",
+          ids: [bestVert.id],
+          primaryId: bestVert.id,
+          centroid: [bestVert.position[0], bestVert.position[1], bestVert.position[2]],
+        };
+      }
+
+      return null;
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!onHoverSubShape || rafId !== null) return;
+      const cx = e.clientX;
+      const cy = e.clientY;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        onHoverSubShape(resolveHitSubShape(cx, cy));
+      });
+    };
+    const handleClick = (e: MouseEvent) => {
+      if (!onSelectSubShape) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+      const resolved = resolveHitSubShape(e.clientX, e.clientY);
+      onSelectSubShape(resolved, e.shiftKey);
+    };
+
+    dom.addEventListener("pointerdown", handlePointerDown);
+    dom.addEventListener("pointermove", handlePointerMove);
+    dom.addEventListener("click", handleClick);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      dom.removeEventListener("pointerdown", handlePointerDown);
+      dom.removeEventListener("pointermove", handlePointerMove);
+      dom.removeEventListener("click", handleClick);
+    };
+  }, [effectiveSubShapeFilter, topologyByComponent, onHoverSubShape, onSelectSubShape, gl, camera]);
+
   const gridUnit = Math.pow(10, Math.floor(Math.log10(Math.max(0.1, sceneBounds.radius / 3))));
   const gridSpan = Math.max(20, sceneBounds.radius * 8);
   const gridFade = Math.max(30, sceneBounds.radius * 6);
@@ -798,7 +1079,15 @@ export function SceneContents({
               component={comp}
               assetBaseUrl={assetBaseUrl}
               selected={selectedName === comp.name}
-              gizmoMode={gizmoMode === "measure" ? "select" : gizmoMode}
+              gizmoMode={
+                gizmoMode === "measure" ||
+                gizmoMode === "push_pull" ||
+                gizmoMode === "fillet_edge" ||
+                gizmoMode === "chamfer_edge" ||
+                gizmoMode === "sketch"
+                  ? "select"
+                  : gizmoMode
+              }
               onSelect={onSelect}
               onDraggingGizmoChange={onDraggingGizmoChange}
               onCommitGizmoDelta={onCommitGizmoDelta}
@@ -810,11 +1099,69 @@ export function SceneContents({
               sectionSplit={Boolean(sectionSplit)}
               showEdges={showEdges}
               ghost={Boolean(ghostCadUnderlay && vtkBuffer)}
+              inspectionShader={inspectionShader}
               onPickFace={onPickFace}
             />
           )}
         />
       </group>
+
+      {topologyByComponent && topologyByComponent.size > 0 && (
+        <SubShape3DOverlay
+          components={components}
+          topologyByComponent={topologyByComponent}
+          hoveredSubShape={hoveredSubShape}
+          selectedSubShape={selectedSubShape}
+          gizmoMode={gizmoMode}
+          sceneRadius={sceneBounds.radius}
+          onDraggingHandleChange={onDraggingGizmoChange}
+          onCommitPushPull={onCommitPushPull}
+          onCommitEdgeBlend={onCommitEdgeBlend}
+        />
+      )}
+
+      {activeSketch && sketchSolveResult && onUpdateSketch && onSelectSketchEntity && onSelectSketchPoint && (
+        <Sketch3DCanvas
+          sketch={activeSketch}
+          solveResult={sketchSolveResult}
+          profiles={sketchProfiles}
+          activeTool={sketchTool}
+          constructionMode={sketchConstruction}
+          selectedEntityIds={sketchSelectedEntityIds}
+          selectedPointIds={sketchSelectedPointIds}
+          sceneRadius={sceneBounds.radius}
+          dark={Boolean(dark)}
+          onUpdateSketch={onUpdateSketch}
+          onSelectEntity={onSelectSketchEntity}
+          onSelectPoint={onSelectSketchPoint}
+          onDraggingChange={onDraggingSketchChange}
+        />
+      )}
+
+      {topologyByComponent && topologyByComponent.size > 0 && gizmoMode === "mate" && onPickMateConnector && (
+        <MateOverlay3D
+          active={true}
+          connectors={Array.from(topologyByComponent.entries()).flatMap(([name, topo]) =>
+            collectMateConnectorsFromTopology(name, topo),
+          )}
+          pendingConnector={pendingMateConnector ?? null}
+          sceneRadius={sceneBounds.radius}
+          onPickConnector={onPickMateConnector}
+        />
+      )}
+
+      {remotePresence &&
+        remotePresence.map((peer) =>
+          peer.cameraPosition ? (
+            <mesh
+              key={`peer_${peer.peerId}`}
+              position={[peer.cameraPosition[0], peer.cameraPosition[1], peer.cameraPosition[2]]}
+            >
+              <sphereGeometry args={[Math.max(0.25, sceneBounds.radius * 0.025), 10, 10]} />
+              <meshBasicMaterial color={peer.color} transparent opacity={0.7} />
+            </mesh>
+          ) : null,
+        )}
 
       {measurePoints.length > 0 && (
         <CadMeasureOverlay
@@ -995,12 +1342,20 @@ export function SceneContents({
         />
       )}
 
+      {/* Snap camera normal to active sketch plane when requested */}
+      <SketchNormalCameraSnap
+        activeSketch={activeSketch}
+        alignTick={sketchAlignNormalTick}
+        sceneRadius={sceneBounds.radius}
+        controlsRef={controlsRef}
+      />
+
       {/* Controls — unmounted during WebXR so OrbitControls never fights headset pose */}
       {!isInXr && (
         <OrbitControls
           ref={controlsRef}
           makeDefault
-          enabled={!isDraggingGizmo}
+          enabled={!isDraggingGizmo && !isDraggingSketch}
           enableDamping
           dampingFactor={0.1}
           autoRotate={Boolean(autoTurntable) && !tourPlaying}

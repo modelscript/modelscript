@@ -257,13 +257,34 @@ export function decompressEditorPayload(rawHash: string): CompressedEditorPayloa
   return null;
 }
 
+function sanitizeEmbedIframeSrc(rawSrc: string): string {
+  const trimmed = rawSrc.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return trimmed;
+    }
+  } catch {
+    // Reject malformed or non-http(s) URLs
+  }
+  return "about:blank";
+}
+
 /**
  * Wraps a compressed `/embed/editor` (or editor/sketch) URL inside a self-contained
  * full-viewport HTML page with an interactive `<iframe>`.
  */
 export function buildEditorEmbedHtmlPage(options: { embedSrc: string; title?: string | undefined }): string {
   const safeTitle = (options.title || "ModelScript Model").replace(/[<>&"]/g, "");
-  const safeSrc = options.embedSrc.replace(/"/g, "&quot;");
+  const validatedSrc = sanitizeEmbedIframeSrc(options.embedSrc);
+  const safeSrc = validatedSrc
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -276,7 +297,7 @@ export function buildEditorEmbedHtmlPage(options: { embedSrc: string; title?: st
   </style>
 </head>
 <body>
-  <iframe src="${safeSrc}" title="${safeTitle}" allow="clipboard-write; xr-spatial-tracking; fullscreen" loading="eager"></iframe>
+  <iframe src="${safeSrc}" title="${safeTitle}" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" allow="clipboard-write; xr-spatial-tracking; fullscreen" loading="eager"></iframe>
 </body>
 </html>`;
 }

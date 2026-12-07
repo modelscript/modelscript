@@ -25,6 +25,7 @@ export interface EcoBomResult {
     carbonDeltaKgCo2: number;
   };
   parts: EcoBomPart[];
+  isSyntheticFallback: boolean;
 }
 
 export interface RawComponentEntry {
@@ -317,7 +318,9 @@ export function computeEcoBomDelta(opts: {
   }
 
   // Fallback to default parts if no parts could be extracted from Git
+  let isSyntheticFallback = false;
   if (partsMap.size === 0 && opts.defaultParts && opts.defaultParts.length > 0) {
+    isSyntheticFallback = true;
     for (const p of opts.defaultParts) {
       partsMap.set(p.partNumber, p);
     }
@@ -343,5 +346,6 @@ export function computeEcoBomDelta(opts: {
       carbonDeltaKgCo2,
     },
     parts,
+    isSyntheticFallback,
   };
 }

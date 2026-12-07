@@ -2,7 +2,6 @@
 
 process.env["NODE_ENV"] = "test";
 
-import AdmZip from "adm-zip";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -22,13 +21,12 @@ import { LibraryDatabase } from "../src/database.js";
 import { LibraryStorage } from "../src/storage.js";
 import { exportLspBundle } from "../src/util/lsp-bundle-exporter.js";
 import { processLibrary } from "../src/util/svg-renderer.js";
+import { createZipBuffer, readZipFileEntries } from "../src/util/zip-helpers.js";
 
 async function writeZipFromFiles(zipPath: string, files: Record<string, string>): Promise<Buffer> {
-  const zip = new AdmZip();
-  for (const [relPath, content] of Object.entries(files)) {
-    zip.addFile(relPath, Buffer.from(content, "utf-8"));
-  }
-  const buf = zip.toBuffer();
+  const buf = await createZipBuffer(
+    Object.entries(files).map(([name, content]) => ({ name, data: Buffer.from(content, "utf-8") })),
+  );
   fs.mkdirSync(path.dirname(zipPath), { recursive: true });
   fs.writeFileSync(zipPath, buf);
   return buf;
@@ -327,8 +325,8 @@ end UnrelatedHelper;
     );
     const foundV1BundlePath = path.join(storage.dataDir, "FoundationLib", "1.0.0", "lsp-bundle.zip");
     await exportLspBundle(foundV1Ctx.queryEngine, extFoundV1, foundV1BundlePath, foundV1Svgs);
-    const foundV1BundleZip = new AdmZip(foundV1BundlePath);
-    const foundV1IndexJson = JSON.parse(foundV1BundleZip.readAsText("index.json"));
+    const foundV1BundleEntries = await readZipFileEntries(foundV1BundlePath);
+    const foundV1IndexJson = JSON.parse(foundV1BundleEntries.get("index.json")!.toString("utf-8"));
 
     // 4b. Publish FoundationLib@2.0.0 where BaseIcon changes color, but StableBlock is unchanged
     const foundV2Zip = await writeZipFromFiles(path.join(tmpDir, "FoundationLib-2.0.0.zip"), {
@@ -351,8 +349,8 @@ end UnrelatedHelper;
     );
     const foundV2BundlePath = path.join(storage.dataDir, "FoundationLib", "2.0.0", "lsp-bundle.zip");
     await exportLspBundle(foundV2Ctx.queryEngine, extFoundV2, foundV2BundlePath, foundV2Svgs);
-    const foundV2BundleZip = new AdmZip(foundV2BundlePath);
-    const foundV2IndexJson = JSON.parse(foundV2BundleZip.readAsText("index.json"));
+    const foundV2BundleEntries = await readZipFileEntries(foundV2BundlePath);
+    const foundV2IndexJson = JSON.parse(foundV2BundleEntries.get("index.json")!.toString("utf-8"));
 
     // 4c. Process AppLib@1.0.0 depending on FoundationLib@1.0.0
     const appV1Zip = await writeZipFromFiles(path.join(tmpDir, "AppLib-1.0.0.zip"), {
@@ -396,7 +394,8 @@ end UnrelatedHelper;
     // Verify Bundle Isolation: AppLib's exported lsp-bundle.zip & salsa-index.db must NOT contain FoundationLib symbols
     const appV1BundlePath = path.join(storage.dataDir, "AppLib", "1.0.0", "lsp-bundle.zip");
     await exportLspBundle(appV1Ctx.queryEngine, extAppV1, appV1BundlePath, appV1Svgs);
-    const appV1BundleIndex = JSON.parse(new AdmZip(appV1BundlePath).readAsText("index.json")) as {
+    const appV1BundleEntries = await readZipFileEntries(appV1BundlePath);
+    const appV1BundleIndex = JSON.parse(appV1BundleEntries.get("index.json")!.toString("utf-8")) as {
       symbols: Array<[number, { name: string; resourceId: string }]>;
       byName: Array<[string, number[]]>;
     };

@@ -11,6 +11,7 @@
  */
 
 import { collectWasmSyntaxErrors } from "@modelscript/dsl";
+import { gunzipSync, gzipSync } from "node:zlib";
 import type {
   NiftiAnatomyLabel,
   NiftiDocument,
@@ -146,19 +147,133 @@ function createDefaultHeader(): NiftiHeader {
   };
 }
 
+/** Returns true when `bytes` starts with the standard gzip magic header (`0x1f 0x8b`). */
+export function isGzipBuffer(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+/** Synchronously decompresses a `.nii.gz` gzip payload into raw NIfTI bytes. */
+export function decompressNiftiGzip(bytes: Uint8Array): Uint8Array {
+  const out = gunzipSync(bytes);
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
+/** Synchronously compresses raw NIfTI bytes into a `.nii.gz` gzip payload. */
+export function compressNiftiGzip(bytes: Uint8Array): Uint8Array {
+  const out = gzipSync(bytes);
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
+function readVoxelPayload(
+  bytes: Uint8Array,
+  view: DataView,
+  dataStart: number,
+  datatypeCode: number,
+  littleEndian: boolean,
+): { voxels: number[]; hasExplicitVoxelPayload: boolean } {
+  const voxels: number[] = [];
+  if (bytes.byteLength <= dataStart) {
+    return { voxels, hasExplicitVoxelPayload: false };
+  }
+
+  const payloadBytes = bytes.byteLength - dataStart;
+  if (datatypeCode === 2 || datatypeCode === 256) {
+    for (let i = dataStart; i < bytes.byteLength; i++) {
+      voxels.push(datatypeCode === 256 ? view.getInt8(i) : view.getUint8(i));
+    }
+  } else if (datatypeCode === 4 || datatypeCode === 512) {
+    const count = Math.floor(payloadBytes / 2);
+    for (let i = 0; i < count; i++) {
+      const pos = dataStart + i * 2;
+      voxels.push(datatypeCode === 4 ? view.getInt16(pos, littleEndian) : view.getUint16(pos, littleEndian));
+    }
+  } else if (datatypeCode === 8 || datatypeCode === 768) {
+    const count = Math.floor(payloadBytes / 4);
+    for (let i = 0; i < count; i++) {
+      const pos = dataStart + i * 4;
+      voxels.push(datatypeCode === 8 ? view.getInt32(pos, littleEndian) : view.getUint32(pos, littleEndian));
+    }
+  } else if (datatypeCode === 64) {
+    const count = Math.floor(payloadBytes / 8);
+    for (let i = 0; i < count; i++) {
+      voxels.push(view.getFloat64(dataStart + i * 8, littleEndian));
+    }
+  } else {
+    const count = Math.floor(payloadBytes / 4);
+    for (let i = 0; i < count; i++) {
+      voxels.push(view.getFloat32(dataStart + i * 4, littleEndian));
+    }
+  }
+
+  return { voxels, hasExplicitVoxelPayload: true };
+}
+
+function writeVoxelPayload(
+  view: DataView,
+  voxOffset: number,
+  datatypeCode: number,
+  voxels: readonly number[],
+  bytesPerVoxel: number,
+): void {
+  for (let i = 0; i < voxels.length; i++) {
+    const val = voxels[i] ?? 0;
+    const pos = voxOffset + i * bytesPerVoxel;
+    if (bytesPerVoxel === 1) {
+      if (datatypeCode === 256) view.setInt8(pos, val);
+      else view.setUint8(pos, val);
+    } else if (bytesPerVoxel === 2) {
+      if (datatypeCode === 512) view.setUint16(pos, val, true);
+      else view.setInt16(pos, val, true);
+    } else if (bytesPerVoxel === 8) {
+      view.setFloat64(pos, val, true);
+    } else if (datatypeCode === 8) {
+      view.setInt32(pos, val, true);
+    } else if (datatypeCode === 768) {
+      view.setUint32(pos, val, true);
+    } else {
+      view.setFloat32(pos, val, true);
+    }
+  }
+}
+
+function getBytesPerVoxel(datatypeCode: number): number {
+  if (datatypeCode === 2 || datatypeCode === 256) return 1;
+  if (datatypeCode === 4 || datatypeCode === 512) return 2;
+  if (datatypeCode === 64) return 8;
+  return 4;
+}
+
 export function parseNifti(input: string | Uint8Array | ArrayBuffer, sourceUri?: string): NiftiDocument {
   if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
-    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    const rawBytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    const bytes = isGzipBuffer(rawBytes) ? decompressNiftiGzip(rawBytes) : rawBytes;
+    if (bytes.byteLength >= 4) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (view.getInt32(0, true) === 540 || view.getInt32(0, false) === 540) {
+        return parseNifti2Binary(bytes, sourceUri);
+      }
+    }
     return parseNifti1Binary(bytes, sourceUri);
   }
 
   if (hasBinaryNiftiMagic(input)) {
-    if (input.length >= 348 && !(input.charCodeAt(0) === 0x1f && input.charCodeAt(1) === 0x8b)) {
+    if (input.length >= 2) {
       const bytes = new Uint8Array(input.length);
       for (let i = 0; i < input.length; i++) {
         bytes[i] = input.charCodeAt(i) & 0xff;
       }
-      return parseNifti1Binary(bytes, sourceUri);
+      if (isGzipBuffer(bytes)) {
+        return parseNifti(decompressNiftiGzip(bytes), sourceUri);
+      }
+      if (bytes.byteLength >= 540) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (view.getInt32(0, true) === 540 || view.getInt32(0, false) === 540) {
+          return parseNifti2Binary(bytes, sourceUri);
+        }
+      }
+      if (bytes.byteLength >= 348) {
+        return parseNifti1Binary(bytes, sourceUri);
+      }
     }
     const lineOffsets = buildLineOffsets(input);
     return parseNiftiDsl(input, lineOffsets, sourceUri);
@@ -262,40 +377,8 @@ export function parseNifti1Binary(bytes: Uint8Array, sourceUri?: string): NiftiD
   const intentName = decoder.decode(bytes.subarray(328, 344)).replace(/\0+$/, "").trim();
   const magic = decoder.decode(bytes.subarray(344, 348)).replace(/\0+$/, "").trim() || "n+1";
 
-  const voxels: number[] = [];
-  let hasExplicitVoxelPayload = false;
   const dataStart = Math.max(348, Math.floor(voxOffset || 352));
-  if (bytes.byteLength > dataStart) {
-    hasExplicitVoxelPayload = true;
-    const payloadBytes = bytes.byteLength - dataStart;
-    if (datatypeCode === 2 || datatypeCode === 256) {
-      for (let i = dataStart; i < bytes.byteLength; i++) {
-        voxels.push(datatypeCode === 256 ? view.getInt8(i) : view.getUint8(i));
-      }
-    } else if (datatypeCode === 4 || datatypeCode === 512) {
-      const count = Math.floor(payloadBytes / 2);
-      for (let i = 0; i < count; i++) {
-        const pos = dataStart + i * 2;
-        voxels.push(datatypeCode === 4 ? view.getInt16(pos, littleEndian) : view.getUint16(pos, littleEndian));
-      }
-    } else if (datatypeCode === 8 || datatypeCode === 768) {
-      const count = Math.floor(payloadBytes / 4);
-      for (let i = 0; i < count; i++) {
-        const pos = dataStart + i * 4;
-        voxels.push(datatypeCode === 8 ? view.getInt32(pos, littleEndian) : view.getUint32(pos, littleEndian));
-      }
-    } else if (datatypeCode === 64) {
-      const count = Math.floor(payloadBytes / 8);
-      for (let i = 0; i < count; i++) {
-        voxels.push(view.getFloat64(dataStart + i * 8, littleEndian));
-      }
-    } else {
-      const count = Math.floor(payloadBytes / 4);
-      for (let i = 0; i < count; i++) {
-        voxels.push(view.getFloat32(dataStart + i * 4, littleEndian));
-      }
-    }
-  }
+  const { voxels, hasExplicitVoxelPayload } = readVoxelPayload(bytes, view, dataStart, datatypeCode, littleEndian);
 
   const range: NiftiSourceRange = {
     startOffset: 0,
@@ -350,17 +433,10 @@ export function parseNifti1Binary(bytes: Uint8Array, sourceUri?: string): NiftiD
  * Serializes a NiftiDocument into a standard 348-byte NIfTI-1 binary buffer
  * (or 352 + voxel payload bytes when voxels are present).
  */
-export function serializeNifti1Binary(doc: NiftiDocument): Uint8Array {
+export function serializeNifti1Binary(doc: NiftiDocument, opts?: { gzip?: boolean | undefined }): Uint8Array {
   const h = doc.header;
   const voxOffset = doc.voxels.length > 0 ? Math.max(352, Math.floor(h.voxOffset || 352)) : 348;
-  const bytesPerVoxel =
-    h.datatypeCode === 2 || h.datatypeCode === 256
-      ? 1
-      : h.datatypeCode === 4 || h.datatypeCode === 512
-        ? 2
-        : h.datatypeCode === 64
-          ? 8
-          : 4;
+  const bytesPerVoxel = getBytesPerVoxel(h.datatypeCode);
   const totalBytes = voxOffset + doc.voxels.length * bytesPerVoxel;
 
   const buf = new Uint8Array(totalBytes);
@@ -402,23 +478,196 @@ export function serializeNifti1Binary(doc: NiftiDocument): Uint8Array {
   const magicBytes = encoder.encode((h.magic || "n+1").slice(0, 3));
   buf.set(magicBytes, 344);
 
-  for (let i = 0; i < doc.voxels.length; i++) {
-    const val = doc.voxels[i] ?? 0;
-    const pos = voxOffset + i * bytesPerVoxel;
-    if (bytesPerVoxel === 1) {
-      view.setUint8(pos, val);
-    } else if (bytesPerVoxel === 2) {
-      view.setInt16(pos, val, true);
-    } else if (bytesPerVoxel === 8) {
-      view.setFloat64(pos, val, true);
-    } else if (h.datatypeCode === 8) {
-      view.setInt32(pos, val, true);
-    } else {
-      view.setFloat32(pos, val, true);
-    }
+  writeVoxelPayload(view, voxOffset, h.datatypeCode, doc.voxels, bytesPerVoxel);
+
+  return opts?.gzip ? compressNiftiGzip(buf) : buf;
+}
+
+/**
+ * Parses a 540-byte binary NIfTI-2 header and optional trailing voxel payload.
+ */
+export function parseNifti2Binary(bytes: Uint8Array, sourceUri?: string): NiftiDocument {
+  if (bytes.byteLength < 540) {
+    throw new Error(`Binary NIfTI-2 buffer is too short (${bytes.byteLength} bytes, minimum 540 bytes required).`);
   }
 
-  return buf;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const sizeofHdrLe = view.getInt32(0, true);
+  const littleEndian = sizeofHdrLe === 540 || view.getInt32(0, false) !== 540;
+  const sizeofHdr = view.getInt32(0, littleEndian);
+
+  const decoder = new TextDecoder("ascii");
+  const rawMagic = decoder.decode(bytes.subarray(4, 12));
+  const magic = (rawMagic.split("\0")[0] ?? "").trim() || "n+2";
+  const datatypeCode = view.getInt16(12, littleEndian);
+  const bitpix = view.getInt16(14, littleEndian);
+  const dtInfo = CODE_TO_DATATYPE_NAME[datatypeCode];
+
+  const dim: [number, number, number, number, number, number, number, number] = [
+    Number(view.getBigInt64(16, littleEndian)),
+    Number(view.getBigInt64(24, littleEndian)),
+    Number(view.getBigInt64(32, littleEndian)),
+    Number(view.getBigInt64(40, littleEndian)),
+    Number(view.getBigInt64(48, littleEndian)),
+    Number(view.getBigInt64(56, littleEndian)),
+    Number(view.getBigInt64(64, littleEndian)),
+    Number(view.getBigInt64(72, littleEndian)),
+  ];
+
+  const pixdim: [number, number, number, number, number, number, number, number] = [
+    view.getFloat64(104, littleEndian),
+    view.getFloat64(112, littleEndian),
+    view.getFloat64(120, littleEndian),
+    view.getFloat64(128, littleEndian),
+    view.getFloat64(136, littleEndian),
+    view.getFloat64(144, littleEndian),
+    view.getFloat64(152, littleEndian),
+    view.getFloat64(160, littleEndian),
+  ];
+
+  const voxOffset = Number(view.getBigInt64(168, littleEndian));
+  const sclSlope = view.getFloat64(176, littleEndian);
+  const sclInter = view.getFloat64(184, littleEndian);
+  const intentCode = view.getInt32(220, littleEndian);
+  const intentName = decoder.decode(bytes.subarray(224, 240)).replace(/\0+$/, "").trim();
+  const description = decoder.decode(bytes.subarray(240, 320)).replace(/\0+$/, "").trim();
+
+  const qformCode = view.getInt32(344, littleEndian);
+  const sformCode = view.getInt32(348, littleEndian);
+  const quaternB = view.getFloat64(352, littleEndian);
+  const quaternC = view.getFloat64(360, littleEndian);
+  const quaternD = view.getFloat64(368, littleEndian);
+  const qoffsetX = view.getFloat64(376, littleEndian);
+  const qoffsetY = view.getFloat64(384, littleEndian);
+  const qoffsetZ = view.getFloat64(392, littleEndian);
+
+  const srowX: [number, number, number, number] = [
+    view.getFloat64(400, littleEndian),
+    view.getFloat64(408, littleEndian),
+    view.getFloat64(416, littleEndian),
+    view.getFloat64(424, littleEndian),
+  ];
+  const srowY: [number, number, number, number] = [
+    view.getFloat64(432, littleEndian),
+    view.getFloat64(440, littleEndian),
+    view.getFloat64(448, littleEndian),
+    view.getFloat64(456, littleEndian),
+  ];
+  const srowZ: [number, number, number, number] = [
+    view.getFloat64(464, littleEndian),
+    view.getFloat64(472, littleEndian),
+    view.getFloat64(480, littleEndian),
+    view.getFloat64(488, littleEndian),
+  ];
+
+  const dataStart = Math.max(540, Math.floor(voxOffset || 544));
+  const { voxels, hasExplicitVoxelPayload } = readVoxelPayload(bytes, view, dataStart, datatypeCode, littleEndian);
+
+  const range: NiftiSourceRange = {
+    startOffset: 0,
+    endOffset: bytes.byteLength,
+    startLine: 1,
+    startColumn: 1,
+    endLine: 1,
+    endColumn: bytes.byteLength,
+  };
+
+  const doc: NiftiDocument = {
+    format: "nifti2",
+    title: description || "NIfTI2BinaryVolume",
+    header: {
+      sizeofHdr,
+      magic,
+      datatypeCode,
+      datatypeName: dtInfo?.canonical ?? `UNKNOWN(${datatypeCode})`,
+      bitpix: bitpix || (dtInfo?.bitpix ?? 32),
+      dim,
+      pixdim,
+      voxOffset,
+      sclSlope,
+      sclInter,
+      qformCode,
+      sformCode,
+      quaternB,
+      quaternC,
+      quaternD,
+      qoffsetX,
+      qoffsetY,
+      qoffsetZ,
+      srowX,
+      srowY,
+      srowZ,
+      description,
+      intentCode,
+      intentName,
+      isSegmentation: intentCode === 1002,
+    },
+    voxels,
+    hasExplicitVoxelPayload,
+    labels: [],
+    rois: [],
+    range,
+  };
+  if (sourceUri !== undefined) doc.sourceUri = sourceUri;
+  return doc;
+}
+
+/**
+ * Serializes a NiftiDocument into a standard 540-byte NIfTI-2 binary buffer
+ * (or 544 + voxel payload bytes when voxels are present), optionally gzipped as `.nii.gz`.
+ */
+export function serializeNifti2Binary(doc: NiftiDocument, opts?: { gzip?: boolean | undefined }): Uint8Array {
+  const h = doc.header;
+  const voxOffset = doc.voxels.length > 0 ? Math.max(544, Math.floor(h.voxOffset || 544)) : 540;
+  const bytesPerVoxel = getBytesPerVoxel(h.datatypeCode);
+  const totalBytes = voxOffset + doc.voxels.length * bytesPerVoxel;
+
+  const buf = new Uint8Array(totalBytes);
+  const view = new DataView(buf.buffer);
+
+  view.setInt32(0, 540, true);
+  // NIfTI-2 magic signature: "n+2\0\r\n\x1a\n"
+  const magicBytes = new Uint8Array([0x6e, 0x2b, 0x32, 0x00, 0x0d, 0x0a, 0x1a, 0x0a]);
+  buf.set(magicBytes, 4);
+
+  view.setInt16(12, h.datatypeCode, true);
+  view.setInt16(14, h.bitpix, true);
+  for (let i = 0; i < 8; i++) {
+    view.setBigInt64(16 + i * 8, BigInt(Math.trunc(h.dim[i] ?? 1)), true);
+  }
+  for (let i = 0; i < 8; i++) {
+    view.setFloat64(104 + i * 8, h.pixdim[i] ?? 1.0, true);
+  }
+  view.setBigInt64(168, BigInt(voxOffset), true);
+  view.setFloat64(176, h.sclSlope, true);
+  view.setFloat64(184, h.sclInter, true);
+  view.setInt32(220, h.intentCode ?? 0, true);
+
+  const encoder = new TextEncoder();
+  if (h.intentName) {
+    buf.set(encoder.encode(h.intentName.slice(0, 15)), 224);
+  }
+  const descBytes = encoder.encode((h.description || "ModelScript NIfTI-2").slice(0, 79));
+  buf.set(descBytes, 240);
+
+  view.setInt32(344, h.qformCode, true);
+  view.setInt32(348, h.sformCode, true);
+  view.setFloat64(352, h.quaternB, true);
+  view.setFloat64(360, h.quaternC, true);
+  view.setFloat64(368, h.quaternD, true);
+  view.setFloat64(376, h.qoffsetX, true);
+  view.setFloat64(384, h.qoffsetY, true);
+  view.setFloat64(392, h.qoffsetZ, true);
+
+  for (let i = 0; i < 4; i++) {
+    view.setFloat64(400 + i * 8, h.srowX[i] ?? 0, true);
+    view.setFloat64(432 + i * 8, h.srowY[i] ?? 0, true);
+    view.setFloat64(464 + i * 8, h.srowZ[i] ?? 0, true);
+  }
+
+  writeVoxelPayload(view, voxOffset, h.datatypeCode, doc.voxels, bytesPerVoxel);
+
+  return opts?.gzip ? compressNiftiGzip(buf) : buf;
 }
 
 function parseNrrdText(content: string, lineOffsets: number[], sourceUri?: string): NiftiDocument {

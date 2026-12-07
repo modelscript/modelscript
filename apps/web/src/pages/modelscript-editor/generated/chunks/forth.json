@@ -1,0 +1,31 @@
+[
+  {
+    "id": "forth-01-telescope-stepper",
+    "lang": "forth",
+    "subFormats": ["forth"],
+    "difficulty": 1,
+    "title": "Telescope Azimuth Stepper Slewing",
+    "description": "Chuck Moore's classic telescope azimuth control loop in Forth using CONSTANT limits, VARIABLE state registers, and clamped proportional slewing.",
+    "category": "Retro Engineering",
+    "tags": ["forth"],
+    "activeFile": "slew.fth",
+    "fileNames": ["slew.fth"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "\\ Forth Telescope Azimuth Slewing\n1000 CONSTANT MAX-RATE\n25 CONSTANT GAIN\nVARIABLE TARGET-AZ\nVARIABLE CURR-AZ\n: ERR-AZ ( -- n ) TARGET-AZ @ CURR-AZ @ - ;\n: SLEW-STEP ( -- ) ERR-AZ GAIN * MAX-RATE MIN CURR-AZ +! ;\n"
+  },
+  {
+    "id": "forth-02-pid-loop",
+    "lang": "forth",
+    "subFormats": ["forth"],
+    "difficulty": 2,
+    "title": "Stack-Based Integer PI Controller",
+    "description": "Embedded Forth PI control loop accumulating error into an INTEGRAL variable via +! and computing weighted proportional-integral output on the data stack.",
+    "category": "Retro Engineering",
+    "tags": ["forth"],
+    "activeFile": "pid.4th",
+    "fileNames": ["pid.4th"],
+    "fileCount": 1,
+    "code": "( Stack-based Integer PID )\n4 CONSTANT KP\n1 CONSTANT KI\nVARIABLE INTEGRAL\n: PID-OUT ( err -- u ) DUP INTEGRAL +! INTEGRAL @ KI * SWAP KP * + ;\n"
+  }
+]

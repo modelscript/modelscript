@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -15,6 +14,7 @@ import {
   parseScopedSpaceSpecifier,
   resolveInstallableSpace,
 } from "../src/util/space-as-package.js";
+import { readZipBufferEntries } from "../src/util/zip-helpers.js";
 
 test("parseScopedSpaceSpecifier handles @namespace/slug and @namespace/@slug", () => {
   assert.deepEqual(parseScopedSpaceSpecifier("@acme/propulsion"), {
@@ -36,7 +36,7 @@ test("parseScopedSpaceSpecifier handles @namespace/slug and @namespace/@slug", (
   assert.equal(parseScopedSpaceSpecifier("@acme/a/b"), null);
 });
 
-test("resolveInstallableSpace and buildSpacePackageArchive package a public Space as an installable zip", () => {
+test("resolveInstallableSpace and buildSpacePackageArchive package a public Space as an installable zip", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-space-pkg-"));
   const db = new LibraryDatabase(path.join(tmpDir, "test.db"));
   try {
@@ -64,11 +64,11 @@ test("resolveInstallableSpace and buildSpacePackageArchive package a public Spac
     assert.equal(resolved1.version, "0.1.0");
 
     // Archive is a valid zip containing modelscript.yaml and README.md
-    const archive = buildSpacePackageArchive(db, resolved1.space, resolved1.version);
+    const archive = await buildSpacePackageArchive(db, resolved1.space, resolved1.version);
     assert.ok(archive.buffer.length > 0);
     assert.equal(archive.sha256.length, 64);
-    const zip = new AdmZip(archive.buffer);
-    const entryNames = zip.getEntries().map((e) => e.entryName.toLowerCase());
+    const entries = await readZipBufferEntries(archive.buffer);
+    const entryNames = entries.map((e) => e.entryName.toLowerCase());
     assert.ok(entryNames.includes("modelscript.yaml"), `Expected modelscript.yaml in ${JSON.stringify(entryNames)}`);
     assert.ok(entryNames.includes("readme.md"), `Expected README.md in ${JSON.stringify(entryNames)}`);
   } finally {

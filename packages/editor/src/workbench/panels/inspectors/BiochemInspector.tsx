@@ -2,6 +2,7 @@
 
 import { parseXmlSync, type XmlElement } from "@modelscript/dsl/xml";
 import React, { useMemo, useState } from "react";
+import { BiochemDfbaTab, BiochemFlashTab, BiochemJobackTab, BiochemValidationTab } from "./BiochemToolsTabs.js";
 import { InspectorTabs } from "./InspectorTabs.js";
 
 const CsvViewer = React.lazy(() => import("../../../internal/CsvViewer").then((m) => ({ default: m.CsvViewer })));
@@ -311,7 +312,9 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
 }) => {
   const isDark = colorMode === "dark";
   const isSmiles = dialect === "smiles";
-  const [subView, setSubView] = useState<"stoich" | "pathway" | "moieties" | "table">(isSmiles ? "table" : "stoich");
+  const [subView, setSubView] = useState<
+    "stoich" | "pathway" | "moieties" | "table" | "flash" | "joback" | "dfba" | "validation"
+  >(isSmiles ? "table" : "stoich");
 
   const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
@@ -336,6 +339,10 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
           { id: "stoich", label: `Stoichiometric Matrix S (${species.length}×${reactions.length})` },
           { id: "pathway", label: `Reaction Flux Graph (${reactions.length})` },
           { id: "moieties", label: `Conserved Moieties (${conservedMoieties.length})` },
+          { id: "flash", label: "Thermo Flash" },
+          { id: "joback", label: "Joback Props" },
+          { id: "dfba", label: "Fed-Batch dFBA" },
+          { id: "validation", label: "OMEX / PEtab" },
         ]}
       />
 
@@ -516,6 +523,25 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {subView === "flash" && (
+        <BiochemFlashTab theme={{ isDark, borderCol, cardBg, textPrimary, textMuted, statusPassFg, statusFailFg }} />
+      )}
+      {subView === "joback" && (
+        <BiochemJobackTab
+          theme={{ isDark, borderCol, cardBg, textPrimary, textMuted, statusPassFg, statusFailFg }}
+          initialSmiles={smilesFormula?.smiles}
+        />
+      )}
+      {subView === "dfba" && (
+        <BiochemDfbaTab theme={{ isDark, borderCol, cardBg, textPrimary, textMuted, statusPassFg, statusFailFg }} />
+      )}
+      {subView === "validation" && (
+        <BiochemValidationTab
+          theme={{ isDark, borderCol, cardBg, textPrimary, textMuted, statusPassFg, statusFailFg }}
+          code={code}
+        />
       )}
     </div>
   );

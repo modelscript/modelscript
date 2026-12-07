@@ -4,28 +4,99 @@ import { Router as createRouter, type Request, type Response, type Router } from
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { LibraryDatabase } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { LocalGitVaultService, normalizeGitFilePath, sanitizeGitRef } from "../../services/local-git-vault.js";
 import {
+  assertSafeGitRef,
   commitFilesToBareGitVault,
   ensureSpaceGitVaultInitialized,
   generateStarterFilesForSpace,
+  importExternalGitRepoToSpaceVault,
+  syncSpaceUpstreamGitRepo,
 } from "../../services/spaces/space-git-vault.js";
 import { gitSubprocessEnv } from "../../util/git-hardening.js";
 import { LocalGitProvider } from "../../util/local-git.js";
+import { assertSafePublicUrl } from "../../util/ssrf.js";
 import {
+  createExpensiveSpaceActionLimiter,
   findSpaceOr404,
   isCallerAdmin,
   resolveSpaceBareRepoPath,
   SPACE_AUTH_SECURITY,
   SPACE_PARAMS_SCHEMA,
+  type SpaceRecord,
 } from "./space-helpers.js";
+
+function resolveVaultSelection(
+  database: LibraryDatabase,
+  localGitVault: LocalGitVaultService,
+  space: SpaceRecord,
+  rawVault: unknown,
+): { isMeta: boolean; repoPath: string | null } {
+  const vaultParam = typeof rawVault === "string" ? rawVault.trim().toLowerCase() : "";
+  if (vaultParam === "meta") {
+    const metaPath =
+      space.meta_git_repo_path && fs.existsSync(space.meta_git_repo_path) ? space.meta_git_repo_path : null;
+    return { isMeta: true, repoPath: metaPath };
+  }
+  return { isMeta: false, repoPath: resolveSpaceBareRepoPath(database, localGitVault, space) };
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 0x1f || c === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validateImportRepoSourceUrl(rawUrl: string): { sourceUrl: string; allowLocalProtocol: boolean } {
+  const sourceUrl = rawUrl.trim();
+  if (
+    !sourceUrl ||
+    sourceUrl.startsWith("-") ||
+    hasControlChars(sourceUrl) ||
+    /^[a-zA-Z0-9+.-]+::/i.test(sourceUrl) ||
+    /\bext::/i.test(sourceUrl)
+  ) {
+    throw new Error("Invalid or unsafe sourceUrl for repository import");
+  }
+  if (sourceUrl.toLowerCase().startsWith("https://")) {
+    assertSafePublicUrl(sourceUrl);
+    return { sourceUrl, allowLocalProtocol: false };
+  }
+  if (process.env["NODE_ENV"] === "test") {
+    if (sourceUrl.toLowerCase().startsWith("file://")) {
+      const parsed = new URL(sourceUrl);
+      if (parsed.protocol !== "file:") {
+        throw new Error("Invalid file:// URL");
+      }
+      const fsPath = fileURLToPath(parsed);
+      if (!fs.existsSync(fsPath) || !fs.statSync(fsPath).isDirectory()) {
+        throw new Error("Local file:// repository directory does not exist");
+      }
+      return { sourceUrl, allowLocalProtocol: true };
+    }
+    if (
+      !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(sourceUrl) &&
+      fs.existsSync(sourceUrl) &&
+      fs.statSync(sourceUrl).isDirectory()
+    ) {
+      return { sourceUrl, allowLocalProtocol: true };
+    }
+  }
+  throw new Error("Invalid or unsafe sourceUrl for repository import");
+}
 
 export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  const expensiveActionLimiter = createExpensiveSpaceActionLimiter();
   const localGitProvider = new LocalGitProvider();
   const localGitVault = new LocalGitVaultService();
 
@@ -75,12 +146,8 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
     ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
       const q = typeof query.q === "string" ? query.q : "";
-      send(200, { suggestions: database.autocompleteSpaceEntities(space.id, q) });
+      send(200, { suggestions: database.autocompleteSpaceEntities(space.id, q, true) });
     },
   );
 
@@ -102,6 +169,7 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
           ref: { type: "string", description: "Git branch or commit ref." },
           path: { type: "string", description: "Subdirectory path inside repository." },
           recursive: { type: "string", description: "Return recursive file tree ('true')." },
+          vault: { type: "string", description: "Target Git vault ('primary' or 'meta')." },
         },
       } as const,
       responses: {
@@ -135,10 +203,6 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
     async ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
 
       const defaultBranch = space.default_branch || "main";
       const ref = sanitizeGitRef(query.ref, defaultBranch);
@@ -151,9 +215,13 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
       }
       const recursive = query.recursive === "true";
 
-      const bareRepoPath = resolveSpaceBareRepoPath(database, localGitVault, space);
-      if (bareRepoPath) {
-        const result = localGitVault.readGitTree(bareRepoPath, ref, defaultBranch);
+      const vault = resolveVaultSelection(database, localGitVault, space, query.vault);
+      if (vault.isMeta && !vault.repoPath) {
+        send(200, { tree: [], ref, path: rawSubpath, empty: true });
+        return;
+      }
+      if (vault.repoPath) {
+        const result = localGitVault.readGitTree(vault.repoPath, ref, defaultBranch);
         if (!result) {
           send(200, { tree: [], ref, path: rawSubpath, empty: true });
           return;
@@ -193,10 +261,6 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
   router.get("/:namespace/:slug/files/raw", optionalAuth, async (req: Request, res: Response): Promise<void> => {
     const space = findSpaceOr404(database, req, res);
     if (!space) return;
-    if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-      res.status(403).json({ error: "You do not have permission to view this Space" });
-      return;
-    }
 
     const filePath = typeof req.query["path"] === "string" ? req.query["path"] : "";
     if (!filePath) {
@@ -211,9 +275,13 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
     const defaultBranch = space.default_branch || "main";
     const ref = sanitizeGitRef(req.query["ref"], defaultBranch);
 
-    const bareRepoPath = resolveSpaceBareRepoPath(database, localGitVault, space);
-    if (bareRepoPath) {
-      const fileResult = localGitVault.readGitFileContent(bareRepoPath, normalizedPath, ref, defaultBranch);
+    const vault = resolveVaultSelection(database, localGitVault, space, req.query["vault"]);
+    if (vault.isMeta && !vault.repoPath) {
+      res.status(404).json({ error: "Space meta Git vault not found" });
+      return;
+    }
+    if (vault.repoPath) {
+      const fileResult = localGitVault.readGitFileContent(vault.repoPath, normalizedPath, ref, defaultBranch);
       if (!fileResult) {
         res.status(404).json({ error: "File not found" });
         return;
@@ -245,6 +313,7 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
         type: "object",
         properties: {
           ref: { type: "string", description: "Git branch or commit ref." },
+          vault: { type: "string", description: "Target Git vault ('primary' or 'meta')." },
         },
       } as const,
       responses: {
@@ -277,15 +346,15 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
     async ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
-        return;
-      }
 
       const ref = sanitizeGitRef(query.ref, space.default_branch || "main");
-      const bareRepoPath = resolveSpaceBareRepoPath(database, localGitVault, space);
-      if (bareRepoPath) {
-        const commits = localGitVault.readGitCommits(bareRepoPath, ref, 100).map((c) => ({
+      const vault = resolveVaultSelection(database, localGitVault, space, query.vault);
+      if (vault.isMeta && !vault.repoPath) {
+        send(200, { commits: [] });
+        return;
+      }
+      if (vault.repoPath) {
+        const commits = localGitVault.readGitCommits(vault.repoPath, ref, 100).map((c) => ({
           id: c.sha,
           short_id: c.sha.substring(0, 8),
           title: c.message,
@@ -318,6 +387,12 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
       tags: ["spaces"],
       middleware: [optionalAuth],
       params: SPACE_PARAMS_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          vault: { type: "string", description: "Target Git vault ('primary' or 'meta')." },
+        },
+      } as const,
       responses: {
         200: {
           description: "Git branches",
@@ -346,20 +421,20 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    async ({ req, res, send }) => {
+    async ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-        res.status(403).json({ error: "You do not have permission to view this Space" });
+
+      const vault = resolveVaultSelection(database, localGitVault, space, query.vault);
+      if (vault.isMeta && !vault.repoPath) {
+        send(200, { branches: [] });
         return;
       }
-
-      const bareRepoPath = resolveSpaceBareRepoPath(database, localGitVault, space);
-      if (bareRepoPath) {
+      if (vault.repoPath) {
         try {
           const out = execFileSync(
             "git",
-            ["-C", bareRepoPath, "for-each-ref", "--format=%(refname:short)\t%(objectname)\t%(HEAD)", "refs/heads"],
+            ["-C", vault.repoPath, "for-each-ref", "--format=%(refname:short)\t%(objectname)\t%(HEAD)", "refs/heads"],
             { env: gitSubprocessEnv(), encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
           ).trim();
           const defaultBranch = space.default_branch || "main";
@@ -381,6 +456,10 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
           });
           return;
         } catch {
+          if (vault.isMeta) {
+            send(200, { branches: [] });
+            return;
+          }
           // Fall through to LocalGitProvider
         }
       }
@@ -410,8 +489,14 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
       summary: "Initialize Space Git vault with starter domain template",
       tags: ["spaces"],
       security: SPACE_AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, expensiveActionLimiter],
       params: SPACE_PARAMS_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          vault: { type: "string", description: "Target Git vault ('primary' or 'meta')." },
+        },
+      } as const,
       responses: {
         200: {
           description: "Template commit result",
@@ -469,16 +554,236 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
   );
 
   /**
+   * POST /api/v1/spaces/:namespace/:slug/import-repo
+   * Imports an external Git repository into the Space's primary Git Vault while preserving
+   * the dedicated sidecar Meta Git Vault (`<slug>.space.git`).
+   */
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/spaces",
+      path: "/:namespace/:slug/import-repo",
+      summary: "Import external Git repository into Space primary Git vault",
+      tags: ["spaces"],
+      security: SPACE_AUTH_SECURITY,
+      middleware: [requireAuth, expensiveActionLimiter],
+      validateRequestBody: true,
+      params: SPACE_PARAMS_SCHEMA,
+      body: {
+        type: "object",
+        required: ["sourceUrl"],
+        properties: {
+          sourceUrl: { type: "string", required: true, minLength: 1, description: "External Git repository URL." },
+          defaultBranch: { type: "string", description: "Optional default branch to activate after import." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Import result",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              defaultBranch: { type: "string", required: true },
+              headCommitSha: { type: "string", required: true },
+              sidecarPreserved: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, body, send }) => {
+      const space = findSpaceOr404(database, req, res);
+      if (!space) return;
+      if (!database.canUserAdminSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have admin permission to import a repository into this Space" });
+        return;
+      }
+
+      let validated: { sourceUrl: string; allowLocalProtocol: boolean };
+      try {
+        validated = validateImportRepoSourceUrl(String(body.sourceUrl ?? ""));
+      } catch (err: unknown) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Invalid or unsafe sourceUrl",
+        });
+        return;
+      }
+
+      let requestedBranch: string | undefined;
+      if (typeof body.defaultBranch === "string" && body.defaultBranch.trim()) {
+        try {
+          requestedBranch = assertSafeGitRef(body.defaultBranch.trim(), "defaultBranch");
+        } catch {
+          res.status(400).json({ error: "Invalid defaultBranch git ref" });
+          return;
+        }
+      }
+
+      let imported: { repoPath: string; defaultBranch: string; headCommitSha: string };
+      try {
+        imported = importExternalGitRepoToSpaceVault({
+          dbDir: database.dbDir,
+          namespace: space.owner_namespace,
+          slug: space.slug,
+          sourceUrl: validated.sourceUrl,
+          defaultBranch: requestedBranch,
+          allowLocalProtocol: validated.allowLocalProtocol,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Failed to import external Git repository",
+        });
+        return;
+      }
+
+      database.spaces.updateSpaceGitRepoPath(space.id, imported.repoPath, imported.defaultBranch);
+      const lastSyncedAt = new Date().toISOString();
+      database.updateSpace(space.id, {
+        settings: {
+          ...(space.settings ?? {}),
+          upstreamUrl: validated.sourceUrl,
+          lastSyncedAt,
+        },
+      });
+
+      send(200, {
+        success: true,
+        defaultBranch: imported.defaultBranch,
+        headCommitSha: imported.headCommitSha,
+        sidecarPreserved: Boolean(space.meta_git_repo_path),
+      });
+    },
+  );
+
+  /**
+   * POST /api/v1/spaces/:namespace/:slug/sync-upstream
+   * Fetches updates from an upstream Git repository into the Space's primary Git Vault (`<slug>.git`)
+   * while preserving the dedicated sidecar Meta Git Vault (`<slug>.space.git`).
+   */
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/spaces",
+      path: "/:namespace/:slug/sync-upstream",
+      summary: "Sync Space primary Git vault from upstream repository",
+      tags: ["spaces"],
+      security: SPACE_AUTH_SECURITY,
+      middleware: [requireAuth, expensiveActionLimiter],
+      validateRequestBody: true,
+      params: SPACE_PARAMS_SCHEMA,
+      body: {
+        type: "object",
+        properties: {
+          sourceUrl: { type: "string", description: "Optional upstream Git repository URL." },
+          defaultBranch: { type: "string", description: "Optional default branch to activate after sync." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Sync result",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              defaultBranch: { type: "string", required: true },
+              headCommitSha: { type: "string", required: true },
+              lastSyncedAt: { type: "string", required: true },
+              sidecarPreserved: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, body, send }) => {
+      const space = findSpaceOr404(database, req, res);
+      if (!space) return;
+      if (!database.canUserAdminSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have admin permission to sync this Space repository" });
+        return;
+      }
+
+      const rawSettingsUpstream = (space.settings as Record<string, unknown> | undefined)?.["upstreamUrl"];
+      const storedUpstream = typeof rawSettingsUpstream === "string" ? rawSettingsUpstream.trim() : "";
+      const bodySourceUrl = typeof body?.sourceUrl === "string" ? body.sourceUrl.trim() : "";
+      const rawSourceUrl = bodySourceUrl || storedUpstream;
+      if (!rawSourceUrl) {
+        res.status(400).json({ error: "Missing upstream sourceUrl (provide sourceUrl or import a repository first)" });
+        return;
+      }
+
+      let validated: { sourceUrl: string; allowLocalProtocol: boolean };
+      try {
+        validated = validateImportRepoSourceUrl(rawSourceUrl);
+      } catch (err: unknown) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Invalid or unsafe sourceUrl",
+        });
+        return;
+      }
+
+      let requestedBranch: string | undefined;
+      if (typeof body?.defaultBranch === "string" && body.defaultBranch.trim()) {
+        try {
+          requestedBranch = assertSafeGitRef(body.defaultBranch.trim(), "defaultBranch");
+        } catch {
+          res.status(400).json({ error: "Invalid defaultBranch git ref" });
+          return;
+        }
+      }
+
+      const repoPath = resolveSpaceBareRepoPath(database, localGitVault, space);
+      if (!repoPath || !fs.existsSync(repoPath)) {
+        res.status(400).json({ error: "Primary Space Git repository does not exist on disk" });
+        return;
+      }
+
+      let synced: { repoPath: string; defaultBranch: string; headCommitSha: string };
+      try {
+        synced = syncSpaceUpstreamGitRepo({
+          repoPath,
+          upstreamUrl: validated.sourceUrl,
+          defaultBranch: requestedBranch ?? space.default_branch,
+          allowLocalProtocol: validated.allowLocalProtocol,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Failed to sync upstream Git repository",
+        });
+        return;
+      }
+
+      const lastSyncedAt = new Date().toISOString();
+      database.updateSpace(space.id, {
+        settings: {
+          ...(space.settings ?? {}),
+          upstreamUrl: validated.sourceUrl,
+          lastSyncedAt,
+        },
+        ...(synced.defaultBranch && synced.defaultBranch !== space.default_branch
+          ? { defaultBranch: synced.defaultBranch }
+          : {}),
+      });
+
+      send(200, {
+        success: true,
+        defaultBranch: synced.defaultBranch,
+        headCommitSha: synced.headCommitSha,
+        lastSyncedAt,
+        sidecarPreserved: Boolean(space.meta_git_repo_path),
+      });
+    },
+  );
+
+  /**
    * GET /api/v1/spaces/:namespace/:slug/packages/:filename
    * Download a generated PLM package (AASX, ProSTEP DDP, or FMU) for a Space.
    */
   router.get("/:namespace/:slug/packages/:filename", optionalAuth, (req: Request, res: Response): void => {
     const space = findSpaceOr404(database, req, res);
     if (!space) return;
-    if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
-      res.status(403).json({ error: "You do not have permission to view this Space" });
-      return;
-    }
 
     const filename = String(req.params["filename"] ?? "");
     const cleanFilename = path.basename(filename);

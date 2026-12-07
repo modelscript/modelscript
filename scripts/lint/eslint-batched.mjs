@@ -15,7 +15,7 @@ const eslintBin = path.join(repoRoot, "node_modules", ".bin", process.platform =
 const cacheDir = path.join(repoRoot, "node_modules", ".cache", "eslint");
 fs.mkdirSync(cacheDir, { recursive: true });
 const CHUNK_SIZE = 40;
-const CONCURRENCY = Math.min(Math.max(os.availableParallelism?.() ?? 4, 4), 10);
+const CONCURRENCY = Math.min(Math.max(Math.floor((os.availableParallelism?.() ?? 4) / 2), 2), 5);
 
 /**
  * Derive a workspace grouping key so each ESLint process loads at most one workspace TS project.

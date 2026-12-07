@@ -6,6 +6,7 @@ import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
 import { ApiError, apiRequest, normalizeApiUrl, verifyAdminSudo } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 interface SupportPreflightCheck {
   id: string;
@@ -104,11 +105,28 @@ async function loadApiMigrations(): Promise<MigrationModule> {
   throw new Error("Unable to locate @modelscript/api migrations module.");
 }
 
+function throwDbApiFailure(err: unknown, apiPrefix: string, fallbackPrefix: string): never {
+  if (err instanceof ApiError) {
+    throw new CliError(`${apiPrefix}: ${err.message}`, {
+      exitCode: 1,
+      code: err.code ?? "API_ERROR",
+      cause: err,
+    });
+  }
+  throw new CliError(`${fallbackPrefix}: ${err instanceof Error ? err.message : String(err)}`, {
+    exitCode: 1,
+    code: "REQUEST_FAILED",
+    cause: err,
+  });
+}
+
 async function handleOfflineDb(args: ArgumentsCamelCase<DbArgs>): Promise<void> {
   const dbFile = path.resolve(process.cwd(), args.db!);
   if (!fs.existsSync(dbFile) && args.action !== "upgrade") {
-    console.error(c.red(`Database file not found: ${dbFile}`));
-    process.exit(1);
+    throw new CliError(`Database file not found: ${dbFile}`, {
+      exitCode: 1,
+      code: "FILE_NOT_FOUND",
+    });
   }
 
   if (args.action === "upgrade" && args.dryRun && !fs.existsSync(dbFile)) {
@@ -212,12 +230,13 @@ async function handleOfflineDb(args: ArgumentsCamelCase<DbArgs>): Promise<void> 
     }
     console.log(c.dim(`\nExecute with 'msx db upgrade --db ${args.db}'.\n`));
   } else {
-    console.error(
-      c.red(
-        `Action '${action}' is not supported in offline mode (--db). Supported: status, upgrade, rollback, plan, verify.`,
-      ),
+    throw new CliError(
+      `Action '${action}' is not supported in offline mode (--db). Supported: status, upgrade, rollback, plan, verify.`,
+      {
+        exitCode: 1,
+        code: "INVALID_ACTION",
+      },
     );
-    process.exit(1);
   }
 }
 
@@ -303,8 +322,11 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
       try {
         sudoToken = await verifyAdminSudo(apiUrl, token, { password: sudoPassword });
       } catch (err: unknown) {
-        console.error(c.red(err instanceof Error ? err.message : String(err)));
-        process.exit(1);
+        throw new CliError(err instanceof Error ? err.message : String(err), {
+          exitCode: 1,
+          code: "SUDO_VERIFY_FAILED",
+          cause: err,
+        });
       }
     }
 
@@ -337,16 +359,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.dim("\nRun 'msx db upgrade' to apply pending migrations."));
         }
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Failed to fetch database status: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(
-          c.red(
-            `Could not connect to ModelScript API at ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`,
-          ),
-        );
-        process.exit(1);
+        throwDbApiFailure(err, "Failed to fetch database status", `Could not connect to ModelScript API at ${apiUrl}`);
       }
     } else if (action === "upgrade") {
       try {
@@ -368,12 +381,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.green(`[Success] Applied ${data.appliedCount} migration(s). Database is fully upgraded.`));
         }
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Database upgrade failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Upgrade request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Database upgrade failed", "Upgrade request failed");
       }
     } else if (action === "verify") {
       try {
@@ -382,12 +390,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         console.log(`  Foreign Key Relations:  ${data.foreignKeysOk ? c.green("VALID") : c.red("INCONSISTENT")}`);
         console.log(`  Physical Table Storage: ${data.integrityOk ? c.green("HEALTHY") : c.red("CORRUPTED")}\n`);
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Integrity check failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Verify request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Integrity check failed", "Verify request failed");
       }
     } else if (action === "backup") {
       try {
@@ -404,12 +407,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(`  SHA-256: ${c.dim(data.backup.sha256)}`);
         }
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Hot backup failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Backup request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Hot backup failed", "Backup request failed");
       }
     } else if (action === "backups") {
       try {
@@ -421,17 +419,14 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(`  • ${c.green(b.fileName)} (${kb} KB, ${b.createdAt})${c.dim(hashPreview)}`);
         }
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Failed to list backups: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Backups list failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Failed to list backups", "Backups list failed");
       }
     } else if (action === "restore") {
       if (!args.file) {
-        console.error(c.red("Missing required --file <backupFileName.db> argument for restore."));
-        process.exit(1);
+        throw new CliError("Missing required --file <backupFileName.db> argument for restore.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       try {
         console.log(c.yellow(`Restoring live database from snapshot '${args.file}'...`));
@@ -443,12 +438,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         console.log(c.green(`✔ Restored ${data.tablesRestored} table(s) from ${data.restoredFrom}.`));
         console.log(c.dim(`  Pre-restore safety snapshot saved as: ${data.preRestoreBackup}`));
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Restore failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Restore request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Restore failed", "Restore request failed");
       }
     } else if (action === "prune") {
       try {
@@ -459,12 +449,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         });
         console.log(c.green(`✔ Pruned ${data.deletedCount} old snapshot(s) (retaining latest ${data.keepCount}).`));
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Prune failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Prune request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Prune failed", "Prune request failed");
       }
     } else if (action === "export-bundle") {
       try {
@@ -481,17 +466,14 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         );
         console.log(`  Bundle SHA256: ${c.dim(bundle.bundleSha256)}`);
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Bundle export failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Bundle export request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Bundle export failed", "Bundle export request failed");
       }
     } else if (action === "import-bundle") {
       if (!args.file) {
-        console.error(c.red("Missing required --file <bundle.json> argument for import-bundle."));
-        process.exit(1);
+        throw new CliError("Missing required --file <bundle.json> argument for import-bundle.", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
       try {
         const fs = await import("node:fs");
@@ -508,12 +490,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           ),
         );
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Bundle import failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Bundle import request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Bundle import failed", "Bundle import request failed");
       }
     } else if (action === "doctor" || action === "support-bundle") {
       try {
@@ -551,12 +528,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         }
         console.log("");
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Diagnostics check failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Doctor request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Diagnostics check failed", "Doctor request failed");
       }
     } else if (action === "plan") {
       try {
@@ -571,12 +543,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         }
         console.log("");
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Failed to fetch migration plan: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Plan request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Failed to fetch migration plan", "Plan request failed");
       }
     } else if (action === "rollback") {
       try {
@@ -594,12 +561,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.yellow("No applied migrations to roll back."));
         }
       } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          console.error(c.red(`Rollback failed: ${err.message}`));
-          process.exit(1);
-        }
-        console.error(c.red(`Rollback request failed: ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        throwDbApiFailure(err, "Rollback failed", "Rollback request failed");
       }
     }
   },

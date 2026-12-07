@@ -21,6 +21,7 @@ import { optionalAuth } from "../middleware/auth-middleware.js";
 import { sysml2EventBus } from "../services/sysml2-event-bus.js";
 import { OMG_SYSML2_CONTEXT, SysML2OmgService } from "../services/sysml2-omg-service.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { initSseStream } from "../util/sse.js";
 import { sysml2GraphQLRouter } from "./sysml2-graphql.js";
 
@@ -379,7 +380,7 @@ export function sysml2OmgRouter(service?: SysML2OmgService): Router {
       });
       sendJsonLd(req, res, commit, 201);
     } catch (err: unknown) {
-      console.error("[SysML2OMG] Ingest error:", err);
+      logger.error("[SysML2OMG] Ingest error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Failed to ingest SysML v2 model") });
     }
   });

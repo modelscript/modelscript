@@ -1,0 +1,12 @@
+{
+  "id": "cellml-06-cardiac-ventricular-myocyte",
+  "lang": "cellml",
+  "subFormats": ["cellml"],
+  "difficulty": 3,
+  "title": "Cardiac Ventricular Myocyte Action Potential",
+  "description": "CellML 1.1 ventricular cardiac myocyte transmembrane potential (V_m) model coupled to an external pacing stimulus for stiff TR-BDF2 electrophysiology simulation.",
+  "category": "Electrophysiology & Systems Biology",
+  "tags": ["cellml", "anatomy", "cardiac", "myocyte", "trbdf2", "fma"],
+  "activeFile": "cardiac_myocyte.cellml",
+  "isDefaultStarter": true
+}

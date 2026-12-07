@@ -30,6 +30,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 import { normalizeDomainAction, resolveOutputFormat, resolveOutputPath } from "../util/cli-options.js";
 
@@ -130,8 +131,10 @@ export const LpsCommand: CommandModule<Record<string, unknown>, Record<string, u
     const format = resolveOutputFormat(argv);
 
     if (files.length === 0) {
-      console.error("Error: No input files specified.");
-      process.exit(1);
+      throw new CliError("Error: No input files specified.", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     for (const filePath of files) {

@@ -5,7 +5,7 @@
       "adams <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, analyze, solve, and project Adams-compatible multibody models (.adm, .cmd, .acf)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -174,7 +174,7 @@
       "automationml",
       "caex"
     ],
-    "describe": "Inspect, validate, virtually commission, lower to DAE, and project IEC 62714 AutomationML / CAEX models (.aml, .caex, .amlx)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -232,7 +232,7 @@
       "ampl <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve, and lower AMPL mathematical programming models (.mod, .dat)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -431,7 +431,7 @@
       "asm <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate biokinetics, and convert IWA Activated Sludge Models (.asm, .bsm, .wrrf)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -478,7 +478,7 @@
       "aspen <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve, and lower Aspen-compatible chemical process flowsheets (.in, .inp, .bkp)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -529,7 +529,7 @@
       "atopile <action>"
     ],
     "aliases": [],
-    "describe": "atopile (.ato) code-first hardware linting, tolerance verification, netlist elaboration, and IPC-2581 export",
+    "describe": "",
     "positionals": [],
     "options": [],
     "subcommands": [
@@ -695,7 +695,7 @@
       "atp <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate, and convert ATP-EMTP transient card decks (.atp, .dat)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -735,7 +735,7 @@
       "autosar <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate Virtual RTE, lower to DAE, and project AUTOSAR Classic and Adaptive architectures (.arxml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -1249,7 +1249,7 @@
       "c <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, and bridge C99/ANSI C files and headers (.c, .h)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -1377,7 +1377,7 @@
       "ccsds <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, propagate, lower to DAE, and project CCSDS and XTCE spacecraft data (.oem, .opm, .omm, .xtce)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -1462,7 +1462,7 @@
       "cellml <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate SI dimensional units & component connections (M9301–M9310), integrate electrophysiology ODEs, and project CellML models (.cellml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -1495,7 +1495,7 @@
       "cfd <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve, and project CFD aerodynamic models (.cfg, .foam, .su2)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -1539,7 +1539,7 @@
       "cgmes <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, convert and solve ENTSO-E CIM / CGMES European grid models",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -1879,7 +1879,7 @@
       "comtrade <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, analyze, and convert COMTRADE fault recordings (.cfg, .dat, .cff)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -2413,68 +2413,105 @@
   {
     "name": "dataset",
     "specs": [
-      "dataset <action> [paths..]"
+      "dataset <action> [target]"
     ],
     "aliases": [],
-    "describe": "Compile engineering corpora into m_init-bucketed 4-column Relational Zonotope shards or inspect shards",
+    "describe": "List, preview, and pull verified ModelScript corpus releases (list, preview, pull)",
     "positionals": [
       {
         "name": "action",
         "aliases": [],
         "type": "string",
-        "description": "Action to perform (compile | inspect | audit | diff)",
+        "description": "Action to perform: list | preview | pull",
         "choices": [
-          "compile",
-          "inspect",
-          "audit",
-          "diff"
+          "list",
+          "preview",
+          "pull"
         ]
       },
       {
-        "name": "paths",
+        "name": "target",
         "aliases": [],
         "type": "string",
-        "description": "Input files, directories, JSON example arrays, or JSONL shard paths",
-        "array": true
+        "description": "Release ID or package[@version] (for pull)"
       }
     ],
     "options": [
       {
-        "name": "out-dir",
+        "name": "phase",
+        "aliases": [],
+        "type": "string",
+        "description": "Corpus phase: pretrain | sft | dpo | rlvr-train | rlvr-eval"
+      },
+      {
+        "name": "domains",
+        "aliases": [],
+        "type": "string",
+        "description": "Comma-separated domain filter (for preview)"
+      },
+      {
+        "name": "licenses",
+        "aliases": [],
+        "type": "string",
+        "description": "Comma-separated allowed license filter (for preview)"
+      },
+      {
+        "name": "exclude-models",
+        "aliases": [],
+        "type": "string",
+        "description": "Comma-separated source model IDs to exclude (for preview)"
+      },
+      {
+        "name": "format",
+        "aliases": [],
+        "type": "string",
+        "description": "Export format for pull: jsonl | webdataset | columnar | manifest | lockfile",
+        "choices": [
+          "jsonl",
+          "webdataset",
+          "columnar",
+          "manifest",
+          "lockfile"
+        ],
+        "default": "jsonl"
+      },
+      {
+        "name": "split",
+        "aliases": [],
+        "type": "string",
+        "description": "Corpus split for pull: canonical | variants | dpo",
+        "choices": [
+          "canonical",
+          "variants",
+          "dpo"
+        ]
+      },
+      {
+        "name": "out",
+        "aliases": [],
+        "type": "string",
+        "description": "Output directory for pulled dataset artifacts (default: ./datasets/<safeName>)"
+      },
+      {
+        "name": "registry",
         "aliases": [
-          "o"
+          "r"
         ],
         "type": "string",
-        "description": "Output directory for compiled m_init-bucketed shards",
-        "default": ".modelscript/datasets"
+        "description": "ModelScript registry / API server URL"
       },
       {
-        "name": "shard-size",
-        "aliases": [],
-        "type": "number",
-        "description": "Maximum examples per m_init-bucketed shard",
-        "default": 256
-      },
-      {
-        "name": "batch-size",
-        "aliases": [],
-        "type": "number",
-        "description": "Batch size used for Dynamic-m bucketing efficiency audit",
-        "default": 8
-      },
-      {
-        "name": "m-cap",
-        "aliases": [],
-        "type": "number",
-        "description": "Hard Dynamic-m generator safety ceiling",
-        "default": 32
-      },
-      {
-        "name": "recipe-name",
+        "name": "api-url",
         "aliases": [],
         "type": "string",
-        "description": "Logical recipe name written into dataset-manifest.json",
-        "default": "@local/engineering-dataset"
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -2576,7 +2613,7 @@
       "dbc <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, lower to DAE, and export Vector CAN / CAN-FD signal databases (.dbc)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -2906,7 +2943,7 @@
       "dicom-rt <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, verify QUANTEC OAR dose constraints & MLC leaf kinematics (M9201–M9210), compute DVH/BED/EQD2, and project DICOM-RT plans (.rtplan, .rtstruct, .rtdose)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -3008,7 +3045,7 @@
       "dnp3 <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, process telemetry, and convert IEEE 1815 / DNP3 device profiles (.dnp3, .xml, .json)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -3170,7 +3207,7 @@
       "easy5 <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, linearize, and project EASY5 continuous simulation models (.ez5, .ezm, .ezd, .eas)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -3291,7 +3328,7 @@
       "eclipse <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve reservoir depletion, and lower ECLIPSE-format reservoir decks (.data, .dat, .inc)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -3423,7 +3460,7 @@
       "energyplus <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, lower to DAE, and project US DOE EnergyPlus building models (.idf, .epJSON)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -3512,7 +3549,7 @@
       "epanet <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, solve hydraulics, lower to DAE, and project US EPA EPANET water networks (.inp)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -3988,7 +4025,7 @@
       "fea <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve, and project FEA structural models (.inp, .bdf, .dat)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -4034,7 +4071,7 @@
     "aliases": [
       "sofa"
     ],
-    "describe": "Inspect, validate hyperelastic/biphasic tissue mechanics & SOFA surgical scenes (M9401–M9410), solve strain energy, and project FEBio/SOFA models (.feb, .scn)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -4067,7 +4104,7 @@
       "fiber <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Locate OTDR faults along GIS cable paths, trace strand continuity, and audit SRLG diversity",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -4580,7 +4617,7 @@
       "frac <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Real-time hydraulic completions, slurry hydraulics, perforation erosion, fracture compliance, and screen-out analytics",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -4822,7 +4859,7 @@
       "gensys <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, and verify GENSYS-compatible railway vehicle models (.calc, .run, .sub)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -5011,7 +5048,7 @@
       "gtfs <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve electric transit kinematic traction power, depot charging, and lower GTFS feeds (.gtfs, .zip)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -5062,7 +5099,7 @@
       "gtsuite <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate, diagram, and project GT-SUITE / GT-POWER-compatible engine models (.gtm, .gtd, .gtx)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -5174,7 +5211,7 @@
       "hec-hms <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate runoff, and convert HEC-HMS hydrologic basin models (.basin, .hms)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -5224,7 +5261,7 @@
     "aliases": [
       "ras"
     ],
-    "describe": "Inspect, lint, solve 1D backwater surface profiles, and lower USACE HEC-RAS river hydraulic geometry (.g01, .g02, .rasgeo)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -5857,7 +5894,7 @@
       "ibis <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, evaluate, and lower ANSI/EIA-656-B IBIS buffer models (.ibs)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -5900,7 +5937,7 @@
       "ifc <action> [file]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, validate IDS, detect 3D clashes, verify building codes, slice floorplans, lower to thermal DAE, and run TGG rules for IFC models (.ifc, .ifcspf)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -6007,7 +6044,7 @@
     "aliases": [
       "openigtlink"
     ],
-    "describe": "Inspect, validate SE(3) transforms & surgical navigation chains (M9801–M9810), solve stylus pivot calibration & TRE, and project OpenIGTLink/PLUS configs (.igtl, .plus.xml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -6189,11 +6226,9 @@
     "name": "inspect",
     "specs": [
       "inspect <files..>",
-      "info <files..>",
       "summary <files..>"
     ],
     "aliases": [
-      "info",
       "summary"
     ],
     "describe": "Inspect and summarize engineering models across any supported ModelScript language",
@@ -6376,7 +6411,7 @@
       "jsbsim <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate 6-DOF flight dynamics, and lower JSBSim models (.xml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -6711,7 +6746,7 @@
       "kicad <action>"
     ],
     "aliases": [],
-    "describe": "KiCad ECAD (.kicad_pcb, .kicad_sch) linting, ERC, DRC, RLGC parasitics, consistency, and IPC-2581 translation",
+    "describe": "",
     "positionals": [],
     "options": [],
     "subcommands": [
@@ -8309,7 +8344,7 @@
     "aliases": [
       "biogas"
     ],
-    "describe": "Inspect, lint, solve first-order methane decay kinetics & ADM1 digestion, and lower LandGEM biogas models (.landgem, .lfg, .biogas)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -8572,7 +8607,7 @@
       "lps <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate, and verify PipelineStudio-compatible gas & liquid networks (.lps, .tgx, .tlx, .tgn, .tln)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -8723,7 +8758,7 @@
       "magicdraw <action> <file>"
     ],
     "aliases": [],
-    "describe": "MagicDraw / Cameo (.mdzip, .mdxml, .xmi) inspection, linting, diagramming, and SysML v2/ReqIF/Modelica migration",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -8803,7 +8838,7 @@
       "matpower <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve, and convert MATPOWER power network cases (.m)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -8952,7 +8987,7 @@
       "mcap <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, evaluate STL, mine OpenSCENARIO, and lower MCAP / ROS 2 logs (.mcap)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -9031,7 +9066,7 @@
       "mdf4 <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, decode CAN frames, evaluate STL, and lower ASAM MDF4 logs (.mf4, .mdf)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -9441,6 +9476,75 @@
     "subcommands": []
   },
   {
+    "name": "ml-dataset",
+    "specs": [
+      "ml-dataset <action> [paths..]"
+    ],
+    "aliases": [],
+    "describe": "Compile engineering corpora into m_init-bucketed 4-column Relational Zonotope shards or inspect shards",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (compile | inspect | audit | diff)",
+        "choices": [
+          "compile",
+          "inspect",
+          "audit",
+          "diff"
+        ]
+      },
+      {
+        "name": "paths",
+        "aliases": [],
+        "type": "string",
+        "description": "Input files, directories, JSON example arrays, or JSONL shard paths",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "out-dir",
+        "aliases": [
+          "o"
+        ],
+        "type": "string",
+        "description": "Output directory for compiled m_init-bucketed shards",
+        "default": ".modelscript/datasets"
+      },
+      {
+        "name": "shard-size",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum examples per m_init-bucketed shard",
+        "default": 256
+      },
+      {
+        "name": "batch-size",
+        "aliases": [],
+        "type": "number",
+        "description": "Batch size used for Dynamic-m bucketing efficiency audit",
+        "default": 8
+      },
+      {
+        "name": "m-cap",
+        "aliases": [],
+        "type": "number",
+        "description": "Hard Dynamic-m generator safety ceiling",
+        "default": 32
+      },
+      {
+        "name": "recipe-name",
+        "aliases": [],
+        "type": "string",
+        "description": "Logical recipe name written into dataset-manifest.json",
+        "default": "@local/engineering-dataset"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "model",
     "specs": [
       "model <action> [target]"
@@ -9534,7 +9638,7 @@
     "aliases": [
       "mf6"
     ],
-    "describe": "Inspect, lint, solve 3D Darcy groundwater balances, and lower USGS MODFLOW 6 aquifer packages (.dis, .dis6, .npf, .wel, .riv)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -9580,7 +9684,7 @@
     "aliases": [
       "nrrd"
     ],
-    "describe": "Inspect, validate qform/sform RAS affine transforms (M9501–M9510), extract iso-surface meshes, and project NIfTI/NRRD volumes (.nii, .nrrd, .nhdr)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -9613,7 +9717,7 @@
       "ocpp <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve priority smart charging schedules, and lower OCPP 2.0.1/1.6J EV charging networks (.ocpp)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -9663,7 +9767,7 @@
       "olga <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Simulate, lint, verify, and visualize OLGA-compatible multiphase flow models (.opi, .key, .genkey)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -9989,7 +10093,7 @@
       "oneliner <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve short-circuit faults, and convert ASPEN OneLiner / CAPE cases (.olx, .dxt)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10040,7 +10144,7 @@
     "aliases": [
       "oadr"
     ],
-    "describe": "Inspect, lint, evaluate curtailment shed, and lower OpenADR 2.0b/3.0 demand response events (.oadr, .xml, .json)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10089,7 +10193,7 @@
       "opendrive <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, sample clothoids, lower to DAE, and project OpenDRIVE road networks (.xodr, .xml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10150,7 +10254,7 @@
       "opendss <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve power flow, and lower EPRI OpenDSS distribution circuits (.dss)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10216,7 +10320,7 @@
       "openscenario <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate, and lower ASAM OpenSCENARIO scenario files (.xosc, .osc)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10306,7 +10410,7 @@
       "opensim <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate musculoskeletal kinematics & Hill-type muscles (M9101–M9110), simulate muscle activation, and project OpenSim models (.osim)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10443,7 +10547,7 @@
       "optical <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect Telcordia .sor OTDR traces, solve DWDM GSNR transmission budgets, and lint optical networks",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10692,7 +10796,7 @@
       "oscal <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, resolve profiles, verify NIST SP 800-53 / SP 800-82 CPS compliance, and project NIST OSCAL models (.oscal.json, .oscal.yaml, .oscal.xml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -10748,7 +10852,7 @@
       "osi <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, convert to OpenSCENARIO, and lower ASAM OSI 3.x traces (.osi, .osi.json)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -11137,7 +11241,7 @@
       "plcopen <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, simulate, and project IEC 61131-3 PLCopen XML & Structured Text models (.xml, .plcopen, .st)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -11478,7 +11582,7 @@
     "aliases": [
       "pf"
     ],
-    "describe": "Inspect, solve, lint, and visualize DIgSILENT PowerFactory models (.dz, .pfd, .xml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -11660,7 +11764,7 @@
       "pscad <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, diff, and simulate PSCAD-compatible projects (.pscx, .pslx)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -11811,7 +11915,7 @@
       "pslf <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve, and convert GE PSLF transmission cases (.epc, .dyd)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -11860,7 +11964,7 @@
       "psse <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, and visualize PSS/E-compatible RAW power flow cases (.raw)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -12160,7 +12264,7 @@
       "qif <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate ASME Y14.5 GD&T & NIST QIF rules, compute SPC capability, and project ISO 23952 QIF models (.qif)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -12312,7 +12416,7 @@
       "ran <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Solve microwave link budgets, parse NSMA/Planet antenna patterns, and compute Fresnel clearance",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -12534,7 +12638,7 @@
       "relap5 <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, solve kinetics, and lower RELAP5-3D thermal-hydraulic reactor decks (.i, .inp, .r5)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -12931,7 +13035,7 @@
       "reqif <action>"
     ],
     "aliases": [],
-    "describe": "Lossless OMG ReqIF 1.2 requirements interchange with DOORS-, Polarion-, and Teamcenter-compatible files",
+    "describe": "",
     "positionals": [],
     "options": [],
     "subcommands": [
@@ -13605,7 +13709,7 @@
       "rocets <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, balance, simulate, and project NASA ROCETS liquid propulsion models (.roc, .deck)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -13881,7 +13985,7 @@
       "sbml <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, simulate biochemical networks, and lower SBML models (.sbml, .xml)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -14018,7 +14122,7 @@
       "scl <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, audit, and convert IEC 61850 Substation Configuration files (.scd, .cid, .ssd)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -14138,7 +14242,7 @@
       "sel <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, evaluate protection, and convert SEL relay settings (.rcf, .rdb, .sel, .txt)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -14256,7 +14360,7 @@
       "sima <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, verify, and project SIMO/RIFLEX-compatible offshore marine models (.inp, .sima, .hyd)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -14309,7 +14413,7 @@
       "simpack <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, analyze, and lower SIMPACK-compatible multibody models (.spck, .sim, .mbs)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -14697,7 +14801,7 @@
       "simulink <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, lower to DAE, and project Simulink-compatible control models (.slx, .mdl)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -14983,7 +15087,7 @@
       "spice <action>"
     ],
     "aliases": [],
-    "describe": "SPICE netlist (.cir, .sp, .net) analog & mixed-signal simulation and translation",
+    "describe": "",
     "positionals": [],
     "options": [],
     "subcommands": [
@@ -15730,7 +15834,7 @@
       "swmm <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, route, and lower US EPA SWMM 5.x stormwater networks (.inp)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -16803,7 +16907,7 @@
     "aliases": [
       "3mf"
     ],
-    "describe": "Inspect, verify 2-manifold topology, wall thickness & osteotomy guides (M9701–M9710), and project 3MF Medical surgical guides & implants (.3mf)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -16985,7 +17089,7 @@
     "aliases": [
       "gate"
     ],
-    "describe": "Inspect, validate TOPAS/GATE hadrontherapy beamlines (M9601–M9610), compute analytical Bragg peak depth-dose curves, and project to OpenSCAD/Modelica (.topas, .mac)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -17018,7 +17122,7 @@
       "touchstone <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, verify passivity, and lower Touchstone N-Port models (.s1p ... .sNp, .ts)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -17072,7 +17176,7 @@
     "aliases": [
       "tgh"
     ],
-    "describe": "Inspect, lint, solve geothermal wellbore flashing thermodynamics, and lower LBNL TOUGH2/3 reservoir decks (.tgh, .dat, .tough)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -17181,7 +17285,7 @@
       "twentysim <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint (SCAP causality), simulate, render SVG, and lower 20-sim Bond Graph & SIDOPS models (.emx, .emxz, .sid)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -17556,7 +17660,7 @@
       "urdf <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, solve kinematics, and project ROS URDF & SDFormat robot models (.urdf, .sdf, .xacro)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -18099,7 +18203,7 @@
       "verilog-a <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, validate, lower to DAE, and project Verilog-A / Verilog-AMS compact models (.va, .vams)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",
@@ -18141,7 +18245,7 @@
       "waterml <action> [files..]"
     ],
     "aliases": [],
-    "describe": "Inspect, lint, fit rating curves, and convert OGC WaterML timeseries (.waterml, .wml2, .xml, .json)",
+    "describe": "",
     "positionals": [
       {
         "name": "action",

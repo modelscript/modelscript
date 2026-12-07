@@ -6,6 +6,8 @@ import {
   CheckIcon,
   CommentDiscussionIcon,
   CpuIcon,
+  DatabaseIcon,
+  EyeClosedIcon,
   FileCodeIcon,
   FlameIcon,
   GearIcon,
@@ -23,6 +25,7 @@ import {
 import { Button, Dialog, Flash } from "@primer/react";
 import React, { useEffect, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import styled from "styled-components";
 import {
   createOrganization,
   createSpace,
@@ -31,7 +34,6 @@ import {
   type Organization,
   type SpaceDomainPreset,
   type SpaceOwnerType,
-  type SpaceVisibility,
 } from "../../api";
 import { useAuth } from "../../AuthContext";
 import { useCapabilities } from "../../CapabilitiesContext";
@@ -64,7 +66,7 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["Confluence", "MagicDraw / Cameo", "Teamcenter", "SharePoint", "Slack"],
     complianceStandards: ["ISO 15288", "OMG SysML v2", "FMI 2.0/3.0", "NIST OSCAL"],
     languages: ["modelica", "modelscript", "sysml2", "ssp", "reqif", "oscal", "owl2", "csv"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: {
       language: "modelica",
       title: "SystemBaseline",
@@ -82,7 +84,7 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["PTC Windchill", "Vector DaVinci", "CarSim / TruckSim", "ROS bags"],
     complianceStandards: ["ISO 26262 ASIL D", "AUTOSAR 4.4 / Adaptive", "ASAM OpenDRIVE", "OpenSCENARIO 2.0"],
     languages: ["autosar", "urdf", "opendrive", "openscenario", "adams", "simpack", "gtsuite", "gensys"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: { language: "urdf", title: "RobotArm", code: "" },
   },
   {
@@ -96,7 +98,7 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["PSCAD / EMTDC", "Siemens PSS/E", "ETAP", "Ansys HFSS", "Keysight ADS"],
     complianceStandards: ["NERC CIP-005/007/010", "IEEE 1547-2018", "IEC 61970 CIM / CGMES", "FERC CEII"],
     languages: ["pscad", "psse", "cgmes", "opendss", "spice", "verilog-a", "touchstone", "ibis"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: { language: "pscad", title: "InverterGridTie", code: "" },
   },
   {
@@ -110,7 +112,7 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["Dassault CATIA / 3DEXPERIENCE", "Siemens NX", "Ansys Mechanical", "Enovia"],
     complianceStandards: ["ISO 10303 STEP AP242", "MIL-STD-881E", "NASA-STD-7009A", "DO-178C DAL A"],
     languages: ["step", "qif", "scad", "usd", "fea", "cfd", "simulink", "easy5", "jsbsim"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: { language: "step", title: "RocketNozzle", code: "" },
   },
   {
@@ -124,7 +126,7 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["Schlumberger OLGA", "Aspen HYSYS / Plus", "Schlumberger ECLIPSE", "Honeywell UniSim"],
     complianceStandards: ["API RP 14E", "ASME B31.3", "OSHA 1910.119 PSM", "NORSOK P-002"],
     languages: ["olga", "lps", "aspen", "eclipse", "epanet", "swmm", "relap5", "energyplus"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: { language: "olga", title: "SubseaPipeline", code: "" },
   },
   {
@@ -138,7 +140,7 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["Certara Phoenix WinNonlin", "Simcyp", "NONMEM", "Schrodinger Suite"],
     complianceStandards: ["FDA 21 CFR Part 11", "ICH M12 / E6(R2)", "CDISC SEND", "MIAME / MIRIAM"],
     languages: ["sbml", "antimony", "cantera", "smiles", "nmtran", "sbol", "bngl", "genbank"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: { language: "antimony", title: "EnzymeKinetics", code: "" },
   },
   {
@@ -152,8 +154,36 @@ const FALLBACK_PRESETS: SpaceDomainPreset[] = [
     replacesTools: ["Varian Eclipse", "Elekta Monaco", "AnyBody Modeling", "Mimics"],
     complianceStandards: ["FDA 510(k) / SaMD", "IEC 62304 Class C", "DICOM Part 3 / PS 3.3", "AAPM TG-51"],
     languages: ["opensim", "dicom-rt", "cellml", "febio", "nifti", "topas", "three-mf", "igtl"],
-    enabledTabs: ["feed", "chat", "docs", "articles", "repos", "packages", "plm", "twins"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
     sampleCodeSnippet: { language: "opensim", title: "GaitModel", code: "" },
+  },
+  {
+    id: "ai_dataset",
+    name: "AI Datasets, Corpus Shards & Provenance",
+    shortLabel: "AI Datasets & Corpus",
+    icon: "database",
+    accentColor: "#a855f7",
+    description:
+      "Versioned m_init training shards, overlay patches, DiskANN memory curation, and cryptographic provenance attribution.",
+    replacesTools: ["Hugging Face Hub", "DVC", "W&B Artifacts", "Label Studio"],
+    complianceStandards: ["ModelScript Provenance", "Overlay Audit", "W3C PROV-O"],
+    languages: ["modelscript", "modelica", "sysml2", "json", "parquet"],
+    enabledTabs: ["overview", "ai", "code", "issues", "changes", "docs", "repos"],
+    sampleCodeSnippet: { language: "modelscript", title: "DatasetRecipe", code: "" },
+  },
+  {
+    id: "rlvr_benchmark",
+    name: "RLVR Verification & Benchmark Arena",
+    shortLabel: "RLVR & Benchmarks",
+    icon: "beaker",
+    accentColor: "#14b8a6",
+    description:
+      "Compiler-verified RLVR evaluation suites, solver tolerance benchmarks, and isolated worker/gVisor verification runners.",
+    replacesTools: ["SWE-bench Harnesses", "Weights & Biases Eval", "Jenkins CI"],
+    complianceStandards: ["RLVR Verifier", "Ed25519 Certificates", "Reproducible Seeds"],
+    languages: ["modelica", "modelscript", "sysml2", "spice", "verilog-a"],
+    enabledTabs: ["overview", "ai", "canvas", "code", "issues", "changes", "chat", "docs", "repos"],
+    sampleCodeSnippet: { language: "modelica", title: "RlvrBenchmark", code: "" },
   },
 ];
 
@@ -165,7 +195,26 @@ const PRESET_ICONS: Record<string, React.ReactElement> = {
   oil_gas_process: <FlameIcon size={18} />,
   pharma_chem_bio: <BeakerIcon size={18} />,
   med_radiology: <PulseIcon size={18} />,
+  ai_dataset: <DatabaseIcon size={18} />,
+  rlvr_benchmark: <SparkleIcon size={18} />,
 };
+
+const ModalSplitGrid = styled.div`
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(min(100%, 320px), 1fr);
+  gap: 28px;
+  align-items: start;
+  box-sizing: border-box;
+
+  @media (max-width: 820px) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+    gap: 20px;
+  }
+`;
 
 export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
   isOpen,
@@ -195,7 +244,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [tagline, setTagline] = useState("");
   const [selectedPreset, setSelectedPreset] = useState<string>("systems_general");
-  const [visibility, setVisibility] = useState<SpaceVisibility>("public");
+  const [visibility, setVisibility] = useState<"public" | "unlisted">("public");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -205,7 +254,11 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
     if (defaultOrganizationSlug) setSelectedOrgSlug(defaultOrganizationSlug);
     void getSpaceDomainPresets()
       .then((list) => {
-        if (list && list.length > 0) setPresets(list);
+        if (list && list.length > 0) {
+          const existingIds = new Set(list.map((p) => p.id));
+          const extraPresets = FALLBACK_PRESETS.filter((p) => !existingIds.has(p.id));
+          setPresets([...list, ...extraPresets]);
+        }
       })
       .catch(() => {});
     void getMyOrganizations()
@@ -340,22 +393,12 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
         )}
 
         {/* Modal Body: Split-Pane Studio (Form on Left, Live Manifest Preview on Right) */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: "auto",
-            padding: "24px 28px",
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1.4fr) minmax(320px, 1fr)",
-            gap: "28px",
-            alignItems: "start",
-          }}
-        >
+        <ModalSplitGrid>
           {/* Left Column: Form Controls */}
           <form
             id="create-space-form"
             onSubmit={handleSubmit}
-            style={{ display: "flex", flexDirection: "column", gap: "22px" }}
+            style={{ display: "flex", flexDirection: "column", gap: "22px", minWidth: 0 }}
           >
             {/* 1. Space Owner & Namespace */}
             <div>
@@ -364,6 +407,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "baseline",
+                  flexWrap: "wrap",
+                  gap: "6px",
                   marginBottom: "8px",
                 }}
               >
@@ -373,15 +418,23 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     fontWeight: 700,
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
-                    color: "#94a3b8",
+                    color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))",
                   }}
                 >
                   Space Owner & Namespace
                 </label>
-                <span style={{ fontSize: "11px", color: "#64748b" }}>Who owns this digital thread</span>
+                <span style={{ fontSize: "11px", color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))" }}>
+                  Who owns this digital thread
+                </span>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+                  gap: "10px",
+                }}
+              >
                 {/* Personal Profile Option */}
                 <button
                   type="button"
@@ -389,9 +442,15 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   style={{
                     padding: "12px 14px",
                     borderRadius: "12px",
-                    border: ownerType === "user" ? "2px solid #3b82f6" : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: ownerType === "user" ? "rgba(59, 130, 246, 0.12)" : "rgba(15, 23, 42, 0.5)",
-                    color: "inherit",
+                    border:
+                      ownerType === "user"
+                        ? "2px solid var(--borderColor-accent-emphasis, #0969da)"
+                        : "1px solid var(--borderColor-default, var(--color-border-default))",
+                    background:
+                      ownerType === "user"
+                        ? "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.12))"
+                        : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    color: "var(--fgColor-default, inherit)",
                     textAlign: "left",
                     cursor: "pointer",
                     transition: "all 0.15s ease",
@@ -403,11 +462,14 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                         width: "24px",
                         height: "24px",
                         borderRadius: "6px",
-                        background: ownerType === "user" ? "#3b82f6" : "rgba(255, 255, 255, 0.08)",
+                        background:
+                          ownerType === "user"
+                            ? "var(--bgColor-accent-emphasis, #0969da)"
+                            : "var(--bgColor-neutral-muted, rgba(127, 127, 127, 0.2))",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        color: "#fff",
+                        color: ownerType === "user" ? "#fff" : "var(--fgColor-default, inherit)",
                       }}
                     >
                       <PersonIcon size={14} />
@@ -417,7 +479,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   <div
                     style={{
                       fontSize: "11px",
-                      color: "var(--color-text-muted, #94a3b8)",
+                      color: "var(--fgColor-muted, var(--color-fg-muted))",
                       marginTop: "6px",
                       lineHeight: 1.4,
                     }}
@@ -433,9 +495,15 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   style={{
                     padding: "12px 14px",
                     borderRadius: "12px",
-                    border: ownerType === "organization" ? "2px solid #3b82f6" : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: ownerType === "organization" ? "rgba(59, 130, 246, 0.12)" : "rgba(15, 23, 42, 0.5)",
-                    color: "inherit",
+                    border:
+                      ownerType === "organization"
+                        ? "2px solid var(--borderColor-accent-emphasis, #0969da)"
+                        : "1px solid var(--borderColor-default, var(--color-border-default))",
+                    background:
+                      ownerType === "organization"
+                        ? "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.12))"
+                        : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    color: "var(--fgColor-default, inherit)",
                     textAlign: "left",
                     cursor: "pointer",
                     transition: "all 0.15s ease",
@@ -447,11 +515,14 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                         width: "24px",
                         height: "24px",
                         borderRadius: "6px",
-                        background: ownerType === "organization" ? "#3b82f6" : "rgba(255, 255, 255, 0.08)",
+                        background:
+                          ownerType === "organization"
+                            ? "var(--bgColor-accent-emphasis, #0969da)"
+                            : "var(--bgColor-neutral-muted, rgba(127, 127, 127, 0.2))",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        color: "#fff",
+                        color: ownerType === "organization" ? "#fff" : "var(--fgColor-default, inherit)",
                       }}
                     >
                       <OrganizationIcon size={14} />
@@ -461,7 +532,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   <div
                     style={{
                       fontSize: "11px",
-                      color: "var(--color-text-muted, #94a3b8)",
+                      color: "var(--fgColor-muted, var(--color-fg-muted))",
                       marginTop: "6px",
                       lineHeight: 1.4,
                     }}
@@ -478,21 +549,22 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     marginTop: "10px",
                     padding: "12px 14px",
                     borderRadius: "12px",
-                    background: "rgba(15, 23, 42, 0.7)",
-                    border: "1px solid rgba(59, 130, 246, 0.25)",
+                    background: "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    border: "1px solid var(--borderColor-accent-muted, rgba(59, 130, 246, 0.3))",
                   }}
                 >
-                  <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
                     <select
                       value={selectedOrgSlug}
                       onChange={(e) => setSelectedOrgSlug(e.target.value)}
                       style={{
                         flex: 1,
+                        minWidth: "180px",
                         padding: "8px 12px",
                         borderRadius: "8px",
-                        border: "1px solid rgba(255, 255, 255, 0.12)",
-                        background: "#090d16",
-                        color: "inherit",
+                        border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                        background: "var(--bgColor-default, var(--color-canvas-default))",
+                        color: "var(--fgColor-default, inherit)",
                         fontSize: "13px",
                         outline: "none",
                       }}
@@ -513,9 +585,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       style={{
                         padding: "8px 12px",
                         borderRadius: "8px",
-                        border: "1px solid rgba(59, 130, 246, 0.3)",
-                        background: "rgba(59, 130, 246, 0.1)",
-                        color: "#60a5fa",
+                        border: "1px solid var(--borderColor-accent-muted, rgba(59, 130, 246, 0.35))",
+                        background: "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.1))",
+                        color: "var(--fgColor-accent, #0969da)",
                         fontSize: "12px",
                         fontWeight: 600,
                         cursor: "pointer",
@@ -535,7 +607,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       style={{
                         marginTop: "12px",
                         paddingTop: "12px",
-                        borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+                        borderTop: "1px solid var(--borderColor-default, var(--color-border-default))",
                         display: "flex",
                         gap: "8px",
                         flexWrap: "wrap",
@@ -550,9 +622,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                           flex: "1 1 140px",
                           padding: "7px 10px",
                           borderRadius: "6px",
-                          border: "1px solid rgba(255, 255, 255, 0.12)",
-                          background: "#060911",
-                          color: "inherit",
+                          border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                          background: "var(--bgColor-default, var(--color-canvas-default))",
+                          color: "var(--fgColor-default, inherit)",
                           fontSize: "12px",
                         }}
                       />
@@ -565,9 +637,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                           flex: "1 1 160px",
                           padding: "7px 10px",
                           borderRadius: "6px",
-                          border: "1px solid rgba(255, 255, 255, 0.12)",
-                          background: "#060911",
-                          color: "inherit",
+                          border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                          background: "var(--bgColor-default, var(--color-canvas-default))",
+                          color: "var(--fgColor-default, inherit)",
                           fontSize: "12px",
                         }}
                       />
@@ -578,7 +650,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                           padding: "7px 14px",
                           borderRadius: "6px",
                           border: "none",
-                          background: "#2563eb",
+                          background: "var(--bgColor-accent-emphasis, #0969da)",
                           color: "#fff",
                           fontSize: "12px",
                           fontWeight: 700,
@@ -600,6 +672,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "baseline",
+                  flexWrap: "wrap",
+                  gap: "6px",
                   marginBottom: "8px",
                 }}
               >
@@ -610,16 +684,24 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     fontWeight: 700,
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
-                    color: "#94a3b8",
+                    color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))",
                   }}
                 >
                   Space Name & URL
                 </label>
-                <span style={{ fontSize: "11px", color: "#64748b" }}>Short, memorable identifier</span>
+                <span style={{ fontSize: "11px", color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))" }}>
+                  Short, memorable identifier
+                </span>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "10px" }}>
-                <div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
                   <input
                     id={nameInputId}
                     type="text"
@@ -631,9 +713,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       width: "100%",
                       padding: "10px 14px",
                       borderRadius: "10px",
-                      border: "1px solid rgba(255, 255, 255, 0.12)",
-                      background: "rgba(15, 23, 42, 0.6)",
-                      color: "inherit",
+                      border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                      background: "var(--bgColor-default, var(--color-canvas-default))",
+                      color: "var(--fgColor-default, inherit)",
                       fontSize: "14px",
                       boxSizing: "border-box",
                       outline: "none",
@@ -641,19 +723,27 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   />
                 </div>
 
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
                       borderRadius: "10px",
-                      border: "1px solid rgba(255, 255, 255, 0.12)",
-                      background: "rgba(15, 23, 42, 0.6)",
+                      border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                      background: "var(--bgColor-default, var(--color-canvas-default))",
                       padding: "0 10px",
                       height: "40px",
                     }}
                   >
-                    <span style={{ color: "#60a5fa", fontSize: "12px", fontWeight: 600, marginRight: "4px" }}>
+                    <span
+                      style={{
+                        color: "var(--fgColor-accent, #0969da)",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        marginRight: "4px",
+                        flexShrink: 0,
+                      }}
+                    >
                       {ownerNamespacePreview}/
                     </span>
                     <input
@@ -667,9 +757,10 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       }}
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         border: "none",
                         background: "transparent",
-                        color: "#f8fafc",
+                        color: "var(--fgColor-default, inherit)",
                         fontSize: "13px",
                         fontFamily: "monospace",
                         outline: "none",
@@ -691,9 +782,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     width: "100%",
                     padding: "9px 12px",
                     borderRadius: "8px",
-                    border: "1px solid rgba(255, 255, 255, 0.08)",
-                    background: "rgba(15, 23, 42, 0.4)",
-                    color: "inherit",
+                    border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                    background: "var(--bgColor-default, var(--color-canvas-default))",
+                    color: "var(--fgColor-default, inherit)",
                     fontSize: "12px",
                     boxSizing: "border-box",
                     outline: "none",
@@ -709,6 +800,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "baseline",
+                  flexWrap: "wrap",
+                  gap: "6px",
                   marginBottom: "8px",
                 }}
               >
@@ -718,12 +811,12 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     fontWeight: 700,
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
-                    color: "#94a3b8",
+                    color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))",
                   }}
                 >
                   Domain Blueprint
                 </label>
-                <span style={{ fontSize: "11px", color: "#64748b" }}>
+                <span style={{ fontSize: "11px", color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))" }}>
                   Pre-configures compilers, channels & living docs
                 </span>
               </div>
@@ -741,9 +834,12 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     border:
                       selectedPreset === heroPreset.id
                         ? `2px solid ${heroPreset.accentColor}`
-                        : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: selectedPreset === heroPreset.id ? "rgba(59, 130, 246, 0.12)" : "rgba(15, 23, 42, 0.5)",
-                    color: "inherit",
+                        : "1px solid var(--borderColor-default, var(--color-border-default))",
+                    background:
+                      selectedPreset === heroPreset.id
+                        ? "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.12))"
+                        : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    color: "var(--fgColor-default, inherit)",
                     textAlign: "left",
                     cursor: "pointer",
                     display: "flex",
@@ -757,8 +853,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       width: "36px",
                       height: "36px",
                       borderRadius: "10px",
-                      background: "rgba(59, 130, 246, 0.18)",
-                      border: "1px solid rgba(59, 130, 246, 0.4)",
+                      background: "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.18))",
+                      border: "1px solid var(--borderColor-accent-muted, rgba(59, 130, 246, 0.4))",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -769,12 +865,15 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     <CpuIcon size={20} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                       <span
                         style={{
                           fontWeight: 700,
                           fontSize: "13px",
-                          color: selectedPreset === heroPreset.id ? heroPreset.accentColor : "#f8fafc",
+                          color:
+                            selectedPreset === heroPreset.id
+                              ? heroPreset.accentColor
+                              : "var(--fgColor-default, inherit)",
                         }}
                       >
                         {heroPreset.name}
@@ -785,15 +884,21 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                           fontWeight: 700,
                           padding: "2px 6px",
                           borderRadius: "4px",
-                          background: "rgba(59, 130, 246, 0.2)",
-                          color: "#60a5fa",
-                          border: "1px solid rgba(59, 130, 246, 0.3)",
+                          background: "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.15))",
+                          color: "var(--fgColor-accent, #0969da)",
+                          border: "1px solid var(--borderColor-accent-muted, rgba(59, 130, 246, 0.3))",
                         }}
                       >
                         Universal Baseline
                       </span>
                     </div>
-                    <div style={{ fontSize: "11px", color: "var(--color-text-muted, #94a3b8)", marginTop: "3px" }}>
+                    <div
+                      style={{
+                        fontSize: "11px",
+                        color: "var(--fgColor-muted, var(--color-fg-muted))",
+                        marginTop: "3px",
+                      }}
+                    >
                       Modelica, ModelScript, SysML v2, SSP, ReqIF, FMI 2.0/3.0
                     </div>
                   </div>
@@ -817,8 +922,14 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                 </button>
               )}
 
-              {/* The 6 Domain Blueprints (Balanced 2x3 Grid) */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              {/* The 6 Domain Blueprints (Balanced Responsive Grid) */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+                  gap: "8px",
+                }}
+              >
                 {domainPresets.map((preset) => {
                   const isSelected = preset.id === selectedPreset;
                   const iconElement = PRESET_ICONS[preset.id] || <SparkleIcon size={16} />;
@@ -831,17 +942,20 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       style={{
                         padding: "10px 12px",
                         borderRadius: "10px",
-                        border: isSelected ? `2px solid ${preset.accentColor}` : "1px solid rgba(255, 255, 255, 0.08)",
+                        border: isSelected
+                          ? `2px solid ${preset.accentColor}`
+                          : "1px solid var(--borderColor-default, var(--color-border-default))",
                         background: isSelected
-                          ? `rgba(${preset.accentColor === "#ef4444" ? "239, 68, 68" : preset.accentColor === "#10b981" ? "16, 185, 129" : preset.accentColor === "#8b5cf6" ? "139, 92, 246" : preset.accentColor === "#f59e0b" ? "245, 158, 11" : preset.accentColor === "#ec4899" ? "236, 72, 153" : "6, 182, 212"}, 0.12)`
-                          : "rgba(15, 23, 42, 0.4)",
-                        color: "inherit",
+                          ? `color-mix(in srgb, ${preset.accentColor} 14%, transparent)`
+                          : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                        color: "var(--fgColor-default, inherit)",
                         textAlign: "left",
                         cursor: "pointer",
                         display: "flex",
                         flexDirection: "column",
                         gap: "6px",
                         transition: "all 0.15s ease",
+                        minWidth: 0,
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -879,7 +993,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       <div
                         style={{
                           fontSize: "11px",
-                          color: "var(--color-text-muted, #94a3b8)",
+                          color: "var(--fgColor-muted, var(--color-fg-muted))",
                           lineHeight: 1.35,
                           whiteSpace: "nowrap",
                           overflow: "hidden",
@@ -894,15 +1008,15 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                 })}
               </div>
 
-              {/* Active Blueprint Feature Summary (Refined Glass Card) */}
+              {/* Active Blueprint Feature Summary (Refined Card) */}
               {activePreset && (
                 <div
                   style={{
                     marginTop: "10px",
                     padding: "10px 14px",
                     borderRadius: "10px",
-                    background: "rgba(15, 23, 42, 0.6)",
-                    border: `1px solid rgba(255, 255, 255, 0.08)`,
+                    background: "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    border: "1px solid var(--borderColor-default, var(--color-border-default))",
                     fontSize: "11px",
                     display: "flex",
                     flexDirection: "column",
@@ -910,15 +1024,18 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                    <span style={{ color: "#94a3b8", fontWeight: 600 }}>Replaces:</span>
+                    <span style={{ color: "var(--fgColor-muted, var(--color-fg-muted))", fontWeight: 600 }}>
+                      Replaces:
+                    </span>
                     {activePreset.replacesTools.map((tool) => (
                       <span
                         key={tool}
                         style={{
                           padding: "2px 6px",
                           borderRadius: "4px",
-                          background: "rgba(255, 255, 255, 0.06)",
-                          color: "#cbd5e1",
+                          background: "var(--bgColor-default, var(--color-canvas-default))",
+                          border: "1px solid var(--borderColor-default, var(--color-border-default))",
+                          color: "var(--fgColor-default, inherit)",
                           fontSize: "10px",
                         }}
                       >
@@ -928,7 +1045,13 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                     <span
-                      style={{ color: "#94a3b8", fontWeight: 600, display: "flex", alignItems: "center", gap: "4px" }}
+                      style={{
+                        color: "var(--fgColor-muted, var(--color-fg-muted))",
+                        fontWeight: 600,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                      }}
                     >
                       <ShieldCheckIcon size={12} /> Compliance:
                     </span>
@@ -938,10 +1061,10 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                         style={{
                           padding: "2px 6px",
                           borderRadius: "4px",
-                          background: "rgba(16, 185, 129, 0.12)",
-                          color: "#34d399",
+                          background: "var(--bgColor-success-muted, rgba(16, 185, 129, 0.12))",
+                          color: "var(--fgColor-success, #1a7f37)",
                           fontSize: "10px",
-                          border: "1px solid rgba(16, 185, 129, 0.25)",
+                          border: "1px solid var(--borderColor-success-muted, rgba(16, 185, 129, 0.25))",
                         }}
                       >
                         {std}
@@ -959,6 +1082,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "baseline",
+                  flexWrap: "wrap",
+                  gap: "6px",
                   marginBottom: "8px",
                 }}
               >
@@ -968,15 +1093,23 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     fontWeight: 700,
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
-                    color: "#94a3b8",
+                    color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))",
                   }}
                 >
                   Visibility & Governance
                 </label>
-                <span style={{ fontSize: "11px", color: "#64748b" }}>Control intellectual property access</span>
+                <span style={{ fontSize: "11px", color: "var(--fgColor-muted, var(--color-fg-muted, #656d76))" }}>
+                  All Spaces are open-read within the instance; write and approval permissions are governed by roles
+                </span>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "8px" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))",
+                  gap: "8px",
+                }}
+              >
                 {/* Public */}
                 <button
                   type="button"
@@ -984,9 +1117,15 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   style={{
                     padding: "10px 12px",
                     borderRadius: "10px",
-                    border: "2px solid #3b82f6",
-                    background: "rgba(59, 130, 246, 0.12)",
-                    color: "inherit",
+                    border:
+                      visibility === "public"
+                        ? "2px solid var(--borderColor-accent-emphasis, #0969da)"
+                        : "1px solid var(--borderColor-default, var(--color-border-default))",
+                    background:
+                      visibility === "public"
+                        ? "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.12))"
+                        : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    color: "var(--fgColor-default, inherit)",
                     textAlign: "left",
                     cursor: "pointer",
                   }}
@@ -995,12 +1134,55 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     <GlobeIcon size={14} />
                     <span>Public</span>
                   </div>
-                  <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "4px", lineHeight: 1.3 }}>
+                  <div
+                    style={{
+                      fontSize: "10px",
+                      color: "var(--fgColor-muted, var(--color-fg-muted))",
+                      marginTop: "4px",
+                      lineHeight: 1.3,
+                    }}
+                  >
                     {edition === "fe"
-                      ? `All Spaces on ${brandName} are public with no expectation of privacy`
+                      ? `Listed in public directory on ${brandName}; open-read with role-governed writes`
                       : edition === "ee"
-                        ? `Visible according to ${brandName} workspace permissions and enterprise policies`
-                        : `Public Spaces on ${brandName} are visible and may federate according to instance settings`}
+                        ? `Open-read across ${brandName} and listed in directory; writes governed by roles`
+                        : `Publicly discoverable and may federate; writes governed by roles`}
+                  </div>
+                </button>
+
+                {/* Unlisted */}
+                <button
+                  type="button"
+                  onClick={() => setVisibility("unlisted")}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    border:
+                      visibility === "unlisted"
+                        ? "2px solid var(--borderColor-accent-emphasis, #0969da)"
+                        : "1px solid var(--borderColor-default, var(--color-border-default))",
+                    background:
+                      visibility === "unlisted"
+                        ? "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.12))"
+                        : "var(--bgColor-muted, var(--color-canvas-subtle))",
+                    color: "var(--fgColor-default, inherit)",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, fontSize: "12px" }}>
+                    <EyeClosedIcon size={14} />
+                    <span>Unlisted</span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "10px",
+                      color: "var(--fgColor-muted, var(--color-fg-muted))",
+                      marginTop: "4px",
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    Open-read via direct link within the instance; hidden from explore feeds
                   </div>
                 </button>
               </div>
@@ -1010,8 +1192,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
           {/* Right Column: Live Space Blueprint Reactive Manifest */}
           <div
             style={{
-              background: "rgba(15, 23, 42, 0.6)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
+              background: "var(--bgColor-muted, var(--color-canvas-subtle))",
+              border: "1px solid var(--borderColor-default, var(--color-border-default))",
               borderRadius: "14px",
               padding: "18px",
               display: "flex",
@@ -1019,6 +1201,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
               gap: "14px",
               position: "sticky",
               top: 0,
+              minWidth: 0,
             }}
           >
             <div
@@ -1026,7 +1209,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+                borderBottom: "1px solid var(--borderColor-default, var(--color-border-default))",
                 paddingBottom: "10px",
               }}
             >
@@ -1047,7 +1230,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     fontWeight: 700,
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
-                    color: "#94a3b8",
+                    color: "var(--fgColor-muted, var(--color-fg-muted))",
                   }}
                 >
                   Live Space Blueprint
@@ -1059,9 +1242,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   fontWeight: 600,
                   padding: "2px 8px",
                   borderRadius: "999px",
-                  background: "rgba(59, 130, 246, 0.15)",
-                  color: "#60a5fa",
-                  border: "1px solid rgba(59, 130, 246, 0.3)",
+                  background: "var(--bgColor-accent-muted, rgba(59, 130, 246, 0.15))",
+                  color: "var(--fgColor-accent, #0969da)",
+                  border: "1px solid var(--borderColor-accent-muted, rgba(59, 130, 246, 0.3))",
                 }}
               >
                 {activePreset.shortLabel}
@@ -1073,8 +1256,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
               style={{
                 padding: "12px",
                 borderRadius: "10px",
-                background: "linear-gradient(135deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.9) 100%)",
-                border: "1px solid rgba(255, 255, 255, 0.06)",
+                background: "var(--bgColor-default, var(--color-canvas-default))",
+                border: "1px solid var(--borderColor-default, var(--color-border-default))",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
@@ -1100,6 +1283,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     style={{
                       fontWeight: 700,
                       fontSize: "14px",
+                      color: "var(--fgColor-default, inherit)",
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -1107,7 +1291,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   >
                     {name.trim() || "Untitled Space"}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#60a5fa", fontFamily: "monospace" }}>
+                  <div style={{ fontSize: "11px", color: "var(--fgColor-accent, #0969da)", fontFamily: "monospace" }}>
                     {ownerNamespacePreview}/{currentSlugDisplay}
                   </div>
                 </div>
@@ -1115,7 +1299,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--fgColor-muted, var(--color-fg-muted))",
                   marginTop: "8px",
                   lineHeight: 1.35,
                   fontStyle: tagline ? "normal" : "italic",
@@ -1133,7 +1317,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   fontSize: "10px",
                   fontWeight: 700,
                   textTransform: "uppercase",
-                  color: "#64748b",
+                  color: "var(--fgColor-muted, var(--color-fg-muted))",
                   marginBottom: "4px",
                   display: "flex",
                   alignItems: "center",
@@ -1146,11 +1330,11 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                 style={{
                   padding: "7px 10px",
                   borderRadius: "6px",
-                  background: "#060911",
-                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                  background: "var(--bgColor-default, var(--color-canvas-default))",
+                  border: "1px solid var(--borderColor-default, var(--color-border-default))",
                   fontSize: "11px",
                   fontFamily: "monospace",
-                  color: "#38bdf8",
+                  color: "var(--fgColor-accent, #0969da)",
                   wordBreak: "break-all",
                 }}
               >
@@ -1165,7 +1349,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   fontSize: "10px",
                   fontWeight: 700,
                   textTransform: "uppercase",
-                  color: "#64748b",
+                  color: "var(--fgColor-muted, var(--color-fg-muted))",
                   marginBottom: "6px",
                   display: "flex",
                   alignItems: "center",
@@ -1194,13 +1378,14 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                         fontSize: "11px",
                         padding: "4px 8px",
                         borderRadius: "6px",
-                        background: "rgba(255, 255, 255, 0.03)",
+                        background: "var(--bgColor-default, var(--color-canvas-default))",
+                        border: "1px solid var(--borderColor-default, var(--color-border-default))",
                       }}
                     >
-                      <span style={{ fontWeight: 600, color: "#cbd5e1" }}>#{ch.name}</span>
+                      <span style={{ fontWeight: 600, color: "var(--fgColor-default, inherit)" }}>#{ch.name}</span>
                       <span
                         style={{
-                          color: "#64748b",
+                          color: "var(--fgColor-muted, var(--color-fg-muted))",
                           fontSize: "10px",
                           maxWidth: "160px",
                           overflow: "hidden",
@@ -1222,7 +1407,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   fontSize: "10px",
                   fontWeight: 700,
                   textTransform: "uppercase",
-                  color: "#64748b",
+                  color: "var(--fgColor-muted, var(--color-fg-muted))",
                   marginBottom: "6px",
                   display: "flex",
                   alignItems: "center",
@@ -1245,13 +1430,14 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                       alignItems: "center",
                       gap: "6px",
                       fontSize: "11px",
-                      color: "#94a3b8",
+                      color: "var(--fgColor-muted, var(--color-fg-muted))",
                       padding: "4px 8px",
                       borderRadius: "6px",
-                      background: "rgba(255, 255, 255, 0.03)",
+                      background: "var(--bgColor-default, var(--color-canvas-default))",
+                      border: "1px solid var(--borderColor-default, var(--color-border-default))",
                     }}
                   >
-                    <span style={{ color: "#38bdf8" }}>📄</span>
+                    <span style={{ color: "var(--fgColor-accent, #0969da)" }}>📄</span>
                     <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {doc.title}
                     </span>
@@ -1260,7 +1446,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </ModalSplitGrid>
 
         {/* Modal Footer */}
         <div

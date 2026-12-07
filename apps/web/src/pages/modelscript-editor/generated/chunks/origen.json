@@ -1,0 +1,31 @@
+[
+  {
+    "id": "origen-01-u235-burnup",
+    "lang": "origen",
+    "subFormats": ["origen"],
+    "difficulty": 1,
+    "title": "U-235 PWR Burnup and 10-Year Decay",
+    "description": "Pressurized water reactor (PWR) LEU fuel irradiation and 10-year spent-fuel cooling deck in ORNL ORIGEN2 (TIT, BAS, LIB, INP, IRP, DEC, OUT, END).",
+    "category": "Retro Engineering",
+    "tags": ["origen"],
+    "activeFile": "u235.ori",
+    "fileNames": ["u235.ori"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "TIT  U-235 PWR Burnup and 10-Year Decay\nBAS  1.0 Metric Ton Initial Heavy Metal\nLIB  0 1 2 3 204 205 206 0 1 0\nINP  1 1 0 0 1 1\n922350 35000.0\n922380 965000.0\nIRP  300.0 37.5 1 2 4 2\nDEC  3650.0 2 3 4 2\nOUT  3 1 0 0\nEND\n"
+  },
+  {
+    "id": "origen-02-co60-decay",
+    "lang": "origen",
+    "subFormats": ["origen"],
+    "difficulty": 2,
+    "title": "Co-60 Isotope Decay",
+    "description": "Single-half-life (1925 days / 5.27 years) radioactive decay of Cobalt-60 (ZAI 270600) modeled as a Bateman decay deck in ORNL ORIGEN2.",
+    "category": "Retro Engineering",
+    "tags": ["origen"],
+    "activeFile": "co60.o2",
+    "fileNames": ["co60.o2"],
+    "fileCount": 1,
+    "code": "TIT  Co-60 Isotope Decay\nDEC  1925.0 1 2 4 0\n270600 100.0\nOUT  1 1 0 0\nEND\n"
+  }
+]

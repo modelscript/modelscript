@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import semver from "semver";
@@ -8,6 +7,7 @@ import { parse as parseYaml } from "yaml";
 import type { LibraryDatabase, SpaceRecord } from "../database.js";
 import { LocalGitVaultService } from "../services/local-git-vault.js";
 import { resolveSpaceGitRepoPath } from "../services/spaces/space-git-vault.js";
+import { createZipBuffer, type ZipInputEntry } from "./zip-helpers.js";
 
 export interface ResolvedInstallableSpace {
   space: SpaceRecord;
@@ -134,12 +134,12 @@ export function resolveInstallableSpace(
  * Builds an installable `.zip` package archive on-the-fly from a Space's Git Vault (plus synthesized
  * `modelscript.yaml` and `README.md` if not already present in the repository).
  */
-export function buildSpacePackageArchive(
+export async function buildSpacePackageArchive(
   database: LibraryDatabase,
   space: SpaceRecord,
   version: string,
-): SpacePackageArchiveResult {
-  const zip = new AdmZip();
+): Promise<SpacePackageArchiveResult> {
+  const entries: ZipInputEntry[] = [];
   const files: Array<{ path: string; size: number }> = [];
   const addedPaths = new Set<string>();
 
@@ -155,7 +155,7 @@ export function buildSpacePackageArchive(
         const fileRes = localGitVault.readGitFileContent(repoPath, entry.path, branch, branch);
         if (!fileRes?.content) continue;
         const buf = Buffer.from(fileRes.content, "base64");
-        zip.addFile(entry.path, buf);
+        entries.push({ name: entry.path, data: buf });
         addedPaths.add(entry.path.toLowerCase());
         files.push({ path: entry.path, size: buf.length });
       }
@@ -175,7 +175,7 @@ export function buildSpacePackageArchive(
       "",
     ].join("\n");
     const buf = Buffer.from(manifestContent, "utf-8");
-    zip.addFile("modelscript.yaml", buf);
+    entries.push({ name: "modelscript.yaml", data: buf });
     addedPaths.add("modelscript.yaml");
     files.push({ path: "modelscript.yaml", size: buf.length });
   }
@@ -189,12 +189,12 @@ export function buildSpacePackageArchive(
       "",
     ].filter((l) => l !== "");
     const buf = Buffer.from(`${readmeLines.join("\n")}\n`, "utf-8");
-    zip.addFile("README.md", buf);
+    entries.push({ name: "README.md", data: buf });
     addedPaths.add("readme.md");
     files.push({ path: "README.md", size: buf.length });
   }
 
-  const buffer = zip.toBuffer();
+  const buffer = await createZipBuffer(entries);
   const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
   return {
     buffer,

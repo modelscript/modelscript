@@ -85,6 +85,8 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
       query: {
         type: "object",
         properties: {
+          spaceId: { type: "string", description: "Filter by Space ID." },
+          space_id: { type: "string", description: "Snake-case alias for spaceId." },
           dialect: { type: "string", description: "Filter by engineering dialect." },
           challengeType: { type: "string", description: "Filter by challenge type." },
           campaignId: { type: "string", description: "Filter by campaign ID." },
@@ -104,6 +106,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
                   id: { type: "number", required: true },
                   postId: { type: "number", required: true, nullable: true },
                   campaignId: { type: "number", required: true, nullable: true },
+                  spaceId: { type: "string", required: true, nullable: true },
                   createdBy: { type: "number", required: true, nullable: true },
                   challengeType: {
                     type: "string",
@@ -160,6 +163,12 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
     ({ req, query, res, send }) => {
       try {
         const userId = req.user!.id;
+        const spaceId =
+          typeof query.spaceId === "string"
+            ? query.spaceId.trim()
+            : typeof query.space_id === "string"
+              ? query.space_id.trim()
+              : undefined;
         const dialect = typeof query.dialect === "string" ? query.dialect.trim().toLowerCase() : undefined;
         const rawChallengeType = typeof query.challengeType === "string" ? query.challengeType.trim() : undefined;
         const challengeType =
@@ -174,6 +183,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
           candidates: candRows,
         } = database.rlhfArena.getNextQueueChallenge({
           userId,
+          spaceId: spaceId || undefined,
           dialect,
           campaignId,
           challengeType,
@@ -226,6 +236,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
             id: row.id,
             postId: row.post_id,
             campaignId: row.campaign_id,
+            spaceId: row.space_id ?? null,
             createdBy: row.created_by,
             challengeType: row.challenge_type,
             dialect: row.dialect,
@@ -269,6 +280,8 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
       query: {
         type: "object",
         properties: {
+          spaceId: { type: "string", description: "Filter by Space ID." },
+          space_id: { type: "string", description: "Snake-case alias for spaceId." },
           dialect: { type: "string", description: "Filter by engineering dialect." },
           challengeType: { type: "string", description: "Filter by challenge type." },
           status: { type: "string", description: "Filter by status (default: open)." },
@@ -292,6 +305,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
                     id: { type: "number", required: true },
                     postId: { type: "number", required: true, nullable: true },
                     campaignId: { type: "number", required: true, nullable: true },
+                    spaceId: { type: "string", required: true, nullable: true },
                     createdBy: { type: "number", required: true, nullable: true },
                     challengeType: {
                       type: "string",
@@ -342,6 +356,12 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
     },
     ({ query, res, send }) => {
       try {
+        const spaceId =
+          typeof query.spaceId === "string"
+            ? query.spaceId.trim()
+            : typeof query.space_id === "string"
+              ? query.space_id.trim()
+              : undefined;
         const dialect = typeof query.dialect === "string" ? query.dialect.trim().toLowerCase() : undefined;
         const rawChallengeType = typeof query.challengeType === "string" ? query.challengeType.trim() : undefined;
         const challengeType =
@@ -354,6 +374,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
         const limit = Math.min(100, Math.max(1, Number(query.limit ?? 25) || 25));
 
         const rows = database.rlhfArena.listChallengesWithCounts({
+          spaceId: spaceId || undefined,
           status,
           dialect,
           challengeType,
@@ -376,6 +397,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
             id: row.id,
             postId: row.post_id,
             campaignId: row.campaign_id,
+            spaceId: row.space_id ?? null,
             createdBy: row.created_by,
             challengeType: row.challenge_type,
             dialect: row.dialect,
@@ -469,6 +491,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
           id: row.id,
           postId: row.post_id,
           campaignId: row.campaign_id,
+          spaceId: row.space_id ?? null,
           createdBy: row.created_by,
           challengeType: row.challenge_type,
           dialect: row.dialect,
@@ -524,6 +547,8 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
       const body = req.body as {
         postId?: number | null | undefined;
         campaignId?: number | null | undefined;
+        spaceId?: string | null | undefined;
+        space_id?: string | null | undefined;
         challengeType?: string | undefined;
         dialect?: string | undefined;
         title?: string | undefined;
@@ -629,10 +654,14 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
         dialect,
       });
 
+      const spaceIdRaw = body.spaceId ?? body.space_id;
+      const spaceId = typeof spaceIdRaw === "string" && spaceIdRaw.trim() ? spaceIdRaw.trim() : null;
+
       const { challengeId: createdChallengeId, candidates: persistedCandidates } =
         database.rlhfArena.createChallengeWithCandidates({
           postId: body.postId ?? null,
           campaignId,
+          spaceId,
           createdBy: req.user!.id,
           challengeType,
           dialect,
@@ -662,6 +691,7 @@ export function challengesAndQueueRouter(database: LibraryDatabase, sandboxExecu
       return res.status(201).json({
         id: createdChallengeId,
         campaignId,
+        spaceId,
         challengeType,
         dialect,
         title,

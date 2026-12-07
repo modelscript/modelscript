@@ -17,7 +17,7 @@ import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
 import { registerFactoryTools } from "./factory-tools.js";
-import { getErrorMessage, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveSourceOrWorkspaceFile, resolveWorkspacePath } from "./shared.js";
 import { registerUmpTools } from "./ump-tools.js";
 
 let testPrinterTransportFactory: PrinterTransportFactory | undefined;
@@ -152,9 +152,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
           gcodeText: args.gcodeText,
         });
 
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_slice_model error: ${getErrorMessage(err)}` }],
@@ -187,9 +185,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
       try {
         const status = await bridge.getStatus();
         const ams = args.includeAms !== false ? await bridge.getAmsStatus() : undefined;
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ status, ams }, null, 2) }],
-        };
+        return jsonToolResult({ status, ams });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_printer_status error: ${getErrorMessage(err)}` }],
@@ -251,38 +247,16 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
             throw new Error("Action 'upload' requires 'filename' when using inline 'gcodeContent'.");
           }
           if (dryRun) {
-            return {
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify(
-                    {
-                      backend: args.backend,
-                      action: args.action,
-                      dryRun: true,
-                      executed: false,
-                      planned: { filename: resolvedName, byteLength: bytes.byteLength },
-                    },
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
+            return jsonToolResult({
+              backend: args.backend,
+              action: args.action,
+              dryRun: true,
+              executed: false,
+              planned: { filename: resolvedName, byteLength: bytes.byteLength },
+            });
           }
           const result = await bridge.uploadJob(resolvedName, bytes);
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  { backend: args.backend, action: args.action, dryRun: false, executed: true, result },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({ backend: args.backend, action: args.action, dryRun: false, executed: true, result });
         }
 
         if (args.action === "start") {
@@ -290,38 +264,16 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
             throw new Error("Action 'start' requires 'filename'.");
           }
           if (dryRun) {
-            return {
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify(
-                    {
-                      backend: args.backend,
-                      action: args.action,
-                      dryRun: true,
-                      executed: false,
-                      planned: { filename: args.filename },
-                    },
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
+            return jsonToolResult({
+              backend: args.backend,
+              action: args.action,
+              dryRun: true,
+              executed: false,
+              planned: { filename: args.filename },
+            });
           }
           const result = await bridge.startPrint(args.filename);
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  { backend: args.backend, action: args.action, dryRun: false, executed: true, result },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({ backend: args.backend, action: args.action, dryRun: false, executed: true, result });
         }
 
         if (args.action === "set_temps") {
@@ -329,53 +281,20 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
             throw new Error("Action 'set_temps' requires both 'nozzleC' and 'bedC'.");
           }
           if (dryRun) {
-            return {
-              content: [
-                {
-                  type: "text" as const,
-                  text: JSON.stringify(
-                    {
-                      backend: args.backend,
-                      action: args.action,
-                      dryRun: true,
-                      executed: false,
-                      planned: { nozzleC: args.nozzleC, bedC: args.bedC },
-                    },
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
+            return jsonToolResult({
+              backend: args.backend,
+              action: args.action,
+              dryRun: true,
+              executed: false,
+              planned: { nozzleC: args.nozzleC, bedC: args.bedC },
+            });
           }
           const result = await bridge.setTargetTemps(args.nozzleC, args.bedC);
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  { backend: args.backend, action: args.action, dryRun: false, executed: true, result },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({ backend: args.backend, action: args.action, dryRun: false, executed: true, result });
         }
 
         if (dryRun) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  { backend: args.backend, action: args.action, dryRun: true, executed: false },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({ backend: args.backend, action: args.action, dryRun: true, executed: false });
         }
 
         const result =
@@ -385,18 +304,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
               ? await bridge.resumePrint()
               : await bridge.cancelPrint();
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                { backend: args.backend, action: args.action, dryRun: false, executed: true, result },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({ backend: args.backend, action: args.action, dryRun: false, executed: true, result });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_printer_control error: ${getErrorMessage(err)}` }],
@@ -438,9 +346,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
           description: args.description,
           items,
         });
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_carbon_sync_bom error: ${getErrorMessage(err)}` }],
@@ -501,9 +407,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
           routingSteps: args.routingSteps,
           slicerEstimate: args.slicerEstimate,
         });
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_carbon_create_job error: ${getErrorMessage(err)}` }],
@@ -523,9 +427,7 @@ export function registerManufacturingTools(server: McpServer, _ctx: ServerContex
       try {
         const usdaSource = resolveSourceOrWorkspaceFile(args.source);
         const report = validateSimReadyUsd(usdaSource);
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(report, null, 2) }],
-        };
+        return jsonToolResult(report as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `usd_validate_simready error: ${getErrorMessage(err)}` }],

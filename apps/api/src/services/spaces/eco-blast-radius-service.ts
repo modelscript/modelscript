@@ -23,6 +23,7 @@ export interface EcoBlastRadiusResult {
   downstreamDependencies: EcoDownstreamDependency[];
   allocatedRequirements: EcoAllocatedRequirement[];
   riskScore: "low" | "medium" | "high" | "safety_critical";
+  isSyntheticFallback: boolean;
 }
 
 export function computeEcoBlastRadius(opts: {
@@ -118,11 +119,14 @@ export function computeEcoBlastRadius(opts: {
   }
 
   // Fallbacks if repository is empty or has no cross-references yet
+  let isSyntheticFallback = false;
   if (downstreamDependencies.length === 0 && opts.defaultDownstreamDependencies) {
     downstreamDependencies.push(...opts.defaultDownstreamDependencies);
+    isSyntheticFallback = true;
   }
   if (allocatedRequirements.length === 0 && opts.defaultAllocatedRequirements) {
     allocatedRequirements.push(...opts.defaultAllocatedRequirements);
+    isSyntheticFallback = true;
   }
 
   let riskScore: "low" | "medium" | "high" | "safety_critical" = "medium";
@@ -139,5 +143,6 @@ export function computeEcoBlastRadius(opts: {
     downstreamDependencies,
     allocatedRequirements,
     riskScore,
+    isSyntheticFallback,
   };
 }

@@ -5,6 +5,7 @@ import path from "node:path";
 import type { CommandModule } from "yargs";
 import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { requireToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 import { parsePackageMo } from "../util/package-mo.js";
 
 interface UnpublishArgs {
@@ -63,8 +64,10 @@ export const Unpublish: CommandModule<{}, UnpublishArgs> = {
       const targetPath = path.resolve(args.path);
 
       if (!existsSync(targetPath)) {
-        console.error(`Error: Path does not exist: ${targetPath}`);
-        process.exit(1);
+        throw new CliError(`Error: Path does not exist: ${targetPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const stat = statSync(targetPath);
@@ -87,24 +90,28 @@ export const Unpublish: CommandModule<{}, UnpublishArgs> = {
           const content = readFileSync(packageMoPath, "utf-8");
           const parsed = parsePackageMo(content);
           if (!parsed.name) {
-            console.error(`Error: Could not determine package name from ${packageMoPath}`);
-            process.exit(1);
+            throw new CliError(`Error: Could not determine package name from ${packageMoPath}`, {
+              exitCode: 1,
+              code: "INVALID_PACKAGE",
+            });
           }
           name = parsed.name;
           version = parsed.version || "0.0.0";
         } else {
-          console.error(
+          throw new CliError(
             `Error: Directory must contain a '${MANIFEST_FILENAME}', '.meta.json', or 'package.mo' file: ${targetPath}`,
+            { exitCode: 1, code: "INVALID_PACKAGE" },
           );
-          process.exit(1);
         }
       } else if (stat.isFile() && targetPath.endsWith(".mo")) {
         const content = readFileSync(targetPath, "utf-8");
         const parsed = parsePackageMo(content);
 
         if (!parsed.name) {
-          console.error(`Error: Could not determine package name from file: ${targetPath}`);
-          process.exit(1);
+          throw new CliError(`Error: Could not determine package name from file: ${targetPath}`, {
+            exitCode: 1,
+            code: "INVALID_PACKAGE",
+          });
         }
 
         name = parsed.name;
@@ -114,14 +121,18 @@ export const Unpublish: CommandModule<{}, UnpublishArgs> = {
         name = parsed.name ?? parsed.idShort ?? null;
         version = parsed.version || "0.0.0";
       } else {
-        console.error(`Error: Path must be a package directory or manifest/model file`);
-        process.exit(1);
+        throw new CliError("Error: Path must be a package directory or manifest/model file", {
+          exitCode: 1,
+          code: "INVALID_ARGUMENTS",
+        });
       }
     }
 
     if (!name || !version) {
-      console.error("Error: Could not determine library name and version");
-      process.exit(1);
+      throw new CliError("Error: Could not determine library name and version", {
+        exitCode: 1,
+        code: "INVALID_PACKAGE",
+      });
     }
 
     console.log(`Unpublishing ${name}@${version}...`);
@@ -144,11 +155,17 @@ export const Unpublish: CommandModule<{}, UnpublishArgs> = {
       console.log(`✅ ${data.message || "Unpublished successfully."}`);
     } catch (e) {
       if (e instanceof ApiError) {
-        console.error(`Unpublish failed (${e.status}): ${e.message}`);
-        process.exit(1);
+        throw new CliError(`Unpublish failed (${e.status}): ${e.message}`, {
+          exitCode: 1,
+          code: e.code ?? "API_ERROR",
+          cause: e,
+        });
       }
-      console.error(`Error connecting to registry: ${(e as Error).message}`);
-      process.exit(1);
+      throw new CliError(`Error connecting to registry: ${(e as Error).message}`, {
+        exitCode: 1,
+        code: "NETWORK_ERROR",
+        cause: e,
+      });
     }
   },
 };

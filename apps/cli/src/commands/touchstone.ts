@@ -22,6 +22,7 @@ import {
 } from "@modelscript/touchstone";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -176,8 +177,10 @@ export const TouchstoneCommand: CommandModule<Record<string, unknown>, Record<st
         }
 
         default:
-          console.error(`[touchstone] Unknown action: ${action}`);
-          process.exit(1);
+          throw new CliError(`[touchstone] Unknown action: ${action}`, {
+            exitCode: 1,
+            code: "UNKNOWN_ACTION",
+          });
       }
     }
   },

@@ -8,9 +8,9 @@ import {
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import yargs from "yargs";
-import { formatThroughputBenchReport, runRlvrThroughputBench } from "../src/commands/rlvr-bench.js";
 import { startRlvrHttpServer } from "../src/commands/rlvr-serve.js";
 import { RlvrCommand } from "../src/commands/rlvr.js";
+import { formatThroughputBenchReport, runRlvrThroughputBench } from "../src/lib/rlvr-bench.js";
 
 describe("Unified RLVR Daemon Isolation, Bench, and CLI Wiring", () => {
   it("GET /health reports isolation trust, tier, failClosed, and capabilities", async () => {

@@ -25,6 +25,7 @@ import { optionalAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { convertStepToJson, type ConvertedStepResult } from "../util/cad-converter.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { verifySignedEmbedToken } from "./oembed.js";
 
 const ARTIFACT_VIEW_ROW_SCHEMA = {
@@ -279,7 +280,7 @@ export function artifactViewerRouter(database: LibraryDatabase): Router {
         const geometry = (await convertStepToJson(url, database)) as ConvertedStepResult;
         send(200, geometry);
       } catch (err: unknown) {
-        console.error("[CAD Convert]", err);
+        logger.error("[CAD Convert] Failed to convert CAD geometry", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to convert CAD geometry") });
       }
     },

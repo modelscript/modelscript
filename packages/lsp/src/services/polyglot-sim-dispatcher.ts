@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ActionExecutionContext, LanguageAction } from "@modelscript/dsl";
-import type { DAEBuilder } from "@modelscript/runtime";
+import { DAEBuilder } from "@modelscript/runtime";
 import type { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry, type LanguagePlugin } from "../registry/LanguageRegistry.js";
 import { ensureLazyLanguagePluginLoaded } from "../registry/lazy-clusters.js";
@@ -62,26 +62,39 @@ export type PolyglotDispatchOutcome =
 type ModuleLoader = () => Promise<Record<string, unknown>>;
 
 /**
- * Static lazy module loaders for all 169 non-Modelica language packages.
+ * Static lazy module loaders for all 250 non-Modelica language packages.
  * Uses literal dynamic import specifiers so Vite / esbuild browser bundles can code-split cleanly.
  */
 export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
+  abc: () => import("@modelscript/abc") as Promise<Record<string, unknown>>,
   acsl: () => import("@modelscript/acsl") as Promise<Record<string, unknown>>,
+  ada: () => import("@modelscript/ada") as Promise<Record<string, unknown>>,
   adams: () => import("@modelscript/adams") as Promise<Record<string, unknown>>,
+  algol60: () => import("@modelscript/algol60") as Promise<Record<string, unknown>>,
+  allotrope: () => import("@modelscript/allotrope") as Promise<Record<string, unknown>>,
   ampl: () => import("@modelscript/ampl") as Promise<Record<string, unknown>>,
+  annisql: () => import("@modelscript/annisql") as Promise<Record<string, unknown>>,
   antimony: () => import("@modelscript/antimony") as Promise<Record<string, unknown>>,
   apdl: () => import("@modelscript/apdl") as Promise<Record<string, unknown>>,
+  apl: () => import("@modelscript/apl") as Promise<Record<string, unknown>>,
   apt: () => import("@modelscript/apt") as Promise<Record<string, unknown>>,
   arinc429: () => import("@modelscript/arinc429") as Promise<Record<string, unknown>>,
   "asam-osi": () => import("@modelscript/asam-osi") as Promise<Record<string, unknown>>,
+  ascend: () => import("@modelscript/ascend") as Promise<Record<string, unknown>>,
   asm: () => import("@modelscript/asm") as Promise<Record<string, unknown>>,
   asn1: () => import("@modelscript/asn1") as Promise<Record<string, unknown>>,
   aspen: () => import("@modelscript/aspen") as Promise<Record<string, unknown>>,
   atopile: () => import("@modelscript/atopile") as Promise<Record<string, unknown>>,
   atp: () => import("@modelscript/atp") as Promise<Record<string, unknown>>,
   automationml: () => import("@modelscript/automationml") as Promise<Record<string, unknown>>,
+  autoprotocol: () => import("@modelscript/autoprotocol") as Promise<Record<string, unknown>>,
   autosar: () => import("@modelscript/autosar") as Promise<Record<string, unknown>>,
+  avl: () => import("@modelscript/avl") as Promise<Record<string, unknown>>,
+  batchml: () => import("@modelscript/batchml") as Promise<Record<string, unknown>>,
+  bibtex: () => import("@modelscript/bibtex") as Promise<Record<string, unknown>>,
+  blif: () => import("@modelscript/blif") as Promise<Record<string, unknown>>,
   bngl: () => import("@modelscript/bngl") as Promise<Record<string, unknown>>,
+  bondgraph: () => import("@modelscript/bondgraph") as Promise<Record<string, unknown>>,
   bufr: () => import("@modelscript/bufr") as Promise<Record<string, unknown>>,
   c: () => import("@modelscript/c") as Promise<Record<string, unknown>>,
   c37118: () => import("@modelscript/c37118") as Promise<Record<string, unknown>>,
@@ -93,35 +106,56 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   cfd: () => import("@modelscript/cfd") as Promise<Record<string, unknown>>,
   cgmes: () => import("@modelscript/cgmes") as Promise<Record<string, unknown>>,
   chemkin: () => import("@modelscript/chemkin") as Promise<Record<string, unknown>>,
+  "cidoc-crm": () => import("@modelscript/cidoc-crm") as Promise<Record<string, unknown>>,
   cif: () => import("@modelscript/cif") as Promise<Record<string, unknown>>,
+  citygml: () => import("@modelscript/citygml") as Promise<Record<string, unknown>>,
+  cldf: () => import("@modelscript/cldf") as Promise<Record<string, unknown>>,
+  cobra: () => import("@modelscript/cobra") as Promise<Record<string, unknown>>,
   comtrade: () => import("@modelscript/comtrade") as Promise<Record<string, unknown>>,
+  conllu: () => import("@modelscript/conllu") as Promise<Record<string, unknown>>,
   "cplex-lp": () => import("@modelscript/cplex-lp") as Promise<Record<string, unknown>>,
+  cqp: () => import("@modelscript/cqp") as Promise<Record<string, unknown>>,
   csmp: () => import("@modelscript/csmp") as Promise<Record<string, unknown>>,
+  csound: () => import("@modelscript/csound") as Promise<Record<string, unknown>>,
   csv: () => import("@modelscript/csv") as Promise<Record<string, unknown>>,
+  cts: () => import("@modelscript/cts") as Promise<Record<string, unknown>>,
   cyme: () => import("@modelscript/cyme") as Promise<Record<string, unknown>>,
   datcom: () => import("@modelscript/datcom") as Promise<Record<string, unknown>>,
+  dexpi: () => import("@modelscript/dexpi") as Promise<Record<string, unknown>>,
   "dicom-rt": () => import("@modelscript/dicom-rt") as Promise<Record<string, unknown>>,
   dnp3: () => import("@modelscript/dnp3") as Promise<Record<string, unknown>>,
   doe2: () => import("@modelscript/doe2") as Promise<Record<string, unknown>>,
+  dwsim: () => import("@modelscript/dwsim") as Promise<Record<string, unknown>>,
   dxf: () => import("@modelscript/dxf") as Promise<Record<string, unknown>>,
   dynamo: () => import("@modelscript/dynamo") as Promise<Record<string, unknown>>,
+  "eac-cpf": () => import("@modelscript/eac-cpf") as Promise<Record<string, unknown>>,
+  ead3: () => import("@modelscript/ead3") as Promise<Record<string, unknown>>,
   easy5: () => import("@modelscript/easy5") as Promise<Record<string, unknown>>,
   eclipse: () => import("@modelscript/eclipse") as Promise<Record<string, unknown>>,
   edif: () => import("@modelscript/edif") as Promise<Record<string, unknown>>,
+  edtf: () => import("@modelscript/edtf") as Promise<Record<string, unknown>>,
+  elan: () => import("@modelscript/elan") as Promise<Record<string, unknown>>,
   endf6: () => import("@modelscript/endf6") as Promise<Record<string, unknown>>,
   energyplus: () => import("@modelscript/energyplus") as Promise<Record<string, unknown>>,
   epanet: () => import("@modelscript/epanet") as Promise<Record<string, unknown>>,
   esl: () => import("@modelscript/esl") as Promise<Record<string, unknown>>,
   esterel: () => import("@modelscript/esterel") as Promise<Record<string, unknown>>,
+  excellon: () => import("@modelscript/excellon") as Promise<Record<string, unknown>>,
+  fasta: () => import("@modelscript/fasta") as Promise<Record<string, unknown>>,
   fea: () => import("@modelscript/fea") as Promise<Record<string, unknown>>,
   febio: () => import("@modelscript/febio") as Promise<Record<string, unknown>>,
   fiber: () => import("@modelscript/fiber") as Promise<Record<string, unknown>>,
   fits: () => import("@modelscript/fits") as Promise<Record<string, unknown>>,
+  forth: () => import("@modelscript/forth") as Promise<Record<string, unknown>>,
   fortran: () => import("@modelscript/fortran") as Promise<Record<string, unknown>>,
+  fountain: () => import("@modelscript/fountain") as Promise<Record<string, unknown>>,
+  gamess: () => import("@modelscript/gamess") as Promise<Record<string, unknown>>,
   gams: () => import("@modelscript/gams") as Promise<Record<string, unknown>>,
+  gasp4: () => import("@modelscript/gasp4") as Promise<Record<string, unknown>>,
   gaussian: () => import("@modelscript/gaussian") as Promise<Record<string, unknown>>,
   gcode: () => import("@modelscript/gcode") as Promise<Record<string, unknown>>,
   gdsii: () => import("@modelscript/gdsii") as Promise<Record<string, unknown>>,
+  gedcom: () => import("@modelscript/gedcom") as Promise<Record<string, unknown>>,
   genbank: () => import("@modelscript/genbank") as Promise<Record<string, unknown>>,
   gensys: () => import("@modelscript/gensys") as Promise<Record<string, unknown>>,
   gerber: () => import("@modelscript/gerber") as Promise<Record<string, unknown>>,
@@ -129,42 +163,62 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   gpss: () => import("@modelscript/gpss") as Promise<Record<string, unknown>>,
   grib: () => import("@modelscript/grib") as Promise<Record<string, unknown>>,
   gridlabd: () => import("@modelscript/gridlabd") as Promise<Record<string, unknown>>,
+  gromacs: () => import("@modelscript/gromacs") as Promise<Record<string, unknown>>,
   gtfs: () => import("@modelscript/gtfs") as Promise<Record<string, unknown>>,
   gtsuite: () => import("@modelscript/gtsuite") as Promise<Record<string, unknown>>,
+  "harris-matrix": () => import("@modelscript/harris-matrix") as Promise<Record<string, unknown>>,
   hdf4: () => import("@modelscript/hdf4") as Promise<Record<string, unknown>>,
   "hec-hms": () => import("@modelscript/hec-hms") as Promise<Record<string, unknown>>,
   "hec-ras": () => import("@modelscript/hec-ras") as Promise<Record<string, unknown>>,
   hec1: () => import("@modelscript/hec1") as Promise<Record<string, unknown>>,
   hec2: () => import("@modelscript/hec2") as Promise<Record<string, unknown>>,
+  hpgl: () => import("@modelscript/hpgl") as Promise<Record<string, unknown>>,
+  humdrum: () => import("@modelscript/humdrum") as Promise<Record<string, unknown>>,
   ibis: () => import("@modelscript/ibis") as Promise<Record<string, unknown>>,
+  idl: () => import("@modelscript/idl") as Promise<Record<string, unknown>>,
   iec104: () => import("@modelscript/iec104") as Promise<Record<string, unknown>>,
-  ifc: () => import("@modelscript/ifc") as Promise<Record<string, unknown>>,
   "ieee-cdf": () => import("@modelscript/ieee-cdf") as Promise<Record<string, unknown>>,
+  ifc: () => import("@modelscript/ifc") as Promise<Record<string, unknown>>,
   iges: () => import("@modelscript/iges") as Promise<Record<string, unknown>>,
   igtl: () => import("@modelscript/igtl") as Promise<Record<string, unknown>>,
   ihex: () => import("@modelscript/ihex") as Promise<Record<string, unknown>>,
+  iiif: () => import("@modelscript/iiif") as Promise<Record<string, unknown>>,
+  inchi: () => import("@modelscript/inchi") as Promise<Record<string, unknown>>,
   irig106: () => import("@modelscript/irig106") as Promise<Record<string, unknown>>,
   "iucr-cif": () => import("@modelscript/iucr-cif") as Promise<Record<string, unknown>>,
   "jcamp-dx": () => import("@modelscript/jcamp-dx") as Promise<Record<string, unknown>>,
   jedec: () => import("@modelscript/jedec") as Promise<Record<string, unknown>>,
   jsbsim: () => import("@modelscript/jsbsim") as Promise<Record<string, unknown>>,
+  kappa: () => import("@modelscript/kappa") as Promise<Record<string, unknown>>,
   kicad: () => import("@modelscript/kicad") as Promise<Record<string, unknown>>,
+  lammps: () => import("@modelscript/lammps") as Promise<Record<string, unknown>>,
   landgem: () => import("@modelscript/landgem") as Promise<Record<string, unknown>>,
   las: () => import("@modelscript/las") as Promise<Record<string, unknown>>,
+  "lef-def": () => import("@modelscript/lef-def") as Promise<Record<string, unknown>>,
+  lilypond: () => import("@modelscript/lilypond") as Promise<Record<string, unknown>>,
+  lisp: () => import("@modelscript/lisp") as Promise<Record<string, unknown>>,
+  lmnl: () => import("@modelscript/lmnl") as Promise<Record<string, unknown>>,
+  lpf: () => import("@modelscript/lpf") as Promise<Record<string, unknown>>,
   lps: () => import("@modelscript/lps") as Promise<Record<string, unknown>>,
   lsdyna: () => import("@modelscript/lsdyna") as Promise<Record<string, unknown>>,
   lustre: () => import("@modelscript/lustre") as Promise<Record<string, unknown>>,
   magicdraw: () => import("@modelscript/magicdraw") as Promise<Record<string, unknown>>,
+  matlab: () => import("@modelscript/matlab") as Promise<Record<string, unknown>>,
   matpower: () => import("@modelscript/matpower") as Promise<Record<string, unknown>>,
   mcap: () => import("@modelscript/mcap") as Promise<Record<string, unknown>>,
   mcnp: () => import("@modelscript/mcnp") as Promise<Record<string, unknown>>,
   mdf4: () => import("@modelscript/mdf4") as Promise<Record<string, unknown>>,
+  mei: () => import("@modelscript/mei") as Promise<Record<string, unknown>>,
   melcor: () => import("@modelscript/melcor") as Promise<Record<string, unknown>>,
+  mimic: () => import("@modelscript/mimic") as Promise<Record<string, unknown>>,
   mlxtran: () => import("@modelscript/mlxtran") as Promise<Record<string, unknown>>,
+  mmcif: () => import("@modelscript/mmcif") as Promise<Record<string, unknown>>,
   modelscript: () => import("@modelscript/modelscript") as Promise<Record<string, unknown>>,
   modflow: () => import("@modelscript/modflow") as Promise<Record<string, unknown>>,
+  mods: () => import("@modelscript/mods") as Promise<Record<string, unknown>>,
   molfile: () => import("@modelscript/molfile") as Promise<Record<string, unknown>>,
   mps: () => import("@modelscript/mps") as Promise<Record<string, unknown>>,
+  musicxml: () => import("@modelscript/musicxml") as Promise<Record<string, unknown>>,
   "nasa-cdf": () => import("@modelscript/nasa-cdf") as Promise<Record<string, unknown>>,
   nec2: () => import("@modelscript/nec2") as Promise<Record<string, unknown>>,
   netcdf: () => import("@modelscript/netcdf") as Promise<Record<string, unknown>>,
@@ -175,17 +229,25 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   obj: () => import("@modelscript/obj") as Promise<Record<string, unknown>>,
   ocpp: () => import("@modelscript/ocpp") as Promise<Record<string, unknown>>,
   olga: () => import("@modelscript/olga") as Promise<Record<string, unknown>>,
+  omola: () => import("@modelscript/omola") as Promise<Record<string, unknown>>,
   oneliner: () => import("@modelscript/oneliner") as Promise<Record<string, unknown>>,
+  ontolex: () => import("@modelscript/ontolex") as Promise<Record<string, unknown>>,
   openadr: () => import("@modelscript/openadr") as Promise<Record<string, unknown>>,
   opendrive: () => import("@modelscript/opendrive") as Promise<Record<string, unknown>>,
   opendss: () => import("@modelscript/opendss") as Promise<Record<string, unknown>>,
   openscenario: () => import("@modelscript/openscenario") as Promise<Record<string, unknown>>,
   opensim: () => import("@modelscript/opensim") as Promise<Record<string, unknown>>,
   optical: () => import("@modelscript/optical") as Promise<Record<string, unknown>>,
+  origen: () => import("@modelscript/origen") as Promise<Record<string, unknown>>,
   oscal: () => import("@modelscript/oscal") as Promise<Record<string, unknown>>,
   owl2: () => import("@modelscript/owl2") as Promise<Record<string, unknown>>,
+  palasm: () => import("@modelscript/palasm") as Promise<Record<string, unknown>>,
   pdb: () => import("@modelscript/pdb") as Promise<Record<string, unknown>>,
+  pds3: () => import("@modelscript/pds3") as Promise<Record<string, unknown>>,
+  pharmml: () => import("@modelscript/pharmml") as Promise<Record<string, unknown>>,
   phreeqc: () => import("@modelscript/phreeqc") as Promise<Record<string, unknown>>,
+  physicell: () => import("@modelscript/physicell") as Promise<Record<string, unknown>>,
+  plankalkul: () => import("@modelscript/plankalkul") as Promise<Record<string, unknown>>,
   plcopen: () => import("@modelscript/plcopen") as Promise<Record<string, unknown>>,
   plot3d: () => import("@modelscript/plot3d") as Promise<Record<string, unknown>>,
   plscadd: () => import("@modelscript/plscadd") as Promise<Record<string, unknown>>,
@@ -200,13 +262,17 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   relap5: () => import("@modelscript/relap5") as Promise<Record<string, unknown>>,
   reqif: () => import("@modelscript/reqif") as Promise<Record<string, unknown>>,
   rinex: () => import("@modelscript/rinex") as Promise<Record<string, unknown>>,
+  ris: () => import("@modelscript/ris") as Promise<Record<string, unknown>>,
   rocets: () => import("@modelscript/rocets") as Promise<Record<string, unknown>>,
   rtds: () => import("@modelscript/rtds") as Promise<Record<string, unknown>>,
+  sap: () => import("@modelscript/sap") as Promise<Record<string, unknown>>,
   sbml: () => import("@modelscript/sbml") as Promise<Record<string, unknown>>,
   sbol: () => import("@modelscript/sbol") as Promise<Record<string, unknown>>,
   scad: () => import("@modelscript/scad") as Promise<Record<string, unknown>>,
   scale: () => import("@modelscript/scale") as Promise<Record<string, unknown>>,
   scl: () => import("@modelscript/scl") as Promise<Record<string, unknown>>,
+  scpi: () => import("@modelscript/scpi") as Promise<Record<string, unknown>>,
+  sdf: () => import("@modelscript/sdf") as Promise<Record<string, unknown>>,
   sdl: () => import("@modelscript/sdl") as Promise<Record<string, unknown>>,
   sedml: () => import("@modelscript/sedml") as Promise<Record<string, unknown>>,
   segy: () => import("@modelscript/segy") as Promise<Record<string, unknown>>,
@@ -214,19 +280,27 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   sima: () => import("@modelscript/sima") as Promise<Record<string, unknown>>,
   simpack: () => import("@modelscript/simpack") as Promise<Record<string, unknown>>,
   simscript: () => import("@modelscript/simscript") as Promise<Record<string, unknown>>,
+  simula67: () => import("@modelscript/simula67") as Promise<Record<string, unknown>>,
   simulink: () => import("@modelscript/simulink") as Promise<Record<string, unknown>>,
   sinda: () => import("@modelscript/sinda") as Promise<Record<string, unknown>>,
   slam: () => import("@modelscript/slam") as Promise<Record<string, unknown>>,
   smiles: () => import("@modelscript/smiles") as Promise<Record<string, unknown>>,
   sparql: () => import("@modelscript/sparql") as Promise<Record<string, unknown>>,
   spice: () => import("@modelscript/spice") as Promise<Record<string, unknown>>,
+  "spice-kernels": () => import("@modelscript/spice-kernels") as Promise<Record<string, unknown>>,
   srec: () => import("@modelscript/srec") as Promise<Record<string, unknown>>,
   ssp: () => import("@modelscript/ssp") as Promise<Record<string, unknown>>,
   step: () => import("@modelscript/step") as Promise<Record<string, unknown>>,
   stl: () => import("@modelscript/stl") as Promise<Record<string, unknown>>,
+  strudl: () => import("@modelscript/strudl") as Promise<Record<string, unknown>>,
   swmm: () => import("@modelscript/swmm") as Promise<Record<string, unknown>>,
   sysml2: () => import("@modelscript/sysml2") as Promise<Record<string, unknown>>,
+  tagml: () => import("@modelscript/tagml") as Promise<Record<string, unknown>>,
+  tei: () => import("@modelscript/tei") as Promise<Record<string, unknown>>,
+  textgrid: () => import("@modelscript/textgrid") as Promise<Record<string, unknown>>,
+  thermoml: () => import("@modelscript/thermoml") as Promise<Record<string, unknown>>,
   "three-mf": () => import("@modelscript/three-mf") as Promise<Record<string, unknown>>,
+  tle: () => import("@modelscript/tle") as Promise<Record<string, unknown>>,
   topas: () => import("@modelscript/topas") as Promise<Record<string, unknown>>,
   touchstone: () => import("@modelscript/touchstone") as Promise<Record<string, unknown>>,
   tough: () => import("@modelscript/tough") as Promise<Record<string, unknown>>,
@@ -239,20 +313,54 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   verilog: () => import("@modelscript/verilog") as Promise<Record<string, unknown>>,
   "verilog-a": () => import("@modelscript/verilog-a") as Promise<Record<string, unknown>>,
   vhdl: () => import("@modelscript/vhdl") as Promise<Record<string, unknown>>,
+  vtk: () => import("@modelscript/vtk") as Promise<Record<string, unknown>>,
   waterml: () => import("@modelscript/waterml") as Promise<Record<string, unknown>>,
+  zemax: () => import("@modelscript/zemax") as Promise<Record<string, unknown>>,
 };
 
 const GENERIC_LANGUAGE_IDS = new Set(["", "xml", "json", "yaml", "yml", "plaintext", "text", "txt", "ini", "cfg"]);
 
 const NON_SIMULATABLE_FORMAT_DESCRIPTIONS: Record<string, string> = {
+  abc: "ABC Notation (music notation)",
+  annisql: "ANNIS Query Language (corpus linguistics query)",
+  bibtex: "BibTeX / BibLaTeX (bibliographic references)",
+  "cidoc-crm": "CIDOC-CRM (cultural heritage ontology)",
   cif: "Caltech Intermediate Form (IC mask geometry)",
+  citygml: "OGC CityGML (3D urban geospatial model)",
+  cldf: "CLDF (cross-linguistic data format)",
+  conllu: "CoNLL-U (linguistic dependency treebank)",
+  cqp: "CQP (corpus query processor)",
+  csv: "CSV (tabular telemetry / parameter data)",
+  cts: "CITE / CTS (canonical text services)",
   dxf: "AutoCAD DXF (2D/3D CAD geometry)",
+  "eac-cpf": "EAC-CPF (archival authority records)",
+  ead3: "EAD3 (encoded archival description)",
+  edtf: "ISO 8601-2 EDTF (extended date/time format)",
+  elan: "ELAN EAF (linguistic annotation)",
+  fountain: "Fountain (screenplay markup)",
+  gedcom: "GEDCOM (genealogical data)",
+  "harris-matrix": "Harris Matrix (archaeological stratigraphy)",
+  humdrum: "Humdrum **kern (musicological score)",
+  ifc: "IFC ISO 16739 (3D BIM building geometry)",
   iges: "IGES (3D CAD geometry exchange)",
+  iiif: "IIIF Presentation (digital image manifest)",
+  lilypond: "GNU LilyPond (music engraving)",
+  lmnl: "LMNL (layered markup and annotation)",
+  lpf: "Linked Places Format (historical gazetteer)",
+  mei: "MEI XML (music encoding)",
+  mods: "LOC MODS XML (bibliographic metadata)",
+  musicxml: "MusicXML (sheet music interchange)",
+  ontolex: "OntoLex-Lemon (ontology-lexicon)",
   owl2: "OWL 2 (knowledge ontology)",
   reqif: "ReqIF (requirements interchange)",
+  ris: "RIS (bibliographic citations)",
   scad: "OpenSCAD (parametric 3D CAD geometry)",
+  segy: "SEG-Y (binary seismic trace data)",
   sparql: "SPARQL (RDF graph query)",
   step: "STEP AP214/AP242 (3D B-Rep CAD geometry)",
+  tagml: "TAGML (hypergraph text markup)",
+  tei: "TEI P5 / EpiDoc (scholarly text encoding)",
+  textgrid: "Praat TextGrid (phonetic annotation)",
 };
 
 function isFiniteNumber(v: unknown): v is number {
@@ -474,15 +582,26 @@ export function normalizePolyglotSimResult(
       }
     }
 
-    // 3. Trajectory / history / telemetry / stations / annualLfg array of records
-    const trajKey = ["trajectory", "history", "telemetry", "steps", "stations", "annualLfg", "tracks"].find(
+    // 3. Trajectory / history / telemetry / stations / annualLfg / polar array of records
+    const trajKey = ["trajectory", "history", "telemetry", "steps", "stations", "annualLfg", "tracks", "polar"].find(
       (k) => Array.isArray(raw[k]) && (raw[k] as unknown[]).length > 0 && isRecord((raw[k] as unknown[])[0]),
     );
     if (trajKey) {
       const rows = raw[trajKey] as Record<string, unknown>[];
       const t: number[] = [];
       const seriesMap = new Map<string, number[]>();
-      const timeFieldKeys = new Set(["time", "t", "timeSec", "timeMs", "step", "cycle", "year", "station", "x"]);
+      const timeFieldKeys = new Set([
+        "time",
+        "t",
+        "timeSec",
+        "timeMs",
+        "step",
+        "cycle",
+        "year",
+        "station",
+        "x",
+        "alphaDeg",
+      ]);
 
       // Discover all numeric keys across rows
       const firstRow = rows[0]!;
@@ -515,6 +634,7 @@ export function normalizePolyglotSimResult(
             (isFiniteNumber(row["station"]) ? row["station"] : undefined) ??
             (isFiniteNumber(row["step"]) ? row["step"] : undefined) ??
             (isFiniteNumber(row["cycle"]) ? row["cycle"] : undefined) ??
+            (isFiniteNumber(row["alphaDeg"]) ? row["alphaDeg"] : undefined) ??
             i;
           t.push(tVal);
           const nestedVals = isRecord(row["values"])
@@ -641,6 +761,156 @@ function pickModuleFunction(
   return undefined;
 }
 
+type ModuleFn = (...args: unknown[]) => unknown;
+
+function collectModuleCandidates(mod: Record<string, unknown>, slug: string, uri: string) {
+  const slugNorm = slug.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const extMatch = uri.toLowerCase().match(/\.([a-z0-9]+)(?:$|\?|#)/);
+  const extToken = extMatch?.[1] ?? "";
+  const fnEntries = Object.entries(mod).filter(([, v]) => typeof v === "function") as Array<[string, ModuleFn]>;
+
+  const parseCandidates = fnEntries
+    .filter(
+      ([n]) =>
+        (/^parse[A-Z]/.test(n) || n === "parse") &&
+        !/(expr|unit|header|line|token|attr|comment|number|table|map)/i.test(n),
+    )
+    .sort(([a], [b]) => {
+      const score = (n: string) => {
+        const l = n.toLowerCase();
+        if (
+          l === `parse${slugNorm}` ||
+          l === `parse${slugNorm}document` ||
+          l === `parse${slugNorm}deck` ||
+          l === `parse${slugNorm}model` ||
+          l === `parse${slugNorm}input` ||
+          l === `parse${slugNorm}file` ||
+          (extToken && extToken.length >= 2 && l === `parse${extToken}`)
+        ) {
+          return 0;
+        }
+        if (/(complex|length|power|voltage|implied|duration|note|meter|date|time)/i.test(l)) return 4;
+        if (l.includes(slugNorm)) return 1;
+        if (extToken && extToken.length >= 2 && l.includes(extToken)) return 2;
+        return 3;
+      };
+      return score(a) - score(b);
+    });
+
+  const lowerCandidates = fnEntries
+    .filter(([n]) => /^lower[A-Z].*ToDae$/.test(n) || /^[a-z][A-Za-z0-9]*ToDae$/.test(n) || n === "toDae")
+    .sort(([a], [b]) => {
+      const score = (n: string) => {
+        const l = n.toLowerCase();
+        if (l === `${slugNorm}todae`) return 0;
+        if (l === `lower${slugNorm}todae`) return 1;
+        if (l.includes(slugNorm)) return 2;
+        if (l.includes("link")) return 3;
+        if (l.includes("network")) return 4;
+        return 5;
+      };
+      return score(a) - score(b);
+    });
+
+  return { slugNorm, parseCandidates, lowerCandidates };
+}
+
+/** Expands parsed document containers (e.g. `{ modules: [...] }`, `{ cases: [...] }`, `{ jobs: [...] }`) into candidate subjects. */
+function expandParsedSubjects(parsed: unknown): unknown[] {
+  const out: unknown[] = [parsed];
+  if (!isRecord(parsed)) return out;
+  for (const arrayKey of [
+    "modules",
+    "cases",
+    "jobs",
+    "jobSteps",
+    "entities",
+    "systems",
+    "networks",
+    "circuits",
+    "models",
+  ]) {
+    const arr = parsed[arrayKey];
+    if (Array.isArray(arr) && arr.length > 0 && arr[0] != null) {
+      out.push(arr[0]);
+    }
+  }
+  for (const propKey of ["program", "model", "document", "design", "deck"]) {
+    const sub = parsed[propKey];
+    if (isRecord(sub)) {
+      out.push(sub);
+    }
+  }
+  return out;
+}
+
+function parseModuleDocuments(parseCandidates: Array<[string, ModuleFn]>, text: string, uri: string) {
+  const parsedDocs: unknown[] = [];
+  const subjects: unknown[] = [];
+  for (const [, pFn] of parseCandidates.slice(0, 4)) {
+    try {
+      const parsed = pFn(text, uri);
+      if (parsed !== undefined && parsed !== null) {
+        parsedDocs.push(parsed);
+        subjects.push(...expandParsedSubjects(parsed));
+      }
+    } catch {
+      // try next parser
+    }
+  }
+  return { parsedDocs, subjects };
+}
+
+/** Invokes a `lower*ToDae` / `*ToDae` function across 1-arg and `(builder, input)` / `(input, builder)` signatures. */
+async function invokeLowerCandidatesToDae(
+  lowerCandidates: Array<[string, ModuleFn]>,
+  slug: string,
+  subjects: unknown[],
+  activeText: string,
+  uri: string,
+): Promise<DAEBuilder | null> {
+  for (const [, lFn] of lowerCandidates.slice(0, 4)) {
+    // 1. Single-arg / direct-return forms: lFn(subj), lFn(activeText), lFn(activeText, uri)
+    const directArgSets: unknown[][] = [];
+    for (const subj of subjects) directArgSets.push([subj]);
+    directArgSets.push([activeText], [activeText, uri]);
+
+    for (const args of directArgSets) {
+      try {
+        const raw = await Promise.resolve(lFn(...args));
+        const arena = extractDaeArena(raw);
+        if (arena && arena.getVarCount() > 0) {
+          return arena;
+        }
+      } catch {
+        // try next calling convention
+      }
+    }
+
+    // 2. Two-arg builder-mutating forms: lFn(builder, subj), lFn(subj, builder), lFn(builder, activeText)
+    const builderArgSets: Array<(builder: DAEBuilder) => unknown[]> = [];
+    for (const subj of subjects) {
+      builderArgSets.push((b) => [b, subj]);
+      builderArgSets.push((b) => [subj, b]);
+    }
+    builderArgSets.push((b) => [b, activeText]);
+
+    for (const buildArgs of builderArgSets) {
+      try {
+        const builder = new DAEBuilder(undefined, slug);
+        const raw = await Promise.resolve(lFn(...buildArgs(builder)));
+        const arena = extractDaeArena(raw) ?? (builder.getVarCount() > 0 ? builder : null);
+        if (arena && arena.getVarCount() > 0) {
+          return arena;
+        }
+      } catch {
+        // try next calling convention
+      }
+    }
+  }
+  return null;
+}
+
 async function tryModuleSimulateOrDae(
   slug: string,
   activeText: string,
@@ -668,9 +938,7 @@ async function tryModuleSimulateOrDae(
         ? duration / params.numberOfIntervals
         : Math.min(0.01, duration / 100);
 
-  const slugNorm = slug.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  const extMatch = params.uri.toLowerCase().match(/\.([a-z0-9]+)(?:$|\?|#)/);
-  const extToken = extMatch?.[1] ?? "";
+  const { slugNorm, parseCandidates, lowerCandidates } = collectModuleCandidates(mod, slug, params.uri);
 
   // 0. If the module exports a languageDef with a simulate action and no fallbackResult yet, try it
   if (!fallbackResult) {
@@ -706,44 +974,7 @@ async function tryModuleSimulateOrDae(
     }
   }
 
-  // Gather candidate parser functions, prioritizing extension match and slug match
-  const fnEntries = Object.entries(mod).filter(([, v]) => typeof v === "function") as Array<
-    [string, (...args: unknown[]) => unknown]
-  >;
-  const parseCandidates = fnEntries
-    .filter(
-      ([n]) =>
-        (/^parse[A-Z]/.test(n) || n === "parse") &&
-        !/(expr|unit|header|line|token|attr|comment|number|table|map)/i.test(n),
-    )
-    .sort(([a], [b]) => {
-      const score = (n: string) => {
-        const l = n.toLowerCase();
-        if (extToken && extToken.length >= 2 && l.includes(extToken)) return 0;
-        if (
-          l === `parse${slugNorm}` ||
-          l === `parse${slugNorm}document` ||
-          l === `parse${slugNorm}deck` ||
-          l === `parse${slugNorm}model`
-        )
-          return 1;
-        if (l.includes(slugNorm)) return 2;
-        return 3;
-      };
-      return score(a) - score(b);
-    });
-
-  const parsedDocs: unknown[] = [];
-  for (const [, pFn] of parseCandidates.slice(0, 3)) {
-    try {
-      const parsed = pFn(activeText, params.uri);
-      if (parsed !== undefined && parsed !== null) {
-        parsedDocs.push(parsed);
-      }
-    } catch {
-      // try next parser
-    }
-  }
+  const { subjects } = parseModuleDocuments(parseCandidates, activeText, params.uri);
 
   // 1. Try exported simulate* / solve* functions
   const simFn = pickModuleFunction(mod, [
@@ -757,7 +988,7 @@ async function tryModuleSimulateOrDae(
   if (simFn && !fallbackResult) {
     const simOpts = { duration, dt, timeStep: dt, startTime, stopTime, tstart: startTime, tstop: stopTime, tstep: dt };
     const argSets: unknown[][] = [];
-    for (const pd of parsedDocs) argSets.push([pd, simOpts]);
+    for (const subj of subjects) argSets.push([subj, simOpts]);
     argSets.push([activeText, simOpts]);
     for (const args of argSets) {
       try {
@@ -777,47 +1008,22 @@ async function tryModuleSimulateOrDae(
   }
 
   // 2. Try exported lower*ToDae / *ToDae / toDae -> DAEBuilder arena
-  const lowerCandidates = fnEntries
-    .filter(([n]) => /^lower[A-Z].*ToDae$/.test(n) || /^[a-z][A-Za-z0-9]*ToDae$/.test(n) || n === "toDae")
-    .sort(([a], [b]) => {
-      const score = (n: string) => {
-        const l = n.toLowerCase();
-        if (l === `${slugNorm}todae`) return 0;
-        if (l === `lower${slugNorm}todae`) return 1;
-        if (l.includes(slugNorm)) return 2;
-        if (l.includes("network")) return 3;
-        return 4;
-      };
-      return score(a) - score(b);
-    });
-
-  for (const [, lFn] of lowerCandidates.slice(0, 3)) {
-    const argSets: unknown[][] = [[activeText, params.uri]];
-    for (const pd of parsedDocs) argSets.push([pd]);
-    for (const args of argSets) {
-      try {
-        const raw = await Promise.resolve(lFn(...args));
-        const arena = extractDaeArena(raw);
-        if (arena && arena.getVarCount() > 0) {
-          return {
-            handled: true,
-            arena,
-            modelName: slug,
-            slug,
-            ...(fallbackResult ? { fallbackResult } : {}),
-          };
-        }
-      } catch {
-        // try next calling convention
-      }
-    }
+  const arena = await invokeLowerCandidatesToDae(lowerCandidates, slug, subjects, activeText, params.uri);
+  if (arena) {
+    return {
+      handled: true,
+      arena,
+      modelName: slug,
+      slug,
+      ...(fallbackResult ? { fallbackResult } : {}),
+    };
   }
 
   return null;
 }
 
 /**
- * Universal registry-driven polyglot simulation dispatcher for all 169 non-Modelica languages.
+ * Universal registry-driven polyglot simulation dispatcher for all 250 non-Modelica languages.
  */
 export async function dispatchPolyglotSimulation(
   context: LspContext,
@@ -1005,53 +1211,8 @@ export async function lowerPolyglotToDae(
     };
   }
 
-  const slugNorm = slug.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  const extMatch = uri.toLowerCase().match(/\.([a-z0-9]+)(?:$|\?|#)/);
-  const extToken = extMatch?.[1] ?? "";
-
-  const fnEntries = Object.entries(mod).filter(([, v]) => typeof v === "function") as Array<
-    [string, (...args: unknown[]) => unknown]
-  >;
-
-  const parseCandidates = fnEntries
-    .filter(
-      ([n]) =>
-        (/^parse[A-Z]/.test(n) || n === "parse") &&
-        !/(expr|unit|header|line|token|attr|comment|number|table|map)/i.test(n),
-    )
-    .sort(([a], [b]) => {
-      const score = (n: string) => {
-        const l = n.toLowerCase();
-        if (extToken && extToken.length >= 2 && l.includes(extToken)) return 0;
-        if (
-          l === `parse${slugNorm}` ||
-          l === `parse${slugNorm}document` ||
-          l === `parse${slugNorm}deck` ||
-          l === `parse${slugNorm}model`
-        ) {
-          return 1;
-        }
-        if (l.includes(slugNorm)) return 2;
-        return 3;
-      };
-      return score(a) - score(b);
-    });
-
-  const lowerCandidates = fnEntries
-    .filter(([n]) => /^lower[A-Z].*ToDae$/.test(n) || /^[a-z][A-Za-z0-9]*ToDae$/.test(n) || n === "toDae")
-    .sort(([a], [b]) => {
-      const score = (n: string) => {
-        const l = n.toLowerCase();
-        if (l === `${slugNorm}todae`) return 0;
-        if (l === `lower${slugNorm}todae`) return 1;
-        if (l.includes(slugNorm)) return 2;
-        if (l.includes("network")) return 3;
-        return 4;
-      };
-      return score(a) - score(b);
-    });
-
-  const lowerSlice = lowerCandidates.slice(0, 3);
+  const { parseCandidates, lowerCandidates } = collectModuleCandidates(mod, slug, uri);
+  const { parsedDocs, subjects } = parseModuleDocuments(parseCandidates, text, uri);
   const baseName =
     uri
       .split("/")
@@ -1060,47 +1221,12 @@ export async function lowerPolyglotToDae(
     plugin?.name ||
     slug;
 
-  let firstParsed: unknown = undefined;
-  for (const [, pFn] of parseCandidates.slice(0, 3)) {
-    let parsed: unknown = undefined;
-    try {
-      parsed = pFn(text, uri);
-    } catch {
-      continue;
-    }
-    if (parsed === undefined || parsed === null) continue;
-    if (firstParsed === undefined) firstParsed = parsed;
-
-    for (const [, lFn] of lowerSlice) {
-      try {
-        const raw = await Promise.resolve(lFn(parsed));
-        const arena = extractDaeArena(raw);
-        if (arena && arena.getVarCount() > 0) {
-          const parsedName = isRecord(parsed) && typeof parsed["name"] === "string" ? parsed["name"] : undefined;
-          const modelName = parsedName || baseName;
-          return { handled: true, arena, modelName, slug };
-        }
-      } catch {
-        // try next lowerer
-      }
-    }
-  }
-
-  for (const [, lFn] of lowerSlice) {
-    try {
-      const raw = await Promise.resolve(lFn(text, uri));
-      const arena = extractDaeArena(raw);
-      if (arena && arena.getVarCount() > 0) {
-        const parsedName =
-          firstParsed && isRecord(firstParsed) && typeof firstParsed["name"] === "string"
-            ? firstParsed["name"]
-            : undefined;
-        const modelName = parsedName || baseName;
-        return { handled: true, arena, modelName, slug };
-      }
-    } catch {
-      // try next lowerer
-    }
+  const arena = await invokeLowerCandidatesToDae(lowerCandidates, slug, subjects, text, uri);
+  if (arena) {
+    const firstParsed = parsedDocs[0];
+    const parsedName =
+      firstParsed && isRecord(firstParsed) && typeof firstParsed["name"] === "string" ? firstParsed["name"] : undefined;
+    return { handled: true, arena, modelName: parsedName || baseName, slug };
   }
 
   const formatDesc = NON_SIMULATABLE_FORMAT_DESCRIPTIONS[slug];

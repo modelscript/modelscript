@@ -10,6 +10,7 @@ import path from "node:path";
 import test, { describe } from "node:test";
 import { computePublicKeyFingerprint, Install } from "../src/commands/install.js";
 import { Login } from "../src/commands/login.js";
+import { isCliError } from "../src/util/cli-error.js";
 import { computeBufferIntegrity, readLockfile, writeLockfile, type ModelScriptLockfile } from "../src/util/lockfile.js";
 import { generateEd25519KeyPair, signPackageContentHash } from "../src/util/signing.js";
 import { GlobalPackageStore } from "../src/util/store.js";
@@ -229,17 +230,40 @@ describe("Track D Launch Readiness: CLI Security & OOM Hardening", () => {
     const origErr = console.error;
     const errors: string[] = [];
 
-    const runInstallExpectExit = async (args: Record<string, unknown>) => {
+    const runInstallExpectExit = async (args: Record<string, unknown>, messagePattern?: RegExp) => {
       let exitCode: number | undefined;
       (process as unknown as { exit: (code?: number) => never }).exit = ((code?: number) => {
         exitCode = code ?? 0;
         throw new Error(`EXIT_${exitCode}`);
       }) as (code?: number) => never;
       try {
-        await assert.rejects(async () => {
-          await (Install.handler as (a: Record<string, unknown>) => Promise<void>)(args);
-        }, /EXIT_1/);
-        assert.equal(exitCode, 1);
+        let capturedErr: unknown;
+        await assert.rejects(
+          async () => {
+            await (Install.handler as (a: Record<string, unknown>) => Promise<void>)(args);
+          },
+          (err: unknown) => {
+            capturedErr = err;
+            if (isCliError(err)) {
+              return err.exitCode === 1;
+            }
+            return err instanceof Error && /EXIT_1/.test(err.message);
+          },
+        );
+        if (isCliError(capturedErr)) {
+          assert.equal(capturedErr.exitCode, 1);
+          if (messagePattern) {
+            assert.match(capturedErr.message, messagePattern);
+          }
+        } else {
+          assert.equal(exitCode, 1);
+          if (messagePattern) {
+            assert.ok(
+              errors.some((e) => messagePattern.test(e)),
+              `Expected error matching ${messagePattern}, got: ${errors.join("\n")}`,
+            );
+          }
+        }
       } finally {
         process.exit = origExit;
       }
@@ -257,13 +281,14 @@ describe("Track D Launch Readiness: CLI Security & OOM Hardening", () => {
       process.env["MODELSCRIPT_STORE_DIR"] = store1;
       process.chdir(ws1);
 
-      await runInstallExpectExit({ package: "UnsignedPkg@1.0.0", save: false, requireSignature: true });
-      assert.ok(errors.some((e) => e.includes("X-Package-Signature")));
+      await runInstallExpectExit(
+        { package: "UnsignedPkg@1.0.0", save: false, requireSignature: true },
+        /X-Package-Signature/,
+      );
 
       errors.length = 0;
       process.env["MODELSCRIPT_REQUIRE_SIGNATURE"] = "1";
-      await runInstallExpectExit({ package: "UnsignedPkg@1.0.0", save: false });
-      assert.ok(errors.some((e) => e.includes("X-Package-Signature")));
+      await runInstallExpectExit({ package: "UnsignedPkg@1.0.0", save: false }, /X-Package-Signature/);
       delete process.env["MODELSCRIPT_REQUIRE_SIGNATURE"];
 
       // 2. TOFU key pinning records publicKeyFingerprint and rejects unapproved rotation
@@ -285,8 +310,7 @@ describe("Track D Launch Readiness: CLI Security & OOM Hardening", () => {
       );
 
       errors.length = 0;
-      await runInstallExpectExit({ package: "PinnedPkg@2.0.0", save: true });
-      assert.ok(errors.some((e) => /key rotation/i.test(e)));
+      await runInstallExpectExit({ package: "PinnedPkg@2.0.0", save: true }, /key rotation/i);
 
       // Explicit --allow-key-rotation succeeds and updates pinned fingerprint
       await (Install.handler as (a: Record<string, unknown>) => Promise<void>)({
@@ -310,8 +334,7 @@ describe("Track D Launch Readiness: CLI Security & OOM Hardening", () => {
 
       indexMode = "tampered";
       errors.length = 0;
-      await runInstallExpectExit({ package: "UnsignedPkg@1.0.0", save: false });
-      assert.ok(errors.some((e) => /integrity mismatch.*index\.msidx/i.test(e)));
+      await runInstallExpectExit({ package: "UnsignedPkg@1.0.0", save: false }, /integrity mismatch.*index\.msidx/i);
 
       // --frozen-lockfile with unverified index (no X-Content-SHA256 & no indexIntegrity) skips global CAS write
       const ws4 = path.join(tmpDir, "ws-idx-frozen");

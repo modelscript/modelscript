@@ -12,21 +12,14 @@ const totalLangs = METRICS.languages;
 const columns: MegaMenuColumn[] = [
   {
     id: "getting-started",
-    label: "Getting Started & Guides",
+    label: "Guides, Physical AI & Air-Gap",
     items: [
       {
         name: "Introduction",
-        tagline: "What the computable digital thread is and how it works",
+        tagline: "Clean-room compiler, digital thread & Physical AI stack",
         href: "/guide/introduction",
         icon: "globe",
         accent: "#22d3ee",
-      },
-      {
-        name: "Installation",
-        tagline: "Install the CLI, VS Code extension, Docker image, or SDK",
-        href: "/guide/installation",
-        icon: "download",
-        accent: "#34d399",
       },
       {
         name: "Getting Started",
@@ -36,6 +29,13 @@ const columns: MegaMenuColumn[] = [
         accent: "#38bdf8",
       },
       {
+        name: "RLVR, Datasets & SLMs",
+        tagline: "Verifiable RL rewards, 4-gate datasets & WebGPU SLMs",
+        href: "/guide/rlvr-and-slm",
+        icon: "bot",
+        accent: "#34d399",
+      },
+      {
         name: "AI Agents & MCP Workflows",
         tagline: "Configure Claude, Cursor & closed-loop synthesis pipelines",
         href: "/guide/ai-agents",
@@ -43,16 +43,16 @@ const columns: MegaMenuColumn[] = [
         accent: "#a78bfa",
       },
       {
-        name: "CI/CD & GitHub Actions",
-        tagline: "Automate linting, formal verification & SARIF code scanning",
-        href: "/guide/ci-cd",
-        icon: "git",
-        accent: "#fbbf24",
+        name: "Clean-Room Standard Libraries",
+        tagline: "93 zero-I/O WASM libraries with open standards provenance",
+        href: "/guide/cleanroom-standard-libraries",
+        icon: "box",
+        accent: "#2dd4bf",
       },
       {
-        name: "Enterprise Administration",
-        tagline: "Air-gapped deployment, RBAC, SSO, billing & audit logs",
-        href: "/guide/administration",
+        name: "Air-Gapped Enterprise Appliance",
+        tagline: "Zero-egress K8s/Docker, Ed25519 licensing & sovereign AI",
+        href: "/guide/air-gapped-appliance",
         icon: "shield",
         accent: "#818cf8",
       },
@@ -71,7 +71,7 @@ const columns: MegaMenuColumn[] = [
       },
       {
         name: "Modelica (.mo)",
-        tagline: "Acausal multi-domain physical systems & MSL 4.1 · Alpha",
+        tagline: "Acausal multi-domain physical systems & MSL 4.0",
         href: "/languages/modelica",
         icon: "activity",
         accent: "#818cf8",
@@ -125,15 +125,15 @@ const columns: MegaMenuColumn[] = [
         accent: "#22d3ee",
       },
       {
-        name: "Radiology & Surgical CAS",
-        tagline: "DICOM-RT, TOPAS, NIfTI/NRRD, 3MF Medical & OpenIGTLink",
-        href: "/reference/radiology-and-surgery",
-        icon: "activity",
-        accent: "#fb7185",
+        name: "InfoSec & Procurement Pack",
+        tagline: "Zero-egress architecture, OIDC, NERC CIP, CEII & ITAR",
+        href: "/guide/security-and-procurement",
+        icon: "shield",
+        accent: "#fbbf24",
       },
       {
         name: "Standards & Export Formats",
-        tagline: "FMI 2.0/3.0, SSP, STEP AP242, SARIF, COMTRADE & ReqIF",
+        tagline: "FMI 2.0/3.0, SSP, Croissant JSON-LD, SARIF & ReqIF",
         href: "/reference/export-formats",
         icon: "upload",
         accent: "#38bdf8",
@@ -148,8 +148,8 @@ const columns: MegaMenuColumn[] = [
       ...(isPricingEnabled
         ? [
             {
-              name: "Pricing & Licensing",
-              tagline: "Commercial SDK, enterprise appliances & open-core tiers",
+              name: "Pricing & Sovereign Pilots",
+              tagline: "Community edition, academic labs & air-gapped appliances",
               href: "/pricing",
               icon: "shield" as const,
               accent: "#34d399",
@@ -161,10 +161,10 @@ const columns: MegaMenuColumn[] = [
 ];
 
 const feature: MegaMenuFeature = {
-  eyebrow: `Polyglot Compiler Matrix (${totalLangs} Formats)`,
-  title: "Simulate & verify from the CLI",
-  body: `Flatten hierarchical models, run stiff DAE solvers, and emit SARIF verification proofs across ${totalLangs} formats.`,
-  code: "msx simulate BouncingBall model.mo --stop-time 5",
+  eyebrow: `Polyglot Compiler & Dataset Engine`,
+  title: "Compile, verify & build datasets",
+  body: `Audit multi-format engineering repositories through 4 formal gates into certified Relational Zonotope training shards.`,
+  code: "msx ml-dataset compile ./models --out-dir ./shards",
   ctaLabel: `Browse all ${totalLangs} languages`,
   ctaHref: "/languages/overview",
 };
@@ -172,8 +172,8 @@ const feature: MegaMenuFeature = {
 const footerLinks: MegaMenuFooterLink[] = [
   { label: "Documentation Home", href: "/guide/introduction", icon: "globe" },
   { label: `All ${totalLangs} Languages Matrix`, href: "/languages/overview", icon: "grid" },
-  { label: "Compiler Architecture", href: "/architecture/overview", icon: "cpu" },
-  { label: "Algorithms Catalog", href: "/algorithms/overview", icon: "activity" },
+  { label: "RLVR & Certified Datasets", href: "/guide/rlvr-and-slm", icon: "bot" },
+  { label: "Air-Gapped Appliance", href: "/guide/air-gapped-appliance", icon: "shield" },
   {
     label: "PDF Reference Manual",
     href: "/modelscript-reference-manual.pdf",

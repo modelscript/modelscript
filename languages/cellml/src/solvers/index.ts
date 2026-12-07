@@ -8,11 +8,14 @@
  */
 
 import type { CellmlComponent, CellmlDocument } from "../types.js";
+import { solveNonlinearSystem, stepBackwardEuler, stepTrBdf2 } from "./stiff.js";
+
+export * from "./stiff.js";
 
 export interface CellmlSolverOptions {
   duration?: number | undefined;
   dt?: number | undefined;
-  method?: "rk4" | "rush-larsen" | undefined;
+  method?: "rk4" | "rush-larsen" | "trbdf2" | "bdf1" | "implicit-euler" | undefined;
 }
 
 export interface CellmlTrajectoryStep {
@@ -30,6 +33,8 @@ export interface CellmlSimulationResult {
   trajectory: CellmlTrajectoryStep[];
   stepsCount: number;
   rushLarsenVariables: string[];
+  resetEventsFired?: number | undefined;
+  algebraicLoopsSolved?: number | undefined;
 }
 
 type ExprEvaluator = (env: ReadonlyMap<string, number>) => number;
@@ -413,38 +418,69 @@ interface CompiledOdeEq {
   evaluator: ExprEvaluator;
 }
 
-function sortAlgebraicEquationsTopologically(eqs: CompiledAlgebraicEq[]): CompiledAlgebraicEq[] {
+interface CompiledResetRule {
+  compName: string;
+  canonicalTarget: string;
+  canonicalTestVar: string;
+  order: number;
+  testValueEval: ExprEvaluator;
+  resetValueEval: ExprEvaluator;
+}
+
+function partitionAlgebraicEquations(eqs: CompiledAlgebraicEq[]): {
+  acyclic: CompiledAlgebraicEq[];
+  cyclicAndDownstream: CompiledAlgebraicEq[];
+} {
   const byTarget = new Map<string, CompiledAlgebraicEq>();
   for (const eq of eqs) {
     byTarget.set(eq.canonicalTarget, eq);
   }
 
-  const visited = new Set<string>();
-  const visiting = new Set<string>();
-  const ordered: CompiledAlgebraicEq[] = [];
-
-  const visit = (eq: CompiledAlgebraicEq): void => {
-    if (visited.has(eq.canonicalTarget)) return;
-    if (visiting.has(eq.canonicalTarget)) return;
-    visiting.add(eq.canonicalTarget);
-
+  const inDegree = new Map<string, number>();
+  const dependents = new Map<string, string[]>();
+  for (const eq of eqs) {
+    let deg = 0;
+    const seen = new Set<string>();
     for (const dep of eq.dependencies) {
-      const depEq = byTarget.get(dep);
-      if (depEq && !visited.has(depEq.canonicalTarget)) {
-        visit(depEq);
+      if (dep === eq.canonicalTarget || seen.has(dep)) continue;
+      if (byTarget.has(dep)) {
+        seen.add(dep);
+        deg++;
+        const list = dependents.get(dep) ?? [];
+        list.push(eq.canonicalTarget);
+        dependents.set(dep, list);
       }
     }
-
-    visiting.delete(eq.canonicalTarget);
-    visited.add(eq.canonicalTarget);
-    ordered.push(eq);
-  };
-
-  for (const eq of eqs) {
-    visit(eq);
+    inDegree.set(eq.canonicalTarget, deg);
   }
 
-  return ordered;
+  const queue: string[] = [];
+  for (const eq of eqs) {
+    if ((inDegree.get(eq.canonicalTarget) ?? 0) === 0) {
+      queue.push(eq.canonicalTarget);
+    }
+  }
+
+  const acyclic: CompiledAlgebraicEq[] = [];
+  const resolved = new Set<string>();
+  while (queue.length > 0) {
+    const target = queue.shift()!;
+    if (resolved.has(target)) continue;
+    resolved.add(target);
+    const eq = byTarget.get(target);
+    if (eq) acyclic.push(eq);
+
+    for (const depTarget of dependents.get(target) ?? []) {
+      const nextDeg = (inDegree.get(depTarget) ?? 0) - 1;
+      inDegree.set(depTarget, nextDeg);
+      if (nextDeg === 0) {
+        queue.push(depTarget);
+      }
+    }
+  }
+
+  const cyclicAndDownstream = eqs.filter((eq) => !resolved.has(eq.canonicalTarget));
+  return { acyclic, cyclicAndDownstream };
 }
 
 /**
@@ -497,7 +533,22 @@ export function solveCellml(doc: CellmlDocument, options?: CellmlSolverOptions):
     }
   }
 
-  const sortedAlgEqs = sortAlgebraicEquationsTopologically(rawAlgEqs);
+  const { acyclic: sortedAlgEqs, cyclicAndDownstream: cyclicAlgEqs } = partitionAlgebraicEquations(rawAlgEqs);
+
+  const compiledResets: CompiledResetRule[] = [];
+  for (const comp of doc.components.values()) {
+    for (const r of comp.resets ?? []) {
+      compiledResets.push({
+        compName: comp.name,
+        canonicalTarget: getCanonical(`${comp.name}.${r.variable}`),
+        canonicalTestVar: getCanonical(`${comp.name}.${r.testVariable}`),
+        order: r.order,
+        testValueEval: compileCellmlExpr(r.testValueExpression),
+        resetValueEval: compileCellmlExpr(r.resetValueExpression),
+      });
+    }
+  }
+  compiledResets.sort((a, b) => a.order - b.order);
 
   // Initialize canonical variable store
   const canonicalValues = new Map<string, number>();
@@ -537,7 +588,8 @@ export function solveCellml(doc: CellmlDocument, options?: CellmlSolverOptions):
     return evaluator(localEnv);
   };
 
-  // Propagate independent variables and evaluate topological algebraic equations
+  // Propagate independent variables, evaluate topological algebraic equations, and solve any cyclic loops
+  let algebraicLoopsSolved = 0;
   const updateAlgebraicAndConnections = (store: Map<string, number>, time: number): void => {
     for (const indepCan of independentCanonicalVars) {
       store.set(indepCan, time);
@@ -547,6 +599,28 @@ export function solveCellml(doc: CellmlDocument, options?: CellmlSolverOptions):
       if (!comp) continue;
       const val = evalInComponent(comp, alg.evaluator, store, time);
       store.set(alg.canonicalTarget, val);
+    }
+    if (cyclicAlgEqs.length > 0) {
+      const x0 = cyclicAlgEqs.map((alg) => store.get(alg.canonicalTarget) ?? 0.0);
+      const res = solveNonlinearSystem(
+        (x) => {
+          const trialStore = new Map(store);
+          for (let i = 0; i < cyclicAlgEqs.length; i++) {
+            trialStore.set(cyclicAlgEqs[i]!.canonicalTarget, x[i]!);
+          }
+          return cyclicAlgEqs.map((alg, i) => {
+            const comp = doc.components.get(alg.compName);
+            const rhsVal = comp ? evalInComponent(comp, alg.evaluator, trialStore, time) : x[i]!;
+            return x[i]! - rhsVal;
+          });
+        },
+        x0,
+        { maxIter: 40, tol: 1e-10 },
+      );
+      for (let i = 0; i < cyclicAlgEqs.length; i++) {
+        store.set(cyclicAlgEqs[i]!.canonicalTarget, res.x[i]!);
+      }
+      algebraicLoopsSolved++;
     }
   };
 
@@ -629,8 +703,39 @@ export function solveCellml(doc: CellmlDocument, options?: CellmlSolverOptions):
   const trajectory: CellmlTrajectoryStep[] = [{ time: 0.0, values: initialSnap }];
 
   let t = 0.0;
+  let resetEventsFired = 0;
+
+  const evalResetDiffs = (store: Map<string, number>, time: number): number[] =>
+    compiledResets.map((rule) => {
+      const comp = doc.components.get(rule.compName);
+      if (!comp) return 1.0;
+      const testVarVal = store.get(rule.canonicalTestVar) ?? 0.0;
+      const testThreshold = evalInComponent(comp, rule.testValueEval, store, time);
+      return testVarVal - testThreshold;
+    });
+
+  let prevResetDiffs = evalResetDiffs(canonicalValues, 0.0);
+
   for (let step = 0; step < steps; step++) {
-    if (method === "rush-larsen" && rushLarsenSet.size > 0) {
+    if (method === "trbdf2" || method === "bdf1" || method === "implicit-euler") {
+      const yVec = odeEqs.map((ode) => canonicalValues.get(ode.canonicalTarget) ?? 0.0);
+      const vecRhs = (yCandidate: number[], evalTime: number): number[] => {
+        const workStore = new Map(canonicalValues);
+        for (let i = 0; i < odeEqs.length; i++) {
+          workStore.set(odeEqs[i]!.canonicalTarget, yCandidate[i]!);
+        }
+        updateAlgebraicAndConnections(workStore, evalTime);
+        return odeEqs.map((ode) => {
+          const comp = doc.components.get(ode.compName);
+          return comp ? evalInComponent(comp, ode.evaluator, workStore, evalTime) : 0.0;
+        });
+      };
+
+      const yNext = method === "trbdf2" ? stepTrBdf2(yVec, t, dt, vecRhs) : stepBackwardEuler(yVec, t, dt, vecRhs);
+      for (let i = 0; i < odeEqs.length; i++) {
+        canonicalValues.set(odeEqs[i]!.canonicalTarget, yNext[i]!);
+      }
+    } else if (method === "rush-larsen" && rushLarsenSet.size > 0) {
       // Rush-Larsen exponential update for gating variables + RK4 for remaining state variables
       updateAlgebraicAndConnections(canonicalValues, t);
       const nextGating = new Map<string, number>();
@@ -734,6 +839,31 @@ export function solveCellml(doc: CellmlDocument, options?: CellmlSolverOptions):
     t = Number(((step + 1) * dt).toFixed(10));
     updateAlgebraicAndConnections(canonicalValues, t);
 
+    if (compiledResets.length > 0) {
+      const currDiffs = evalResetDiffs(canonicalValues, t);
+      let anyFired = false;
+      for (let rIdx = 0; rIdx < compiledResets.length; rIdx++) {
+        const rule = compiledResets[rIdx]!;
+        const prev = prevResetDiffs[rIdx]!;
+        const curr = currDiffs[rIdx]!;
+        const crossedZero = (prev < -1e-9 && curr >= -1e-9) || (prev > 1e-9 && curr <= 1e-9);
+        const exactHit = Math.abs(curr) <= 1e-9 && Math.abs(prev) > 1e-9;
+        if (crossedZero || exactHit) {
+          const comp = doc.components.get(rule.compName);
+          if (comp) {
+            const newVal = evalInComponent(comp, rule.resetValueEval, canonicalValues, t);
+            canonicalValues.set(rule.canonicalTarget, newVal);
+            resetEventsFired++;
+            anyFired = true;
+          }
+        }
+      }
+      if (anyFired) {
+        updateAlgebraicAndConnections(canonicalValues, t);
+      }
+      prevResetDiffs = evalResetDiffs(canonicalValues, t);
+    }
+
     const snap = snapshotAllVariables(canonicalValues, t);
     timeSeries.push(t);
     for (const [k, v] of Object.entries(snap)) {
@@ -761,5 +891,7 @@ export function solveCellml(doc: CellmlDocument, options?: CellmlSolverOptions):
     trajectory,
     stepsCount: steps,
     rushLarsenVariables: Array.from(rushLarsenSet),
+    resetEventsFired,
+    algebraicLoopsSolved,
   };
 }

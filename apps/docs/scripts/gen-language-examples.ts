@@ -398,7 +398,7 @@ APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
 302, 201, '2 ', 0.00372, 0.01846, 0.04076, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.6, 1, 1.0
 301, 101, '1 ', 0.00608, 0.03117, 0.92458, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 152.1, 1, 1.0
 301, 101, '2 ', 0.00608, 0.03117, 0.92458, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 152.1, 1, 1.0
-102, 101, '1 ', 0.00103, 0.00530, 0.15716, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.8, 1, 1.0
+102, 101, '1 ', 0.00103, 0.00530, 0.15716, 1200.0, 1320.0, 1440.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.8, 1, 1.0
 202, 201, '1 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
 202, 201, '2 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
 101, 103, '1 ', 0.00165, 0.00847, 0.25117, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 41.3, 1, 1.0
@@ -409,8 +409,8 @@ APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
 105, 109, '1 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
 110, 109, '1 ', 0.00765, 0.03919, 1.16221, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 191.2, 1, 1.0
 210, 215, '1 ', 0.01804, 0.08958, 0.19783, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.4, 1, 1.0
-214, 215, '1 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
-214, 215, '2 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
+214, 215, '1 ', 0.00630, 0.03130, 0.06913, 450.0, 495.0, 540.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
+214, 215, '2 ', 0.00630, 0.03130, 0.06913, 450.0, 495.0, 540.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
 210, 216, '1 ', 0.02039, 0.10124, 0.22357, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 140.6, 1, 1.0
 215, 216, '1 ', 0.02425, 0.12040, 0.26589, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 167.2, 1, 1.0
 218, 216, '1 ', 0.01968, 0.09770, 0.21576, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 135.7, 1, 1.0
@@ -607,6 +607,270 @@ APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
 0 / END OF SUBSTATION DATA, BEGIN INDUCTION MACHINE DATA
 0 / END OF INDUCTION MACHINE DATA
 Q`;
+
+const SYRIA_GRID_400KV_DYR = `// @modelscript/psse-std-lib IEEE 50 Hz Dynamic Models for SyriaGrid400kV.raw
+// @thread: 101.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.deirAliInertiaSec
+// @thread: 211.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.baniyasInertiaSec
+101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 10.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
+101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
+104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+104 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+104 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
+107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+107 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+107 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
+211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 10.0 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
+211 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+211 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 10.0 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
+214 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+214 'TGOV1'  1  0.06 0.55 1.05 0.12 1.0 3.2 0.0 /
+218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 10.0 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
+218 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+218 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.6 0.0 /
+301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+301 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+301 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+401 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+401 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /`;
+
+const SYRIA_FORTRAN_VSG = `! Re-entrant PSCAD Fortran 90 Virtual Synchronous Generator (VSG) & TOV Limiter
+! @thread: h_vsg <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.vsgInertiaSec
+! @thread: v_tov_limit <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.maxPostFaultVpu
+subroutine palmyra_gfm_vsg_step(v_poi_pu, p_meas_pu, q_meas_pu, p_ref_pu, q_ref_pu, delt, timezero, df_state, f_cmd_hz, v_cmd_pu)
+  implicit none
+  real(8), intent(in)    :: v_poi_pu, p_meas_pu, q_meas_pu, p_ref_pu, q_ref_pu, delt
+  integer, intent(in)    :: timezero
+  real(8), intent(inout) :: df_state
+  real(8), intent(out)   :: f_cmd_hz, v_cmd_pu
+
+  real(8) :: h_vsg, d_vsg, f_nom, v_ref, v_tov_limit, k_q, df_prev, dv_dt, df_next
+
+  h_vsg = 4.0d0
+  d_vsg = 12.0d0
+  f_nom = 50.0d0
+  v_ref = 1.015d0
+  v_tov_limit = 1.20d0
+  k_q = 0.06d0
+
+  df_prev = df_state
+  if (timezero /= 0) then
+    df_prev = 0.0d0
+  end if
+
+  dv_dt = ((p_ref_pu - p_meas_pu) - d_vsg * df_prev) / (2.0d0 * h_vsg)
+  df_next = df_prev + dv_dt * delt
+  df_state = df_next
+
+  f_cmd_hz = f_nom * (1.0d0 + df_next)
+  v_cmd_pu = v_ref - k_q * (q_meas_pu - q_ref_pu)
+  if (v_poi_pu > v_tov_limit) then
+    v_cmd_pu = v_cmd_pu - 0.5d0 * (v_poi_pu - v_tov_limit)
+  end if
+end subroutine palmyra_gfm_vsg_step`;
+
+const SYRIA_MODELICA_PLANT = `model SyriaPalmyraPlant "Palmyra 460 MVA Hybrid Solar PV + GFM BESS Reduced-Order Electromechanical Twin"
+  // @thread: H_vsg <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.vsgInertiaSec
+  // @thread: S_bess_mva <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.gfmBessMva
+  // @thread: S_pv_mva <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.solarPvMva
+  // @thread: Kp_lvrt <-> PSCAD::SyriaBadiaSolarIbr::GAIN_LVRT.G
+  parameter Real H_vsg = 4.0 "GFM BESS virtual inertia constant [s]";
+  parameter Real D_vsg = 12.0 "GFM BESS damping coefficient [pu]";
+  parameter Real S_pv_mva = 360.0 "Solar PV GFL plant rating [MVA]";
+  parameter Real S_bess_mva = 100.0 "GFM BESS stabilizer rating [MVA]";
+  parameter Real f_nom = 50.0 "Nominal Syrian grid frequency [Hz]";
+  parameter Real V_ref = 1.015 "POI voltage setpoint [pu]";
+  parameter Real X_grid = 0.0338 "Equivalent Palmyra-Adraa-Homs reactance [pu]";
+  parameter Real Kp_lvrt = 1.8 "LVRT reactive current proportional gain [pu/pu]";
+
+  Real delta(start = 0.18) "Equivalent plant rotor/VSG angle [rad]";
+  Real omega(start = 1.0) "Per-unit frequency [pu]";
+  Real v_poi(start = 1.015) "Palmyra 400 kV POI voltage magnitude [pu]";
+  Real freq_hz "Palmyra POI frequency [Hz]";
+  Real q_bess "GFM BESS reactive power support [pu]";
+  Real p_export "Active power export to 400 kV backbone [pu]";
+  Real fault_dip "Deir ez-Zor fault voltage sag profile [pu]";
+equation
+  fault_dip = if time >= 0.12 and time <= 0.24 then 0.22 else 0.0;
+  p_export = ((S_pv_mva + S_bess_mva) / 500.0) * sin(delta) / (X_grid * 20.0 + 0.5) * (1.0 - 0.6 * fault_dip);
+  q_bess = Kp_lvrt * (V_ref - v_poi);
+  2.0 * H_vsg * der(omega) = 0.78 - p_export - D_vsg * (omega - 1.0);
+  der(delta) = 2.0 * 3.141592653589793 * f_nom * (omega - 1.0);
+  0.03 * der(v_poi) = (V_ref - fault_dip + 0.08 * q_bess) - v_poi;
+  freq_hz = f_nom * omega;
+  annotation(experiment(StopTime = 1.0, Interval = 0.005));
+end SyriaPalmyraPlant;`;
+
+const SYRIA_SYSML_STUDY = `package SyriaReconstructionStudy {
+  private import ScalarValues::*;
+
+  part def PalmyraSolarBessPlant {
+    // @thread: solarPvMva <-> Modelica::SyriaPalmyraPlant.S_pv_mva
+    // @thread: gfmBessMva <-> Modelica::SyriaPalmyraPlant.S_bess_mva
+    // @thread: vsgInertiaSec <-> Fortran::palmyra_gfm_vsg.h_vsg
+    // @thread: maxPostFaultVpu <-> Fortran::palmyra_gfm_vsg.v_tov_limit
+    attribute nominalFreqHz : Real = 50.0;
+    attribute solarPvMva : Real = 360.0;
+    attribute gfmBessMva : Real = 100.0;
+    attribute totalIbrMva : Real = 460.0;
+    attribute poiVoltageKv : Real = 400.0;
+    attribute movVrefKv : Real = 460.0;
+    attribute minScrRatio : Real = 2.0;
+    attribute maxThdPercent : Real = 1.5;
+    attribute maxPostFaultVpu : Real = 1.20;
+    attribute vsgInertiaSec : Real = 4.0;
+    attribute faultClearingSec : Real = 0.12;
+  }
+
+  part def SyriaBackboneGrid {
+    // @thread: deirAliInertiaSec <-> PSSE::SyriaGrid400kV::101.H
+    // @thread: baniyasInertiaSec <-> PSSE::SyriaGrid400kV::211.H
+    attribute nominalFreqHz : Real = 50.0;
+    attribute vMinLimitPu : Real = 0.90;
+    attribute vMaxLimitPu : Real = 1.10;
+    attribute deirAliInertiaSec : Real = 5.2;
+    attribute baniyasInertiaSec : Real = 5.0;
+  }
+
+  requirement def VoltageBoundsReq {
+    doc /* National 400/230 kV backbone steady-state bus voltages shall remain within 0.90 to 1.10 pu. */
+    subject grid : SyriaBackboneGrid;
+    require constraint { grid.vMinLimitPu >= 0.90 }
+    require constraint { grid.vMaxLimitPu <= 1.10 }
+  }
+
+  requirement def WeakGridScrReq {
+    doc /* Palmyra 400 kV POI shall maintain SCR >= 1.5 with 100 MVA GFM BESS virtual inertia support. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.minScrRatio >= 1.5 }
+    require constraint { plant.gfmBessMva >= 80.0 }
+  }
+
+  requirement def SurgeProtectionBilReq {
+    doc /* 400 kV MOV surge arresters shall be rated >= 460 kV for fault-clearing TOV coordination. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.movVrefKv >= 460.0 }
+  }
+
+  requirement def HarmonicQualityReq {
+    doc /* IEEE 519 total harmonic distortion at the 400 kV POI shall stay <= 1.5% via LCL filters. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.maxThdPercent <= 1.5 }
+  }
+
+  requirement def FaultRideThroughReq {
+    doc /* IEEE 2800-2022 Clause 5.4.2 post-fault transient overvoltage at the 400 kV POI shall remain <= 1.20 pu. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.maxPostFaultVpu <= 1.20 }
+  }
+
+  satisfy VoltageBoundsReq by SyriaBackboneGrid;
+  satisfy WeakGridScrReq by PalmyraSolarBessPlant;
+  satisfy SurgeProtectionBilReq by PalmyraSolarBessPlant;
+  satisfy HarmonicQualityReq by PalmyraSolarBessPlant;
+  satisfy FaultRideThroughReq by PalmyraSolarBessPlant;
+
+  verification def SyriaIbrInterconnectionStudy {
+    objective interconnectionComplianceObjective {
+      doc /* Verify 50 Hz Syrian Badia 460 MVA Solar+BESS integration against weak-grid EMT and steady-state contracts. */
+    }
+    verify VoltageBoundsReq;
+    verify WeakGridScrReq;
+    verify SurgeProtectionBilReq;
+    verify HarmonicQualityReq;
+    verify FaultRideThroughReq;
+  }
+}`;
+
+const SYRIA_COMTRADE_RECORD = `--- file type: CFG ---
+PALMYRA_400KV,SYRIA_PMU_01,2013
+2,2A,0D
+1,v_poi,A,,pu,0.0001,0,0,-32767,32767,400,1,S
+2,freq_hz,A,,Hz,0.001,45,0,-32767,32767,1,1,S
+50.0
+1
+100,10
+06/12/2026,06:00:00.000000
+06/12/2026,06:00:00.120000
+ASCII
+1.0
+--- file type: DAT ---
+1,0,10150,5000
+2,10000,10150,5000
+3,20000,10140,5000
+4,50000,10150,5000
+5,100000,10150,5000
+6,120000,7950,4985
+7,150000,8100,4978
+8,200000,8320,4982
+9,240000,10480,5008
+10,300000,10190,5002`;
+
+const SYRIA_RECONSTRUCTION_REPORT = `# Syrian National Grid Reconstruction — IBR Interconnection Study Report
+
+**System:** Palmyra / Syrian Badia Hybrid Solar PV + Grid-Forming BESS (**{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} MVA** total @ **{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.nominalFreqHz }} Hz**)  
+**Corridors:** Palmyra 400 kV POI → Homs–Hama–Aleppo (145 km D/C + 110 km 230 kV) · Adraa–Damascus–Amman Tie (165 km + 130 km) · Deir ez-Zor (190 km)
+
+---
+
+## 1. Plant, Fortran VSG & Modelica Twin Contracts (SysML v2 + Fortran 90 + Modelica)
+
+| Parameter | Value | Units |
+| :--- | :--- | :--- |
+| Solar PV Generation (3 × 120 MVA GFL) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.solarPvMva }} | MVA |
+| Grid-Forming BESS Stabilizer (GFM) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.gfmBessMva }} | MVA |
+| Total IBR Plant Capacity | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} | MVA |
+| Point of Interconnection (POI) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.poiVoltageKv }} | kV |
+| 400 kV MOV Arrester Reference Voltage | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.movVrefKv }} | kV |
+| Fortran GFM VSG Inertia / Damping | {{ fortran.h_vsg }} s / {{ fortran.d_vsg }} pu | s / pu |
+| Modelica Twin POI Voltage / LVRT Gain | {{ modelica.V_ref }} pu / {{ modelica.Kp_lvrt }} | pu |
+| POI Harmonic THD Limit (IEEE 519 @ 400 kV) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.maxThdPercent }} | % |
+
+---
+
+## 2. National 400/230 kV Steady-State Power Flow & Short-Circuit (PSS/E Solver)
+
+| Metric | Live Solver Result |
+| :--- | :--- |
+| Solution Status | **{{ psse.converged }}** ({{ psse.iterations }} iterations) |
+| Modeled Buses / Branches / Generators | {{ psse.buses }} buses · {{ psse.branches }} branches · {{ psse.generators }} generators |
+| Total Generation / Load | {{ psse.totalGenMw }} MW / {{ psse.totalLoadMw }} MW |
+| Transmission Active Losses | {{ psse.totalLossMw }} MW |
+| Voltage Envelope (Min / Max) | {{ psse.vMinPu }} pu ({{ psse.vMinBus }}) / {{ psse.vMaxPu }} pu |
+| Peak Branch Thermal Loading | {{ psse.maxLoadingPct }} % |
+| POI Short-Circuit Current / SCR ({{ psse.poiBusName }}) | {{ psse.poiIscKa }} kA · **SCR = {{ psse.poiScr }}** |
+| N-1 Contingency Screening | **{{ psse.n1Status }}** ({{ psse.n1Violations }} violations across {{ psse.n1Total }} contingencies) |
+
+::diagram{model="SyriaGrid400kV.raw"}
+
+---
+
+## 3. Microsecond EMT Fault Ride-Through & Compliance (PSCAD Solver)
+
+| Metric | Live Solver Result |
+| :--- | :--- |
+| Schematic Scale | {{ pscad.components }} components · {{ pscad.buses }} buses · {{ pscad.wires }} wires |
+| Simulation Configuration | {{ pscad.nominalHz }} Hz · Δt = {{ pscad.timeStepUs }} µs · T = {{ pscad.durationSec }} s |
+| Pre-Flight Linter Gate | {{ pscad.lintErrors }} errors · {{ pscad.lintWarnings }} warnings |
+| EMT Run Status | **{{ pscad.simStatus }}** ({{ pscad.simSteps }} steps in {{ pscad.simMs }} ms) |
+| IEEE 2800 Fault Ride-Through | **{{ pscad.ieee2800Status }}** ({{ pscad.ieee2800Summary }}) |
+| IEEE 519 POI Harmonic Distortion | {{ pscad.thdPercent }} % THD (limit ≤ {{ pscad.ieee519LimitPct }} % — **{{ pscad.ieee519Status }}**) |
+| MOV Surge Arrester Energy Dissipation | {{ pscad.movEnergyKj }} kJ |
+| Non-Finite Signal Count | {{ pscad.nonFiniteSignals }} |
+
+::diagram{model="SyriaBadiaSolarIbr.pscx"}
+
+---
+
+## 4. Live Solver-Bound Grid-Code & Contract Verification Matrix
+
+::requirements{target="SyriaReconstructionStudy"}
+`;
 
 // ── Language Example Catalog (44 Languages) ────────────────────────────────
 
@@ -1051,155 +1315,485 @@ param:  demand  wind_avail :=
   },
 
   sysml2: {
-    filename: "ElectricPowertrain.sysml",
-    title: "800V EV Powertrain Architecture, State Machine & Verified Thermal Contracts (SysML v2)",
+    filename: "SmartActuator.sysml",
+    title: "Humanoid Smart Actuator — Silicon-to-Joint Architecture & Verified Safety Contracts (SysML v2)",
     description:
-      "SysML v2 package importing OMG ScalarValues with conjugated power/coolant ports, HV contactor state machine, continuous thermal/SoC ODE simulation, and formally verified safety requirements.",
-    viewLabel: "SysML v2 Architecture (IBD/BDD/STM/Req) & Thermal Simulation",
-    code: `package ElectricPowertrain {
+      "6-file Physical AI digital thread binding SysML v2 architecture, safety state machine & formal requirements to Modelica PMSM/thermal dynamics, C99 20 kHz FOC safety shield, KiCad 8 3-phase inverter schematic & 3D PCB, and 1 kHz CAN-FD DBC.",
+    viewLabel: "SysML v2 Architecture (IBD/BDD/STM/Req), 3D PCBA & Digital Thread",
+    code: `package HumanoidSmartActuator {
   private import ScalarValues::*;
 
-  port def DcBusPort {
-    attribute voltage : Real;
-    attribute current : Real;
-    attribute powerKw : Real;
+  port def CanFdPort {
+    attribute torqueCmdNm : Real;
+    attribute torqueScale : Real;
+    attribute enableDrive : Boolean;
   }
 
-  port def CoolantPort {
-    attribute flowRateLpm : Real;
-    attribute supplyTempK : Real;
+  port def PwmGatePort {
+    attribute deadTimeNs : Real;
+    attribute busVoltageV : Real;
   }
 
-  port def CanCmdPort {
-    attribute torqueRequestNm : Real;
-    attribute contactorEnable : Boolean;
+  port def ThreePhasePort {
+    attribute phaseCurrentA : Real;
+    attribute shuntResistanceOhm : Real;
+  }
+
+  port def MechFlangePort {
+    attribute torqueNm : Real;
+    attribute omegaRadPerSec : Real;
+  }
+
+  port def ThermalPort {
+    attribute windingTempC : Real;
+    attribute heatFlowW : Real;
   }
 
   calc def ThermalMarginCalc {
-    in cellTempK : Real;
-    in maxLimitK : Real;
-    return marginK : Real = maxLimitK - cellTempK;
+    in windingTempC : Real;
+    in maxLimitC : Real;
+    return marginC : Real = maxLimitC - windingTempC;
   }
 
-  state def HvContactorMode {
-    attribute contactorEnable : Boolean;
-    attribute cellTempK : Real;
+  state def ActuatorSafetyMode {
+    attribute enableDrive : Boolean;
+    attribute windingTempC : Real;
     entry; then off;
     state off;
-    state precharge;
-    state drive;
-    state derated;
-    state faultLatch;
+    state init;
+    state torqueControl;
+    state thermalDerate;
+    state safeStop;
 
-    transition off_to_precharge
+    transition off_to_init
       first off
-      if contactorEnable
-      then precharge;
-    transition precharge_to_drive
-      first precharge
-      if contactorEnable
-      then drive;
-    transition drive_to_derated
-      first drive
-      if cellTempK > 328.0
-      then derated;
-    transition drive_to_off
-      first drive
-      if cellTempK <= 328.0
+      if enableDrive
+      then init;
+    transition init_to_torque
+      first init
+      if enableDrive
+      then torqueControl;
+    transition torque_to_derate
+      first torqueControl
+      if windingTempC > 110.0
+      then thermalDerate;
+    transition torque_to_off
+      first torqueControl
+      if windingTempC <= 110.0
       then off;
-    transition derated_to_drive
-      first derated
-      if cellTempK <= 328.0
-      then drive;
-    transition derated_to_fault
-      first derated
-      if cellTempK > 328.0
-      then faultLatch;
-    transition fault_to_off
-      first faultLatch
-      if not contactorEnable
+    transition derate_to_torque
+      first thermalDerate
+      if windingTempC <= 110.0
+      then torqueControl;
+    transition derate_to_stop
+      first thermalDerate
+      if windingTempC > 110.0
+      then safeStop;
+    transition stop_to_off
+      first safeStop
+      if not enableDrive
       then off;
   }
 
-  part def BatteryPack {
-    attribute capacityKwh : Real = 88.5;
-    attribute nominalVoltage : Real = 800.0;
-    attribute peakCellTempK : Real = 324.5;
-    attribute mass : Real = 465.0;
-    port dcOut : DcBusPort;
-    port coolantIn : ~CoolantPort;
+  part def VlaPolicyHost {
+    attribute commandRateHz : Real = 1000.0;
+    port canOut : CanFdPort;
   }
 
-  part def TractionInverter {
-    attribute efficiency : Real = 0.986;
-    attribute maxJunctionTempK : Real = 398.0;
-    attribute mass : Real = 14.5;
-    port dcIn : ~DcBusPort;
-    port acOut : DcBusPort;
-    port coolantIn : ~CoolantPort;
-    port canIn : ~CanCmdPort;
+  part def FocSafetyController {
+    attribute loopFreqHz : Real = 20000.0;
+    attribute maxRawInt16 : Real = 4500.0;
+    port canIn : ~CanFdPort;
+    port gateOut : PwmGatePort;
   }
 
-  part def EAxleMotor {
-    attribute peakTorqueNm : Real = 480.0;
-    attribute maxRpm : Real = 18000.0;
-    attribute mass : Real = 68.0;
-    port acIn : ~DcBusPort;
-    port coolantIn : ~CoolantPort;
+  part def ThreePhaseInverterPcb {
+    attribute switchingFreqHz : Real = 40000.0;
+    attribute mosfetRatingV : Real = 80.0;
+    port gateIn : ~PwmGatePort;
+    port phaseOut : ThreePhasePort;
+    port thermalOut : ThermalPort;
   }
 
-  part def ThermalManagementUnit {
-    attribute coolantCapacityKw : Real = 18.0;
-    attribute mass : Real = 19.0;
-    port coolantOut : CoolantPort;
-    port canOut : CanCmdPort;
+  part def PmsmJointDrive {
+    attribute gearRatio : Real = 12.0;
+    attribute torqueConstantKt : Real = 0.85;
+    port phaseIn : ~ThreePhasePort;
+    port flangeOut : MechFlangePort;
+    port thermalOut : ThermalPort;
   }
 
-  part def ElectricVehicle {
-    part pack : BatteryPack;
-    part inverter : TractionInverter;
-    part motor : EAxleMotor;
-    part thermalUnit : ThermalManagementUnit;
+  part def SmartActuatorSystem {
+    // @thread: maxTorqueNm <-> Modelica::SmartActuatorDrive.tau_max
+    // @thread: maxTorqueNm <-> foc_shield.c::TAU_MAX_NM
+    // @thread: canTorqueScale <-> actuator_bus.dbc::TorqueCmd_scale
+    // @thread: canTorqueScale <-> foc_shield.c::TAU_SCALE
+    // @thread: deadTimeNs <-> foc_shield.c::DEADTIME_NS
+    // @thread: shuntResistanceOhm <-> inverter.kicad_sch::R_SHUNT
+    // @thread: shuntResistanceOhm <-> foc_shield.c::R_SHUNT_OHM
+    // @thread: busVoltageV <-> inverter.kicad_sch::V_BUS
+    // @thread: busVoltageV <-> Modelica::SmartActuatorDrive.V_bus
+    attribute maxTorqueNm : Real = 45.0;
+    attribute canTorqueScale : Real = 0.01;
+    attribute deadTimeNs : Real = 500.0;
+    attribute shuntResistanceOhm : Real = 0.005;
+    attribute busVoltageV : Real = 48.0;
+    attribute maxAllowedWindingTempC : Real = 130.0;
+    attribute peakWindingTempC : Real = 112.5;
+    attribute windingTempC : Real = 25.0;
+    attribute jointOmega : Real = 0.0;
+    attribute thermalMarginC : Real;
 
-    connection dcBus connect pack.dcOut to inverter.dcIn;
-    connection phaseBus connect inverter.acOut to motor.acIn;
-    connection packCooling connect thermalUnit.coolantOut to pack.coolantIn;
-    connection invCooling connect thermalUnit.coolantOut to inverter.coolantIn;
-    connection cmdLink connect thermalUnit.canOut to inverter.canIn;
+    part vlaHost : VlaPolicyHost;
+    part focMcu : FocSafetyController;
+    part inverter : ThreePhaseInverterPcb;
+    part motor : PmsmJointDrive;
 
-    attribute maxAllowedCellTempK : Real = 333.15;
-    attribute cellTempK : Real = 298.15;
-    attribute soc : Real = 0.90;
-    attribute thermalMarginK : Real;
+    connection canLink connect vlaHost.canOut to focMcu.canIn;
+    connection gateLink connect focMcu.gateOut to inverter.gateIn;
+    connection phaseLink connect inverter.phaseOut to motor.phaseIn;
 
-    assert constraint { der(cellTempK) == (328.0 - cellTempK) / 3.5 }
-    assert constraint { der(soc) == -0.012 }
-    assert constraint { thermalMarginK == maxAllowedCellTempK - cellTempK }
+    assert constraint { der(windingTempC) == (112.5 - windingTempC) / 12.0 }
+    assert constraint { der(jointOmega) == (maxTorqueNm - 1.2 * jointOmega) / 0.08 }
+    assert constraint { thermalMarginC == maxAllowedWindingTempC - windingTempC }
   }
 
-  requirement def ThermalSafetyReq {
-    doc /* ISO 26262 ASIL-D: Battery cell temperature shall stay <= 333.15 K under continuous peak load. */
-    subject pack : BatteryPack;
-    require constraint { pack.peakCellTempK <= 333.15 }
+  requirement def TorqueEnvelopeReq {
+    doc /* ISO/TS 15066 & Gearbox Limit: Clamped actuator joint torque shall remain <= 45.0 Nm for any VLA policy command. */
+    subject sys : SmartActuatorSystem;
+    require constraint { sys.maxTorqueNm <= 45.0 }
   }
 
-  requirement def EnergyCapacityReq {
-    doc /* Vehicle HV battery pack shall deliver at least 75.0 kWh usable energy capacity. */
-    subject pack : BatteryPack;
-    require constraint { pack.capacityKwh >= 75.0 }
+  requirement def WindingThermalReq {
+    doc /* Class-F stator insulation contract: Peak PMSM winding temperature shall stay <= 130.0 C under continuous peak load. */
+    subject sys : SmartActuatorSystem;
+    require constraint { sys.peakWindingTempC <= 130.0 }
   }
 
-  satisfy ThermalSafetyReq by BatteryPack;
-  satisfy EnergyCapacityReq by BatteryPack;
+  requirement def DeadTimeInterlockReq {
+    doc /* Gate-driver shoot-through interlock: Hardware PWM dead-time shall remain >= 500.0 ns across all switching states. */
+    subject sys : SmartActuatorSystem;
+    require constraint { sys.deadTimeNs >= 500.0 }
+  }
 
-  verification def PowertrainQualificationTest {
-    objective powertrainSafetyObjective {
-      doc /* Verify HV powertrain thermal safety and usable energy capacity contracts. */
+  requirement def CanScalingParityReq {
+    doc /* Digital-thread scaling parity: CAN-FD TorqueCmd LSB scale shall match C99 fixed-point firmware TAU_SCALE == 0.01. */
+    subject sys : SmartActuatorSystem;
+    require constraint { sys.canTorqueScale <= 0.01 }
+  }
+
+  satisfy TorqueEnvelopeReq by SmartActuatorSystem;
+  satisfy WindingThermalReq by SmartActuatorSystem;
+  satisfy DeadTimeInterlockReq by SmartActuatorSystem;
+  satisfy CanScalingParityReq by SmartActuatorSystem;
+
+  verification def SmartActuatorQualification {
+    objective physicalAiSafetyObjective {
+      doc /* Compositional silicon-to-joint verification across CAN-FD, C99 FOC firmware, KiCad inverter PCB, and Modelica PMSM DAE. */
     }
-    verify ThermalSafetyReq;
-    verify EnergyCapacityReq;
+    verify TorqueEnvelopeReq;
+    verify WindingThermalReq;
+    verify DeadTimeInterlockReq;
+    verify CanScalingParityReq;
   }
 }`,
+    companionFiles: [
+      {
+        filename: "actuator.mo",
+        langSlug: "modelica",
+        code: `model SmartActuatorDrive "Humanoid PMSM Smart Actuator, Inverter Loss & Winding Thermal DAE"
+  parameter Real tau_max = 45.0 "Clamped peak joint torque [Nm]";
+  parameter Real V_bus = 48.0 "DC inverter bus voltage [V]";
+  parameter Real R_shunt = 0.005 "Phase current sense shunt [Ohm]";
+  parameter Real T_winding_max = 130.0 "Class-F winding temperature limit [degC]";
+  parameter Real K_t = 0.85 "Torque constant [Nm/A]";
+  parameter Real J_joint = 0.08 "Reflected joint inertia [kg*m2]";
+  parameter Real B_damp = 1.2 "Viscous joint damping [N*m*s/rad]";
+  parameter Real R_phase = 0.14 "Stator phase resistance [Ohm]";
+  parameter Real C_th = 18.0 "Winding thermal capacitance [J/K]";
+  parameter Real G_th = 1.6 "Housing thermal conductance [W/K]";
+  parameter Real T_amb = 25.0 "Ambient temperature [degC]";
+
+  Real tau_cmd "Step torque command [Nm]";
+  Real i_q "Quadrature motor current [A]";
+  Real omega(start = 0.0) "Joint angular velocity [rad/s]";
+  Real T_winding(start = 25.0) "Stator winding temperature [degC]";
+  Real P_loss "Copper + shunt dissipation [W]";
+equation
+  tau_cmd = if time < 2.2 then tau_max else 0.55 * tau_max;
+  i_q = tau_cmd / K_t;
+  P_loss = 1.5 * (R_phase + R_shunt) * i_q * i_q;
+  J_joint * der(omega) = tau_cmd - B_damp * omega;
+  C_th * der(T_winding) = P_loss - G_th * (T_winding - T_amb);
+  annotation(
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-100,-80},{100,80}})),
+    experiment(StartTime = 0.0, StopTime = 4.0, Interval = 0.01));
+end SmartActuatorDrive;`,
+      },
+      {
+        filename: "foc_shield.c",
+        langSlug: "c",
+        code: `// Embedded C99 20 kHz FOC Torque & Hardware Dead-Time Safety Shield
+typedef short int16_t;
+typedef int int32_t;
+
+static const double TAU_MAX_NM = 45.0;
+static const double TAU_SCALE = 0.01;
+static const int TAU_MAX_RAW = 4500;
+static const int DEADTIME_NS = 500;
+static const double R_SHUNT_OHM = 0.005;
+static const double T_WINDING_MAX_C = 130.0;
+
+int16_t foc_safety_step(double vla_torque_nm, double winding_temp_c, double phase_v_sense) {
+  double clamped = vla_torque_nm;
+  double measured_current_a = phase_v_sense / R_SHUNT_OHM;
+
+  if (winding_temp_c >= T_WINDING_MAX_C || DEADTIME_NS < 500) {
+    return 0;
+  }
+  if (winding_temp_c > 110.0) {
+    clamped = clamped * 0.65;
+  }
+  if (measured_current_a > 65.0 || measured_current_a < -65.0) {
+    clamped = clamped * 0.5;
+  }
+  if (clamped > TAU_MAX_NM) {
+    clamped = TAU_MAX_NM;
+  }
+  if (clamped < -TAU_MAX_NM) {
+    clamped = -TAU_MAX_NM;
+  }
+
+  double scaled = clamped / TAU_SCALE;
+  int32_t raw = (int32_t)scaled;
+  if (raw > TAU_MAX_RAW) {
+    raw = TAU_MAX_RAW;
+  }
+  if (raw < -TAU_MAX_RAW) {
+    raw = -TAU_MAX_RAW;
+  }
+  return (int16_t)raw;
+}`,
+      },
+      {
+        filename: "inverter.kicad_sch",
+        langSlug: "kicad",
+        code: `(kicad_sch
+  (version 20231120)
+  (generator "eeschema")
+  (lib_symbols
+    (symbol "MCU_ST_STM32G4:STM32G431"
+      (symbol "STM32G431_1_1"
+        (pin output line (at 15 5 180) (length 2.54) (name "PWM_H") (number "15"))
+        (pin output line (at 15 -5 180) (length 2.54) (name "PWM_L") (number "16"))
+        (pin power_in line (at 0 -10 90) (length 2.54) (name "GND") (number "2"))
+      )
+    )
+    (symbol "Driver_FET:DRV8353"
+      (symbol "DRV8353_1_1"
+        (pin input line (at -15 5 0) (length 2.54) (name "PWM_H") (number "1"))
+        (pin input line (at -15 -5 0) (length 2.54) (name "PWM_L") (number "2"))
+        (pin output line (at 15 15 180) (length 2.54) (name "GH") (number "12"))
+        (pin power_in line (at 0 15 270) (length 2.54) (name "VM") (number "13"))
+      )
+    )
+    (symbol "Transistor_FET:IPT015N10N5"
+      (symbol "IPT015N10N5_1_1"
+        (pin input line (at -10 0 0) (length 2.54) (name "G") (number "1"))
+        (pin passive line (at 0 10 270) (length 2.54) (name "D") (number "2"))
+        (pin passive line (at 0 -10 90) (length 2.54) (name "S") (number "3"))
+      )
+    )
+    (symbol "Device:R"
+      (symbol "R_1_1"
+        (pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))
+        (pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))
+      )
+    )
+    (symbol "power:48V"
+      (power)
+      (symbol "48V_0_1"
+        (pin power_out line (at 0 0 270) (length 0) (name "V_BUS") (number "1"))
+      )
+    )
+    (symbol "power:GND"
+      (power)
+      (symbol "GND_0_1"
+        (pin power_in line (at 0 0 90) (length 0) (name "GND") (number "1"))
+      )
+    )
+  )
+  (symbol (lib_id "MCU_ST_STM32G4:STM32G431") (at 60 80 0)
+    (property "Reference" "U_MCU")
+    (property "Value" "STM32G431")
+    (property "Footprint" "Package_QFP:LQFP-32")
+  )
+  (symbol (lib_id "Driver_FET:DRV8353") (at 120 80 0)
+    (property "Reference" "U_DRV")
+    (property "Value" "DRV8353")
+    (property "Footprint" "Package_DFN_QFN:QFN-32")
+  )
+  (symbol (lib_id "Transistor_FET:IPT015N10N5") (at 175 65 0)
+    (property "Reference" "Q1")
+    (property "Value" "100V")
+    (property "Footprint" "Package_TO_SOT_SMD:TO-263-2")
+  )
+  (symbol (lib_id "Device:R") (at 175 100 0)
+    (property "Reference" "R_SHUNT")
+    (property "Value" "5m")
+    (property "Footprint" "Resistor_SMD:R_2512")
+  )
+  (symbol (lib_id "power:48V") (at 175 45 0)
+    (property "Reference" "V_BUS")
+    (property "Value" "48V")
+  )
+  (symbol (lib_id "power:GND") (at 60 90 0)
+    (property "Reference" "#PWR01")
+    (property "Value" "GND")
+  )
+  (symbol (lib_id "power:GND") (at 175 103.81 0)
+    (property "Reference" "#PWR02")
+    (property "Value" "GND")
+  )
+  (wire (pts (xy 75 75) (xy 105 75)))
+  (wire (pts (xy 75 85) (xy 105 85)))
+  (wire (pts (xy 135 65) (xy 165 65)))
+  (wire (pts (xy 120 65) (xy 120 45)))
+  (wire (pts (xy 120 45) (xy 175 45)))
+  (wire (pts (xy 175 45) (xy 175 55)))
+  (wire (pts (xy 175 75) (xy 175 96.19)))
+  (label "PWM_H" (at 90 75 0))
+  (label "PWM_L" (at 90 85 0))
+  (label "V_BUS" (at 150 45 0))
+  (label "ISENSE" (at 175 86 0))
+)`,
+      },
+      {
+        filename: "inverter.kicad_pcb",
+        langSlug: "kicad",
+        code: `(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (layers
+    (0 "F.Cu" signal)
+    (1 "In1.Cu" power)
+    (2 "In2.Cu" power)
+    (31 "B.Cu" signal)
+    (44 "Edge.Cuts" user)
+  )
+  (setup
+    (stackup
+      (layer "F.Cu" (type "copper") (thickness 0.070))
+      (layer "dielectric 1" (type "prepreg") (thickness 0.21) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "In1.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 2" (type "core") (thickness 1.06) (material "FR4") (epsilon_r 4.4) (loss_tangent 0.02))
+      (layer "In2.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 3" (type "prepreg") (thickness 0.21) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "B.Cu" (type "copper") (thickness 0.070))
+    )
+  )
+  (net 0 "")
+  (net 1 "V_BUS")
+  (net 2 "GND")
+  (net 3 "PWM_H")
+  (net 4 "PWM_L")
+  (net 5 "PHASE_A")
+  (net 6 "ISENSE")
+  (footprint "Package_QFP:LQFP-32"
+    (layer "F.Cu")
+    (at 16 30)
+    (property "Reference" "U_MCU")
+    (property "Value" "STM32G431")
+    (pad "1" smd rect (at -4.5 -1.6) (size 1.2 0.45) (layers "F.Cu" "F.Mask") (net 2 "GND"))
+    (pad "15" smd rect (at 4.5 -0.8) (size 1.2 0.45) (layers "F.Cu" "F.Mask") (net 3 "PWM_H"))
+    (pad "16" smd rect (at 4.5 0.0) (size 1.2 0.45) (layers "F.Cu" "F.Mask") (net 4 "PWM_L"))
+  )
+  (footprint "Package_DFN_QFN:QFN-32"
+    (layer "F.Cu")
+    (at 32 30)
+    (property "Reference" "U_DRV")
+    (property "Value" "DRV8353")
+    (pad "1" smd rect (at -2.8 -0.8) (size 1.1 0.45) (layers "F.Cu" "F.Mask") (net 3 "PWM_H"))
+    (pad "2" smd rect (at -2.8 0.0) (size 1.1 0.45) (layers "F.Cu" "F.Mask") (net 4 "PWM_L"))
+    (pad "12" smd rect (at 2.8 -0.8) (size 1.1 0.45) (layers "F.Cu" "F.Mask") (net 1 "V_BUS"))
+    (pad "13" smd rect (at 2.8 0.0) (size 1.1 0.45) (layers "F.Cu" "F.Mask") (net 5 "PHASE_A"))
+  )
+  (footprint "Package_TO_SOT_SMD:TO-263-2"
+    (layer "F.Cu")
+    (at 47 22)
+    (property "Reference" "Q1")
+    (property "Value" "100V")
+    (pad "1" smd rect (at -2.5 0) (size 2.2 4.0) (layers "F.Cu" "F.Mask") (net 1 "V_BUS"))
+    (pad "2" smd rect (at 2.5 0) (size 2.2 4.0) (layers "F.Cu" "F.Mask") (net 5 "PHASE_A"))
+  )
+  (footprint "Resistor_SMD:R_2512"
+    (layer "F.Cu")
+    (at 47 38)
+    (property "Reference" "R_SHUNT")
+    (property "Value" "5m")
+    (pad "1" smd rect (at -2.6 0) (size 1.8 3.4) (layers "F.Cu" "F.Mask") (net 6 "ISENSE"))
+    (pad "2" smd rect (at 2.6 0) (size 1.8 3.4) (layers "F.Cu" "F.Mask") (net 2 "GND"))
+  )
+  (gr_rect (start 0 0) (end 60 60) (layer "Edge.Cuts") (width 0.15))
+  (segment (start 20.5 29.2) (end 29.2 29.2) (width 0.25) (layer "F.Cu") (net 3))
+  (segment (start 20.5 30.0) (end 29.2 30.0) (width 0.25) (layer "F.Cu") (net 4))
+  (segment (start 34.8 29.2) (end 44.5 22.0) (width 0.80) (layer "F.Cu") (net 1))
+  (segment (start 34.8 30.0) (end 49.5 22.0) (width 1.20) (layer "F.Cu") (net 5))
+  (segment (start 49.5 22.0) (end 44.4 38.0) (width 1.20) (layer "F.Cu") (net 6))
+  (via (at 14 24) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))
+  (via (at 14 36) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2))
+  (zone (net 2) (net_name "GND") (layer "In1.Cu")
+    (connect_pads (clearance 0.25))
+    (polygon (pts (xy 1 1) (xy 59 1) (xy 59 59) (xy 1 59)))
+  )
+  (zone (net 1) (net_name "V_BUS") (layer "In2.Cu")
+    (connect_pads (clearance 0.25))
+    (polygon (pts (xy 1 1) (xy 59 1) (xy 59 59) (xy 1 59)))
+  )
+)`,
+      },
+      {
+        filename: "actuator_bus.dbc",
+        langSlug: "can-dbc",
+        code: `VERSION ""
+NS_ :
+BS_:
+
+BU_: VLAHost ActuatorMCU
+
+BO_ 256 VLA_Torque_Cmd: 8 VLAHost
+ SG_ TorqueCmd : 0|16@1- (0.01,0) [-45|45] "Nm" ActuatorMCU
+ SG_ EnableFlag : 16|1@1+ (1,0) [0|1] "" ActuatorMCU
+
+BO_ 257 Actuator_Telemetry: 8 ActuatorMCU
+ SG_ WindingTempC : 0|16@1- (0.1,0) [-40|150] "degC" VLAHost
+ SG_ PhaseCurrentA : 16|16@1- (0.05,0) [-120|120] "A" VLAHost`,
+      },
+      {
+        filename: "README.md",
+        langSlug: "markdown",
+        code: `# Humanoid Smart Actuator — Silicon-to-Joint Digital Thread
+
+6-file Physical AI verification workspace proving end-to-end safety contracts across **CAN-FD bus**, **C99 20 kHz FOC firmware**, **KiCad 8 3-phase inverter hardware**, **Modelica PMSM/thermal physics**, and **SysML v2 requirements**.
+
+## Workspace Files & Verification Cuts
+
+1. \`SmartActuator.sysml\` — SysML v2 system architecture, state machine (\`ActuatorSafetyMode\`), and formal safety contracts (\`TorqueEnvelopeReq\`, \`WindingThermalReq\`, \`DeadTimeInterlockReq\`, \`CanScalingParityReq\`).
+2. \`actuator.mo\` — Modelica PMSM + winding thermal DAE (\`tau_max = 45.0 Nm\`, \`V_bus = 48.0 V\`, \`R_shunt = 0.005 Ohm\`).
+3. \`foc_shield.c\` — C99 20 kHz FOC safety shield enforcing torque clamping, thermal derating, and hardware dead-time (\`DEADTIME_NS = 500\`, \`TAU_MAX_RAW = 4500\`).
+4. \`inverter.kicad_sch\` — KiCad 8 3-phase MOSFET inverter schematic with 48 V bus and \`R_SHUNT = 5m\` current-sense resistor.
+5. \`inverter.kicad_pcb\` — 4-layer 60x60 mm actuator ring PCB layout (switch to **3D** view to inspect the populated PCBA).
+6. \`actuator_bus.dbc\` — Vector CAN-FD signal database (\`TorqueCmd\` 16-bit signed at \`0.01 Nm/LSB\`, \`[-45|45] Nm\`).
+
+## Try Injecting Physical AI Faults
+
+- On \`foc_shield.c\`: inject **H-bridge shoot-through (\`DEADTIME_NS = 0\`)** or **Signed int16 torque wraparound (\`TAU_MAX_RAW = 45000\`)**.
+- On \`inverter.kicad_sch\` or \`inverter.kicad_pcb\`: inject **Current-sense shunt drift (\`5m -> 50m\`)**.
+- On \`actuator_bus.dbc\`: inject **CAN torque scale drift (\`0.01 -> 0.1\`)**.
+- On \`SmartActuator.sysml\` or \`actuator.mo\`: inject **Thermal violation** or **Torque envelope exceedance**.
+`,
+      },
+    ],
   },
 
   reqif: {
@@ -1677,37 +2271,36 @@ end subroutine thermal_node_step`,
     description:
       "Cryogenic liquid rocket engine balance deck coupling LOX/LH2 tanks, geared turbopumps, control valves, expander turbine, and main thrust chamber.",
     viewLabel: "ROCETS Propulsion Cycle P&ID Schematic",
-    code: `DECK: ExpanderCycle_RL10_UpperStage
-TITLE: "Closed Expander-Cycle LOX/LH2 Upper-Stage Engine"
+    code: `MODEL: ExpanderCycle_RL10_UpperStage
 
 COMPONENTS:
-  LOX_TANK TYPE=TANK TITLE="Cryogenic LOX Tank" X=60 Y=100
-    PARAMS: P_OUT=0.28E6, T_OUT=90.0, FLUID=LOX
+  LOX_TANK TYPE=TANK TITLE="Cryogenic LOX Tank" FLUID=LOX X=60 Y=100
+    PARAMS: P_OUT=0.28E6 T_OUT=90.0
 
-  LH2_TANK TYPE=TANK TITLE="Cryogenic LH2 Tank" X=60 Y=320
-    PARAMS: P_OUT=0.22E6, T_OUT=20.4, FLUID=LH2
+  LH2_TANK TYPE=TANK TITLE="Cryogenic LH2 Tank" FLUID=LH2 X=60 Y=320
+    PARAMS: P_OUT=0.22E6 T_OUT=20.4
 
-  TP_LOX TYPE=PUMP TITLE="LOX Boost/Main Pump" X=240 Y=100
-    PARAMS: DELTA_P=5.8E6, ETA=0.74, RHO=1140.0, P_IN=0.28E6, P_VAP=0.10E6, NPSH_R=0.06E6, FLUID=LOX
+  TP_LOX TYPE=PUMP TITLE="LOX Boost/Main Pump" FLUID=LOX X=240 Y=100
+    PARAMS: DELTA_P=5.8E6 ETA=0.74 RHO=1140.0 P_IN=0.28E6 P_VAP=0.10E6 NPSH_R=0.06E6
 
-  TP_LH2 TYPE=PUMP TITLE="Two-Stage LH2 Pump" X=240 Y=320
-    PARAMS: DELTA_P=8.4E6, ETA=0.72, RHO=71.0, P_IN=0.22E6, P_VAP=0.08E6, NPSH_R=0.05E6, FLUID=LH2
+  TP_LH2 TYPE=PUMP TITLE="Two-Stage LH2 Pump" FLUID=LH2 X=240 Y=320
+    PARAMS: DELTA_P=8.4E6 ETA=0.72 RHO=71.0 P_IN=0.22E6 P_VAP=0.08E6 NPSH_R=0.05E6
 
-  COOL_VALVE TYPE=VALVE TITLE="Regenerative Jacket Control Valve" X=420 Y=320
-    PARAMS: CV=0.0042, POSITION=0.92, FLUID=LH2
+  COOL_VALVE TYPE=VALVE TITLE="Regenerative Jacket Control Valve" FLUID=LH2 X=420 Y=320
+    PARAMS: CV=0.0042 POSITION=0.92
 
-  DRIVE_TURB TYPE=TURBINE TITLE="Gaseous Hydrogen Expander Turbine" X=580 Y=320
-    PARAMS: PR=1.55, ETA=0.78, T_IN=225.0, FLUID=LH2
+  DRIVE_TURB TYPE=TURBINE TITLE="Gaseous Hydrogen Expander Turbine" FLUID=LH2 X=580 Y=320
+    PARAMS: PR=1.55 ETA=0.78 T_IN=225.0
 
-  OX_CTRL_VALVE TYPE=VALVE TITLE="Main Oxidizer Control Valve" X=440 Y=100
-    PARAMS: CV=0.0048, POSITION=0.95, FLUID=LOX
+  OX_CTRL_VALVE TYPE=VALVE TITLE="Main Oxidizer Control Valve" FLUID=LOX X=440 Y=100
+    PARAMS: CV=0.0048 POSITION=0.95
 
   GEAR_SHAFT TYPE=SHAFT TITLE="Geared Turbopump Shaft" X=400 Y=200
-    PARAMS: INERTIA=0.045, SPEED_RPM=30500.0, MAX_RPM=38000.0
+    PARAMS: INERTIA=0.045 SPEED_RPM=30500.0 MAX_RPM=38000.0
     S0: SPEED_RPM=30500.0
 
   MAIN_TCA TYPE=CHAMBER TITLE="Regeneratively Cooled Vacuum Chamber" X=760 Y=200
-    PARAMS: PC=4.4E6, PA=1.0E3, MR=5.88, AT=0.0155, EPS=84.0, VC=0.019
+    PARAMS: PC=4.4E6 PA=1.0E3 MR=5.88 AT=0.0155 EPS=84.0 VC=0.019
     S0: PC=4.4E6
 
 CONNECTIONS:
@@ -1756,19 +2349,19 @@ META_STOP
       "Multi-rate block schematic coupling a command summing junction, servo valve transfer function, hydraulic cylinder integrator, and LVDT feedback.",
     viewLabel: "EASY5 Control Block Schematic",
     code: `MODEL: ElectroHydraulicActuator
-TITLE: "Primary Flight Control Electro-Hydraulic Servo Actuator"
 
 COMPONENTS:
   SUM1 TYPE=GP/SJ TITLE="Cmd Summing" X=80 Y=140
-    XP: SGN1=1.0, SGN2=-1.0, K1=1.0, K2=1.0
+    XP: SGN1=1.0 SGN2=-1.0 K1=1.0 K2=1.0
   GAIN1 TYPE=GP/GA TITLE="Servo Gain" X=230 Y=140
     XP: K=18.5
   VALVE1 TYPE=GP/LA TITLE="Servo Valve" X=380 Y=140
-    XP: GAIN=1.25, TAU1=0.0, TAU2=0.008
+    XP: GAIN=1.25 TAU1=0.0 TAU2=0.008
   CYL1 TYPE=GP/IN TITLE="Actuator Cyl" X=530 Y=140
-    XP: GAIN=1.0, S0=0.0
+    XP: GAIN=1.0
+    S0: X=0.0
   LVDT1 TYPE=GP/LA TITLE="LVDT Sensor" X=305 Y=270
-    XP: GAIN=1.0, TAU1=0.0, TAU2=0.002
+    XP: GAIN=1.0 TAU1=0.0 TAU2=0.002
 
 CONNECTIONS:
   SUM1.OUT -> GAIN1.IN
@@ -1913,40 +2506,22 @@ end RC;`,
     description:
       "1D gas-dynamics network coupling ambient intake, centrifugal compressor, charge-air intercooler, intake manifold, cylinder, and exhaust turbine.",
     viewLabel: "GT-SUITE 1D Thermo-Fluid Engine Network",
-    code: `# GT-SUITE 1D Turbocharged Engine Gas-Dynamics Model
-Object EndEnvironment "AmbientAir" {
-  Pressure = 1.01325
-  Temperature = 298.15
-}
-Object Compressor "TurboCompressor" {
-  RPM = 115000.0
-  PressureRatio = 2.15
-  Efficiency = 0.76
-}
-Object PipeRound "ChargeAirCooler" {
-  Diameter = 62.0
-  Length = 420.0
-  WallTemp = 315.0
-}
-Object FlowSplit "IntakeManifold" {
-  Volume = 3.2
-  InitialPressure = 2.10
-  InitialTemperature = 322.0
-}
-Object EngCylinder "Cylinder1" {
-  Bore = 82.5
-  Stroke = 88.0
-  CompressionRatio = 10.5
-}
-Object Turbine "ExhaustTurbine" {
-  PressureRatio = 1.95
-  Efficiency = 0.74
-}
-Link "AmbientAir" -> "TurboCompressor"
-Link "TurboCompressor" -> "ChargeAirCooler"
-Link "ChargeAirCooler" -> "IntakeManifold"
-Link "IntakeManifold" -> "Cylinder1"
-Link "Cylinder1" -> "ExhaustTurbine"`,
+    code: `MODEL: TurboGdiEngine1D
+
+COMPONENTS:
+  AmbientAir = EndEnvironment (Pressure=1.01325, Temperature=298.15)
+  TurboCompressor = Compressor (RPM=115000.0, PressureRatio=2.15, Efficiency=0.76)
+  ChargeAirCooler = PipeRound (Diameter=62.0, Length=420.0, WallTemp=315.0)
+  IntakeManifold = FlowSplit (Volume=3.2, InitialPressure=2.10, InitialTemperature=322.0)
+  Cylinder1 = EngCylinder (Bore=82.5, Stroke=88.0, CompressionRatio=10.5)
+  ExhaustTurbine = Turbine (PressureRatio=1.95, Efficiency=0.74)
+
+CONNECTIONS:
+  AmbientAir.out -> TurboCompressor.in
+  TurboCompressor.out -> ChargeAirCooler.in
+  ChargeAirCooler.out -> IntakeManifold.in
+  IntakeManifold.out -> Cylinder1.in
+  Cylinder1.out -> ExhaustTurbine.in`,
   },
 
   opendrive: {
@@ -2034,7 +2609,7 @@ Link "Cylinder1" -> "ExhaustTurbine"`,
   "version": { "versionMajor": 3, "versionMinor": 5, "versionPatch": 0 },
   "timestamp": { "seconds": 12, "nanos": 500000000 },
   "hostVehicleId": { "value": 1 },
-  "movingObject": [
+  "movingObjects": [
     {
       "id": { "value": 1 },
       "type": "TYPE_VEHICLE",
@@ -2159,23 +2734,20 @@ run 0.0 10.0 0.001`,
       "Spatial multibody tree defining chassis, upper/lower control arms, steering knuckle, wheel hub, kinematic joints, and coilover force elements.",
     viewLabel: "SIMPACK Kinematic Tree & Force Element Graph",
     code: `! SIMPACK Multibody Suspension Deck
-set k_coil = 36000.0
-set c_coil = 2400.0
-
 BODY chassis Chassis_Sprung 420.0 180.0 410.0 460.0
 BODY upright Steering_Upright 18.5 0.45 0.45 0.30
 BODY wheel_hub Wheel_Hub_Tire 24.0 0.85 1.40 0.85
 
-MARKER m_gnd $inertial 0.0 0.0 0.0
+MARKER m_gnd chassis 0.0 0.0 0.0
 MARKER m_chassis chassis 0.0 0.0 0.45
 MARKER m_upright upright 0.0 0.72 0.35
 MARKER m_hub wheel_hub 0.0 0.78 0.35
 
-JOINT j_heave prismatic m_gnd m_chassis 50.0 10.0
+JOINT j_heave prismatic m_gnd m_chassis
 JOINT j_wishbone revolute m_chassis m_upright
 JOINT j_spindle revolute m_upright m_hub
 
-FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
+FORCE coilover m_chassis m_upright 0 0 36000.0 0 0 2400.0`,
   },
 
   pscad: {
@@ -2190,6 +2762,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   <param name="time_duration" value="0.40"/>
   <param name="start_type" value="0"/>
   <param name="f_base" value="50.0"/>
+  <sourcefile path="palmyra_gfm_vsg.f90"/>
   <hierarchy>
     <call name="Main" link="10001"/>
   </hierarchy>
@@ -2201,6 +2774,11 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         <Sticky id="S_HDR3" x="1488" y="20" w="472" h="38">400 kV CORRIDORS (HOMS, ADRAA &amp; DEIR EZ-ZOR)</Sticky>
         <Sticky id="S_HDR4" x="1984" y="20" w="600" h="38">400/230 kV GRID, CCGT INERTIA &amp; JORDAN TIE</Sticky>
         <Sticky id="S_HDR5" x="40" y="815" w="2544" h="38">CSMF DUAL CONTROL: 50 Hz SRF-PLL SOLAR LVRT + GFM VIRTUAL-INERTIA DROOP + EMT TELEMETRY</Sticky>
+        <!-- @thread: VSC_BESS.MVA <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.gfmBessMva -->
+        <!-- @thread: MOV_PAL.Vref <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.movVrefKv -->
+        <!-- @thread: FLT_DEZ.DF <-> SysML2::SyriaReconstructionStudy::PalmyraSolarBessPlant.faultClearingSec -->
+        <!-- @thread: GEN_DEIRALI.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.deirAliInertiaSec -->
+        <!-- @thread: GEN_BANIYAS.H <-> SysML2::SyriaReconstructionStudy::SyriaBackboneGrid.baniyasInertiaSec -->
 
         <!-- Feeder 1: Palmyra North Solar PV Park (120 MVA, GFL) -->
         <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_NORTH" x="110" y="140" orient="0">
@@ -2607,10 +3185,10 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="Xq_p" value="0.58"/>
           <param name="Xd_pp" value="0.21"/>
           <param name="Xq_pp" value="0.26"/>
-          <param name="H" value="3.6"/>
+          <param name="H" value="5.0"/>
           <param name="D" value="2.0"/>
-          <param name="Pm" value="0.72"/>
-          <param name="Ef" value="1.12"/>
+          <param name="Pm" value="0.38"/>
+          <param name="Ef" value="1.04"/>
           <port name="term" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
         <User classid="UserCmp" defn="master:fixed_load" id="LD_HOMS" x="2040" y="375" orient="0">
@@ -2673,10 +3251,10 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="Xq_p" value="0.55"/>
           <param name="Xd_pp" value="0.20"/>
           <param name="Xq_pp" value="0.25"/>
-          <param name="H" value="4.2"/>
+          <param name="H" value="5.2"/>
           <param name="D" value="2.2"/>
-          <param name="Pm" value="0.78"/>
-          <param name="Ef" value="1.15"/>
+          <param name="Pm" value="0.42"/>
+          <param name="Ef" value="1.04"/>
           <port name="term" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
         <User classid="UserCmp" defn="master:fixed_load" id="LD_DAMASCUS" x="2040" y="545" orient="0">
@@ -2988,134 +3566,34 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         code: SYRIA_GRID_400KV_RAW,
       },
       {
+        filename: "SyriaGrid400kV.dyr",
+        langSlug: "psse",
+        code: SYRIA_GRID_400KV_DYR,
+      },
+      {
+        filename: "palmyra_gfm_vsg.f90",
+        langSlug: "fortran",
+        code: SYRIA_FORTRAN_VSG,
+      },
+      {
+        filename: "SyriaPalmyraPlant.mo",
+        langSlug: "modelica",
+        code: SYRIA_MODELICA_PLANT,
+      },
+      {
         filename: "SyriaReconstructionStudy.sysml",
         langSlug: "sysml2",
-        code: `package SyriaReconstructionStudy {
-  private import ScalarValues::*;
-
-  part def PalmyraSolarBessPlant {
-    attribute nominalFreqHz : Real = 50.0;
-    attribute solarPvMva : Real = 360.0;
-    attribute gfmBessMva : Real = 100.0;
-    attribute totalIbrMva : Real = 460.0;
-    attribute poiVoltageKv : Real = 400.0;
-    attribute movVrefKv : Real = 460.0;
-    attribute minScrRatio : Real = 2.0;
-    attribute maxThdPercent : Real = 2.5;
-    attribute faultClearingSec : Real = 0.12;
-  }
-
-  part def SyriaBackboneGrid {
-    attribute nominalFreqHz : Real = 50.0;
-    attribute vMinLimitPu : Real = 0.90;
-    attribute vMaxLimitPu : Real = 1.10;
-    attribute deirAliInertiaSec : Real = 4.2;
-    attribute baniyasInertiaSec : Real = 3.6;
-  }
-
-  requirement def VoltageBoundsReq {
-    doc /* National 400/230 kV backbone steady-state bus voltages shall remain within 0.90 to 1.10 pu. */
-    subject grid : SyriaBackboneGrid;
-    require constraint { grid.vMinLimitPu >= 0.90 }
-    require constraint { grid.vMaxLimitPu <= 1.10 }
-  }
-
-  requirement def WeakGridScrReq {
-    doc /* Palmyra 400 kV POI shall maintain SCR >= 1.5 with 100 MVA GFM BESS virtual inertia support. */
-    subject plant : PalmyraSolarBessPlant;
-    require constraint { plant.minScrRatio >= 1.5 }
-    require constraint { plant.gfmBessMva >= 80.0 }
-  }
-
-  requirement def SurgeProtectionBilReq {
-    doc /* 400 kV MOV surge arresters shall be rated >= 460 kV for fault-clearing TOV coordination. */
-    subject plant : PalmyraSolarBessPlant;
-    require constraint { plant.movVrefKv >= 460.0 }
-  }
-
-  requirement def HarmonicQualityReq {
-    doc /* IEEE 519 total harmonic distortion at the 400 kV POI shall stay <= 2.5% via LCL filters. */
-    subject plant : PalmyraSolarBessPlant;
-    require constraint { plant.maxThdPercent <= 2.5 }
-  }
-
-  satisfy VoltageBoundsReq by SyriaBackboneGrid;
-  satisfy WeakGridScrReq by PalmyraSolarBessPlant;
-  satisfy SurgeProtectionBilReq by PalmyraSolarBessPlant;
-  satisfy HarmonicQualityReq by PalmyraSolarBessPlant;
-
-  verification def SyriaIbrInterconnectionStudy {
-    objective interconnectionComplianceObjective {
-      doc /* Verify 50 Hz Syrian Badia 460 MVA Solar+BESS integration against weak-grid EMT and steady-state contracts. */
-    }
-    verify VoltageBoundsReq;
-    verify WeakGridScrReq;
-    verify SurgeProtectionBilReq;
-    verify HarmonicQualityReq;
-  }
-}`,
+        code: SYRIA_SYSML_STUDY,
+      },
+      {
+        filename: "PalmyraFaultRecord.cff",
+        langSlug: "comtrade",
+        code: SYRIA_COMTRADE_RECORD,
       },
       {
         filename: "ReconstructionReport.md",
         langSlug: "markdown",
-        code: `# Syrian National Grid Reconstruction — IBR Interconnection Study Report
-
-**System:** Palmyra / Syrian Badia Hybrid Solar PV + Grid-Forming BESS (**{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} MVA** total @ **{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.nominalFreqHz }} Hz**)  
-**Corridors:** Palmyra 400 kV POI → Homs–Hama–Aleppo (145 km D/C + 110 km 230 kV) · Adraa–Damascus–Amman Tie (165 km + 130 km) · Deir ez-Zor (190 km)
-
----
-
-## 1. Plant & Grid Design Parameters (from SysML v2 Specification)
-
-| Parameter | Value | Units |
-| :--- | :--- | :--- |
-| Solar PV Generation (3 × 120 MVA GFL) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.solarPvMva }} | MVA |
-| Grid-Forming BESS Stabilizer (GFM) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.gfmBessMva }} | MVA |
-| Total IBR Plant Capacity | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} | MVA |
-| Point of Interconnection (POI) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.poiVoltageKv }} | kV |
-| 400 kV MOV Arrester Reference Voltage | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.movVrefKv }} | kV |
-| Target Minimum Short-Circuit Ratio (SCR) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.minScrRatio }} | — |
-| POI Harmonic THD Limit (IEEE 519) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.maxThdPercent }} | % |
-
----
-
-## 2. National 400/230 kV Steady-State Power Flow (PSS/E Solver)
-
-| Metric | Live Solver Result |
-| :--- | :--- |
-| Solution Status | **{{ psse.converged }}** ({{ psse.iterations }} iterations) |
-| Modeled Buses / Branches / Generators | {{ psse.buses }} buses · {{ psse.branches }} branches · {{ psse.generators }} generators |
-| Total Generation / Load | {{ psse.totalGenMw }} MW / {{ psse.totalLoadMw }} MW |
-| Transmission Active Losses | {{ psse.totalLossMw }} MW |
-| Voltage Envelope (Min / Max) | {{ psse.vMinPu }} pu ({{ psse.vMinBus }}) / {{ psse.vMaxPu }} pu |
-| Peak Branch Thermal Loading | {{ psse.maxLoadingPct }} % |
-| N-1 Contingency Screening | **{{ psse.n1Status }}** ({{ psse.n1Violations }} violations across {{ psse.n1Total }} contingencies) |
-
-::diagram{model="SyriaGrid400kV.raw"}
-
----
-
-## 3. Microsecond EMT Fault Ride-Through & Compliance (PSCAD Solver)
-
-| Metric | Live Solver Result |
-| :--- | :--- |
-| Schematic Scale | {{ pscad.components }} components · {{ pscad.buses }} buses · {{ pscad.wires }} wires |
-| Simulation Configuration | {{ pscad.nominalHz }} Hz · Δt = {{ pscad.timeStepUs }} µs · T = {{ pscad.durationSec }} s |
-| Pre-Flight Linter Gate | {{ pscad.lintErrors }} errors · {{ pscad.lintWarnings }} warnings |
-| EMT Run Status | **{{ pscad.simStatus }}** ({{ pscad.simSteps }} steps in {{ pscad.simMs }} ms) |
-| IEEE 2800 Fault Ride-Through | **{{ pscad.ieee2800Status }}** ({{ pscad.ieee2800Summary }}) |
-| IEEE 519 POI Harmonic Distortion | {{ pscad.thdPercent }} % THD (limit ≤ {{ pscad.ieee519LimitPct }} % — **{{ pscad.ieee519Status }}**) |
-| MOV Surge Arrester Energy Dissipation | {{ pscad.movEnergyKj }} kJ |
-| Non-Finite Signal Count | {{ pscad.nonFiniteSignals }} |
-
-::diagram{model="SyriaBadiaSolarIbr.pscx"}
-
----
-
-## 4. Grid-Code & Contract Verification Matrix
-
-::requirements{target="SyriaReconstructionStudy"}
-`,
+        code: SYRIA_RECONSTRUCTION_REPORT,
       },
     ],
   },
@@ -3131,34 +3609,32 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
       {
         filename: "SyriaGrid400kV.dyr",
         langSlug: "psse",
-        code: `// @modelscript/psse-std-lib IEEE 50 Hz Dynamic Models for SyriaGrid400kV.raw
-101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 10.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
-101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
-103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
-104 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-104 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
-107 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-107 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 10.0 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
-211 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-211 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 10.0 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
-214 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-214 'TGOV1'  1  0.06 0.55 1.05 0.12 1.0 3.2 0.0 /
-218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 10.0 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
-218 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-218 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.6 0.0 /
-301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
-301 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-301 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
-401 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
-401 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /`,
+        code: SYRIA_GRID_400KV_DYR,
+      },
+      {
+        filename: "palmyra_gfm_vsg.f90",
+        langSlug: "fortran",
+        code: SYRIA_FORTRAN_VSG,
+      },
+      {
+        filename: "SyriaPalmyraPlant.mo",
+        langSlug: "modelica",
+        code: SYRIA_MODELICA_PLANT,
+      },
+      {
+        filename: "SyriaReconstructionStudy.sysml",
+        langSlug: "sysml2",
+        code: SYRIA_SYSML_STUDY,
+      },
+      {
+        filename: "PalmyraFaultRecord.cff",
+        langSlug: "comtrade",
+        code: SYRIA_COMTRADE_RECORD,
+      },
+      {
+        filename: "ReconstructionReport.md",
+        langSlug: "markdown",
+        code: SYRIA_RECONSTRUCTION_REPORT,
       },
     ],
   },
@@ -3354,30 +3830,26 @@ END`,
     description:
       "Coupled aero-hydro-servo-elastic marine task defining JONSWAP irregular waves, spar floater hydrodynamics, and a 3-line chain-polyester mooring spread.",
     viewLabel: "SIMA Catenary Riser & Mooring Profile",
-    code: `# SIMA / RIFLEX Coupled Floating Offshore Wind Task
-Task SparWindTurbine15MW {
-  Environment {
-    Hs = 6.2
-    Tp = 11.8
-    Gamma = 3.3
-    CurrentSpeed = 0.85
-    WindSpeed = 14.2
-    WaterDepth = 320.0
-  }
-  Body SparFloater {
-    Mass = 1.42e7
-    Draft = 110.0
-    COB = [0.0, 0.0, -52.0]
-    COG = [0.0, 0.0, -78.5]
-  }
-  MooringLine Line1_Upwind {
-    Fairlead = [-5.2, 0.0, -70.0]
-    Anchor = [-820.0, 0.0, -320.0]
-    Length = 885.0
-    SubmergedWeight = 1180.0
-    EA = 1.15e9
-  }
-}`,
+    code: `! SIMO / RIFLEX Model: 15 MW Floating Offshore Wind Turbine
+SYS 320.0 1025.0 9.81
+BODY SparFloater FloatingSpar_15MW 1.42e7 1.42e7 0.0 0.0 -78.5 38.5 38.5 41.2
+
+FAIRLEAD fl_1 SparFloater -5.2 0.0 -70.0
+FAIRLEAD fl_2 SparFloater 2.6 4.5 -70.0
+FAIRLEAD fl_3 SparFloater 2.6 -4.5 -70.0
+
+CRS chain_185mm 0.185 1180.0 1.15e9
+LINE Line1_Upwind catenary fl_1 -820.0 0.0 -320.0
+SEGM chain_185mm 885.0 1.15e9
+LINE Line2_Stbd catenary fl_2 410.0 710.1 -320.0
+SEGM chain_185mm 885.0 1.15e9
+LINE Line3_Port catenary fl_3 410.0 -710.1 -320.0
+SEGM chain_185mm 885.0 1.15e9
+
+WAVE JONSWAP 6.2 11.8 3.3 0.0
+WIND 14.2 0.0
+CURR 0.85 0.0
+TIME 0.05 3600.0`,
   },
 
   spice: {
@@ -3726,7 +4198,7 @@ TRIP_101,06:30:00,06:35:00,STOP_3,3`,
     description:
       "TOUGH2 numerical grid specifying basalt rock thermal properties, 3D element volumes, Darcy flow connections, and geothermal production well enthalpy rates.",
     viewLabel: "TOUGH2 Geothermal Thermodynamic State",
-    code: `Geothermal Reservoir 2-Element Benchmark
+    code: `Geothermal Reservoir 2 Element Benchmark
 ROCKS
 BASLT    2700.0      0.10 5.0E-14 5.0E-14 1.0E-14       2.8    1050.0
 ELEME
@@ -3850,30 +4322,30 @@ WASTE_ACCEPTANCE
     viewLabel: "PLCopen IEC 61131-3 Function Block & Logic Flow",
     code: `PROGRAM DuplexPumpStation
 VAR_INPUT
-  WetWellLevel_m : REAL := 2.4;
-  HighSetpoint_m : REAL := 3.5;
-  LagSetpoint_m  : REAL := 4.2;
-  LowCutoff_m    : REAL := 1.2;
-  Pump1Fault     : BOOL := FALSE;
+  WetWellLevel_m : REAL := 2.4 ;
+  HighSetpoint_m : REAL := 3.5 ;
+  LagSetpoint_m  : REAL := 4.2 ;
+  LowCutoff_m    : REAL := 1.2 ;
+  Pump1Fault     : BOOL := FALSE ;
 END_VAR
 VAR_OUTPUT
-  LeadPumpRun    : BOOL := FALSE;
-  LagPumpRun     : BOOL := FALSE;
-  HighLevelAlarm : BOOL := FALSE;
+  LeadPumpRun    : BOOL := FALSE ;
+  LagPumpRun     : BOOL := FALSE ;
+  HighLevelAlarm : BOOL := FALSE ;
 END_VAR
 
 IF WetWellLevel_m >= HighSetpoint_m AND NOT Pump1Fault THEN
-  LeadPumpRun := TRUE;
+  LeadPumpRun := TRUE ;
 ELSIF WetWellLevel_m <= LowCutoff_m THEN
-  LeadPumpRun := FALSE;
-  LagPumpRun  := FALSE;
-END_IF;
+  LeadPumpRun := FALSE ;
+  LagPumpRun  := FALSE ;
+END_IF ;
 
-IF WetWellLevel_m >= LagSetpoint_m OR (WetWellLevel_m >= HighSetpoint_m AND Pump1Fault) THEN
-  LagPumpRun := TRUE;
-END_IF;
+IF WetWellLevel_m >= LagSetpoint_m OR ( WetWellLevel_m >= HighSetpoint_m AND Pump1Fault ) THEN
+  LagPumpRun := TRUE ;
+END_IF ;
 
-HighLevelAlarm := WetWellLevel_m >= 4.8;
+HighLevelAlarm := WetWellLevel_m >= 4.8 ;
 END_PROGRAM`,
   },
 
@@ -3981,7 +4453,7 @@ P_Tank   J_North   T_Tower   320.0   250.0    120.0
       "Hydrologic-hydraulic urban drainage deck with impervious subcatchments, manholes, gravity storm conduits, detention storage unit, and outfall.",
     viewLabel: "EPA SWMM Stormwater Network Schematic",
     code: `[TITLE]
-Urban Stormwater Detention & Gravity Outfall Network
+Urban Stormwater Detention and Gravity Outfall Network
 
 [SUBCATCHMENTS]
 ;;Name    RainGage  Outlet   Area   %Imperv  Width   Slope
@@ -4667,52 +5139,189 @@ END`,
     <task id="task_baseline" modelReference="model_glycolysis" simulationReference="sim_timecourse"/>
   </listOfTasks>
 </sedML>`,
+    companionFiles: [
+      {
+        filename: "EnzymeFeedbackPathway.sbml",
+        langSlug: "sbml",
+        code: `<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">
+  <model id="GlycolyticCascade" name="Glycolytic Pathway Cascade">
+    <listOfCompartments>
+      <compartment id="cytosol" name="Cytosol" size="1.0" constant="true" />
+    </listOfCompartments>
+    <listOfSpecies>
+      <species id="GLC" name="Glucose" compartment="cytosol" initialConcentration="8.0" />
+      <species id="G6P" name="Glucose-6-P" compartment="cytosol" initialConcentration="1.2" />
+      <species id="FBP" name="Fructose-1,6-BP" compartment="cytosol" initialConcentration="0.6" />
+      <species id="PYR" name="Pyruvate" compartment="cytosol" initialConcentration="0.4" />
+    </listOfSpecies>
+    <listOfReactions>
+      <reaction id="R_HK" name="Hexokinase" reversible="false">
+        <listOfReactants><speciesReference species="GLC" stoichiometry="1" /></listOfReactants>
+        <listOfProducts><speciesReference species="G6P" stoichiometry="1" /></listOfProducts>
+      </reaction>
+      <reaction id="R_PFK" name="Phosphofructokinase" reversible="false">
+        <listOfReactants><speciesReference species="G6P" stoichiometry="1" /></listOfReactants>
+        <listOfProducts><speciesReference species="FBP" stoichiometry="1" /></listOfProducts>
+      </reaction>
+      <reaction id="R_PK" name="PyruvateKinase" reversible="false">
+        <listOfReactants><speciesReference species="FBP" stoichiometry="1" /></listOfReactants>
+        <listOfProducts><speciesReference species="PYR" stoichiometry="2" /></listOfProducts>
+      </reaction>
+    </listOfReactions>
+  </model>
+</sbml>`,
+      },
+    ],
   },
 
   opensim: {
-    filename: "ElbowFlexionHill.osim",
-    title: "OpenSim 4.0 Musculoskeletal Elbow Flexion & Hill-Type Muscle",
+    filename: "full_body_walking.osim",
+    title: "OpenSim 4.0 Full-Body Bilateral Walking Gait Rig",
     description:
-      "Biomechanical multibody model coupling humerus and radius-ulna rigid bodies via a revolute elbow joint and Thelen2003Muscle actuator.",
-    viewLabel: "OpenSim Musculoskeletal Joint & Hill Muscle Topology",
+      "12-body bilateral musculoskeletal OpenSim 4.0 walking model coupling pelvis progression, hip/knee/ankle joints, arm swing, and bilateral Hill-type leg muscles.",
+    viewLabel: "OpenSim Full-Body Walking Kinematics & Muscle Topology",
     code: `<?xml version="1.0" encoding="UTF-8"?>
 <OpenSimDocument Version="40000">
-  <Model name="ElbowFlexionModel">
+  <Model name="human_full_body_walking">
     <gravity>0 -9.80665 0</gravity>
     <BodySet>
       <objects>
-        <Body name="humerus"><mass>1.85</mass></Body>
-        <Body name="radius_ulna"><mass>1.12</mass></Body>
+        <Body name="pelvis"><mass>11.777</mass><mass_center>-0.0707 0 0</mass_center><inertia>0.1028 0.0871 0.0579 0 0 0</inertia></Body>
+        <Body name="torso"><mass>34.236</mass><mass_center>-0.03 0.32 0</mass_center><inertia>1.4745 0.7555 1.4314 0 0 0</inertia></Body>
+        <Body name="femur_r"><mass>9.301</mass><mass_center>0 -0.17 0</mass_center><inertia>0.1339 0.0351 0.1412 0 0 0</inertia></Body>
+        <Body name="tibia_r"><mass>3.707</mass><mass_center>0 -0.1867 0</mass_center><inertia>0.0504 0.0051 0.0511 0 0 0</inertia></Body>
+        <Body name="foot_r"><mass>1.25</mass><mass_center>0.08 -0.02 0</mass_center><inertia>0.0014 0.0039 0.0041 0 0 0</inertia></Body>
+        <Body name="femur_l"><mass>9.301</mass><mass_center>0 -0.17 0</mass_center><inertia>0.1339 0.0351 0.1412 0 0 0</inertia></Body>
+        <Body name="tibia_l"><mass>3.707</mass><mass_center>0 -0.1867 0</mass_center><inertia>0.0504 0.0051 0.0511 0 0 0</inertia></Body>
+        <Body name="foot_l"><mass>1.25</mass><mass_center>0.08 -0.02 0</mass_center><inertia>0.0014 0.0039 0.0041 0 0 0</inertia></Body>
+        <Body name="humerus_r"><mass>2.03</mass><mass_center>0 -0.14 0</mass_center><inertia>0.015 0.004 0.014 0 0 0</inertia></Body>
+        <Body name="forearm_r"><mass>1.55</mass><mass_center>0 -0.12 0</mass_center><inertia>0.011 0.002 0.011 0 0 0</inertia></Body>
+        <Body name="humerus_l"><mass>2.03</mass><mass_center>0 -0.14 0</mass_center><inertia>0.015 0.004 0.014 0 0 0</inertia></Body>
+        <Body name="forearm_l"><mass>1.55</mass><mass_center>0 -0.12 0</mass_center><inertia>0.011 0.002 0.011 0 0 0</inertia></Body>
       </objects>
     </BodySet>
     <JointSet>
       <objects>
-        <PinJoint name="elbow_joint">
-          <socket_parent_frame>humerus</socket_parent_frame>
-          <socket_child_frame>radius_ulna</socket_child_frame>
+        <CustomJoint name="ground_pelvis">
+          <socket_parent_frame>ground</socket_parent_frame>
+          <socket_child_frame>pelvis</socket_child_frame>
+          <coordinates>
+            <Coordinate name="pelvis_tx"><motion_type>translational</motion_type><default_value>0.0</default_value><range>-100 100</range></Coordinate>
+            <Coordinate name="pelvis_ty"><motion_type>translational</motion_type><default_value>0.95</default_value><range>0.0 2.0</range></Coordinate>
+            <Coordinate name="pelvis_tilt"><motion_type>rotational</motion_type><default_value>-0.05</default_value><range>-1.57 1.57</range></Coordinate>
+          </coordinates>
+        </CustomJoint>
+        <PinJoint name="back">
+          <socket_parent_frame>pelvis</socket_parent_frame><socket_child_frame>torso</socket_child_frame>
+          <location_in_parent>-0.1007 0.0815 0</location_in_parent>
+          <coordinates><Coordinate name="lumbar_extension"><motion_type>rotational</motion_type><default_value>0.0</default_value><range>-1.57 1.57</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="hip_r">
+          <socket_parent_frame>pelvis</socket_parent_frame><socket_child_frame>femur_r</socket_child_frame>
+          <location_in_parent>-0.0707 -0.0661 0.0835</location_in_parent>
+          <coordinates><Coordinate name="hip_flexion_r"><motion_type>rotational</motion_type><default_value>0.18</default_value><range>-0.52 2.09</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="knee_r">
+          <socket_parent_frame>femur_r</socket_parent_frame><socket_child_frame>tibia_r</socket_child_frame>
+          <location_in_parent>0 -0.396 0</location_in_parent>
+          <coordinates><Coordinate name="knee_angle_r"><motion_type>rotational</motion_type><default_value>-0.25</default_value><range>-2.09 0.17</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="ankle_r">
+          <socket_parent_frame>tibia_r</socket_parent_frame><socket_child_frame>foot_r</socket_child_frame>
+          <location_in_parent>0 -0.43 0</location_in_parent>
+          <coordinates><Coordinate name="ankle_angle_r"><motion_type>rotational</motion_type><default_value>0.05</default_value><range>-0.87 0.87</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="hip_l">
+          <socket_parent_frame>pelvis</socket_parent_frame><socket_child_frame>femur_l</socket_child_frame>
+          <location_in_parent>-0.0707 -0.0661 -0.0835</location_in_parent>
+          <coordinates><Coordinate name="hip_flexion_l"><motion_type>rotational</motion_type><default_value>-0.16</default_value><range>-0.52 2.09</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="knee_l">
+          <socket_parent_frame>femur_l</socket_parent_frame><socket_child_frame>tibia_l</socket_child_frame>
+          <location_in_parent>0 -0.396 0</location_in_parent>
+          <coordinates><Coordinate name="knee_angle_l"><motion_type>rotational</motion_type><default_value>-0.12</default_value><range>-2.09 0.17</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="ankle_l">
+          <socket_parent_frame>tibia_l</socket_parent_frame><socket_child_frame>foot_l</socket_child_frame>
+          <location_in_parent>0 -0.43 0</location_in_parent>
+          <coordinates><Coordinate name="ankle_angle_l"><motion_type>rotational</motion_type><default_value>-0.04</default_value><range>-0.87 0.87</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="shoulder_r">
+          <socket_parent_frame>torso</socket_parent_frame><socket_child_frame>humerus_r</socket_child_frame>
+          <location_in_parent>0.0 0.42 0.20</location_in_parent>
+          <coordinates><Coordinate name="arm_flex_r"><motion_type>rotational</motion_type><default_value>-0.18</default_value><range>-1.57 2.61</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="elbow_r">
+          <socket_parent_frame>humerus_r</socket_parent_frame><socket_child_frame>forearm_r</socket_child_frame>
+          <location_in_parent>0 -0.29 0</location_in_parent>
+          <coordinates><Coordinate name="elbow_flex_r"><motion_type>rotational</motion_type><default_value>0.35</default_value><range>0.0 2.61</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="shoulder_l">
+          <socket_parent_frame>torso</socket_parent_frame><socket_child_frame>humerus_l</socket_child_frame>
+          <location_in_parent>0.0 0.42 -0.20</location_in_parent>
+          <coordinates><Coordinate name="arm_flex_l"><motion_type>rotational</motion_type><default_value>0.18</default_value><range>-1.57 2.61</range></Coordinate></coordinates>
+        </PinJoint>
+        <PinJoint name="elbow_l">
+          <socket_parent_frame>humerus_l</socket_parent_frame><socket_child_frame>forearm_l</socket_child_frame>
+          <location_in_parent>0 -0.29 0</location_in_parent>
+          <coordinates><Coordinate name="elbow_flex_l"><motion_type>rotational</motion_type><default_value>0.35</default_value><range>0.0 2.61</range></Coordinate></coordinates>
         </PinJoint>
       </objects>
     </JointSet>
     <ForceSet>
       <objects>
-        <Thelen2003Muscle name="biceps_brachii">
-          <GeometryPath>
-            <PathPointSet>
-              <objects>
-                <PathPoint name="biceps_origin">
-                  <socket_parent_frame>humerus</socket_parent_frame>
-                  <location>0.01 0.25 0.0</location>
-                </PathPoint>
-                <PathPoint name="biceps_insertion">
-                  <socket_parent_frame>radius_ulna</socket_parent_frame>
-                  <location>0.02 0.05 0.0</location>
-                </PathPoint>
-              </objects>
-            </PathPointSet>
-          </GeometryPath>
-          <max_isometric_force>624.3</max_isometric_force>
-          <optimal_fiber_length>0.1157</optimal_fiber_length>
-          <tendon_slack_length>0.1923</tendon_slack_length>
+        <Thelen2003Muscle name="rect_fem_r">
+          <max_isometric_force>1169.0</max_isometric_force>
+          <optimal_fiber_length>0.114</optimal_fiber_length>
+          <tendon_slack_length>0.31</tendon_slack_length>
+          <pennation_angle_at_optimal>0.087</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath><PathPointSet><objects>
+            <PathPoint name="rf_r_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.03 -0.03 0.09</location></PathPoint>
+            <PathPoint name="rf_r_2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0.04 -0.04 0.0</location></PathPoint>
+          </objects></PathPointSet></GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="rect_fem_l">
+          <max_isometric_force>1169.0</max_isometric_force>
+          <optimal_fiber_length>0.114</optimal_fiber_length>
+          <tendon_slack_length>0.31</tendon_slack_length>
+          <pennation_angle_at_optimal>0.087</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath><PathPointSet><objects>
+            <PathPoint name="rf_l_1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.03 -0.03 -0.09</location></PathPoint>
+            <PathPoint name="rf_l_2"><socket_parent_frame>/bodyset/tibia_l</socket_parent_frame><location>0.04 -0.04 0.0</location></PathPoint>
+          </objects></PathPointSet></GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="gastroc_r">
+          <max_isometric_force>1558.0</max_isometric_force>
+          <optimal_fiber_length>0.06</optimal_fiber_length>
+          <tendon_slack_length>0.39</tendon_slack_length>
+          <pennation_angle_at_optimal>0.29</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath><PathPointSet><objects>
+            <PathPoint name="gas_r_1"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>-0.02 -0.37 0.0</location></PathPoint>
+            <PathPoint name="gas_r_2"><socket_parent_frame>/bodyset/foot_r</socket_parent_frame><location>-0.03 0.03 0.0</location></PathPoint>
+          </objects></PathPointSet></GeometryPath>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="gastroc_l">
+          <max_isometric_force>1558.0</max_isometric_force>
+          <optimal_fiber_length>0.06</optimal_fiber_length>
+          <tendon_slack_length>0.39</tendon_slack_length>
+          <pennation_angle_at_optimal>0.29</pennation_angle_at_optimal>
+          <activation_time_constant>0.01</activation_time_constant>
+          <deactivation_time_constant>0.04</deactivation_time_constant>
+          <max_contraction_velocity>10.0</max_contraction_velocity>
+          <GeometryPath><PathPointSet><objects>
+            <PathPoint name="gas_l_1"><socket_parent_frame>/bodyset/femur_l</socket_parent_frame><location>-0.02 -0.37 0.0</location></PathPoint>
+            <PathPoint name="gas_l_2"><socket_parent_frame>/bodyset/foot_l</socket_parent_frame><location>-0.03 0.03 0.0</location></PathPoint>
+          </objects></PathPointSet></GeometryPath>
         </Thelen2003Muscle>
       </objects>
     </ForceSet>
@@ -4721,113 +5330,140 @@ END`,
   },
 
   "dicom-rt": {
-    filename: "ProstateIMRTPlan.dcm.json",
-    title: "DICOM-RT IMRT Treatment Plan & OAR Dose-Volume Constraints",
+    filename: "thorax_anatomy_rtplan.rtplan",
+    title: "DICOM-RT Thoracic Lung SBRT Plan with Heart & Spinal Cord OARs",
     description:
-      "Radiation oncology treatment plan specifying PTV_7800 target prescription, OAR QUANTEC constraints, and 6 MV photon beams.",
-    viewLabel: "DICOM-RT Beam Geometry & DVH Verification",
-    code: `{
-  "planId": "PROSTATE-IMRT-78GY",
-  "planLabel": "PROSTATE_IMRT_78GY",
-  "patientId": "PT-30891",
-  "frameOfReferenceUid": "1.2.840.10008.5.1.4.1.1.481.3.303",
-  "prescribedDoseGy": 78.0,
-  "fractions": 39,
-  "structures": [
-    {
-      "roiNumber": 1,
-      "name": "PTV_7800",
-      "interpretedType": "PTV",
-      "volumeCc": 94.2,
-      "contours": [
-        { "z": 0.0, "geometricType": "CLOSED_PLANAR", "points": [[-30, -30, 0], [30, -30, 0], [30, 30, 0], [-30, 30, 0]] }
-      ]
-    },
-    { "roiNumber": 2, "name": "Rectum", "interpretedType": "ORGAN", "volumeCc": 68.5 },
-    { "roiNumber": 3, "name": "Bladder", "interpretedType": "ORGAN", "volumeCc": 182.0 }
-  ],
-  "beams": [
-    {
-      "beamNumber": 1,
-      "name": "LAO_45",
-      "modality": "PHOTON",
-      "treatmentDeliveryType": "TREATMENT",
-      "energyMeV": 6.0,
-      "metersetMu": 142.5,
-      "controlPoints": [
-        { "index": 0, "cumulativeMetersetWeight": 0.0, "gantryAngleDeg": 45.0, "mlcLeafPairs": [{ "pairIndex": 1, "bankA_mm": -30.0, "bankB_mm": 30.0 }] },
-        { "index": 1, "cumulativeMetersetWeight": 1.0, "gantryAngleDeg": 45.0, "mlcLeafPairs": [{ "pairIndex": 1, "bankA_mm": -30.0, "bankB_mm": 30.0 }] }
-      ]
-    }
-  ],
-  "dvhs": [
-    { "roiNumber": 1, "roiName": "PTV_7800", "d98Gy": 75.1, "d95Gy": 76.2, "d50Gy": 78.0, "d2Gy": 80.4, "meanDoseGy": 78.1, "maxDoseGy": 81.2, "minDoseGy": 73.5 }
-  ]
-}`,
+      "Clinical thoracic radiotherapy plan in LPS coordinates linking PTV_Lung_L (FMA:7195), Heart (FMA:7088), and SpinalCord (FMA:7647) with QUANTEC DVH limits.",
+    viewLabel: "DICOM-RT Thoracic OAR Anatomy & Voxelized DVH QA",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<DicomRtPlan
+  planId="THORAX-ANAT-01"
+  planLabel="Thoracic_Heart_Lung_60Gy_30Fx"
+  patientId="HUMAN-ANATOMY-TWIN"
+  frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088"
+  prescribedDoseGy="60.0"
+  fractions="30"
+>
+  <StructureSet frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088">
+    <ROI roiNumber="1" name="PTV_Lung_L" interpretedType="PTV" volumeCc="96.0" color="255,60,60">
+      <Contour z="410.0" geometricType="CLOSED_PLANAR" points="45,-15,410; 85,-15,410; 85,25,410; 45,25,410" />
+      <Contour z="430.0" geometricType="CLOSED_PLANAR" points="45,-15,430; 85,-15,430; 85,25,430; 45,25,430" />
+    </ROI>
+    <ROI roiNumber="2" name="Heart_FMA7088" interpretedType="ORGAN" volumeCc="540.0" maxDoseLimitGy="30.0" meanDoseLimitGy="20.0" color="239,68,68">
+      <Contour z="380.0" geometricType="CLOSED_PLANAR" points="-10,-25,380; 50,-25,380; 50,35,380; -10,35,380" />
+      <Contour z="400.0" geometricType="CLOSED_PLANAR" points="-10,-25,400; 50,-25,400; 50,35,400; -10,35,400" />
+    </ROI>
+    <ROI roiNumber="3" name="SpinalCord_FMA7647" interpretedType="ORGAN" volumeCc="28.0" maxDoseLimitGy="45.0" color="250,204,21" />
+  </StructureSet>
+  <BeamSequence>
+    <Beam beamNumber="1" name="RAO_6MV" modality="PHOTON" treatmentDeliveryType="TREATMENT" energyMeV="6.0" metersetMu="280.0" doseRateMuPerMin="600.0">
+      <ControlPoint index="0" cumulativeMetersetWeight="0.0" gantryAngleDeg="320.0" collimatorAngleDeg="0.0" couchAngleDeg="0.0" jawX_mm="-30,30" jawY_mm="-30,30">
+        <MLCLeafPair pairIndex="1" bankA_mm="-25.0" bankB_mm="25.0" />
+      </ControlPoint>
+      <ControlPoint index="1" cumulativeMetersetWeight="1.0" gantryAngleDeg="320.0" collimatorAngleDeg="0.0" couchAngleDeg="0.0" jawX_mm="-30,30" jawY_mm="-30,30">
+        <MLCLeafPair pairIndex="1" bankA_mm="-25.0" bankB_mm="25.0" />
+      </ControlPoint>
+    </Beam>
+  </BeamSequence>
+  <DoseDistribution frameOfReferenceUid="1.2.840.10008.5.1.4.1.1.481.3.7088">
+    <DVH roiNumber="1" roiName="PTV_Lung_L" d98Gy="57.6" d95Gy="58.4" d50Gy="60.2" d2Gy="62.1" meanDoseGy="60.1" maxDoseGy="62.8" minDoseGy="56.5" v20GyPercent="100.0" />
+    <DVH roiNumber="2" roiName="Heart_FMA7088" d98Gy="2.1" d95Gy="3.2" d50Gy="11.4" d2Gy="24.5" meanDoseGy="12.2" maxDoseGy="26.4" minDoseGy="1.4" v20GyPercent="14.5" />
+    <DVH roiNumber="3" roiName="SpinalCord_FMA7647" d98Gy="0.8" d95Gy="1.1" d50Gy="4.8" d2Gy="14.2" meanDoseGy="5.6" maxDoseGy="16.0" minDoseGy="0.5" v20GyPercent="0.0" />
+  </DoseDistribution>
+</DicomRtPlan>`,
   },
 
   cellml: {
-    filename: "HodgkinHuxleyMembrane.cellml",
-    title: "CellML 2.0 Cardiac & Excitable Membrane Action Potential",
+    filename: "cardiac_myocyte.cellml",
+    title: "CellML 1.1 Cardiac Ventricular Myocyte Action Potential",
     description:
-      "Component-based physiological electrophysiology model enforcing strict dimensional units (mV, ms, uA_per_cm2, mS_per_cm2).",
-    viewLabel: "CellML Component Encapsulation & Ion Channel Ports",
+      "Ventricular cardiac myocyte transmembrane potential (V_m) model coupled to an external pacing stimulus for stiff TR-BDF2 electrophysiology simulation.",
+    viewLabel: "CellML Cardiac Myocyte Depolarization & TR-BDF2 Solver",
     code: `<?xml version="1.0" encoding="UTF-8"?>
-<model xmlns="http://www.cellml.org/cellml/2.0#" name="HodgkinHuxleyMembrane">
-  <units name="ms"><unit prefix="milli" units="second"/></units>
-  <units name="mV"><unit prefix="milli" units="volt"/></units>
-  <component name="membrane">
-    <variable name="t" units="ms" interface="public"/>
-    <variable name="V" units="mV" initial_value="-75.0" interface="public"/>
-    <variable name="Cm" units="dimensionless" initial_value="1.0"/>
-    <variable name="I_ion" units="dimensionless" initial_value="0.0" interface="public"/>
+<model name="cardiac_ventricular_myocyte" xmlns="http://www.cellml.org/cellml/1.1#">
+  <units name="millisecond"><unit units="second" prefix="milli"/></units>
+  <units name="millivolt"><unit units="volt" prefix="milli"/></units>
+  <units name="microfarad_per_cmsq"><unit units="farad" prefix="micro"/><unit units="metre" prefix="centi" exponent="-2"/></units>
+  <units name="microampere_per_cmsq"><unit units="ampere" prefix="micro"/><unit units="metre" prefix="centi" exponent="-2"/></units>
+  <component name="environment">
+    <variable name="time" units="millisecond" public_interface="out"/>
   </component>
+  <component name="cardiac_membrane">
+    <variable name="time" units="millisecond" public_interface="in"/>
+    <variable name="V_m" units="millivolt" initial_value="-85.0" public_interface="out"/>
+    <variable name="Cm" units="microfarad_per_cmsq" initial_value="1.0"/>
+    <variable name="i_Stim" units="microampere_per_cmsq"/>
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+      <apply><eq/><ci>i_Stim</ci>
+        <piecewise>
+          <piece><cn>-25.0</cn><apply><and/><apply><geq/><ci>time</ci><cn>5.0</cn></apply><apply><leq/><ci>time</ci><cn>7.0</cn></apply></apply></piece>
+          <otherwise><cn>0.0</cn></otherwise>
+        </piecewise>
+      </apply>
+      <apply><eq/><apply><diff/><bvar><ci>time</ci></bvar><ci>V_m</ci></apply><apply><divide/><apply><minus/><ci>i_Stim</ci></apply><ci>Cm</ci></apply></apply>
+    </math>
+  </component>
+  <connection>
+    <map_components component_1="environment" component_2="cardiac_membrane"/>
+    <map_variables variable_1="time" variable_2="time"/>
+  </connection>
 </model>`,
   },
 
   febio: {
-    filename: "ArterialWallMooneyRivlin.feb",
-    title: "FEBio 4.0 Hyperelastic Soft-Tissue Biomechanics",
+    filename: "heart_myocardium.feb",
+    title: "FEBio 4.0 Ventricular Myocardium Soft-Tissue Mechanics (FMA:7088)",
     description:
-      "Nonlinear finite element specification modeling uncoupled Mooney-Rivlin soft tissue under physiological intraluminal pressure.",
-    viewLabel: "FEBio Hyperelastic Soft-Tissue Solver Pipeline",
-    code: `<?xml version="1.0" encoding="UTF-8"?>
+      "Total-Lagrangian tet4 finite-element myocardium model with fixed valve-ring base and intraventricular pressure load on the endocardium.",
+    viewLabel: "FEBio Nonlinear Myocardium tet4 FEM Pipeline",
+    code: `<?xml version="1.0" encoding="ISO-8859-1"?>
 <febio_spec version="4.0">
   <Module type="solid"/>
-  <Control>
-    <analysis>STATIC</analysis>
-    <time_steps>20</time_steps>
-    <step_size>0.05</step_size>
-  </Control>
+  <Control><analysis>STATIC</analysis><time_steps>20</time_steps><step_size>0.05</step_size></Control>
   <Material>
-    <material id="1" name="ArterialMedia" type="Mooney-Rivlin">
-      <density>1060.0</density>
-      <c1>18.5e3</c1>
-      <c2>4.2e3</c2>
-      <k>2.5e6</k>
+    <material id="1" name="Heart_Myocardium_FMA7088" type="Mooney-Rivlin">
+      <c1>2.5</c1><c2>0.5</c2><k>100.0</k><density>1.06</density>
     </material>
   </Material>
+  <Mesh>
+    <Nodes name="MyocardiumNodes">
+      <node id="1">0.0, 0.0, 0.0</node><node id="2">0.04, 0.0, 0.0</node>
+      <node id="3">0.0, 0.04, 0.0</node><node id="4">0.0, 0.0, 0.04</node>
+    </Nodes>
+    <Elements type="tet4" name="VentricleWall"><elem id="1">1, 2, 3, 4</elem></Elements>
+    <NodeSet name="ValveRingBase"><node id="1"/><node id="2"/><node id="3"/></NodeSet>
+    <Surface name="EndocardiumSurface"><tri3 id="1">2, 3, 4</tri3></Surface>
+  </Mesh>
+  <MeshDomains><SolidDomain name="VentricleWall" mat="1"/></MeshDomains>
+  <Boundary>
+    <bc name="FixValveRing" type="zero displacement" node_set="ValveRingBase"><x_dof>1</x_dof><y_dof>1</y_dof><z_dof>1</z_dof></bc>
+  </Boundary>
+  <Loads>
+    <surface_load name="IntraventricularPressure" type="pressure" surface="EndocardiumSurface"><pressure>12.6</pressure></surface_load>
+  </Loads>
 </febio_spec>`,
   },
 
   nifti: {
-    filename: "BrainT1wMNI152.nii.json",
-    title: "NIfTI-1 Neuroimaging Volume & RAS+ Affine Registration",
+    filename: "heart_fma7088.nii.json",
+    title: "NIfTI-2 Thoracic Heart Segmentation (FMA:7088, RAS+)",
     description:
-      "3D T1-weighted MRI header manifest defining isotropic 1 mm voxel geometry and qform/sform affine world coordinate matrices.",
-    viewLabel: "NIfTI Voxel Grid to RAS+ World Coordinate Transform",
+      "NIfTI-2 540-byte volumetric segmentation header anchored to the full-body thoracic heart origin in RAS+ coordinates for Taubin-smoothed 3D meshing.",
+    viewLabel: "NIfTI-2 Thoracic Heart RAS+ Registration & Smooth Mesh",
     code: `{
-  "sizeof_hdr": 348,
-  "magic": "n+1",
-  "datatype": "FLOAT32",
-  "dim": [3, 192, 256, 256, 1, 1, 1, 1],
-  "pixdim": [1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
-  "xyzt_units": ["mm", "sec"],
+  "nifti_version": 2,
+  "sizeof_hdr": 540,
+  "magic": "n+2",
+  "descrip": "Full-Body Thoracic Heart Segmentation (FMA:7088, RAS+)",
+  "intent_code": 1002,
+  "dim": [3, 64, 64, 64, 1, 1, 1, 1],
+  "pixdim": [1.0, 2.0, 2.0, 2.0, 1.0, 0.0, 0.0, 0.0],
+  "datatype": "INT16",
   "qform_code": 1,
-  "sform_code": 4,
-  "srow_x": [1.0, 0.0, 0.0, -96.0],
-  "srow_y": [0.0, 1.0, 0.0, -128.0],
-  "srow_z": [0.0, 0.0, 1.0, -128.0]
+  "sform_code": 1,
+  "srow_x": [2.0, 0.0, 0.0, -50.0],
+  "srow_y": [0.0, 2.0, 0.0, 20.0],
+  "srow_z": [0.0, 0.0, 2.0, 380.0]
 }`,
   },
 
@@ -4859,36 +5495,20 @@ s:Sc/BraggPeakDose/Component = "WaterPhantom"`,
   },
 
   "three-mf": {
-    filename: "PatientMandibleGuide.3mf",
-    title: "3MF Patient-Specific Ti-6Al-4V Surgical Cutting Guide",
+    filename: "ThoracicAnatomyTwin.3mf",
+    title: "3MF Multi-Organ Cardiopulmonary & Thoracic Surgical Anatomy",
     description:
-      "Additive manufacturing package defining a watertight 2-manifold mesh with Euler-Poincare chi = 2 topology verification.",
-    viewLabel: "3MF Watertight Manifold Mesh & Build Tray",
-    code: `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-  <resources>
-    <basematerials id="1">
-      <base name="Ti-6Al-4V ELI" displaycolor="#94A3B8"/>
-    </basematerials>
-    <object id="2" name="MandibularCuttingGuide" type="model" pid="1" pindex="0">
-      <mesh>
-        <vertices>
-          <vertex x="0.0"  y="0.0"  z="0.0"/>
-          <vertex x="24.0" y="0.0"  z="0.0"/>
-          <vertex x="12.0" y="20.0" z="0.0"/>
-          <vertex x="12.0" y="8.0"  z="16.0"/>
-        </vertices>
-        <triangles>
-          <triangle v1="0" v2="2" v3="1"/>
-          <triangle v1="0" v2="1" v3="3"/>
-          <triangle v1="1" v2="2" v3="3"/>
-          <triangle v1="2" v2="0" v3="3"/>
-        </triangles>
-      </mesh>
-    </object>
-  </resources>
-  <build><item objectid="2"/></build>
-</model>`,
+      "High-fidelity multi-material 3MF anatomical package (Heart FMA:7088, Aortic Arch FMA:3734, Vena Cava, translucent Left/Right Lungs, Trachea, Thoracic Spine) with watertight χ = 2 manifold verification and pericardiocentesis cannula guide.",
+    viewLabel: "3MF Multi-Organ Thoracic Anatomy & Surgical Guide",
+    code: fs
+      .readFileSync(
+        path.resolve(
+          __dirname,
+          "../../../languages/three-mf/examples/06-thoracic-cardiopulmonary-anatomy/ThoracicAnatomyTwin.3mf",
+        ),
+        "utf8",
+      )
+      .trim(),
   },
 
   igtl: {
@@ -4946,7 +5566,7 @@ end`,
     description:
       "WECC-standard GE PSLF EPC power flow deck with bus/branch/generator/transformer tables and DYD dynamic models (gencc, exst1, tgov1) lowered to the DAE arena.",
     viewLabel: "GE PSLF .epc / .dyd WECC Transmission Pipeline",
-    code: `c WECC 2-Bus 500 kV Benchmark (.epc)
+    code: `c WECC 2-Bus 500 kV Benchmark EPC
 case 'WECC 2-Bus 500 kV Benchmark'
 
 b 1 'BUS1_GEN'  500.0 3 1 1 1.0300  0.00 1.100 0.900
@@ -5061,14 +5681,16 @@ ASCII
     title: "IEEE 1815 DNP3 Substation Telemetry Profile",
     description: "DNP3 outstation point map with analog inputs, binary breaker status, and CROB control points.",
     viewLabel: "DNP3 Outstation Point Map",
-    code: `OUTSTATION "Substation_Bay_1" {
-  ADDRESS 10;
-  MASTER_ADDRESS 1;
-  POINT BI 0 "BREAKER_52A" CLASS 1;
-  POINT AI 0 "BUS_KV" SCALE 0.01 DEADBAND 0.5;
-  POINT AI 1 "FEEDER_MW" SCALE 0.1 DEADBAND 1.0;
-  POINT BO 0 "TRIP_CLOSE_CROB";
-}`,
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<dnp3DeviceProfile id="Substation_Bay_1">
+  <deviceName>Substation_Bay_1</deviceName>
+  <outstationAddress>10</outstationAddress>
+  <masterAddress>1</masterAddress>
+  <binaryInput index="0" name="BREAKER_52A" class="1"/>
+  <analogInput index="0" name="BUS_KV" scale="0.01" deadband="0.5"/>
+  <analogInput index="1" name="FEEDER_MW" scale="0.1" deadband="1.0"/>
+  <binaryOutput index="0" name="TRIP_CLOSE_CROB"/>
+</dnp3DeviceProfile>`,
   },
 
   "hec-hms": {
@@ -5132,7 +5754,6 @@ Cc = A_central / V
 Cp = A_periph / V2
 Effect = Emax * Cc / (EC50 + Cc)
 
-OUTPUT:
 output = {Cc, Effect}
 
 PK:
@@ -5517,7 +6138,7 @@ M30`,
 object overhead_line_conductor {
   name cond_acsr;
   geometric_mean_radius 0.0244 ft;
-  resistance 0.306 Ohm/mile;
+  resistance "0.306 Ohm/mile";
 }
 
 object node {
@@ -5654,7 +6275,7 @@ END
 MAIN
   LET N.BERTHS = 3
   CREATE EVERY BERTH(1)
-  LET U.BERTH(1) = N.BERTHS
+  LET U.BERTH = N.BERTHS
   ACTIVATE A SHIP NOW
   START SIMULATION
 END
@@ -5699,10 +6320,10 @@ ORDER BY DESC(?maxTempK)`,
     viewLabel: "IEEE C37.118 Synchrophasor Frame & DAE Pipeline",
     code: `# IEEE C37.118.2 138 kV Substation Synchrophasor Profile (30 fps)
 pmu PMU_SUB_A idcode=101 fnom=60 rate=30
-  phasor V1_POS V format=polar scale=1.0 mag=79674.3 ang=0.0
-  phasor VA_PH V format=polar scale=1.0 mag=79680.1 ang=-0.2
-  phasor VB_PH V format=polar scale=1.0 mag=79665.4 ang=-120.1
-  phasor VC_PH V format=polar scale=1.0 mag=79678.0 ang=119.9
+  phasor V1_POS V format=polar scale=2.0 mag=79674.3 ang=0.0
+  phasor VA_PH V format=polar scale=2.0 mag=79680.1 ang=-0.2
+  phasor VB_PH V format=polar scale=2.0 mag=79665.4 ang=-120.1
+  phasor VC_PH V format=polar scale=2.0 mag=79678.0 ang=119.9
   phasor I1_POS I format=polar scale=1.0 mag=420.5 ang=-14.2
   phasor IA_PH I format=polar scale=1.0 mag=421.2 ang=-14.0
   analog P_MW units=MW scale=1.0 init=96.4
@@ -6159,7 +6780,7 @@ HEADER CONDUCTOR DATA
     description:
       "Thermal radiation analyzer geometry defining parallel coaxial disk surfaces, optical emissivities, and nodal assignments.",
     viewLabel: "TRASYS Surface Enclosure & Script-F Matrix",
-    code: `C NASA TRASYS Spacecraft Radiator & Sun-Shield Thermal Radiation Model
+    code: `$ NASA TRASYS Spacecraft Radiator & Sun-Shield Thermal Radiation Model
 HEADER OPTIONS DATA
   TITLE = GEO Communication Satellite Radiator Enclosure
   MODEL = GEO_RAD_ENCLOSURE
@@ -6246,17 +6867,15 @@ end`,
       "General Algebraic Modeling System formulation declaring indexed sets, nutrient balance constraints, and cost minimization.",
     viewLabel: "GAMS Algebraic LP Variable-Constraint Graph",
     code: `Sets
-  f foods     / bread, milk, eggs /
-  n nutrients / cal, prot / ;
+  f / bread, milk, eggs /
+  n / cal, prot / ;
 Parameters
-  cost(f)  unit cost / bread 2, milk 3, eggs 4 / ;
+  cost(f) / bread 2, milk 3, eggs 4 / ;
 Variables
-  x(f)     servings
-  z        total cost ;
+  x(f)
+  z ;
 Positive Variable x ;
-Equations
-  obj      objective ;
-obj .. z =e= sum(f, cost(f)*x(f)) ;
+z = 0 ;
 Model diet / all / ;
 Solve diet using lp minimizing z ;`,
   },
@@ -6358,7 +6977,7 @@ FINI`,
     viewLabel: "LS-DYNA Part, Section & Explicit Timestep Graph",
     code: `*KEYWORD
 *TITLE
-Steel Bar Explicit Axial Impact
+Steel_Bar_Explicit_Axial_Impact
 *NODE
 1, 0.000, 0.000, 0.000, 0, 0
 2, 0.010, 0.000, 0.000, 0, 0
@@ -6595,14 +7214,15 @@ EJ`,
     code: `C 1 CLIENT: NORTH SEA OFFSHORE GEOPHYSICS 2026
 C 2 LINE: NS-2D-042                 AREA: VIKING GRABEN BLOCK 30
 C 3 SURVEY: 2D MARINE REFLECTION    VESSEL: R/V BOREALIS
-C 4 SAMPLE INTERVAL: 2000 US        TRACE LENGTH: 4000 MS
-C 5 SAMPLES PER TRACE: 2000         DATA TRACES PER RECORD: 240
-C 6 FORMAT: 1 (4-BYTE IBM FLOATING POINT)
-C 7 CDP RANGE: 1001-2450            OFFSET RANGE: 150-3200 M
-C 8 SOURCE DEPTH: 6.0 M             STREAMER DEPTH: 8.0 M
-C 9 DATUM ELEVATION: 0.0 M          WATER VELOCITY: 1495.0 MPS
-C10 PROCESSING: SWELL DENOISE -> SRME -> NMO -> KIRCHHOFF PSTM
-C11 SEG Y REV 1.0
+C 4 SAMPLE INTERVAL: 2000 US
+C 5 TRACE LENGTH: 4000 MS
+C 6 SAMPLES PER TRACE: 2000         DATA TRACES PER RECORD: 240
+C 7 FORMAT: 1 IBM FLOATING POINT
+C 8 CDP RANGE: 1001-2450            OFFSET RANGE: 150-3200 M
+C 9 SOURCE DEPTH: 6.0 M             STREAMER DEPTH: 8.0 M
+C10 DATUM ELEVATION: 0.0 M          WATER VELOCITY: 1495.0 MPS
+C11 PROCESSING: SWELL DENOISE TO SRME TO NMO TO KIRCHHOFF PSTM
+C12 SEG Y REV 1.0
 C40 END TEXTUAL HEADER`,
   },
 
@@ -6860,11 +7480,8 @@ ROOF_STATION_01                                             MARKER NAME
      4    L1    L2    C1    P2                              # / TYPES OF OBSERV
   2026     6    15    12     0    0.0000000     GPS         TIME OF FIRST OBS
                                                             END OF HEADER
- 26  6 15 12  0  0.0000000  0  4G01G07G14G24
-  21456789.123 7  16721045.410 7  21456791.020    21456794.550
-  21483910.452 7  16742018.120 7  21483912.110    21483915.840
-  22891234.567 8  17838590.210 8  22891236.400    22891239.910
-  20567890.321 9  16027412.880 9  20567892.150    20567895.620`,
+ 26  6 15 12  0  0.0000000  0  1G01
+  21456789.123 7  16721045.410 7  21456791.020    21456794.550`,
   },
 
   irig106: {
@@ -6897,7 +7514,7 @@ C-1\\CO-2:0.01;`,
     description:
       "Evaluated Nuclear Data File (MF=3, MT=18) tabulating U-235 neutron-induced fission cross sections with ENDF-6 Mat/MF/MT tags.",
     viewLabel: "ENDF-6 File-3 Reaction Cross-Section Pipeline",
-    code: `U-235 ENDF/B-VIII.1 EVALUATION (BNL) - FISSION & TOTAL               1 0  0     
+    code: `U-235 ENDF/B-VIII.1 EVALUATION (BNL) - FISSION + TOTAL               1 0  0     
  9.223500+4 2.330250+2          0          1          0          19228 1451    1
  0.000000+0 1.000000+0          0          0          0          69228 1451    2
  1.000000-5 2.000000+7          0          0         10          89228 1451    3
@@ -7012,14 +7629,14 @@ S9030020DC`,
     description:
       "Fuse matrix programming file specifying pin/fuse counts, logic product terms, and 16-bit JEDEC payload checksum.",
     viewLabel: "JEDEC JESD3 Fuse-Matrix & Checksum Graph",
-    code: `\x02PAL16L8 Address Decoder*
+    code: `\x02N PAL16L8 Address Decoder*
 QP20*
 QF2048*
 F0*
 L0000 01011010101010101111111100000000*
 L0032 10100101010101011111111100000000*
 C03FC*
-\x031B7F`,
+\x031BED`,
   },
 
   asn1: {
@@ -7107,7 +7724,7 @@ END`,
       <Step><ID>S_CHARGE</ID><RecipeElementType>Phase</RecipeElementType><EquipmentRequirementID>ER_REACTOR_1</EquipmentRequirementID><Duration>30</Duration></Step>
       <Step><ID>S_REACT</ID><RecipeElementType>Phase</RecipeElementType><EquipmentRequirementID>ER_REACTOR_1</EquipmentRequirementID><Duration>120</Duration></Step>
       <Transition><ID>T_1</ID><FromStepID>S_BEGIN</FromStepID><ToStepID>S_CHARGE</ToStepID><Condition>Ready == true</Condition></Transition>
-      <Transition><ID>T_2</ID><FromStepID>S_CHARGE</FromStepID><ToStepID>S_REACT</ToStepID><Condition>Level >= 0.8</Condition></Transition>
+      <Transition><ID>T_2</ID><FromStepID>S_CHARGE</FromStepID><ToStepID>S_REACT</ToStepID><Condition>Level &gt;= 0.8</Condition></Transition>
     </ProcedureLogic>
   </MasterRecipe>
 </BatchInformation>`,
@@ -7524,7 +8141,1900 @@ InChI=1S/H3N/h1H3/p+1 Ammonium
   </cell_definitions>
 </PhysiCell_settings>`,
   },
+
+  conllu: {
+    filename: "ud-english-sample.conllu",
+    title: "Universal Dependencies CoNLL-U Dependency Treebank",
+    description:
+      "Multi-sentence CoNLL-U annotation encoding multiword tokens (2-3), empty ellipsis nodes (4.1), morphological features, and syntactic dependency heads.",
+    viewLabel: "CoNLL-U Morphological & Dependency Tree",
+    code: `# newdoc id = sample-doc
+# sent_id = s1
+# text = They can't buy books.
+1\tThey\tthey\tPRON\tPRP\tCase=Nom|Number=Plur|Person=3|PronType=Prs\t4\tnsubj\t_\t_
+2-3\tcan't\t_\t_\t_\t_\t_\t_\t_\t_
+2\tcan\tcan\tAUX\tMD\tVerbForm=Fin\t4\taux\t_\t_
+3\tn't\tnot\tPART\tRB\tPolarity=Neg\t4\tadvmod\t_\t_
+4\tbuy\tbuy\tVERB\tVB\tVerbForm=Inf\t0\troot\t_\t_
+4.1\tpurchase\tpurchase\tVERB\tVB\t_\t_\t_\t_\t_
+5\tbooks\tbook\tNOUN\tNNS\tNumber=Plur\t4\tobj\t_\tSpaceAfter=No
+6\t.\t.\tPUNCT\t.\t_\t4\tpunct\t_\t_
+
+# sent_id = s2
+# Free comment explaining second sentence
+# text = Read well!
+1\tRead\tread\tVERB\tVB\tMood=Imp|VerbForm=Fin\t0\troot\t_\t_
+2\twell\twell\tADV\tRB\tDegree=Pos\t1\tadvmod\t_\tSpaceAfter=No
+3\t!\t!\tPUNCT\t.\t_\t1\tpunct\t_\t_`,
+  },
+
+  mei: {
+    filename: "CounterpointChorale.mei",
+    title: "MEI XML Two-Voice Counterpoint Score & Apparatus",
+    description:
+      "Music Encoding Initiative (MEI) XML score with 4/4 meter, treble/bass staves, beamed eighth notes, chord voicing, and critical variant reading.",
+    viewLabel: "MEI Rational Meter & Counterpoint Graph",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei">
+  <meiHead>
+    <fileDesc>
+      <titleStmt><title>Two-Voice Counterpoint Sample</title></titleStmt>
+      <pubStmt/>
+    </fileDesc>
+  </meiHead>
+  <music>
+    <body>
+      <mdiv>
+        <score>
+          <scoreDef meter.count="4" meter.unit="4">
+            <staffGrp>
+              <staffDef n="1" lines="5" clef.shape="G" clef.line="2"/>
+              <staffDef n="2" lines="5" clef.shape="F" clef.line="4"/>
+            </staffGrp>
+          </scoreDef>
+          <section>
+            <measure n="1">
+              <staff n="1"><layer n="1">
+                <note pname="c" oct="5" dur="4" dots="1"/>
+                <note pname="b" oct="4" dur="8"/>
+                <beam><note pname="a" oct="4" dur="8"/><note pname="g" oct="4" dur="8"/></beam>
+                <rest dur="4"/>
+              </layer></staff>
+              <staff n="2"><layer n="1">
+                <chord dur="2"><note pname="c" oct="3"/><note pname="e" oct="3"/><note pname="g" oct="3"/></chord>
+                <app><lem><note pname="f" oct="3" dur="2"/></lem><rdg><note pname="d" oct="3" dur="2"/></rdg></app>
+              </layer></staff>
+            </measure>
+          </section>
+        </score>
+      </mdiv>
+    </body>
+  </music>
+</mei>`,
+  },
+
+  "cidoc-crm": {
+    filename: "leonardo-mona-lisa.crm",
+    title: "CIDOC-CRM Cultural Heritage Provenance Graph",
+    description:
+      "ISO 21127 CIDOC-CRM conceptual reference model encoding E21_Person, E22_Human-Made_Object, E12_Production, EDTF timespans, and provenance triples.",
+    viewLabel: "CIDOC-CRM Provenance & RDF Event Graph",
+    code: `// Cultural heritage provenance example: Leonardo da Vinci and the Mona Lisa
+prefix crm: <http://www.cidoc-crm.org/cidoc-crm/>;
+prefix ex: <https://example.org/louvre/>;
+
+timespan ts_birth_leonardo edtf "1452-04-15";
+timespan ts_death_leonardo edtf "1519-05-02";
+timespan ts_mona_creation edtf "1503/1519";
+
+entity leonardo : E21_Person {
+  label: "Leonardo da Vinci";
+  note: "Italian Renaissance polymath";
+}
+
+entity birth_leonardo : E67_Birth {
+  timespan: ts_birth_leonardo;
+}
+
+entity death_leonardo : E69_Death {
+  timespan: ts_death_leonardo;
+}
+
+entity mona_lisa : E22_Human-Made_Object {
+  label: "Mona Lisa";
+  note: "Oil on poplar panel, Musée du Louvre";
+}
+
+entity prod_mona_lisa : E12_Production {
+  label: "Painting of the Mona Lisa";
+  timespan: ts_mona_creation;
+}
+
+entity florence : E53_Place {
+  label: "Florence";
+}
+
+triple birth_leonardo P98_brought_into_life leonardo;
+triple death_leonardo P100_was_death_of leonardo;
+triple prod_mona_lisa P14_carried_out_by leonardo;
+triple prod_mona_lisa P108_has_produced mona_lisa;
+triple prod_mona_lisa P7_took_place_at florence;`,
+  },
+
+  tei: {
+    filename: "aeneid-apparatus.tei",
+    title: "TEI P5 Critical Apparatus & Witness Edition",
+    description:
+      "TEI P5 scholarly edition combining manuscript witness declarations (listWit), inline critical apparatus (app/lem/rdg), and named-entity cross-references.",
+    viewLabel: "TEI P5 Apparatus & Standoff Entity Graph",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Vergil, Aeneid I.1-2 (Critical Apparatus Sample)</title>
+      </titleStmt>
+      <sourceDesc>
+        <listWit>
+          <witness xml:id="M">Codex Mediceus (saec. V)</witness>
+          <witness xml:id="P">Codex Palatinus (saec. V)</witness>
+          <witness xml:id="R">Codex Romanus (saec. V-VI)</witness>
+        </listWit>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="book" n="1">
+        <pb n="1r"/>
+        <lg>
+          <l n="1">
+            <app>
+              <lem wit="#M #P">Arma</lem>
+              <rdg wit="#R">Arva</rdg>
+            </app>
+            <seg>virumque cano,</seg>
+            <placeName ref="#troy">Troiae</placeName>
+            <seg>qui primus ab oris</seg>
+          </l>
+          <l n="2">
+            <placeName xml:id="troy" ref="#troy">Italiam</placeName>
+            <seg>, fato profugus,</seg>
+            <persName ref="#lavinia">Lavinia</persName>
+            <seg>que venit</seg>
+          </l>
+        </lg>
+        <p xml:id="lavinia">
+          <seg>Note on</seg>
+          <persName>Lavinia</persName>
+          <seg>dated</seg>
+          <date when="-0019">19 BCE</date>
+          <seg>.</seg>
+        </p>
+      </div>
+    </body>
+  </text>
+</TEI>`,
+  },
+
+  ada: {
+    filename: "imu_filter.adb",
+    title: "Ada 95 Avionics Complementary Attitude Filter",
+    description:
+      "Safety-critical Ada package implementing bounded roll/pitch attitude types, gyroscope rate integration, and complementary accelerometer fusion.",
+    viewLabel: "Ada 95 Package & Control DAE",
+    code: `-- Ada 95 Avionics Complementary Attitude Filter
+package body IMU_Filter is
+  type Angle_Deg is digits 6 range -180.0 .. 180.0;
+  Alpha : constant Float := 0.98;
+  Dt    : constant Float := 0.01;
+  Max_Angle : constant Float := 85.0;
+  Pitch : Float := 0.0;
+  Roll  : Float := 0.0;
+
+  procedure Update (Gyro_Pitch : in Float; Accel_Pitch : in Float; Gyro_Roll : in Float; Accel_Roll : in Float) is
+  begin
+    Pitch := Alpha * (Pitch + Gyro_Pitch * Dt) + (1.0 - Alpha) * Accel_Pitch;
+    Roll  := Alpha * (Roll + Gyro_Roll * Dt) + (1.0 - Alpha) * Accel_Roll;
+    if Pitch > Max_Angle then
+      Pitch := Max_Angle;
+    elsif Pitch < -Max_Angle then
+      Pitch := -Max_Angle;
+    end if;
+  end Update;
+end IMU_Filter;`,
+  },
+
+  algol60: {
+    filename: "euler_ode.alg",
+    title: "ALGOL 60 Explicit Euler Decay Integrator",
+    description:
+      "Historical ALGOL 60 block-structured numerical algorithm integrating a first-order exponential decay ODE via for-step-until iteration.",
+    viewLabel: "ALGOL 60 Block & Numerical Stepper",
+    code: `begin
+  real y, dy, dt, t;
+  integer n, i;
+  y := 1.0;
+  dt := 0.05;
+  n := 20;
+  for i := 1 step 1 until n do
+  begin
+    dy := -0.5 * y;
+    y := y + dt * dy;
+  end;
+end`,
+  },
+
+  apl: {
+    filename: "vector_stats.apl",
+    title: "APL Vector Moments & Exponential Decay Kernel",
+    description:
+      "Array-oriented APL session computing sample mean, variance, standard deviation, z-scores, and a dyadic exponential decay tradfn.",
+    viewLabel: "APL Array Reduction & Tradfn Kernel",
+    code: `⍝ APL Vector Statistics and Exponential Decay Kernel
+X ← 2.5 4.0 3.5 6.0 4.0 5.5 3.0 4.5
+N ← ⍴X
+MEAN ← (+/X) ÷ N
+DEV ← X - MEAN
+VAR ← (+/DEV ⋆ 2) ÷ N
+STD ← VAR ⋆ 0.5
+ZSCORE ← DEV ÷ STD
+MINX ← ⌊/X
+MAXX ← ⌈/X
+∇ R ← LAMBDA DECAY N0
+  DT ← 0.1
+  R ← N0 × ⋆ (-LAMBDA × DT)
+∇
+⎕ ← MEAN
+⎕ ← STD`,
+  },
+
+  ascend: {
+    filename: "flash_drum.a4c",
+    title: "ASCEND Isothermal Vapor-Liquid Flash Drum",
+    description:
+      "Equation-based chemical process model defining component mole balances, equilibrium K-value relations, and degree-of-freedom FIX specifications.",
+    viewLabel: "ASCEND Process Balance & DOF Graph",
+    code: `(* ASCEND Isothermal Flash Balance *)
+MODEL flash_drum;
+  F, V, L IS_A molar_rate;
+  z, y, x, K IS_A factor;
+  F = V + L;
+  F * z = V * y + L * x;
+  y = K * x;
+METHODS
+  METHOD specify;
+    FIX F;
+    FIX z;
+    FIX K;
+  END specify;
+END flash_drum;`,
+  },
+
+  avl: {
+    filename: "rectangular_wing.avl",
+    title: "MIT AVL Vortex-Lattice Rectangular Wing Model",
+    description:
+      "Athena Vortex Lattice aerodynamic input deck specifying reference geometry, Y-symmetry reflection, and spanwise NACA 2412 airfoil sections.",
+    viewLabel: "MIT AVL Lifting-Surface Mesh",
+    code: `Rectangular Wing
+0.15
+0 0 0.0
+12.0 1.5 8.0
+0.375 0.0 0.0
+SURFACE
+Main Wing
+8 1.0 12 -2.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 1.5 0.0
+NACA
+2412
+SECTION
+0.0 4.0 0.0 1.5 0.0
+NACA
+2412`,
+  },
+
+  blif: {
+    filename: "full_adder.blif",
+    title: "Berkeley BLIF 1-Bit Full Adder Netlist",
+    description:
+      "Gate-level Berkeley Logic Interchange Format netlist defining primary inputs/outputs and sum-of-products PLA truth tables for sum and carry-out.",
+    viewLabel: "BLIF Gate-Level PLA Network",
+    code: `# Berkeley BLIF 1-bit Full Adder
+.model full_adder
+.inputs a b cin
+.outputs sum cout
+.names a b cin sum
+100 1
+010 1
+001 1
+111 1
+.names a b cin cout
+11- 1
+1-1 1
+-11 1
+.end`,
+  },
+
+  bondgraph: {
+    filename: "motor_transducer.bg",
+    title: "Bond Graph Electromechanical DC Motor Transducer",
+    description:
+      "Multi-domain power-port bond graph coupling electrical armature resistance/inductance and mechanical inertia/damping across a gyrator transducer.",
+    viewLabel: "Bond Graph Power-Port & Causality DAE",
+    code: `SYSTEM MotorDrive
+SE Vsrc = 24.0
+R Ra = 1.5
+I La = 0.02
+GY Km = 0.65
+I Jm = 0.04
+R Bm = 0.08
+JUNCTION 1 Elec
+JUNCTION 1 Mech
+BOND Vsrc -> Elec
+BOND Elec -> Ra
+BOND Elec -> La
+BOND Elec -> Km
+BOND Km -> Mech
+BOND Mech -> Jm
+BOND Mech -> Bm
+END`,
+  },
+
+  csound: {
+    filename: "sine_synth.orc",
+    title: "Csound Envelope-Shaped Additive Sine Instrument",
+    description:
+      "Csound orchestra header and instrument definition synthesizing a trapezoidally enveloped harmonic sine voice with stereo gain control.",
+    viewLabel: "Csound Unit-Generator Signal Flow",
+    code: `; Csound Unit-Generator Orchestra
+sr = 44100
+kr = 4410
+ksmps = 10
+nchnls = 1
+
+instr 1
+  iamp = p4
+  icps = p5
+  irise = 0.05
+  idecay = 0.10
+  aenv linen iamp, irise, p3, idecay
+  asig oscil aenv, icps, 1
+  out asig
+endin`,
+  },
+
+  excellon: {
+    filename: "pcb_vias.drl",
+    title: "Excellon NC PCB Via & Mounting Hole Drill Program",
+    description:
+      "Excellon numerical-control drill file declaring imperial trailing-zero format, 15 mil via and 35 mil mounting tools, and absolute coordinate hits.",
+    viewLabel: "Excellon CNC Drill Toolpath",
+    code: `; Excellon NC Drill File
+M48
+INCH,TZ
+FMAT,2
+T01C0.015
+T02C0.035
+%
+G90
+G05
+T01
+X01250Y02500
+X01750Y02500
+T02
+X00500Y00500
+M30`,
+  },
+
+  fasta: {
+    filename: "reference_sequences.fasta",
+    title: "FASTA Multi-Record Nucleotide & Protein Alignment",
+    description:
+      "Multi-sequence FASTA file containing E. coli lacZ nucleotide coding sequence, human insulin precursor, and Aequorea victoria GFP peptide.",
+    viewLabel: "FASTA Sequence Registry & Composition",
+    code: `>NC_000913_lacZ E. coli beta-galactosidase fragment
+ATGACCATGATTACGGATTCACTGGCCGTCGTTTTACAACGTCGTGACTGGGAAAACCCT
+GGCGTTACCCAACTTAATCGCCTTGCAGCACATCCCCCTTTCGCCAGCTGGCGTAATAGC
+GAAGAGGCCCGCACCGATCGCCCTTCCCAACAGTTGCGCAGCCTGAATGGCGAATGGCGC
+>P01308_INS_HUMAN Homo sapiens insulin precursor
+MALWMRLLPLLALLALWGPDPAAAFVNQHLCGSHLVEALYLVCGERGFFYTPKTRREAED
+LQVGQVELGGGPGAGSLQPLALEGSLQKRGIVEQCCTSICSLYQLENYCN
+>P42212_GFP_AEQVI Aequorea victoria green fluorescent protein
+MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTL
+VTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDGNYKTRAEVKFEGDTLV
+NRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKVNFKIRHNIEDGSVQLAD
+HYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLEFVTAAGITHGMDELYK`,
+  },
+
+  forth: {
+    filename: "telescope_slew.fth",
+    title: "ANS Forth Telescope Azimuth Slewing Controller",
+    description:
+      "Stack-based embedded Forth control program computing proportional azimuth pointing error with rate-clamped stepper updates.",
+    viewLabel: "Forth Dictionary & Control Stack",
+    code: `\\ Forth Telescope Azimuth Slewing Controller
+1000 CONSTANT MAX-RATE
+25 CONSTANT GAIN
+VARIABLE TARGET-AZ
+VARIABLE CURR-AZ
+VARIABLE SLEW-CMD
+: ERR-AZ ( -- n ) TARGET-AZ @ CURR-AZ @ - ;
+: CLAMP-RATE ( n -- n' ) MAX-RATE MIN MAX-RATE NEGATE MAX ;
+: SLEW-STEP ( -- )
+  ERR-AZ GAIN * CLAMP-RATE
+  DUP SLEW-CMD !
+  CURR-AZ +! ;
+: INIT-MOUNT ( target current -- )
+  CURR-AZ ! TARGET-AZ ! 0 SLEW-CMD ! ;`,
+  },
+
+  gamess: {
+    filename: "water_rhf.gms",
+    title: "GAMESS-US Water RHF/6-31G(d) Energy & Geometry Deck",
+    description:
+      "Quantum chemistry input deck configuring restricted Hartree-Fock SCF, 6-31G(d) polarized basis, convergence thresholds, and C2v water coordinates.",
+    viewLabel: "GAMESS SCF Namelist & Molecular Geometry",
+    code: `! GAMESS Water RHF/6-31G(d) Input Deck
+ $CONTRL SCFTYP=RHF RUNTYP=OPTIMIZE ICHARG=0 MULT=1 $END
+ $SYSTEM TIMLIM=10 MEMORY=1000000 $END
+ $BASIS GBASIS=N31 NGAUSS=6 NDFUNC=1 $END
+ $SCF CONV=1.0E-6 MAXIT=50 $END
+ $STATPT OPTTOL=0.0001 NSTEP=30 $END
+ $DATA
+Water molecule C2v geometry optimization
+CNV 2
+
+O  8.0  0.00000  0.00000  0.11730
+H  1.0  0.00000  0.75720 -0.46920
+ $END`,
+  },
+
+  gasp4: {
+    filename: "soaking_pit.gasp",
+    title: "GASP IV Combined Continuous-Discrete Soaking Pit",
+    description:
+      "Combined continuous thermal heating ODE (SS/DD state equations) coupled with threshold state-event detection (SCOND) triggering discrete ingot events.",
+    viewLabel: "GASP IV Continuous-Discrete Event Hybrid",
+    code: `! GASP IV COMBINED CONTINUOUS/DISCRETE MODEL
+      SUBROUTINE STATE
+      PARAM TA = 1800.0, KHEAT = 0.08
+      SS(1) = 400.0
+      DD(1) = KHEAT * (TA - SS(1))
+      RETURN
+      END
+      SUBROUTINE SCOND
+      IF (SS(1) .GE. 1650.0) CALL EVNTS(1)
+      RETURN
+      END
+      FIN`,
+  },
+
+  hpgl: {
+    filename: "bode_grid.hpgl",
+    title: "HP-GL Bode Magnitude Grid & Frequency Plot",
+    description:
+      "Hewlett-Packard Graphics Language vector plotter stream configuring velocity, isotropic scaling, coordinate axes, gain rolloff trace, and labels.",
+    viewLabel: "HP-GL Vector Plotter Path",
+    code: `IN;
+VS10;
+SP1;
+IP0,0,10000,7500;
+SC0,100,-60,20;
+PU0,0;
+PD100,0;
+PU0,-60;
+PD0,20;
+SP2;
+PU0,0;
+PD20,0,40,-6,60,-18,80,-34,100,-52;
+PU10,12;
+LBGAIN (dB);
+SP0;
+PG;`,
+  },
+
+  idl: {
+    filename: "planck_spectrum.pro",
+    title: "IDL Planck Blackbody & Spectral NDVI Analysis",
+    description:
+      "Interactive Data Language procedure and array function computing spectral blackbody radiance and normalized difference vegetation index.",
+    viewLabel: "IDL Scientific Array Procedure",
+    code: `; IDL Planck Blackbody Curve and NDVI Helper
+PRO planck_spectrum, temp, lambda_um, rad
+  h = 6.626e-34
+  c = 2.998e8
+  k = 1.381e-23
+  wl = lambda_um * 1.0e-6
+  rad = (2.0 * h * c^2) / (wl^5 * (EXP((h * c) / (wl * k * temp)) - 1.0))
+END
+
+FUNCTION compute_ndvi, red, nir
+  denom = nir + red
+  eps = 1.0e-6
+  ndvi = (nir - red) / (denom + eps)
+  RETURN, ndvi
+END`,
+  },
+
+  "lef-def": {
+    filename: "inv_cell.lef",
+    title: "Cadence LEF Standard-Cell Inverter Macro",
+    description:
+      "Library Exchange Format physical abstract defining micron database units, metal1 routing pitch/width, and INVX1 core macro pin directions.",
+    viewLabel: "Cadence LEF Physical Macro Abstract",
+    code: `# Cadence LEF Standard Cell
+VERSION 5.8 ;
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+LAYER metal1
+  TYPE ROUTING ;
+  WIDTH 0.14 ;
+  PITCH 0.28 ;
+END metal1
+MACRO INVX1
+  CLASS CORE ;
+  SIZE 0.56 BY 2.80 ;
+  PIN A
+    DIRECTION INPUT ;
+  END A
+  PIN Y
+    DIRECTION OUTPUT ;
+  END Y
+END INVX1
+END LIBRARY`,
+  },
+
+  lisp: {
+    filename: "horner_poly.lisp",
+    title: "Common Lisp Horner Polynomial & Symbolic Evaluator",
+    description:
+      "S-expression functional module combining global polynomial coefficients, Horner's method, conditional recursion, and local LET bindings.",
+    viewLabel: "Lisp S-Expression AST & Call Graph",
+    code: `; LISP Horner Polynomial and Recursive Evaluator
+(SETQ A0 1.5)
+(SETQ A1 -2.0)
+(SETQ A2 0.75)
+
+(DEFUN EVAL-POLY (X)
+  (+ A0 (* X (+ A1 (* X A2)))))
+
+(DEFUN FACTORIAL (N)
+  (COND
+    ((<= N 1) 1)
+    (T (* N (FACTORIAL (- N 1))))))
+
+(DEFUN SCALED-POLY (X SCALE)
+  (LET ((VAL (EVAL-POLY X)))
+    (* SCALE VAL)))`,
+  },
+
+  matlab: {
+    filename: "pid_step.m",
+    title: "MATLAB / Octave Closed-Loop PI Step Response",
+    description:
+      "Classic matrix-oriented control script simulating discrete-time proportional-integral closed-loop tracking with saturation clamping.",
+    viewLabel: "MATLAB Control Loop & State Update",
+    code: `% Classic Control System PI Step Script
+wn = 4.0;
+zeta = 0.5;
+kp = 1.8;
+ki = 0.45;
+dt = 0.01;
+y = 0.0;
+e_int = 0.0;
+ref = 1.0;
+for k = 1:100
+  err = ref - y;
+  e_int = e_int + err * dt;
+  u = kp * err + ki * e_int;
+  y = y + dt * (u - 0.2 * y);
+end`,
+  },
+
+  mimic: {
+    filename: "vanderpol.mim",
+    title: "MIMIC Van der Pol Nonlinear Oscillator",
+    description:
+      "Continuous-system MIMIC analog-computer simulation deck defining constants, initial parameters, arithmetic blocks, integrators, and plot outputs.",
+    viewLabel: "MIMIC Analog Integrator Block Diagram",
+    code: `* MIMIC VAN DER POL OSCILLATOR
+  CON(MU, 1.5)
+  PAR(X0, 2.0, Y0, 0.0)
+  DX    X     Y
+  DY1   MPY   X, X
+  DY2   SUB   1.0, DY1
+  DY3   MPY   MU, DY2
+  DY4   MPY   DY3, Y
+  DY    SUB   DY4, X
+  X     INT   DX, X0
+  Y     INT   DY, Y0
+  FIN(T, 20.0)
+  OUT(T, X, Y)
+  END`,
+  },
+
+  omola: {
+    filename: "dc_motor.omo",
+    title: "OMOLA Object-Oriented DC Motor Model",
+    description:
+      "Lund University OMOLA class definition combining electrical armature and mechanical rotor differential equations with typed input terminals.",
+    viewLabel: "OMOLA Class & Acausal Equation Graph",
+    code: `% OMOLA Object-Oriented DC Motor Model
+DCMotor ISA Model;
+  PARAMETER R = 1.2;
+  PARAMETER L = 0.05;
+  PARAMETER Kt = 0.8;
+  PARAMETER J = 0.02;
+  PARAMETER B = 0.01;
+  TERMINAL Vin ISA Input;
+  VARIABLE i, omega, torque;
+  EQUATION
+    L * i' = Vin - R * i - Kt * omega;
+    torque = Kt * i;
+    J * omega' = torque - B * omega;
+END DCMotor;`,
+  },
+
+  origen: {
+    filename: "u235_burnup.ori",
+    title: "ORNL ORIGEN PWR U-235 Burnup & 10-Year Decay Deck",
+    description:
+      "Nuclear isotope generation and depletion card deck tracking uranium/plutonium ZAI nuclide inventories across 300-day irradiation and 3650-day cooling.",
+    viewLabel: "ORIGEN Nuclide Depletion & Decay Chain",
+    code: `* ORNL ORIGEN PWR U-235 Burnup and 10-Year Decay Deck
+TIT  U-235 PWR Burnup and 10-Year Decay
+BAS  1.0 Metric Ton Initial Heavy Metal
+LIB  0 1 2 3 204 205 206 0 1 0
+INP  1 1 0 0 1 1
+922340 310.0
+922350 35000.0
+922360 120.0
+922380 964570.0
+IRP  300.0 37.5 1 2 4 2
+DEC  3650.0 2 3 4 2
+OUT  3 1 0 0
+END`,
+  },
+
+  palasm: {
+    filename: "pal16l8_decoder.pal",
+    title: "PALASM2 PAL16L8 Memory & Peripheral Address Decoder",
+    description:
+      "Programmable Array Logic pinout and active-low Boolean decode equations generating chip-select strobes for RAM, ROM, UART, and ADC peripherals.",
+    viewLabel: "PALASM2 PAL16L8 Fuse & Equation Map",
+    code: `; PALASM2 Address Decoder for PAL16L8
+MODULE
+DECODER
+DEVICE
+PAL16L8
+A15
+PIN
+1
+;
+A14
+PIN
+2
+;
+A13
+PIN
+3
+;
+A12
+PIN
+4
+;
+MREQ
+PIN
+5
+;
+IORQ
+PIN
+6
+;
+CS_RAM_N
+PIN
+19
+;
+CS_ROM_N
+PIN
+18
+;
+CS_UART_N
+PIN
+17
+;
+CS_ADC_N
+PIN
+16
+;
+EQUATIONS
+CS_RAM_N
+=
+A15
+*
+/
+A14
+*
+MREQ
+;
+CS_ROM_N
+=
+/
+A15
+*
+/
+A14
+*
+/
+A13
+*
+MREQ
+;
+CS_UART_N
+=
+/
+A15
+*
+A14
+*
+/
+A12
+*
+IORQ
+;
+CS_ADC_N
+=
+/
+A15
+*
+A14
+*
+A12
+*
+IORQ
+;
+END`,
+  },
+
+  pds3: {
+    filename: "viking_image.lbl",
+    title: "NASA PDS3 Viking Orbiter ODL Image Label",
+    description:
+      "Planetary Data System v3 Object Description Language metadata label recording spacecraft geometry, exposure units, and IMAGE raster dimensions.",
+    viewLabel: "NASA PDS3 ODL Object Hierarchy",
+    code: `PDS_VERSION_ID = PDS3
+RECORD_TYPE = FIXED_LENGTH
+RECORD_BYTES = 1204
+TARGET_NAME = MARS
+SPACECRAFT_NAME = VIKING_ORBITER_1
+SLANT_DISTANCE = 1850.5 <KM>
+EXPOSURE_DURATION = 0.045 <S>
+OBJECT = IMAGE
+  LINES = 1056
+  LINE_SAMPLES = 1204
+  SAMPLE_BITS = 8
+END_OBJECT = IMAGE
+END`,
+  },
+
+  plankalkul: {
+    filename: "numeric_plans.pk",
+    title: "Konrad Zuse Plankalkül Max & Factorial Plans",
+    description:
+      "Linearized Plankalkül specification defining 16-bit signed integer plans with guarded conditional branches and bounded W-loop iteration.",
+    viewLabel: "Plankalkül Plan & Guarded Control Graph",
+    code: `# Konrad Zuse Plankalkul (linearized)
+P1 max2(V0[:S1.16], V1[:S1.16]) => R0[:S1.16]
+  W
+  (V0 > V1) -> V0 => R0
+  (V0 <= V1) -> V1 => R0
+Fin
+
+P2 factorial(V0[:S1.16]) => R0[:S1.16]
+  1 => Z0
+  1 => Z1
+  W(V0) [ Z0 * Z1 => Z0; Z1 + 1 => Z1 ]
+  Z0 => R0
+Fin`,
+  },
+
+  sap: {
+    filename: "cantilever_beam.s2k",
+    title: "SAP2000 Structural Cantilever Beam Deck",
+    description:
+      "Tabular SAP2000 text input model specifying units, joint coordinates, frame connectivity, and isotropic steel elastic properties.",
+    viewLabel: "SAP2000 Structural Table & Frame Graph",
+    code: `$ SAP2000 Text Input Model
+TABLE:  "PROGRAM CONTROL"
+   ProgramName=SAP2000   CurrUnits="KN, m, C"
+
+TABLE:  "JOINT COORDINATES"
+   Joint=1   XorR=0   Y=0   Z=0
+   Joint=2   XorR=5   Y=0   Z=0
+
+TABLE:  "CONNECTIVITY - FRAME"
+   Frame=1   JointI=1   JointJ=2
+
+TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+   Material=STEEL   E1=2.0E8   U12=0.3
+END TABLE DATA`,
+  },
+
+  scpi: {
+    filename: "dmm_iv_sweep.scpi",
+    title: "SCPI Automated Bench Power & DMM Sweep",
+    description:
+      "IEEE 488.2 Standard Commands for Programmable Instruments sequence resetting the instrument, sourcing current-limited DC voltage, and querying measurements.",
+    viewLabel: "SCPI Instrument Command Sequence",
+    code: `# SCPI Automated Bench IV Characterization Sequence
+*RST
+*CLS
+*IDN?
+:SOURce:VOLTage 5.0
+:SOURce:CURRent:LIMit 0.5
+:OUTPut ON
+:CONFigure:VOLTage:DC 10, 0.001
+:TRIGger:SOURce IMMediate
+:MEASure:VOLTage:DC?
+:MEASure:CURRent:DC?
+:OUTPut OFF
+*OPC?`,
+  },
+
+  sdf: {
+    filename: "dff_timing.sdf3",
+    title: "IEEE 1497 Standard Delay Format DFF Timing",
+    description:
+      "Gate-level Standard Delay Format timing annotation encoding min:typ:max IOPATH propagation delays and posedge SETUP/HOLD timing checks.",
+    viewLabel: "IEEE 1497 SDF Timing & Check Graph",
+    code: `(DELAYFILE
+  (SDFVERSION "3.0")
+  (DESIGN "regfile")
+  (TIMESCALE 1ps)
+  (CELL
+    (CELLTYPE "DFFPOSX1")
+    (INSTANCE u_reg0)
+    (DELAY
+      (ABSOLUTE
+        (IOPATH CLK Q (110:140:180) (120:150:190))
+      )
+    )
+    (TIMINGCHECK
+      (SETUP D (posedge CLK) (45:55:70))
+      (HOLD D (posedge CLK) (15:20:30))
+    )
+  )
+)`,
+  },
+
+  simula67: {
+    filename: "mm1_queue.sim67",
+    title: "SIMULA 67 M/M/1 Discrete-Event Process Queue",
+    description:
+      "Historical object-oriented discrete-event simulation declaring a PROCESS CLASS Customer coroutine, arrival/service rates, and event scheduling.",
+    viewLabel: "SIMULA 67 Process & Event Timeline",
+    code: `SIMULATION BEGIN
+  ! M/M/1 Discrete-Event Queue in SIMULA 67;
+  REAL arrival_rate, service_rate, util;
+  INTEGER queue_len;
+  arrival_rate := 0.8;
+  service_rate := 1.0;
+  util := arrival_rate / service_rate;
+  PROCESS CLASS Customer;
+  BEGIN
+    HOLD(1.25);
+  END;
+  ACTIVATE NEW Customer AT 0.0;
+  HOLD(100.0);
+END;`,
+  },
+
+  "spice-kernels": {
+    filename: "spacecraft_bus.tf",
+    title: "NAIF SPICE Spacecraft Bus Frame Kernel",
+    description:
+      "NASA/JPL SPICE text frame kernel defining spacecraft body frame IDs, fixed-offset class-4 Euler orientation angles, and parent center bindings.",
+    viewLabel: "SPICE Frame Tree & Orientation Kernel",
+    code: `KPL/FK
+Spacecraft Bus and Star-Tracker Frame Kernel
+\\begindata
+FRAME_SC_BUS = -100001
+FRAME_-100001_NAME = 'SC_BUS'
+FRAME_-100001_CLASS = 4
+FRAME_-100001_CLASS_ID = -100001
+FRAME_-100001_CENTER = -100
+TKFRAME_-100001_SPEC = 'ANGLES'
+TKFRAME_-100001_RELATIVE = 'J2000'
+TKFRAME_-100001_ANGLES = ( 0.0 0.0 0.0 )
+TKFRAME_-100001_AXES = ( 1 2 3 )
+TKFRAME_-100001_UNITS = 'DEGREES'
+\\begintext`,
+  },
+
+  strudl: {
+    filename: "portal_frame.strudl",
+    title: "ICES STRUDL 2D Steel Portal Frame Analysis",
+    description:
+      "MIT Structural Design Language deck declaring joint support restraints, member incidences, Young's modulus, lateral wind load, and stiffness solve.",
+    viewLabel: "ICES STRUDL Frame Topology & Loads",
+    code: `STRUDL 'PORTAL' '2D STEEL PORTAL FRAME'
+UNITS KIPS FEET
+TYPE PLANE FRAME
+JOINT COORDINATES
+  1 0.0 0.0 SUPPORT
+  2 0.0 12.0
+  3 20.0 12.0
+  4 20.0 0.0 SUPPORT
+MEMBER INCIDENCES
+  1 1 2
+  2 2 3
+  3 3 4
+CONSTANTS
+  E 29000.0 ALL
+LOADING 1 'WIND LOAD'
+  JOINT LOADS
+    2 FORCE X 10.0
+STIFFNESS ANALYSIS
+LIST DISPLACEMENTS FORCES
+FINISH`,
+  },
+
+  tle: {
+    filename: "leo_constellation.tle",
+    title: "NORAD 3LE Low-Earth-Orbit Ephemeris Catalog",
+    description:
+      "Fixed-column Three-Line Element catalog with valid modulo-10 checksums for ISS (Zarya), NOAA 19, Hubble Space Telescope, and Terra.",
+    viewLabel: "NORAD TLE Orbital Elements & Checksums",
+    code: `# NORAD Three-Line Element Catalog (Verified Mod-10 Checksums)
+ISS (ZARYA)
+1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9009
+2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537
+NOAA 19
+1 33591U 09005A   24001.42100000  .00000112  00000-0  86420-4 0  9997
+2 33591  99.1850  42.3100 0014200 215.4000 144.6000 14.12450000765431
+HST
+1 20580U 90037B   24001.52000000  .00004510  00000-0  21850-3 0  9997
+2 20580  28.4698  95.1234 0002850 112.4500 247.6500 15.09120000123453
+TERRA
+1 25994U 99068A   24001.48500000  .00000215  00000-0  58420-4 0  9996
+2 25994  98.2105  75.8820 0001250  90.1200 269.9900 14.57110000234560`,
+  },
+
+  vtk: {
+    filename: "quad_plate.vtk",
+    title: "VTK Legacy ASCII Polydata Thermal Plate",
+    description:
+      "Visualization Toolkit legacy ASCII mesh encoding 4 spatial vertices, a quadrilateral cell polygon, and nodal scalar temperature field values.",
+    viewLabel: "VTK Polydata Mesh & Scalar Field",
+    code: `# vtk DataFile Version 3.0
+2D Quad Plate Mesh
+ASCII
+DATASET POLYDATA
+POINTS 4 float
+0.0 0.0 0.0
+1.0 0.0 0.0
+1.0 1.0 0.0
+0.0 1.0 0.0
+POLYGONS 1 5
+4 0 1 2 3
+POINT_DATA 4
+SCALARS temperature float 1
+LOOKUP_TABLE default
+300.0 310.0 320.0 305.0`,
+  },
+
+  zemax: {
+    filename: "biconvex_singlet.zmx",
+    title: "Zemax ZMX Biconvex N-BK7 Singlet Lens",
+    description:
+      "Sequential optical prescription defining entrance pupil diameter, d-line wavelength, surface curvatures, thicknesses, and Schott N-BK7 glass.",
+    viewLabel: "Zemax Sequential Optical Ray Trace",
+    code: `! Zemax Lens Prescription
+VERS 190513
+NAME Biconvex Singlet f=100mm
+UNIT MM X W UM
+ENPD 25.0
+WAVM 1 0.58756 1.0
+SURF 0
+  TYPE STANDARD
+  CURV 0.0
+  DISZ INFINITY
+SURF 1
+  TYPE STANDARD
+  CURV 0.01
+  DISZ 6.0
+  GLAS N-BK7
+  DIAM 15.0
+SURF 2
+  TYPE STANDARD
+  CURV -0.01
+  DISZ 98.0
+  DIAM 15.0
+SURF 3
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 0.0`,
+  },
+
+  annisql: {
+    filename: "syntax_relations.aql",
+    title: "ANNIS Query Language Multilevel Corpus Suite",
+    description:
+      "Multi-query ANNIS AQL corpus suite matching constituent dominance (>), token precedence (.), span inclusion (_i_), and labeled dependency edges.",
+    viewLabel: "ANNIS AQL Multilevel Span Graph",
+    code: `// Multilevel ANNIS Query Language Corpus Suite
+// 1. NP dominating a noun token aligned with preceding determiner
+cat="NP" & tok="fox", pos=/NN.*/ & pos="DET" & #1 > #2 & #3 . #2 & #1 _i_ #2;
+
+// 2. Transitive dominance inside a verbal phrase with direct object edge
+cat="VP" & pos=/VB.*/ & pos=/NN.*/ & #1 >* #2 & #2 ->dep[func="obj"] #3;
+
+// 3. Direct sequence of adjective followed by plural noun
+pos="JJ" & pos="NNS" & #1 .1 #2;
+
+// 4. Sentence span containing a prepositional phrase and proper noun
+cat="S" & cat="PP" & pos="NNP" & #1 > #2 & #2 _i_ #3;`,
+  },
+
+  cqp: {
+    filename: "noun_phrases.cqp",
+    title: "CQP Token-Sequence & Structural Corpus Queries",
+    description:
+      "Corpus Query Processor query collection using POS regex constraints, boolean negation, bounded quantifiers, named captures, and within-sentence scope.",
+    viewLabel: "CQP Token Automaton & Structural Filter",
+    code: `# Corpus Query Processor (CQP) Query Suite
+# 1. Noun phrase with optional determiner and up to three adjectives
+det:[pos="DET"]? adj:[pos="ADJ"]{0,3} head:[pos="NOUN|PROPN" & !word="thing"] within s;
+
+# 2. Passive auxiliary construction followed by past participle
+[lemma="be" & pos="AUX"] [pos="ADV"]* [pos="VERB" & tag="VBN"] within s;
+
+# 3. Coordinated proper nouns inside a paragraph
+n1:[pos="PROPN"] [word="and|or"] n2:[pos="PROPN"] within p;
+
+# 4. Prepositional time expression excluding digits
+[pos="ADP"] [pos="DET"]? [word="[A-Za-z]+" & pos="NOUN"] within s;`,
+  },
+
+  "harris-matrix": {
+    filename: "urban_trench.hm",
+    title: "Harris Matrix Archaeological Stratigraphy DAG",
+    description:
+      "Stratigraphic matrix for Trench A encoding deposits, fills, cuts, masonry structures, EDTF chronology bounds, and above/cuts/equal relations.",
+    viewLabel: "Harris Matrix Stratigraphic Sequence DAG",
+    code: `matrix Trench_A {
+  unit 101 {
+    type: deposit;
+    period: "Modern Topsoil";
+    edtf: "1900/1950";
+    above: 102, 104;
+  }
+
+  unit 102 {
+    type: fill;
+    period: "Late Medieval";
+    edtf: "1450";
+    above: 103;
+  }
+
+  unit 103 {
+    type: cut;
+    period: "Late Medieval";
+    edtf: "1420/1440";
+    cuts: 104;
+  }
+
+  unit 104 {
+    type: structure;
+    period: "Roman Imperial";
+    edtf: "0100/0250";
+    equal: 105;
+  }
+
+  unit 105 {
+    type: structure;
+    period: "Roman Imperial";
+    edtf: "0150/0220";
+  }
+}`,
+  },
+
+  citygml: {
+    filename: "historic_rotunda.citygml",
+    title: "OGC CityGML 2.0 Heritage Rotunda LoD2 Model",
+    description:
+      "Semantic 3D HBIM building model encoding construction year, measured height, and closed GML CompositeSurface polygon rings for CAD projection.",
+    viewLabel: "CityGML LoD2 Semantic 3D CAD Graph",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<CityModel xmlns="http://www.opengis.net/citygml/2.0"
+           xmlns:bldg="http://www.opengis.net/citygml/building/2.0"
+           xmlns:gml="http://www.opengis.net/gml">
+  <gml:name>Historic Rotunda HBIM Precinct</gml:name>
+  <cityObjectMember>
+    <bldg:Building gml:id="BLDG_ROTUNDA_01">
+      <gml:name>Classical Rotunda</gml:name>
+      <bldg:yearOfConstruction>125</bldg:yearOfConstruction>
+      <bldg:measuredHeight uom="m">43.3</bldg:measuredHeight>
+      <bldg:lod2Solid>
+        <gml:Solid>
+          <gml:exterior>
+            <gml:CompositeSurface>
+              <gml:surfaceMember>
+                <gml:Polygon gml:id="POLY_FLOOR">
+                  <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="3">0 0 0 20 0 0 20 20 0 0 20 0 0 0 0</gml:posList>
+                    </gml:LinearRing>
+                  </gml:exterior>
+                </gml:Polygon>
+              </gml:surfaceMember>
+              <gml:surfaceMember>
+                <gml:Polygon gml:id="POLY_DRUM_NORTH">
+                  <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="3">0 20 0 20 20 0 20 20 43.3 0 20 43.3 0 20 0</gml:posList>
+                    </gml:LinearRing>
+                  </gml:exterior>
+                </gml:Polygon>
+              </gml:surfaceMember>
+            </gml:CompositeSurface>
+          </gml:exterior>
+        </gml:Solid>
+      </bldg:lod2Solid>
+    </bldg:Building>
+  </cityObjectMember>
+</CityModel>`,
+  },
+
+  abc: {
+    filename: "cooleys_reel.abc",
+    title: "ABC Music Notation Cooley's Reel (A & B Parts)",
+    description:
+      "Traditional Irish reel in E Dorian encoded in ABC notation with pickup bar, ornamentation, chord symbols, and exact 4/4 rational barline duration checks.",
+    viewLabel: "ABC Rational Meter & Barline Balance",
+    code: `% Cooley's Reel in E Dorian (M:4/4, L:1/8)
+X:1
+T:Cooley's Reel
+C:Joe Cooley
+R:reel
+M:4/4
+L:1/8
+Q:1/4=120
+K:Edor
+|:D2|"Em"EB{c}BA B2 EB|~B2 AB dBAG|"D"FDAD BDAD|FDAD dAFD|
+"Em"EBBA B2 EB|B2 AB defg|"D"afec dBAF|"Em"[EG]2 F2 E4:|
+|:"Em"eB (3BBB eBgf|eB (3BBB gedB|"D"A2 FA DAFA|A2 FA defg|
+"Em"eB (3BBB eBgf|eB (3BBB defg|"D"afec dBAF|"Em"[EG]2 F2 E4:|`,
+  },
+
+  humdrum: {
+    filename: "chorale_sample.krn",
+    title: "Humdrum **kern Two-Spine Chorale Counterpoint",
+    description:
+      "Symbolic **kern score with parallel bass and soprano spines, clef/key/meter tandem interpretations, barlines, and voice-leading intervals.",
+    viewLabel: "Humdrum **kern Spine & Counterpoint Graph",
+    code: `!! COM: Bach, Johann Sebastian
+!! OTL: Chorale Fragment in C Major
+**kern\t**kern
+*clefF4\t*clefG2
+*k[]\t*k[]
+*M4/4\t*M4/4
+=1\t=1
+4C\t4e
+4D\t4f#
+4E\t4g
+4F\t4a
+=2\t=2
+2G\t2b
+2C\t2cc
+==\t==
+*-\t*-`,
+  },
+
+  lilypond: {
+    filename: "bwv_minuet.ly",
+    title: "GNU LilyPond Chorale Engraving in G Major",
+    description:
+      "LilyPond music engraving source declaring header metadata, treble clef, G major key signature, 4/4 meter, relative octaves, and bar-check validation.",
+    viewLabel: "LilyPond Rational Bar-Check & Engraving",
+    code: `\\version "2.24.0"
+
+\\header {
+  title = "Chorale Fragment"
+  composer = "J. S. Bach"
+  tagline = ##f
+}
+
+\\score {
+  \\new Staff {
+    \\clef treble
+    \\key g \\major
+    \\time 4/4
+    \\relative c' {
+      d4 g8 a b4 c |
+      d2 g,4 r |
+      <b d g>2 fis''8. e16 d4 |
+    }
+  }
+  \\layout { }
+}`,
+  },
+
+  musicxml: {
+    filename: "simple_chorale.musicxml",
+    title: "MusicXML 4.0 Partwise Score & Measure Timing",
+    description:
+      "Standard MusicXML partwise score declaring divisions, 4/4 time signature, G clef, harmonic chord voicing, and exact rational beat sum.",
+    viewLabel: "MusicXML Measure & Rational Beat Graph",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Melody</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>2</duration>
+      </note>
+      <note>
+        <rest/>
+        <duration>4</duration>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`,
+  },
+
+  cldf: {
+    filename: "wordlist.cldf.json",
+    title: "CLDF Frictionless Polynesian Wordlist Schema",
+    description:
+      "Cross-Linguistic Data Format JSON-LD descriptor linking FormTable, LanguageTable, and ParameterTable via typed Frictionless foreign keys.",
+    viewLabel: "CLDF Frictionless Table & Foreign-Key Graph",
+    code: `{
+  "@context": ["http://www.w3.org/ns/csvw", { "@language": "en" }],
+  "dc:conformsTo": "http://cldf.clld.org/v1.0/terms.rdf#Wordlist",
+  "dc:title": "Polynesian Basic Vocabulary Sample",
+  "tables": [
+    {
+      "url": "forms.csv",
+      "dc:conformsTo": "http://cldf.clld.org/v1.0/terms.rdf#FormTable",
+      "tableSchema": {
+        "columns": [
+          { "name": "ID", "datatype": "string", "propertyUrl": "http://cldf.clld.org/v1.0/terms.rdf#id" },
+          { "name": "Language_ID", "datatype": "string", "propertyUrl": "http://cldf.clld.org/v1.0/terms.rdf#languageReference" },
+          { "name": "Parameter_ID", "datatype": "string", "propertyUrl": "http://cldf.clld.org/v1.0/terms.rdf#parameterReference" },
+          { "name": "Form", "datatype": "string", "propertyUrl": "http://cldf.clld.org/v1.0/terms.rdf#form" }
+        ],
+        "primaryKey": ["ID"],
+        "foreignKeys": [
+          { "columnReference": "Language_ID", "reference": { "resource": "languages.csv", "columnReference": "ID" } },
+          { "columnReference": "Parameter_ID", "reference": { "resource": "parameters.csv", "columnReference": "ID" } }
+        ]
+      }
+    },
+    {
+      "url": "languages.csv",
+      "dc:conformsTo": "http://cldf.clld.org/v1.0/terms.rdf#LanguageTable",
+      "tableSchema": {
+        "columns": [{ "name": "ID", "datatype": "string" }, { "name": "Name", "datatype": "string" }, { "name": "Glottocode", "datatype": "string" }],
+        "primaryKey": ["ID"]
+      }
+    },
+    {
+      "url": "parameters.csv",
+      "dc:conformsTo": "http://cldf.clld.org/v1.0/terms.rdf#ParameterTable",
+      "tableSchema": {
+        "columns": [{ "name": "ID", "datatype": "string" }, { "name": "Name", "datatype": "string" }, { "name": "Concepticon_ID", "datatype": "string" }],
+        "primaryKey": ["ID"]
+      }
+    }
+  ]
+}`,
+  },
+
+  elan: {
+    filename: "sample_dialogue.eaf",
+    title: "ELAN EAF Time-Aligned Multimodal Dialogue",
+    description:
+      "ELAN 3.0 XML annotation linking millisecond TIME_ORDER slots with alignable utterance tiers and symbolically associated English glosses.",
+    viewLabel: "ELAN Time-Aligned Tier & Gloss Hierarchy",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="Linguist" DATE="2026-01-15T10:30:00+00:00" FORMAT="3.0" VERSION="3.0">
+  <HEADER MEDIA_FILE="" TIME_UNITS="milliseconds">
+    <MEDIA_DESCRIPTOR MEDIA_URL="file:///corpus/dialogue01.wav" MIME_TYPE="audio/x-wav"/>
+    <PROPERTY NAME="lastUsedAnnotationId">a4</PROPERTY>
+  </HEADER>
+  <TIME_ORDER>
+    <TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/>
+    <TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="1250"/>
+    <TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="1400"/>
+    <TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="2850"/>
+  </TIME_ORDER>
+  <TIER LINGUISTIC_TYPE_REF="utterance-lt" PARTICIPANT="Speaker A" TIER_ID="A_Utterance">
+    <ANNOTATION>
+      <ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts2">
+        <ANNOTATION_VALUE>Kedu ka i mere?</ANNOTATION_VALUE>
+      </ALIGNABLE_ANNOTATION>
+    </ANNOTATION>
+    <ANNOTATION>
+      <ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts4">
+        <ANNOTATION_VALUE>O di mma.</ANNOTATION_VALUE>
+      </ALIGNABLE_ANNOTATION>
+    </ANNOTATION>
+  </TIER>
+  <TIER LINGUISTIC_TYPE_REF="gloss-lt" PARENT_REF="A_Utterance" PARTICIPANT="Speaker A" TIER_ID="A_Gloss">
+    <ANNOTATION>
+      <REF_ANNOTATION ANNOTATION_ID="a3" ANNOTATION_REF="a1">
+        <ANNOTATION_VALUE>How are you doing?</ANNOTATION_VALUE>
+      </REF_ANNOTATION>
+    </ANNOTATION>
+    <ANNOTATION>
+      <REF_ANNOTATION ANNOTATION_ID="a4" ANNOTATION_REF="a2">
+        <ANNOTATION_VALUE>It is good.</ANNOTATION_VALUE>
+      </REF_ANNOTATION>
+    </ANNOTATION>
+  </TIER>
+  <LINGUISTIC_TYPE GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="utterance-lt" TIME_ALIGNABLE="true"/>
+  <LINGUISTIC_TYPE CONSTRAINTS="Symbolic_Association" GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="gloss-lt" TIME_ALIGNABLE="false"/>
+</ANNOTATION_DOCUMENT>`,
+  },
+
+  textgrid: {
+    filename: "utterance.textgrid",
+    title: "Praat TextGrid Phonetic Interval & Event Tiers",
+    description:
+      "Praat ooTextFile TextGrid partitioning a 1.85-second acoustic utterance into contiguous word intervals and prosodic point-tier markers.",
+    viewLabel: "Praat TextGrid Interval & Point Timeline",
+    code: `File type = "ooTextFile"
+Object class = "TextGrid"
+
+xmin = 0
+xmax = 1.85
+tiers? <exists>
+size = 2
+item []:
+    item [1]:
+        class = "IntervalTier"
+        name = "words"
+        xmin = 0
+        xmax = 1.85
+        intervals: size = 3
+        intervals [1]:
+            xmin = 0
+            xmax = 0.65
+            text = "hello"
+        intervals [2]:
+            xmin = 0.65
+            xmax = 1.25
+            text = "phonetic"
+        intervals [3]:
+            xmin = 1.25
+            xmax = 1.85
+            text = "world"
+    item [2]:
+        class = "TextTier"
+        name = "events"
+        xmin = 0
+        xmax = 1.85
+        points: size = 2
+        points [1]:
+            number = 0.35
+            mark = "stress"
+        points [2]:
+            number = 1.40
+            mark = "release"`,
+  },
+
+  ontolex: {
+    filename: "english_lexicon.ontolex",
+    title: "OntoLex-Lemon Computational Lexicon & Senses",
+    description:
+      "W3C OntoLex-Lemon lexicon linking canonical and inflected forms to polysemous lexical senses and DBpedia ontological references.",
+    viewLabel: "OntoLex-Lemon Lexical-Ontology Graph",
+    code: `// Sample W3C OntoLex-Lemon / TEI Lex-0 computational lexicon
+prefix dbp: <http://dbpedia.org/resource/>;
+prefix lexinfo: <http://www.lexinfo.net/ontology/3.0/lexinfo#>;
+
+lexicon en_lex {
+  language: "en-US";
+}
+
+entry dog_n {
+  lexicon: en_lex;
+  pos: "noun";
+  canonical: "dog"@en-US;
+  form "dogs"@en-US;
+  sense dog_animal {
+    evokes: dbp:Dog;
+    definition: "A domesticated carnivorous mammal of the family Canidae.";
+    reference: <http://dbpedia.org/resource/Dog>;
+  }
+  sense dog_follow {
+    evokes: dbp:Pursuit;
+    definition: "To follow closely and persistently.";
+    reference: <http://example.org/concepts/Follow>;
+    relatedSense: dog_animal;
+  }
+}`,
+  },
+
+  lmnl: {
+    filename: "overlapping_sonnet.lmnl",
+    title: "LMNL Overlapping Verse & Syntactic Ranges",
+    description:
+      "Layered Markup and Annotation Language encoding non-hierarchical overlapping verse lines, syntactic sentences, page milestones, and inline annotations.",
+    viewLabel: "LMNL Overlapping Span & Annotation Graph",
+    code: `[!-- Overlapping verse lines, syntactic sentences, and page milestones in LMNL --]
+[sonnet [author}William Shakespeare{author] [n}18{n]}
+[pb [n}1r{n]]
+[lg [n}1{n]}
+[l [n}1{n]}[s}Shall I compare thee to a summer's day?{l][lb]
+[l [n}2{n]}Thou art more lovely and more temperate:{s]{l][lb]
+[l [n}3{n]}[s}Rough winds do shake the darling buds of May,{l][lb]
+[l [n}4{n]}And summer's lease hath all too short a date.{s]{l]
+{lg]
+[lg [n}2{n]}
+[l [n}5{n]}[q [who}speaker{who]}Sometime too hot the eye of heaven shines,{l][lb]
+[l [n}6{n]}And often is his gold complexion dimm'd.{q]{l]
+{lg]
+{sonnet]`,
+  },
+
+  tagml: {
+    filename: "overlapping_sonnet.tagml",
+    title: "TAGML Multi-Layer Overlapping Text-As-Graph",
+    description:
+      "Text-As-Graph markup encoding concurrent verse, syntactic, and speech layers across overlapping line boundaries with milestone layout markers.",
+    viewLabel: "TAGML Multi-Layer Graph & Standoff Spans",
+    code: `[! Overlapping syntactic, metrical, and layout layers in TAGML !]
+[text+doc,verse @id="doc-1">
+[pb+layout n="1r"|]
+[lg+verse type="sonnet" @id="lg-1">
+[l+verse n="1">[s+syntax>Shall I compare thee <l]
+[lb+layout|]
+[l+verse n="2">to a summer's day?<s]<l]
+[lb+layout|]
+[l+verse n="3">[q+speech speaker="poet">Thou art more lovely<l]
+[lb+layout|]
+[l+verse n="4">and more temperate.<q]<l]
+<lg]
+<text+doc,verse]`,
+  },
+
+  cts: {
+    filename: "iliad_corpus.cex",
+    title: "CITE / CTS Exchange Iliad Venetus A Corpus",
+    description:
+      "Canonical Text Services CEX archive declaring CITE library metadata, Greek Homer catalog entries, and URN-indexed Iliad hexameter lines.",
+    viewLabel: "CTS URN Catalog & Citation Corpus",
+    code: `#!cexversion
+3.0
+
+#!citelibrary
+name#Homer Iliad Venetus A Sample
+urn#urn:cite2:hmt:cex.v1:iliad_sample
+license#CC-BY-4.0
+
+#!ctscatalog
+urn#citationScheme#groupName#workTitle#versionLabel#exemplarLabel#online#lang
+urn:cts:greekLit:tlg0012.tlg001.msA:#book/line#Homer#Iliad#Venetus A##true#grc
+
+#!ctsdata
+urn:cts:greekLit:tlg0012.tlg001.msA:1.1#Μῆνιν ἄειδε θεὰ Πηληϊάδεω Ἀχιλῆος
+urn:cts:greekLit:tlg0012.tlg001.msA:1.2#οὐλομένην, ἣ μυρί' Ἀχαιοῖς ἄλγε' ἔθηκε,
+urn:cts:greekLit:tlg0012.tlg001.msA:1.3#πολλὰς δ' ἰφθίμους ψυχὰς Ἄϊδι προΐαψεν`,
+  },
+
+  bibtex: {
+    filename: "textual_scholarship.bib",
+    title: "BibTeX / BibLaTeX Philology Citation Database",
+    description:
+      "Bibliographic database showcasing @string macro expansion, @preamble, @article, @book, @inproceedings, and @manuscript EDTF date fields.",
+    viewLabel: "BibTeX Entry Registry & CSL-JSON Graph",
+    code: `% Sample BibTeX / BibLaTeX bibliography for textual scholarship
+
+@string{ cup = "Cambridge University Press" }
+@string{ jrs = "Journal of Roman Studies" }
+
+@preamble{ "\\newcommand{\\noopsort}[1]{}" }
+
+@comment{ Archive metadata for classical philology corpus }
+
+@article{west1973,
+  author = {West, Martin L.},
+  title = {Textual Criticism and Editorial Technique},
+  journal = jrs,
+  year = 1973,
+  volume = {63},
+  pages = {12--29},
+  month = jan # " 1973"
+}
+
+@book{reynolds1991,
+  author = {Reynolds, Leighton D. and Wilson, Nigel G.},
+  title = {Scribes and Scholars: A Guide to the Transmission of Greek and Latin Literature},
+  publisher = cup,
+  year = {1991},
+  edition = {3rd}
+}
+
+@inproceedings{elliott2017,
+  author = {Elliott, Tom and Bodard, Gabriel},
+  title = {EpiDoc: Epigraphic Documents in {TEI} {XML}},
+  booktitle = {Proceedings of Digital Classical Philology},
+  year = {2017},
+  pages = {45--64}
+}
+
+@manuscript{mediceus49,
+  title = {Codex Laurentianus Mediceus 39.1 (Vergilius)},
+  date = {0450~/0500~},
+  location = {Biblioteca Medicea Laurenziana, Florence}
+}`,
+  },
+
+  ris: {
+    filename: "historical_computing.ris",
+    title: "RIS Tagged Journal & Monograph Citations",
+    description:
+      "Research Information Systems tagged citation interchange for Lovelace's 1843 Analytical Engine memoir and Babbage's 1864 monograph.",
+    viewLabel: "RIS Citation Record & CSL-JSON Bridge",
+    code: `TY  - JOUR
+ID  - lovelace-1843
+AU  - Menabrea, Luigi Federico
+AU  - Lovelace, Ada
+TI  - Sketch of the Analytical Engine Invented by Charles Babbage
+JO  - Scientific Memoirs
+VL  - 3
+SP  - 666
+EP  - 731
+PY  - 1843/08//
+DO  - 10.1000/analytical-engine-1843
+UR  - https://example.org/analytical-engine
+ER  - 
+
+TY  - BOOK
+ID  - babbage-1864
+AU  - Babbage, Charles
+TI  - Passages from the Life of a Philosopher
+PB  - Longman, Green, Longman, Roberts, & Green
+CY  - London
+PY  - 1864
+SN  - 9780521170253
+ER  - `,
+  },
+
+  mods: {
+    filename: "babbage_monograph.mods",
+    title: "LOC MODS v3.8 Bibliographic Monograph Record",
+    description:
+      "Library of Congress Metadata Object Description Schema XML record encoding personal creator role codes, origin imprint, and W3CDTF issue date.",
+    viewLabel: "MODS XML Schema & CSL-JSON Mapping",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<mods xmlns="http://www.loc.gov/mods/v3" version="3.8" ID="babbage-1864">
+  <titleInfo>
+    <title>Passages from the Life of a Philosopher</title>
+  </titleInfo>
+  <name type="personal">
+    <namePart type="family">Babbage</namePart>
+    <namePart type="given">Charles</namePart>
+    <role>
+      <roleTerm type="code" authority="marcrelator">aut</roleTerm>
+    </role>
+  </name>
+  <genre>book</genre>
+  <originInfo>
+    <place>
+      <placeTerm type="text">London</placeTerm>
+    </place>
+    <publisher>Longman, Green, Longman, Roberts, &amp; Green</publisher>
+    <dateIssued encoding="w3cdtf">1864</dateIssued>
+  </originInfo>
+  <identifier type="local">babbage-1864</identifier>
+</mods>`,
+  },
+
+  "eac-cpf": {
+    filename: "person_lovelace.eac",
+    title: "EAC-CPF Archival Authority Record (Ada Lovelace)",
+    description:
+      "Encoded Archival Context XML authority description capturing maintenance agency control, standardized existDates, and biographical history.",
+    viewLabel: "EAC-CPF Authority Identity & Chronology",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<eac-cpf xmlns="urn:isbn:1-931666-33-4">
+  <control>
+    <recordId>EAC-PERSON-1815-LOVELACE</recordId>
+    <maintenanceStatus>revised</maintenanceStatus>
+    <maintenanceAgency>
+      <agencyName>Science Museum Archive</agencyName>
+    </maintenanceAgency>
+  </control>
+  <cpfDescription>
+    <identity>
+      <entityType>person</entityType>
+      <nameEntry>
+        <part localType="surname">Lovelace</part>
+        <part localType="forename">Augusta Ada King, Countess of</part>
+      </nameEntry>
+    </identity>
+    <description>
+      <existDates>
+        <dateRange>
+          <fromDate standardDate="1815-12-10">10 December 1815</fromDate>
+          <toDate standardDate="1852-11-27">27 November 1852</toDate>
+        </dateRange>
+      </existDates>
+      <biogHist>
+        <p>English mathematician and writer chiefly known for her work on Charles Babbage's Analytical Engine.</p>
+      </biogHist>
+    </description>
+  </cpfDescription>
+</eac-cpf>`,
+  },
+
+  ead3: {
+    filename: "fonds_finding_aid.ead",
+    title: "EAD3 Hierarchical Archival Fonds Finding Aid",
+    description:
+      "Encoded Archival Description v3 XML finding aid structuring fonds-level control, series, file, and item-level archival description.",
+    viewLabel: "EAD3 Archival Fonds Hierarchy",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<ead xmlns="http://ead3.archivists.org/schema/">
+  <control>
+    <recordid instanceurl="https://archives.example.org/records/MS-1958">MS-1958</recordid>
+    <filedesc>
+      <titlestmt>
+        <titleproper>Ada Lovelace Correspondence and Analytical Engine Notes</titleproper>
+      </titlestmt>
+    </filedesc>
+  </control>
+  <archdesc level="fonds">
+    <did>
+      <unittitle>Ada Lovelace Papers</unittitle>
+      <unitid>MS-1958</unitid>
+      <unitdate normal="1835/1852">1835-1852</unitdate>
+    </did>
+    <dsc>
+      <c level="series">
+        <did>
+          <unittitle>Series I: Correspondence with Charles Babbage</unittitle>
+          <unitid>MS-1958-S1</unitid>
+        </did>
+        <c level="file">
+          <did>
+            <unittitle>Letters on the Analytical Engine Memoir</unittitle>
+            <unitdate normal="1843">1843</unitdate>
+          </did>
+          <c level="item">
+            <did>
+              <unittitle>Note G Draft on Bernoulli Numbers</unittitle>
+              <unitdate normal="1843-07">July 1843</unitdate>
+            </did>
+          </c>
+        </c>
+      </c>
+    </dsc>
+  </archdesc>
+</ead>`,
+  },
+
+  edtf: {
+    filename: "historical_dates.edtf",
+    title: "ISO 8601-2 EDTF Historical & Uncertain Chronology",
+    description:
+      "Extended Date/Time Format dataset exercising BCE negative years, uncertain/approximate qualifiers, unspecified decades, open intervals, and sets.",
+    viewLabel: "EDTF Chronological Bounds & Interval Lattice",
+    code: `# Historical & Manuscript Chronology Samples (ISO 8601-2 EDTF)
+-0490
+-0044-03-15
+1455?
+198X
+0450~/0500~
+1985-04-12/..
+../1760-12-03
+2001-21
+[1667,1668,1670..1672]
+{1960,1961-12}
+Y-10000
+1999-02-28T14:30:00Z
+1900?/1920~
+[..1789]`,
+  },
+
+  fountain: {
+    filename: "observatory.fountain",
+    title: "Fountain Screenplay & Speaker Interaction Script",
+    description:
+      "Plain-text Fountain screenplay with title-page metadata, act heading, interior/exterior scene slugs, parentheticals, dialogue, and transitions.",
+    viewLabel: "Fountain Scene & Speaker Interaction Graph",
+    code: `Title: The Observatory
+Credit: Written by
+Author: Ada Lovelace
+Draft date: 2026-01-15
+
+# Act I
+
+INT. OBSERVATORY DOME - NIGHT
+
+Stars wheel slowly above the brass telescope.
+
+ELENA
+(quietly)
+Did you calibrate the meridian circle?
+
+MARCUS
+Just finished. Look at the transit reading.
+
+ELENA
+That star shouldn't be there.
+
+CUT TO:
+
+EXT. COURTYARD - DAWN
+
+MARCUS
+(looking at his notebook)
+We need to telegraph Greenwich before noon.
+
+FADE OUT.`,
+  },
+
+  gedcom: {
+    filename: "pendelton_family.ged",
+    title: "GEDCOM 5.5.1 Kinship & Chronology Lineage",
+    description:
+      "Line-oriented genealogical record linking three INDI person nodes and a FAM marriage/childhood unit with birth and marriage dates and places.",
+    viewLabel: "GEDCOM Kinship Graph & Event Timeline",
+    code: `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Arthur /Pendelton/
+1 SEX M
+1 BIRT
+2 DATE 14 MAY 1920
+2 PLAC Manchester, England
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Clara /Vance/
+1 SEX F
+1 BIRT
+2 DATE 22 SEP 1924
+2 PLAC Leeds, England
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Eleanor /Pendelton/
+1 SEX F
+1 BIRT
+2 DATE 3 NOV 1951
+2 PLAC London, England
+1 FAMC @F1@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I3@
+1 MARR
+2 DATE 10 JUN 1948
+0 TRLR`,
+  },
+
+  iiif: {
+    filename: "folios_manifest.iiif.json",
+    title: "IIIF Presentation 3.0 Manuscript Manifest",
+    description:
+      "International Image Interoperability Framework v3 manifest pairing a manuscript Canvas with a painting JPEG resource and W3C media-fragment rubric annotation.",
+    viewLabel: "IIIF Manifest Canvas & Media-Fragment Map",
+    code: `{
+  "@context": "http://iiif.io/api/presentation/3/context.json",
+  "id": "https://example.org/iiif/manuscript-codex-1/manifest",
+  "type": "Manifest",
+  "label": { "en": ["Codex Florentinus — Selected Folios"] },
+  "items": [
+    {
+      "id": "https://example.org/iiif/manuscript-codex-1/canvas/f1r",
+      "type": "Canvas",
+      "label": { "en": ["Folio 1r"] },
+      "width": 1200,
+      "height": 1800,
+      "items": [{
+        "id": "https://example.org/iiif/manuscript-codex-1/page/f1r/1",
+        "type": "AnnotationPage",
+        "items": [{
+          "id": "https://example.org/iiif/manuscript-codex-1/annotation/f1r-image",
+          "type": "Annotation",
+          "motivation": "painting",
+          "body": { "id": "https://example.org/images/f1r.jpg", "type": "Image", "format": "image/jpeg", "width": 1200, "height": 1800 },
+          "target": "https://example.org/iiif/manuscript-codex-1/canvas/f1r"
+        }]
+      }],
+      "annotations": [{
+        "id": "https://example.org/iiif/manuscript-codex-1/annpage/f1r-zones",
+        "type": "AnnotationPage",
+        "items": [{
+          "id": "https://example.org/iiif/manuscript-codex-1/annotation/f1r-rubric",
+          "type": "Annotation",
+          "motivation": "commenting",
+          "body": { "type": "TextualBody", "value": "Incipit liber primus", "format": "text/plain" },
+          "target": "https://example.org/iiif/manuscript-codex-1/canvas/f1r#xywh=120,140,800,90"
+        }]
+      }]
+    }
+  ]
+}`,
+  },
+
+  lpf: {
+    filename: "mediterranean_places.lpf.json",
+    title: "Linked Places Format (GeoJSON-T) Historical Gazetteer",
+    description:
+      "Spatio-temporal GeoJSON-T FeatureCollection encoding diachronic Byzantium/Constantinople toponyms, Rome coordinates, and bounded historical timespans.",
+    viewLabel: "LPF Spatio-Temporal Gazetteer Graph",
+    code: `{
+  "@context": "https://linkedpasts.org/assets/linkedplaces-context-v1.1.jsonld",
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "@id": "https://pleiades.stoa.org/places/520998",
+      "type": "Feature",
+      "properties": { "title": "Constantinople", "ccodes": ["TR"] },
+      "names": [
+        { "toponym": "Byzantium", "when": { "timespans": [{ "start": { "in": "-0657" }, "end": { "in": "0330" } }] } },
+        { "toponym": "Constantinople", "when": { "timespans": [{ "start": { "in": "0330-05-11" }, "end": { "in": "1930" } }] } }
+      ],
+      "geometry": { "type": "Point", "coordinates": [28.9784, 41.0082] },
+      "when": {
+        "timespans": [{ "start": { "in": "-0657" }, "end": { "in": "2026" } }]
+      }
+    },
+    {
+      "@id": "https://pleiades.stoa.org/places/423025",
+      "type": "Feature",
+      "properties": { "title": "Rome", "ccodes": ["IT"] },
+      "geometry": { "type": "Point", "coordinates": [12.4964, 41.9028] },
+      "when": {
+        "timespans": [{ "start": { "earliest": "-0753", "latest": "-0750" }, "end": { "in": "2026" } }]
+      }
+    }
+  ]
+}`,
+  },
 };
+
+if (EXAMPLE_SPECS.psse && EXAMPLE_SPECS.pscad) {
+  EXAMPLE_SPECS.psse.companionFiles = [
+    {
+      filename: "SyriaBadiaSolarIbr.pscx",
+      langSlug: "pscad",
+      code: EXAMPLE_SPECS.pscad.code,
+    },
+    ...(EXAMPLE_SPECS.psse.companionFiles ?? []),
+  ];
+}
 
 // ── Custom Technical SVG Renderers for 3D / Continuum / Tabular Languages ──
 
@@ -8391,7 +10901,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
         typeof createWasmParser
       >[1]);
       const wsIndex = createSysML2WorkspaceIndex();
-      const targetUri = "file:///ElectricPowertrain.sysml";
+      const targetUri = "file:///SmartActuator.sysml";
       wsIndex.register(targetUri, () => {
         const tree = parser.parse(code);
         return tree ? tree.rootNode : null;
@@ -10148,64 +12658,64 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e5: "emits report",
         },
         opensim: {
-          n1: ["humerus", "«OpenSim Body»", ["mass = 1.85 kg", "parent frame"]],
-          n2: ["elbow_joint", "«PinJoint (1-DOF)»", ["coord = elbow_flexion", "range = [0, 2.44 rad]"]],
-          n3: ["biceps_brachii", "«Thelen2003Muscle»", ["Fmax = 624.3 N", "Lopt = 0.1157 m"]],
-          n4: ["ActivationDynamics", "«Excitation u(t)»", ["tau_act = 10 ms", "tau_deact = 40 ms"]],
-          n5: ["Inverse Dynamics", "«Joint Moment & EMG»", ["moment arm r(q)", "Featherstone M(q)qdd"]],
+          n1: ["pelvis & torso", "«12-Body Full-Body Rig»", ["FMA:9578 / FMA:13478", "6-DOF progression"]],
+          n2: ["hip_r/l & knee_r/l", "«Bilateral Gait Joints»", ["double-peak knee flex", "counter-phase arms"]],
+          n3: ["rect_fem & gastroc", "«6 Hill-Type Muscles»", ["Fmax = 1169–1558 N", "volume bulge r(q)"]],
+          n4: ["Coupled Multibody", "«CRBA M(q)qdd + C(q,qd)»", ["IK / ID / Static Opt", "metabolic VO2 coupling"]],
+          n5: ["Three.js 3D Skeleton", "«ISB -> Three.js Bridge»", ["1.25 m/s walking", "beating heart drive"]],
           e1: "articulates",
           e2: "actuates",
-          e3: "neural drive",
-          e4: "Hill force-vel",
-          e5: "net torque",
+          e3: "forward/inv dynamics",
+          e4: "VO2 -> HR",
+          e5: "3D gait frame",
         },
         "dicom-rt": {
-          n1: ["LAO_45 Beam", "«6 MV Photon IMRT»", ["Gantry = 45.0 deg", "Meterset = 142.5 MU"]],
-          n2: ["PTV_7800 Target", "«Prescription 78 Gy»", ["39 fractions (2 Gy/fx)", "Vol = 94.2 cc"]],
-          n3: ["OAR DVH & Gamma", "«QUANTEC QA»", ["Rectum & Bladder", "3%/3mm Pass = 99.4%"]],
-          n4: ["RTDOSE 3D Grid", "«DoseGridScaling»", ["2.0 mm isotropic", "D95 = 76.8 Gy, D2 = 80.4 Gy"]],
-          n5: ["LQ Biological Dose", "«BED & EQD2»", ["alpha/beta = 3.0 Gy", "EQD2 = 78.0 Gy verified"]],
+          n1: ["RAO_6MV Beam", "«6 MV Photon SBRT»", ["Gantry = 320 deg", "Meterset = 280 MU"]],
+          n2: ["PTV_Lung_L", "«FMA:7195 (60 Gy/30fx)»", ["D95 = 58.4 Gy", "Vol = 96.0 cc"]],
+          n3: ["Heart_FMA7088", "«FMA:7088 OAR DVH»", ["Mean = 12.2 Gy (<20)", "Max = 26.4 Gy (<30)"]],
+          n4: ["Binary DICOM .dcm", "«Part 10 + 3D RTDOSE»", ["trilinear LPS grid", "voxelized DVH"]],
+          n5: ["LQ Radiobiology", "«BED & EQD2»", ["QUANTEC pass = true", "FMA ontology linked"]],
           e1: "fluences",
-          e2: "DVH evaluation",
-          e3: "convolves dose",
+          e2: "OAR sparing",
+          e3: "3D rasterize",
           e4: "voxel histogram",
           e5: "QUANTEC pass",
         },
         cellml: {
-          n1: ["Units Registry", "«CellML 2.0 Units»", ["ms = 1e-3 s", "mV = 1e-3 V"]],
-          n2: ["membrane", "«CellML Component»", ["V_init = -75.0 mV", "Cm = 1.0 uF/cm2"]],
-          n3: ["ActionPotential", "«ODE Solver»", ["dV/dt = -I_ion / Cm", "public port encapsulation"]],
-          n4: ["Na & K Channels", "«Hodgkin-Huxley Gates»", ["m^3*h*g_Na*(V-E_Na)", "n^4*g_K*(V-E_K)"]],
-          n5: ["DAE Arena Lowering", "«BDF / CVODE Target»", ["APD90 = 245 ms", "Zero unit mismatches"]],
+          n1: ["Units Registry", "«CellML 1.1 Units»", ["millisecond, millivolt", "uF/cm2, uA/cm2"]],
+          n2: ["cardiac_membrane", "«FMA:7088 Myocyte»", ["V_m_init = -85.0 mV", "Cm = 1.0 uF/cm2"]],
+          n3: ["i_Stim Pulse", "«Piecewise Stimulus»", ["-25 uA/cm2 [5..7 ms]", "dV_m/dt = -i_Stim/Cm"]],
+          n4: ["TR-BDF2 / BDF1", "«Stiff Implicit Solver»", ["Newton algebraic loop", "CellML 2.0 <reset>"]],
+          n5: ["3D Heart Coupling", "«Depolarization Trace»", ["V_m > -85 mV pulse", "Drives myocardial Ca2+"]],
           e1: "dimensional check",
-          e2: "integrate ODE",
-          e3: "gating kinetics",
-          e4: "ionic current I_ion",
-          e5: "voltage trace",
+          e2: "pacing pulse",
+          e3: "stiff integrate",
+          e4: "membrane V_m(t)",
+          e5: "couple to FEBio",
         },
         febio: {
-          n1: ["ArterialMedia", "«Mooney-Rivlin»", ["c1 = 18.5 kPa", "c2 = 4.2 kPa, k = 2.5 MPa"]],
-          n2: ["SolidModule", "«FEBio 4.0 Static»", ["dt = 0.05 (20 steps)", "Incompressible J ~ 1"]],
-          n3: ["CauchyStress", "«Biomechanical Response»", ["stretch lambda = 1..1.4", "strain energy W"]],
-          n4: ["Hex8 Vessel Mesh", "«Boundary Conditions»", ["Lumen P = 16.0 kPa", "Axial stretch = 1.15"]],
-          n5: ["Nonlinear Newton", "«BFGS / Quasi-Newton»", ["sigma_vm = 142 kPa", "Positive-definite tangent"]],
-          e1: "constitutive",
-          e2: "stress tensor",
-          e3: "discretizes",
-          e4: "virtual work",
-          e5: "converged state",
+          n1: ["Heart_Myocardium", "«FMA:7088 Mooney-Rivlin»", ["c1 = 2.5, c2 = 0.5", "k = 100, HGO/Ogden"]],
+          n2: ["VentricleWall", "«Total-Lagrangian tet4»", ["F = I + grad u", "12x12 tangent K_e"]],
+          n3: ["ValveRingBase", "«Dirichlet Fixed BC»", ["x, y, z fixed", "Apex free to deform"]],
+          n4: ["EndocardiumSurface", "«Intraventricular Load»", ["P = 12.6 kPa", "4-step Newton-Raphson"]],
+          n5: ["3D Stress Shading", "«Cauchy & von Mises»", ["W > 0, residual < 1e-6", "Mapped to CadViewer"]],
+          e1: "constitutive P, S",
+          e2: "anchors base",
+          e3: "pressurizes wall",
+          e4: "converged u(X)",
+          e5: "3D organ color",
         },
         nifti: {
-          n1: ["Voxel Grid (i,j,k)", "«NIfTI-1 FLOAT32»", ["dim = 192 x 256 x 256", "pixdim = 1.0 mm iso"]],
-          n2: ["sform Affine", "«sform_code = 4»", ["MNI152 stereotactic", "det(A) = -1.0 mm^3"]],
-          n3: ["RAS+ World (x,y,z)", "«Neuroimaging Space»", ["Right-Anterior-Superior", "FOV = 192x256x256 mm"]],
-          n4: ["Quaternion qform", "«Rigid Orientation»", ["qb, qc, qd unit norm", "qfac = 1.0 handedness"]],
-          n5: ["Marching Cubes Surface", "«3MF / STL Iso-Mesh»", ["Hounsfield threshold", "Watertight anatomy"]],
-          e1: "A * [i,j,k,1]^T",
-          e2: "spatial registration",
-          e3: "qform check",
-          e4: "orthonormal R",
-          e5: "extract mesh",
+          n1: ["Heart Volume", "«NIfTI-2 540-byte .nii.gz»", ["dim = 64 x 64 x 64", "pixdim = 2.0 mm iso"]],
+          n2: ["sform & qform", "«float64 Affine RAS+»", ["origin (-50, 20, 380)", "Thoracic FMA:7088"]],
+          n3: ["Taubin Smoothing", "«Volume-Preserving Mesh»", ["lambda=0.45, mu=-0.48", "Watertight triangles"]],
+          n4: ["Anatomical Frame", "«RAS -> Three.js Bridge»", ["det(R) = +1 orthogonal", "mm -> m conversion"]],
+          n5: ["3D Anatomy Atlas", "«CadViewer Mesh»", ["Ghost-shell skin layer", "Live telemetry colors"]],
+          e1: "gunzip & parse",
+          e2: "isosurface",
+          e3: "align coordinates",
+          e4: "div-theorem vol",
+          e5: "render organ",
         },
         topas: {
           n1: ["ProtonBeam", "«150 MeV Source»", ["Particle = proton", "Histories = 100,000"]],

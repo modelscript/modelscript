@@ -2,6 +2,7 @@
 
 import type { LibraryDatabase } from "../database.js";
 import { FEATURE_FLAGS, type FeatureFlagDefinition } from "../feature-flags.js";
+import { logger } from "../util/logger.js";
 
 interface CachedFlag {
   key: string;
@@ -46,7 +47,9 @@ export class FeatureFlagService {
       this.#lastCacheTime = now;
       return map;
     } catch (err) {
-      console.error("[FeatureFlagService] Failed to load feature flags from DB, using cached/default values:", err);
+      logger.error("[FeatureFlagService] Failed to load feature flags from DB, using cached/default values", {
+        error: err,
+      });
       return this.#cache ?? map;
     }
   }

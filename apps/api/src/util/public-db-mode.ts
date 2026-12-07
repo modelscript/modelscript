@@ -2,6 +2,8 @@
 
 import type Database from "better-sqlite3";
 import crypto from "node:crypto";
+import { isBrokerEnabled } from "../broker/client.js";
+import { logger } from "./logger.js";
 
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 const HKDF_SALT = Buffer.from("modelscript-public-db-ed25519-v1", "utf8");
@@ -45,6 +47,18 @@ export function resolvePublicDbIntervalHours(): number {
   return Math.max(1, raw);
 }
 
+export function resolveGeoRegionMinCount(): number {
+  const raw = Number(process.env["MSX_ANALYTICS_GEO_MIN_COUNT"]);
+  if (!Number.isFinite(raw) || raw < 1) return 5;
+  return Math.floor(raw);
+}
+
+export function resolveGeoCountryMinCount(): number {
+  const raw = Number(process.env["MSX_ANALYTICS_COUNTRY_MIN_COUNT"]);
+  if (!Number.isFinite(raw) || raw < 1) return 3;
+  return Math.floor(raw);
+}
+
 export function makePublicPlaceholderEmail(provider: string, providerUserId: string): string {
   const sanitize = (value: string, fallback: string) => {
     const cleaned = value
@@ -74,14 +88,14 @@ export function getMasterKeyBytes(): Buffer {
     return crypto.createHash("sha256").update(envKey, "utf8").digest();
   }
   const nodeEnv = process.env["NODE_ENV"];
-  if (nodeEnv !== "development" && nodeEnv !== "test" && isPublicDbModeEnabled()) {
+  if (nodeEnv !== "development" && nodeEnv !== "test" && isPublicDbModeEnabled() && !isBrokerEnabled()) {
     throw new Error(
       "MSX_MASTER_KEY must be set to at least 32 characters outside development/test when MSX_EDITION=fe.",
     );
   }
   if (!warnedDevMasterKey) {
     warnedDevMasterKey = true;
-    console.warn(
+    logger.warn(
       "[PublicDbMode] MSX_MASTER_KEY is not configured (>= 32 chars); using deterministic development fallback key.",
     );
   }
@@ -143,7 +157,7 @@ export function getPublicDbActorRsaKeypair(): { publicKey: string; privateKey: s
   return cachedActorRsaKeypair;
 }
 
-const FORBIDDEN_NON_EMPTY_TABLES = [
+export const FORBIDDEN_NON_EMPTY_TABLES = [
   "pending_totp_secrets",
   "api_tokens",
   "persistent_signing_keys",
@@ -161,6 +175,7 @@ const FORBIDDEN_NON_EMPTY_TABLES = [
   "push_subscriptions",
   "repo_webhooks",
   "webhook_deliveries",
+  "space_secrets",
   "user_blocks",
   "user_mutes",
   "bookmarks",

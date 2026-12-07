@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 export interface StdlibArgs {
   action?: string | undefined;
@@ -144,10 +145,10 @@ export const Stdlib: CommandModule<{}, StdlibArgs> = {
     if (action === "info") {
       const targetId = args.pack; // In `stdlib info <name>`, second arg is the target ID/name
       if (!targetId) {
-        console.error(
+        throw new CliError(
           "Error: Please specify the library ID or package name to inspect (e.g. 'msx stdlib info modelica-msl-4.1.0').",
+          { exitCode: 1, code: "INVALID_ARGUMENTS" },
         );
-        process.exit(1);
       }
 
       const found =
@@ -155,8 +156,10 @@ export const Stdlib: CommandModule<{}, StdlibArgs> = {
         catalog.libraries.find((lib: StdlibEntry) => lib.packageName.toLowerCase() === targetId.toLowerCase());
 
       if (!found) {
-        console.error(`Error: Standard library '${targetId}' not found in catalog.`);
-        process.exit(1);
+        throw new CliError(`Error: Standard library '${targetId}' not found in catalog.`, {
+          exitCode: 1,
+          code: "STDLIB_NOT_FOUND",
+        });
       }
 
       if (args.json) {
@@ -208,8 +211,10 @@ export const Stdlib: CommandModule<{}, StdlibArgs> = {
 
       const targets = Array.from(targetMap.values());
       if (targets.length === 0) {
-        console.error(`Error: No standard libraries found matching pack '${args.pack}'.`);
-        process.exit(1);
+        throw new CliError(`Error: No standard libraries found matching pack '${args.pack}'.`, {
+          exitCode: 1,
+          code: "STDLIB_NOT_FOUND",
+        });
       }
 
       const zip = new AdmZip();
@@ -381,16 +386,18 @@ export const Stdlib: CommandModule<{}, StdlibArgs> = {
     if (action === "import") {
       const archivePath = args.file || (args.pack !== "core" ? args.pack : undefined);
       if (!archivePath) {
-        console.error(
+        throw new CliError(
           "Error: Please specify the .msxpack archive file to import (e.g. 'msx stdlib import ./bundle.msxpack').",
+          { exitCode: 1, code: "INVALID_ARGUMENTS" },
         );
-        process.exit(1);
       }
 
       const resolvedArchive = path.resolve(archivePath);
       if (!fs.existsSync(resolvedArchive)) {
-        console.error(`Error: Archive file does not exist: ${resolvedArchive}`);
-        process.exit(1);
+        throw new CliError(`Error: Archive file does not exist: ${resolvedArchive}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       console.log(`📥 Reading appliance pack archive: ${resolvedArchive}...`);
@@ -398,16 +405,20 @@ export const Stdlib: CommandModule<{}, StdlibArgs> = {
       const manifestEntry = zip.getEntry("msxpack-manifest.json");
 
       if (!manifestEntry) {
-        console.error("Error: Invalid .msxpack archive: missing 'msxpack-manifest.json'.");
-        process.exit(1);
+        throw new CliError("Error: Invalid .msxpack archive: missing 'msxpack-manifest.json'.", {
+          exitCode: 1,
+          code: "INVALID_ARCHIVE",
+        });
       }
 
       const manifestStr = manifestEntry.getData().toString("utf-8");
       const manifest = JSON.parse(manifestStr) as MsxpackManifest;
 
       if (manifest.format !== "msxpack/v1") {
-        console.error(`Error: Unsupported .msxpack format version: '${manifest.format}'.`);
-        process.exit(1);
+        throw new CliError(`Error: Unsupported .msxpack format version: '${manifest.format}'.`, {
+          exitCode: 1,
+          code: "INVALID_ARCHIVE",
+        });
       }
 
       const destDir = args.dest
@@ -433,8 +444,10 @@ export const Stdlib: CommandModule<{}, StdlibArgs> = {
         const actualSha256 = crypto.createHash("sha256").update(data).digest("hex");
 
         if (actualSha256 !== lib.sha256) {
-          console.error(`❌ Integrity check failed for '${lib.filename}': expected ${lib.sha256}, got ${actualSha256}`);
-          process.exit(1);
+          throw new CliError(
+            `❌ Integrity check failed for '${lib.filename}': expected ${lib.sha256}, got ${actualSha256}`,
+            { exitCode: 1, code: "INTEGRITY_ERROR" },
+          );
         }
 
         // Write directly as filename

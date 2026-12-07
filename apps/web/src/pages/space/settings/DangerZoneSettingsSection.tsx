@@ -7,6 +7,8 @@ import type { Organization, SpaceOwnerType, SpaceRecord, SpaceVisibility } from 
 import { DangerCard, DangerRow, FieldLabel, FormRow } from "./styles";
 import { VISIBILITY_OPTIONS } from "./types";
 
+const OPEN_READ_VISIBILITY_OPTIONS = VISIBILITY_OPTIONS.filter((opt) => opt.id === "public" || opt.id === "unlisted");
+
 export interface DangerZoneSettingsSectionProps {
   space: SpaceRecord;
   canAdmin: boolean;
@@ -88,7 +90,7 @@ export const DangerZoneSettingsSection: React.FC<DangerZoneSettingsSectionProps>
               variant="danger"
               disabled={!canAdmin}
               onClick={() => {
-                setSelectedNewVisibility(visibility);
+                setSelectedNewVisibility(visibility === "unlisted" ? "unlisted" : "public");
                 setShowVisibilityModal(true);
               }}
             >
@@ -140,8 +142,11 @@ export const DangerZoneSettingsSection: React.FC<DangerZoneSettingsSectionProps>
           <Text style={{ fontSize: "13.5px" }}>
             Select the new visibility level for <strong>{space.name}</strong>:
           </Text>
+          <Text color="var(--color-fg-muted)" style={{ fontSize: "12px" }}>
+            All Spaces are open-read within the instance; write and approval permissions are governed by Space roles.
+          </Text>
           <Box display="flex" flexDirection="column" gap={2}>
-            {VISIBILITY_OPTIONS.map((opt) => (
+            {OPEN_READ_VISIBILITY_OPTIONS.map((opt) => (
               <label
                 key={opt.id}
                 style={{

@@ -12,6 +12,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { LibraryStorage } from "../../storage.js";
 import { inspectClassSource } from "../../util/class-source-inspector.js";
 import { getLanguageIconSvg } from "../../util/language-icons.js";
+import { logger } from "../../util/logger.js";
 import { renderPolyglotClassDiagramSvg } from "../../util/polyglot-doc-indexer.js";
 import { extractPkgAndVersion, isScopeInvalid } from "../packages-compliance.js";
 import { injectPackageLabelIfBare } from "./package-helpers.js";
@@ -304,7 +305,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
                     const b64 = fs.readFileSync(cand).toString("base64");
                     return `href="data:${mime};base64,${b64}"`;
                   } catch (err) {
-                    console.warn("[Packages] Failed to inline icon asset '%s':", cand, err);
+                    logger.warn("[Packages] Failed to inline icon asset", { candidate: cand, error: err });
                   }
                 }
               }
@@ -349,7 +350,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
                 if (typeof parsedM.language === "string") domain = parsedM.language;
                 else if (typeof parsedM.modelscript?.language === "string") domain = parsedM.modelscript.language;
               } catch (err) {
-                console.warn("[Packages] Malformed manifest JSON for '%s@%s':", name, version, err);
+                logger.warn("[Packages] Malformed manifest JSON", { name, version, error: err });
               }
             }
             const artifacts = database.getArtifacts(verRow.id);
@@ -692,7 +693,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
           return;
         }
       } catch (err) {
-        console.warn("[cad-mesh] On-demand conversion failed for %s@%s/%s:", name, version, relPath, err);
+        logger.warn("[cad-mesh] On-demand conversion failed", { name, version, relPath, error: err });
       }
 
       res.status(404).json({ error: "Pre-tessellated CAD mesh not found" });

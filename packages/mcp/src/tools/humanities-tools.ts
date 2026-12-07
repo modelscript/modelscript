@@ -22,12 +22,7 @@ import {
 } from "@modelscript/runtime";
 import { z } from "zod";
 import type { ServerContext } from "../types.js";
-
-function jsonResult(payload: unknown) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-  };
-}
+import { jsonToolResult } from "./shared.js";
 
 function errorResult(message: string) {
   return {
@@ -108,7 +103,7 @@ export function registerHumanitiesTools(server: McpServer, _ctx?: ServerContext)
         const result = oracle.checkSat();
         const intervals = oracle.getModel();
 
-        return jsonResult({
+        return jsonToolResult({
           isSat: result.isSat,
           intervals,
           conflict: result.conflict ?? null,
@@ -180,7 +175,7 @@ export function registerHumanitiesTools(server: McpServer, _ctx?: ServerContext)
         const unitIds = units.map((u) => u.id);
         const reducedEdges = result.isSat ? computeHarrisTransitiveReduction(unitIds, orderEdges) : [];
 
-        return jsonResult({
+        return jsonToolResult({
           isSat: result.isSat,
           reducedEdges,
           conflict: result.conflict ?? null,
@@ -252,7 +247,7 @@ export function registerHumanitiesTools(server: McpServer, _ctx?: ServerContext)
         const result = oracle.checkSat();
         const contaminatedWitnesses = detectContamination(edges);
 
-        return jsonResult({
+        return jsonToolResult({
           isSat: result.isSat,
           contaminatedWitnesses,
           conflict: result.conflict ?? null,
@@ -327,7 +322,7 @@ export function registerHumanitiesTools(server: McpServer, _ctx?: ServerContext)
 
         const result = oracle.checkSat();
 
-        return jsonResult({
+        return jsonToolResult({
           isSat: result.isSat,
           conflict: result.conflict ?? null,
         });
@@ -398,7 +393,7 @@ export function registerHumanitiesTools(server: McpServer, _ctx?: ServerContext)
         }));
         const stats = arena.stats();
 
-        return jsonResult({
+        return jsonToolResult({
           matches,
           stats,
         });

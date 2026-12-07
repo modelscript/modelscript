@@ -4,6 +4,8 @@ import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { fetchWithTimeout } from "../util/api-client.js";
+import { CliError } from "../util/cli-error.js";
 
 interface BuildArgs {
   entry: string;
@@ -42,14 +44,19 @@ export const Build: CommandModule<{}, BuildArgs> = {
       console.log(`Entry file not found at ${absoluteEntry}. Running 'msx generate' automatically...`);
       try {
         execSync("npx msx generate", { stdio: "inherit" });
-      } catch {
-        console.error("Failed to run 'msx generate'. Please ensure the language definition is correct.");
-        process.exit(1);
+      } catch (err) {
+        throw new CliError("Failed to run 'msx generate'. Please ensure the language definition is correct.", {
+          exitCode: 1,
+          code: "GENERATE_FAILED",
+          cause: err,
+        });
       }
 
       if (!fs.existsSync(absoluteEntry)) {
-        console.error(`Error: Entry file still not found at ${absoluteEntry} after generation.`);
-        process.exit(1);
+        throw new CliError(`Error: Entry file still not found at ${absoluteEntry} after generation.`, {
+          exitCode: 1,
+          code: "ENTRY_NOT_FOUND",
+        });
       }
     }
 
@@ -101,9 +108,12 @@ export const Build: CommandModule<{}, BuildArgs> = {
         ],
         { stdio: "inherit" },
       );
-    } catch {
-      console.error("Failed to compile WASM.");
-      process.exit(1);
+    } catch (err) {
+      throw new CliError("Failed to compile WASM.", {
+        exitCode: 1,
+        code: "WASM_BUILD_FAILED",
+        cause: err,
+      });
     }
 
     if (args.target === "native") {
@@ -152,7 +162,7 @@ export const Build: CommandModule<{}, BuildArgs> = {
         for (const file of rtFiles) {
           const filePath = path.join(nativeDir, file);
           if (!fs.existsSync(filePath)) {
-            const res = await fetch(wabtBaseUrl + file);
+            const res = await fetchWithTimeout(wabtBaseUrl + file);
             if (res.ok) {
               const text = await res.text();
               fs.writeFileSync(filePath, text);

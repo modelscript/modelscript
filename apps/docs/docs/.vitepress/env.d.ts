@@ -26,6 +26,7 @@ declare const __FEATURE_FLAG_SANDBOX_AGENT_JSON__: boolean;
 declare const __FEATURE_FLAG_CAD_VARIABLE_BINDINGS__: boolean;
 declare const __FEATURE_FLAG_PRICING__: boolean;
 declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
+declare const __APP_VERSION__: string;
 
 declare module "virtual:modelscript-language-ui" {
   import type { EditorLanguageUiRegistry } from "@modelscript/editor";

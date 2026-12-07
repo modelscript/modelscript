@@ -11,7 +11,6 @@
     "activeFile": "brain_phantom.nii.json",
     "fileNames": ["brain_phantom.nii.json"],
     "fileCount": 1,
-    "isDefaultStarter": true,
     "code": "{\n  \"nifti_version\": 1,\n  \"sizeof_hdr\": 348,\n  \"magic\": \"n+1\",\n  \"descrip\": \"MNI152 T1w 1mm Isotropic Structural Brain Phantom (RAS+)\",\n  \"dim\": [3, 182, 218, 182, 1, 1, 1, 1],\n  \"pixdim\": [1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],\n  \"datatype\": \"INT16\",\n  \"scl_slope\": 1.0,\n  \"scl_inter\": 0.0,\n  \"qform_code\": 4,\n  \"sform_code\": 4,\n  \"quatern_b\": 0.0,\n  \"quatern_c\": 0.0,\n  \"quatern_d\": 0.0,\n  \"qoffset_x\": -90.0,\n  \"qoffset_y\": -126.0,\n  \"qoffset_z\": -72.0,\n  \"srow_x\": [1.0, 0.0, 0.0, -90.0],\n  \"srow_y\": [0.0, 1.0, 0.0, -126.0],\n  \"srow_z\": [0.0, 0.0, 1.0, -72.0]\n}\n"
   },
   {
@@ -41,6 +40,21 @@
     "fileNames": ["t1_oblique.nii.json"],
     "fileCount": 1,
     "code": "{\n  \"nifti_version\": 1,\n  \"sizeof_hdr\": 348,\n  \"magic\": \"n+1\",\n  \"descrip\": \"3T MPRAGE T1w Brain MRI (15 deg AC-PC Oblique Pitch, RAS+)\",\n  \"dim\": [3, 256, 256, 176, 1, 1, 1, 1],\n  \"pixdim\": [1.0, 0.9, 0.9, 1.0, 2.3, 0.0, 0.0, 0.0],\n  \"datatype\": \"FLOAT32\",\n  \"scl_slope\": 1.0,\n  \"scl_inter\": 0.0,\n  \"qform_code\": 1,\n  \"sform_code\": 1,\n  \"quatern_b\": 0.130526,\n  \"quatern_c\": 0.0,\n  \"quatern_d\": 0.0,\n  \"qoffset_x\": -115.2,\n  \"qoffset_y\": -118.4,\n  \"qoffset_z\": -84.0,\n  \"srow_x\": [0.9, 0.0, 0.0, -115.2],\n  \"srow_y\": [0.0, 0.869333, -0.258819, -118.4],\n  \"srow_z\": [0.0, 0.232937, 0.965926, -84.0]\n}\n"
+  },
+  {
+    "id": "nifti-06-full-body-heart-segmentation",
+    "lang": "nifti",
+    "subFormats": ["nii.json"],
+    "difficulty": 3,
+    "title": "Full-Body Thoracic Heart Segmentation (FMA:7088)",
+    "description": "NIfTI-2 volumetric segmentation header anchored to the full-body thoracic heart origin in RAS+ coordinates for Taubin-smoothed 3D mesh extraction.",
+    "category": "Medical Imaging & Volumetric Formats",
+    "tags": ["nifti", "anatomy", "heart", "segmentation", "ras", "fma"],
+    "activeFile": "heart_fma7088.nii.json",
+    "fileNames": ["heart_fma7088.nii.json"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "{\n  \"nifti_version\": 2,\n  \"sizeof_hdr\": 540,\n  \"magic\": \"n+2\",\n  \"descrip\": \"Full-Body Thoracic Heart Segmentation (FMA:7088, RAS+)\",\n  \"intent_code\": 1002,\n  \"dim\": [3, 64, 64, 64, 1, 1, 1, 1],\n  \"pixdim\": [1.0, 2.0, 2.0, 2.0, 1.0, 0.0, 0.0, 0.0],\n  \"datatype\": \"INT16\",\n  \"scl_slope\": 1.0,\n  \"scl_inter\": 0.0,\n  \"qform_code\": 1,\n  \"sform_code\": 1,\n  \"quatern_b\": 0.0,\n  \"quatern_c\": 0.0,\n  \"quatern_d\": 0.0,\n  \"qoffset_x\": -50.0,\n  \"qoffset_y\": 20.0,\n  \"qoffset_z\": 380.0,\n  \"srow_x\": [2.0, 0.0, 0.0, -50.0],\n  \"srow_y\": [0.0, 2.0, 0.0, 20.0],\n  \"srow_z\": [0.0, 0.0, 2.0, 380.0]\n}\n"
   },
   {
     "id": "nifti-04-fmri-bold-4d",

@@ -4,9 +4,12 @@ import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/edit
 import { DiffEditor } from "@monaco-editor/react";
 import type React from "react";
 import { useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { resolveSpaceEcoConflict } from "../../api";
 import { ModelScriptSemanticDiffStudio } from "../../components/diff/ModelScriptSemanticDiffStudio";
 import { useTheme } from "../../theme";
+import { getApiErrorMessage } from "../../util/error";
 import { applyParameterConflictResolution } from "./change-control/badges";
 import { EcoBlastRadiusCard } from "./change-control/EcoBlastRadiusCard";
 import { EcoBomCard } from "./change-control/EcoBomCard";
@@ -56,6 +59,8 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
   onEcoReviewed,
 }) => {
   const { theme } = useTheme();
+  const navigate = useNavigate();
+  const space = detail.space;
   const preset = detail?.preset || { complianceStandards: ["ISO 26262", "21 CFR Part 11"] };
 
   // Section highlight / jump link state (keeps 'activeSubTab === "bom"' invariant satisfied)
@@ -162,10 +167,42 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
           ...diffResult,
           files: updatedFiles,
         });
+
+        if (viewerState.canWrite && activeEco) {
+          void resolveSpaceEcoConflict(space.owner_namespace, space.slug, activeEco.id, {
+            filePath: activeDiffFile.filename,
+            content: updated,
+            paramName,
+            value: val,
+            strategy,
+          })
+            .then((res) => {
+              toast.showToast(
+                `Reconciled '${paramName}' to ${val} via ${strategy} and committed to ${res.branch} (${res.commitSha})`,
+                "success",
+              );
+            })
+            .catch((err: unknown) => {
+              toast.error(
+                getApiErrorMessage(err, `Failed to commit '${paramName}' resolution to ${activeEco.source_branch}`),
+              );
+            });
+          return;
+        }
       }
       toast.showToast(`Reconciled '${paramName}' to ${val} via ${strategy} strategy (Applied to buffer)`, "success");
     },
-    [activeDiffFile, diffResult, selectedDiffFileIndex, setDiffResult, toast],
+    [
+      activeDiffFile,
+      activeEco,
+      diffResult,
+      selectedDiffFileIndex,
+      setDiffResult,
+      space.owner_namespace,
+      space.slug,
+      toast,
+      viewerState.canWrite,
+    ],
   );
 
   const isMerged = activeEco?.status === "merged";
@@ -174,6 +211,7 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
     activeEco?.approvals.some((a) => a.decision === "changes_requested" || a.decision === "rejected") ?? false;
   const gatePassed = activeEco?.simulation_gate_status === "passed";
   const canMerge = !isMerged && gatePassed && hasApprovedSig && !hasBlockingSig;
+  const simulation = simResult as (typeof simResult & { isSyntheticFallback?: boolean }) | null;
 
   return (
     <div style={{ padding: "24px 32px", width: "100%", boxSizing: "border-box" }}>
@@ -236,75 +274,108 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
                   focusedSemanticEdit={focusedSemanticEdit}
                   onReverify={handleReverifySimulation}
                   chartSlot={
-                    simResult?.trajectories && simResult.trajectories.length > 0 ? (
-                      <div style={{ width: "100%", height: "320px" }}>
-                        <ResponsiveContainer
-                          width="100%"
-                          height="100%"
-                          minWidth={1}
-                          minHeight={1}
-                          initialDimension={{ width: 600, height: 200 }}
-                        >
-                          <LineChart data={simResult.trajectories} margin={{ top: 12, right: 24, left: -6, bottom: 4 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-default)" opacity={0.6} />
-                            <XAxis
-                              dataKey="time"
-                              tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
-                              unit="s"
-                              stroke="var(--color-border-default)"
-                            />
-                            <YAxis
-                              tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
-                              domain={[-1.2, 1.2]}
-                              stroke="var(--color-border-default)"
-                            />
-                            <Tooltip
-                              contentStyle={{
-                                background: "var(--color-canvas-overlay, var(--ms-bg))",
-                                borderColor: "var(--color-border-default)",
-                                borderRadius: "6px",
-                                fontSize: "12px",
+                    simulation?.isSyntheticFallback ||
+                    (simulation?.trajectories && simulation.trajectories.length > 0) ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
+                        {simulation?.isSyntheticFallback && (
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "2px 8px",
+                                borderRadius: "999px",
+                                fontSize: "11px",
+                                fontWeight: 600,
+                                background: "var(--bgColor-attention-muted, rgba(210, 153, 34, 0.14))",
+                                color: "var(--fgColor-attention, #9a6700)",
+                                border: "1px solid var(--borderColor-attention-muted, rgba(210, 153, 34, 0.35))",
                               }}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="baseline"
-                              stroke="#8c959f"
-                              strokeDasharray="4 4"
-                              dot={false}
-                              name="Baseline"
-                              strokeWidth={1.5}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="branch"
-                              stroke="#0969da"
-                              dot={false}
-                              name="Branch"
-                              strokeWidth={2.4}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="upperTolerance"
-                              stroke="#1a7f37"
-                              strokeDasharray="2 2"
-                              dot={false}
-                              name="Upper Margin"
-                              strokeWidth={1}
-                              opacity={0.6}
-                            />
-                            <Line
-                              type="monotone"
-                              dataKey="lowerTolerance"
-                              stroke="#1a7f37"
-                              strokeDasharray="2 2"
-                              dot={false}
-                              name="Lower Margin"
-                              strokeWidth={1}
-                              opacity={0.6}
-                            />
-                          </LineChart>
-                        </ResponsiveContainer>
+                              title="Trajectories are synthetic previews because no workspace solver artifact was attached."
+                            >
+                              Synthetic preview
+                            </span>
+                          </div>
+                        )}
+                        {simulation?.trajectories && simulation.trajectories.length > 0 && (
+                          <div style={{ width: "100%", height: "320px" }}>
+                            <ResponsiveContainer
+                              width="100%"
+                              height="100%"
+                              minWidth={1}
+                              minHeight={1}
+                              initialDimension={{ width: 600, height: 200 }}
+                            >
+                              <LineChart
+                                data={simulation.trajectories}
+                                margin={{ top: 12, right: 24, left: -6, bottom: 4 }}
+                              >
+                                <CartesianGrid
+                                  strokeDasharray="3 3"
+                                  stroke="var(--color-border-default)"
+                                  opacity={0.6}
+                                />
+                                <XAxis
+                                  dataKey="time"
+                                  tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
+                                  unit="s"
+                                  stroke="var(--color-border-default)"
+                                />
+                                <YAxis
+                                  tick={{ fontSize: 11, fill: "var(--color-fg-muted)" }}
+                                  domain={["auto", "auto"]}
+                                  stroke="var(--color-border-default)"
+                                />
+                                <Tooltip
+                                  contentStyle={{
+                                    background: "var(--color-canvas-overlay, var(--ms-bg))",
+                                    borderColor: "var(--color-border-default)",
+                                    borderRadius: "6px",
+                                    fontSize: "12px",
+                                  }}
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="baseline"
+                                  stroke="#8c959f"
+                                  strokeDasharray="4 4"
+                                  dot={false}
+                                  name="Baseline"
+                                  strokeWidth={1.5}
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="branch"
+                                  stroke="#0969da"
+                                  dot={false}
+                                  name="Branch"
+                                  strokeWidth={2.4}
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="upperTolerance"
+                                  stroke="#1a7f37"
+                                  strokeDasharray="2 2"
+                                  dot={false}
+                                  name="Upper Margin"
+                                  strokeWidth={1}
+                                  opacity={0.6}
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="lowerTolerance"
+                                  stroke="#1a7f37"
+                                  strokeDasharray="2 2"
+                                  dot={false}
+                                  name="Lower Margin"
+                                  strokeWidth={1}
+                                  opacity={0.6}
+                                />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        )}
                       </div>
                     ) : null
                   }
@@ -335,7 +406,7 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
                         onSelectSemanticEdit={(edit) => setFocusedSemanticEdit(edit)}
                         onResolveParameterConflict={handleResolveParameterConflict}
                         onOpenDiagramWorkbench={() => {
-                          toast.showToast(`Opening Diagram Workbench for ${activeDiffFile.filename}...`, "info");
+                          navigate(`/@${space.owner_namespace}/${space.slug}?tab=canvas`);
                         }}
                       />
                     ) : (

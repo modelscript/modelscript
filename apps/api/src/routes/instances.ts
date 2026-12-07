@@ -7,6 +7,7 @@ import type { LibraryDatabase } from "../database.js";
 import { requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const INSTANCE_RECORD_SCHEMA = {
@@ -149,7 +150,7 @@ export function instancesRouter(database: LibraryDatabase, pool: Pool | null): R
           res.status(409).json({ error: `Instance with serialNumber '${serialNumber}' already exists` });
           return;
         }
-        console.error("[InstancesRouter] POST / error:", err);
+        logger.error("[InstancesRouter] POST / error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to register instance") });
       }
     },

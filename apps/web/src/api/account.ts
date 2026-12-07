@@ -5,7 +5,6 @@ import { typedApiRequest } from "./typed-client";
 
 export const updateAccount = async (data: {
   password?: string | undefined;
-  totpCode?: string | undefined;
   username?: string | undefined;
   email?: string | undefined;
   display_name?: string | undefined;
@@ -65,7 +64,6 @@ export const exportUserDataArchive = async (format: "zip" | "json" = "zip"): Pro
 
 export const deleteAccount = async (payload?: {
   password?: string | undefined;
-  totpCode?: string | undefined;
   confirmUsername?: string | undefined;
 }) => {
   return typedApiRequest("delete", "/api/v1/users/me", payload ? { body: payload } : undefined);
@@ -313,44 +311,6 @@ export const resetPassword = async (
 
 export const revokeAllSessions = async (): Promise<{ success: boolean; message: string; token: string }> => {
   return typedApiRequest("post", "/api/v1/auth/revoke-sessions");
-};
-
-interface Setup2FAResponse {
-  secret: string;
-  otpauthUri?: string | undefined;
-  otpAuthUri?: string | undefined;
-  message?: string | undefined;
-}
-
-interface Verify2FAResponse {
-  success: boolean;
-  message: string;
-  backupCodes: string[];
-}
-
-export const setup2FA = async (): Promise<Setup2FAResponse> => {
-  return typedApiRequest("post", "/api/v1/auth/2fa/setup");
-};
-
-export const verify2FA = async (code: string, secret?: string): Promise<Verify2FAResponse> => {
-  return typedApiRequest("post", "/api/v1/auth/2fa/verify", {
-    body: { code, ...(secret ? { secret } : {}) },
-  });
-};
-
-export const disable2FA = async (password?: string, code?: string): Promise<{ success: boolean; message: string }> => {
-  return typedApiRequest("post", "/api/v1/auth/2fa/disable", {
-    body: { password, code },
-  });
-};
-
-export const regenerateBackupCodes2FA = async (
-  password?: string,
-  code?: string,
-): Promise<{ success: boolean; message: string; backupCodes: string[] }> => {
-  return typedApiRequest("post", "/api/v1/auth/2fa/backup-codes/regenerate", {
-    body: { password, code },
-  });
 };
 
 // ── Granular Scoped Personal Access Tokens (PAT) ─────────────────────────

@@ -183,9 +183,9 @@ type TriFilter = "all" | "true" | "false";
 
 const PageRoot = styled.div`
   width: 100%;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px 20px 56px;
+  max-width: none;
+  margin: 0;
+  padding: 20px 28px 56px;
   display: flex;
   flex-direction: column;
   gap: 16px;

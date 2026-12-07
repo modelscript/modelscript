@@ -57,7 +57,7 @@ import path from "node:path";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveWorkspacePath } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveWorkspacePath } from "./shared.js";
 
 function resolveAssemblySpec(
   assemblyInput: "reference" | Record<string, unknown> | undefined,
@@ -516,24 +516,13 @@ export function registerFactoryTools(server: McpServer, _ctx: ServerContext): vo
           fidelity: args.fidelity,
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  assembly,
-                  abstractPlan,
-                  specializedPlan,
-                  ...(brepOcctUsed !== undefined ? { brepOcctUsed } : {}),
-                  catalogSize,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          assembly,
+          abstractPlan,
+          specializedPlan,
+          ...(brepOcctUsed !== undefined ? { brepOcctUsed } : {}),
+          catalogSize,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `factory_design_from_assembly error: ${getErrorMessage(err)}` }],
@@ -654,25 +643,14 @@ export function registerFactoryTools(server: McpServer, _ctx: ServerContext): vo
         const usda = args.exportUsda ? exportFactoryLayoutToUsda(layout) : undefined;
         const aml = args.exportAml ? exportFactoryLayoutToAml(layout) : undefined;
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  layout,
-                  drcValid: drcViolations.filter((v) => v.severity === "error").length === 0,
-                  drcViolations,
-                  ...(optimization !== undefined ? { optimization } : {}),
-                  ...(usda !== undefined ? { usda } : {}),
-                  ...(aml !== undefined ? { aml } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          layout,
+          drcValid: drcViolations.filter((v) => v.severity === "error").length === 0,
+          drcViolations,
+          ...(optimization !== undefined ? { optimization } : {}),
+          ...(usda !== undefined ? { usda } : {}),
+          ...(aml !== undefined ? { aml } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `factory_place_and_route error: ${getErrorMessage(err)}` }],
@@ -829,41 +807,28 @@ export function registerFactoryTools(server: McpServer, _ctx: ServerContext): vo
           ...(asrs !== undefined ? { asrs } : {}),
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  factoryId: sim.factoryId,
-                  horizonSec: sim.horizonSec,
-                  partsStarted: sim.partsStarted,
-                  partsCompleted: sim.partsCompleted,
-                  scrapCount: sim.scrapCount,
-                  reworkCount: sim.reworkCount,
-                  throughputPerHour: sim.throughputPerHour,
-                  meanWip: sim.meanWip,
-                  meanLeadTimeSec: sim.meanLeadTimeSec,
-                  availability: sim.availability,
-                  performance: sim.performance,
-                  quality: sim.quality,
-                  oee: sim.oee,
-                  peakPowerKw: sim.peakPowerKw,
-                  totalEnergyKwh: sim.totalEnergyKwh,
-                  co2PerGoodPartKg: sim.co2PerGoodPartKg,
-                  bottleneckStationId: sim.bottleneckStationId,
-                  stationStats: sim.stationStats,
-                  animationEventCount: sim.animationEvents.length,
-                  ...(dagEnabled && sim.intralogisticsMetrics
-                    ? { intralogisticsMetrics: sim.intralogisticsMetrics }
-                    : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          factoryId: sim.factoryId,
+          horizonSec: sim.horizonSec,
+          partsStarted: sim.partsStarted,
+          partsCompleted: sim.partsCompleted,
+          scrapCount: sim.scrapCount,
+          reworkCount: sim.reworkCount,
+          throughputPerHour: sim.throughputPerHour,
+          meanWip: sim.meanWip,
+          meanLeadTimeSec: sim.meanLeadTimeSec,
+          availability: sim.availability,
+          performance: sim.performance,
+          quality: sim.quality,
+          oee: sim.oee,
+          peakPowerKw: sim.peakPowerKw,
+          totalEnergyKwh: sim.totalEnergyKwh,
+          co2PerGoodPartKg: sim.co2PerGoodPartKg,
+          bottleneckStationId: sim.bottleneckStationId,
+          stationStats: sim.stationStats,
+          animationEventCount: sim.animationEvents.length,
+          ...(dagEnabled && sim.intralogisticsMetrics ? { intralogisticsMetrics: sim.intralogisticsMetrics } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `factory_simulate_hybrid error: ${getErrorMessage(err)}` }],
@@ -1008,24 +973,13 @@ export function registerFactoryTools(server: McpServer, _ctx: ServerContext): vo
         const ranked = [...scenarios].sort((a, b) => b.score - a.score);
         const recommended = ranked[0];
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  factoryId: assembly.assemblyId,
-                  horizonHours,
-                  recommended,
-                  distributionSummary: recommended ? recommended.distribution : null,
-                  scenarios,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          factoryId: assembly.assemblyId,
+          horizonHours,
+          recommended,
+          distributionSummary: recommended ? recommended.distribution : null,
+          scenarios,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `factory_optimize_capacity error: ${getErrorMessage(err)}` }],
@@ -1110,28 +1064,17 @@ export function registerFactoryTools(server: McpServer, _ctx: ServerContext): vo
           writtenPath = safeOut;
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  factoryId: layout.factoryId,
-                  stageName: usdInput.stageName,
-                  fps,
-                  durationSec: bundle.durationSec,
-                  trackCount: bundle.tracks.length,
-                  eventCount: sim.animationEvents.length,
-                  bytes: Buffer.byteLength(usda, "utf-8"),
-                  ...(writtenPath ? { writtenPath } : {}),
-                  usda,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          factoryId: layout.factoryId,
+          stageName: usdInput.stageName,
+          fps,
+          durationSec: bundle.durationSec,
+          trackCount: bundle.tracks.length,
+          eventCount: sim.animationEvents.length,
+          bytes: Buffer.byteLength(usda, "utf-8"),
+          ...(writtenPath ? { writtenPath } : {}),
+          usda,
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `factory_export_usd_animation error: ${getErrorMessage(err)}` }],

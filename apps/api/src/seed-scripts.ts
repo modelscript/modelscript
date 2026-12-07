@@ -3,6 +3,7 @@
 import { LibraryDatabase } from "./database.js";
 import { BUILTIN_STUDY_DEFINITIONS, CURATED_COMPATIBLE_MODELS } from "./services/studies/study-catalog.js";
 import { computeStudyResultsPayload } from "./services/studies/study-execution-service.js";
+import { logger } from "./util/logger.js";
 
 /**
  * Seeds the database with canonical Engineering Study Templates (Official + Package-Contributed)
@@ -21,7 +22,7 @@ export function seedScriptsAndTemplates(db: LibraryDatabase): void {
     );
   }
 
-  console.log(`✅ Seeded ${BUILTIN_STUDY_DEFINITIONS.length} engineering study templates!`);
+  logger.info(`✅ Seeded ${BUILTIN_STUDY_DEFINITIONS.length} engineering study templates!`);
 
   // 2. Only seed example jobs if the jobs table is currently empty
   const existingJobs = db.getJobs(5, 0);
@@ -191,5 +192,5 @@ export function seedScriptsAndTemplates(db: LibraryDatabase): void {
     }
   }
 
-  console.log("✅ Seeded example study runs & engineering solutions!");
+  logger.info("✅ Seeded example study runs & engineering solutions!");
 }

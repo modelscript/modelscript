@@ -5,6 +5,7 @@
  * and async evaluation job routes.
  */
 
+import type { RlvrIsolationTier } from "@modelscript/rlvr-core";
 import { MANIFEST_FILENAME } from "@modelscript/runtime";
 import express from "express";
 import crypto from "node:crypto";
@@ -19,6 +20,7 @@ import type {
   RlvrVerificationCertificate,
 } from "../../services/rlvr-store.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { buildSignedCertificate, isRecord, parseCertificatePayload } from "./rlvr-certificates.js";
 import {
   extractStlMargin,
@@ -28,8 +30,23 @@ import {
   sanitizeDiagnosticsForPublic,
   sanitizeErrorMessage,
   sanitizePublicValue,
+  type DiscoveredRlvrEnv,
   type RlvrRouterContext,
 } from "./rlvr-verifiers.js";
+
+const VALID_ISOLATION_TIERS = new Set<RlvrIsolationTier>(["worker_thread", "wasi_fuel", "container_gvisor"]);
+
+type IsolatedEvalFn = (
+  env: DiscoveredRlvrEnv,
+  seed: number,
+  submission: unknown,
+  options?: { isolationTier?: RlvrIsolationTier | undefined },
+) => Promise<{
+  submissionFiles: Record<string, string>;
+  verification: Awaited<ReturnType<RlvrRouterContext["evaluateAgainstEnv"]>>["verification"];
+  isolationTierRequested?: RlvrIsolationTier | undefined;
+  isolationTierExecuted?: RlvrIsolationTier | undefined;
+}>;
 
 function sendSubmissionError(res: express.Response, err: unknown): void {
   const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
@@ -37,19 +54,21 @@ function sendSubmissionError(res: express.Response, err: unknown): void {
   res.status(status).json({ error: message });
 }
 
-const evalJobOwners = new Map<string, number>();
-
 function isAdminUser(req: express.Request): boolean {
   const user = req.user;
   return Boolean(user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"));
 }
 
-function recordEvalJobOwner(jobId: string, userId: number): void {
-  if (evalJobOwners.size >= 10_000) {
-    const oldest = evalJobOwners.keys().next().value;
-    if (oldest !== undefined) evalJobOwners.delete(oldest);
-  }
-  evalJobOwners.set(jobId, userId);
+function getMaxConcurrentJobs(): number {
+  const raw = process.env["RLVR_MAX_CONCURRENT_JOBS"]?.trim();
+  if (!raw) return 2;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 2;
+  return Math.min(16, Math.max(1, Math.trunc(parsed)));
+}
+
+function getMaxQueuedJobsPerTenant(): number {
+  return Math.max(1, Number(process.env["RLVR_MAX_QUEUED_JOBS_PER_TENANT"] ?? 25) || 25);
 }
 
 /**
@@ -58,7 +77,156 @@ function recordEvalJobOwner(jobId: string, userId: number): void {
  */
 export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.Router {
   const router = express.Router();
-  let evalJobQueue: Promise<void> = Promise.resolve();
+  let activeCount = 0;
+  const pendingDispatchQueue: Array<() => Promise<void>> = [];
+
+  const drainQueue = (): void => {
+    const maxConcurrent = getMaxConcurrentJobs();
+    while (activeCount < maxConcurrent && pendingDispatchQueue.length > 0) {
+      const next = pendingDispatchQueue.shift();
+      if (!next) continue;
+      activeCount++;
+      void next()
+        .catch(() => undefined)
+        .finally(() => {
+          activeCount = Math.max(0, activeCount - 1);
+          drainQueue();
+        });
+    }
+  };
+
+  const dispatchEvalJob = (runner: () => Promise<void>): void => {
+    pendingDispatchQueue.push(runner);
+    drainQueue();
+  };
+
+  const executeEvalJob = async (params: {
+    jobId: string;
+    env: DiscoveredRlvrEnv;
+    modelId: string;
+    seed: number;
+    turns: number;
+    submission: unknown;
+    requestedIsolationTier: RlvrIsolationTier;
+  }): Promise<void> => {
+    const { jobId, env, modelId, seed, turns, submission, requestedIsolationTier } = params;
+    ctx.hubStore.updateEvalJob(jobId, { status: "running", startedAtMs: Date.now() });
+    try {
+      const evaluateIsolated = ctx.evaluateAgainstEnv as IsolatedEvalFn;
+      const evalOutcome = await evaluateIsolated(env, seed, submission, {
+        isolationTier: requestedIsolationTier,
+      });
+      const { submissionFiles, verification } = evalOutcome;
+      const isolationTierRequested = evalOutcome.isolationTierRequested ?? requestedIsolationTier;
+      const isolationTierExecuted = evalOutcome.isolationTierExecuted ?? "worker_thread";
+
+      const certRecord = buildSignedCertificate(ctx.signer, {
+        envId: env.envId,
+        modelId,
+        seed,
+        manifestSha256: env.report.manifestSha256,
+        submissionFiles,
+        hardPass: verification.hardPass,
+        reward: verification.reward,
+        gateResults: verification.gateResults,
+      });
+
+      const certWithIsolation: RlvrVerificationCertificate = {
+        ...certRecord.certificate,
+        isolationTierRequested,
+        isolationTierExecuted,
+      };
+
+      const entry: RlvrLeaderboardEntry = {
+        envId: env.envId,
+        modelId,
+        seed,
+        turns,
+        reward: verification.reward,
+        hardPass: verification.hardPass,
+        certified: true,
+        certificate: certRecord.certificate,
+        timestampMs: certRecord.certificate.timestampMs,
+      };
+      ctx.recordCertifiedLeaderboardEntry(entry, certRecord);
+
+      const failedGate =
+        verification.fastFailedAtGate ?? verification.gateResults.find((g) => !g.passed)?.gateId ?? null;
+      const stlMargin = extractStlMargin(verification.gateResults);
+      const sanitizedGates = verification.gateResults.map((g) => ({
+        gateId: g.gateId,
+        gate: g.gate,
+        kind: g.kind,
+        passed: g.passed,
+        score: g.score,
+        weight: g.weight,
+        elapsedMs: g.elapsedMs,
+        diagnostics: sanitizeDiagnosticsForPublic(g.diagnostics),
+      }));
+
+      const result: RlvrEvalJobResult = sanitizePublicValue({
+        passed: verification.hardPass,
+        hardPass: verification.hardPass,
+        reward: verification.reward,
+        failedGate,
+        stlMargin,
+        gates: sanitizedGates,
+        certificate: certWithIsolation,
+        isolationTierRequested,
+        isolationTierExecuted,
+      });
+
+      ctx.hubStore.updateEvalJob(jobId, {
+        status: "completed",
+        completedAtMs: Date.now(),
+        isolationTier: isolationTierExecuted,
+        isolationTierRequested,
+        isolationTierExecuted,
+        certificate: certWithIsolation,
+        result,
+      });
+    } catch (err: unknown) {
+      ctx.hubStore.updateEvalJob(jobId, {
+        status: "failed",
+        completedAtMs: Date.now(),
+        error: sanitizeErrorMessage(err),
+      });
+    }
+  };
+
+  ctx.hubStore.reclaimStaleRunningJobs(0);
+  const pendingQueuedJobs = ctx.hubStore.listPendingQueuedJobs();
+  if (pendingQueuedJobs.length > 0) {
+    setImmediate(() => {
+      for (const pendingJob of pendingQueuedJobs) {
+        const pendingSubmission = (pendingJob as RlvrEvalJob & { submission?: unknown }).submission;
+        if (pendingSubmission === undefined || pendingSubmission === null) {
+          continue;
+        }
+        dispatchEvalJob(async () => {
+          const envs = await ctx.getEnvironments();
+          const env = findEnvById(envs, pendingJob.envId);
+          if (!env || !env.normalizedManifest || !env.workspaceFiles) {
+            ctx.hubStore.updateEvalJob(pendingJob.jobId, {
+              status: "failed",
+              completedAtMs: Date.now(),
+              error: `RLVR environment not found: ${pendingJob.envId}`,
+            });
+            return;
+          }
+          await executeEvalJob({
+            jobId: pendingJob.jobId,
+            env,
+            modelId: pendingJob.modelId,
+            seed: pendingJob.seed,
+            turns: pendingJob.turns,
+            submission: pendingSubmission,
+            requestedIsolationTier: pendingJob.isolationTierRequested ?? pendingJob.isolationTier ?? "worker_thread",
+          });
+        });
+      }
+    });
+  }
 
   // 3. POST /api/v1/rlvr/submit-trace
   router.post("/submit-trace", requireAuth, simulateRateLimiter, async (req, res) => {
@@ -291,7 +459,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
         payload: effectivePayload,
       });
     } catch (err: unknown) {
-      console.error("[RlvrRouter] Certificate verify error:", err);
+      logger.error("[RlvrRouter] Certificate verify error", { error: err });
       res.status(500).json({ valid: false, error: publicErrorMessage(err, "Failed to verify RLVR certificate") });
     }
   });
@@ -308,6 +476,15 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
       const seedRaw = body["seed"];
       const turnsRaw = body["turns"];
       const submission = body["submission"];
+      const spaceIdRaw = typeof body["spaceId"] === "string" && body["spaceId"].trim() ? body["spaceId"].trim() : null;
+      const bodyIsolationRaw = typeof body["isolationTier"] === "string" ? body["isolationTier"].trim() : "";
+
+      if (bodyIsolationRaw && !VALID_ISOLATION_TIERS.has(bodyIsolationRaw as RlvrIsolationTier)) {
+        res.status(400).json({
+          error: `Invalid 'isolationTier' '${bodyIsolationRaw}'. Expected 'worker_thread', 'wasi_fuel', or 'container_gvisor'.`,
+        });
+        return;
+      }
 
       if (!envId) {
         res.status(400).json({ error: "Missing required field 'envId'." });
@@ -358,6 +535,26 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
         }
       }
 
+      const envTierRaw = (process.env["RLVR_ISOLATION_TIER"] ?? "").trim();
+      const requestedTierRaw = envTierRaw || bodyIsolationRaw || "worker_thread";
+      const requestedIsolationTier: RlvrIsolationTier = VALID_ISOLATION_TIERS.has(requestedTierRaw as RlvrIsolationTier)
+        ? (requestedTierRaw as RlvrIsolationTier)
+        : "worker_thread";
+      const envSpaceId = (env as { spaceId?: string | undefined }).spaceId ?? null;
+      const resolvedSpaceId = spaceIdRaw ?? envSpaceId;
+
+      const quotaLimit = getMaxQueuedJobsPerTenant();
+      const counts = ctx.hubStore.countActiveJobsForOwner(req.user!.id);
+      if (counts.total >= quotaLimit) {
+        res.status(429).json({
+          error: "Active RLVR evaluation job quota exceeded for user",
+          code: "RLVR_QUOTA_EXCEEDED",
+          activeJobs: counts.total,
+          limit: quotaLimit,
+        });
+        return;
+      }
+
       const now = Date.now();
       const jobId = `job_${crypto.randomBytes(12).toString("hex")}`;
       const job: RlvrEvalJob = {
@@ -369,78 +566,25 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
         status: "queued",
         createdAtMs: now,
         updatedAtMs: now,
+        spaceId: resolvedSpaceId,
+        ownerUserId: req.user!.id,
+        isolationTier: requestedIsolationTier,
+        isolationTierRequested: requestedIsolationTier,
       };
       ctx.hubStore.enqueueEvalJob(job);
-      recordEvalJobOwner(jobId, req.user!.id);
 
-      const runAsyncJob = async (): Promise<void> => {
-        ctx.hubStore.updateEvalJob(jobId, { status: "running", startedAtMs: Date.now() });
-        try {
-          const { submissionFiles, verification } = await ctx.evaluateAgainstEnv(env, seed, submission);
-          const certRecord = buildSignedCertificate(ctx.signer, {
-            envId: env.envId,
-            modelId,
-            seed,
-            manifestSha256: env.report.manifestSha256,
-            submissionFiles,
-            hardPass: verification.hardPass,
-            reward: verification.reward,
-            gateResults: verification.gateResults,
-          });
-
-          const entry: RlvrLeaderboardEntry = {
-            envId: env.envId,
+      setImmediate(() => {
+        dispatchEvalJob(() =>
+          executeEvalJob({
+            jobId,
+            env,
             modelId,
             seed,
             turns,
-            reward: verification.reward,
-            hardPass: verification.hardPass,
-            certified: true,
-            certificate: certRecord.certificate,
-            timestampMs: certRecord.certificate.timestampMs,
-          };
-          ctx.recordCertifiedLeaderboardEntry(entry, certRecord);
-
-          const failedGate =
-            verification.fastFailedAtGate ?? verification.gateResults.find((g) => !g.passed)?.gateId ?? null;
-          const stlMargin = extractStlMargin(verification.gateResults);
-          const sanitizedGates = verification.gateResults.map((g) => ({
-            gateId: g.gateId,
-            gate: g.gate,
-            kind: g.kind,
-            passed: g.passed,
-            score: g.score,
-            weight: g.weight,
-            elapsedMs: g.elapsedMs,
-            diagnostics: sanitizeDiagnosticsForPublic(g.diagnostics),
-          }));
-
-          const result: RlvrEvalJobResult = sanitizePublicValue({
-            passed: verification.hardPass,
-            hardPass: verification.hardPass,
-            reward: verification.reward,
-            failedGate,
-            stlMargin,
-            gates: sanitizedGates,
-            certificate: certRecord.certificate,
-          });
-
-          ctx.hubStore.updateEvalJob(jobId, {
-            status: "completed",
-            completedAtMs: Date.now(),
-            result,
-          });
-        } catch (err: unknown) {
-          ctx.hubStore.updateEvalJob(jobId, {
-            status: "failed",
-            completedAtMs: Date.now(),
-            error: sanitizeErrorMessage(err),
-          });
-        }
-      };
-
-      setImmediate(() => {
-        evalJobQueue = evalJobQueue.then(() => runAsyncJob()).catch(() => undefined);
+            submission,
+            requestedIsolationTier,
+          }),
+        );
       });
 
       res.status(202).json(job);
@@ -457,7 +601,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
       res.status(404).json({ error: `Evaluation job not found: ${jobId}` });
       return;
     }
-    const ownerId = evalJobOwners.get(jobId);
+    const ownerId = job.ownerUserId;
     if (!isAdminUser(req) && ownerId !== req.user!.id) {
       res.status(403).json({ error: "Forbidden: you do not have access to this evaluation job." });
       return;
@@ -468,6 +612,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
   // 9. GET /api/v1/rlvr/eval-jobs
   router.get("/eval-jobs", requireAuth, (req, res) => {
     const envIdFilter = typeof req.query["envId"] === "string" ? req.query["envId"].trim() : undefined;
+    const spaceIdFilter = typeof req.query["spaceId"] === "string" ? req.query["spaceId"].trim() : undefined;
     const statusRaw = typeof req.query["status"] === "string" ? req.query["status"].trim() : undefined;
     const statusFilter: RlvrEvalJobStatus | undefined =
       statusRaw === "queued" || statusRaw === "running" || statusRaw === "completed" || statusRaw === "failed"
@@ -480,9 +625,10 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
     const isAdmin = isAdminUser(req);
     const allJobs = ctx.hubStore.listEvalJobs({
       ...(envIdFilter ? { envId: envIdFilter } : {}),
+      ...(spaceIdFilter ? { spaceId: spaceIdFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
     });
-    let jobs = isAdmin ? allJobs : allJobs.filter((j) => evalJobOwners.get(j.jobId) === req.user!.id);
+    let jobs = isAdmin ? allJobs : allJobs.filter((j) => j.ownerUserId === req.user!.id);
     if (limit !== undefined) {
       jobs = jobs.slice(0, limit);
     }

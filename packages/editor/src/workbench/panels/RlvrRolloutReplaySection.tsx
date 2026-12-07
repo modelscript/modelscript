@@ -42,6 +42,7 @@ export interface RlvrRewardBreakdown {
   cadClearance: number;
   gdt: number;
   rewardHackingGuard: number;
+  mujocoPhysics?: number;
   total?: number;
 }
 
@@ -55,6 +56,10 @@ export interface RlvrTurnMetrics {
   cadMinClearanceMm?: number;
   gdtFeasible?: boolean;
   gdtVolumeRetention?: number;
+  minKeepOutClearanceM?: number;
+  peakContactForceN?: number;
+  peakTorqueNm?: number;
+  spaceAnchorId?: string;
   elapsedMs?: number;
   [key: string]: number | boolean | string | undefined;
 }
@@ -158,6 +163,15 @@ export interface RlvrRolloutReplaySectionProps {
   dialect: string;
   documentUri: string;
   onLoadExampleSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
+  onPreview3dRollout?:
+    | ((payload: {
+        traceId: string;
+        stepIndex: number;
+        dialect: string;
+        codeSnapshot: string;
+        spaceAnchorId?: string | undefined;
+      }) => void)
+    | undefined;
   rewards?: Record<string, number> | undefined;
   palette: RlvrStudioPalette;
 }
@@ -486,8 +500,19 @@ function normalizeBreakdown(raw: unknown): RlvrRewardBreakdown {
     obj.rewardHackingGuard ?? obj.reward_hacking_guard ?? obj.antiRewardHacking ?? obj.guard,
     0,
   );
+  const rawMujoco = obj.mujocoPhysics ?? obj.mujoco_physics ?? obj.mujocoRollout;
+  const mujocoPhysics = typeof rawMujoco === "number" && Number.isFinite(rawMujoco) ? rawMujoco : undefined;
   const total = typeof obj.total === "number" && Number.isFinite(obj.total) ? obj.total : undefined;
-  return { parse, diagnostics, stlSimulation, cadClearance, gdt, rewardHackingGuard, total };
+  return {
+    parse,
+    diagnostics,
+    stlSimulation,
+    cadClearance,
+    gdt,
+    rewardHackingGuard,
+    ...(mujocoPhysics !== undefined ? { mujocoPhysics } : {}),
+    total,
+  };
 }
 
 export function parseRlvrTraceJson(rawText: string): { trace: RlvrTraceJson | null; error: string | null } {
@@ -669,6 +694,7 @@ export const RlvrRolloutReplaySection: React.FC<RlvrRolloutReplaySectionProps> =
   dialect,
   documentUri,
   onLoadExampleSource,
+  onPreview3dRollout,
   rewards,
   palette,
 }) => {
@@ -1090,6 +1116,35 @@ export const RlvrRolloutReplaySection: React.FC<RlvrRolloutReplaySectionProps> =
                     >
                       Apply Turn Code to Editor
                     </button>
+                    {(trace.dialect === "mjcf" || trace.dialect === "mujoco") && onPreview3dRollout && (
+                      <button
+                        type="button"
+                        disabled={!activeTurn.codeSnapshot}
+                        onClick={() =>
+                          onPreview3dRollout({
+                            traceId: trace.traceId,
+                            stepIndex: activeTurn.stepIndex,
+                            dialect: trace.dialect,
+                            codeSnapshot: activeTurn.codeSnapshot,
+                            ...(typeof activeTurn.metrics.spaceAnchorId === "string"
+                              ? { spaceAnchorId: activeTurn.metrics.spaceAnchorId }
+                              : {}),
+                          })
+                        }
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          border: `1px solid ${activeTurn.codeSnapshot ? "#38bdf8" : border}`,
+                          background: activeTurn.codeSnapshot ? "rgba(56,189,248,0.16)" : "transparent",
+                          color: activeTurn.codeSnapshot ? "#38bdf8" : fgMuted,
+                          cursor: activeTurn.codeSnapshot ? "pointer" : "not-allowed",
+                        }}
+                      >
+                        Replay in 3D Viewport
+                      </button>
+                    )}
                   </div>
                 </div>
 

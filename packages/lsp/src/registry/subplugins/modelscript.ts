@@ -16,7 +16,30 @@ export function registerModelscriptCorePlugin(options: CorePluginsOptions): void
       extensions: [".modelscript", ".msx"],
       workspaceIndex: workspaceManager.getWorkspaceIndex("modelscript"),
       languageDef: modelscriptLangFallback,
-      handlers: modelscriptLangFallback.lsp?.handlers,
+      handlers: {
+        ...(modelscriptLangFallback.lsp?.handlers ?? {}),
+        "modelscript/getCadComponents": async (
+          context: {
+            documentManager?: { documents?: { get?: (u: string) => { getText?: () => string } | undefined } };
+          },
+          params: {
+            uri?: string;
+            documentText?: string;
+            rollbackIndex?: number;
+            engine?: "manifold" | "occt" | "auto";
+          },
+        ) => {
+          const uri = params?.uri ?? "";
+          const text = params?.documentText ?? context?.documentManager?.documents?.get?.(uri)?.getText?.() ?? "";
+          if (!text.trim()) return [];
+          const { evaluateModelScriptCadToComponents } = await import("../../handlers/msxCadEvaluator.js");
+          return evaluateModelScriptCadToComponents(text, {
+            uri,
+            rollbackIndex: typeof params?.rollbackIndex === "number" ? params.rollbackIndex : undefined,
+            engine: params?.engine,
+          });
+        },
+      },
       customHandlers: {
         codeLens: (_doc: DocInput, ctx?: PluginCodeLensContext) => {
           const range = ctx?.headerRange ?? { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };

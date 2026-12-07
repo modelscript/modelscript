@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import Database from "better-sqlite3";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
@@ -18,10 +17,9 @@ import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createMockPolyglotZip(name: string, version: string): Buffer {
-  const zip = new AdmZip();
-
+async function createMockPolyglotZip(name: string, version: string): Promise<Buffer> {
   // package.json manifest (no package.mo!)
   const pkgJson = {
     name,
@@ -29,7 +27,6 @@ function createMockPolyglotZip(name: string, version: string): Buffer {
     description: "Multi-domain drone chassis with CAD, SysML, and simulation results",
     author: "Alice Engineer",
   };
-  zip.addFile("package.json", Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8"));
 
   // CAD STEP artifact
   const stepContent = `ISO-10303-21;
@@ -43,7 +40,6 @@ DATA;
 #2=MANIFOLD_SOLID_BREP('SolidArm',#3);
 ENDSEC;
 END-21;`;
-  zip.addFile("cad/frame.step", Buffer.from(stepContent, "utf-8"));
 
   // SysML v2 artifact
   const sysmlContent = `package DroneArchitecture {
@@ -51,13 +47,16 @@ END-21;`;
     attribute mass : Real;
   }
 }`;
-  zip.addFile("sysml/chassis.sysml", Buffer.from(sysmlContent, "utf-8"));
 
   // CSV table artifact
   const csvContent = "time,thrust,voltage\n0.0,0.0,12.0\n0.5,15.2,11.8\n1.0,30.5,11.5\n";
-  zip.addFile("data/telemetry.csv", Buffer.from(csvContent, "utf-8"));
 
-  return zip.toBuffer();
+  return createZipBuffer([
+    { name: "package.json", data: Buffer.from(JSON.stringify(pkgJson, null, 2), "utf-8") },
+    { name: "cad/frame.step", data: Buffer.from(stepContent, "utf-8") },
+    { name: "sysml/chassis.sysml", data: Buffer.from(sysmlContent, "utf-8") },
+    { name: "data/telemetry.csv", data: Buffer.from(csvContent, "utf-8") },
+  ]);
 }
 
 test("Polyglot Package Publishing & Extensible Artifact Indexing", async (t) => {
@@ -87,7 +86,7 @@ test("Polyglot Package Publishing & Extensible Artifact Indexing", async (t) => 
 
   const pkgName = "@alice/drone-chassis";
   const pkgVersion = "1.0.0";
-  const zipBuffer = createMockPolyglotZip(pkgName, pkgVersion);
+  const zipBuffer = await createMockPolyglotZip(pkgName, pkgVersion);
 
   await t.test("Alice publishes polyglot package with package.json (no package.mo)", async () => {
     const res = await request(app)

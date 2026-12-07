@@ -22,6 +22,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 export const OpticalCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "optical <action> [files...]",
@@ -162,15 +163,19 @@ export const OpticalCommand: CommandModule<Record<string, unknown>, Record<strin
       case "inspect":
       case "otdr": {
         if (files.length === 0) {
-          console.error("[optical] No .sor trace or network file specified.");
-          process.exit(1);
+          throw new CliError("[optical] No .sor trace or network file specified.", {
+            exitCode: 1,
+            code: "NO_INPUT_FILES",
+          });
         }
 
         for (const file of files) {
           const absPath = path.resolve(process.cwd(), file);
           if (!fs.existsSync(absPath)) {
-            console.error(`[optical] File not found: ${absPath}`);
-            process.exit(1);
+            throw new CliError(`[optical] File not found: ${absPath}`, {
+              exitCode: 1,
+              code: "FILE_NOT_FOUND",
+            });
           }
 
           if (file.toLowerCase().endsWith(".sor")) {
@@ -231,8 +236,10 @@ export const OpticalCommand: CommandModule<Record<string, unknown>, Record<strin
       }
 
       default:
-        console.error(`[optical] Unknown action: ${action}`);
-        process.exit(1);
+        throw new CliError(`[optical] Unknown action: ${action}`, {
+          exitCode: 1,
+          code: "UNKNOWN_ACTION",
+        });
     }
   },
 };

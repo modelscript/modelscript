@@ -20,6 +20,7 @@ import {
   UserLanguageRegistryEventBus,
 } from "../services/ide-workbench-service.js";
 import { LocalGitVaultService } from "../services/local-git-vault.js";
+import { logger } from "../util/logger.js";
 
 export { patchWebviewPreHtml, renderWorkbenchHtml };
 
@@ -139,7 +140,7 @@ export function ideWorkbenchRouter(database?: LibraryDatabase, featureGuard?: ex
     if (result.status === "ok") {
       return res.type("application/json").send(result.raw);
     }
-    console.error("[IDE Workbench] Failed to read user language registry:", result.error);
+    logger.error("[IDE Workbench] Failed to read user language registry", { error: result.error });
     return res.status(500).json({ error: "Failed to read user language registry" });
   });
 

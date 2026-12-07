@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
+import { logger } from "../../util/logger.js";
 import { getComputeProfile } from "./compute-profiles.js";
 import { K8sIndexedJobDriver } from "./drivers/k8s-indexed-job-driver.js";
 import { KubeRayDriver } from "./drivers/kuberay-driver.js";
@@ -247,7 +248,7 @@ export class HpcEngine {
           bytesRead = stats.size;
         }
       } catch (err) {
-        console.warn(`[HpcEngine] Temporary error reading local log ${logPath}:`, err);
+        logger.warn(`[HpcEngine] Temporary error reading local log ${logPath}`, { error: err });
       }
     };
 
@@ -295,9 +296,9 @@ export class HpcEngine {
           consecutivePollErrors = 0;
         } catch (err) {
           consecutivePollErrors++;
-          console.warn(
-            `[HpcEngine] Transient pollStatus error (${consecutivePollErrors}/${maxConsecutivePollErrors}) for job ${nativeJobId}:`,
-            err,
+          logger.warn(
+            `[HpcEngine] Transient pollStatus error (${consecutivePollErrors}/${maxConsecutivePollErrors}) for job ${nativeJobId}`,
+            { error: err },
           );
           if (consecutivePollErrors >= maxConsecutivePollErrors) {
             throw err;
@@ -332,7 +333,7 @@ export class HpcEngine {
                       break;
                     }
                   } catch (err) {
-                    console.warn(`[HpcEngine] Optional S3 output download failed for ${remoteKey}:`, err);
+                    logger.warn(`[HpcEngine] Optional S3 output download failed for ${remoteKey}`, { error: err });
                   }
                 }
               }
@@ -345,7 +346,7 @@ export class HpcEngine {
                 const content = fs.readFileSync(remoteLogTarget, "utf8");
                 if (content) onLogChunk(content);
               } catch (err) {
-                console.warn(`[HpcEngine] Failed to read downloaded output.log at ${remoteLogTarget}:`, err);
+                logger.warn(`[HpcEngine] Failed to read downloaded output.log at ${remoteLogTarget}`, { error: err });
               }
             }
           }
@@ -417,11 +418,11 @@ export class HpcEngine {
           }
           failed++;
         } catch (err) {
-          console.error(`[HpcEngine] Failed to reconcile orphaned job #${job.id}:`, err);
+          logger.error(`[HpcEngine] Failed to reconcile orphaned job #${job.id}`, { error: err });
         }
       }
     } catch (err) {
-      console.error("[HpcEngine] Error querying orphaned jobs for reconciliation:", err);
+      logger.error("[HpcEngine] Error querying orphaned jobs for reconciliation", { error: err });
     }
     return { reconciled, failed };
   }

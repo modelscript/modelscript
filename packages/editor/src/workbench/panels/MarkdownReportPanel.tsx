@@ -25,7 +25,48 @@ function parseSysmlFallback(projectFiles: Record<string, string>): {
   const reqs: MarkdownRequirementItem[] = [];
 
   for (const [fname, text] of Object.entries(projectFiles)) {
-    if (!fname.toLowerCase().endsWith(".sysml")) continue;
+    const lower = fname.toLowerCase();
+    if (lower.endsWith(".f90") || lower.endsWith(".f")) {
+      const stem = fileStem(fname);
+      const lines = text.split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("!")) continue;
+        const m =
+          /^(?:real\s*\([^)]*\)\s*,\s*parameter\s*::\s*)?([a-zA-Z_]\w*)\s*=\s*([+-]?\d+(?:\.\d+)?(?:[dDeE][+-]?\d+)?)\b/.exec(
+            trimmed,
+          );
+        if (m) {
+          const name = m[1]!;
+          const normalized = m[2]!.replace(/[dD]/g, "e");
+          const num = Number(normalized);
+          const formatted = Number.isFinite(num) ? String(num) : normalized;
+          vars[`fortran.${stem}.${name}`] = formatted;
+          if (vars[`fortran.${name}`] === undefined) vars[`fortran.${name}`] = formatted;
+        }
+      }
+      continue;
+    }
+    if (lower.endsWith(".mo")) {
+      const stem = fileStem(fname);
+      const lines = text.split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("//")) continue;
+        const m =
+          /^\s*(?:parameter|constant)\s+(?:Real|Integer)\s+([a-zA-Z_]\w*)\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(
+            line,
+          );
+        if (m) {
+          const name = m[1]!;
+          const val = m[2]!;
+          vars[`modelica.${stem}.${name}`] = val;
+          if (vars[`modelica.${name}`] === undefined) vars[`modelica.${name}`] = val;
+        }
+      }
+      continue;
+    }
+    if (!lower.endsWith(".sysml")) continue;
     const pkgMatch = /\bpackage\s+([A-Za-z_]\w*)/.exec(text);
     const pkgName = pkgMatch?.[1] ?? "";
 
@@ -155,10 +196,8 @@ export const MarkdownReportPanel: React.FC<MarkdownReportPanelProps> = ({
       const rawEntries = Object.entries(filesMap).filter(([f]) => f.toLowerCase().endsWith(".raw"));
       if (rawEntries.length === 0) return;
       try {
-        const [{ analyzeN1Contingencies, parseRaw, solvePowerFlow }, { renderPsseSvg }] = await Promise.all([
-          import("@modelscript/psse"),
-          import("@modelscript/diagram/psse-diagram-builder"),
-        ]);
+        const [{ analyzeN1Contingencies, calculateShortCircuit, parseRaw, solvePowerFlow }, { renderPsseSvg }] =
+          await Promise.all([import("@modelscript/psse"), import("@modelscript/diagram/psse-diagram-builder")]);
         const psseVars: Record<string, string> = {};
         const psseDiagrams: Record<string, string> = {};
         let first = true;
@@ -222,6 +261,34 @@ export const MarkdownReportPanel: React.FC<MarkdownReportPanelProps> = ({
             // Keep default N-1 fields if screening fails
           }
 
+          let poiIscKa = "—";
+          let poiScr = "—";
+          let poiBusName = "—";
+          try {
+            const sc = calculateShortCircuit(rawCase);
+            const pvBusNums = new Set(
+              Array.from(rawCase.buses.values())
+                .filter((b) => b.ide === 2 || b.ide === 3)
+                .map((b) => b.i),
+            );
+            const palmyraBus = sc.buses.find((b) => /palmyra/i.test(b.name));
+            const targetScBus =
+              palmyraBus ??
+              sc.buses.filter((b) => pvBusNums.has(b.busNumber)).sort((a, b) => b.baseKv - a.baseKv)[0] ??
+              sc.buses[0];
+            if (targetScBus) {
+              const genMva = (rawCase.generators ?? [])
+                .filter((g) => g.i === targetScBus.busNumber && g.stat !== 0)
+                .reduce((acc, g) => acc + (g.mbase > 0 ? g.mbase : 100), 0);
+              const baseMva = genMva > 0 ? genMva : /palmyra/i.test(targetScBus.name) ? 460 : 100;
+              poiBusName = targetScBus.name.trim();
+              poiIscKa = targetScBus.ik3PhaseKa.toFixed(2);
+              poiScr = (targetScBus.sk3PhaseMva / baseMva).toFixed(2);
+            }
+          } catch {
+            // Keep default short-circuit fields if calculation fails
+          }
+
           const metrics: Record<string, string> = {
             buses: String(busesCount),
             branches: String(branchesCount),
@@ -239,6 +306,9 @@ export const MarkdownReportPanel: React.FC<MarkdownReportPanelProps> = ({
             n1Secure,
             n1Violations,
             n1Status,
+            poiIscKa,
+            poiScr,
+            poiBusName,
           };
 
           for (const [k, v] of Object.entries(metrics)) {
@@ -551,6 +621,37 @@ export const MarkdownReportPanel: React.FC<MarkdownReportPanelProps> = ({
     return () => clearTimeout(timer);
   }, [filesMap, content, runLiveEmt]);
 
+  const effectiveRequirements = useMemo<MarkdownRequirementItem[]>(() => {
+    if (requirements.length === 0) return requirements;
+    const vMin = Number(contextVars["psse.vMinPu"]);
+    const vMax = Number(contextVars["psse.vMaxPu"]);
+    const poiScr = Number(contextVars["psse.poiScr"]);
+    const ieee519Status = contextVars["pscad.ieee519Status"];
+    const ieee2800Status = contextVars["pscad.ieee2800Status"];
+    const nonFinite = contextVars["pscad.nonFiniteSignals"];
+
+    return requirements.map((req) => {
+      const n = req.name;
+      if (n === "VoltageBoundsReq" && Number.isFinite(vMin) && Number.isFinite(vMax)) {
+        return { ...req, status: vMin >= 0.9 && vMax <= 1.1 ? "Satisfied" : "Violated" };
+      }
+      if (n === "WeakGridScrReq" && Number.isFinite(poiScr)) {
+        return { ...req, status: poiScr >= 1.5 ? "Satisfied" : "Violated" };
+      }
+      if (n === "HarmonicQualityReq" && (ieee519Status === "PASS" || ieee519Status === "FAIL")) {
+        return { ...req, status: ieee519Status === "PASS" ? "Satisfied" : "Violated" };
+      }
+      if (
+        (n === "FaultRideThroughReq" || n === "SurgeProtectionBilReq") &&
+        (ieee2800Status === "PASS" || ieee2800Status === "FAIL")
+      ) {
+        const finiteOk = nonFinite === undefined || nonFinite === "—" || nonFinite === "0";
+        return { ...req, status: ieee2800Status === "PASS" && finiteOk ? "Satisfied" : "Violated" };
+      }
+      return req;
+    });
+  }, [requirements, contextVars]);
+
   return (
     <div
       style={{
@@ -627,7 +728,7 @@ export const MarkdownReportPanel: React.FC<MarkdownReportPanelProps> = ({
         <MarkdownViewer
           content={content}
           context={contextVars}
-          requirements={requirements}
+          requirements={effectiveRequirements}
           diagrams={diagrams}
           colorMode={colorMode}
         />

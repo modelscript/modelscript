@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
-import type { RepoWebhookRecord, TrendingTopicRow } from "../../database.js";
+import type { TrendingTopicRow } from "../../database.js";
 import type {
   AccountKeyLogEntry,
   AccountSigningKey,
@@ -1269,7 +1269,6 @@ export class DiscoveryFeedRepository extends BaseRepository {
           (
             COUNT(DISTINCT r.user_id) * 15 +
             MAX(COALESCE(r.pinned, 0)) * 8 +
-            (SELECT COUNT(*) FROM repo_webhooks rw WHERE rw.repo_id = r.id AND rw.is_active = 1) * 10 +
             (SELECT COUNT(*) FROM repo_bot_reviews br WHERE br.repo_id = r.id) * 8 +
             (SELECT COUNT(*) FROM follows f WHERE f.following_id = r.user_id AND (f.state = 'accepted' OR f.state IS NULL)) * 3 +
             (
@@ -1468,95 +1467,6 @@ export class DiscoveryFeedRepository extends BaseRepository {
          ORDER BY id ASC LIMIT 1`,
       )
       .get(idStr, idStr, idStr) as LinkedRepoRow | undefined;
-  }
-
-  // ==========================================
-  // Repository Webhooks & CI/CD Ingestion
-  // ==========================================
-
-  createRepoWebhook(params: {
-    repoId: number;
-    provider: "github" | "gitlab" | "local" | "custom";
-    secret: string;
-    events?: string[] | undefined;
-    autoPublish?: boolean | undefined;
-    tagPattern?: string | undefined;
-  }): RepoWebhookRecord {
-    const eventsJson = JSON.stringify(params.events ?? ["push", "release"]);
-    const autoPublish = params.autoPublish !== false ? 1 : 0;
-    const tagPattern = params.tagPattern || "^v?([0-9]+\\.[0-9]+\\.[0-9]+)$";
-
-    const info = this.db
-      .prepare(
-        `INSERT INTO repo_webhooks (repo_id, provider, secret, events, auto_publish, tag_pattern)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(params.repoId, params.provider, params.secret, eventsJson, autoPublish, tagPattern);
-
-    return this.getRepoWebhookById(Number(info.lastInsertRowid))!;
-  }
-
-  getRepoWebhooks(repoId: number): RepoWebhookRecord[] {
-    return this.db
-      .prepare(`SELECT * FROM repo_webhooks WHERE repo_id = ? ORDER BY created_at DESC`)
-      .all(repoId) as RepoWebhookRecord[];
-  }
-
-  getRepoWebhookById(id: number): RepoWebhookRecord | null {
-    const row = this.db.prepare(`SELECT * FROM repo_webhooks WHERE id = ?`).get(id) as RepoWebhookRecord | undefined;
-    return row ?? null;
-  }
-
-  deleteRepoWebhook(id: number, repoId?: number): boolean {
-    let stmt;
-    if (repoId) {
-      stmt = this.db.prepare(`DELETE FROM repo_webhooks WHERE id = ? AND repo_id = ?`).run(id, repoId);
-    } else {
-      stmt = this.db.prepare(`DELETE FROM repo_webhooks WHERE id = ?`).run(id);
-    }
-    return stmt.changes > 0;
-  }
-
-  findWebhooksForRepo(
-    provider: string,
-    namespace: string,
-    project: string,
-  ): (RepoWebhookRecord & { namespace: string; project: string; user_id: number })[] {
-    return this.db
-      .prepare(
-        `SELECT w.*, r.namespace, r.project, r.user_id
-         FROM repo_webhooks w
-         JOIN linked_repos r ON w.repo_id = r.id
-         WHERE w.provider = ? AND LOWER(r.namespace) = LOWER(?) AND LOWER(r.project) = LOWER(?) AND w.is_active = 1`,
-      )
-      .all(provider, namespace, project) as (RepoWebhookRecord & {
-      namespace: string;
-      project: string;
-      user_id: number;
-    })[];
-  }
-
-  recordWebhookDelivery(params: {
-    webhookId: number;
-    eventType: string;
-    payload: string;
-    responseStatus?: number | undefined;
-    errorMessage?: string | undefined;
-  }): number {
-    const info = this.db
-      .prepare(
-        `INSERT INTO webhook_deliveries (webhook_id, event_type, payload, response_status, error_message)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(
-        params.webhookId,
-        params.eventType,
-        params.payload,
-        params.responseStatus ?? 200,
-        params.errorMessage ?? null,
-      );
-
-    return Number(info.lastInsertRowid);
   }
 
   // ==========================================

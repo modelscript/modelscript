@@ -5,11 +5,12 @@ import express, { type Router } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../../database.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
-import { optionalAuth, signSessionJwt } from "../../middleware/auth-middleware.js";
+import { optionalAuth, signSessionJwtAsync } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { SETUP_TIER_PRESETS, resolveTierPreset } from "../../util/tier-presets.js";
 import { setSessionCookie } from "../auth/auth-helpers.js";
@@ -128,7 +129,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
   ) {
     const oneTimeToken = crypto.randomBytes(24).toString("hex");
     generatedSetupTokens.set(database, oneTimeToken);
-    console.info(`[Setup] One-time first-boot setup token (MSX_SETUP_TOKEN): ${oneTimeToken}`);
+    logger.info(`[Setup] One-time first-boot setup token (MSX_SETUP_TOKEN): ${oneTimeToken}`);
   }
 
   // ── Public Instance Banner & First-Run Setup Wizard ──
@@ -295,7 +296,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           },
         });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /instance/banner error:", err);
+        logger.error("[AdminInstance] GET /instance/banner error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch instance banner") });
       }
     },
@@ -329,7 +330,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       try {
         send(200, { rules: database.listInstanceRules() });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /instance/rules error:", err);
+        logger.error("[AdminInstance] GET /instance/rules error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list instance rules") });
       }
     },
@@ -383,7 +384,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         }
         send(200, { domainBlocks: database.listPublicDomainBlocks() });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /instance/domain-blocks error:", err);
+        logger.error("[AdminInstance] GET /instance/domain-blocks error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch public domain blocks") });
       }
     },
@@ -417,7 +418,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       try {
         send(200, { peers: database.listKnownPeers() });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /instance/peers error:", err);
+        logger.error("[AdminInstance] GET /instance/peers error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list federated peers") });
       }
     },
@@ -511,7 +512,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           capabilities,
         });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /instance/capabilities error:", err);
+        logger.error("[AdminInstance] GET /instance/capabilities error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to load instance capabilities") });
       }
     },
@@ -549,7 +550,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           presets: SETUP_TIER_PRESETS,
         });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /setup/status error:", err);
+        logger.error("[AdminInstance] GET /setup/status error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch setup status") });
       }
     },
@@ -628,7 +629,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           presets: SETUP_TIER_PRESETS,
         });
       } catch (err: unknown) {
-        console.error("[AdminInstance] POST /setup/reset error:", err);
+        logger.error("[AdminInstance] POST /setup/reset error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to reset setup wizard") });
       }
     },
@@ -1079,27 +1080,27 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           });
 
           const fullAdmin = database.getUserById(txResult.adminUserId);
-          const token = signSessionJwt({
-            id: txResult.adminUserId,
-            username: txResult.adminUserRecord.username,
-            email: txResult.adminUserRecord.email,
-            tokenVersion: fullAdmin?.token_version ?? 1,
-          });
 
           return {
             ...txResult,
             backupSnapshot,
             fullAdmin,
-            token,
           };
         });
 
-        setSessionCookie(res, setupResult.token);
+        const token = await signSessionJwtAsync({
+          id: setupResult.adminUserId,
+          username: setupResult.adminUserRecord.username,
+          email: setupResult.adminUserRecord.email,
+          tokenVersion: setupResult.fullAdmin?.token_version ?? 1,
+        });
+
+        setSessionCookie(res, token);
 
         send(201, {
           success: true,
           setupCompleted: true,
-          token: setupResult.token,
+          token,
           user: {
             id: setupResult.adminUserRecord.id,
             username: setupResult.adminUserRecord.username,
@@ -1123,7 +1124,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           });
           return;
         }
-        console.error("[AdminInstance] POST /setup/complete error:", err);
+        logger.error("[AdminInstance] POST /setup/complete error", { error: err });
         res.status(500).json({
           error: publicErrorMessage(err, "Failed to complete instance setup"),
         });
@@ -1166,7 +1167,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         const counts = database.getAdminPendingCounts();
         send(200, counts);
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /admin/overview error:", err);
+        logger.error("[AdminInstance] GET /admin/overview error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch admin overview") });
       }
     },
@@ -1220,7 +1221,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           diagnostics,
         });
       } catch (err: unknown) {
-        console.error("[AdminInstance] GET /admin/stats error:", err);
+        logger.error("[AdminInstance] GET /admin/stats error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch enterprise admin stats") });
       }
     },

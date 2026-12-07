@@ -1,5 +1,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export interface HttpErrorOptions {
+  code?: string | undefined;
+  details?: unknown;
+  cause?: unknown;
+}
+
+/**
+ * Typed HTTP error thrown by API routes/middleware and serialized by the
+ * global Express 5 error handler into `{ error, code?, details?, requestId? }`.
+ */
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code?: string | undefined;
+  readonly details?: unknown;
+
+  constructor(status: number, message: string, options?: HttpErrorOptions) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = "HttpError";
+    this.status = status;
+    this.code = options?.code;
+    this.details = options?.details;
+  }
+}
+
+export function isHttpError(err: unknown): err is HttpError {
+  return (
+    err instanceof HttpError ||
+    (typeof err === "object" &&
+      err !== null &&
+      (err as { name?: unknown }).name === "HttpError" &&
+      typeof (err as { status?: unknown }).status === "number")
+  );
+}
+
 /**
  * Safely extract a human-readable message from an unknown thrown value.
  */

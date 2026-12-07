@@ -15,6 +15,7 @@ import { lintDnp3Profile, lowerDnp3ToDae, parseDnp3, processTelemetryStream, wri
 import { printArenaDAE } from "@modelscript/runtime";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import {
   formatLintSeverity,
   resolveCliInputFiles,
@@ -92,8 +93,10 @@ export const Dnp3Command: CommandModule<Record<string, unknown>, Record<string, 
       if (action === "process-telemetry") {
         const firstAi = profile.analogInputs[0];
         if (!firstAi) {
-          console.error("Error: No analog inputs configured in DNP3 profile.");
-          process.exit(1);
+          throw new CliError("Error: No analog inputs configured in DNP3 profile.", {
+            exitCode: 1,
+            code: "DNP3_NO_ANALOG_INPUTS",
+          });
         }
         const ai = { ...firstAi };
         if (typeof argv["deadband"] === "number") {

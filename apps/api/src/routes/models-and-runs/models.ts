@@ -12,7 +12,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
-import type { ModelPromotionStage, ModelRegistryKind } from "../../database/repositories/models-and-runs.js";
+import type {
+  ModelPromotionStage,
+  ModelRegistryKind,
+  ModelRegistryRow,
+} from "../../database/repositories/models-and-runs.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { publicErrorMessage } from "../../util/http-error.js";
@@ -38,6 +42,21 @@ function isAdminUser(req: Request): boolean {
   return Boolean(
     req.user && (req.user.role === "admin" || req.user.accountType === "admin" || req.user.account_type === "admin"),
   );
+}
+
+const MODEL_REGISTRY_ENTRY_WITH_SPACE_SCHEMA = {
+  ...MODEL_REGISTRY_ENTRY_SCHEMA,
+  properties: {
+    ...MODEL_REGISTRY_ENTRY_SCHEMA.properties,
+    spaceId: { type: "string", required: true, nullable: true },
+  },
+} as const;
+
+function serializeModelRegistryEntry(row: ModelRegistryRow) {
+  return {
+    ...mapModelRegistryRow(row),
+    spaceId: row.space_id ?? null,
+  };
 }
 
 export function modelsRouter(database: LibraryDatabase, storageDir: string): Router {
@@ -78,6 +97,8 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       query: {
         type: "object",
         properties: {
+          spaceId: { type: "string", description: "Filter by Space ID." },
+          space_id: { type: "string", description: "Snake-case alias for spaceId." },
           kind: { type: "string", description: "Filter by model kind (model-core, lora-adapter, projection-head)." },
           promotionStage: {
             type: "string",
@@ -95,7 +116,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
           schema: {
             type: "object",
             properties: {
-              models: { type: "array", required: true, items: MODEL_REGISTRY_ENTRY_SCHEMA },
+              models: { type: "array", required: true, items: MODEL_REGISTRY_ENTRY_WITH_SPACE_SCHEMA },
               total: { type: "number", required: true },
             },
           } as const,
@@ -104,6 +125,12 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
     },
     ({ query, res, send }) => {
       try {
+        const spaceId =
+          typeof query.spaceId === "string"
+            ? query.spaceId.trim()
+            : typeof query.space_id === "string"
+              ? query.space_id.trim()
+              : undefined;
         const kind = typeof query.kind === "string" ? query.kind.trim().toLowerCase() : undefined;
         const promotionStage =
           typeof query.promotionStage === "string"
@@ -128,6 +155,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
         }
 
         const { rows, total } = database.modelsAndRuns.listModels({
+          spaceId: spaceId || undefined,
           kind: kind ? (kind as ModelRegistryKind) : undefined,
           promotionStage: promotionStage ? (promotionStage as ModelPromotionStage) : undefined,
           name: name || undefined,
@@ -136,7 +164,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
         });
 
         send(200, {
-          models: rows.map(mapModelRegistryRow),
+          models: rows.map(serializeModelRegistryEntry),
           total,
         });
       } catch (err) {
@@ -168,6 +196,9 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
         });
       }
       const kind = kindRaw as ModelRegistryKind;
+
+      const spaceIdRaw = body["spaceId"] ?? body["space_id"];
+      const spaceId = typeof spaceIdRaw === "string" && spaceIdRaw.trim() ? spaceIdRaw.trim() : null;
 
       const baseModelRefRaw = body["baseModelRef"] ?? body["base_model_ref"];
       const baseModelRef =
@@ -326,6 +357,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
         name,
         version,
         kind,
+        spaceId,
         baseModelRef,
         recipeName,
         recipeVersion,
@@ -340,7 +372,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       });
 
       return res.status(201).json({
-        model: mapModelRegistryRow(inserted),
+        model: serializeModelRegistryEntry(inserted),
         compatibilityCheck,
       });
     } catch (err) {
@@ -374,7 +406,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
           schema: {
             type: "object",
             properties: {
-              model: { ...MODEL_REGISTRY_ENTRY_SCHEMA, required: true },
+              model: { ...MODEL_REGISTRY_ENTRY_WITH_SPACE_SCHEMA, required: true },
             },
           } as const,
         },
@@ -395,7 +427,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
           return;
         }
 
-        send(200, { model: mapModelRegistryRow(row) });
+        send(200, { model: serializeModelRegistryEntry(row) });
       } catch (err) {
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch model metadata") });
       }
@@ -450,7 +482,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
           schema: {
             type: "object",
             properties: {
-              model: { ...MODEL_REGISTRY_ENTRY_SCHEMA, required: true },
+              model: { ...MODEL_REGISTRY_ENTRY_WITH_SPACE_SCHEMA, required: true },
               attestation: { type: "object", properties: {}, required: true },
               proof: { ...DATASET_MANIFEST_PROOF_SCHEMA, required: true },
               regressionDiff: EVAL_REPORT_REGRESSION_DIFF_SCHEMA,
@@ -606,7 +638,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
         });
 
         send(200, {
-          model: mapModelRegistryRow(updated),
+          model: serializeModelRegistryEntry(updated),
           attestation: signed.attestation,
           proof: signed.proof,
           ...(regressionDiff ? { regressionDiff } : {}),
@@ -789,7 +821,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       });
 
       return res.json({
-        model: mapModelRegistryRow(updated),
+        model: serializeModelRegistryEntry(updated),
         weightSha256: actualSha256,
         weightBytes: totalBytes,
         storageKey,

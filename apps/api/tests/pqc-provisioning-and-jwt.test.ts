@@ -20,12 +20,9 @@ import {
   setAuthDatabase,
   signSessionJwt,
 } from "../src/middleware/auth-middleware.js";
-import {
-  FactoryProvisioningService,
-  generateDeviceKemKeyPair,
-} from "../src/services/security/factory-provisioning-service.js";
+import { FactoryProvisioningService } from "../src/services/security/factory-provisioning-service.js";
 
-describe("PQC Factory Provisioning (ML-DSA-65 / ML-KEM-768) & CNSA 2.0 JWT", () => {
+describe("PQC Factory Provisioning (ML-DSA-65 / ML-DSA-87 Integrity & Auth) & CNSA 2.0 JWT", () => {
   const originalJwtAlg = process.env["MSX_JWT_ALGORITHM"];
   const originalCnsa2 = process.env["MSX_CNSA_2_MODE"];
 
@@ -93,10 +90,10 @@ describe("PQC Factory Provisioning (ML-DSA-65 / ML-KEM-768) & CNSA 2.0 JWT", () 
     assert.equal(tamperedValid, false);
   });
 
-  it("supports ML-KEM-768 personalization blob wrapping, roundtrip decryption, and rejects tampering or wrong deviceId", () => {
+  it("signs ML-DSA-87 personalization manifests for integrity/authentication without encryption", () => {
     const prov = new FactoryProvisioningService({ rootAlgorithm: "ml-dsa-87" });
     const batch = prov.createBatch({
-      sku: "GATEWAY-KEM-01",
+      sku: "GATEWAY-SIG-01",
       cmPartnerId: "OEM-FAB-02",
       authorizedQuota: 5,
       firmwareHash: "b".repeat(64),
@@ -106,74 +103,46 @@ describe("PQC Factory Provisioning (ML-DSA-65 / ML-KEM-768) & CNSA 2.0 JWT", () 
       publicKeyEncoding: { type: "spki", format: "pem" },
       privateKeyEncoding: { type: "pkcs8", format: "pem" },
     });
-    const deviceKemKeys = generateDeviceKemKeyPair("ml-kem-768");
 
     const res = prov.provisionDevice({
       batchId: batch.batchId,
-      ateFixtureId: "ATE-KEM-1",
+      ateFixtureId: "ATE-SIG-1",
       devicePublicKey: deviceSignKeys.publicKey,
-      deviceUid: "UID-MLKEM-0001",
-      deviceKemPublicKey: deviceKemKeys.publicKey,
+      deviceUid: "UID-MLDSA87-0001",
     });
 
     const cert = JSON.parse(res.deviceCertificate) as { signatureAlgorithm: string };
     assert.equal(cert.signatureAlgorithm, "ml-dsa-87");
 
-    const blob = JSON.parse(res.encryptedPersonalizationBlob) as {
-      alg: string;
-      kemCiphertext: string;
-      iv: string;
-      ciphertext: string;
-      tag: string;
-      wrappedKey?: unknown;
-    };
-
-    assert.equal(blob.alg, "ml-kem-768+hkdf-sha384+aes-256-gcm");
-    assert.equal("wrappedKey" in blob, false);
-    assert.ok(typeof blob.kemCiphertext === "string" && blob.kemCiphertext.length > 0);
-
-    const decryptedJson = FactoryProvisioningService.decryptPersonalizationBlob(
-      res.encryptedPersonalizationBlob,
-      deviceKemKeys.privateKey,
-      res.deviceId,
+    assert.equal(
+      FactoryProvisioningService.verifyPersonalizationManifest(res.signedPersonalizationManifest, batch.rootPublicKey),
+      true,
     );
-    const decrypted = JSON.parse(decryptedJson) as {
-      provisioningToken: string;
+
+    const manifestObj = JSON.parse(res.signedPersonalizationManifest) as {
+      payload: string;
+      signature: string;
+      signatureAlgorithm: string;
+      rootPublicKey: string;
+    };
+    assert.equal(manifestObj.signatureAlgorithm, "ml-dsa-87");
+    const decodedPayload = JSON.parse(manifestObj.payload) as {
+      deviceId: string;
+      batchId: string;
+      sku: string;
       fleetEndpoint: string;
     };
-    assert.ok(decrypted.provisioningToken.length === 32);
-    assert.equal(decrypted.fleetEndpoint, "https://modelscript.net/telemetry");
+    assert.equal(decodedPayload.deviceId, res.deviceId);
+    assert.equal(decodedPayload.batchId, batch.batchId);
+    assert.equal(decodedPayload.fleetEndpoint, "https://modelscript.net/telemetry");
 
-    // Wrong deviceId must fail HKDF key derivation / GCM auth
-    assert.throws(() => {
-      FactoryProvisioningService.decryptPersonalizationBlob(
-        res.encryptedPersonalizationBlob,
-        deviceKemKeys.privateKey,
-        "dev_wrong_device_id",
-      );
-    });
-
-    // Tampered AES-GCM ciphertext must fail auth tag verification
-    const tamperedCipherBytes = Buffer.from(blob.ciphertext, "base64");
-    tamperedCipherBytes[0] = (tamperedCipherBytes[0] ?? 0) ^ 0xff;
-    const tamperedBlob = JSON.stringify({
-      ...blob,
-      ciphertext: tamperedCipherBytes.toString("base64"),
-    });
-    assert.throws(() => {
-      FactoryProvisioningService.decryptPersonalizationBlob(tamperedBlob, deviceKemKeys.privateKey, res.deviceId);
-    });
-
-    // Tampered ML-KEM ciphertext must produce wrong shared secret and fail GCM auth
-    const tamperedKemBytes = Buffer.from(blob.kemCiphertext, "base64");
-    tamperedKemBytes[0] = (tamperedKemBytes[0] ?? 0) ^ 0xff;
-    const tamperedKemBlob = JSON.stringify({
-      ...blob,
-      kemCiphertext: tamperedKemBytes.toString("base64"),
-    });
-    assert.throws(() => {
-      FactoryProvisioningService.decryptPersonalizationBlob(tamperedKemBlob, deviceKemKeys.privateKey, res.deviceId);
-    });
+    // Tampered payload or wrong root key fails verification
+    const tampered = JSON.stringify({ ...manifestObj, payload: `${manifestObj.payload} ` });
+    assert.equal(FactoryProvisioningService.verifyPersonalizationManifest(tampered, batch.rootPublicKey), false);
+    assert.equal(
+      FactoryProvisioningService.verifyPersonalizationManifest(res.signedPersonalizationManifest, "wrong-pem"),
+      false,
+    );
   });
 
   it("signs and verifies session JWTs with HS384 and HS512, and enforces CNSA 2.0 mode", async () => {

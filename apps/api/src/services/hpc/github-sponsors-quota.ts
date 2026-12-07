@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../../database.js";
+import { logger } from "../../util/logger.js";
 import type { ComputeProfile } from "./hpc-types.js";
 import type { QuotaCheckResult } from "./quota-guard.js";
 
@@ -453,7 +454,7 @@ export class GitHubSponsorsQuotaService {
       return { ok: true, sponsorCount: this.#sponsorsById.size };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      console.warn("[GitHubSponsorsQuota] Sync failed (preserving cached sponsor map):", message);
+      logger.warn("[GitHubSponsorsQuota] Sync failed (preserving cached sponsor map)", { error: message });
       return { ok: false, sponsorCount: this.#sponsorsById.size, error: message };
     }
   }

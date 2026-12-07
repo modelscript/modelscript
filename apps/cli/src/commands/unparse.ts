@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError, isCliError } from "../util/cli-error.js";
 import { LanguageResolver } from "../util/language-registry.js";
 
 export interface UnparseArgs {
@@ -41,8 +42,10 @@ export const Unparse: CommandModule<{}, UnparseArgs> = {
   handler: async (args) => {
     const filePath = path.resolve(process.cwd(), args["file"]);
     if (!fs.existsSync(filePath)) {
-      console.error(`Error: File not found at ${filePath}`);
-      process.exit(1);
+      throw new CliError(`Error: File not found at ${filePath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     try {
@@ -60,9 +63,13 @@ export const Unparse: CommandModule<{}, UnparseArgs> = {
         process.stdout.write(unparsed);
       }
     } catch (err: unknown) {
+      if (isCliError(err)) throw err;
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`Unparse failed: ${msg}`);
-      process.exit(1);
+      throw new CliError(`Unparse failed: ${msg}`, {
+        exitCode: 1,
+        code: "UNPARSE_FAILED",
+        cause: err,
+      });
     }
   },
 };

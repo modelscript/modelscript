@@ -16,8 +16,9 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { DependencySolver, type PackageVersionProvider } from "../solver/solver.js";
-import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { apiRequest, buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 import {
   computeBufferIntegrity,
   LOCKFILE_NAME,
@@ -317,8 +318,10 @@ export function installLocalArchive(
   expectedName?: string,
 ): { name: string; version: string } {
   if (!existsSync(archivePath)) {
-    console.error(`Error: Archive file does not exist: ${archivePath}`);
-    process.exit(1);
+    throw new CliError(`Error: Archive file does not exist: ${archivePath}`, {
+      exitCode: 1,
+      code: "FILE_NOT_FOUND",
+    });
   }
 
   const buffer = readFileSync(archivePath);
@@ -330,10 +333,10 @@ export function installLocalArchive(
   try {
     zip = new AdmZip(buffer);
   } catch (err) {
-    console.error(
+    throw new CliError(
       `Error: Failed to read zip archive ${archivePath}: ${err instanceof Error ? err.message : String(err)}`,
+      { exitCode: 1, code: "INVALID_ARCHIVE", cause: err },
     );
-    process.exit(1);
   }
 
   let pkgName: string | null = expectedName || null;
@@ -525,10 +528,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
     }
 
     if (isFrozen && !lockfile) {
-      console.error(
+      throw new CliError(
         `Error: Lockfile '${LOCKFILE_NAME}' not found. Run 'msx install' without --frozen-lockfile to generate one.`,
+        { exitCode: 1, code: "LOCKFILE_MISSING" },
       );
-      process.exit(1);
     }
 
     const packagesToInstall: { name: string; version?: string | undefined }[] = [];
@@ -570,10 +573,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
       try {
         resolved = await resolveManifestFromDir(cwd);
       } catch (err) {
-        console.error(
+        throw new CliError(
           `Error: Failed to parse ${MANIFEST_FILENAME} at ${path.join(cwd, MANIFEST_FILENAME)}: ${err instanceof Error ? err.message : String(err)}`,
+          { exitCode: 1, code: "INVALID_MANIFEST", cause: err },
         );
-        process.exit(1);
       }
 
       if (resolved) {
@@ -585,10 +588,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
         if (isFrozen && lockfile) {
           for (const [depName] of Object.entries(deps)) {
             if (!lockfile.packages[depName]) {
-              console.error(
+              throw new CliError(
                 `Error: Lockfile '${LOCKFILE_NAME}' is out of sync with '${resolved.sourceFile}': missing "${depName}".`,
+                { exitCode: 1, code: "LOCKFILE_OUT_OF_SYNC" },
               );
-              process.exit(1);
             }
           }
         }
@@ -776,8 +779,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
     });
 
     if (!solution.success) {
-      console.error(`\n❌ Dependency resolution failed:\n${solution.error}\n`);
-      process.exit(1);
+      throw new CliError(`❌ Dependency resolution failed:\n${solution.error}`, {
+        exitCode: 1,
+        code: "DEPENDENCY_RESOLUTION_FAILED",
+      });
     }
 
     if (args.dryRun) {
@@ -800,12 +805,14 @@ export const Install: CommandModule<{}, InstallArgs> = {
     }
 
     if (solution.yanked && !args.allowYanked) {
-      for (const [yankPkg, yankInfo] of Object.entries(solution.yanked)) {
-        console.error(
-          `\n❌ [YANKED RELEASE] Package "${yankPkg}@${yankInfo.version}" has been yanked by the maintainer:\n   Reason: ${yankInfo.reason}\n   Pass --allow-yanked to force installation.\n`,
-        );
-      }
-      process.exit(1);
+      const yankedMessages = Object.entries(solution.yanked).map(
+        ([yankPkg, yankInfo]) =>
+          `❌ [YANKED RELEASE] Package "${yankPkg}@${yankInfo.version}" has been yanked by the maintainer:\n   Reason: ${yankInfo.reason}\n   Pass --allow-yanked to force installation.`,
+      );
+      throw new CliError(yankedMessages.join("\n"), {
+        exitCode: 1,
+        code: "YANKED_RELEASE",
+      });
     }
 
     for (const pkgName of solution.order) {
@@ -896,10 +903,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
           const metaHash = meta?.contentHash || "sha256:cas-cached";
           if (lockedIntegrity && metaHash.toLowerCase() !== lockedIntegrity.toLowerCase()) {
             if (isFrozen) {
-              console.error(
+              throw new CliError(
                 `Error: Integrity verification failed for ${pkgName}@${resolvedVersion}: expected ${lockedIntegrity}, got ${metaHash}.`,
+                { exitCode: 1, code: "INTEGRITY_MISMATCH" },
               );
-              process.exit(1);
             }
           }
           installSourceType = "store";
@@ -922,7 +929,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           }
 
           installSourceType = "network";
-          const dlRes = await fetch(downloadUrl, { headers });
+          const dlRes = await fetchWithTimeout(downloadUrl, { headers });
           if (!dlRes.ok) {
             let errorDetail = dlRes.statusText;
             try {
@@ -1003,10 +1010,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
           if (lockedPkg && lockedPkg.integrity) {
             if (!verifyIntegrity(buffer, lockedPkg.integrity)) {
               if (isFrozen || lockedPkg.version === resolvedVersion) {
-                console.error(
+                throw new CliError(
                   `Error: Integrity verification failed for ${pkgName}@${resolvedVersion}: expected ${lockedPkg.integrity}, got ${actualHash}.`,
+                  { exitCode: 1, code: "INTEGRITY_MISMATCH" },
                 );
-                process.exit(1);
               } else {
                 console.warn(
                   `⚠️ Lockfile integrity updated for ${pkgName} (${lockedPkg.version} → ${resolvedVersion}): ${actualHash}`,
@@ -1014,8 +1021,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
               }
             }
           } else if (isFrozen) {
-            console.error(`Error: Package "${pkgName}" is not listed in '${LOCKFILE_NAME}'.`);
-            process.exit(1);
+            throw new CliError(`Error: Package "${pkgName}" is not listed in '${LOCKFILE_NAME}'.`, {
+              exitCode: 1,
+              code: "LOCKFILE_OUT_OF_SYNC",
+            });
           }
 
           storePackageDir = defaultPackageStore.extractToStore(pkgName, resolvedVersion, actualHash, buffer);
@@ -1037,7 +1046,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           let cachedBinaryIndex = false;
           const msidxUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/index.msidx`;
           try {
-            const msidxRes = await fetch(msidxUrl, { headers });
+            const msidxRes = await fetchWithTimeout(msidxUrl, { headers });
             if (msidxRes.ok) {
               const idxBuf = Buffer.from(await msidxRes.arrayBuffer());
               if (idxBuf.length > 0) {
@@ -1076,7 +1085,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           if (!cachedBinaryIndex) {
             const indexUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/salsa-index.db`;
             try {
-              const idxRes = await fetch(indexUrl, { headers });
+              const idxRes = await fetchWithTimeout(indexUrl, { headers });
               if (idxRes.ok) {
                 const idxBuf = Buffer.from(await idxRes.arrayBuffer());
                 if (idxBuf.length > 0) {
@@ -1155,8 +1164,12 @@ export const Install: CommandModule<{}, InstallArgs> = {
           console.log(`✓ Updated ${LOCKFILE_NAME} with ${pkgName}@${resolvedVersion}`);
         }
       } catch (err) {
-        console.error(`Failed to install ${pkgName}: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
+        if (err instanceof CliError) throw err;
+        throw new CliError(`Failed to install ${pkgName}: ${err instanceof Error ? err.message : String(err)}`, {
+          exitCode: 1,
+          code: "INSTALL_FAILED",
+          cause: err,
+        });
       }
     }
 

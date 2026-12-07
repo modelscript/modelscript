@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { LibraryDatabase } from "../database.js";
+import { logger } from "../util/logger.js";
 import { SocialBotOrchestrator } from "./ai/social-bot-orchestrator.js";
 
 export class BotMentionWorker {
@@ -18,7 +19,7 @@ export class BotMentionWorker {
     if (this.#timer) return;
     this.#timer = setInterval(() => {
       void this.processQueue().catch((err) => {
-        console.error("[BotMentionWorker] Error processing queue:", err);
+        logger.error("[BotMentionWorker] Error processing queue", { error: err });
       });
     }, intervalMs);
     this.#timer.unref?.();

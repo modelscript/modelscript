@@ -425,10 +425,10 @@ export class PolyglotMcpHost {
    * Resolves source and target domain proposal values from the active workspace symbol table
    * when an explicit conflict registry entry is not registered.
    */
-  private resolveSymbolProposals(conflictId: string): { sourceVal: number; targetVal: number; unit: string } {
-    let sourceVal = 24.0;
-    let targetVal = 12.0;
-    let unit = "V";
+  private resolveSymbolProposals(conflictId: string): { sourceVal: number; targetVal: number; unit: string } | null {
+    let sourceVal: number | undefined;
+    let targetVal: number | undefined;
+    let unit: string | undefined;
     const shortName = conflictId.split(".").pop() ?? conflictId;
     const symbolMap = this.context.current?.queryEngine?.index?.symbols;
     if (symbolMap) {
@@ -448,7 +448,10 @@ export class PolyglotMcpHost {
         }
       }
     }
-    return { sourceVal, targetVal, unit };
+    if (sourceVal === undefined || targetVal === undefined) {
+      return null;
+    }
+    return { sourceVal, targetVal, unit: unit ?? "1" };
   }
 
   /**
@@ -456,7 +459,7 @@ export class PolyglotMcpHost {
    * the admissible physics envelope, and a consensus recommendation.
    *
    * @param conflictId - Conflict identifier or slot reference (e.g., `"slot_0"`).
-   * @returns Structured conflict diagnosis report.
+   * @returns Structured conflict diagnosis report, or a structured `not_found` error when unknown.
    */
   public diagnoseConflict(conflictId: string): PolyglotConflictDiagnosis {
     const entry = this.conflictRegistry.get(conflictId);
@@ -474,13 +477,22 @@ export class PolyglotMcpHost {
       };
     }
 
-    const { sourceVal, targetVal, unit } = this.resolveSymbolProposals(conflictId);
-    const minEnv = Math.min(sourceVal, targetVal) === 12.0 ? 10.0 : Math.min(sourceVal, targetVal) * 0.5;
-    const maxEnv = Math.max(sourceVal, targetVal) === 24.0 ? 48.0 : Math.max(sourceVal, targetVal) * 1.5;
+    const proposals = this.resolveSymbolProposals(conflictId);
+    if (!proposals) {
+      return {
+        conflictId,
+        status: "not_found",
+        error: `Conflict '${conflictId}' not found in active conflict registry or workspace symbols.`,
+      };
+    }
+
+    const { sourceVal, targetVal, unit } = proposals;
+    const minEnv = Math.min(sourceVal, targetVal) * 0.5;
+    const maxEnv = Math.max(sourceVal, targetVal) * 1.5;
     const consensus = (sourceVal + targetVal) / 2;
 
     // Check if conflictId references a hypergraph slot directly (e.g., "slot_0" or numeric ID)
-    const slotMatch = conflictId.match(/(\d+)/);
+    const slotMatch = conflictId.match(/^(?:slot_)?(\d+)$/);
     if (slotMatch?.[1]) {
       const slotNum = parseInt(slotMatch[1], 10);
       const rec = this.hypergraph.getRecord(slotNum);
@@ -502,7 +514,7 @@ export class PolyglotMcpHost {
 
     return {
       conflictId,
-      status: "conflicted",
+      status: sourceVal === targetVal ? "synced" : "conflicted",
       strategy: "physics-simplex",
       sourceProposal: { domain: "sysml2", value: sourceVal, unit },
       targetProposal: { domain: "modelica", value: targetVal, unit },
@@ -520,14 +532,13 @@ export class PolyglotMcpHost {
    * @param conflictId - Conflict identifier or slot reference to resolve.
    * @param strategy - Reconciliation strategy name.
    * @param customValue - Optional explicit numeric value overriding strategy calculation.
-   * @returns Resolution summary with the final synchronized value.
+   * @returns Resolution summary with the final synchronized value, or a `not_found` error when unknown.
    */
   public reconcileSlot(conflictId: string, strategy: string, customValue?: number): PolyglotReconciliationResult {
     const entry = this.conflictRegistry.get(conflictId);
-    const { sourceVal, targetVal } = this.resolveSymbolProposals(conflictId);
-    let resolvedValue = customValue ?? (sourceVal + targetVal) / 2;
 
     if (entry) {
+      let resolvedValue = customValue ?? (entry.sourceValue + entry.targetValue) / 2;
       // Compute reconciled value according to the selected strategy and clamp to physics bounds
       if (strategy === "source-wins") resolvedValue = entry.sourceValue;
       else if (strategy === "target-wins") resolvedValue = entry.targetValue;
@@ -539,18 +550,55 @@ export class PolyglotMcpHost {
 
       this.hypergraph.clearConflict(entry.slot);
       this.hypergraph.recordTheorySat(entry.slot);
+
+      return {
+        conflictId,
+        status: "resolved",
+        strategy,
+        resolvedValue,
+        isSynchronized: true,
+      };
+    }
+
+    const proposals = this.resolveSymbolProposals(conflictId);
+    const slotMatch = conflictId.match(/^(?:slot_)?(\d+)$/);
+    const slotNum = slotMatch?.[1] ? parseInt(slotMatch[1], 10) : undefined;
+    const slotRec = slotNum !== undefined ? this.hypergraph.getRecord(slotNum) : undefined;
+    const hasActiveSlot = Boolean(slotRec && !slotRec.isRemoved);
+
+    if (!proposals && !(hasActiveSlot && customValue !== undefined)) {
+      return {
+        conflictId,
+        status: "not_found",
+        strategy,
+        isSynchronized: false,
+        error: `Conflict '${conflictId}' not found in active conflict registry or workspace symbols.`,
+      };
+    }
+
+    let resolvedValue: number;
+    if (customValue !== undefined) {
+      resolvedValue = customValue;
+    } else if (proposals) {
+      resolvedValue =
+        strategy === "source-wins"
+          ? proposals.sourceVal
+          : strategy === "target-wins"
+            ? proposals.targetVal
+            : (proposals.sourceVal + proposals.targetVal) / 2;
     } else {
-      if (strategy === "source-wins") resolvedValue = sourceVal;
-      if (strategy === "target-wins") resolvedValue = targetVal;
-      const slotMatch = conflictId.match(/(\d+)/);
-      if (slotMatch?.[1]) {
-        const slotNum = parseInt(slotMatch[1], 10);
-        const rec = this.hypergraph.getRecord(slotNum);
-        if (rec && !rec.isRemoved) {
-          this.hypergraph.clearConflict(slotNum);
-          this.hypergraph.recordTheorySat(slotNum);
-        }
-      }
+      return {
+        conflictId,
+        status: "not_found",
+        strategy,
+        isSynchronized: false,
+        error: `Conflict '${conflictId}' not found in active conflict registry or workspace symbols.`,
+      };
+    }
+
+    if (slotNum !== undefined && hasActiveSlot) {
+      this.hypergraph.clearConflict(slotNum);
+      this.hypergraph.recordTheorySat(slotNum);
     }
 
     return {

@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import { evaluateFormalGatesForCandidate } from "../routes/rlhf-arena.js";
+import { type BlobAndShardStore, createBlobAndShardStoreFromEnv } from "./storage/git-and-shard-store.js";
 
 export interface RawDatasetFileInput {
   uri: string;
@@ -45,7 +46,11 @@ export interface CompileDatasetRecipeOptions {
   sourceLockfile?: Record<string, string> | undefined;
   /** Apply active `dataset_overlay_patches` for this recipe during compilation (default: true). */
   applyOverlayPatches?: boolean | undefined;
+  /** Optional blob/shard store override for uploading compiled `.jsonl` shards. */
+  blobStore?: BlobAndShardStore | undefined;
 }
+
+export type CompileDatasetShardsOptions = CompileDatasetRecipeOptions;
 
 export interface CompiledShardSummary {
   shardId: string;
@@ -236,8 +241,20 @@ export function compileDatasetShards(
     verifiedRecords.push(record);
   }
 
-  const datasetsDir = path.join(storageDir, "datasets");
-  fs.mkdirSync(datasetsDir, { recursive: true });
+  const hasStorageDir = typeof storageDir === "string" && storageDir.trim().length > 0;
+  if (hasStorageDir) {
+    const datasetsDir = path.join(storageDir, "datasets");
+    fs.mkdirSync(datasetsDir, { recursive: true });
+  }
+
+  const blobBackend = (process.env["BLOB_STORE_BACKEND"] ?? "").trim().toLowerCase();
+  const storageBackend = (process.env["STORAGE_BACKEND"] ?? "").trim().toLowerCase();
+  const activeBlobStore =
+    options.blobStore ??
+    (blobBackend === "s3" || storageBackend === "s3"
+      ? createBlobAndShardStoreFromEnv(hasStorageDir ? storageDir : undefined)
+      : null);
+  const uploadPromises: Array<Promise<unknown>> = [];
 
   // Bucket examples by m_init for zero-waste Dynamic-m GPU/WebGPU batching
   const buckets = bucketHypergraphExamples(verifiedRecords, examplesPerShard, mCap);
@@ -278,11 +295,17 @@ export function compileDatasetShards(
     );
 
     const payload = lines.join("\n") + "\n";
-    const shardId = crypto.createHash("sha256").update(payload).digest("hex");
+    const jsonlBuffer = Buffer.from(payload, "utf8");
+    const shardId = crypto.createHash("sha256").update(jsonlBuffer).digest("hex");
     const relStoragePath = path.join("datasets", `${shardId}.jsonl`);
-    const absStoragePath = path.join(storageDir, relStoragePath);
-    fs.writeFileSync(absStoragePath, payload, "utf8");
-    const byteSize = Buffer.byteLength(payload, "utf8");
+    if (hasStorageDir) {
+      const absStoragePath = path.join(storageDir, relStoragePath);
+      fs.writeFileSync(absStoragePath, jsonlBuffer);
+    }
+    if (activeBlobStore) {
+      uploadPromises.push(activeBlobStore.putObject(`datasets/${shardId}.jsonl`, jsonlBuffer, "application/x-ndjson"));
+    }
+    const byteSize = jsonlBuffer.length;
 
     const mValues = bucket.examples.map((e) => e.mInit);
     const mMin = Math.min(...mValues);
@@ -334,7 +357,7 @@ export function compileDatasetShards(
     });
   }
 
-  return {
+  const result: CompileDatasetRecipeResult = {
     recipeName: options.recipeName,
     recipeVersion,
     totalInputFiles: options.files.length,
@@ -344,6 +367,22 @@ export function compileDatasetShards(
     appliedOverlayPatchIds: Array.from(appliedPatchIds),
     shards,
   };
+
+  if (uploadPromises.length > 0) {
+    const allUploads = Promise.all(uploadPromises);
+    // Prevent UnhandledPromiseRejection when called synchronously without `await`
+    allUploads.catch(() => undefined);
+    Object.defineProperty(result, "then", {
+      value: (
+        onFulfilled?: ((value: CompileDatasetRecipeResult) => unknown) | null,
+        onRejected?: ((reason: unknown) => unknown) | null,
+      ) => allUploads.then(() => ({ ...result })).then(onFulfilled, onRejected),
+      enumerable: false,
+      configurable: true,
+    });
+  }
+
+  return result;
 }
 
 /**

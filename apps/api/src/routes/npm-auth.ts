@@ -16,7 +16,7 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 
 import type { LibraryDatabase } from "../database.js";
-import { isAccountBlocked, signSessionJwt, verifySessionJwt } from "../middleware/auth-middleware.js";
+import { isAccountBlocked, signSessionJwtAsync, verifySessionJwtAsync } from "../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../middleware/login-limiter.js";
 import { defaultRegistrationLimiter } from "../middleware/registration-limiter.js";
 import { defaultMailer } from "../services/mailer.js";
@@ -24,6 +24,7 @@ import { getClientIp } from "../util/client-ip.js";
 import { enforceExportCompliance } from "../util/compliance.js";
 import { signEmailVerificationToken } from "../util/email-verification.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../util/registration-policy.js";
 import { verifyAndConsumeBackupCode, verifyTotpCodeAsync } from "../util/totp.js";
 
@@ -177,7 +178,7 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
           defaultLoginLimiter.reset(userKey);
 
           // Return a token
-          const token = signSessionJwt(
+          const token = await signSessionJwtAsync(
             {
               id: fullUser.id,
               username: fullUser.username,
@@ -268,10 +269,10 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
             instanceName,
           });
         } catch (err) {
-          console.error("[npm-auth] Failed to dispatch verification email:", err);
+          logger.error("[npm-auth] Failed to dispatch verification email", { error: err });
         }
 
-        const token = signSessionJwt(
+        const token = await signSessionJwtAsync(
           {
             id: user.id,
             username: user.username,
@@ -291,7 +292,7 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
           message: preVerified ? "Account created and verified." : "Account created. Please verify your email address.",
         });
       } catch (err) {
-        console.error("[npm-auth] Authentication error:", err);
+        logger.error("[npm-auth] Authentication error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Authentication failed") });
       }
     },
@@ -302,7 +303,7 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
    *
    * Called by `npm whoami` to verify the current authentication.
    */
-  router.get("/-/whoami", (req: Request, res: Response): void => {
+  router.get("/-/whoami", async (req: Request, res: Response): Promise<void> => {
     const authHeader = req.headers["authorization"];
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       res.status(401).json({ error: "Not authenticated" });
@@ -310,7 +311,7 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
     }
 
     const token = authHeader.substring(7);
-    const decoded = verifySessionJwt(token, { database, allowBlocked: true });
+    const decoded = await verifySessionJwtAsync(token, { database, allowBlocked: true });
     if (!decoded) {
       res.status(401).json({ error: "Invalid or expired token" });
       return;

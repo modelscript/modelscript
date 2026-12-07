@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import type { LibraryDatabase, PostVisibility } from "../../database.js";
 import { pinRemoteActorSigningKeys } from "../../services/git-sync/federation-signing.js";
 import { sendSignedGetRequest } from "../../util/activitypub-crypto.js";
+import { logger } from "../../util/logger.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 
@@ -107,7 +108,9 @@ export function serializeArtifactAttachment(
     parsedConfig =
       typeof artifact.view_config === "string" ? JSON.parse(artifact.view_config) : artifact.view_config || {};
   } catch (err) {
-    console.warn("[Federation] Malformed artifact view_config JSON:", err instanceof Error ? err.message : String(err));
+    logger.warn("[Federation] Malformed artifact view_config JSON", {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
   const mimeMap: Record<string, string> = {

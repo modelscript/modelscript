@@ -299,7 +299,77 @@ describe("BioChem Studio Webview Panel (renderBioChemStudioHtml & BioChemStudioP
     assert.ok(
       desktopMainSrc.includes("modelscript.openBioChemStudio") &&
         desktopMainSrc.includes("BioChemStudioPanel.createOrShow"),
-      "desktop-client-main.ts must register modelscript.openBioChemStudio",
+      "desktopMainSrc must register modelscript.openBioChemStudio",
     );
+  });
+
+  it("renders thermo-flash, joback-properties, fed-batch-dfba, and standards-validation modes with XSS escaping", () => {
+    const flashHtml = renderBioChemStudioHtml({
+      mode: "thermo-flash",
+      flashMode: "PT",
+      model: "PR",
+      T: 350,
+      P: 220_000,
+      feedZ: [0.5, 0.5],
+      components: [
+        { name: "nC5", Tc: 469.7, Pc: 3.37e6, omega: 0.251 },
+        { name: "nC6", Tc: 507.6, Pc: 3.025e6, omega: 0.301 },
+      ],
+    });
+    assert.ok(flashHtml.includes('data-mode="thermo-flash"'));
+    assert.ok(flashHtml.includes("Phase Equilibrium Composition"));
+    assert.ok(flashHtml.includes("nC5"));
+
+    const jobackHtml = renderBioChemStudioHtml({
+      mode: "joback-properties",
+      smiles: "CCO",
+    });
+    assert.ok(jobackHtml.includes('data-mode="joback-properties"'));
+    assert.ok(jobackHtml.includes("Joback Functional Group Contributions"));
+    assert.ok(jobackHtml.includes("-OH(alcohol)"));
+
+    const dfbaHtml = renderBioChemStudioHtml({
+      mode: "fed-batch-dfba",
+      config: {
+        stoichiometry: [
+          [-1, -2, -1],
+          [0, 1, -1],
+        ],
+        lowerBounds: [-10, 0, 0],
+        upperBounds: [0, 5, 10],
+        objective: [0, 1, 0],
+        biomassFluxIndex: 1,
+        initialBiomass: 0.5,
+        initialVolume: 1.0,
+        feedRate: 0.05,
+        metabolites: [
+          {
+            name: "glucose",
+            exchangeFluxIndex: 0,
+            initialConcentration: 10.0,
+            feedConcentration: 20.0,
+            vmax: 3.0,
+            km: 0.5,
+            isSubstrate: true,
+          },
+          { name: "ethanol", exchangeFluxIndex: 2, initialConcentration: 0.0, isSubstrate: false },
+        ],
+        tEnd: 4.0,
+        dt: 0.2,
+      },
+    });
+    assert.ok(dfbaHtml.includes('data-mode="fed-batch-dfba"'));
+    assert.ok(dfbaHtml.includes('data-diagram="fed-batch-dfba"'));
+    assert.ok(dfbaHtml.includes("<polyline"));
+
+    const valHtml = renderBioChemStudioHtml({
+      mode: "standards-validation",
+      standard: "omex",
+      source:
+        '<omexManifest><content location="./model.xml" format="https://identifiers.org/combine.specifications/sbml" master="true"/></omexManifest><script>evil()</script>',
+    });
+    assert.ok(valHtml.includes('data-mode="standards-validation"'));
+    assert.ok(!valHtml.includes("<script>evil()</script>"));
+    assert.ok(valHtml.includes("&lt;script&gt;evil()&lt;/script&gt;"));
   });
 });

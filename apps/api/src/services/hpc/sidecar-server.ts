@@ -6,6 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { logger } from "../../util/logger.js";
 
 export type SidecarJobState = "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
 
@@ -661,13 +662,13 @@ if (import.meta.url === invokedPath || import.meta.url === `file://${process.arg
   const host = process.env["SIM_SIDECAR_HOST"] || "0.0.0.0";
   const server = createSidecarServer();
   server.listen(port, host, () => {
-    console.log(`[sim-sidecar] Listening on http://${host}:${port}`);
+    logger.info(`[sim-sidecar] Listening on http://${host}:${port}`);
   });
   let shuttingDown = false;
   const handleShutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`[sim-sidecar] Received ${signal}, shutting down...`);
+    logger.info(`[sim-sidecar] Received ${signal}, shutting down...`);
     const forceTimer = setTimeout(() => process.exit(0), 5000);
     forceTimer.unref();
     server.close(() => process.exit(0));

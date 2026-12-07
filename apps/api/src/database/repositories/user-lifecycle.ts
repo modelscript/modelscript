@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { generateVAPIDKeys } from "web-push";
 import { PERSONA_SEED_TOPICS } from "../../util/extract-topics.js";
 import { sanitizeRemoteHtml } from "../../util/html-sanitizer.js";
+import { logger } from "../../util/logger.js";
 import {
   deriveActorEd25519Keypair,
   deriveInstanceEd25519Keypair,
@@ -905,7 +906,7 @@ export class UserLifecycleRepository extends BaseRepository {
         )
         .run(userId, oldUsername.trim(), newUsername.trim());
     } catch (err) {
-      console.error("Failed to record username change:", err);
+      logger.error("Failed to record username change:", err);
     }
   }
 

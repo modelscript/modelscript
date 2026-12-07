@@ -41,9 +41,9 @@ export const origenLanguage = language({
         $["Comment"]!,
       ),
 
-    TitleCard: () => seq(semanticToken("keyword", "TIT"), optional(field("text", semanticToken("string", /[^\r\n]+/)))),
+    TitleCard: () => semanticToken("keyword", /TIT(?:[ \t]+[^\r\n]+)?/),
 
-    BasisCard: () => seq(semanticToken("keyword", "BAS"), optional(field("text", semanticToken("string", /[^\r\n]+/)))),
+    BasisCard: () => semanticToken("keyword", /BAS(?:[ \t]+[^\r\n]+)?/),
 
     LibCard: ($) => seq(semanticToken("keyword", "LIB"), repeat($["NumberLiteral"]!)),
 

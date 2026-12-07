@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import path from "node:path";
+import { logger } from "../../../util/logger.js";
 import { calculateCostCredits, getComputeProfile } from "../compute-profiles.js";
 import type {
   ComputeProfile,
@@ -185,7 +186,7 @@ export class SidecarDriver implements HpcDriver {
       const res = await this.request<SidecarCancelResponse>(`/jobs/${encodeURIComponent(safeId)}`, "DELETE");
       return Boolean(res.data.cancelled);
     } catch (err) {
-      console.warn(`[SidecarDriver] Failed to cancel job ${nativeJobId}:`, err);
+      logger.warn(`[SidecarDriver] Failed to cancel job ${nativeJobId}`, { error: err });
       return false;
     }
   }
@@ -211,7 +212,7 @@ export class SidecarDriver implements HpcDriver {
         exitCode: typeof res.data.exitCode === "number" ? res.data.exitCode : undefined,
       };
     } catch (err) {
-      console.warn(`[SidecarDriver] Failed to fetch metrics for job ${nativeJobId}:`, err);
+      logger.warn(`[SidecarDriver] Failed to fetch metrics for job ${nativeJobId}`, { error: err });
       return {
         wallClockSeconds: 0,
         cpuCoreSeconds: 0,

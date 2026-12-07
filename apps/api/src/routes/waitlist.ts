@@ -8,6 +8,7 @@ import { defaultMailer } from "../services/mailer.js";
 import { verifyCaptchaToken } from "../util/captcha.js";
 import { isDisposableEmail } from "../util/email-filter.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 
 const WAITLIST_APPLY_SCHEMA = {
@@ -312,7 +313,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
           message: "Thanks! Your request has been sent to the ModelScript team — we'll reply to your email shortly.",
         });
       } catch (err: unknown) {
-        console.error("[WaitlistRouter] Inquiry error:", err);
+        logger.error("[WaitlistRouter] Inquiry error", { error: err });
         res.status(500).json({
           error: publicErrorMessage(err, "Failed to send inquiry"),
         });
@@ -460,7 +461,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
           },
         });
       } catch (err: unknown) {
-        console.error("[WaitlistRouter] Apply error:", err);
+        logger.error("[WaitlistRouter] Apply error", { error: err });
         res.status(500).json({
           error: publicErrorMessage(err, "Failed to record waitlist submission"),
         });

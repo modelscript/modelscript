@@ -4,6 +4,7 @@ import express, { Router as createRouter, type Request, type Response, type Rout
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 
+import { isBrokerEnabled } from "../../broker/client.js";
 import type { LibraryDatabase } from "../../database.js";
 import {
   JWT_SECRET,
@@ -11,11 +12,12 @@ import {
   SESSION_JWT_ISSUER,
   isAccountBlocked,
   requireAuth,
-  signSessionJwt,
+  signSessionJwtAsync,
 } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled, makePublicPlaceholderEmail } from "../../util/public-db-mode.js";
 import { evaluateRegistrationPolicy } from "../../util/registration-policy.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -387,7 +389,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     const clientId = oauthCreds.clientId;
     const clientSecret = oauthCreds.clientSecret;
 
-    if (provider !== "fediverse" && (!clientId || !clientSecret)) {
+    if (provider !== "fediverse" && (!clientId || (!clientSecret && !isBrokerEnabled()))) {
       if (!isTestEnv) {
         res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
         return;
@@ -579,7 +581,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      const token = signSessionJwt({
+      const token = await signSessionJwtAsync({
         id: fullUser.id,
         username: fullUser.username,
         email: publicDbMode ? effectiveEmail : fullUser.email,
@@ -604,7 +606,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       // Redirect back to the frontend SPA with a short-lived one-time code
       res.redirect(`${frontendUrl}/oauth/callback?code=${encodeURIComponent(exchangeCode)}`);
     } catch (err) {
-      console.error("OAuth callback error:", err);
+      logger.error("OAuth callback error", { error: err });
       res.redirect(`${frontendUrl}/login?error=OAuthFailed`);
     }
   });

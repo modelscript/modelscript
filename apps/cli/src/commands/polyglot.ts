@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 import { cfdLanguage } from "@modelscript/cfd";
 import { CstUnparser } from "@modelscript/dsl";
@@ -37,6 +38,7 @@ import { sspLanguage } from "@modelscript/ssp";
 import { stepLanguage } from "@modelscript/step";
 import { sysml2Language } from "@modelscript/sysml2";
 import { createRequire } from "node:module";
+import { getModelicaParser } from "../util/parser-bootstrap.js";
 
 const require = createRequire(import.meta.url);
 
@@ -69,21 +71,6 @@ function findNodes(
   if (node.type === type) results.push(node);
   for (const c of node.children || []) findNodes(c, type, results);
   return results;
-}
-
-let moParserInstance: PolyglotWasmParser | null = null;
-function getModelicaParser(): PolyglotWasmParser | null {
-  if (moParserInstance) return moParserInstance;
-  try {
-    const { createWasmParserSync } = require("@modelscript/dsl");
-    const { SYNTAX_NAMES } = require("@modelscript/modelica/parser");
-    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
-    const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
-    moParserInstance = res.parser as PolyglotWasmParser;
-    return moParserInstance;
-  } catch {
-    return null;
-  }
 }
 
 let sysmlParserInstance: PolyglotWasmParser | null = null;
@@ -552,8 +539,10 @@ const ProjectCommand: CommandModule<{}, ProjectArgs> = {
   handler: async (args) => {
     const resolvedSource = path.resolve(process.cwd(), args.sourceFile);
     if (!fs.existsSync(resolvedSource)) {
-      console.error(`Error: source file not found: ${resolvedSource}`);
-      process.exit(1);
+      throw new CliError(`Error: source file not found: ${resolvedSource}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const node = parseSourceToPolyglotNode(resolvedSource);
@@ -572,8 +561,10 @@ const ProjectCommand: CommandModule<{}, ProjectArgs> = {
       if (cpaReport.hasConflicts) {
         const errorConflicts = cpaReport.conflicts.filter((c) => c.severity === "error");
         if (errorConflicts.length > 0 && errorConflicts[0]) {
-          console.error(`Strict CPA confluence violation: ${errorConflicts[0].description}`);
-          process.exit(1);
+          throw new CliError(`Strict CPA confluence violation: ${errorConflicts[0].description}`, {
+            exitCode: 1,
+            code: "CPA_CONFLUENCE_VIOLATION",
+          });
         }
       }
     }
@@ -593,7 +584,11 @@ const ProjectCommand: CommandModule<{}, ProjectArgs> = {
             if (args.target === "sysml2") {
               targetParser = getSysmlParser();
             } else if (args.target === "modelica") {
-              targetParser = getModelicaParser();
+              try {
+                targetParser = (await getModelicaParser()).parser as unknown as PolyglotWasmParser;
+              } catch {
+                targetParser = null;
+              }
             }
             if (targetParser) {
               const synced = CstUnparser.syncTargetSource(
@@ -678,8 +673,10 @@ const VerifyCommand: CommandModule<{}, VerifyArgs> = {
     console.log(`\nTotal Registered Rules: ${totalRules} across 8 engineering domains`);
 
     if (anyErrors && args.strict) {
-      console.error("\n✖ Verification failed under strict CPA confluence requirements.");
-      process.exit(1);
+      throw new CliError("Verification failed under strict CPA confluence requirements.", {
+        exitCode: 1,
+        code: "CPA_CONFLUENCE_FAILED",
+      });
     } else {
       console.log("✔ Formal confluence and bidirectional consistency verified successfully.\n");
     }
@@ -743,8 +740,10 @@ const ThreadCommand: CommandModule<{}, ThreadArgs> = {
 
     const resolved = path.resolve(process.cwd(), args.sourceFile);
     if (!fs.existsSync(resolved)) {
-      console.error(`Error: file not found: ${resolved}`);
-      process.exit(1);
+      throw new CliError(`Error: file not found: ${resolved}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const node = parseSourceToPolyglotNode(resolved);
@@ -1412,7 +1411,8 @@ const QueryCommand: CommandModule<{}, QueryArgs> = {
           console.log(`Available symbols: ${Array.from(ws.symbolIndex.byName.keys()).slice(0, 15).join(", ")}...`);
         }
       }
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
 
     const entry = ws.queryEngine.resolveEntry(targetSymId)!;
@@ -1756,7 +1756,8 @@ const CheckThreadsCommand: CommandModule<{}, CheckThreadsArgs> = {
 
     if (brokenCount > 0 && args.strict) {
       console.error(`✖ Twin verification failed under --strict: ${brokenCount} unresolved twins.`);
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
   },
 };

@@ -43,7 +43,7 @@ import {
 import fs from "node:fs";
 import { z } from "zod";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage, resolveWorkspacePath } from "./shared.js";
+import { getErrorMessage, jsonToolResult, resolveWorkspacePath } from "./shared.js";
 export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerContext): void {
   server.tool(
     "optical_inspect_otdr",
@@ -68,38 +68,27 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
         const hasExcessLoss = sorData.keyEvents.some(
           (e: SorKeyEvent) => e.eventType !== "end-of-fiber" && e.eventLossDb > 0.3,
         );
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  fiberId: sorData.genParams.fiberId,
-                  cableId: sorData.genParams.cableId,
-                  wavelengthNm: sorData.fxdParams.actualWavelengthNm || sorData.genParams.nominalWavelengthNm,
-                  pulseWidthNs: sorData.fxdParams.pulseWidthNs,
-                  sampleSpacingNs: sorData.fxdParams.sampleSpacingNs,
-                  refractiveIndex: sorData.fxdParams.refractiveIndex,
-                  totalDataPoints: sorData.dataPoints.numPoints,
-                  totalEvents: sorData.keyEvents.length,
-                  hasHighLossSplice: hasExcessLoss,
-                  complianceVerdict: hasExcessLoss ? "FAIL_EXCESS_SPLICE_LOSS" : "PASS_TELCORDIA_GR196",
-                  events: sorData.keyEvents.map((e: SorKeyEvent) => ({
-                    eventNumber: e.eventNumber,
-                    distanceKm: Math.round((e.distanceMeters / 1000) * 1000) / 1000,
-                    slopeDbPerKm: Math.round(e.slopeDbPerKm * 1000) / 1000,
-                    eventLossDb: Math.round(e.eventLossDb * 100) / 100,
-                    reflectanceDb: e.reflectanceDb,
-                    eventType: e.eventType,
-                  })),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          fiberId: sorData.genParams.fiberId,
+          cableId: sorData.genParams.cableId,
+          wavelengthNm: sorData.fxdParams.actualWavelengthNm || sorData.genParams.nominalWavelengthNm,
+          pulseWidthNs: sorData.fxdParams.pulseWidthNs,
+          sampleSpacingNs: sorData.fxdParams.sampleSpacingNs,
+          refractiveIndex: sorData.fxdParams.refractiveIndex,
+          totalDataPoints: sorData.dataPoints.numPoints,
+          totalEvents: sorData.keyEvents.length,
+          hasHighLossSplice: hasExcessLoss,
+          complianceVerdict: hasExcessLoss ? "FAIL_EXCESS_SPLICE_LOSS" : "PASS_TELCORDIA_GR196",
+          events: sorData.keyEvents.map((e: SorKeyEvent) => ({
+            eventNumber: e.eventNumber,
+            distanceKm: Math.round((e.distanceMeters / 1000) * 1000) / 1000,
+            slopeDbPerKm: Math.round(e.slopeDbPerKm * 1000) / 1000,
+            eventLossDb: Math.round(e.eventLossDb * 100) / 100,
+            reflectanceDb: e.reflectanceDb,
+            eventType: e.eventType,
+          })),
+        });
       } catch (err) {
         return {
           isError: true,
@@ -169,28 +158,17 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
         topo.addChannel(channel);
 
         const metrics = solveChannelTransmission(topo, channel);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  totalDistanceKm: args.totalDistanceKm,
-                  numberOfSpans: numSpans,
-                  gsnrDb: Math.round(metrics.gsnrDb * 100) / 100,
-                  osnrAseDb: Math.round(metrics.osnrDb * 100) / 100,
-                  accumulatedDispersionPsPerNm: Math.round(metrics.accumulatedDispersionPsPerNm),
-                  berEstimate: metrics.estimatedBer,
-                  qFactorDb: Math.round(metrics.estimatedQFactorDb * 100) / 100,
-                  isFeasibleAt15DbThreshold: metrics.gsnrDb >= 15.0,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          totalDistanceKm: args.totalDistanceKm,
+          numberOfSpans: numSpans,
+          gsnrDb: Math.round(metrics.gsnrDb * 100) / 100,
+          osnrAseDb: Math.round(metrics.osnrDb * 100) / 100,
+          accumulatedDispersionPsPerNm: Math.round(metrics.accumulatedDispersionPsPerNm),
+          berEstimate: metrics.estimatedBer,
+          qFactorDb: Math.round(metrics.estimatedQFactorDb * 100) / 100,
+          isFeasibleAt15DbThreshold: metrics.gsnrDb >= 15.0,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -259,32 +237,21 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
         }
 
         const eirpDbm = args.txPowerDbm - args.txFeederLossDb + args.txAntennaGainDbi;
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  frequencyGhz: args.frequencyGhz,
-                  pathLengthKm: args.pathLengthKm,
-                  freeSpacePathLossDb: Math.round(fspl * 100) / 100,
-                  totalPathLossDb: Math.round(budget.totalPathLossDb * 100) / 100,
-                  receivedPowerDbm: Math.round(budget.receivedPowerDbm * 100) / 100,
-                  fadeMarginDb: Math.round(budget.fadeMarginDb * 100) / 100,
-                  annualAvailabilityPercent: Math.round(budget.availabilityPercent * 10000) / 10000,
-                  annualOutageMinutes: Math.round(budget.unavailabilityMinutesPerYear * 10) / 10,
-                  isFiveNines: budget.availabilityPercent >= 99.999,
-                  eirpDbm: Math.round(eirpDbm * 10) / 10,
-                  fccPart101Compliant: eirpDbm <= 55.0,
-                  fresnelClearance: fresnelResult,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          frequencyGhz: args.frequencyGhz,
+          pathLengthKm: args.pathLengthKm,
+          freeSpacePathLossDb: Math.round(fspl * 100) / 100,
+          totalPathLossDb: Math.round(budget.totalPathLossDb * 100) / 100,
+          receivedPowerDbm: Math.round(budget.receivedPowerDbm * 100) / 100,
+          fadeMarginDb: Math.round(budget.fadeMarginDb * 100) / 100,
+          annualAvailabilityPercent: Math.round(budget.availabilityPercent * 10000) / 10000,
+          annualOutageMinutes: Math.round(budget.unavailabilityMinutesPerYear * 10) / 10,
+          isFiveNines: budget.availabilityPercent >= 99.999,
+          eirpDbm: Math.round(eirpDbm * 10) / 10,
+          fccPart101Compliant: eirpDbm <= 55.0,
+          fresnelClearance: fresnelResult,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -347,36 +314,25 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
           enclosures: nodes,
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  opticalDistanceMeters: args.opticalDistanceMeters,
-                  physicalSheathDistanceMeters: Math.round(result.physicalSheathDistanceMeters * 10) / 10,
-                  gpsCoordinate: {
-                    longitude: result.gpsCoordinate[0],
-                    latitude: result.gpsCoordinate[1],
-                  },
-                  nearestEnclosure: result.nearestEnclosure
-                    ? {
-                        id: result.nearestEnclosure.id,
-                        name: result.nearestEnclosure.name,
-                        type: result.nearestEnclosure.type,
-                        distanceToFaultMeters: Math.round(result.nearestEnclosure.distanceToFaultMeters * 10) / 10,
-                        direction: result.nearestEnclosure.direction,
-                        coordinates: result.nearestEnclosure.gpsCoordinate,
-                      }
-                    : null,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          opticalDistanceMeters: args.opticalDistanceMeters,
+          physicalSheathDistanceMeters: Math.round(result.physicalSheathDistanceMeters * 10) / 10,
+          gpsCoordinate: {
+            longitude: result.gpsCoordinate[0],
+            latitude: result.gpsCoordinate[1],
+          },
+          nearestEnclosure: result.nearestEnclosure
+            ? {
+                id: result.nearestEnclosure.id,
+                name: result.nearestEnclosure.name,
+                type: result.nearestEnclosure.type,
+                distanceToFaultMeters: Math.round(result.nearestEnclosure.distanceToFaultMeters * 10) / 10,
+                direction: result.nearestEnclosure.direction,
+                coordinates: result.nearestEnclosure.gpsCoordinate,
+              }
+            : null,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -470,14 +426,7 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
           args.studyPoints?.map((p) => [p.x, p.y, p.z] as [number, number, number]) ?? [];
         const result = evaluateSiteMpe(rfEmitters, studyCoords, { standard: args.standard as MpeStandard });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(result, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(result as unknown as Record<string, unknown>);
       } catch (err) {
         return {
           isError: true,
@@ -556,14 +505,7 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
               ? evaluateIcaoAirspaceObstruction(proposedSiting, icaoAerodrome)
               : evaluateTransportCanadaAirspaceObstruction(proposedSiting, icaoAerodrome);
 
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(intlReport, null, 2),
-              },
-            ],
-          };
+          return jsonToolResult(intlReport as unknown as Record<string, unknown>);
         }
 
         const runways: RunwaySpecification[] = (args.airports ?? []).flatMap((a) =>
@@ -589,14 +531,7 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
 
         const determination = evaluateFaaPart77Notice(structure, runways);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(determination, null, 2),
-            },
-          ],
-        };
+        return jsonToolResult(determination as unknown as Record<string, unknown>);
       } catch (err) {
         return {
           isError: true,
@@ -653,9 +588,7 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
             })),
           };
           const report = evaluateCsaPoleStress(csaConfig);
-          return {
-            content: [{ type: "text" as const, text: JSON.stringify(report, null, 2) }],
-          };
+          return jsonToolResult(report as unknown as Record<string, unknown>);
         }
 
         if (args.standard === "EUROCODE") {
@@ -676,9 +609,7 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
             })),
           };
           const report = evaluateEurocodeMastLoading(euroConfig);
-          return {
-            content: [{ type: "text" as const, text: JSON.stringify(report, null, 2) }],
-          };
+          return jsonToolResult(report as unknown as Record<string, unknown>);
         }
 
         // Default NESC evaluation
@@ -699,9 +630,7 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
           tensionForceLbs: 30.0,
         }));
         const report = evaluatePoleLoading(poleSpec, nescAttachments, { grade: "C-elsewhere" });
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(report, null, 2) }],
-        };
+        return jsonToolResult(report as unknown as Record<string, unknown>);
       } catch (err) {
         return {
           isError: true,
@@ -743,29 +672,18 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
 
         const dataset = discretizeCoverageToH3(args.sampleCoordinates, techProfile, res);
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  success: true,
-                  totalHexagons: dataset.totalHexagons,
-                  resolution: dataset.resolution,
-                  technologyCode: dataset.technologyCode,
-                  sampleHexagons: dataset.hexagons.slice(0, 10).map((h) => ({
-                    h3Index: h.h3Index,
-                    center: h.centerCoordinates,
-                  })),
-                  csvPreview: dataset.csvSummary.split("\n").slice(0, 6).join("\n"),
-                  geojsonFeatureCount: dataset.geojson.features.length,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          success: true,
+          totalHexagons: dataset.totalHexagons,
+          resolution: dataset.resolution,
+          technologyCode: dataset.technologyCode,
+          sampleHexagons: dataset.hexagons.slice(0, 10).map((h) => ({
+            h3Index: h.h3Index,
+            center: h.centerCoordinates,
+          })),
+          csvPreview: dataset.csvSummary.split("\n").slice(0, 6).join("\n"),
+          geojsonFeatureCount: dataset.geojson.features.length,
+        });
       } catch (err) {
         return {
           isError: true,
@@ -831,13 +749,12 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
 
         if (eeMod && typeof eeMod.generateNorsFilingDossier === "function") {
           const dossier = eeMod.generateNorsFilingDossier(event, args.filingStage, args.fccFilerId);
+          if (typeof dossier === "object" && dossier !== null && !Array.isArray(dossier)) {
+            return jsonToolResult(dossier as Record<string, unknown>);
+          }
           return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(dossier, null, 2),
-              },
-            ],
+            content: [{ type: "text" as const, text: JSON.stringify(dossier, null, 2) ?? "null" }],
+            structuredContent: Array.isArray(dossier) ? { items: dossier } : { value: dossier ?? null },
           };
         }
 
@@ -867,28 +784,17 @@ export function registerTelecomOpticalTools(server: McpServer, _ctx: ServerConte
           filingType = "NORS_INITIAL";
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  outageId: args.outageId,
-                  serviceProviderName: args.serviceProviderName,
-                  isReportableUnderPart4: isReportable,
-                  userMinutes,
-                  thresholdExceededReason: reason,
-                  reportingDeadlineHours: deadlineHours,
-                  filingType,
-                  notice:
-                    "Basic evaluation completed. Full electronic NORS/DIRS submission packages require ModelScript Enterprise Edition (@modelscript/ee).",
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          outageId: args.outageId,
+          serviceProviderName: args.serviceProviderName,
+          isReportableUnderPart4: isReportable,
+          userMinutes,
+          thresholdExceededReason: reason,
+          reportingDeadlineHours: deadlineHours,
+          filingType,
+          notice:
+            "Basic evaluation completed. Full electronic NORS/DIRS submission packages require ModelScript Enterprise Edition (@modelscript/ee).",
+        });
       } catch (err) {
         return {
           isError: true,

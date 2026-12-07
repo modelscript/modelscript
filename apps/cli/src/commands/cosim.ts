@@ -17,7 +17,7 @@ import {
 import fs from "node:fs";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
-import { ApiError, apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { ApiError, apiRequest, buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getApiUrl } from "../util/auth.js";
 
 interface CosimArgs {
@@ -107,7 +107,7 @@ const uploadFmu: CommandModule<CosimArgs, CosimArgs & { file: string }> = {
           "X-Filename": filename,
         },
       });
-      const res = await fetch(`${baseUrl}/api/v1/fmus`, {
+      const res = await fetchWithTimeout(`${baseUrl}/api/v1/fmus`, {
         method: "POST",
         headers,
         body: new Uint8Array(data),

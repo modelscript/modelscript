@@ -7,6 +7,5 @@
   "description": "AAPM TG-51 6 MV 10x10 cm single-beam photon calibration plan on a water phantom with PTV target ROI, verified MLC aperture, and companion PS3.18 RTSTRUCT JSON.",
   "category": "Radiation Oncology & Dosimetry",
   "tags": ["dicom-rt", "calibration", "tg-51", "rtstruct", "multi-file"],
-  "activeFile": "rtplan.rtplan",
-  "isDefaultStarter": true
+  "activeFile": "rtplan.rtplan"
 }

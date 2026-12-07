@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 import { requireCliEnterpriseModule } from "../ee-loader.js";
+import { CliError } from "../util/cli-error.js";
 
 export const DossierCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "dossier <action> [files...]",
@@ -49,22 +50,28 @@ export const DossierCommand: CommandModule<Record<string, unknown>, Record<strin
     const keyPath = argv["key"] as string | undefined;
 
     if (files.length === 0) {
-      console.error("[dossier] No manifest file specified. Usage: msx dossier build <manifest.json>");
-      process.exit(1);
+      throw new CliError("[dossier] No manifest file specified. Usage: msx dossier build <manifest.json>", {
+        exitCode: 1,
+        code: "NO_INPUT_FILES",
+      });
     }
 
     const ee = await requireCliEnterpriseModule("msx dossier");
     if (typeof ee.buildRegulatoryDossier !== "function") {
-      console.error("[dossier] Loaded Enterprise module does not export buildRegulatoryDossier.");
-      process.exit(1);
+      throw new CliError("[dossier] Loaded Enterprise module does not export buildRegulatoryDossier.", {
+        exitCode: 1,
+        code: "ENTERPRISE_REQUIRED",
+      });
     }
     const buildRegulatoryDossier = ee.buildRegulatoryDossier;
 
     for (const file of files) {
       const absPath = path.resolve(process.cwd(), file);
       if (!fs.existsSync(absPath)) {
-        console.error(`[dossier] File not found: ${absPath}`);
-        process.exit(1);
+        throw new CliError(`[dossier] File not found: ${absPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const text = fs.readFileSync(absPath, "utf-8");

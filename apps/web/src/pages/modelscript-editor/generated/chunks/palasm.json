@@ -1,0 +1,31 @@
+[
+  {
+    "id": "palasm-01-pal16l8-decoder",
+    "lang": "palasm",
+    "subFormats": ["palasm"],
+    "difficulty": 1,
+    "title": "PAL16L8 Address Decoder",
+    "description": "Classic PALASM2 combinational address decoder generating active-low RAM and ROM chip-select signals on a PAL16L8.",
+    "category": "Retro Engineering",
+    "tags": ["palasm"],
+    "activeFile": "decoder.pal",
+    "fileNames": ["decoder.pal"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "; PALASM2 Address Decoder for PAL16L8\nCHIP DECODER PAL16L8\nPIN 1 A15\nPIN 2 A14\nPIN 3 A13\nPIN 19 /CS_RAM\nPIN 18 /CS_ROM\nEQUATIONS\n/CS_RAM = A15 * /A14\n/CS_ROM = /A15 * /A14 * /A13\n"
+  },
+  {
+    "id": "palasm-02-abel-counter",
+    "lang": "palasm",
+    "subFormats": ["palasm"],
+    "difficulty": 2,
+    "title": "2-Bit Synchronous ABEL Counter",
+    "description": "Data I/O ABEL registered 2-bit binary synchronous counter using ISTYPE 'reg' outputs and D-flip-flop (:=) equations.",
+    "category": "Retro Engineering",
+    "tags": ["palasm"],
+    "activeFile": "counter.abl",
+    "fileNames": ["counter.abl"],
+    "fileCount": 1,
+    "code": "MODULE counter2\nTITLE '2-bit synchronous counter'\nCLK, RST PIN 1, 2;\nQ0, Q1 PIN 19, 18 ISTYPE 'reg';\nEQUATIONS\nQ0 := !RST & !Q0;\nQ1 := !RST & (Q1 $ Q0);\nEND\n"
+  }
+]

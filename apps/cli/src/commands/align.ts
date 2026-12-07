@@ -7,6 +7,7 @@ import type { StepPart } from "@modelscript/step/physical-data";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 
 interface AlignArgs {
   source: string;
@@ -63,12 +64,16 @@ export const Align: CommandModule<{}, AlignArgs> = {
     const tgtPath = path.resolve(process.cwd(), args.target);
 
     if (!fs.existsSync(srcPath)) {
-      console.error(`Error: source file not found: ${srcPath}`);
-      process.exit(1);
+      throw new CliError(`Error: source file not found: ${srcPath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
     if (!fs.existsSync(tgtPath)) {
-      console.error(`Error: target file not found: ${tgtPath}`);
-      process.exit(1);
+      throw new CliError(`Error: target file not found: ${tgtPath}`, {
+        exitCode: 1,
+        code: "FILE_NOT_FOUND",
+      });
     }
 
     const extractElements = async (filePath: string): Promise<AlignmentElement[]> => {
@@ -96,38 +101,34 @@ export const Align: CommandModule<{}, AlignArgs> = {
 
       if (ext === ".mo") {
         try {
-          const { resolveBuiltInWasmPath } = await import("../util/language-registry.js");
-          const wasmPath = resolveBuiltInWasmPath("modelica");
-          if (wasmPath && fs.existsSync(wasmPath)) {
-            const { createWasmParser } = await import("@modelscript/modelica/parser");
-            const { createModelicaWorkspaceIndex } = await import("@modelscript/modelica/factory");
-            const { parser } = await createWasmParser(wasmPath);
-            const mIdx = createModelicaWorkspaceIndex();
-            const ast = parser.parse(content)?.rootNode;
-            if (ast) {
-              mIdx.register(`file://${filePath}`, () => ast as never, content);
-              const unified = await mIdx.getIndexAsync();
-              const cstElements: AlignmentElement[] = [];
-              let idCounter = 1;
-              for (const sym of unified.symbols.values()) {
-                if (sym.ruleName === "class_definition") {
-                  cstElements.push({
-                    id: 0,
-                    name: sym.name,
-                    domain: ThreadDomain.Modelica,
-                    type: "ModelicaModel",
-                  });
-                } else if (sym.ruleName === "component_declaration") {
-                  cstElements.push({
-                    id: idCounter++,
-                    name: sym.name,
-                    domain: ThreadDomain.Modelica,
-                    type: "ModelicaComponent",
-                  });
-                }
+          const { getModelicaParser } = await import("../util/parser-bootstrap.js");
+          const { createModelicaWorkspaceIndex } = await import("@modelscript/modelica/factory");
+          const { parser } = await getModelicaParser();
+          const mIdx = createModelicaWorkspaceIndex();
+          const ast = parser.parse(content)?.rootNode;
+          if (ast) {
+            mIdx.register(`file://${filePath}`, () => ast as never, content);
+            const unified = await mIdx.getIndexAsync();
+            const cstElements: AlignmentElement[] = [];
+            let idCounter = 1;
+            for (const sym of unified.symbols.values()) {
+              if (sym.ruleName === "class_definition") {
+                cstElements.push({
+                  id: 0,
+                  name: sym.name,
+                  domain: ThreadDomain.Modelica,
+                  type: "ModelicaModel",
+                });
+              } else if (sym.ruleName === "component_declaration") {
+                cstElements.push({
+                  id: idCounter++,
+                  name: sym.name,
+                  domain: ThreadDomain.Modelica,
+                  type: "ModelicaComponent",
+                });
               }
-              if (cstElements.length > 0) return cstElements;
             }
+            if (cstElements.length > 0) return cstElements;
           }
         } catch {
           // Fall back to lexical scan if WASM parser unavailable

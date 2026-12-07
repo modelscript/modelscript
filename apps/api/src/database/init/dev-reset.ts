@@ -58,6 +58,10 @@ export function resetDevDatabase(params: ResetDevDatabaseParams): void {
         DELETE FROM page_location_stats_daily;
         DELETE FROM package_downloads_daily;
         DELETE FROM post_location_stats;
+        DELETE FROM site_traffic_daily;
+        DELETE FROM page_referrers_daily;
+        DELETE FROM client_errors_daily;
+        DELETE FROM commons_activity_daily;
       `);
     } catch {
       // Best-effort analytics DB clear during dev wipe

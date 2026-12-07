@@ -2010,10 +2010,28 @@ function flattenSolid(ctx: StepContext, solid: Solid, parentMatrix: Mat4, partPr
     }
 
     case SolidKind.Fillet:
-    case SolidKind.Chamfer: {
+    case SolidKind.Chamfer:
+    case SolidKind.Shell:
+    case SolidKind.OffsetFace:
+    case SolidKind.DeleteFaces:
+    case SolidKind.LinearPattern:
+    case SolidKind.CircularPattern:
+    case SolidKind.Hole:
+    case SolidKind.Mirror:
+    case SolidKind.Draft:
+    case SolidKind.SheetMetalFlange:
+    case SolidKind.Thicken: {
       const brepRef = buildEvaluatedSolidBrep(ctx, solid, parentMatrix, partPrefix);
       if (brepRef) return [brepRef];
       return flattenSolid(ctx, solid.child, parentMatrix, partPrefix);
+    }
+
+    case SolidKind.Sweep:
+    case SolidKind.Loft:
+    case SolidKind.SheetMetalBase:
+    case SolidKind.BoundarySurface: {
+      const brepRef = buildEvaluatedSolidBrep(ctx, solid, parentMatrix, partPrefix);
+      return brepRef ? [brepRef] : [];
     }
   }
 }

@@ -36,7 +36,8 @@ function recordDocsPageView(rawPath: string): void {
   lastTrackedPath = cleanPath;
 
   const endpoint = `${networkOrigin.value.replace(/\/$/, "")}/api/v1/analytics/pageview`;
-  const payload = JSON.stringify({ path: cleanPath, surface: "docs" });
+  const referrer = typeof document !== "undefined" && document.referrer ? document.referrer : undefined;
+  const payload = JSON.stringify({ path: cleanPath, surface: "docs", ...(referrer ? { referrer } : {}) });
   try {
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
       navigator.sendBeacon(endpoint, new Blob([payload], { type: "text/plain" }));

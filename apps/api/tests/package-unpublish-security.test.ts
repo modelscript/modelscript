@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AdmZip from "adm-zip";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
@@ -15,18 +14,20 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
+import { createZipBuffer } from "../src/util/zip-helpers.js";
 
-function createMockLibraryZip(name: string, version: string): Buffer {
-  const zip = new AdmZip();
+async function createMockLibraryZip(name: string, version: string): Promise<Buffer> {
   const packageMo = `
 package ${name}
   annotation(version="${version}");
   parameter Real param1 = 42.0;
 end ${name};
   `.trim();
-  zip.addFile("package.mo", Buffer.from(packageMo, "utf-8"));
-  zip.addFile(`${name}/package.mo`, Buffer.from(packageMo, "utf-8"));
-  return zip.toBuffer();
+  const data = Buffer.from(packageMo, "utf-8");
+  return createZipBuffer([
+    { name: "package.mo", data },
+    { name: `${name}/package.mo`, data },
+  ]);
 }
 
 test("Package Unpublish RBAC Security & Cascade Deletion", async (t) => {
@@ -60,7 +61,7 @@ test("Package Unpublish RBAC Security & Cascade Deletion", async (t) => {
 
   const pkgName = "SecureMotor";
   const pkgVersion = "1.0.0";
-  const zipBuffer = createMockLibraryZip(pkgName, pkgVersion);
+  const zipBuffer = await createMockLibraryZip(pkgName, pkgVersion);
 
   await t.test("Alice publishes SecureMotor@1.0.0", async () => {
     const res = await request(app)
@@ -120,7 +121,7 @@ test("Package Unpublish RBAC Security & Cascade Deletion", async (t) => {
   await t.test("Admin can unpublish any package", async () => {
     // Publish a new version by Alice
     const nextVersion = "1.0.1";
-    const nextZipBuffer = createMockLibraryZip(pkgName, nextVersion);
+    const nextZipBuffer = await createMockLibraryZip(pkgName, nextVersion);
     const resPub = await request(app)
       .post(`/api/v1/libraries/${pkgName}/${nextVersion}`)
       .set("Authorization", `Bearer ${aliceToken}`)

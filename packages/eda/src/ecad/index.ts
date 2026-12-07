@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./cam-roundtrip.js";
 export * from "./centroid.js";
 export * from "./edif.js";
 export * from "./gerber-import.js";
@@ -59,6 +60,7 @@ export type {
   DesignRules,
   DfaComponentInfo,
 } from "./engine/drc.js";
+export * from "./engine/fab-dfm.js";
 
 // 3D Populated PCBA Assembly & Enclosure Clearance
 export * from "./pcba-3d.js";

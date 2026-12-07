@@ -136,9 +136,11 @@ function fmtNum(v: number | null | undefined, digits = 3): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PageContainer = styled.div`
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px 20px 56px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 20px 28px 56px;
+  box-sizing: border-box;
   color: var(--color-text-primary);
 `;
 

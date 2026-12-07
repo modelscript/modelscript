@@ -10,6 +10,7 @@ import { defaultMailer } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { signEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { verifyAndConsumeBackupCode, verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -192,7 +193,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           statusBreakdown: result.statusBreakdown,
         });
       } catch (err: unknown) {
-        console.error("[AdminUsers] GET /admin/users error:", err);
+        logger.error("[AdminUsers] GET /admin/users error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to list users") });
       }
     },
@@ -346,7 +347,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           user: safeUser,
         });
       } catch (err: unknown) {
-        console.error("[AdminUsers] POST /admin/users error:", err);
+        logger.error("[AdminUsers] POST /admin/users error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to create user account") });
       }
     },
@@ -546,7 +547,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           purgedPostCount: result.purgedPostCount,
         });
       } catch (err: unknown) {
-        console.error("[AdminUsers] PATCH /admin/users/:id error:", err);
+        logger.error("[AdminUsers] PATCH /admin/users/:id error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to update user account") });
       }
     },
@@ -703,7 +704,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
 
         send(200, responsePayload);
       } catch (err: unknown) {
-        console.error("[AdminUsers] POST /admin/users/:id/credits error:", err);
+        logger.error("[AdminUsers] POST /admin/users/:id/credits error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to adjust user credits") });
       }
     },
@@ -860,7 +861,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
         }
         send(200, forensics);
       } catch (err: unknown) {
-        console.error("[AdminUsers] GET /admin/users/:id/forensics error:", err);
+        logger.error("[AdminUsers] GET /admin/users/:id/forensics error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch user forensics") });
       }
     },
@@ -1161,7 +1162,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           expiresAt,
         });
       } catch (err: unknown) {
-        console.error("[AdminUsers] POST /admin/sudo/verify error:", err);
+        logger.error("[AdminUsers] POST /admin/sudo/verify error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to verify sudo credentials") });
       }
     },

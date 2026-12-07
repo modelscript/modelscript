@@ -23,7 +23,7 @@ interface SymbolInfo {
 /**
  * Recorded signature metadata for a top-level function declaration.
  */
-interface FunctionSig {
+export interface FunctionSig {
   paramCount: number;
   paramTypes: (string | undefined)[];
   returnType?: string | undefined;
@@ -32,12 +32,37 @@ interface FunctionSig {
 /**
  * Recorded field set for a declared `struct` type.
  */
-interface StructSig {
+export interface StructSig {
   fields: Set<string>;
   fieldTypes: Map<string, ModelScriptType>;
 }
 
-const PRIMITIVE_TYPES = new Set(["i32", "u32", "i64", "u64", "f32", "f64", "bool", "string", "usize", "void"]);
+/**
+ * Cross-module imported symbol signatures passed into `ModelScriptLinter.lint`.
+ */
+export interface ImportedSymbols {
+  structs?: Map<string, StructSig> | undefined;
+  functions?: Map<string, FunctionSig> | undefined;
+  variables?: Map<string, ModelScriptType> | undefined;
+}
+
+const PRIMITIVE_TYPES = new Set([
+  "i8",
+  "u8",
+  "i16",
+  "u16",
+  "i32",
+  "u32",
+  "i64",
+  "u64",
+  "f32",
+  "f64",
+  "bool",
+  "string",
+  "usize",
+  "isize",
+  "void",
+]);
 
 function formatModelScriptType(type: ModelScriptType): string {
   switch (type.kind) {
@@ -54,11 +79,16 @@ function formatModelScriptType(type: ModelScriptType): string {
 
 function isNumericType(type: ModelScriptType): boolean {
   return (
+    type.kind === "i8" ||
+    type.kind === "u8" ||
+    type.kind === "i16" ||
+    type.kind === "u16" ||
     type.kind === "i32" ||
     type.kind === "u32" ||
     type.kind === "i64" ||
     type.kind === "u64" ||
     type.kind === "usize" ||
+    type.kind === "isize" ||
     type.kind === "f32" ||
     type.kind === "f64"
   );
@@ -66,7 +96,16 @@ function isNumericType(type: ModelScriptType): boolean {
 
 function isIntegerType(type: ModelScriptType): boolean {
   return (
-    type.kind === "i32" || type.kind === "u32" || type.kind === "i64" || type.kind === "u64" || type.kind === "usize"
+    type.kind === "i8" ||
+    type.kind === "u8" ||
+    type.kind === "i16" ||
+    type.kind === "u16" ||
+    type.kind === "i32" ||
+    type.kind === "u32" ||
+    type.kind === "i64" ||
+    type.kind === "u64" ||
+    type.kind === "usize" ||
+    type.kind === "isize"
   );
 }
 
@@ -106,6 +145,9 @@ export class ModelScriptLinter {
   private queries = new ModelScriptQueryEngine();
   private currentFunctionReturnType: ModelScriptType | undefined = undefined;
   private inFlworClauseDepth = 0;
+  private loopDepth = 0;
+  private switchDepth = 0;
+  private preloadedImports = new Set<string>();
 
   /** Pushes a new lexical scope onto the scope stack. */
   private enterScope(): void {
@@ -241,9 +283,55 @@ export class ModelScriptLinter {
     const node = unwrapNode(rawNode);
     if (!node) return { kind: "unknown" };
 
+    if (node.type === "AsExpression") {
+      const typeNode = node.childForFieldName?.("type");
+      if (typeNode?.text && this.isKnownType(typeNode.text)) {
+        return parseTypeName(typeNode.text);
+      }
+      return { kind: "unknown" };
+    }
+
+    if (node.type === "TernaryExpression") {
+      const consType = this.inferExprType(node.childForFieldName?.("consequence"));
+      const altType = this.inferExprType(node.childForFieldName?.("alternative"));
+      if (consType.kind === "unknown") return altType;
+      if (altType.kind === "unknown") return consType;
+      if (consType.kind === "f64" || altType.kind === "f64") return { kind: "f64" };
+      if (consType.kind === "f32" || altType.kind === "f32") return { kind: "f32" };
+      return consType;
+    }
+
+    if (node.type === "UpdateExpression") {
+      return this.inferExprType(node.childForFieldName?.("operand"));
+    }
+
+    if (node.type === "GenericCallExpression") {
+      const callee = node.childForFieldName?.("callee")?.text;
+      const typeArg = node.childForFieldName?.("typeArg")?.text;
+      if (callee === "load" && typeArg && this.isKnownType(typeArg)) {
+        return parseTypeName(typeArg);
+      }
+      if (callee === "store") {
+        return { kind: "void" };
+      }
+      return { kind: "unknown" };
+    }
+
     if (node.type === "PostfixExpression") {
-      const calleeNode = node.childForFieldName?.("callee");
+      const calleeNode = unwrapNode(node.childForFieldName?.("callee"));
       if (calleeNode) {
+        if (calleeNode.type === "PostfixExpression") {
+          const cObj = unwrapNode(calleeNode.childForFieldName?.("object"))?.text;
+          const cProp = calleeNode.childForFieldName?.("property")?.text;
+          if (cObj === "Math" && cProp) {
+            if (cProp === "clz32") return { kind: "i32" };
+            return { kind: "f64" };
+          }
+          if (cObj === "memory" && cProp) {
+            if (cProp === "size" || cProp === "grow") return { kind: "i32" };
+            if (cProp === "fill" || cProp === "copy") return { kind: "void" };
+          }
+        }
         const fnSig = this.functions.get(calleeNode.text);
         if (fnSig?.returnType && this.isKnownType(fnSig.returnType)) {
           return parseTypeName(fnSig.returnType);
@@ -254,8 +342,12 @@ export class ModelScriptLinter {
       const objNode = node.childForFieldName?.("object");
       const propNode = node.childForFieldName?.("property");
       if (objNode && propNode) {
-        const objType = this.inferExprType(objNode);
+        const unwrappedObj = unwrapNode(objNode);
         const propName = propNode.text || "";
+        if (unwrappedObj?.text === "Math" && (propName === "PI" || propName === "E")) {
+          return { kind: "f64" };
+        }
+        const objType = this.inferExprType(objNode);
         if (objType.kind === "struct") {
           const structSig = this.structs.get(objType.name);
           return structSig?.fieldTypes.get(propName) ?? { kind: "unknown" };
@@ -293,6 +385,7 @@ export class ModelScriptLinter {
       if (lType.kind === "i64" || rType.kind === "i64") return { kind: "i64" };
       if (lType.kind === "u32" || rType.kind === "u32") return { kind: "u32" };
       if (lType.kind === "usize" || rType.kind === "usize") return { kind: "usize" };
+      if (lType.kind === "isize" || rType.kind === "isize") return { kind: "isize" };
       return lType;
     }
 
@@ -351,7 +444,7 @@ export class ModelScriptLinter {
    * Runs two-pass semantic linting over a parsed ModelScript CST root node:
    * Pass 1 hoists top-level imports, structs, and functions; Pass 2 validates statements and expressions.
    */
-  lint(rootNode: ModelScriptCstNode | null | undefined): ModelScriptDiagnostic[] {
+  lint(rootNode: ModelScriptCstNode | null | undefined, importedSymbols?: ImportedSymbols): ModelScriptDiagnostic[] {
     this.diagnostics = [];
     this.scopes = [];
     this.functions.clear();
@@ -359,13 +452,40 @@ export class ModelScriptLinter {
     this.queries.clear();
     this.currentFunctionReturnType = undefined;
     this.inFlworClauseDepth = 0;
+    this.loopDepth = 0;
+    this.switchDepth = 0;
+    this.preloadedImports.clear();
 
     this.enterScope();
 
-    // Built-in globals & mathematical primitives
+    // Built-in globals & mathematical/memory primitives
     this.declareSymbol("Math", "variable", null);
+    this.declareSymbol("memory", "variable", null);
     this.declareSymbol("console", "variable", null);
     this.declareSymbol("print", "function", null);
+
+    if (importedSymbols) {
+      if (importedSymbols.structs) {
+        for (const [name, sig] of importedSymbols.structs) {
+          this.structs.set(name, sig);
+          this.declareSymbol(name, "struct", null, name, { kind: "struct", name });
+          this.preloadedImports.add(name);
+        }
+      }
+      if (importedSymbols.functions) {
+        for (const [name, sig] of importedSymbols.functions) {
+          this.functions.set(name, sig);
+          this.declareSymbol(name, "function", null);
+          this.preloadedImports.add(name);
+        }
+      }
+      if (importedSymbols.variables) {
+        for (const [name, semType] of importedSymbols.variables) {
+          this.declareSymbol(name, "variable", null, undefined, semType);
+          this.preloadedImports.add(name);
+        }
+      }
+    }
 
     this.collectDeclarations(rootNode);
     this.walk(rootNode);
@@ -400,11 +520,31 @@ export class ModelScriptLinter {
                 spec.childForFieldName?.("local") ??
                 spec.childForFieldName?.("name") ??
                 spec.childForFieldName?.("imported");
-              if (localNode?.text) {
+              if (localNode?.text && !this.preloadedImports.has(localNode.text)) {
                 this.declareSymbol(localNode.text, "variable", localNode);
               }
             }
           }
+        }
+      } else if (child.type === "DeclareFunctionDeclaration") {
+        const idNode = child.childForFieldName?.("name");
+        const name = idNode?.text;
+        if (name) {
+          this.declareSymbol(name, "function", idNode);
+          const paramsNode = child.childForFieldName?.("parameters");
+          let paramCount = 0;
+          const paramTypes: (string | undefined)[] = [];
+          if (paramsNode) {
+            for (let j = 0; j < paramsNode.childCount; j++) {
+              const p = paramsNode.child(j);
+              if (p?.type === "Parameter") {
+                paramCount++;
+                paramTypes.push(p.childForFieldName?.("type")?.text?.trim());
+              }
+            }
+          }
+          const retType = child.childForFieldName?.("returnType")?.text?.trim();
+          this.functions.set(name, { paramCount, paramTypes, returnType: retType });
         }
       } else if (child.type === "StructDeclaration") {
         const idNode = child.childForFieldName?.("name");
@@ -471,8 +611,7 @@ export class ModelScriptLinter {
         return;
       }
 
-      case "BlockStatement":
-      case "ForStatement": {
+      case "BlockStatement": {
         this.enterScope();
         for (let i = 0; i < node.childCount; i++) {
           this.walk(node.child(i));
@@ -481,12 +620,136 @@ export class ModelScriptLinter {
         return;
       }
 
+      case "WhileStatement": {
+        this.walk(node.childForFieldName?.("condition"));
+        this.loopDepth++;
+        this.walk(node.childForFieldName?.("body"));
+        this.loopDepth--;
+        return;
+      }
+
+      case "ForStatement": {
+        this.enterScope();
+        this.walk(node.childForFieldName?.("init"));
+        this.walk(node.childForFieldName?.("condition"));
+        this.walk(node.childForFieldName?.("update"));
+        this.loopDepth++;
+        this.walk(node.childForFieldName?.("body"));
+        this.loopDepth--;
+        this.exitScope();
+        return;
+      }
+
+      case "SwitchStatement": {
+        this.walk(node.childForFieldName?.("discriminant"));
+        this.switchDepth++;
+        for (let i = 0; i < node.childCount; i++) {
+          const c = node.child(i);
+          if (c?.type === "SwitchCase") {
+            this.walk(c);
+          }
+        }
+        this.switchDepth--;
+        return;
+      }
+
+      case "BreakStatement": {
+        if (this.loopDepth === 0 && this.switchDepth === 0) {
+          this.addDiagnostic(
+            ModelScriptErrorCode.INVALID_BREAK_CONTINUE.code,
+            ModelScriptErrorCode.INVALID_BREAK_CONTINUE.rule,
+            "error",
+            ModelScriptErrorCode.INVALID_BREAK_CONTINUE.message("break"),
+            node,
+          );
+        }
+        return;
+      }
+
+      case "ContinueStatement": {
+        if (this.loopDepth === 0) {
+          this.addDiagnostic(
+            ModelScriptErrorCode.INVALID_BREAK_CONTINUE.code,
+            ModelScriptErrorCode.INVALID_BREAK_CONTINUE.rule,
+            "error",
+            ModelScriptErrorCode.INVALID_BREAK_CONTINUE.message("continue"),
+            node,
+          );
+        }
+        return;
+      }
+
+      case "DeclareFunctionDeclaration": {
+        const paramsNode = node.childForFieldName?.("parameters");
+        if (paramsNode) {
+          for (let i = 0; i < paramsNode.childCount; i++) {
+            const p = paramsNode.child(i);
+            if (p?.type === "Parameter") {
+              this.validateTypeAnnotation(p.childForFieldName?.("type"));
+            }
+          }
+        }
+        this.validateTypeAnnotation(node.childForFieldName?.("returnType"));
+        return;
+      }
+
+      case "ExportListDeclaration": {
+        return;
+      }
+
+      case "AsExpression": {
+        this.walk(node.childForFieldName?.("expression"));
+        this.validateTypeAnnotation(node.childForFieldName?.("type"));
+        return;
+      }
+
+      case "TernaryExpression": {
+        this.walk(node.childForFieldName?.("condition"));
+        this.walk(node.childForFieldName?.("consequence"));
+        this.walk(node.childForFieldName?.("alternative"));
+        return;
+      }
+
+      case "UpdateExpression": {
+        const operandNode = node.childForFieldName?.("operand");
+        this.walk(operandNode);
+        const unwrapped = unwrapNode(operandNode);
+        if (unwrapped?.type === "IDENTIFIER") {
+          const sym = this.lookupSymbol(unwrapped.text);
+          if (sym?.isConst) {
+            this.addDiagnostic(
+              ModelScriptErrorCode.CONST_REASSIGNMENT.code,
+              ModelScriptErrorCode.CONST_REASSIGNMENT.rule,
+              "error",
+              ModelScriptErrorCode.CONST_REASSIGNMENT.message(unwrapped.text),
+              operandNode,
+            );
+          }
+        }
+        return;
+      }
+
+      case "GenericCallExpression": {
+        this.validateTypeAnnotation(node.childForFieldName?.("typeArg"));
+        const argsNode = node.childForFieldName?.("arguments");
+        if (argsNode) {
+          this.walk(argsNode);
+        }
+        return;
+      }
+
       case "VariableDeclaration": {
         const idNode = node.childForFieldName?.("name");
         const typeNode = node.childForFieldName?.("type");
         const valNode = node.childForFieldName?.("value");
         const name = idNode?.text;
-        const isConst = node.child(0)?.text === "const" || node.text?.trimStart().startsWith("const ") === true;
+        let isConst = false;
+        for (let i = 0; i < node.childCount; i++) {
+          if (node.child(i)?.text === "const") {
+            isConst = true;
+            break;
+          }
+        }
 
         const isTypeValid = this.validateTypeAnnotation(typeNode);
 
@@ -739,6 +1002,24 @@ export class ModelScriptLinter {
                 leftBad ? leftNode : rightNode,
               );
             }
+          } else if (["&", "|", "^", "<<", ">>", ">>>"].includes(op)) {
+            if (!isIntegerType(lType)) {
+              this.addDiagnostic(
+                ModelScriptErrorCode.INVALID_BINARY_OPERAND.code,
+                ModelScriptErrorCode.INVALID_BINARY_OPERAND.rule,
+                "error",
+                ModelScriptErrorCode.INVALID_BINARY_OPERAND.message(op, formatModelScriptType(lType)),
+                leftNode,
+              );
+            } else if (!isIntegerType(rType)) {
+              this.addDiagnostic(
+                ModelScriptErrorCode.INVALID_BINARY_OPERAND.code,
+                ModelScriptErrorCode.INVALID_BINARY_OPERAND.rule,
+                "error",
+                ModelScriptErrorCode.INVALID_BINARY_OPERAND.message(op, formatModelScriptType(rType)),
+                rightNode,
+              );
+            }
           } else if (["&&", "||"].includes(op)) {
             if (lType.kind !== "bool" || rType.kind !== "bool") {
               const leftBad = lType.kind !== "bool";
@@ -859,17 +1140,20 @@ export class ModelScriptLinter {
         const objNode = node.childForFieldName?.("object");
         const propNode = node.childForFieldName?.("property");
         if (objNode && propNode?.text) {
-          const structName = this.resolveObjectStructName(objNode);
-          if (structName) {
-            const structSig = this.structs.get(structName);
-            if (structSig && !structSig.fields.has(propNode.text)) {
-              this.addDiagnostic(
-                ModelScriptErrorCode.UNKNOWN_STRUCT_FIELD.code,
-                ModelScriptErrorCode.UNKNOWN_STRUCT_FIELD.rule,
-                "error",
-                ModelScriptErrorCode.UNKNOWN_STRUCT_FIELD.message(structName, propNode.text),
-                propNode,
-              );
+          const objText = unwrapNode(objNode)?.text;
+          if (objText !== "Math" && objText !== "memory") {
+            const structName = this.resolveObjectStructName(objNode);
+            if (structName) {
+              const structSig = this.structs.get(structName);
+              if (structSig && !structSig.fields.has(propNode.text)) {
+                this.addDiagnostic(
+                  ModelScriptErrorCode.UNKNOWN_STRUCT_FIELD.code,
+                  ModelScriptErrorCode.UNKNOWN_STRUCT_FIELD.rule,
+                  "error",
+                  ModelScriptErrorCode.UNKNOWN_STRUCT_FIELD.message(structName, propNode.text),
+                  propNode,
+                );
+              }
             }
           }
         }
@@ -890,6 +1174,7 @@ export class ModelScriptLinter {
             parent?.type === "StructDeclaration" ||
             parent?.type === "StructField" ||
             parent?.type === "FunctionDeclaration" ||
+            parent?.type === "DeclareFunctionDeclaration" ||
             parent?.type === "Parameter") &&
             parent.childForFieldName?.("name") === node) ||
           ((parent?.type === "ForClause" || parent?.type === "LetClause") &&

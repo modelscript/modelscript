@@ -1,0 +1,31 @@
+[
+  {
+    "id": "ascend-01-flash-drum",
+    "lang": "ascend",
+    "subFormats": ["ascend"],
+    "difficulty": 1,
+    "title": "Isothermal Flash Drum Balance",
+    "description": "Classic ASCEND chemical engineering flash separator mass balance and equilibrium relation with FIX specifications.",
+    "category": "Retro Engineering",
+    "tags": ["ascend"],
+    "activeFile": "flash.a4c",
+    "fileNames": ["flash.a4c"],
+    "fileCount": 1,
+    "isDefaultStarter": true,
+    "code": "(* ASCEND Isothermal Flash Balance *)\nMODEL flash_drum;\n  F, V, L IS_A molar_rate;\n  z, y, x, K IS_A factor;\n  F = V + L;\n  F * z = V * y + L * x;\n  y = K * x;\nMETHODS\n  METHOD specify;\n    FIX F;\n    FIX z;\n    FIX K;\n  END specify;\nEND flash_drum;\n"
+  },
+  {
+    "id": "ascend-02-cstr-reactor",
+    "lang": "ascend",
+    "subFormats": ["ascend"],
+    "difficulty": 2,
+    "title": "Steady-State CSTR Reactor",
+    "description": "Continuous stirred-tank reactor (CSTR) first-order reaction balance with initial parameter assignments in METHODS.",
+    "category": "Retro Engineering",
+    "tags": ["ascend"],
+    "activeFile": "cstr.a4c",
+    "fileNames": ["cstr.a4c"],
+    "fileCount": 1,
+    "code": "MODEL cstr;\n  Ca, Ca0, V, Q, k IS_A real;\n  Q * (Ca0 - Ca) = V * k * Ca;\nMETHODS\n  METHOD values;\n    Ca0 := 2.0;\n    Q := 0.5;\n    V := 10.0;\n    k := 0.25;\n  END values;\nEND cstr;\n"
+  }
+]

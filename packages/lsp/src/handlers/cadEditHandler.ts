@@ -31,7 +31,29 @@ export interface ApplyCadEditParams {
   uri: string;
   documentText?: string | undefined;
   languageId?: string | undefined;
-  kind: "gizmo" | "dimension" | "face_tag" | "assembly_joint";
+  kind:
+    | "gizmo"
+    | "dimension"
+    | "face_tag"
+    | "assembly_joint"
+    | "push_pull"
+    | "fillet_edge"
+    | "chamfer_edge"
+    | "shell_face"
+    | "delete_face"
+    | "commit_sketch"
+    | "linear_pattern"
+    | "circular_pattern"
+    | "toggle_suppress_feature"
+    | "promote_step_to_msx"
+    | "hole"
+    | "mirror"
+    | "draft"
+    | "mate"
+    | "base_flange"
+    | "edge_flange"
+    | "edit_feature"
+    | "update_parameter";
   payload: Record<string, unknown>;
 }
 
@@ -40,6 +62,7 @@ export interface ApplyCadEditResult {
   updatedSource?: string | undefined;
   replacedRange?: { startOffset: number; endOffset: number } | undefined;
   newText?: string | undefined;
+  suggestedFilename?: string | undefined;
   locked?: boolean | undefined;
   lockReason?: string | undefined;
   error?: string | undefined;
@@ -58,8 +81,58 @@ interface CadEditPayload {
   portName?: string | undefined;
   portType?: string | undefined;
   normal?: [number, number, number] | undefined;
+  centroid?: [number, number, number] | undefined;
   componentName?: string | undefined;
   worldPos?: [number, number, number] | undefined;
+  faceId?: string | undefined;
+  edgeIds?: string[] | undefined;
+  distance?: number | undefined;
+  radius?: number | undefined;
+  thickness?: number | undefined;
+  isDelta?: boolean | undefined;
+  operation?: "extrude" | "cut" | "revolve" | "sketch_only" | undefined;
+  depth?: number | undefined;
+  angle?: number | undefined;
+  plane?:
+    | {
+        kind?: "datum" | "face" | undefined;
+        datum?: "XY" | "XZ" | "YZ" | undefined;
+        faceId?: string | undefined;
+      }
+    | undefined;
+  profiles?:
+    | ReadonlyArray<{
+        points: ReadonlyArray<readonly [number, number]>;
+        isHole?: boolean | undefined;
+      }>
+    | undefined;
+  sketch?:
+    | {
+        constraints?: ReadonlyArray<unknown> | undefined;
+      }
+    | undefined;
+  featureId?: string | undefined;
+  pattern?:
+    | {
+        kind: "linear" | "circular";
+        axis: [number, number, number];
+        spacing?: number | undefined;
+        totalAngleDeg?: number | undefined;
+        count: number;
+      }
+    | undefined;
+  diameter?: number | undefined;
+  holeKind?: string | undefined;
+  mirrorPlane?: string | undefined;
+  angleDeg?: number | undefined;
+  mateKind?: string | undefined;
+  partnerComponent?: string | undefined;
+  partnerFaceId?: string | undefined;
+  side?: string | undefined;
+  length?: number | undefined;
+  bendRadius?: number | undefined;
+  parameterName?: string | undefined;
+  updatedArgs?: Record<string, unknown> | undefined;
 }
 
 /**
@@ -98,7 +171,9 @@ export async function handleApplyCadEdit(context: LspContext, params: ApplyCadEd
   const lowerUri = params.uri.split(/[?#]/)[0]?.toLowerCase() ?? "";
   const langId = (params.languageId ?? doc?.languageId ?? "").toLowerCase();
   const isScad = langId === "scad" || lowerUri.endsWith(".scad");
-  const isModelica = langId === "modelica" || langId === "modelscript" || lowerUri.endsWith(".mo");
+  const isModelScript = langId === "modelscript" || lowerUri.endsWith(".msx") || lowerUri.endsWith(".modelscript");
+  const isModelica = langId === "modelica" || lowerUri.endsWith(".mo");
+  const isStep = langId === "step" || lowerUri.endsWith(".step") || lowerUri.endsWith(".stp");
   const isUrdf = langId === "urdf" || lowerUri.endsWith(".urdf");
   const isKicadPcb =
     lowerUri.endsWith(".kicad_pcb") || (langId === "kicad" && source.trimStart().startsWith("(kicad_pcb"));
@@ -279,8 +354,247 @@ export async function handleApplyCadEdit(context: LspContext, params: ApplyCadEd
           }
           return { applied: false };
         }
+
+        if (params.kind === "push_pull") {
+          const n = payload.normal ?? [0, 0, 1];
+          const abs = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])] as const;
+          const axis = abs[0] >= abs[1] && abs[0] >= abs[2] ? 0 : abs[1] >= abs[2] ? 1 : 2;
+          const delta = Number(payload.distance ?? 0);
+          const baseDim = sourceMetadata?.dimensions?.[axis] ?? 10;
+          const nextDim = payload.isDelta === false ? delta : Number((baseDim + delta).toFixed(4));
+          const targetRange =
+            sourceMetadata?.primitiveStartOffset !== undefined && sourceMetadata?.primitiveEndOffset !== undefined
+              ? { startOffset: sourceMetadata.primitiveStartOffset, endOffset: sourceMetadata.primitiveEndOffset }
+              : undefined;
+          const paramName = sourceMetadata?.dimensionParams?.[axis] ?? sourceMetadata?.parameterName;
+          const patchRes = ScadPatcher.patchPrimitiveDimension(
+            source,
+            scadRoot,
+            axis,
+            nextDim,
+            targetRange,
+            paramName,
+            payload.primitiveType ?? sourceMetadata?.primitiveType,
+          );
+          if (patchRes?.locked) {
+            return {
+              applied: false,
+              locked: true,
+              lockReason: patchRes.lockReason ?? "Dimension expression is locked.",
+            };
+          }
+          if (patchRes?.replacedRange) {
+            const { startOffset, endOffset } = patchRes.replacedRange;
+            const newText = String(patchRes.newValue);
+            return {
+              applied: true,
+              replacedRange: { startOffset, endOffset },
+              newText,
+              updatedSource: source.slice(0, startOffset) + newText + source.slice(endOffset),
+            };
+          }
+          return { applied: false };
+        }
+
+        if (params.kind === "fillet_edge" || params.kind === "chamfer_edge") {
+          const startOffset = sourceMetadata?.primitiveStartOffset ?? sourceMetadata?.startOffset;
+          const endOffset = sourceMetadata?.primitiveEndOffset ?? sourceMetadata?.endOffset;
+          if (startOffset !== undefined && endOffset !== undefined && endOffset > startOffset) {
+            const inner = source.slice(startOffset, endOffset);
+            const wrapped =
+              params.kind === "fillet_edge"
+                ? `fillet(r = ${Number((payload.radius ?? 2).toFixed(4))}) ${inner}`
+                : `chamfer(d = ${Number((payload.distance ?? 1.5).toFixed(4))}) ${inner}`;
+            return {
+              applied: true,
+              replacedRange: { startOffset, endOffset },
+              newText: wrapped,
+              updatedSource: source.slice(0, startOffset) + wrapped + source.slice(endOffset),
+            };
+          }
+          return { applied: false };
+        }
+
+        if (params.kind === "commit_sketch") {
+          const primaryLoop = payload.profiles?.find((p) => !p.isHole) ?? payload.profiles?.[0];
+          const ptsStr = primaryLoop
+            ? `[${primaryLoop.points.map(([x, y]) => `[${Number(x.toFixed(4))}, ${Number(y.toFixed(4))}]`).join(", ")}]`
+            : "[]";
+          const op = payload.operation ?? "extrude";
+          const snippet =
+            op === "revolve"
+              ? `rotate_extrude(angle = ${Number((payload.angle ?? 360).toFixed(4))}) polygon(points = ${ptsStr});\n`
+              : `linear_extrude(height = ${Number((payload.depth ?? 10).toFixed(4))}) polygon(points = ${ptsStr});\n`;
+          const prefix = source.length > 0 && !source.endsWith("\n") ? "\n" : "";
+          const insertAt = source.length;
+          return {
+            applied: true,
+            replacedRange: { startOffset: insertAt, endOffset: insertAt },
+            newText: `${prefix}${snippet}`,
+            updatedSource: `${source}${prefix}${snippet}`,
+          };
+        }
       } finally {
         (tree as { delete?: () => void }).delete?.();
+      }
+    } catch (err: unknown) {
+      return { applied: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // ── 1b. ModelScript (.msx / .modelscript) Direct B-Rep CST Writeback ──
+  if (
+    isModelScript &&
+    (params.kind === "push_pull" ||
+      params.kind === "fillet_edge" ||
+      params.kind === "chamfer_edge" ||
+      params.kind === "shell_face" ||
+      params.kind === "delete_face" ||
+      params.kind === "commit_sketch" ||
+      params.kind === "linear_pattern" ||
+      params.kind === "circular_pattern" ||
+      params.kind === "toggle_suppress_feature" ||
+      params.kind === "hole" ||
+      params.kind === "mirror" ||
+      params.kind === "draft" ||
+      params.kind === "mate" ||
+      params.kind === "base_flange" ||
+      params.kind === "edge_flange" ||
+      params.kind === "edit_feature" ||
+      params.kind === "update_parameter")
+  ) {
+    try {
+      await context.parserService?.ensureLanguageParserLoaded?.("modelscript");
+      const { ModelScriptCadPatcher, ModelScriptCompiler } = await import("@modelscript/modelscript");
+      const { invertAffineExpression } = await import("@modelscript/cad");
+      const parser = context.parserService?.getParser?.("modelscript");
+      let tree: { rootNode?: unknown; delete?: () => void } | null | undefined = parser?.parse(source);
+      if (!tree?.rootNode) {
+        const compiler = new ModelScriptCompiler();
+        await compiler.init();
+        tree = compiler.parse(source);
+      }
+      if (!tree?.rootNode) {
+        return { applied: false, error: "Failed to parse ModelScript CST." };
+      }
+      try {
+        const res = ModelScriptCadPatcher.applyDirectEdit(
+          source,
+          tree.rootNode as Parameters<typeof ModelScriptCadPatcher.applyDirectEdit>[1],
+          {
+            kind: params.kind,
+            componentName: payload.componentName,
+            faceId: payload.faceId,
+            edgeIds: payload.edgeIds,
+            distance: payload.distance,
+            radius: payload.radius,
+            thickness: payload.thickness,
+            normal: payload.normal,
+            centroid: payload.centroid,
+            diameter: typeof payload.diameter === "number" ? payload.diameter : undefined,
+            depth: payload.depth,
+            holeKind:
+              typeof payload.holeKind === "string"
+                ? (payload.holeKind as "simple" | "counterbore" | "countersink" | "tapped")
+                : undefined,
+            mirrorPlane:
+              typeof payload.mirrorPlane === "string" ? (payload.mirrorPlane as "XY" | "XZ" | "YZ") : undefined,
+            angleDeg: typeof payload.angleDeg === "number" ? payload.angleDeg : undefined,
+            mateKind: typeof payload.mateKind === "string" ? payload.mateKind : undefined,
+            partnerComponent: typeof payload.partnerComponent === "string" ? payload.partnerComponent : undefined,
+            partnerFaceId: typeof payload.partnerFaceId === "string" ? payload.partnerFaceId : undefined,
+            side: typeof payload.side === "string" ? (payload.side as "north" | "south" | "east" | "west") : undefined,
+            length: typeof payload.length === "number" ? payload.length : undefined,
+            bendRadius: typeof payload.bendRadius === "number" ? payload.bendRadius : undefined,
+            parameterName: typeof payload.parameterName === "string" ? payload.parameterName : undefined,
+            parameterValue:
+              typeof payload.newValue === "number" ||
+              typeof payload.newValue === "boolean" ||
+              typeof payload.newValue === "string"
+                ? payload.newValue
+                : undefined,
+            updatedArgs:
+              payload.updatedArgs && typeof payload.updatedArgs === "object"
+                ? (payload.updatedArgs as Record<string, number | boolean | string | readonly number[]>)
+                : undefined,
+            isDelta: payload.isDelta,
+            featureId: payload.featureId,
+            ...(payload.pattern ? { pattern: payload.pattern } : {}),
+            ...(params.kind === "commit_sketch"
+              ? {
+                  sketch: {
+                    planeKind: payload.plane?.kind === "face" ? "face" : "datum",
+                    datum: payload.plane?.datum,
+                    faceId: payload.plane?.faceId,
+                    profiles: payload.profiles ?? [],
+                    operation: payload.operation ?? "extrude",
+                    depth: payload.depth,
+                    angle: payload.angle,
+                    constraintCount: payload.sketch?.constraints?.length ?? 0,
+                  },
+                }
+              : {}),
+          },
+          invertAffineExpression,
+        );
+        return {
+          applied: res.applied,
+          updatedSource: res.updatedSource,
+          replacedRange: res.replacedRange,
+          newText: res.newText,
+          locked: res.locked,
+          lockReason: res.lockReason,
+          error: res.error,
+        };
+      } finally {
+        (tree as { delete?: () => void }).delete?.();
+      }
+    } catch (err: unknown) {
+      return { applied: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // ── 1c. STEP (.step / .stp) Dual-Mode Direct Edit & Parametric Promotion ──
+  if (isStep) {
+    try {
+      const { applyDirectStepEdit, generateParametricMsxOverlay } = await import("@modelscript/cad");
+      if (params.kind === "promote_step_to_msx" || params.kind === "commit_sketch") {
+        const overlay = generateParametricMsxOverlay(params.uri);
+        return {
+          applied: true,
+          updatedSource: overlay.msxSource,
+          newText: overlay.msxSource,
+          suggestedFilename: overlay.suggestedFilename,
+          replacedRange: { startOffset: 0, endOffset: source.length },
+        };
+      }
+      if (
+        params.kind === "push_pull" ||
+        params.kind === "fillet_edge" ||
+        params.kind === "chamfer_edge" ||
+        params.kind === "shell_face" ||
+        params.kind === "delete_face"
+      ) {
+        const res = applyDirectStepEdit(source, {
+          kind: params.kind,
+          componentName: payload.componentName,
+          faceId: payload.faceId,
+          edgeIds: payload.edgeIds,
+          distance: payload.distance,
+          radius: payload.radius,
+          thickness: payload.thickness,
+          normal: payload.normal,
+          centroid: payload.centroid,
+        });
+        if (!res.applied) {
+          return { applied: false, error: res.warnings[0] ?? res.summary };
+        }
+        return {
+          applied: true,
+          updatedSource: res.updatedStep,
+          newText: res.updatedStep,
+          replacedRange: { startOffset: 0, endOffset: source.length },
+        };
       }
     } catch (err: unknown) {
       return { applied: false, error: err instanceof Error ? err.message : String(err) };

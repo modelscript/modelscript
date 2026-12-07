@@ -121,6 +121,7 @@ export const BUILT_IN_LANGUAGES: LanguageManifest[] = [
   { id: "adams", name: "ADAMS", extensions: [".adm", ".acf", ".cmd"], isBuiltIn: true },
   { id: "asam-osi", name: "ASAM OSI", extensions: [".osi", ".osi.json"], isBuiltIn: true },
   { id: "aspen", name: "Aspen Plus", extensions: [".bkp", ".apw", ".in", ".aspen.inp"], isBuiltIn: true },
+  { id: "atopile", name: "atopile", extensions: [".ato"], isBuiltIn: true },
   { id: "autosar", name: "AUTOSAR", extensions: [".arxml"], isBuiltIn: true },
   { id: "can-dbc", name: "CAN DBC", extensions: [".dbc"], isBuiltIn: true },
   { id: "ccsds", name: "CCSDS", extensions: [".oem", ".opm", ".omm", ".tdm", ".xtce"], isBuiltIn: true },
@@ -142,6 +143,12 @@ export const BUILT_IN_LANGUAGES: LanguageManifest[] = [
   },
   { id: "ibis", name: "IBIS", extensions: [".ibs", ".ebd", ".pkg"], isBuiltIn: true },
   { id: "jsbsim", name: "JSBSim", extensions: [".jsbsim", ".xml", ".jsbsim.xml"], isBuiltIn: true },
+  {
+    id: "kicad",
+    name: "KiCad",
+    extensions: [".kicad_pcb", ".kicad_sch", ".kicad_sym", ".kicad_mod"],
+    isBuiltIn: true,
+  },
   { id: "landgem", name: "LandGEM", extensions: [".landgem", ".lfg", ".biogas"], isBuiltIn: true },
   { id: "mcap", name: "MCAP / ROS 2", extensions: [".mcap"], isBuiltIn: true },
   { id: "mdf4", name: "ASAM MDF4", extensions: [".mf4", ".mdf"], isBuiltIn: true },
@@ -163,6 +170,7 @@ export const BUILT_IN_LANGUAGES: LanguageManifest[] = [
     isBuiltIn: true,
   },
   { id: "psse", name: "PSS/E", extensions: [".raw", ".dyr", ".seq"], isBuiltIn: true },
+  { id: "qif", name: "QIF", extensions: [".qif", ".qif.xml"], isBuiltIn: true },
   { id: "relap5", name: "RELAP5", extensions: [".i", ".relap", ".r5", ".relap5.inp"], isBuiltIn: true },
   { id: "magicdraw", name: "MagicDraw / Cameo", extensions: [".mdzip", ".mdxml", ".xmi"], isBuiltIn: true },
   { id: "reqif", name: "ReqIF", extensions: [".reqif", ".reqifz", ".reqif.xml"], isBuiltIn: true },
@@ -443,20 +451,21 @@ export function sniffLanguageByContent(fileOrExt: string, textContent?: string):
   if (lower.endsWith(".opendrive.xml")) return "opendrive";
   if (lower.endsWith(".openscenario.xml")) return "openscenario";
   if (lower.endsWith(".reqif.xml")) return "reqif";
+  if (lower.endsWith(".qif.xml")) return "qif";
 
   const ext = path.extname(lower);
   if (![".inp", ".xml", ".dat", ".net", ".cfg"].includes(ext)) {
     return undefined;
   }
 
-  let header = textContent ? textContent.slice(0, 2048) : undefined;
-  if (!header && !fileOrExt.startsWith(".")) {
+  let header = textContent !== undefined ? textContent.slice(0, 4096) : undefined;
+  if (header === undefined && !fileOrExt.startsWith(".")) {
     try {
       if (fs.existsSync(fileOrExt) && fs.statSync(fileOrExt).isFile()) {
         const fd = fs.openSync(fileOrExt, "r");
         try {
-          const buf = Buffer.alloc(2048);
-          const bytesRead = fs.readSync(fd, buf, 0, 2048, 0);
+          const buf = Buffer.alloc(4096);
+          const bytesRead = fs.readSync(fd, buf, 0, 4096, 0);
           header = buf.toString("utf-8", 0, bytesRead);
         } finally {
           fs.closeSync(fd);
@@ -493,7 +502,8 @@ export function sniffLanguageByContent(fileOrExt: string, textContent?: string):
     if (/<AUTOSAR\b/i.test(header)) return "autosar";
     if (/<OpenDRIVE\b/i.test(header)) return "opendrive";
     if (/<OpenSCENARIO\b/i.test(header)) return "openscenario";
-    if (/<sbml\b/i.test(header)) return "sbml";
+    if (/<sbml\b|sbml\.org/i.test(header)) return "sbml";
+    if (/<(?:Dicom|NativeDicomModel|RTPlan|RTStruct|RTDose)\b/i.test(header)) return "dicom-rt";
     if (/<fdm_config\b/i.test(header)) return "jsbsim";
     if (/<project\b[^>]*plcopen/i.test(header)) return "plcopen";
   } else if (ext === ".dat") {
@@ -506,6 +516,45 @@ export function sniffLanguageByContent(fileOrExt: string, textContent?: string):
   }
 
   return undefined;
+}
+
+const BUILT_IN_EXTENSION_TO_ID: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const lang of BUILT_IN_LANGUAGES) {
+    for (const ext of lang.extensions) {
+      const norm = ext.toLowerCase();
+      if (!map.has(norm)) {
+        map.set(norm, lang.id);
+      }
+    }
+  }
+  return map;
+})();
+
+/**
+ * Synchronously resolves a built-in language ID from a file path or extension,
+ * using compound-suffix and content sniffing for shared extensions.
+ */
+export function resolveBuiltInLanguageId(fileOrExt: string, textContent?: string): string | undefined {
+  const sniffedId = sniffLanguageByContent(fileOrExt, textContent);
+  if (sniffedId) {
+    return sniffedId;
+  }
+
+  let ext = fileOrExt;
+  if (fileOrExt.includes(".") && !fileOrExt.startsWith(".")) {
+    ext = path.extname(fileOrExt);
+  }
+  if (!ext.startsWith(".")) {
+    ext = `.${ext}`;
+  }
+  const normExt = ext.toLowerCase();
+
+  if (/^\.s\d+p$/i.test(normExt)) {
+    return "touchstone";
+  }
+
+  return BUILT_IN_EXTENSION_TO_ID.get(normExt);
 }
 
 export const LanguageResolver = {

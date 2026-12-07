@@ -927,21 +927,41 @@ export const patchAdminFeatureFlag = async (
   });
 };
 
-export interface AdminAnalyticsSummary {
+export interface AnalyticsDashboardData {
   days: number;
   surface: "all" | "web" | "docs";
   totals: {
     totalViews: number;
     uniqueViews: number;
+    siteUniqueViews?: number | undefined;
+    avgDailyUniqueViews?: number | undefined;
     webViews: number;
     docsViews: number;
     totalPostViews: number;
     totalPackageDownloads: number;
   };
+  trafficByClass?:
+    | {
+        human: number;
+        bot: number;
+        automated: number;
+      }
+    | undefined;
+  ecosystem?:
+    | {
+        users: number;
+        posts: number;
+        packages: number;
+        repositories: number;
+        spaces: number;
+      }
+    | undefined;
   dailySeries: {
     day: string;
     views: number;
     uniqueViews: number;
+    siteUniqueViews?: number | undefined;
+    botViews?: number | undefined;
   }[];
   topPages: {
     path: string;
@@ -949,6 +969,26 @@ export interface AdminAnalyticsSummary {
     views: number;
     uniqueViews: number;
   }[];
+  topReferrers?:
+    | {
+        referrerHost: string;
+        views: number;
+      }[]
+    | undefined;
+  clientErrors?:
+    | {
+        errorName: string;
+        path: string;
+        occurrences: number;
+      }[]
+    | undefined;
+  commonsActivity?:
+    | {
+        metricKey: string;
+        dimension: string;
+        count: number;
+      }[]
+    | undefined;
   countryBreakdown: {
     countryCode: string;
     views: number;
@@ -959,13 +999,33 @@ export interface AdminAnalyticsSummary {
     views: number;
   }[];
   geoipConfigured?: boolean | undefined;
+  methodology?:
+    | {
+        cookieless: boolean;
+        rawIpPersisted: boolean;
+        gpcDntPolicy: string;
+        geoRegionMinCount: number;
+        geoCountryMinCount: number;
+        license: string;
+      }
+    | undefined;
 }
+
+export type AdminAnalyticsSummary = AnalyticsDashboardData;
+export type PublicAnalyticsSummary = AnalyticsDashboardData;
 
 export const getAdminAnalytics = async (
   days = 30,
   surface: "all" | "web" | "docs" = "all",
 ): Promise<AdminAnalyticsSummary> => {
   return typedApiRequest("get", "/api/v1/admin/analytics", { query: { days, surface } });
+};
+
+export const getPublicAnalytics = async (
+  days = 30,
+  surface: "all" | "web" | "docs" = "all",
+): Promise<PublicAnalyticsSummary> => {
+  return typedApiRequest("get", "/api/v1/public-db/analytics", { query: { days, surface } });
 };
 
 export const pruneAdminAnalytics = async (
@@ -986,7 +1046,8 @@ export const recordPageViewBeacon = (path: string, surface: "web" | "docs" = "we
     if (host === "localhost" || host === "127.0.0.1") return;
   }
   const cleanPath = (path || "/").split(/[?#]/)[0] || "/";
-  const payload = JSON.stringify({ path: cleanPath, surface });
+  const referrer = typeof document !== "undefined" && document.referrer ? document.referrer : undefined;
+  const payload = JSON.stringify({ path: cleanPath, surface, ...(referrer ? { referrer } : {}) });
 
   try {
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
@@ -998,7 +1059,9 @@ export const recordPageViewBeacon = (path: string, surface: "web" | "docs" = "we
     // Fall back to typedApiRequest below
   }
 
-  typedApiRequest("post", "/api/v1/analytics/pageview", { body: { path: cleanPath, surface } }).catch(() => {});
+  typedApiRequest("post", "/api/v1/analytics/pageview", {
+    body: { path: cleanPath, surface, ...(referrer ? { referrer } : {}) },
+  }).catch(() => {});
 };
 
 export interface AdminUserForensics {
@@ -1492,7 +1555,6 @@ export const exportInstanceEnvConfig = async (): Promise<{
 
 export const verifyAdminSudo = async (
   password: string,
-  totpCode?: string,
 ): Promise<{
   success: boolean;
   verifiedAt: string;
@@ -1500,9 +1562,8 @@ export const verifyAdminSudo = async (
   sudoToken: string;
   mfaVerified?: boolean | undefined;
 }> => {
-  const payload: { password?: string; totpCode?: string } = {};
+  const payload: { password?: string } = {};
   if (password) payload.password = password;
-  if (totpCode && totpCode.trim()) payload.totpCode = totpCode.trim();
   const data = await typedApiRequest("post", "/api/v1/admin/sudo/verify", { body: payload });
   return data as unknown as {
     success: boolean;

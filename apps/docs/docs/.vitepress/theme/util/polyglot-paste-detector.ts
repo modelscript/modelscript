@@ -11,6 +11,7 @@ import { buildEditorHref } from "./network";
 export {
   applyStackedFaults,
   detectPolyglotLanguage,
+  getFaultCatalogForDocument,
   getFaultCatalogForLanguage,
   injectRealisticFault,
   UNIQUE_EXT_TO_SLUG,

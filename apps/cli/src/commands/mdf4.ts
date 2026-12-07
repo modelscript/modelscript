@@ -10,6 +10,7 @@ import { printArenaDAE, StlMonitor, type StlFormula, type TrajectoryTrace } from
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
 import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 const MDF4_ACTIONS = ["inspect", "summary", "lint", "to-dae", "decode-can", "stl"] as const;
@@ -58,15 +59,19 @@ export const Mdf4Command: CommandModule<Record<string, unknown>, Record<string, 
     const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
     if (rawFiles.length === 0) {
-      console.error("Error: At least one MDF4 file (.mf4, .mdf) is required.");
-      process.exit(1);
+      throw new CliError("Error: At least one MDF4 file (.mf4, .mdf) is required.", {
+        exitCode: 1,
+        code: "INVALID_ARGUMENTS",
+      });
     }
 
     for (const rawFile of rawFiles) {
       const absPath = path.resolve(process.cwd(), rawFile);
       if (!fs.existsSync(absPath)) {
-        console.error(`Error: File not found: ${absPath}`);
-        process.exit(1);
+        throw new CliError(`Error: File not found: ${absPath}`, {
+          exitCode: 1,
+          code: "FILE_NOT_FOUND",
+        });
       }
 
       const buffer = new Uint8Array(fs.readFileSync(absPath));
@@ -147,13 +152,17 @@ export const Mdf4Command: CommandModule<Record<string, unknown>, Record<string, 
         case "decode-can": {
           const dbcPath = argv["dbc"] ? String(argv["dbc"]) : undefined;
           if (!dbcPath) {
-            console.error("Error: `mdf4 decode-can` requires --dbc <file.dbc>.");
-            process.exit(1);
+            throw new CliError("Error: `mdf4 decode-can` requires --dbc <file.dbc>.", {
+              exitCode: 1,
+              code: "INVALID_ARGUMENTS",
+            });
           }
           const absDbc = path.resolve(process.cwd(), dbcPath);
           if (!fs.existsSync(absDbc)) {
-            console.error(`Error: DBC file not found: ${absDbc}`);
-            process.exit(1);
+            throw new CliError(`Error: DBC file not found: ${absDbc}`, {
+              exitCode: 1,
+              code: "FILE_NOT_FOUND",
+            });
           }
           const dbcDoc = parseDbc(fs.readFileSync(absDbc, "utf-8"), path.basename(absDbc));
           const trace = decodeCanBusFromMdf4(doc, dbcDoc);
@@ -176,8 +185,13 @@ export const Mdf4Command: CommandModule<Record<string, unknown>, Record<string, 
           const minVal = typeof argv["min"] === "number" ? argv["min"] : undefined;
           const maxVal = typeof argv["max"] === "number" ? argv["max"] : undefined;
           if (!sigName || (minVal === undefined && maxVal === undefined)) {
-            console.error("Error: `mdf4 stl` requires --signal <name> and at least one of --min <val> or --max <val>.");
-            process.exit(1);
+            throw new CliError(
+              "Error: `mdf4 stl` requires --signal <name> and at least one of --min <val> or --max <val>.",
+              {
+                exitCode: 1,
+                code: "INVALID_ARGUMENTS",
+              },
+            );
           }
 
           let trace: TrajectoryTrace;
@@ -185,8 +199,10 @@ export const Mdf4Command: CommandModule<Record<string, unknown>, Record<string, 
           if (dbcPath) {
             const absDbc = path.resolve(process.cwd(), dbcPath);
             if (!fs.existsSync(absDbc)) {
-              console.error(`Error: DBC file not found: ${absDbc}`);
-              process.exit(1);
+              throw new CliError(`Error: DBC file not found: ${absDbc}`, {
+                exitCode: 1,
+                code: "FILE_NOT_FOUND",
+              });
             }
             const dbcDoc = parseDbc(fs.readFileSync(absDbc, "utf-8"), path.basename(absDbc));
             trace = decodeCanBusFromMdf4(doc, dbcDoc);
@@ -195,8 +211,10 @@ export const Mdf4Command: CommandModule<Record<string, unknown>, Record<string, 
           }
 
           if (trace.time.length === 0 || !trace.signals[sigName]) {
-            console.error(`Error: Signal '${sigName}' not found or empty in ${rawFile}.`);
-            process.exit(1);
+            throw new CliError(`Error: Signal '${sigName}' not found or empty in ${rawFile}.`, {
+              exitCode: 1,
+              code: "SIGNAL_NOT_FOUND",
+            });
           }
 
           let inner: StlFormula;

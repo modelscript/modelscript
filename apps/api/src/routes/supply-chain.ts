@@ -13,6 +13,7 @@ import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { SupplyChainOrchestrator } from "../services/supply-chain/orchestrator.js";
 import type { BOMComponentInput } from "../services/supply-chain/types.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 
 const MAX_BOM_COMPONENTS = 100;
 
@@ -46,7 +47,7 @@ export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Route
       const result = await scm.scrubBOM(components, qty);
       res.json(result);
     } catch (err) {
-      console.error("[SupplyChain] POST /scrub-bom error:", err);
+      logger.error("[SupplyChain] POST /scrub-bom error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "BOM scrub failed") });
     }
   });
@@ -71,7 +72,7 @@ export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Route
         quotes,
       });
     } catch (err) {
-      console.error("[SupplyChain] GET /part/:mpn error:", err);
+      logger.error("[SupplyChain] GET /part/:mpn error", { error: err });
       res.status(500).json({ error: publicErrorMessage(err, "Part lookup failed") });
     }
   });

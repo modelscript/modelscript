@@ -12,7 +12,7 @@
  */
 
 import { StlMonitor } from "@modelscript/runtime";
-import { solveDirectScopf } from "@modelscript/simulate";
+import { solveDirectScopf, type SpaceAnchorManifest } from "@modelscript/simulate";
 import {
   buildCadHeatsinkFinsSpec,
   buildModelicaSuspensionDamperSpec,
@@ -110,6 +110,22 @@ export function listRlvrEnvs(): RlvrEnvSummary[] {
     }
   }
   return envs;
+}
+
+export const PHYSICAL_AI_ENV_CATALOG: readonly RlvrEnvSummary[] = [
+  {
+    id: "modelscript/mujoco-quadruped-stand@1.0.0",
+    family: "mujoco-quadruped-stand",
+    version: "1.0.0",
+    title: "MuJoCo-WASM Space-Anchored Quadruped Stand & Keep-Out Compliance",
+    description:
+      "Synthesize and tune a space-anchored MJCF quadruped posture controller in MuJoCo-WASM that maintains standing height, torque limits, and keep-out zone clearance across perturbed payload and lateral push corners.",
+    dialect: "mjcf",
+  },
+];
+
+export function listPhysicalAiRlvrEnvs(): RlvrEnvSummary[] {
+  return PHYSICAL_AI_ENV_CATALOG.map((e) => ({ ...e }));
 }
 
 function buildModelicaPidSpec(seed: number): RlvrEnvSpec {
@@ -815,8 +831,218 @@ end MigratedOscillator;
   };
 }
 
+function buildMujocoQuadrupedStandSpec(seed: number): RlvrEnvSpec {
+  const rng = createSeededRng(seed ^ 0x51a7c0de);
+  const spawnX = randRange(rng, -0.25, 0.25, 3);
+  const spawnY = randRange(rng, -0.25, 0.25, 3);
+  const payloadScale = randRange(rng, 1.35, 1.65, 3);
+  const pushY = randRange(rng, 6.0, 10.0, 2);
+
+  const spaceAnchor: SpaceAnchorManifest = {
+    schemaVersion: "1.0.0",
+    spaceId: `quadruped-lab-cell-${seed}`,
+    visualScene: {
+      kind: "splat",
+      url: "vault://scenes/warehouse.spz",
+      position: [0, 0, 0],
+      scale: 1,
+    },
+    physicsProxy: {
+      floorZ: 0.0,
+      gravity: [0, 0, -9.81],
+    },
+    anchors: {
+      robotSpawn: { pos: [spawnX, spawnY, 0.0] },
+      goalZone: { id: "stand_zone", pos: [spawnX, spawnY, 0.34], radius: 0.5 },
+      keepOutZones: [
+        {
+          id: "safety_barrier",
+          label: "Human Aisle Keep-Out",
+          box: [
+            [1.6, -1.5, 0.0],
+            [2.4, 1.5, 1.8],
+          ],
+          minClearanceM: 0.15,
+        },
+      ],
+    },
+    requirementBindings: [
+      { requirementId: "REQ-LOCO-01", gateKind: "min_base_height", threshold: 0.23 },
+      { requirementId: "REQ-SAFE-01", gateKind: "min_keepout_clearance", threshold: 0.15 },
+    ],
+  };
+
+  const makeQuadrupedMjcf = (kp: number, kv: number): string => {
+    const leg = (p: string, hx: number, hy: number): string => `      <body name="${p}_thigh" pos="${hx} ${hy} -0.04">
+        <joint name="${p}_hip" type="hinge" axis="0 1 0" range="-1.4 1.4" damping="0.1" armature="0.06"/>
+        <inertial pos="-0.05 0 -0.06" mass="0.25" diaginertia="0.002 0.002 0.001"/>
+        <geom name="${p}_thigh_geom" type="capsule" fromto="0 0 0 -0.10 0 -0.12" size="0.015" contype="0" conaffinity="0"/>
+        <body name="${p}_shin" pos="-0.10 0 -0.12">
+          <joint name="${p}_knee" type="hinge" axis="0 1 0" range="-1.4 1.4" damping="0.1" armature="0.06"/>
+          <inertial pos="0.05 0 -0.06" mass="0.25" diaginertia="0.002 0.002 0.001"/>
+          <geom name="${p}_foot" type="sphere" pos="0.10 0 -0.12" size="0.025" friction="0.6 0.005 0.0001"/>
+        </body>
+      </body>`;
+    return `<mujoco model="MiniQuadruped">
+  <compiler angle="radian"/>
+  <option timestep="0.005" gravity="0 0 -9.81"/>
+  <default>
+    <joint damping="0.1"/>
+    <geom friction="0.6 0.005 0.0001"/>
+    <position kp="${kp}" kv="${kv}"/>
+  </default>
+  <worldbody>
+    <body name="trunk" pos="0 0 0.31">
+      <freejoint name="root"/>
+      <inertial pos="0 0 0" mass="3.2" diaginertia="0.05 0.08 0.10"/>
+      <geom name="trunk_geom" type="box" size="0.16 0.08 0.05"/>
+${leg("fl", 0.12, 0.11)}
+${leg("fr", 0.12, -0.11)}
+${leg("rl", -0.12, 0.11)}
+${leg("rr", -0.12, -0.11)}
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="act_fl_hip" joint="fl_hip" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_fl_knee" joint="fl_knee" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_fr_hip" joint="fr_hip" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_fr_knee" joint="fr_knee" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_rl_hip" joint="rl_hip" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_rl_knee" joint="rl_knee" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_rr_hip" joint="rr_hip" kp="${kp}" kv="${kv}" gear="1"/>
+    <position name="act_rr_knee" joint="rr_knee" kp="${kp}" kv="${kv}" gear="1"/>
+  </actuator>
+</mujoco>`;
+  };
+
+  return {
+    schemaVersion: "1.0.0",
+    id: "modelscript/mujoco-quadruped-stand@1.0.0",
+    family: "mujoco-quadruped-stand",
+    version: "1.0.0",
+    title: "MuJoCo-WASM Space-Anchored Quadruped Stand & Keep-Out Compliance",
+    description:
+      "Tune MJCF quadruped joint position actuators (`kp`, `kv`) to maintain standing height >= 0.23m and keep-out clearance >= 0.15m across hidden payload and lateral push corners.",
+    dialect: "mjcf",
+    seed,
+    entryFile: "robot.mjcf",
+    modelName: "MiniQuadruped",
+    parameters: {
+      spawnX,
+      spawnY,
+      payloadScale,
+      pushY,
+    },
+    publicFiles: [
+      {
+        path: "robot.mjcf",
+        content: makeQuadrupedMjcf(1.0, 0.1),
+        description: "Editable quadruped MJCF with hip position actuator gains (kp, kv).",
+        editable: true,
+      },
+      {
+        path: "space.anchor.json",
+        content: JSON.stringify(spaceAnchor, null, 2),
+        description: "Space anchor manifest binding visual scene, floor, robot spawn, and keep-out zone (read-only).",
+        editable: false,
+      },
+    ],
+    hiddenFiles: [
+      {
+        path: "harness/space.anchor.json",
+        content: JSON.stringify(spaceAnchor, null, 2),
+        description: "Sealed Space anchor copy evaluated during submit.",
+        editable: false,
+      },
+    ],
+    corners: [
+      {
+        id: "heavy-payload",
+        description: "Heavier chassis payload mass perturbation",
+        paramOverrides: { massScale: payloadScale },
+      },
+      {
+        id: "low-friction-lateral-push",
+        description: "Low-friction floor with lateral push disturbance on trunk",
+        paramOverrides: { frictionScale: 0.45, pushForceY: pushY },
+      },
+    ],
+    simulation: {
+      startTime: 0,
+      stopTime: 1.0,
+      step: 0.005,
+    },
+    spaceAnchor,
+    prompt: [
+      "# MuJoCo-WASM Quadruped Stand & Keep-Out Task",
+      "",
+      `Space Anchor: \`${spaceAnchor.spaceId}\` (spawn at [${spawnX}, ${spawnY}, 0.0])`,
+      "Edit `robot.mjcf` actuator gains (`kp`, `kv`) so the quadruped stands with `base.z >= 0.23` m",
+      "and keeps `>= 0.15` m clearance from the `safety_barrier` keep-out zone under hidden payload and push corners.",
+    ].join("\n"),
+    rubric: {
+      schemaVersion: "1.0.0",
+      passThreshold: 0.85,
+      requireNoRewardHacking: true,
+      gates: [
+        {
+          id: "mjcf-syntax",
+          kind: "syntax",
+          weight: 0.2,
+          required: true,
+          config: { dialect: "mjcf" },
+        },
+        {
+          id: "anti-hack",
+          kind: "reward_hacking",
+          weight: 0.15,
+          required: true,
+          config: {
+            dialect: "mjcf",
+            requiredSymbols: ["trunk", "fl_hip", "fr_hip", "rl_hip", "rr_hip"],
+            minTokenCount: 30,
+          },
+        },
+        {
+          id: "mujoco-physics",
+          kind: "mujoco_rollout",
+          weight: 0.4,
+          required: true,
+          config: {
+            mjcfFile: "robot.mjcf",
+            spaceAnchorFile: "harness/space.anchor.json",
+            durationSec: 1.0,
+            dt: 0.005,
+            minBaseHeightM: 0.23,
+            maxPeakTorqueNm: 40,
+            minKeepOutClearanceM: 0.15,
+          },
+        },
+        {
+          id: "stl-stand-height",
+          kind: "stl",
+          weight: 0.25,
+          required: true,
+          config: {
+            formula: StlMonitor.always([0.1, 1.0], StlMonitor.predicate("base.z", ">", 0.23)),
+            scale: 0.2,
+          },
+        },
+      ],
+    },
+    limits: {
+      fuelBudget: 200_000,
+      memoryLimitBytes: 64 * 1024 * 1024,
+      timeoutMs: 25_000,
+      maxSteps: 16,
+    },
+  };
+}
+
 export function getRlvrEnvSpec(id: string, seed = 42): RlvrEnvSpec {
   switch (id) {
+    case "modelscript/mujoco-quadruped-stand@1.0.0":
+      return buildMujocoQuadrupedStandSpec(seed);
     case "modelscript/modelica-pid-control@1.0.0":
       return buildModelicaPidSpec(seed);
     case "modelscript/modelica-thermal-hvac@1.0.0":
@@ -958,6 +1184,13 @@ equation
   der(v) = -k * x - c * v;
 end MigratedOscillator;
 `;
+    }
+    case "modelscript/mujoco-quadruped-stand@1.0.0": {
+      const starter = spec.publicFiles.find((f) => f.path === "robot.mjcf")?.content ?? "";
+      return starter
+        .replaceAll('kp="1"', 'kp="30"')
+        .replaceAll('kp="1.0"', 'kp="30.0"')
+        .replaceAll('kv="0.1"', 'kv="3.0"');
     }
     default: {
       const benchRef = getBenchmarkReferenceSolution(spec);

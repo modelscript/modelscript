@@ -8464,6 +8464,65 @@
     ]
   },
   {
+    "slug": "zener",
+    "name": "Zener",
+    "packageName": "@modelscript/zener",
+    "sources": [
+      "languages/zener/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "Z1001",
+        "rule": "zener-parse-error",
+        "severity": "error",
+        "message": "Syntax error in Zener (.zen) source: <detail>."
+      },
+      {
+        "code": "Z2001",
+        "rule": "zener-unresolved-load",
+        "severity": "error",
+        "message": "Unable to resolve Zener load/module path '<target>'."
+      },
+      {
+        "code": "Z2002",
+        "rule": "zener-duplicate-component",
+        "severity": "error",
+        "message": "Component '<name>' is instantiated more than once in the same module scope."
+      },
+      {
+        "code": "Z3001",
+        "rule": "zener-sandbox-budget",
+        "severity": "error",
+        "message": "Sandboxed Starlark elaboration aborted: <reason>."
+      },
+      {
+        "code": "Z3002",
+        "rule": "zener-eval-error",
+        "severity": "error",
+        "message": "Zener Starlark evaluation error: <detail>."
+      },
+      {
+        "code": "Z4001",
+        "rule": "zener-check-failed",
+        "severity": "error",
+        "message": "Zener design check failed: <msg>."
+      },
+      {
+        "code": "Z4002",
+        "rule": "zener-dangling-net",
+        "severity": "warning",
+        "message": "Net '<net>' is connected to fewer than 2 component pins."
+      },
+      {
+        "code": "Z4003",
+        "rule": "zener-invalid-physical-value",
+        "severity": "warning",
+        "message": "Component '<comp>' has unrecognized physical value '<raw>'."
+      }
+    ]
+  },
+  {
     "slug": "kicad",
     "name": "KiCad ECAD",
     "packageName": "@modelscript/kicad",
@@ -22181,6 +22240,12 @@
         "message": "Parse error."
       },
       {
+        "code": "M1002",
+        "rule": "invalid-break-continue",
+        "severity": "error",
+        "message": "'<stmt>' statement is not allowed outside of a loop or switch."
+      },
+      {
         "code": "M2001",
         "rule": "undefined-variable",
         "severity": "error",
@@ -22197,6 +22262,12 @@
         "rule": "unknown-type",
         "severity": "error",
         "message": "Type '<typeName>' is not recognized."
+      },
+      {
+        "code": "M2004",
+        "rule": "unresolved-import",
+        "severity": "error",
+        "message": "Cannot resolve imported symbol '<name>' from '<source>'."
       },
       {
         "code": "M3001",

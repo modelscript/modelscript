@@ -6,8 +6,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { DependencySolver, type PackageVersionProvider } from "../solver/solver.js";
-import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { apiRequest, buildApiHeaders, fetchWithTimeout, normalizeApiUrl } from "../util/api-client.js";
 import { getToken } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 import { computeBufferIntegrity, readLockfile } from "../util/lockfile.js";
 import { parsePackageUses } from "../util/package-mo.js";
 import { defaultPackageStore } from "../util/store.js";
@@ -109,8 +110,10 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
     const saveArchives = args.cache !== false;
 
     if (!existsSync(cwd)) {
-      console.error(`Error: Workspace path does not exist: ${cwd}`);
-      process.exit(1);
+      throw new CliError(`Error: Workspace path does not exist: ${cwd}`, {
+        exitCode: 1,
+        code: "WORKSPACE_NOT_FOUND",
+      });
     }
 
     const packagesToVendor: { name: string; version?: string | undefined }[] = [];
@@ -127,9 +130,12 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
             packagesToVendor.push({ name: depName, version: cleanVer });
           }
         }
-      } catch {
-        console.error(`Error: Failed to parse ${MANIFEST_FILENAME} at ${manifestPath}`);
-        process.exit(1);
+      } catch (err) {
+        throw new CliError(`Error: Failed to parse ${MANIFEST_FILENAME} at ${manifestPath}`, {
+          exitCode: 1,
+          code: "INVALID_MANIFEST",
+          cause: err,
+        });
       }
     }
 
@@ -200,8 +206,10 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
 
     const solution = await solver.solve(rootRequirements);
     if (!solution.success) {
-      console.error(`\n❌ Dependency resolution failed:\n${solution.error}\n`);
-      process.exit(1);
+      throw new CliError(`❌ Dependency resolution failed:\n${solution.error}`, {
+        exitCode: 1,
+        code: "DEPENDENCY_RESOLUTION_FAILED",
+      });
     }
 
     mkdirSync(outDir, { recursive: true });
@@ -249,7 +257,7 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
           integrity = lockedIntegrity;
         }
       } else {
-        const dlRes = await fetch(downloadUrl, { headers });
+        const dlRes = await fetchWithTimeout(downloadUrl, { headers });
         if (!dlRes.ok) {
           throw new Error(`Failed to download ${pkgName}@${resolvedVersion} (${dlRes.status}): ${dlRes.statusText}`);
         }

@@ -48,6 +48,7 @@ import {
 } from "./util/polyglot-doc-indexer.js";
 import { exportSalsaIndex } from "./util/salsa-index-exporter.js";
 import { processLibrary } from "./util/svg-renderer.js";
+import { readZipFileEntries } from "./util/zip-helpers.js";
 
 const log = logger.child("publish-worker");
 
@@ -245,11 +246,10 @@ process.on(
             | undefined;
           if (fs.existsSync(depBundlePath)) {
             try {
-              const AdmZip = (await import("adm-zip")).default;
-              const zip = new AdmZip(depBundlePath);
-              const idxEntry = zip.getEntry("index.json");
-              if (idxEntry) {
-                bundleIndexJson = JSON.parse(idxEntry.getData().toString("utf-8"));
+              const entries = await readZipFileEntries(depBundlePath, (entryName) => entryName === "index.json");
+              const idxBuf = entries.get("index.json");
+              if (idxBuf) {
+                bundleIndexJson = JSON.parse(idxBuf.toString("utf-8"));
               }
             } catch {
               // Dependency bundle index.json is optional; proceed without it

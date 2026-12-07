@@ -21,6 +21,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { CliError } from "../util/cli-error.js";
+import { getModelicaParser } from "../util/parser-bootstrap.js";
 
 const require = createRequire(import.meta.url);
 
@@ -152,7 +154,7 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
         }
         if (langId === "modelica") {
           if (!moParser) {
-            moParser = (await createWasmParser(require.resolve("@modelscript/modelica/parser.tables.bin"))).parser;
+            moParser = (await getModelicaParser()).parser;
           }
           const ws = createModelicaWorkspaceIndex();
           const tree = moParser.parse(content);
@@ -261,8 +263,10 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
     }
 
     if (!baseContent && !headContent) {
-      console.error(`Error: Could not retrieve content for ${gitRelPath} at base '${baseRef}' or head.`);
-      process.exit(1);
+      throw new CliError(`Error: Could not retrieve content for ${gitRelPath} at base '${baseRef}' or head.`, {
+        exitCode: 1,
+        code: "CONTENT_NOT_FOUND",
+      });
     }
 
     const isSysml = targetFile.endsWith(".sysml");

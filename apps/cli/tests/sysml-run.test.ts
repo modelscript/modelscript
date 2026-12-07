@@ -6,8 +6,8 @@ import { createHash, verify as cryptoVerify, generateKeyPairSync } from "node:cr
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { createSysmlHostHandlers, resolveConfinedPath, type RecordedHostArtifact } from "../src/commands/sysml-host.js";
 import { SysmlRunCommand } from "../src/commands/sysml-run.js";
+import { createSysmlHostHandlers, resolveConfinedPath, type RecordedHostArtifact } from "../src/lib/sysml-host.js";
 
 function sha256Hex(data: Uint8Array | string): string {
   const buf = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);

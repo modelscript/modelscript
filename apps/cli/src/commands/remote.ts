@@ -18,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { getHostAuth } from "../util/auth.js";
+import { CliError } from "../util/cli-error.js";
 
 interface RemoteAddArgs {
   name: string;
@@ -94,16 +95,21 @@ const RemoteAddCommand: CommandModule<{}, RemoteAddArgs> = {
     const cwd = process.cwd();
     const manifestPath = path.join(cwd, MANIFEST_FILENAME);
     if (!existsSync(manifestPath)) {
-      console.error(`Error: ${MANIFEST_FILENAME} not found in ${cwd}. Run 'msx init' first.`);
-      process.exit(1);
+      throw new CliError(`Error: ${MANIFEST_FILENAME} not found in ${cwd}. Run 'msx init' first.`, {
+        exitCode: 1,
+        code: "MANIFEST_NOT_FOUND",
+      });
     }
 
     const parsedUri = parseProtocolUri(args.source);
     if (!parsedUri) {
-      console.error(
+      throw new CliError(
         `Error: Invalid remote URI "${args.source}". Expected '<protocol>+https://...' (known protocols: ${globalAlmConnectorRegistry.listProtocols().join(", ")}).`,
+        {
+          exitCode: 1,
+          code: "INVALID_REMOTE_URI",
+        },
       );
-      process.exit(1);
     }
 
     const connector = globalAlmConnectorRegistry.get(parsedUri.protocol);
@@ -167,8 +173,10 @@ const RemoteListCommand: CommandModule = {
     const cwd = process.cwd();
     const manifestPath = path.join(cwd, MANIFEST_FILENAME);
     if (!existsSync(manifestPath)) {
-      console.error(`Error: ${MANIFEST_FILENAME} not found in ${cwd}.`);
-      process.exit(1);
+      throw new CliError(`Error: ${MANIFEST_FILENAME} not found in ${cwd}.`, {
+        exitCode: 1,
+        code: "MANIFEST_NOT_FOUND",
+      });
     }
 
     const manifest = parseModelScriptYaml(readFileSync(manifestPath, "utf-8"), manifestPath);
@@ -203,15 +211,19 @@ const RemoteRemoveCommand: CommandModule<{}, RemoteRemoveArgs> = {
     const cwd = process.cwd();
     const manifestPath = path.join(cwd, MANIFEST_FILENAME);
     if (!existsSync(manifestPath)) {
-      console.error(`Error: ${MANIFEST_FILENAME} not found in ${cwd}.`);
-      process.exit(1);
+      throw new CliError(`Error: ${MANIFEST_FILENAME} not found in ${cwd}.`, {
+        exitCode: 1,
+        code: "MANIFEST_NOT_FOUND",
+      });
     }
 
     const rawYaml = readFileSync(manifestPath, "utf-8");
     const { content, removed } = removeManifestDependency(rawYaml, args.name);
     if (!removed) {
-      console.error(`Error: Dependency "${args.name}" not found in ${MANIFEST_FILENAME}.`);
-      process.exit(1);
+      throw new CliError(`Error: Dependency "${args.name}" not found in ${MANIFEST_FILENAME}.`, {
+        exitCode: 1,
+        code: "DEPENDENCY_NOT_FOUND",
+      });
     }
     writeFileSync(manifestPath, content, "utf-8");
     console.log(`✓ Removed "${args.name}" from ${MANIFEST_FILENAME}`);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { BatchAnalyticsPayload } from "../../services/analytics-buffer.js";
+import type { TrafficClass } from "../../services/location.js";
 import type { ScholarlyWorkRecord } from "../../services/openalex.js";
 import type { NotificationRow, PostMetadata, PostRow, PostVisibility } from "../types.js";
 import { LibraryDatabaseIdentityFacade } from "./identity.js";
@@ -98,18 +99,28 @@ export abstract class LibraryDatabaseSocialFacade extends LibraryDatabaseIdentit
     return this.social.incrementPostView(postId, countryCode, regionCode);
   }
 
-  getPostLocationStats(postId: number | string): { country: string; views: number }[] {
-    return this.social.getPostLocationStats(postId);
+  getPostLocationStats(
+    postId: number | string,
+    options?: { kAnonymize?: boolean | undefined },
+  ): { country: string; views: number }[] {
+    return this.social.getPostLocationStats(postId, options);
   }
 
-  getPostRegionStats(postId: number | string): { country: string; region: string; views: number }[] {
-    return this.social.getPostRegionStats(postId);
+  getPostRegionStats(
+    postId: number | string,
+    options?: { kAnonymize?: boolean | undefined },
+  ): { country: string; region: string; views: number }[] {
+    return this.social.getPostRegionStats(postId, options);
   }
 
   recordPageView(params: {
     surface: "web" | "docs";
     path: string;
+    trafficClass?: TrafficClass | undefined;
     isUniqueVisitor?: boolean | undefined;
+    isSiteUniqueVisitor?: boolean | undefined;
+    isAllSurfaceUniqueVisitor?: boolean | undefined;
+    referrerHost?: string | null | undefined;
     countryCode?: string | undefined;
     regionCode?: string | undefined;
     date?: string | undefined;
@@ -117,22 +128,31 @@ export abstract class LibraryDatabaseSocialFacade extends LibraryDatabaseIdentit
     return this.social.recordPageView(params);
   }
 
-  getPageAnalyticsSummary(
-    days = 30,
-    surface?: "web" | "docs",
-  ): {
-    totalViews: number;
-    uniqueVisitors: number;
-    webViews: number;
-    docsViews: number;
-    postViewsTotal: number;
-    packageDownloadsTotal: number;
-    daily: { date: string; views: number; uniqueVisitors: number; webViews: number; docsViews: number }[];
-    topPages: { surface: "web" | "docs"; path: string; views: number; uniqueVisitors: number }[];
-    locationStats: { country: string; views: number }[];
-    regionStats: { country: string; region: string; views: number }[];
-  } {
-    return this.social.getPageAnalyticsSummary(days, surface);
+  recordClientError(errorName: string, rawPath: string, dateStr?: string): void {
+    return this.social.recordClientError(errorName, rawPath, dateStr);
+  }
+
+  recordCommonsActivity(metricKey: string, dimension = "", count = 1, dateStr?: string): void {
+    return this.social.recordCommonsActivity(metricKey, dimension, count, dateStr);
+  }
+
+  getPageAnalyticsSummary(days = 30, surface?: "web" | "docs", options?: { kAnonymize?: boolean | undefined }) {
+    return this.social.getPageAnalyticsSummary(days, surface, options);
+  }
+
+  exportAnalyticsTable(
+    table:
+      | "page_views_daily"
+      | "page_location_stats_daily"
+      | "package_downloads_daily"
+      | "page_referrers_daily"
+      | "site_traffic_daily"
+      | "commons_activity_daily"
+      | "client_errors_daily",
+    days = 90,
+    options?: { kAnonymize?: boolean | undefined },
+  ): Record<string, string | number>[] {
+    return this.social.exportAnalyticsTable(table, days, options);
   }
 
   prunePageAnalytics(retainDays: number): {

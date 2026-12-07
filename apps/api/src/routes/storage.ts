@@ -11,6 +11,7 @@ import {
   type PreprocessOptions,
   preprocessPdfFile,
 } from "../services/artifact-preprocessor.js";
+import { logger } from "../util/logger.js";
 
 const uploadDir =
   process.env["UPLOAD_DIR"] ||
@@ -23,7 +24,7 @@ if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
-      console.warn(`[storage] Warning: could not create upload directory '${uploadDir}':`, err);
+      logger.warn(`[storage] Warning: could not create upload directory '${uploadDir}'`, { error: err });
     }
   }
 }
@@ -662,7 +663,7 @@ export function storageRouter(): Router {
             preprocessOptionsFromBody(req.body),
           );
         } catch (err) {
-          console.warn("[Storage] Server SVG thumbnail pre-generation skipped:", err);
+          logger.warn("[Storage] Server SVG thumbnail pre-generation skipped", { error: err });
         }
       }
 

@@ -12,13 +12,18 @@ const PREC = {
   CONDITIONAL: 2,
   OR: 3,
   AND: 4,
-  EQUALITY: 5,
-  RELATIONAL: 6,
-  ADDITIVE: 7,
-  MULTIPLICATIVE: 8,
-  UNARY: 9,
-  POSTFIX: 10,
-  PRIMARY: 11,
+  BIT_OR: 5,
+  BIT_XOR: 6,
+  BIT_AND: 7,
+  EQUALITY: 8,
+  RELATIONAL: 9,
+  SHIFT: 10,
+  ADDITIVE: 11,
+  MULTIPLICATIVE: 12,
+  AS: 13,
+  UNARY: 14,
+  POSTFIX: 15,
+  PRIMARY: 16,
   IF: 1,
 } as const;
 
@@ -284,7 +289,14 @@ export const modelscriptLanguage = language({
   rules: {
     SourceFile: ($) => repeat(choice($["TopLevelDeclaration"]!, $["_EmptyStatement"]!)),
 
-    TopLevelDeclaration: ($) => choice($["ImportDeclaration"]!, $["StructDeclaration"]!, $["Statement"]!),
+    TopLevelDeclaration: ($) =>
+      choice(
+        $["ImportDeclaration"]!,
+        $["ExportListDeclaration"]!,
+        $["DeclareFunctionDeclaration"]!,
+        $["StructDeclaration"]!,
+        $["Statement"]!,
+      ),
 
     // ── Declarations ─────────────────────────────────────────────────────────
 
@@ -296,6 +308,38 @@ export const modelscriptLanguage = language({
         "}",
         semanticToken("keyword", "from"),
         field("source", $["STRING"]!),
+        ";",
+      ),
+
+    ExportListDeclaration: ($) =>
+      seq(
+        semanticToken("keyword", "export"),
+        "{",
+        field("specifiers", $["ImportSpecifierList"]!),
+        "}",
+        optional(seq(semanticToken("keyword", "from"), field("source", $["STRING"]!))),
+        ";",
+      ),
+
+    DeclareFunctionDeclaration: ($) =>
+      seq(
+        optional(
+          seq(
+            semanticToken("macro", "@external"),
+            "(",
+            field("module", $["STRING"]!),
+            ",",
+            field("externalName", $["STRING"]!),
+            ")",
+          ),
+        ),
+        semanticToken("keyword", "declare"),
+        semanticToken("keyword", "function"),
+        semanticToken("function", field("name", $["IDENTIFIER"]!), ["declaration"]),
+        "(",
+        optional(field("parameters", $["ParameterList"]!)),
+        ")",
+        optional(seq(":", field("returnType", $["Type"]!))),
         ";",
       ),
 
@@ -314,6 +358,7 @@ export const modelscriptLanguage = language({
     StructDeclaration: ($) =>
       def({
         syntax: seq(
+          optional(field("export", semanticToken("keyword", "export"))),
           optional(semanticToken("macro", "@unmanaged")),
           semanticToken("keyword", "struct"),
           semanticToken("class", field("name", $["IDENTIFIER"]!), ["declaration"]),
@@ -338,6 +383,7 @@ export const modelscriptLanguage = language({
     FunctionDeclaration: ($) =>
       def({
         syntax: seq(
+          optional(field("export", semanticToken("keyword", "export"))),
           semanticToken("keyword", "function"),
           semanticToken("function", field("name", $["IDENTIFIER"]!), ["declaration"]),
           "(",
@@ -362,7 +408,26 @@ export const modelscriptLanguage = language({
     Type: ($) => choice($["PrimitiveType"]!, $["GenericType"]!, $["CustomType"]!),
 
     PrimitiveType: () =>
-      semanticToken("type", choice("i32", "u32", "i64", "u64", "f32", "f64", "bool", "string", "usize", "void")),
+      semanticToken(
+        "type",
+        choice(
+          "i8",
+          "u8",
+          "i16",
+          "u16",
+          "i32",
+          "u32",
+          "i64",
+          "u64",
+          "f32",
+          "f64",
+          "bool",
+          "string",
+          "usize",
+          "isize",
+          "void",
+        ),
+      ),
 
     GenericType: ($) =>
       seq(
@@ -383,6 +448,9 @@ export const modelscriptLanguage = language({
         $["FunctionDeclaration"]!,
         $["AssignmentStatement"]!,
         $["ReturnStatement"]!,
+        $["BreakStatement"]!,
+        $["ContinueStatement"]!,
+        $["SwitchStatement"]!,
         $["IfStatement"]!,
         $["WhileStatement"]!,
         $["ForStatement"]!,
@@ -394,6 +462,7 @@ export const modelscriptLanguage = language({
     VariableDeclaration: ($) =>
       def({
         syntax: seq(
+          optional(field("export", semanticToken("keyword", "export"))),
           semanticToken("keyword", choice("let", "const")),
           semanticToken("variable", field("name", $["IDENTIFIER"]!), ["declaration"]),
           optional(seq(":", field("type", $["Type"]!))),
@@ -409,7 +478,10 @@ export const modelscriptLanguage = language({
     AssignmentStatement: ($) =>
       seq(
         field("target", choice($["IDENTIFIER"]!, $["PostfixExpression"]!)),
-        field("operator", semanticToken("operator", choice("=", "+=", "-=", "*=", "/="))),
+        field(
+          "operator",
+          semanticToken("operator", choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=")),
+        ),
         field("value", $["Expression"]!),
         ";",
       ),
@@ -417,11 +489,35 @@ export const modelscriptLanguage = language({
     ForUpdate: ($) =>
       seq(
         field("target", choice($["IDENTIFIER"]!, $["PostfixExpression"]!)),
-        field("operator", semanticToken("operator", choice("=", "+=", "-=", "*=", "/="))),
+        field(
+          "operator",
+          semanticToken("operator", choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=")),
+        ),
         field("value", $["Expression"]!),
       ),
 
     ReturnStatement: ($) => seq(semanticToken("keyword", "return"), optional(field("value", $["Expression"]!)), ";"),
+
+    BreakStatement: () => seq(semanticToken("keyword", "break"), ";"),
+
+    ContinueStatement: () => seq(semanticToken("keyword", "continue"), ";"),
+
+    SwitchStatement: ($) =>
+      seq(
+        semanticToken("keyword", "switch"),
+        "(",
+        field("discriminant", $["Expression"]!),
+        ")",
+        "{",
+        repeat(field("cases", $["SwitchCase"]!)),
+        "}",
+      ),
+
+    SwitchCase: ($) =>
+      choice(
+        seq(semanticToken("keyword", "case"), field("test", $["Expression"]!), ":", repeat($["Statement"]!)),
+        seq(semanticToken("keyword", "default"), ":", repeat($["Statement"]!)),
+      ),
 
     IfStatement: ($) =>
       prec.right(
@@ -484,11 +580,59 @@ export const modelscriptLanguage = language({
     Expression: ($) =>
       choice(
         $["FLWORExpression"]!,
+        $["TernaryExpression"]!,
         $["BinaryExpression"]!,
+        $["AsExpression"]!,
         $["UnaryExpression"]!,
+        $["UpdateExpression"]!,
         $["NewExpression"]!,
+        $["GenericCallExpression"]!,
         $["PostfixExpression"]!,
         $["PrimaryExpression"]!,
+      ),
+
+    TernaryExpression: ($) =>
+      prec.right(
+        PREC.CONDITIONAL,
+        seq(
+          field("condition", $["Expression"]!),
+          semanticToken("operator", "?"),
+          field("consequence", $["Expression"]!),
+          ":",
+          field("alternative", $["Expression"]!),
+        ),
+      ),
+
+    AsExpression: ($) =>
+      prec.left(
+        PREC.AS,
+        seq(field("expression", $["Expression"]!), semanticToken("keyword", "as"), field("type", $["Type"]!)),
+      ),
+
+    UpdateExpression: ($) =>
+      choice(
+        prec(
+          PREC.UNARY,
+          seq(field("operator", semanticToken("operator", choice("++", "--"))), field("operand", $["Expression"]!)),
+        ),
+        prec.left(
+          PREC.POSTFIX,
+          seq(field("operand", $["Expression"]!), field("operator", semanticToken("operator", choice("++", "--")))),
+        ),
+      ),
+
+    GenericCallExpression: ($) =>
+      prec.left(
+        PREC.POSTFIX,
+        seq(
+          field("callee", semanticToken("function", choice("load", "store"))),
+          "<",
+          field("typeArg", $["Type"]!),
+          ">",
+          "(",
+          optional(field("arguments", $["ArgumentList"]!)),
+          ")",
+        ),
       ),
 
     NewExpression: ($) =>
@@ -561,6 +705,30 @@ export const modelscriptLanguage = language({
           ),
         ),
         prec.left(
+          PREC.BIT_OR,
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", "|")),
+            field("right", $["Expression"]!),
+          ),
+        ),
+        prec.left(
+          PREC.BIT_XOR,
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", "^")),
+            field("right", $["Expression"]!),
+          ),
+        ),
+        prec.left(
+          PREC.BIT_AND,
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", "&")),
+            field("right", $["Expression"]!),
+          ),
+        ),
+        prec.left(
           PREC.EQUALITY,
           seq(
             field("left", $["Expression"]!),
@@ -573,6 +741,14 @@ export const modelscriptLanguage = language({
           seq(
             field("left", $["Expression"]!),
             field("operator", semanticToken("operator", choice("<", "<=", ">", ">="))),
+            field("right", $["Expression"]!),
+          ),
+        ),
+        prec.left(
+          PREC.SHIFT,
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", choice("<<", ">>", ">>>"))),
             field("right", $["Expression"]!),
           ),
         ),
@@ -651,7 +827,8 @@ export const modelscriptLanguage = language({
 
     IDENTIFIER: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_]*/),
 
-    NUMBER: () => semanticToken("number", /[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/),
+    NUMBER: () =>
+      semanticToken("number", /(0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?)/),
 
     STRING: () => semanticToken("string", /"([^"\\]|\\.)*"/),
 

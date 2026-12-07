@@ -9,6 +9,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { ComposerAIService, type ComposerDraftTone, type ComposerPolishMode } from "../../services/ai/composer-ai.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { logger } from "../../util/logger.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -223,7 +224,7 @@ export function createFeedsAiAndFiltersRouter(
                 avatarUrl = match[1];
               }
             } catch (e) {
-              console.error("Failed to fetch og:image for RSS avatar", e);
+              logger.error("Failed to fetch og:image for RSS avatar", { error: e });
             }
           }
           avatarUrl = avatarUrl || "";
@@ -242,11 +243,11 @@ export function createFeedsAiAndFiltersRouter(
           .then(({ processRssFeeds }) => {
             void processRssFeeds(database);
           })
-          .catch(console.error);
+          .catch((rssErr: unknown) => logger.error("Failed to trigger RSS worker", { error: rssErr }));
 
         send(200, { success: true, feed });
       } catch (err: unknown) {
-        console.error(err);
+        logger.error("Failed to subscribe to RSS feed", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to subscribe to RSS feed") });
       }
     },
@@ -348,15 +349,15 @@ export function createFeedsAiAndFiltersRouter(
       body: {
         type: "object",
         properties: {
-          artifactId: { type: "number" as "number" | "string", nullable: true },
-          artifact_id: { type: "number" as "number" | "string", nullable: true },
-          artifactIds: { type: "array", items: { type: "number" as "number" | "string" } },
+          artifactId: { type: ["number", "string"] as const, nullable: true },
+          artifact_id: { type: ["number", "string"] as const, nullable: true },
+          artifactIds: { type: "array", items: { type: ["number", "string"] as const } },
           artifactMeta: {
             type: "object",
             properties: {
               viewType: { type: "string" },
               title: { type: "string" },
-              viewConfig: { type: "object" as "object" | "string", properties: {}, additionalProperties: true },
+              viewConfig: { type: ["object", "string"] as const, properties: {}, additionalProperties: true },
             },
           },
           artifact_view: { type: "object", properties: {}, additionalProperties: true },
@@ -488,8 +489,8 @@ export function createFeedsAiAndFiltersRouter(
           content: { type: "string" },
           text: { type: "string" },
           mode: { type: "string", enum: ["polish", "concise", "expand", "hashtags"] as const },
-          artifactId: { type: "number" as "number" | "string" },
-          artifact_id: { type: "number" as "number" | "string" },
+          artifactId: { type: ["number", "string"] as const },
+          artifact_id: { type: ["number", "string"] as const },
         },
       } as const,
       responses: {

@@ -4,29 +4,42 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
-import type { CompiledDatasetShardRow, OverlayPatchAction } from "../../database/repositories/recipe-debug.js";
+import type {
+  CompiledDatasetShardRow,
+  OverlayPatchAction,
+  OverlayPatchRow,
+} from "../../database/repositories/recipe-debug.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { getOrCreateDiskAnnService } from "../../services/diskann-memory.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import { mapPatchRow, parseJsonSafe, resolveCallerOrgId, VALID_PATCH_ACTIONS } from "./recipe-helpers.js";
 
+function mapPatchRowWithSpace(row: OverlayPatchRow) {
+  return {
+    ...mapPatchRow(row),
+    spaceId: row.space_id ?? null,
+  };
+}
+
 export function patchesAndLineageRouter(database: LibraryDatabase, storageDir?: string): Router {
   const router = createRouter();
 
   /**
-   * GET /api/v1/recipes/patches
-   * Lists immutable overlay patches filtered optionally by `recipeName` or `exampleId`.
+   * GET /api/v1/recipes/patches and GET /api/v1/recipes/overlays
+   * Lists immutable overlay patches filtered optionally by `recipeName`, `exampleId`, or `spaceId`.
    */
-  router.get("/patches", optionalAuth, (req: Request, res: Response) => {
+  router.get(["/patches", "/overlays"], optionalAuth, (req: Request, res: Response) => {
     try {
       const recipeName = typeof req.query["recipeName"] === "string" ? req.query["recipeName"].trim() : "";
       const exampleId = typeof req.query["exampleId"] === "string" ? req.query["exampleId"].trim() : "";
+      const spaceId = typeof req.query["spaceId"] === "string" ? req.query["spaceId"].trim() : "";
 
       const rows = database.recipeDebug.listOverlayPatches({
         recipeName: recipeName || undefined,
         exampleId: exampleId || undefined,
+        spaceId: spaceId || undefined,
       });
-      const patches = rows.map(mapPatchRow);
+      const patches = rows.map(mapPatchRowWithSpace);
       return res.json({ patches, total: patches.length });
     } catch (err) {
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to list dataset overlay patches") });
@@ -34,10 +47,10 @@ export function patchesAndLineageRouter(database: LibraryDatabase, storageDir?: 
   });
 
   /**
-   * POST /api/v1/recipes/patches
+   * POST /api/v1/recipes/patches and POST /api/v1/recipes/overlays
    * Persists a new immutable overlay patch (`quarantine`, `patch_source`, or `hypergraph_override`).
    */
-  router.post("/patches", requireAuth, (req: Request, res: Response) => {
+  router.post(["/patches", "/overlays"], requireAuth, (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as {
         recipeName?: unknown;
@@ -48,12 +61,14 @@ export function patchesAndLineageRouter(database: LibraryDatabase, storageDir?: 
         hypergraphOverrides?: unknown;
         overrides?: unknown;
         constraints?: unknown;
+        spaceId?: unknown;
       };
 
       const recipeName = typeof body.recipeName === "string" ? body.recipeName.trim() : "";
       const exampleId = typeof body.exampleId === "string" ? body.exampleId.trim() : "";
       const action = typeof body.action === "string" ? (body.action.trim() as OverlayPatchAction) : null;
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      const spaceId = typeof body.spaceId === "string" && body.spaceId.trim() ? body.spaceId.trim() : null;
 
       if (!recipeName) {
         return res.status(400).json({ error: "recipeName string is required." });
@@ -102,6 +117,7 @@ export function patchesAndLineageRouter(database: LibraryDatabase, storageDir?: 
         patchedSource,
         overridesJson,
         createdBy,
+        spaceId,
       });
 
       let quarantinedMemoryChunks = 0;
@@ -119,7 +135,7 @@ export function patchesAndLineageRouter(database: LibraryDatabase, storageDir?: 
 
       return res.status(201).json({
         success: true,
-        patch: mapPatchRow(inserted),
+        patch: mapPatchRowWithSpace(inserted),
         ...(action === "quarantine" ? { quarantinedMemoryChunks } : {}),
       });
     } catch (err) {
@@ -149,7 +165,7 @@ export function patchesAndLineageRouter(database: LibraryDatabase, storageDir?: 
       // 1. Matching overlay patches
       const patchRows = database.recipeDebug.searchOverlayPatchesForLineage(needle, likePattern);
 
-      const overlayPatches = patchRows.map(mapPatchRow);
+      const overlayPatches = patchRows.map(mapPatchRowWithSpace);
       const patchedRecipeNames = new Set(overlayPatches.map((p) => p.recipeName));
 
       // 2. Scan compiled_dataset_shards for matching provenance / uris / exampleIds / recipe_names

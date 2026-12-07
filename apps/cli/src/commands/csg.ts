@@ -3,15 +3,11 @@
 import { CSGWorker } from "@modelscript/cad";
 import { Context } from "@modelscript/modelica/context";
 import { extractCSGTopology } from "@modelscript/modelica/csg";
-import { createWasmParser } from "@modelscript/modelica/parser";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 import { NodeFileSystem } from "../util/filesystem.js";
-
-const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
+import { ensureModelicaParser } from "../util/parser-bootstrap.js";
 
 interface CSGArgs {
   name: string;
@@ -36,8 +32,7 @@ export const BuildCSG: CommandModule<{}, CSGArgs> = {
       });
   },
   handler: async (args) => {
-    const { parser } = await createWasmParser(modelicaWasmPath);
-    Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+    await ensureModelicaParser();
     const context = new Context(new NodeFileSystem());
 
     for (const p of args.paths) await context.addLibrary(p);

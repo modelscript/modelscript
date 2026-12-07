@@ -153,7 +153,6 @@ export const AdminPage: React.FC = () => {
     resolvers: Array<{ resolve: (token: string) => void; reject: (err: unknown) => void }>;
   } | null>(null);
   const [sudoPassword, setSudoPassword] = useState("");
-  const [sudoTotpCode, setSudoTotpCode] = useState("");
   const [sudoError, setSudoError] = useState<string | null>(null);
   const [sudoSubmitting, setSudoSubmitting] = useState(false);
 
@@ -177,21 +176,20 @@ export const AdminPage: React.FC = () => {
 
   const handleConfirmSudo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sudoPrompt || (!sudoPassword && !sudoTotpCode.trim())) return;
+    if (!sudoPrompt || !sudoPassword) return;
     setSudoSubmitting(true);
     setSudoError(null);
     try {
-      const res = await verifyAdminSudo(sudoPassword, sudoTotpCode.trim() || undefined);
+      const res = await verifyAdminSudo(sudoPassword);
       setAdminSudoToken(res.sudoToken);
       const resolvers = sudoPrompt.resolvers;
       setSudoPrompt(null);
       setSudoPassword("");
-      setSudoTotpCode("");
       for (const r of resolvers) {
         r.resolve(res.sudoToken);
       }
     } catch (err: unknown) {
-      setSudoError(getErrorMessage(err, "Invalid administrator password or 2FA code."));
+      setSudoError(getErrorMessage(err, "Invalid administrator password."));
     } finally {
       setSudoSubmitting(false);
     }
@@ -205,7 +203,6 @@ export const AdminPage: React.FC = () => {
     }
     setSudoPrompt(null);
     setSudoPassword("");
-    setSudoTotpCode("");
     setSudoError(null);
   };
 
@@ -1447,15 +1444,6 @@ export const AdminPage: React.FC = () => {
                 onChange={(e) => setSudoPassword(e.target.value)}
                 autoFocus
               />
-              <Input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                aria-label="2FA Authenticator or Backup Code"
-                placeholder="6-digit 2FA code or backup code (if 2FA enabled)…"
-                value={sudoTotpCode}
-                onChange={(e) => setSudoTotpCode(e.target.value)}
-              />
               {sudoError && (
                 <Box fontSize="12px" color="var(--ms-danger)">
                   {sudoError}
@@ -1465,11 +1453,7 @@ export const AdminPage: React.FC = () => {
                 <Button type="button" variant="default" onClick={handleCancelSudo} disabled={sudoSubmitting}>
                   Cancel
                 </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={sudoSubmitting || (!sudoPassword && !sudoTotpCode.trim())}
-                >
+                <Button type="submit" variant="primary" disabled={sudoSubmitting || !sudoPassword}>
                   {sudoSubmitting ? "Verifying…" : "Verify & Continue"}
                 </Button>
               </Box>

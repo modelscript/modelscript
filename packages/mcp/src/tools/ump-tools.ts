@@ -26,7 +26,7 @@ import type { ManufacturingFidelity, ModelScriptManifest } from "@modelscript/ru
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
-import { getErrorMessage } from "./shared.js";
+import { getErrorMessage, jsonToolResult } from "./shared.js";
 
 export type UmpRegistryFetchLike = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
@@ -145,22 +145,11 @@ export function registerUmpTools(server: McpServer, _ctx: ServerContext): void {
           const data = (await res.json()) as { packages?: unknown[]; total?: number };
           const packages = Array.isArray(data.packages) ? data.packages : [];
           const total = typeof data.total === "number" ? data.total : packages.length;
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    source: "registry",
-                    total,
-                    packages,
-                  },
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
+          return jsonToolResult({
+            source: "registry",
+            total,
+            packages,
+          });
         }
 
         const matches = allReferenceManifests().filter((pkg) => {
@@ -191,26 +180,15 @@ export function registerUmpTools(server: McpServer, _ctx: ServerContext): void {
           return true;
         });
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  total: matches.length,
-                  packages: matches.map((m) => ({
-                    name: m.name,
-                    version: m.version,
-                    description: m.description,
-                    manufacturing: m.manufacturing,
-                  })),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          total: matches.length,
+          packages: matches.map((m) => ({
+            name: m.name,
+            version: m.version,
+            description: m.description,
+            manufacturing: m.manufacturing,
+          })),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_search_catalog error: ${getErrorMessage(err)}` }],
@@ -247,9 +225,7 @@ export function registerUmpTools(server: McpServer, _ctx: ServerContext): void {
         }
 
         const report = validateUmpBinding({ ump, materials, tools });
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(report, null, 2) }],
-        };
+        return jsonToolResult(report as unknown as Record<string, unknown>);
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_validate_binding error: ${getErrorMessage(err)}` }],
@@ -287,29 +263,18 @@ export function registerUmpTools(server: McpServer, _ctx: ServerContext): void {
           args.verify !== false ? verifyProcessPlanSafety(plan, wp0, undefined, { fidelity }) : undefined;
         const ssdXml = args.includeSsdXml ? exportProcessPlanToSsdXml(plan) : undefined;
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  valid: sim.valid,
-                  errors: sim.errors,
-                  inSpec: isWorkpieceInSpec(sim.finalWorkpiece),
-                  reworkCount: sim.reworkCount,
-                  kpis: sim.finalWorkpiece.kpis,
-                  materialState: sim.finalWorkpiece.materialState,
-                  waste: sim.totalWaste,
-                  genealogySteps: sim.finalWorkpiece.genealogy.length,
-                  ...(verification ? { verification } : {}),
-                  ...(ssdXml ? { ssdXml } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          valid: sim.valid,
+          errors: sim.errors,
+          inSpec: isWorkpieceInSpec(sim.finalWorkpiece),
+          reworkCount: sim.reworkCount,
+          kpis: sim.finalWorkpiece.kpis,
+          materialState: sim.finalWorkpiece.materialState,
+          waste: sim.totalWaste,
+          genealogySteps: sim.finalWorkpiece.genealogy.length,
+          ...(verification ? { verification } : {}),
+          ...(ssdXml ? { ssdXml } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_simulate_plan error: ${getErrorMessage(err)}` }],
@@ -364,29 +329,18 @@ export function registerUmpTools(server: McpServer, _ctx: ServerContext): void {
               })
             : undefined;
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  ...(optimization
-                    ? {
-                        optimization: {
-                          evaluatedCount: optimization.evaluatedCount,
-                          paretoFrontCount: optimization.paretoFront.length,
-                          bestByObjective: optimization.bestByObjective,
-                        },
-                      }
-                    : {}),
-                  ...(uq ? { uq } : {}),
+        return jsonToolResult({
+          ...(optimization
+            ? {
+                optimization: {
+                  evaluatedCount: optimization.evaluatedCount,
+                  paretoFrontCount: optimization.paretoFront.length,
+                  bestByObjective: optimization.bestByObjective,
                 },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+              }
+            : {}),
+          ...(uq ? { uq } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_optimize_and_uq error: ${getErrorMessage(err)}` }],
@@ -451,21 +405,10 @@ export function registerUmpTools(server: McpServer, _ctx: ServerContext): void {
           });
         }
 
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(
-                {
-                  artifacts,
-                  ...(calibration ? { calibration } : {}),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
+        return jsonToolResult({
+          artifacts,
+          ...(calibration ? { calibration } : {}),
+        });
       } catch (err: unknown) {
         return {
           content: [{ type: "text" as const, text: `mfg_compile_artifacts error: ${getErrorMessage(err)}` }],

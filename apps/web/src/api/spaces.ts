@@ -46,6 +46,7 @@ export interface SpaceRecord {
   banner_url: string | null;
   default_branch: string;
   git_repo_path: string | null;
+  meta_git_repo_path?: string | null;
   enabled_tabs: string[];
   settings: Record<string, unknown>;
   follower_count: number;
@@ -171,10 +172,20 @@ export interface SpaceIssueRecord {
   external_url?: string | null | undefined;
   external_updated_at?: string | null | undefined;
   sync_status?: "synced" | "pending_push" | "conflict" | undefined;
+  source_type?: "manual" | "post" | "wiki" | "transclusion" | "chat" | "rlvr_failure" | undefined;
+  source_ref_id?: string | null | undefined;
+  source_url?: string | null | undefined;
+  source_excerpt?: string | null | undefined;
+  sourceType?: "manual" | "post" | "wiki" | "transclusion" | "chat" | "rlvr_failure" | undefined;
+  sourceRefId?: string | null | undefined;
+  sourceUrl?: string | null | undefined;
+  sourceExcerpt?: string | null | undefined;
   comments?: SpaceIssueCommentRecord[];
   created_at: string;
   updated_at: string;
 }
+
+export type SpaceIssue = SpaceIssueRecord;
 
 export interface SpaceIssueCommentRecord {
   id: string;
@@ -268,6 +279,7 @@ export const listSpaces = async (params?: {
   domainPreset?: string;
   search?: string;
   limit?: number;
+  offset?: number;
 }): Promise<SpaceRecord[]> => {
   const query: TypedApiOptions<"/api/v1/spaces", "get">["query"] = {};
   if (params?.ownerType !== undefined) query.ownerType = params.ownerType;
@@ -275,6 +287,7 @@ export const listSpaces = async (params?: {
   if (params?.domainPreset !== undefined) query.domainPreset = params.domainPreset;
   if (params?.search !== undefined) query.search = params.search;
   if (params?.limit !== undefined) query.limit = String(params.limit);
+  if (params?.offset !== undefined) query.offset = String(params.offset);
   const data = await typedApiRequest("get", "/api/v1/spaces", {
     ...(Object.keys(query).length > 0 ? { query } : {}),
   });
@@ -300,14 +313,37 @@ export const createSpace = async (payload: {
   pages: SpacePageRecord[];
   ecos: SpaceEcoProposalRecord[];
 }> => {
-  return typedApiRequest("post", "/api/v1/spaces", { body: payload });
+  const { visibility: rawVisibility, ...rest } = payload;
+  const visibility: "public" | "unlisted" | undefined =
+    rawVisibility === "internal" || rawVisibility === "private" ? "unlisted" : rawVisibility;
+  return typedApiRequest("post", "/api/v1/spaces", {
+    body: visibility !== undefined ? { ...rest, visibility } : rest,
+  });
 };
 
-export const getSpaceDetail = async (namespace: string, slug: string): Promise<SpaceDetailResponse> => {
+export const getSpaceDetail = async (
+  namespace: string,
+  slug: string,
+  options?: { slim?: boolean; include?: string[] },
+): Promise<SpaceDetailResponse> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}", {
-    params: { namespace: cleanNs, slug },
-  });
+  const query: Record<string, string> = {};
+  if (options?.slim !== undefined) {
+    query.slim = options.slim ? "true" : "false";
+  }
+  if (options?.include !== undefined) {
+    query.include = options.include.join(",");
+  }
+  const hasQuery = Object.keys(query).length > 0;
+  const data = hasQuery
+    ? (
+        await api.get<SpaceDetailResponse>(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}`, {
+          params: query,
+        })
+      ).data
+    : await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}", {
+        params: { namespace: cleanNs, slug },
+      });
   return {
     ...data,
     viewerState: {
@@ -330,6 +366,7 @@ export const updateSpace = async (
     bannerUrl: string | null;
     defaultBranch: string;
     enabledTabs: string[];
+    settings: Record<string, unknown>;
   }>,
 ): Promise<SpaceRecord> => {
   const cleanNs = namespace.replace(/^@/, "");
@@ -437,17 +474,34 @@ export const createSpaceChannel = async (
   });
 };
 
+export interface GetSpaceChannelMessagesOptions {
+  parentMessageId?: string | undefined;
+  limit?: number | undefined;
+  before?: string | undefined;
+  after?: string | undefined;
+}
+
 export const getSpaceChannelMessages = async (
   namespace: string,
   slug: string,
   channelSlug: string,
-  parentMessageId?: string,
+  parentMessageIdOrOptions?: string | GetSpaceChannelMessagesOptions,
 ): Promise<{ channel: SpaceChannelRecord; messages: SpaceMessageRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  return typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/channels/{channelSlug}/messages", {
-    params: { namespace: cleanNs, slug, channelSlug },
-    ...(parentMessageId ? { query: { parentMessageId } } : {}),
-  });
+  const options: GetSpaceChannelMessagesOptions =
+    typeof parentMessageIdOrOptions === "string"
+      ? { parentMessageId: parentMessageIdOrOptions }
+      : (parentMessageIdOrOptions ?? {});
+  const query: Record<string, string> = {};
+  if (options.parentMessageId) query.parentMessageId = options.parentMessageId;
+  if (options.limit !== undefined) query.limit = String(options.limit);
+  if (options.before) query.before = options.before;
+  if (options.after) query.after = options.after;
+  const { data } = await api.get<{ channel: SpaceChannelRecord; messages: SpaceMessageRecord[] }>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels/${encodeURIComponent(channelSlug)}/messages`,
+    Object.keys(query).length > 0 ? { params: query } : undefined,
+  );
+  return data;
 };
 
 export const sendSpaceChannelMessage = async (
@@ -487,18 +541,25 @@ export const promoteSpaceMessage = async (
   slug: string,
   channelSlug: string,
   messageId: string,
-  targetType: "doc" | "eco",
+  targetType: "doc" | "eco" | "issue",
   title?: string,
-): Promise<{ message: SpaceMessageRecord; doc?: SpacePageRecord; eco?: SpaceEcoProposalRecord }> => {
+): Promise<{
+  message: SpaceMessageRecord;
+  doc?: SpacePageRecord;
+  eco?: SpaceEcoProposalRecord;
+  issue?: SpaceIssueRecord;
+}> => {
   const cleanNs = namespace.replace(/^@/, "");
-  return typedApiRequest(
-    "post",
-    "/api/v1/spaces/{namespace}/{slug}/channels/{channelSlug}/messages/{messageId}/promote",
-    {
-      params: { namespace: cleanNs, slug, channelSlug, messageId },
-      body: { targetType, title },
-    },
+  const { data } = await api.post<{
+    message: SpaceMessageRecord;
+    doc?: SpacePageRecord;
+    eco?: SpaceEcoProposalRecord;
+    issue?: SpaceIssueRecord;
+  }>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels/${encodeURIComponent(channelSlug)}/messages/${encodeURIComponent(messageId)}/promote`,
+    { targetType, title },
   );
+  return data;
 };
 
 export const createSpaceEco = async (
@@ -793,11 +854,28 @@ export const initSpaceTemplate = async (
 
 // ── Space Problem Reports & Engineering Issues (ECR) ────────────────────────
 
-export const getSpaceIssues = async (namespace: string, slug: string): Promise<SpaceIssueRecord[]> => {
+export interface GetSpaceIssuesParams {
+  status?: "open" | "closed" | "all" | string | undefined;
+  severity?: SpaceIssueRecord["severity"] | "all" | string | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export const getSpaceIssues = async (
+  namespace: string,
+  slug: string,
+  params?: GetSpaceIssuesParams,
+): Promise<SpaceIssueRecord[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/issues", {
-    params: { namespace: cleanNs, slug },
-  });
+  const query: Record<string, string> = {};
+  if (params?.status !== undefined) query.status = params.status;
+  if (params?.severity !== undefined) query.severity = params.severity;
+  if (params?.limit !== undefined) query.limit = String(params.limit);
+  if (params?.offset !== undefined) query.offset = String(params.offset);
+  const { data } = await api.get<{ issues?: SpaceIssueRecord[] }>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues`,
+    Object.keys(query).length > 0 ? { params: query } : undefined,
+  );
   return data.issues || [];
 };
 
@@ -925,4 +1003,353 @@ export const updateSpaceJiraIntegration = async (
     params: { namespace: cleanNs, slug },
     body: config,
   });
+};
+
+// ── ECO Discussion Comments, Escalations & Overlay Patches ─────────────────
+
+export interface SpaceEcoCommentRecord {
+  id: string;
+  eco_id: string;
+  space_id: string;
+  author_id: number;
+  author_username: string | null;
+  body: string;
+  created_at: string;
+}
+
+export const getSpaceEcoComments = async (
+  namespace: string,
+  slug: string,
+  ecoId: string,
+): Promise<SpaceEcoCommentRecord[]> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.get<{ comments: SpaceEcoCommentRecord[] }>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/comments`,
+  );
+  return data.comments || [];
+};
+
+export const addSpaceEcoComment = async (
+  namespace: string,
+  slug: string,
+  ecoId: string,
+  body: string,
+): Promise<{ comment: SpaceEcoCommentRecord; comments?: SpaceEcoCommentRecord[] }> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.post<{ comment: SpaceEcoCommentRecord; comments?: SpaceEcoCommentRecord[] }>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/comments`,
+    { body },
+  );
+  return data;
+};
+
+export interface ReportWikiIssuePayload {
+  spaceNamespace?: string | undefined;
+  spaceSlug?: string | undefined;
+  domain?: string | undefined;
+  slug?: string | undefined;
+  articleSlug?: string | undefined;
+  articleTitle?: string | undefined;
+  title: string;
+  description?: string | undefined;
+  severity?: SpaceIssueRecord["severity"] | undefined;
+  sourceUrl?: string | undefined;
+  sourceExcerpt?: string | undefined;
+  impactedModels?: string[] | undefined;
+}
+
+export const reportWikiIssueToSpace = async (
+  payload: ReportWikiIssuePayload,
+): Promise<{
+  issue: SpaceIssueRecord;
+  issues?: SpaceIssueRecord[];
+  space?: { owner_namespace?: string; namespace?: string; slug?: string };
+  routedSpace?: string;
+  issueUrl?: string;
+  url?: string;
+}> => {
+  const { data } = await api.post<{
+    issue: SpaceIssueRecord;
+    issues?: SpaceIssueRecord[];
+    space?: { owner_namespace?: string; namespace?: string; slug?: string };
+    routedSpace?: string;
+    issueUrl?: string;
+    url?: string;
+  }>("/wiki/report-issue", payload);
+  return data;
+};
+
+export interface EscalatePostToSpaceIssuePayload {
+  space?: string | undefined;
+  targetSpace?: string | undefined;
+  spaceNamespace?: string | undefined;
+  spaceSlug?: string | undefined;
+  title?: string | undefined;
+  description?: string | undefined;
+  severity?: SpaceIssueRecord["severity"] | undefined;
+  sourceUrl?: string | undefined;
+  sourceExcerpt?: string | undefined;
+  impactedModels?: string[] | undefined;
+}
+
+export const escalatePostToSpaceIssue = async (
+  postId: string | number,
+  payload: EscalatePostToSpaceIssuePayload,
+): Promise<{
+  issue: SpaceIssueRecord;
+  issues?: SpaceIssueRecord[];
+  space?: { owner_namespace?: string; namespace?: string; slug?: string };
+  issueUrl?: string;
+  url?: string;
+}> => {
+  const { data } = await api.post<{
+    issue: SpaceIssueRecord;
+    issues?: SpaceIssueRecord[];
+    space?: { owner_namespace?: string; namespace?: string; slug?: string };
+    issueUrl?: string;
+    url?: string;
+  }>(`/social/posts/${encodeURIComponent(String(postId))}/escalate-issue`, payload);
+  return data;
+};
+
+export interface CreateOverlayPatchFromIssuePayload {
+  recipeUid?: string | undefined;
+  exampleId?: string | undefined;
+  action?: "quarantine" | "patch_source" | "hypergraph_override" | undefined;
+  reason?: string | undefined;
+  patchContent?: string | undefined;
+  notes?: string | undefined;
+}
+
+export const createOverlayPatchFromIssue = async (
+  namespace: string,
+  slug: string,
+  issueId: string,
+  payload: CreateOverlayPatchFromIssuePayload = {},
+): Promise<{ patch: Record<string, unknown>; issue?: SpaceIssueRecord }> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.post<{ patch: Record<string, unknown>; issue?: SpaceIssueRecord }>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues/${encodeURIComponent(issueId)}/create-overlay-patch`,
+    payload,
+  );
+  return data;
+};
+
+export interface ResolveSpaceEcoConflictPayload {
+  filePath: string;
+  content: string;
+  paramName?: string | undefined;
+  value?: number | undefined;
+  strategy?: string | undefined;
+  commitMessage?: string | undefined;
+}
+
+export interface ResolveSpaceEcoConflictResult {
+  commitSha: string;
+  filePath: string;
+  branch: string;
+}
+
+export const resolveSpaceEcoConflict = async (
+  namespace: string,
+  slug: string,
+  ecoId: string,
+  payload: ResolveSpaceEcoConflictPayload,
+): Promise<ResolveSpaceEcoConflictResult> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.post<ResolveSpaceEcoConflictResult>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/resolve-conflict`,
+    payload,
+  );
+  return data;
+};
+
+export interface ImportSpaceGitRepoPayload {
+  sourceUrl: string;
+  defaultBranch?: string | undefined;
+}
+
+export interface ImportSpaceGitRepoResult {
+  success: boolean;
+  defaultBranch: string;
+  headCommitSha: string;
+  sidecarPreserved: boolean;
+}
+
+export const importSpaceGitRepo = async (
+  namespace: string,
+  slug: string,
+  payload: ImportSpaceGitRepoPayload,
+): Promise<ImportSpaceGitRepoResult> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.post<ImportSpaceGitRepoResult>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/import-repo`,
+    payload,
+  );
+  return data;
+};
+
+export interface SyncSpaceUpstreamRepoPayload {
+  sourceUrl?: string | undefined;
+  defaultBranch?: string | undefined;
+}
+
+export interface SyncSpaceUpstreamRepoResult {
+  success: boolean;
+  defaultBranch: string;
+  headCommitSha: string;
+  upstreamUrl?: string | undefined;
+  lastSyncedAt?: string | undefined;
+  syncedAt?: string | undefined;
+  updated?: boolean | undefined;
+  sidecarPreserved?: boolean | undefined;
+}
+
+export const syncSpaceUpstreamRepo = async (
+  namespace: string,
+  slug: string,
+  payload?: SyncSpaceUpstreamRepoPayload,
+): Promise<SyncSpaceUpstreamRepoResult> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.post<SyncSpaceUpstreamRepoResult>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/sync-upstream`,
+    payload ?? {},
+  );
+  return data;
+};
+
+// ── Physical AI Space Anchor & MuJoCo-WASM Verification ──
+
+export interface SpaceAnchorManifestDto {
+  schemaVersion: "1.0.0";
+  spaceId: string;
+  visualScene?: {
+    kind: "splat" | "ifc" | "gltf" | "procedural";
+    url: string;
+    position?: [number, number, number];
+    rotation?: [number, number, number];
+    scale?: number | [number, number, number];
+  };
+  physicsProxy: {
+    mjcfInclude?: string;
+    floorZ: number;
+    gravity: [number, number, number];
+    staticBoxes?: Array<{
+      id: string;
+      min: [number, number, number];
+      max: [number, number, number];
+      friction?: number;
+    }>;
+  };
+  anchors: {
+    robotSpawn: {
+      pos: [number, number, number];
+      quat?: [number, number, number, number];
+    };
+    goalZone?: {
+      id?: string;
+      pos: [number, number, number];
+      radius: number;
+    };
+    keepOutZones?: Array<{
+      id: string;
+      label?: string;
+      box: [[number, number, number], [number, number, number]];
+      minClearanceM?: number;
+    }>;
+  };
+  requirementBindings?: Array<{
+    requirementId: string;
+    title?: string;
+    gateKind: "min_base_height" | "min_keepout_clearance" | "max_contact_force" | "max_peak_torque" | "goal_reach";
+    threshold: number;
+  }>;
+}
+
+export interface SpacePhysicalAiAnchorResponse {
+  anchor: SpaceAnchorManifestDto;
+  ref: string;
+  commitSha: string | null;
+}
+
+export interface SpacePhysicalAiVerifyPayload {
+  mjcfXml?: string;
+  mjcfPath?: string;
+  ref?: string;
+  anchor?: SpaceAnchorManifestDto;
+  durationSec?: number;
+  dt?: number;
+  kp?: number;
+  kd?: number;
+  modelId?: string;
+  seed?: number;
+  corners?: Array<{ id: string; paramOverrides?: Record<string, number> }>;
+}
+
+export interface SpacePhysicalAiVerifyResponse {
+  passed: boolean;
+  reward: number;
+  spaceId: string;
+  anchorSpaceId: string | null;
+  cornerResults: Array<{
+    cornerId: string;
+    passed: boolean;
+    backendUsed: "wasm" | "analytic";
+    steps: number;
+    finalBasePos: [number, number, number];
+    minKeepOutDistanceM: number;
+    peakContactForceN: number;
+    peakTorqueNm: number;
+  }>;
+  requirementVerdicts: Array<{
+    requirementId: string;
+    gateKind: string;
+    threshold: number;
+    actualValue: number;
+    passed: boolean;
+  }>;
+  certificate: Record<string, unknown>;
+  sysml2ProjectId?: string | null;
+  sysml2CommitId?: string | null;
+}
+
+export const getSpacePhysicalAiAnchor = async (
+  namespace: string,
+  slug: string,
+  ref?: string,
+): Promise<SpacePhysicalAiAnchorResponse> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
+  const { data } = await api.get<SpacePhysicalAiAnchorResponse>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/physical-ai/anchor${query}`,
+  );
+  return data;
+};
+
+export const putSpacePhysicalAiAnchor = async (
+  namespace: string,
+  slug: string,
+  anchor: SpaceAnchorManifestDto,
+): Promise<{ ok: boolean; anchor: SpaceAnchorManifestDto; branch: string; commitSha: string | null }> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.put<{
+    ok: boolean;
+    anchor: SpaceAnchorManifestDto;
+    branch: string;
+    commitSha: string | null;
+  }>(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/physical-ai/anchor`, anchor);
+  return data;
+};
+
+export const verifySpacePhysicalAi = async (
+  namespace: string,
+  slug: string,
+  payload: SpacePhysicalAiVerifyPayload,
+): Promise<SpacePhysicalAiVerifyResponse> => {
+  const cleanNs = namespace.replace(/^@/, "");
+  const { data } = await api.post<SpacePhysicalAiVerifyResponse>(
+    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/physical-ai/verify`,
+    payload,
+  );
+  return data;
 };

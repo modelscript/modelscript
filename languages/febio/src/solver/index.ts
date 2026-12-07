@@ -23,6 +23,9 @@ import {
 import { computeElementJacobianDeterminant, computeElementSignedVolume } from "../lints/rules.js";
 import type { FebioDocument, FebioMaterial, FebioNode } from "../types.js";
 
+export * from "./constitutive.js";
+export * from "./fem-solver.js";
+
 export interface FebioMaterialConstitutiveState {
   materialId: string;
   materialName: string;

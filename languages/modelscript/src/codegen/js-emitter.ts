@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ModuleGraph } from "../module-graph.js";
 import type { ModelScriptCstNode } from "../queries.js";
 
 /**
@@ -56,6 +57,21 @@ export class JsEmitter {
         return `import ${specifiersText} from ${sourceText};`;
       }
 
+      case "ExportListDeclaration": {
+        const specifiersNode = node.childForFieldName?.("specifiers");
+        const sourceNode = node.childForFieldName?.("source");
+        const specifiersText = specifiersNode ? this.emit(specifiersNode) : "{}";
+        if (sourceNode) {
+          return `export ${specifiersText} from ${sourceNode.text};`;
+        }
+        return `export ${specifiersText};`;
+      }
+
+      case "DeclareFunctionDeclaration": {
+        const name = node.childForFieldName?.("name")?.text || "fn";
+        return `/* declare function ${name} */`;
+      }
+
       case "ImportSpecifierList": {
         const specs: string[] = [];
         for (let i = 0; i < node.childCount; i++) {
@@ -77,6 +93,7 @@ export class JsEmitter {
 
       case "StructDeclaration": {
         // Lower ModelScript struct into a JavaScript class with positional field constructor
+        const isExported = !!node.childForFieldName?.("export");
         const name = node.childForFieldName?.("name")?.text || "AnonymousStruct";
         const fields: string[] = [];
         for (let i = 0; i < node.childCount; i++) {
@@ -86,18 +103,20 @@ export class JsEmitter {
             if (fName) fields.push(fName);
           }
         }
-        return `class ${name} {\n${this.indent()}  constructor(${fields.join(", ")}) {\n${fields
+        const prefix = isExported ? "export " : "";
+        return `${prefix}class ${name} {\n${this.indent()}  constructor(${fields.join(", ")}) {\n${fields
           .map((f) => `${this.indent()}    this.${f} = ${f};`)
           .join("\n")}\n${this.indent()}  }\n${this.indent()}}`;
       }
 
       case "FunctionDeclaration": {
+        const isExported = !!node.childForFieldName?.("export");
         const name = node.childForFieldName?.("name")?.text || "fn";
         const paramsNode = node.childForFieldName?.("parameters");
         const paramsText = paramsNode ? this.emit(paramsNode) : "";
         const bodyNode = node.childForFieldName?.("body");
         const bodyText = bodyNode ? this.emit(bodyNode) : "{}";
-        return `function ${name}(${paramsText}) ${bodyText}`;
+        return `${isExported ? "export " : ""}function ${name}(${paramsText}) ${bodyText}`;
       }
 
       case "ParameterList": {
@@ -130,14 +149,22 @@ export class JsEmitter {
       }
 
       case "VariableDeclaration": {
+        const isExported = !!node.childForFieldName?.("export");
         const name = node.childForFieldName?.("name")?.text || "";
         const valNode = node.childForFieldName?.("value");
-        const isConst = node.child(0)?.text === "const" || node.text?.trimStart().startsWith("const ") === true;
-        const kw = isConst ? "const" : "let";
-        if (valNode) {
-          return `${kw} ${name} = ${this.emit(valNode)};`;
+        let isConst = false;
+        for (let i = 0; i < node.childCount; i++) {
+          if (node.child(i)?.text === "const") {
+            isConst = true;
+            break;
+          }
         }
-        return `let ${name};`;
+        const kw = isConst ? "const" : "let";
+        const exp = isExported ? "export " : "";
+        if (valNode) {
+          return `${exp}${kw} ${name} = ${this.emit(valNode)};`;
+        }
+        return `${exp}let ${name};`;
       }
 
       case "AssignmentStatement": {
@@ -160,6 +187,45 @@ export class JsEmitter {
           return `return ${this.emit(valNode)};`;
         }
         return `return;`;
+      }
+
+      case "BreakStatement":
+        return "break;";
+
+      case "ContinueStatement":
+        return "continue;";
+
+      case "SwitchStatement": {
+        const disc = this.emit(node.childForFieldName?.("discriminant"));
+        const lines: string[] = [];
+        lines.push(`switch (${disc}) {`);
+        this.indentLevel++;
+        for (let i = 0; i < node.childCount; i++) {
+          const c = node.child(i);
+          if (c?.type === "SwitchCase") {
+            lines.push(this.emit(c));
+          }
+        }
+        this.indentLevel--;
+        lines.push(`${this.indent()}}`);
+        return lines.join("\n");
+      }
+
+      case "SwitchCase": {
+        const isDefault = node.child(0)?.text === "default";
+        const testNode = isDefault ? null : node.childForFieldName?.("test");
+        const header = testNode ? `${this.indent()}case ${this.emit(testNode)}:` : `${this.indent()}default:`;
+        const stmts: string[] = [];
+        this.indentLevel++;
+        for (let i = 0; i < node.childCount; i++) {
+          const c = node.child(i);
+          if (c?.type === "Statement") {
+            const s = this.emit(c);
+            if (s.trim()) stmts.push(`${this.indent()}${s}`);
+          }
+        }
+        this.indentLevel--;
+        return stmts.length > 0 ? `${header}\n${stmts.join("\n")}` : header;
       }
 
       case "IfStatement": {
@@ -197,6 +263,41 @@ export class JsEmitter {
 
       case "FLWORExpression": {
         return this.emitFLWOR(node);
+      }
+
+      case "TernaryExpression": {
+        const cond = this.emit(node.childForFieldName?.("condition"));
+        const cons = this.emit(node.childForFieldName?.("consequence"));
+        const alt = this.emit(node.childForFieldName?.("alternative"));
+        return `(${cond} ? ${cons} : ${alt})`;
+      }
+
+      case "AsExpression": {
+        const expr = this.emit(node.childForFieldName?.("expression"));
+        const t = node.childForFieldName?.("type")?.text?.trim();
+        if (t === "i32" || t === "isize") return `((${expr}) | 0)`;
+        if (t === "u32" || t === "usize") return `((${expr}) >>> 0)`;
+        if (t === "i8") return `(((${expr}) << 24) >> 24)`;
+        if (t === "u8") return `((${expr}) & 0xff)`;
+        if (t === "i16") return `(((${expr}) << 16) >> 16)`;
+        if (t === "u16") return `((${expr}) & 0xffff)`;
+        if (t === "bool") return `Boolean(${expr})`;
+        return `(${expr})`;
+      }
+
+      case "UpdateExpression": {
+        const op = node.childForFieldName?.("operator")?.text || "++";
+        const operand = this.emit(node.childForFieldName?.("operand"));
+        const isPrefix = node.child(0)?.text === "++" || node.child(0)?.text === "--";
+        return isPrefix ? `${op}${operand}` : `${operand}${op}`;
+      }
+
+      case "GenericCallExpression": {
+        const callee = node.childForFieldName?.("callee")?.text || "load";
+        const typeArg = node.childForFieldName?.("typeArg")?.text?.trim() || "i32";
+        const argsNode = node.childForFieldName?.("arguments");
+        const argsText = argsNode ? this.emit(argsNode) : "";
+        return `__msx_${callee}("${typeArg}", ${argsText})`;
       }
 
       case "BinaryExpression": {
@@ -385,5 +486,78 @@ export class JsEmitter {
 
     code += `})()`;
     return code;
+  }
+
+  /**
+   * Bundles a multi-file `ModuleGraph` into a single executable ES module string,
+   * isolating non-entry module scopes in IIFEs and wiring imports/re-exports.
+   */
+  emitProject(graph: ModuleGraph): string {
+    const chunks: string[] = [];
+
+    for (const mod of graph.modules) {
+      const isEntry = mod.id === graph.entryId;
+      const bodyLines: string[] = [];
+
+      // Bind imported symbols from dependency module objects
+      for (const [localName, target] of mod.resolvedImports) {
+        const srcMod = graph.byId.get(target.moduleId);
+        if (!srcMod) continue;
+        // Find which exported name on srcMod points to target
+        let exportedKey = target.localName;
+        for (const [expName, expTarget] of srcMod.resolvedExports) {
+          if (expTarget.moduleId === target.moduleId && expTarget.localName === target.localName) {
+            exportedKey = expName;
+            break;
+          }
+        }
+        bodyLines.push(`const ${localName} = __mod_${srcMod.prefix}.${exportedKey};`);
+      }
+
+      for (let i = 0; i < mod.rootNode.childCount; i++) {
+        const child = mod.rootNode.child(i);
+        if (!child || child.type === ";" || child.type === "_EmptyStatement") continue;
+        const inner = child.type === "TopLevelDeclaration" ? child.child(0) : child;
+        if (!inner) continue;
+        if (inner.type === "ImportDeclaration" || inner.type === "ExportListDeclaration") {
+          continue;
+        }
+        let emitted = this.emit(child);
+        if (!isEntry && emitted.startsWith("export ")) {
+          emitted = emitted.slice("export ".length);
+        }
+        if (emitted.trim()) bodyLines.push(emitted);
+      }
+
+      if (!isEntry) {
+        const exportEntries: string[] = [];
+        for (const [expName, target] of mod.resolvedExports) {
+          if (target.moduleId === mod.id) {
+            exportEntries.push(expName === target.localName ? expName : `${expName}: ${target.localName}`);
+          } else {
+            const srcMod = graph.byId.get(target.moduleId);
+            if (srcMod) {
+              exportEntries.push(`${expName}: __mod_${srcMod.prefix}.${target.localName}`);
+            }
+          }
+        }
+        chunks.push(
+          `const __mod_${mod.prefix} = (() => {\n${bodyLines.map((l) => `  ${l}`).join("\n")}\n  return { ${exportEntries.join(", ")} };\n})();`,
+        );
+      } else {
+        chunks.push(bodyLines.join("\n"));
+        // Emit explicit re-exports on entry module if any
+        for (const re of mod.reexports) {
+          if (re.resolvedModuleId) {
+            const srcMod = graph.byId.get(re.resolvedModuleId);
+            if (srcMod) {
+              chunks.push(`export const ${re.exportedName} = __mod_${srcMod.prefix}.${re.importedName};`);
+            }
+          }
+        }
+      }
+    }
+
+    return chunks.join("\n\n");
   }
 }

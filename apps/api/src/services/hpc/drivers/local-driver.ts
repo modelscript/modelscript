@@ -3,6 +3,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { logger } from "../../../util/logger.js";
 import { calculateCostCredits, getComputeProfile } from "../compute-profiles.js";
 import type {
   ComputeProfile,
@@ -366,7 +367,7 @@ export class LocalProcessDriver implements HpcDriver {
     if (containerName && (sandboxRuntime === "docker" || sandboxRuntime === "podman")) {
       execFile(sandboxRuntime, ["rm", "-f", containerName], { timeout: 5000 }, (err) => {
         if (err) {
-          console.warn(`[HPC Local Driver] Failed to force-remove container ${containerName}: ${err.message}`);
+          logger.warn(`[HPC Local Driver] Failed to force-remove container ${containerName}: ${err.message}`);
         }
       });
     }
@@ -499,7 +500,7 @@ export class LocalProcessDriver implements HpcDriver {
             return;
           }
         } catch (err) {
-          console.warn(`[HPC Local Driver] Wallet balance checker error for job ${spec.jobId}:`, err);
+          logger.warn(`[HPC Local Driver] Wallet balance checker error for job ${spec.jobId}`, { error: err });
         }
       }
 
@@ -522,7 +523,7 @@ export class LocalProcessDriver implements HpcDriver {
             if (watchdogTimer) clearInterval(watchdogTimer);
           }
         } catch (err) {
-          console.warn(`[HPC Local Driver] Anomaly check error for job ${spec.jobId}:`, err);
+          logger.warn(`[HPC Local Driver] Anomaly check error for job ${spec.jobId}`, { error: err });
         }
       }
     }, 1000);

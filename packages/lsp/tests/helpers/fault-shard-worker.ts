@@ -129,7 +129,9 @@ async function main(): Promise<void> {
 
   registerBuiltinLanguagePlugins({ workspaceManager, parserService, connection });
 
-  const shardNeedsModelica = shardExamples.some((ex) => ex.slug === "modelica");
+  const shardNeedsModelica = shardExamples.some(
+    (ex) => ex.slug === "modelica" || (ex.companionFiles ?? []).some((cf) => cf.langSlug === "modelica"),
+  );
   if (shardNeedsModelica) {
     const moWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser: moParser, facade: moFacade } = await createWasmParser(moWasmPath, {

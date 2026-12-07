@@ -6,6 +6,7 @@ import type { LibraryDatabase, OrgRole } from "../database.js";
 import { optionalAuth, requireAuth, requireTokenScope } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { logger } from "../util/logger.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 import { isSafeProfileUrl } from "./users.js";
 
@@ -77,6 +78,7 @@ const ORGANIZATION_SPACE_SCHEMA = {
     banner_url: { type: "string", required: true, nullable: true },
     default_branch: { type: "string", required: true },
     git_repo_path: { type: "string", required: true, nullable: true },
+    meta_git_repo_path: { type: "string", nullable: true },
     enabled_tabs: { type: "array", required: true, items: { type: "string" } },
     settings: { type: "object", required: true, properties: {}, additionalProperties: true },
     follower_count: { type: "number", required: true },
@@ -283,7 +285,7 @@ export function organizationsRouter(database: LibraryDatabase): Router {
 
         send(201, { organization: org });
       } catch (err: unknown) {
-        console.error("[OrganizationsRouter] Create organization error:", err);
+        logger.error("[OrganizationsRouter] Create organization error", { error: err });
         res.status(500).json({ error: publicErrorMessage(err, "Failed to create organization") });
       }
     },
@@ -514,7 +516,7 @@ export function organizationsRouter(database: LibraryDatabase): Router {
 
           send(200, { success: true, organization: updated });
         } catch (err: unknown) {
-          console.error("[OrganizationsRouter] Update organization error:", err);
+          logger.error("[OrganizationsRouter] Update organization error", { error: err });
           res.status(500).json({ error: publicErrorMessage(err, "Failed to update organization") });
         }
       },
