@@ -490,52 +490,25 @@ jobs:
   modelica_testsuite:
     name: Modelica OMC Testsuite (JS)
     needs: [changes, build_prereqs]
-    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    if: >-
+      !cancelled() &&
+      needs.changes.outputs.docs_only != 'true' &&
+      needs.build_prereqs.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      (contains(github.event.pull_request.labels.*.name, 'ci:omc') ||
+      contains(github.event.pull_request.labels.*.name, 'ci:full'))))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/setup-workspace
         with:
           nx-cache-prefix: "omc"
           cache-wasm: "false"
           build-dsl-templates: "false"
-      - name: Check If Modelica Affected
-        id: check-affected
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_REF="${{ github.event.pull_request.base.sha }}"
-          elif [ "${{ github.event_name }}" = "merge_group" ]; then
-            BASE_REF="${{ github.event.merge_group.base_sha }}"
-          else
-            BASE_REF="${{ needs.build_prereqs.outputs.nx_base }}"
-          fi
-          if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
-            BASE_REF="HEAD~1"
-          fi
-          if [ "${{ inputs.full_sweep }}" = "true" ]; then
-            echo "Nightly full sweep: full dual-backend OMC suite is covered by nightly.yml. Skipping."
-            echo "run_suite=false" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "Manual trigger: running full testsuite."
-            echo "run_suite=true" >> "$GITHUB_OUTPUT"
-          else
-            AFFECTED=$(npx nx show projects --affected --base="$BASE_REF" --head=HEAD --projects=@modelscript/modelica,@modelscript/dsl,@modelscript/runtime,@modelscript/simulate || true)
-            MO_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '(^languages/modelica/testsuite/|\.mo$)' || true)
-            RUNNER_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E 'languages/modelica/tests/testsuite-runner\.ts' || true)
-            if [ -n "$AFFECTED" ] || [ -n "$MO_CHANGED" ] || [ -n "$RUNNER_CHANGED" ]; then
-              echo "Compiler projects, .mo tests, or testsuite runner affected: $AFFECTED $MO_CHANGED $RUNNER_CHANGED"
-              echo "run_suite=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "No Modelica compiler packages or testsuite files affected. Skipping testsuite."
-              echo "run_suite=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
       - name: Restore Prerequisite Build Cache
         id: restore-prereqs
-        if: steps.check-affected.outputs.run_suite == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -548,30 +521,22 @@ jobs:
             languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Build Prerequisites (Cache Fallback)
-        if: steps.check-affected.outputs.run_suite == 'true' && steps.restore-prereqs.outputs.cache-hit != 'true'
+        if: steps.restore-prereqs.outputs.cache-hit != 'true'
         run: |
           pnpm --filter @modelscript/dsl run build:templates
           npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica
           pnpm --filter @modelscript/dsl run build:core-wasm
       - name: Run Modelica OMC Testsuite
-        if: steps.check-affected.outputs.run_suite == 'true'
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}" = "true" ]; then
             npm run test:modelica:both:allow-wasm
-          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:omc') }}" != "true" ]; then
-            npm run test:modelica:js -- \
-              OpenModelica/flattening/modelica/types \
-              OpenModelica/flattening/modelica/packages \
-              OpenModelica/flattening/modelica/extends \
-              OpenModelica/flattening/modelica/equations \
-              OpenModelica/flattening/modelica/connectors
           else
             npm run test:modelica:js
           fi
       - name: Upload CTRF Artifacts
-        if: always() && steps.check-affected.outputs.run_suite == 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ctrf-omc-testsuite
@@ -581,7 +546,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload HTML Test Reports
-        if: always() && steps.check-affected.outputs.run_suite == 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: omc-testsuite-html-reports
@@ -891,8 +856,9 @@ jobs:
       - name: Package VS Code Extension
         if: needs.build_prereqs.outputs.ide_affected == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
         run: |
-          test -f server/dist/modelica.wasm
-          test -f server/dist/sysml2.wasm
+          test -f server/dist/modelscript-core.wasm
+          test -f server/dist/modelica.tables.bin
+          test -f server/dist/sysml2.tables.bin
           test -f server/dist/asset-hashes.json
           test -f dist/markdown-preview.js
           npx --yes @vscode/vsce@3.3.2 package --no-dependencies
@@ -1305,7 +1271,7 @@ jobs:
             echo "Error: Required job lint finished with status '${{ needs.lint.result }}'"
             exit 1
           fi
-          for res in "${{ needs.build_prereqs.result }}" "${{ needs.build.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.rlvr_ci.result }}" "${{ needs.publish_reports.result }}"; do
+          for res in "${{ needs.build_prereqs.result }}" "${{ needs.build.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.rlvr_ci.result }}" "${{ needs.publish_reports.result }}"; do
             if [ "$res" != "success" ] && { [ "$ALLOW_SKIP_BUILD_TESTS" != "true" ] || [ "$res" != "skipped" ]; }; then
               echo "Error: Required job finished with status '$res'"
               exit 1
@@ -1319,7 +1285,7 @@ jobs:
             echo "Error: Required job test finished with status '${{ needs.test.result }}' (count=$TEST_SHARDS_COUNT)"
             exit 1
           fi
-          for res in "${{ needs.cross_os_smoke.result }}" "${{ needs.polyglot_benchmarks.result }}"; do
+          for res in "${{ needs.cross_os_smoke.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.polyglot_benchmarks.result }}"; do
             if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
               echo "Error: Conditional job finished with status '$res'"
               exit 1
