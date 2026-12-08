@@ -316,6 +316,7 @@ export const POLYGLOT_SIM_MODULE_LOADERS: Record<string, ModuleLoader> = {
   vtk: () => import("@modelscript/vtk") as Promise<Record<string, unknown>>,
   waterml: () => import("@modelscript/waterml") as Promise<Record<string, unknown>>,
   zemax: () => import("@modelscript/zemax") as Promise<Record<string, unknown>>,
+  zener: () => import("@modelscript/zener") as Promise<Record<string, unknown>>,
 };
 
 const GENERIC_LANGUAGE_IDS = new Set(["", "xml", "json", "yaml", "yml", "plaintext", "text", "txt", "ini", "cfg"]);

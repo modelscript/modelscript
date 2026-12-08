@@ -145,6 +145,7 @@ export interface StandardPluginSpec {
   extractTheoryConstraints?: LanguagePlugin["extractTheoryConstraints"];
   workspaceIndex?: WorkspaceIndexLike;
   handlers?: Record<string, PluginProtocolHandler>;
+  preprocessText?: ((text: string) => string) | undefined;
   disposables?: Disposable[];
 }
 
@@ -184,6 +185,7 @@ export function registerStandardPlugin(spec: StandardPluginSpec): void {
     ...(spec.extractTheoryConstraints !== undefined ? { extractTheoryConstraints: spec.extractTheoryConstraints } : {}),
     ...(Object.keys(customHandlers).length > 0 ? { customHandlers } : {}),
     ...(spec.actionHandlers !== undefined ? { actionHandlers: spec.actionHandlers } : {}),
+    ...(spec.preprocessText !== undefined ? { preprocessText: spec.preprocessText } : {}),
     disposables: spec.disposables ?? [],
   });
 }

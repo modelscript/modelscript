@@ -78,7 +78,7 @@ function computeSafeWorkerCount(): { workers: number; cpus: number; availGiB: nu
   // Reserve 3 GiB system headroom; budget ~2.5 GiB per Node/WASM worker (2048 MB V8 heap + WASM linear memory).
   const usableGiB = Math.max(0, availGiB - 3);
   const byRam = Math.max(1, Math.floor(usableGiB / 2.5));
-  const byCpu = Math.max(1, Math.min(cpus - 1, 3));
+  const byCpu = Math.max(1, Math.min(cpus - 1, 4));
   return { workers: Math.max(1, Math.min(byRam, byCpu)), cpus, availGiB };
 }
 
@@ -209,8 +209,8 @@ describe("All Landing Page & Docs Examples E2E (Parse, Lint, SVG Render, Simulat
   function ensureShardsRun(): Promise<ShardResult[]> {
     if (!shardsPromise) {
       const { workers, cpus, availGiB } = computeSafeWorkerCount();
-      // Keep per-shard WASM parser heap well under 2 GiB even when RAM limits concurrency to 1 worker.
-      const shardCount = Math.max(4, workers);
+      // Keep per-shard WASM parser heap well under 2 GiB while avoiding a trailing partial wave when workers >= 3.
+      const shardCount = workers >= 3 ? workers : 4;
       console.log(
         `[landing-examples-e2e] Hardware budget: cpus=${cpus}, availMem=${availGiB.toFixed(1)}GiB -> running ${shardCount} shards with concurrency ${workers}`,
       );

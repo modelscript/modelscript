@@ -82,7 +82,8 @@ function formatDate(isoDate: string): string {
     <header class="ms-blog-hero">
       <h1 class="ms-blog-headline">ModelScript Research &amp; Engineering Blog</h1>
       <p class="ms-blog-lead">
-        Deep dives on polyglot simulation, formal verification, and Physical AI — with runnable models in every post.
+        Deep dives on polyglot simulation, formal verification, and trustworthy Physical AI — with runnable models in
+        every post.
       </p>
       <div class="ms-blog-utility-row">
         <a :href="withBase('/blog/rss.xml')" class="ms-utility-link" target="_blank" rel="noopener noreferrer">
@@ -102,13 +103,13 @@ function formatDate(isoDate: string): string {
     </header>
 
     <!-- Tag Filter Bar (hidden when catalog has a single post) -->
-    <div v-if="allPosts.length >= 2 && allTags.length > 0" class="ms-tag-bar" role="tablist" aria-label="Filter posts by tag">
-      <button
-        type="button"
-        class="ms-tag-pill"
-        :class="{ active: selectedTag === null }"
-        @click="setSelectedTag(null)"
-      >
+    <div
+      v-if="allPosts.length >= 2 && allTags.length > 0"
+      class="ms-tag-bar"
+      role="tablist"
+      aria-label="Filter posts by tag"
+    >
+      <button type="button" class="ms-tag-pill" :class="{ active: selectedTag === null }" @click="setSelectedTag(null)">
         All ({{ allPosts.length }})
       </button>
       <button
@@ -222,7 +223,9 @@ function formatDate(isoDate: string): string {
             <MsIcon name="layers" :size="18" :stroke="1.9" />
           </div>
           <h3>{{ METRICS.languages }} Engineering Languages</h3>
-          <p>Explore the unified grammar, {{ METRICS.lintRules }} static lint rules, and cross-domain digital thread.</p>
+          <p>
+            Explore the unified grammar, {{ METRICS.lintRules }} static lint rules, and cross-domain digital thread.
+          </p>
           <span class="ms-explore-link">Browse Language Matrix →</span>
         </a>
 
@@ -234,8 +237,12 @@ function formatDate(isoDate: string): string {
             <MsIcon name="shield" :size="18" :stroke="1.9" />
           </div>
           <h3>Air-Gapped Enterprise Appliance</h3>
-          <p>Zero-egress CI/CD gates, offline Ed25519 licensing, signed compliance dossiers, and 100k-case HPC sweeps.</p>
-          <span class="ms-explore-link">{{ isEnterpriseEnabled ? "Start a 30-Day Pilot →" : "Read Appliance Guide →" }}</span>
+          <p>
+            Zero-egress CI/CD gates, offline Ed25519 licensing, signed compliance dossiers, and 100k-case HPC sweeps.
+          </p>
+          <span class="ms-explore-link">{{
+            isEnterpriseEnabled ? "Start a 30-Day Pilot →" : "Read Appliance Guide →"
+          }}</span>
         </a>
       </div>
     </section>
@@ -299,7 +306,10 @@ function formatDate(isoDate: string): string {
   background: var(--vp-c-bg-soft);
   color: var(--vp-c-text-2);
   text-decoration: none;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
 }
 
 .ms-utility-link:hover {
@@ -355,7 +365,10 @@ function formatDate(isoDate: string): string {
   text-decoration: none;
   color: inherit;
   margin-bottom: 36px;
-  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .ms-featured-card:hover {
@@ -442,7 +455,9 @@ function formatDate(isoDate: string): string {
   background: var(--vp-c-bg-soft);
   text-decoration: none;
   color: inherit;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 
 .ms-post-card:hover {
@@ -596,7 +611,9 @@ function formatDate(isoDate: string): string {
   background: var(--vp-c-bg-soft);
   text-decoration: none;
   color: inherit;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
 }
 
 .ms-explore-card:hover {

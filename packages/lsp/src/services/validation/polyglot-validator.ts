@@ -407,7 +407,8 @@ export async function validateCustomPluginDocumentImpl(
     await ctx.parserService?.ensureLanguageParserLoaded?.(plugin.id);
     if (isStale()) return true;
     const existingCached = ctx.documentManager.documentTrees.get(uri);
-    const wasmTree = ctx.parseIncrementalWasmTree(uri, plugin.id, text, plugin);
+    const processedText = plugin.preprocessText ? plugin.preprocessText(text) : text;
+    const wasmTree = ctx.parseIncrementalWasmTree(uri, plugin.id, processedText, plugin);
     const head = text
       .slice(0, 512)
       .replace(/^\uFEFF/, "")

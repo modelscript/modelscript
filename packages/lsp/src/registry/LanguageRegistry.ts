@@ -453,6 +453,7 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   asm: "pre-alpha",
   asn1: "pre-alpha",
   atopile: "pre-alpha",
+  zener: "pre-alpha",
   atp: "pre-alpha",
   bufr: "pre-alpha",
   c: "alpha",

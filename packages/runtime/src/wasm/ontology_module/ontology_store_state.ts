@@ -25,6 +25,8 @@ export class OntologyStoreState {
   axiomTable: ChunkedUint32Array;
   /** Next available 1-based axiom ID (`axiomCount - 1` total records). */
   axiomCount: u32;
+  /** Number of currently active (non-retracted) axiom records in the store. */
+  activeAxiomCount: u32;
 
   // 64-Bit Entity Identification & Symbol Dictionary
   /** Bidirectional 64-bit hash to dense 32-bit `EntityId` dictionary. */
@@ -99,6 +101,7 @@ export class OntologyStoreState {
   init(initialCapacity: u32 = 1024): void {
     this.axiomTable = createChunkedUint32Array(initialCapacity * AXIOM_STRIDE);
     this.axiomCount = 1; // 1-indexed (0 reserved for null)
+    this.activeAxiomCount = 0;
 
     let entPtr = atomicChunkAlloc(32);
     this.entities = changetype<EntityDictionary>(entPtr);
@@ -249,6 +252,7 @@ export class OntologyStoreState {
     }
 
     this.axiomActive.set(id, 1);
+    this.activeAxiomCount++;
     this.derivationCount.set(id, flags == 1 ? 1 : 0);
     this.hasIntervalIndex = false;
 
@@ -403,6 +407,7 @@ export class OntologyStoreState {
     }
     this.axiomTable.clear();
     this.axiomCount = 1;
+    this.activeAxiomCount = 0;
     this.spoHead.clear();
     this.posHead.clear();
     this.ospHead.clear();

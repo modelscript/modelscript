@@ -184,9 +184,11 @@ test("ModelScript Onboarding, User Referrals & Waitlist Submissions Suite", asyn
     assert.strictEqual(approveRes.submission?.status, "approved");
     assert.strictEqual(approveRes.submission?.approved_by, adminId);
 
-    // Re-approving returns existing invite code
+    // Re-approving rejects duplicate approval and does not reissue an invite code
     const reApprove = db.approveWaitlistSubmission(sub1.id, adminId);
-    assert.strictEqual(reApprove.inviteCode, approveRes.inviteCode);
+    assert.strictEqual(reApprove.success, false);
+    assert.strictEqual(reApprove.alreadyApproved, true);
+    assert.strictEqual(reApprove.inviteCode, undefined);
 
     // 4. Rejection
     const rejectRes = db.rejectWaitlistSubmission(sub2.id, adminId);

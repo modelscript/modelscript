@@ -100,21 +100,25 @@ test("Mastodon Platform Parity Suite: Federation, Moderation, Trust & Safety, an
     assert.strictEqual(unlRes.status, 201);
     assert.strictEqual(unlRes.body.post.visibility, "unlisted");
 
-    // Followers-only post
-    const folRes = await request(app)
+    // Followers-only and direct posts are rejected at the HTTP API under Open Commons (400)
+    const folHttpRes = await request(app)
       .post("/api/v1/social/posts")
       .set("Authorization", `Bearer ${aliceToken}`)
       .send({ content: "Followers-only benchmark results", visibility: "followers" });
-    assert.strictEqual(folRes.status, 201);
-    const followersPostId = folRes.body.post.id;
+    assert.strictEqual(folHttpRes.status, 400);
 
-    // Direct post mentioning @bob
-    const dirRes = await request(app)
+    const dirHttpRes = await request(app)
       .post("/api/v1/social/posts")
       .set("Authorization", `Bearer ${aliceToken}`)
       .send({ content: "Hey @bob check this direct message", visibility: "direct" });
-    assert.strictEqual(dirRes.status, 201);
-    const directPostId = dirRes.body.post.id;
+    assert.strictEqual(dirHttpRes.status, 400);
+
+    // Seed legacy followers-only and direct posts directly in DB to verify read-side addressing enforcement
+    const folPost = db.createPost(alice.id, "Followers-only benchmark results", { visibility: "followers" });
+    const followersPostId = folPost.id;
+
+    const dirPost = db.createPost(alice.id, "Hey @bob check this direct message", { visibility: "direct" });
+    const directPostId = dirPost.id;
 
     // Explore timeline should contain public post, NOT unlisted/followers/direct
     const exploreRes = await request(app).get("/api/v1/social/explore");

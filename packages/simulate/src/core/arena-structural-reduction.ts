@@ -3625,9 +3625,11 @@ export function reduceArenaSparsePantelides(
   _derivativeVars: Set<number>,
   knownVars: Set<number>,
   parameters?: Map<string, number>,
+  initialDummyDerivatives?: Set<number>,
+  initialStateSelectionMap?: Map<number, number>,
 ): { dummyDerivatives: Set<number>; stateSelectionMap: Map<number, number> } {
-  const dummyDerivatives = new Set<number>();
-  const stateSelectionMap = new Map<number, number>();
+  const dummyDerivatives = new Set<number>(initialDummyDerivatives);
+  const stateSelectionMap = new Map<number, number>(initialStateSelectionMap);
   if (stateVars.size === 0) {
     return { dummyDerivatives, stateSelectionMap };
   }
@@ -4289,6 +4291,11 @@ export function reduceArenaSparsePantelides(
   };
 
   const diffedEqMap = new Map<number, number>();
+  if (initialStateSelectionMap) {
+    for (const eq of initialStateSelectionMap.keys()) {
+      diffedEqMap.set(eq, -1);
+    }
+  }
   const unrepairableEqs = new Set<number>();
   const maxDemotions = Math.max(16, stateVars.size * 3);
   const cachedEqDeps = new Map<number, { allVars: number[]; bareVars: number[]; hasDer: boolean }>();

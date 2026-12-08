@@ -400,7 +400,8 @@
     "@modelscript/verilog-a": "workspace:*",
     "@modelscript/vtk": "workspace:*",
     "@modelscript/waterml": "workspace:*",
-    "@modelscript/zemax": "workspace:*"
+    "@modelscript/zemax": "workspace:*",
+    "@modelscript/zener": "workspace:*"
   },
   "modelscript": {
     "tier": "beta",

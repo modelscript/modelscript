@@ -40,8 +40,8 @@ function sanitizeIdent(raw: string): string {
  * Nodal Analysis (MNA).
  */
 export function lowerZenerToDAE(source: string, options?: ZenerDaeOptions): ZenerDaeResult {
-  const arena = new DAEBuilder();
   const interner = new StringInterner();
+  const arena = new DAEBuilder(interner, options?.moduleName ?? "ZenerBoard");
   const elaboration = evaluateZener(source, options);
 
   const netNames = elaboration.nets.map((n) => n.name);
@@ -61,6 +61,24 @@ export function lowerZenerToDAE(source: string, options?: ZenerDaeOptions): Zene
     arena.addVariable(vNameId, VarType.Real, Variability.Continuous, Causality.Local, 0.0, 0);
     nodeVarExpr.set(net, arena.addExpression(ExprKind.Name, vNameId));
     kclTerms.set(net, []);
+  }
+
+  if (netNames.length === 0) {
+    // Ensure comment-only or empty `.zen` modules still lower to a well-formed reference DAE arena
+    const compCountId = interner.intern("component_count");
+    arena.addVariable(
+      compCountId,
+      VarType.Integer,
+      Variability.Discrete,
+      Causality.Local,
+      elaboration.components.length,
+      0,
+    );
+    const netCountId = interner.intern("net_count");
+    arena.addVariable(netCountId, VarType.Integer, Variability.Discrete, Causality.Local, 0, 0);
+    const gndVarId = interner.intern(`v_${sanitizeIdent(groundNet)}`);
+    arena.addVariable(gndVarId, VarType.Real, Variability.Continuous, Causality.Local, 0.0, 0);
+    arena.addEquation(EqKind.Simple, arena.addExpression(ExprKind.Name, gndVarId), zeroExpr);
   }
 
   const gndExpr = nodeVarExpr.get(groundNet);
@@ -154,3 +172,6 @@ export function lowerZenerToDAE(source: string, options?: ZenerDaeOptions): Zene
     loweredComponentCount,
   };
 }
+
+/** Canonical camelCase alias discovered by the polyglot DAE/simulation dispatcher. */
+export const lowerZenerToDae = lowerZenerToDAE;

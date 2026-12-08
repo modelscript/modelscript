@@ -65,6 +65,7 @@ export function storeRetractAxiomNoResaturate(store: OntologyStoreState, axiomId
   if (store.axiomActive.get(axiomId) == 0) return 0;
 
   store.axiomActive.set(axiomId, 0);
+  if (store.activeAxiomCount > 0) store.activeAxiomCount--;
   store.hasIntervalIndex = false;
 
   let target = AxiomAccessor.at(store.axiomTable, axiomId);
@@ -113,6 +114,7 @@ export function storeRetractAxiomNoResaturate(store: OntologyStoreState, axiomId
           } else {
             store.derivationCount.set(curr, 0);
             store.axiomActive.set(curr, 0);
+            if (store.activeAxiomCount > 0) store.activeAxiomCount--;
             let infS = ax.subject;
             let infP = ax.predicate;
             let infO = ax.object;
@@ -153,6 +155,7 @@ export function storeRetractAxiomNoResaturate(store: OntologyStoreState, axiomId
           } else {
             store.derivationCount.set(curr, 0);
             store.axiomActive.set(curr, 0);
+            if (store.activeAxiomCount > 0) store.activeAxiomCount--;
             let infS = ax.subject;
             let infP = ax.predicate;
             let infO = ax.object;

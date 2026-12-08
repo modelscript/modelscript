@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { FormalCertificateSummary } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -11,7 +12,6 @@ import {
   diffDatasetVersions,
   diffEvalReports,
   runFormalModelEvalSuite,
-  type FormalCertificateSummary,
 } from "../src/index.js";
 
 const PASS_CERT: FormalCertificateSummary = {

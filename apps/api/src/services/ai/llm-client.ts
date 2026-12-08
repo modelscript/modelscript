@@ -586,7 +586,7 @@ export class AnthropicProvider implements LLMProvider {
 }
 
 export function getDefaultCloudModelId(): string {
-  return process.env["AI_MODEL"] || (process.env["OPENAI_API_KEY"] ? "gpt-4o-mini" : "gemini-2.5-flash");
+  return process.env["AI_MODEL"] || (process.env["OPENAI_API_KEY"] ? "gpt-4o-mini" : "gemini-flash-latest");
 }
 
 let cachedOllamaDiscovery: {

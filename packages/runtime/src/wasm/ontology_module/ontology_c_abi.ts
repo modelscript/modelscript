@@ -117,10 +117,10 @@ export function ontology_queryTriples(subjectPattern: u32, predicatePattern: u32
   return count;
 }
 
-/** C-ABI export: Returns the total number of axiom records allocated in the store. */
+/** C-ABI export: Returns the total number of active axiom records in the store. */
 export function ontology_getAxiomCount(): u32 {
   if (changetype<usize>(t_ontologyStore) == 0) return 0;
-  return t_ontologyStore.axiomCount - 1;
+  return t_ontologyStore.activeAxiomCount;
 }
 
 /** C-ABI export: Clears all axioms, indices, and dictionaries from the global ontology store. */

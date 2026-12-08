@@ -345,8 +345,13 @@ function evaluateDiscreteAssignment(
   if (trimmed === "false") return false;
   if (!Number.isNaN(Number(trimmed)) && trimmed !== "") return Number(trimmed);
 
+  if (scratchDiscreteArena && (scratchDiscreteArena.exprCount > 8192 || scratchDiscreteArena.stmtCount > 2048)) {
+    scratchDiscreteArena = null;
+  }
   scratchDiscreteArena ??= new DAEBuilder();
   const arena = scratchDiscreteArena;
+  // Snapshot only for error recovery; avoid rolling back on success so monotonic ExprIds
+  // never alias stale JIT-compiled closures in runtimeCompiledExprCache.
   const snapId = arena.snapshot();
   try {
     const rhsExprId = lowerSysmlExprSnippet(trimmed, arena);
@@ -356,7 +361,8 @@ function evaluateDiscreteAssignment(
     const stmtIdx = arena.addAssignmentStmt(targetExprId, rhsExprId);
 
     // Populate variable values in linear array indexed by interner string ID
-    const neededLen = arena.interner.size + 32;
+    const ctxEntries = Object.entries(context);
+    const neededLen = arena.interner.size + ctxEntries.length + 32;
     if (scratchValuesByStringId.length < neededLen) {
       scratchValuesByStringId = new Float64Array(Math.max(neededLen, scratchValuesByStringId.length * 2));
     } else {
@@ -364,7 +370,7 @@ function evaluateDiscreteAssignment(
     }
     const valuesByStringId = scratchValuesByStringId;
 
-    for (const [key, val] of Object.entries(context)) {
+    for (const [key, val] of ctxEntries) {
       if (typeof val === "number") {
         const id = arena.interner.intern(key);
         if (id < valuesByStringId.length) valuesByStringId[id] = val;
@@ -380,8 +386,7 @@ function evaluateDiscreteAssignment(
     const result = valuesByStringId[targetNameId];
     return typeof context[target] === "boolean" ? Boolean(result) : result;
   } catch {
-    return expr;
-  } finally {
     arena.rollback(snapId);
+    return expr;
   }
 }

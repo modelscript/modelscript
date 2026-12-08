@@ -19,7 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Diagnostic } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { registerBuiltinLanguagePlugins } from "../../src/registry/builtin-plugins.js";
+import { registerCoreLanguagePlugins } from "../../src/registry/core-plugins.js";
 import { DocumentManager } from "../../src/services/document-manager.js";
 import { ParserService } from "../../src/services/parser-service.js";
 import { ValidationService } from "../../src/services/validation-service.js";
@@ -127,7 +127,7 @@ async function main(): Promise<void> {
   parserService.disableRemoteLookups = true;
   const validationService = new ValidationService(connection, documentManager, workspaceManager, parserService);
 
-  registerBuiltinLanguagePlugins({ workspaceManager, parserService, connection });
+  registerCoreLanguagePlugins({ workspaceManager, parserService, connection });
 
   const shardNeedsModelica = shardExamples.some(
     (ex) => ex.slug === "modelica" || (ex.companionFiles ?? []).some((cf) => cf.langSlug === "modelica"),

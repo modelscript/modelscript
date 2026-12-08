@@ -16,19 +16,10 @@ const legalLinks = [
 </script>
 
 <template>
-  <footer
-    v-if="frontmatter.footer !== false"
-    class="ms-site-footer"
-    :class="{ 'has-sidebar': hasSidebar }"
-  >
+  <footer v-if="frontmatter.footer !== false" class="ms-site-footer" :class="{ 'has-sidebar': hasSidebar }">
     <!-- Oversized cropped ModelScript MS corner watermark -->
     <div class="ms-footer-watermark" aria-hidden="true">
-      <svg
-        viewBox="0 0 100 100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        class="ms-footer-watermark-svg"
-      >
+      <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" class="ms-footer-watermark-svg">
         <defs>
           <mask id="ms-footer-watermark-cutout">
             <rect width="100" height="100" fill="white" />
@@ -40,13 +31,7 @@ const legalLinks = [
             </g>
           </mask>
         </defs>
-        <rect
-          width="100"
-          height="100"
-          rx="10"
-          fill="currentColor"
-          mask="url(#ms-footer-watermark-cutout)"
-        />
+        <rect width="100" height="100" rx="10" fill="currentColor" mask="url(#ms-footer-watermark-cutout)" />
       </svg>
     </div>
 
@@ -55,12 +40,7 @@ const legalLinks = [
       <div class="ms-footer-top">
         <div class="ms-footer-brand">
           <a href="/" class="ms-footer-mark" aria-label="ModelScript home">
-            <svg
-              viewBox="0 0 100 100"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
+            <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
               <defs>
                 <mask id="ms-footer-mark-cutout">
                   <rect width="100" height="100" fill="white" />
@@ -72,32 +52,22 @@ const legalLinks = [
                   </g>
                 </mask>
               </defs>
-              <rect
-                width="100"
-                height="100"
-                rx="12"
-                fill="currentColor"
-                mask="url(#ms-footer-mark-cutout)"
-              />
+              <rect width="100" height="100" rx="12" fill="currentColor" mask="url(#ms-footer-mark-cutout)" />
             </svg>
           </a>
           <div class="ms-footer-lead">
             <p class="ms-footer-tagline">
-              Democratizing digital engineering and physical AI — from requirements to hardware.
+              Democratizing digital engineering and Physical AI — from requirements to hardware.
             </p>
             <p class="ms-footer-license">
-              Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License.
+              Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise
+              License.
             </p>
           </div>
         </div>
 
         <nav class="ms-footer-nav" aria-label="Legal">
-          <a
-            v-for="link in legalLinks"
-            :key="link.href"
-            :href="link.href"
-            class="ms-footer-link"
-          >
+          <a v-for="link in legalLinks" :key="link.href" :href="link.href" class="ms-footer-link">
             {{ link.label }}
           </a>
         </nav>
@@ -105,11 +75,11 @@ const legalLinks = [
 
       <!-- Bottom band: hairline divider, copyright, and trademark notice -->
       <div class="ms-footer-bottom">
-        <p class="ms-footer-copyright">
-          Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.
-        </p>
+        <p class="ms-footer-copyright">Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.</p>
         <p class="ms-footer-disclaimer">
-          Third-party product and format names are trademarks of their respective owners, used solely to indicate compatibility; ModelScript is an independent project not affiliated with or endorsed by any third-party vendor.
+          Third-party product and format names are trademarks of their respective owners, used solely to indicate
+          compatibility; ModelScript is an independent project not affiliated with or endorsed by any third-party
+          vendor.
         </p>
       </div>
     </div>
@@ -178,18 +148,8 @@ const legalLinks = [
   pointer-events: none;
   user-select: none;
   z-index: 0;
-  -webkit-mask-image: linear-gradient(
-    160deg,
-    rgba(0, 0, 0, 0.95) 0%,
-    rgba(0, 0, 0, 0.45) 65%,
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    160deg,
-    rgba(0, 0, 0, 0.95) 0%,
-    rgba(0, 0, 0, 0.45) 65%,
-    transparent 100%
-  );
+  -webkit-mask-image: linear-gradient(160deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 65%, transparent 100%);
+  mask-image: linear-gradient(160deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 65%, transparent 100%);
 }
 
 .dark .ms-footer-watermark {
@@ -225,7 +185,9 @@ const legalLinks = [
   margin-top: 1px;
   color: var(--vp-c-text-1);
   opacity: 0.34;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
 }
 
 .dark .ms-footer-mark {
@@ -308,12 +270,7 @@ const legalLinks = [
   left: 0;
   right: 224px;
   height: 1px;
-  background: linear-gradient(
-    90deg,
-    var(--vp-c-divider) 0%,
-    var(--vp-c-divider) 80%,
-    transparent 100%
-  );
+  background: linear-gradient(90deg, var(--vp-c-divider) 0%, var(--vp-c-divider) 80%, transparent 100%);
   pointer-events: none;
 }
 

@@ -1978,6 +1978,54 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     },
   ],
 
+  zener: [
+    {
+      id: "duplicate-component",
+      title: "Duplicate Zener component R1",
+      description: "Instantiates Resistor(name='R1') twice in the same module scope (Z2002)",
+      category: "semantic",
+      code: "Z2002",
+      anchor: {
+        position: "after",
+        snippet:
+          '\nResistor(name="R1", value="1k", P1=Power("VCC_3V3"), P2=Ground("GND"))\nResistor(name="R1", value="2k", P1=Power("VCC_3V3"), P2=Ground("GND"))',
+      },
+    },
+    {
+      id: "check-failed",
+      title: "Failed Zener design check()",
+      description: "Evaluates check(False, ...) violating Starlark hardware constraint (Z4001)",
+      category: "physics",
+      code: "Z4001",
+      anchor: {
+        position: "after",
+        snippet: '\ncheck(False, "Supply rail voltage out of tolerance")',
+      },
+    },
+    {
+      id: "dangling-net",
+      title: "Dangling Zener signal net",
+      description: "Connects ORPHAN_NET to only a single resistor pin (Z4002)",
+      category: "topology",
+      code: "Z4002",
+      anchor: {
+        position: "after",
+        snippet: '\nResistor(name="R_ORPHAN", value="10k", P1=Power("VCC_3V3"), P2=Net("ORPHAN_NET"))',
+      },
+    },
+    {
+      id: "syntax-error",
+      title: "Malformed Zener Starlark call",
+      description: "Introduces an unterminated component invocation syntax error (Z1001)",
+      category: "syntax",
+      code: "Z1001",
+      anchor: {
+        position: "after",
+        snippet: '\nResistor(name="R_BROKEN", value=',
+      },
+    },
+  ],
+
   kicad: [
     {
       id: "duplicate-refdes",

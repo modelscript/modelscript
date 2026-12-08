@@ -162,8 +162,9 @@ test("Track E Launch Readiness: Social Platform Security & Privacy Suite", async
     };
     const publicPost = await createPostWithVis("Public engineering post", "public");
     const unlistedPost = await createPostWithVis("Unlisted engineering post", "unlisted");
-    const followersPost = await createPostWithVis("Followers-only simulation notes", "followers");
-    const directPost = await createPostWithVis("Direct DM for @bob_lr only", "direct");
+    // Open Commons rejects creating followers/direct posts via HTTP, so seed legacy DB rows directly
+    const followersPost = db.createPost(alice.id, "Followers-only simulation notes", { visibility: "followers" });
+    const directPost = db.createPost(alice.id, "Direct DM for @bob_lr only", { visibility: "direct" });
 
     // /posts/:id/card caching
     const publicCard = await request(app).get(`/api/v1/social/posts/${publicPost.id}/card`).expect(200);
@@ -376,13 +377,8 @@ test("Track E Launch Readiness: Social Platform Security & Privacy Suite", async
         false,
       );
 
-      // POST /posts/:id/report rejects non-viewer on direct post
-      const directSecretRes = await request(app)
-        .post("/api/v1/social/posts")
-        .set("Authorization", `Bearer ${aliceToken}`)
-        .send({ content: "Direct note for @alice_lr only", visibility: "direct" })
-        .expect(201);
-      const directSecret = directSecretRes.body.post as { id: string };
+      // POST /posts/:id/report rejects non-viewer on legacy direct post
+      const directSecret = db.createPost(alice.id, "Direct note for @alice_lr only", { visibility: "direct" });
       await request(app)
         .post(`/api/v1/social/posts/${directSecret.id}/report`)
         .set("Authorization", `Bearer ${carolToken}`)
@@ -544,16 +540,15 @@ test("Track E Launch Readiness: Social Platform Security & Privacy Suite", async
       );
 
       // Creating a followers-only post upgrades pubArt1 to followers, never downgrades privateArt, and leaves Bob's public artifact untouched
-      const postRes = await request(app)
-        .post("/api/v1/social/posts")
-        .set("Authorization", `Bearer ${aliceToken}`)
-        .send({
-          content: `Followers post with ::artifact{id=${privateArt}} and ::artifact{id=${bobPubArt}}`,
-          artifact_view_id: pubArt1,
+      const createdPost = db.createPost(
+        alice.id,
+        `Followers post with ::artifact{id=${privateArt}} and ::artifact{id=${bobPubArt}}`,
+        {
+          artifactViewId: pubArt1,
           visibility: "followers",
-        })
-        .expect(201);
-      const createdPostId = postRes.body.post.id;
+        },
+      );
+      const createdPostId = createdPost.id;
 
       const getArtVis = (id: string) =>
         (JSON.parse(db.getArtifactView(id)!.view_config) as { visibility?: string }).visibility;
@@ -563,15 +558,11 @@ test("Track E Launch Readiness: Social Platform Security & Privacy Suite", async
       assert.strictEqual(getArtVis(bobPubArt), "public");
 
       // Updating post to direct upgrades attached owned followers/public artifacts to direct, keeping private intact
-      await request(app)
-        .patch(`/api/v1/social/posts/${createdPostId}`)
-        .set("Authorization", `Bearer ${aliceToken}`)
-        .send({
-          content: `Direct post for @bob_lr ::artifact{id=${followersArt}} ::artifact{id=${privateArt}}`,
-          artifact_view_id: pubArt1,
-          visibility: "direct",
-        })
-        .expect(200);
+      db.social.updatePost(createdPostId, {
+        content: `Direct post for @bob_lr ::artifact{id=${followersArt}} ::artifact{id=${privateArt}}`,
+        artifactViewId: pubArt1,
+        visibility: "direct",
+      });
 
       assert.strictEqual(getArtVis(pubArt1), "direct");
       assert.strictEqual(getArtVis(followersArt), "direct");

@@ -1,20 +1,20 @@
 ---
-title: "Introducing ModelScript: Democratizing Digital Engineering and Physical AI"
+title: "Introducing ModelScript: Democratizing Digital Engineering and Trustworthy Physical AI"
 slug: introducing-modelscript
 date: 2026-12-07
 author: omar
 tags: [launch, modelica, digital-engineering, physical-ai, wasm]
 featured: true
 draft: false
-description: "Open-source, web-native editing, simulation, and formal verification for digital engineering and Physical AI across {{metrics.languages}} languages and formats."
-ogAlt: "Introducing ModelScript — web-native editing, simulation, and formal verification for digital engineering and Physical AI"
+description: "Open-source, web-native editing, simulation, and formal verification for digital engineering and trustworthy Physical AI across {{metrics.languages}} languages and formats."
+ogAlt: "Introducing ModelScript — web-native editing, simulation, and formal verification for digital engineering and trustworthy Physical AI"
 social:
   twitter: >-
-    Bismillah. ModelScript is in public preview: a polyglot web platform with TGGs & a semantic theory coordinator for editing, simulating & verifying Modelica, SysML v2, PSS/E, PSCAD, OWL 2 & {{metrics.languages}} formats. Run the live 3-DOF robot arm in the post.
+    Bismillah. ModelScript is in public preview: a polyglot web platform with TGGs & a semantic theory coordinator for editing, simulating & verifying Modelica, SysML v2, PSS/E, PSCAD, OWL 2 & more. Run the live 3-DOF robot arm in the post.
   linkedin: |
     In the name of Allah, the Compassionate, the Merciful. In October I presented ModelScript at the American Modelica & FMI Conference 2026 at Georgia Tech. Over coffee breaks between sessions, two questions kept surfacing together: why are engineering models still trapped inside proprietary vendor silos, and how can anyone trust a physical model an AI wrote?
 
-    Today ModelScript enters public preview—a polyglot, web-native platform uniting editing, multi-domain simulation, and formal verification for digital engineering and Physical AI. Powered by Triple Graph Grammars (TGGs) and a semantic theory coordinator across {{metrics.languages}} languages and formats—including Modelica, SysML v2, PSS/E, PSCAD, and OWL 2—it lets students, engineers, open research labs, and regulated industrial teams author, simulate, and verify physical systems right in a browser tab, in Git CI, or completely offline.
+    Today ModelScript enters public preview—a polyglot, web-native platform uniting editing, multi-domain simulation, and formal verification for digital engineering and trustworthy Physical AI. Powered by Triple Graph Grammars (TGGs) and a semantic theory coordinator across {{metrics.languages}} languages and formats—including Modelica, SysML v2, PSS/E, PSCAD, and OWL 2—it lets students, engineers, open research labs, and regulated industrial teams author, simulate, and verify physical systems right in a browser tab, in Git CI, or completely offline.
 
     Open the launch post to run the 3-DOF Modelica robot arm live in your browser via WebAssembly—with zero install and zero vendor lock-in—and read why I built ModelScript and where it is headed next.
   hashtags: [ModelScript, PhysicalAI, DigitalEngineering, Modelica, SysMLv2, OpenSource, WebAssembly]

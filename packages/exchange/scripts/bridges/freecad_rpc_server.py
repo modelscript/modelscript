@@ -29,10 +29,13 @@ def _resolve_safe_output_path(raw_path: str, allowed_root: str) -> str:
     if not raw_path or "\x00" in raw_path:
         raise ValueError("Invalid output path.")
     root = os.path.realpath(allowed_root)
-    candidate = os.path.realpath(os.path.join(root, raw_path) if not os.path.isabs(raw_path) else raw_path)
-    if os.path.commonpath([root, candidate]) != root or not (candidate == root or candidate.startswith(root + os.sep)):
+    candidate = os.path.normpath(os.path.join(root, raw_path))
+    if not candidate.startswith(root + os.sep):
         raise ValueError(f"Output path '{raw_path}' escapes allowed export directory '{root}'.")
-    return candidate
+    resolved = os.path.realpath(candidate)
+    if not resolved.startswith(root + os.sep):
+        raise ValueError(f"Output path '{raw_path}' escapes allowed export directory '{root}'.")
+    return resolved
 
 
 def _get_doc(name: str) -> Any:

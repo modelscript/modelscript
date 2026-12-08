@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { RelTypeId } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  applyHypergraphOverrides,
-  bucketHypergraphExamples,
-  compileRelationalHypergraph,
-  RelTypeId,
-} from "../src/index.js";
+import { applyHypergraphOverrides, bucketHypergraphExamples, compileRelationalHypergraph } from "../src/index.js";
 
 describe("4-Column Typed Relational Hypergraph Compiler (Dynamic-m Zonotope Front-End)", () => {
   it("compiles Modelica with locked keywords, shared group_ids, flow conservation, and unit scaling", () => {

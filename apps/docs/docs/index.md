@@ -1,10 +1,10 @@
 ---
 layout: home
 markdownStyles: false
-title: "ModelScript — Clean-Room Engineering Toolchain & Physical AI"
+title: "ModelScript — democratizing digital engineering and trustworthy Physical AI"
 titleTemplate: false
-description: Democratizing digital engineering and physical AI — from requirements to hardware. Open-source, clean-room WebAssembly toolchain, {{metrics.theoryOracles}}-oracle formal verifier, and RLVR + dataset engine across {{metrics.engineeringLanguages}} engineering formats — in your browser, CLI, RL training cluster, or air-gapped sovereign enclave.
-ogAlt: "ModelScript — clean-room engineering toolchain, simulator, and Physical AI verification platform"
+description: Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware. Open-source, clean-room WebAssembly toolchain, {{metrics.theoryOracles}}-oracle formal verifier, and RLVR + dataset engine across {{metrics.engineeringLanguages}} engineering formats — in your browser, CLI, RL training cluster, or air-gapped sovereign enclave.
+ogAlt: "ModelScript — democratizing digital engineering and trustworthy Physical AI"
 ---
 
 <script setup lang="ts">

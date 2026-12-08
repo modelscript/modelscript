@@ -150,8 +150,20 @@ test("ModelScriptAiService blocks external custom URLs in strict air-gap mode", 
 });
 
 test("GET /api/v1/ai/providers and POST /api/v1/ai/modelscript/chat work end-to-end", async () => {
-  const prevOllama = process.env["OLLAMA_BASE_URL"];
+  const prevEnv = {
+    OLLAMA_BASE_URL: process.env["OLLAMA_BASE_URL"],
+    GEMINI_API_KEY: process.env["GEMINI_API_KEY"],
+    OPENAI_API_KEY: process.env["OPENAI_API_KEY"],
+    ANTHROPIC_API_KEY: process.env["ANTHROPIC_API_KEY"],
+    AI_BASE_URL: process.env["AI_BASE_URL"],
+    AI_MODEL: process.env["AI_MODEL"],
+  };
   process.env["OLLAMA_BASE_URL"] = "http://127.0.0.1:1";
+  delete process.env["GEMINI_API_KEY"];
+  delete process.env["OPENAI_API_KEY"];
+  delete process.env["ANTHROPIC_API_KEY"];
+  delete process.env["AI_BASE_URL"];
+  delete process.env["AI_MODEL"];
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-ai-test-"));
   const database = new LibraryDatabase(path.join(tmpDir, "db.sqlite"));
   const storage = new LibraryStorage(path.join(tmpDir, "storage"));
@@ -176,8 +188,10 @@ test("GET /api/v1/ai/providers and POST /api/v1/ai/modelscript/chat work end-to-
     assert.match(chatRes.text, /"type":"text"/);
     assert.match(chatRes.text, /"type":"done"/);
   } finally {
-    if (prevOllama === undefined) delete process.env["OLLAMA_BASE_URL"];
-    else process.env["OLLAMA_BASE_URL"] = prevOllama;
+    for (const [key, val] of Object.entries(prevEnv)) {
+      if (val === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = val;
+    }
     database.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

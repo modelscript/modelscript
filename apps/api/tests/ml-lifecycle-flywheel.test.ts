@@ -16,6 +16,9 @@ process.env["NODE_ENV"] = "test";
 process.env["OLLAMA_BASE_URL"] = "http://127.0.0.1:1";
 delete process.env["OPENAI_API_KEY"];
 delete process.env["ANTHROPIC_API_KEY"];
+delete process.env["GEMINI_API_KEY"];
+delete process.env["AI_BASE_URL"];
+delete process.env["AI_MODEL"];
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";

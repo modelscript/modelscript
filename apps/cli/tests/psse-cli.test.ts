@@ -110,6 +110,26 @@ test("PSS/E CLI Commands (msx psse inspect, lint, to-dae, to-modelica, solve)", 
     assert.ok(moContent.includes("model"));
   });
 
+  await t.test("msx psse to-modelica --target=openipsl --dyr", async () => {
+    const dyrPath = path.join(tmpDir, "ieee14_openipsl.dyr");
+    fs.writeFileSync(
+      dyrPath,
+      "1 'GENROU' 1 6.00 0.04 0.70 0.05 4.00 0.00 1.80 1.70 0.30 0.55 0.25 0.18 0.10 0.30 /\n",
+      "utf-8",
+    );
+    const outOpenIpsl = path.join(tmpDir, "grid_openipsl.mo");
+    await (PsseCommand.handler as any)({
+      action: "to-modelica",
+      files: [rawFile],
+      target: "openipsl",
+      dyr: dyrPath,
+      out: outOpenIpsl,
+    });
+    assert.ok(fs.existsSync(outOpenIpsl));
+    const moContent = fs.readFileSync(outOpenIpsl, "utf-8");
+    assert.ok(moContent.includes("OpenIPSL.Electrical.Machines.PSSE.GENROU"));
+  });
+
   await t.test("msx psse solve", async () => {
     const logs: string[] = [];
     const origLog = console.log;

@@ -557,7 +557,10 @@ export async function runEnsembleArena(
       if (p.center !== undefined) nominalOverrides.set(p.name, p.center);
     }
   }
-  const nominalResult = await simulateArenaAsync(arena, {
+  // Run nominal simulation on a clone in reachability mode so ArenaSimulator.prepare()
+  // does not lower EqKind.If or mutate arena equations before formal Filippov/Dae compilation.
+  const nominalArena = config.mode === "reachability" ? arena.clone() : arena;
+  const nominalResult = await simulateArenaAsync(nominalArena, {
     ...simOpts,
     startTime,
     stopTime,

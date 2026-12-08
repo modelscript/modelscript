@@ -5,7 +5,7 @@ description: "Overview of ModelScript's clean-room WebAssembly compiler, {{metri
 
 # Introduction
 
-> **Democratizing digital engineering and physical AI — from requirements to hardware.**
+> **Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware.**
 
 Welcome to **ModelScript**—the open-core, clean-room polyglot compiler, **computable digital thread**, and **Physical AI verification & dataset engine** spanning **{{metrics.languages}} documented engineering formats**—from browser tabs and campus research labs to zero-egress corporate and government enclaves.
 

@@ -602,7 +602,7 @@ export class DiagramService {
     // PSCAD — generate AntV X6 diagram data directly (with content hash caching)
     if (/\.(pscx|pslx|pswx|psmx)($|\?|#)/i.test(params.uri)) {
       try {
-        let text = params.documentText ?? this.documentManager.documents.get(params.uri)?.getText();
+        let text = params.documentText ?? this.documentManager?.documents?.get(params.uri)?.getText();
         if (!text) {
           const filePath = params.uri.startsWith("file://") ? fileURLToPath(params.uri) : params.uri;
           try {
@@ -625,7 +625,7 @@ export class DiagramService {
             import("@modelscript/pscad/catalog/pscad-master-lib-data"),
             import("@modelscript/diagram/pscad-diagram-builder"),
           ]);
-          const cachedDoc = this.documentManager.documentTrees.get(params.uri);
+          const cachedDoc = this.documentManager?.documentTrees?.get(params.uri);
           const cachedProject =
             cachedDoc && cachedDoc.text === text
               ? (cachedDoc.tree?.rootNode as { data?: ReturnType<typeof parsePscx> } | undefined)?.data

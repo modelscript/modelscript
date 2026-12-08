@@ -735,19 +735,17 @@ export class ArenaSimulator {
       );
       this.dummyDerivatives = pantelidesRes.dummyDerivatives;
       this.pantelidesStateSelectionMap = pantelidesRes.stateSelectionMap ?? new Map<number, number>();
-      // Catch high-index algebraic constraints (e.g. differentiated smooth/IfElse states like Media setSmoothState)
-      // that the dense small-model Pantelides fast-path missed.
-      const remainingStates = new Set<number>();
-      for (const s of this.stateVars) {
-        if (!this.dummyDerivatives.has(s)) remainingStates.add(s);
-      }
-      if (remainingStates.size > 0) {
+      // Catch high-index algebraic constraints (e.g. Index-3 holonomic chains or differentiated
+      // smooth/IfElse states like Media setSmoothState) that the dense small-model Pantelides pass missed.
+      if (this.stateVars.size > this.dummyDerivatives.size) {
         const sparseFallback = reduceArenaSparsePantelides(
           this.arena,
-          remainingStates,
+          this.stateVars,
           this.derivativeVars,
           bltKnownVars,
           this.parameters,
+          this.dummyDerivatives,
+          this.pantelidesStateSelectionMap,
         );
         for (const dd of sparseFallback.dummyDerivatives) {
           this.dummyDerivatives.add(dd);

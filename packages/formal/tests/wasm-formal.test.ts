@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 describe("WebAssembly Zero-GC Formal Verification Kernels", () => {
   async function loadWasm() {
-    const wasmPath = path.resolve(import.meta.dirname, "../build/release.wasm");
+    const wasmPath = path.resolve(import.meta.dirname, "../../runtime/build/release.wasm");
     const bytes = await fs.readFile(wasmPath);
     const module = await WebAssembly.compile(bytes);
     const instance = await WebAssembly.instantiate(module, {
@@ -101,7 +101,7 @@ describe("WebAssembly Zero-GC Formal Verification Kernels", () => {
 
   it("should accelerate OctagonDBM.closeWithWasm via WASM bridge integration", async () => {
     const wasm = await loadWasm();
-    const { OctagonDBM } = await import("../src/analysis/octagon_dbm.js");
+    const { OctagonDBM } = await import("../../runtime/src/analysis/octagon_dbm.js");
 
     const dbm = new OctagonDBM(3); // 3 variables => dim = 6
     dbm.setBound(0, 1, 10);
@@ -115,7 +115,7 @@ describe("WebAssembly Zero-GC Formal Verification Kernels", () => {
 
   it("should evaluate STL via StlMonitor.evaluateAlwaysWasm bridge", async () => {
     const wasm = await loadWasm();
-    const { StlMonitor } = await import("../src/formal/stl_monitor.js");
+    const { StlMonitor } = await import("../../runtime/src/formal/stl_monitor.js");
 
     const N = 50;
     const bytesF64 = N * 8;
@@ -142,7 +142,7 @@ describe("WebAssembly Zero-GC Formal Verification Kernels", () => {
   });
 
   it("should incrementally solve SAT and extract UNSAT cores via CdclSatSolver with WASM acceleration", async () => {
-    const { CdclSatSolver } = await import("../src/formal/cdcl_sat.js");
+    const { CdclSatSolver } = await import("../../runtime/src/formal/cdcl_sat.js");
 
     const solver = new CdclSatSolver();
     // (x1 | x2) & (~x1 | x3)
@@ -242,7 +242,7 @@ describe("WebAssembly Zero-GC Formal Verification Kernels", () => {
     const wasm = await loadWasm();
     assert.strictEqual(typeof wasm.octagon_close_f64, "function");
 
-    const { OctagonDBMF64 } = await import("../src/analysis/octagon_dbm.js");
+    const { OctagonDBMF64 } = await import("../../runtime/src/analysis/octagon_dbm.js");
 
     // 2 continuous variables: x0, x1
     const dbm = new OctagonDBMF64(2);
@@ -316,7 +316,7 @@ describe("WebAssembly Zero-GC Formal Verification Kernels", () => {
     assert.strictEqual(typeof wasm.sturm_isolate_roots, "function");
     assert.strictEqual(typeof wasm.sturm_build_sequence, "function");
 
-    const { UnivariatePoly, isolateRealRoots, setSturmWasmExports } = await import("../src/formal/nlsat_solver.js");
+    const { UnivariatePoly, isolateRealRoots, setSturmWasmExports } = await import("../src/nlsat_solver.js");
     setSturmWasmExports(wasm);
 
     // p(x) = (x - 1)(x - 2)(x - 3) = x^3 - 6x^2 + 11x - 6

@@ -1,19 +1,32 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { computed } from "vue";
+import type { LanguageExampleItem } from "../util/example-loader";
 import VerificationEditorStage from "./VerificationEditorStage.vue";
+
+export interface BlogLiveEditorFile {
+  filename: string;
+  code: string;
+  /** Optional language slug override for companion files (defaults to `props.lang`). */
+  langSlug?: string;
+  /** Alias for `langSlug` for ergonomic Markdown usage. */
+  lang?: string;
+}
 
 /**
  * Click-to-activate live editor for blog posts.
  *
  * Renders a static light/dark poster thumbnail until the reader clicks, then mounts the same
- * in-page polyglot WASM workbench used on the landing page (`HomePolyglotSandbox`) with the
- * language's flagship example. Nothing heavy (WASM, LSP worker, Monaco, three.js) loads before
- * the click.
+ * in-page polyglot WASM workbench used on the landing page (`HomePolyglotSandbox`) with either
+ * co-located `:files` passed by the post or the language's flagship example. Nothing heavy
+ * (WASM, LSP worker, Monaco, three.js) loads before the click.
  */
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** Language slug whose flagship example to load (e.g. `modelica`, `psse`). */
     lang: string;
+    /** Optional co-located files; `files[0]` is primary and `files.slice(1)` are companion files. */
+    files?: BlogLiveEditorFile[];
     /** Light-theme poster thumbnail (public path). */
     posterLight?: string;
     /** Dark-theme poster thumbnail (public path). */
@@ -33,6 +46,35 @@ withDefaults(
   }>(),
   {},
 );
+
+function extractExtension(filename: string): string {
+  const dotIdx = filename.lastIndexOf(".");
+  return dotIdx > 0 ? filename.slice(dotIdx) : "";
+}
+
+const inlineExample = computed<LanguageExampleItem | undefined>(() => {
+  if (!props.files || props.files.length === 0) return undefined;
+  const primary = props.files[0]!;
+  return {
+    slug: props.lang,
+    name: props.lang,
+    ext: extractExtension(primary.filename),
+    filename: primary.filename,
+    title: props.title ?? primary.filename,
+    description: props.description ?? "",
+    viewLabel: props.domain ?? primary.filename,
+    code: primary.code,
+    lineCount: primary.code.split("\n").length,
+    permalinkToken: "",
+    svgDark: "",
+    svgLight: "",
+    companionFiles: props.files.slice(1).map((f) => ({
+      filename: f.filename,
+      langSlug: f.langSlug ?? f.lang ?? props.lang,
+      code: f.code,
+    })),
+  };
+});
 </script>
 
 <template>
@@ -44,6 +86,7 @@ withDefaults(
 
     <VerificationEditorStage
       :language-slug="lang"
+      :example="inlineExample"
       :poster-light-url="posterLight"
       :poster-dark-url="posterDark"
       :title-override="title"

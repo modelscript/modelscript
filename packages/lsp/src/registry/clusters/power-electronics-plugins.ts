@@ -100,6 +100,7 @@ import {
   verilogAActionHandlers,
   verilogALanguage,
 } from "@modelscript/verilog-a";
+import { lintZener, zenerLanguage } from "@modelscript/zener";
 import type { WorkspaceManager } from "../../services/workspace-manager.js";
 import { globalLanguageRegistry } from "../LanguageRegistry.js";
 import {
@@ -123,6 +124,7 @@ export const POWER_ELECTRONICS_PLUGIN_IDS: readonly string[] = [
   "openadr",
   "spice",
   "atopile",
+  "zener",
   "kicad",
   "verilog-a",
   "ibis",
@@ -460,6 +462,30 @@ export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManag
         startOffset: d.span?.startOffset ?? 0,
         endOffset: d.span?.endOffset ?? 0,
       }));
+    },
+  });
+
+  // 18b. Zener (.zen Starlark)
+  registerStandardPlugin({
+    id: "zener",
+    name: "Zener",
+    extensions: [".zen"],
+    languageDef: zenerLanguage,
+    preprocessText: (text: string) => text.replace(/^([ \t]*)\/\//gm, "$1# "),
+    validate: (text: string) => {
+      const normalized = text.replace(/^([ \t]*)\/\//gm, "$1# ");
+      const diags = lintZener(normalized);
+      return diags.map((d) => {
+        const hasOffsets = d.span && d.span.endOffset > d.span.startOffset;
+        return {
+          code: d.code,
+          message: `[${d.code}] ${d.message}`,
+          severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+          ...(hasOffsets
+            ? { startOffset: d.span!.startOffset, endOffset: d.span!.endOffset }
+            : { line: d.span?.line ?? 1, column: 1 }),
+        };
+      });
     },
   });
 

@@ -65,14 +65,14 @@ const pillars: PillarCard[] = [
   <section class="ms-section home-pai" aria-labelledby="home-pai-title">
     <div class="ms-container">
       <header class="ms-section-head pai-head">
-        <span class="ms-eyebrow">Democratizing Digital Engineering &amp; Physical AI</span>
+        <span class="ms-eyebrow">Democratizing Digital Engineering &amp; Trustworthy Physical AI</span>
         <h2 id="home-pai-title" class="ms-h2">
-          One toolchain and verifier for digital engineering and Physical AI
+          One toolchain and verifier for digital engineering and trustworthy Physical AI
         </h2>
         <p class="ms-lead">
           Software AI scaled on open code repositories and fast unit-test compilers. ModelScript brings that
-          deterministic training loop to multi-domain hardware—serving both open university research labs and
-          air-gapped corporate or government enclaves.
+          deterministic training loop to multi-domain hardware—serving both open university research labs and air-gapped
+          corporate or government enclaves.
         </p>
       </header>
 
@@ -88,13 +88,7 @@ const pillars: PillarCard[] = [
       </ol>
 
       <div class="pai-pillars">
-        <a
-          v-for="p in pillars"
-          :key="p.step"
-          :href="p.href"
-          class="pai-card"
-          :class="`pai-card--${p.accent}`"
-        >
+        <a v-for="p in pillars" :key="p.step" :href="p.href" class="pai-card" :class="`pai-card--${p.accent}`">
           <div class="pai-card-top">
             <span class="pai-icon">
               <MsIcon :name="p.icon" :size="20" :duotone="true" />
@@ -135,7 +129,10 @@ const pillars: PillarCard[] = [
               Start with RLVR &amp; Datasets
               <MsIcon name="arrowRight" :size="14" />
             </a>
-            <a class="ms-btn ms-btn-ghost" href="mailto:contact@modelscript.org?subject=%5BAcademic%20Preview%5D%20ModelScript%20Commons">
+            <a
+              class="ms-btn ms-btn-ghost"
+              href="mailto:contact@modelscript.org?subject=%5BAcademic%20Preview%5D%20ModelScript%20Commons"
+            >
               Academic Commons Preview
             </a>
           </div>
@@ -153,8 +150,8 @@ const pillars: PillarCard[] = [
           <p class="pai-track-body">
             Turn decades of locked <code>.mo</code>, <code>.raw</code>, <code>.pscx</code>, <code>.step</code>,
             <code>.slx</code>, and <code>.inp</code> vaults into a <strong>sovereign Physical AI factory</strong> inside
-            your ITAR, EAR, FERC CEII, or NERC CIP enclave. Run <code>msx ml-dataset compile</code> and 100k-worker Slurm
-            <code>msx rlvr-serve</code> sweeps with offline Ed25519 licensing, zero internet egress, and signed
+            your ITAR, EAR, FERC CEII, or NERC CIP enclave. Run <code>msx ml-dataset compile</code> and 100k-worker
+            Slurm <code>msx rlvr-serve</code> sweeps with offline Ed25519 licensing, zero internet egress, and signed
             OSCAL/SARIF dossiers.
           </p>
           <div class="pai-track-actions">
@@ -162,15 +159,9 @@ const pillars: PillarCard[] = [
               Air-Gapped Appliance
               <MsIcon name="arrowRight" :size="14" />
             </a>
-            <a v-if="isPricingEnabled" class="ms-btn ms-btn-ghost" href="/pricing">
-              30-Day Sovereign Pilot
-            </a>
-            <a v-else-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise">
-              Explore Enterprise
-            </a>
-            <a v-else class="ms-btn ms-btn-ghost" href="/contact">
-              Contact Sales
-            </a>
+            <a v-if="isPricingEnabled" class="ms-btn ms-btn-ghost" href="/pricing"> 30-Day Sovereign Pilot </a>
+            <a v-else-if="isEnterpriseEnabled" class="ms-btn ms-btn-ghost" href="/enterprise"> Explore Enterprise </a>
+            <a v-else class="ms-btn ms-btn-ghost" href="/contact"> Contact Sales </a>
           </div>
         </div>
       </div>
@@ -355,15 +346,11 @@ const pillars: PillarCard[] = [
 }
 
 .pai-track--open {
-  background:
-    radial-gradient(110% 90% at 0% 0%, rgba(34, 211, 238, 0.09), transparent 65%),
-    var(--vp-c-bg-soft);
+  background: radial-gradient(110% 90% at 0% 0%, rgba(34, 211, 238, 0.09), transparent 65%), var(--vp-c-bg-soft);
 }
 
 .pai-track--sovereign {
-  background:
-    radial-gradient(110% 90% at 100% 0%, rgba(99, 102, 241, 0.11), transparent 65%),
-    var(--vp-c-bg-soft);
+  background: radial-gradient(110% 90% at 100% 0%, rgba(99, 102, 241, 0.11), transparent 65%), var(--vp-c-bg-soft);
 }
 
 .pai-track-pill {

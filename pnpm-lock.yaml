@@ -7916,6 +7916,9 @@ importers:
       '@modelscript/zemax':
         specifier: workspace:*
         version: link:../../languages/zemax
+      '@modelscript/zener':
+        specifier: workspace:*
+        version: link:../../languages/zener
 
   packages/manufacturing:
     dependencies:

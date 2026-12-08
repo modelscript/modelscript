@@ -17,7 +17,7 @@ import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./t
 const require = createRequire(import.meta.url);
 const vitepressDir = path.dirname(require.resolve("vitepress/package.json"));
 
-const SITE_DESCRIPTION = `Democratizing digital engineering and physical AI — from requirements to hardware. Open-core, clean-room WebAssembly toolchain, ${METRICS.theoryOracles}-oracle formal verifier, and sovereign data engine across ${METRICS.engineeringLanguages} engineering formats — built for engineers, Physical AI RLVR & datasets, and air-gapped enterprise enclaves.`;
+const SITE_DESCRIPTION = `Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware. Open-core, clean-room WebAssembly toolchain, ${METRICS.theoryOracles}-oracle formal verifier, and sovereign data engine across ${METRICS.engineeringLanguages} engineering formats — built for engineers, Physical AI RLVR & datasets, and air-gapped enterprise enclaves.`;
 
 /** Maps a language's primary group to the industry slug whose name labels the sidebar group. */
 const GROUP_TO_INDUSTRY: Partial<Record<LanguageGroupId, string>> = {

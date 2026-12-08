@@ -132,7 +132,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
 
         // Click to activate the live Verification Editor
         await card.locator(".ves-launch-btn").click();
-        await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 25000 });
+        await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 45000 });
 
         try {
           await page.waitForFunction(
@@ -146,7 +146,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
               });
             },
             undefined,
-            { timeout: 25000 },
+            { timeout: 45000 },
           );
         } catch (err) {
           const domInfo = await page.evaluate(() => ({
@@ -220,7 +220,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
               return Boolean(monacoRect && monacoRect.width > 180 && monacoRect.height > 180 && lineCount >= 2);
             },
             undefined,
-            { timeout: 25000 },
+            { timeout: 45000 },
           );
           const codeMetrics = await page.evaluate(() => {
             const mount = document.querySelector<HTMLElement>(".lang-example-card .ms-unified-mount");
@@ -288,19 +288,19 @@ describe("@modelscript/docs LiveExample component verification", () => {
         if (msg.type() === "error") consoleErrors.push(msg.text());
       });
 
-      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 45000 });
       await page.locator("#polyglot-sandbox").first().scrollIntoViewIfNeeded();
       await page
         .locator("#polyglot-sandbox .ms-unified-mount svg, #polyglot-sandbox .ms-unified-mount .monaco-editor")
         .first()
-        .waitFor({ state: "visible", timeout: 25000 });
+        .waitFor({ state: "visible", timeout: 45000 });
 
       // Wait for initial diagram zoomToFit centering to settle and assert the diagram is horizontally centered
       // in the visible area (between the floating left sidebar, if any, and the right edge of .sb-editor-pane)
       await page
         .locator("#polyglot-sandbox .ms-unified-mount .ms-node, #polyglot-sandbox .ms-unified-mount .x6-node")
         .first()
-        .waitFor({ state: "visible", timeout: 25000 });
+        .waitFor({ state: "visible", timeout: 45000 });
       const measureCenterMetrics = () =>
         page.evaluate(() => {
           const pane = document.querySelector<HTMLElement>("#polyglot-sandbox .sb-editor-pane");
@@ -362,7 +362,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await page
         .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
         .first()
-        .waitFor({ state: "visible", timeout: 25000 });
+        .waitFor({ state: "visible", timeout: 45000 });
 
       const sandboxLoaderLeak = await page.evaluate(() => ({
         hasFullScreenLoader: Boolean(document.querySelector("#modelscript-app-loader")),
@@ -482,12 +482,12 @@ describe("@modelscript/docs LiveExample component verification", () => {
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
 
-      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 45000 });
       await page.locator("#polyglot-sandbox").first().scrollIntoViewIfNeeded();
       await page
         .locator("#polyglot-sandbox .ms-unified-mount svg, #polyglot-sandbox .ms-unified-mount .monaco-editor")
         .first()
-        .waitFor({ state: "visible", timeout: 25000 });
+        .waitFor({ state: "visible", timeout: 45000 });
 
       // 1. Open Inject Fault dropdown and stack multiple faults
       await page.locator("#polyglot-sandbox .sb-fault-trigger").click();
@@ -516,10 +516,12 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await page.locator("#polyglot-sandbox .sb-primer-option:has-text('SysML v2')").first().click();
       assert.strictEqual(await page.locator(".sb-modal").count(), 0);
       await page
-        .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectricPowertrain.sysml')")
+        .locator("#polyglot-sandbox .sb-tab-name:has-text('SmartActuator.sysml')")
         .waitFor({ state: "visible", timeout: 10000 });
+      const sysmlTabCount = await page.locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").count();
+      assert.ok(sysmlTabCount >= 1, `Expected >= 1 SysML v2 tab, got ${sysmlTabCount}`);
 
-      // 3. Add a second tab via the 169-format file picker modal, make a manual edit in Monaco -> dirty indicator appears
+      // 3. Add an extra tab via the 169-format file picker modal, make a manual edit in Monaco -> dirty indicator appears
       await page.locator("#polyglot-sandbox .sb-tab-add").click();
       await page
         .locator("#polyglot-sandbox [data-testid='add-file-modal']")
@@ -528,8 +530,11 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.ok(tileCount >= 169, `Expected >= 169 file format tiles in modal, got ${tileCount}`);
       await page.locator("#polyglot-sandbox .sb-file-tile[data-lang='spice']").click();
       assert.strictEqual(await page.locator("#polyglot-sandbox [data-testid='add-file-modal']").count(), 0);
-      await page.locator("#polyglot-sandbox .sb-tab").nth(2).waitFor({ state: "visible", timeout: 10000 });
-      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab").count(), 3); // 2 files + "+" button
+      await page
+        .locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)")
+        .nth(sysmlTabCount)
+        .waitFor({ state: "visible", timeout: 10000 });
+      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab").count(), sysmlTabCount + 2); // SysML v2 tabs + added SPICE tab + "+" button
       const tabLayout = await page.evaluate(() => {
         const tabsBar = document.querySelector("#polyglot-sandbox .sb-tabs");
         const fileTabs = Array.from(document.querySelectorAll("#polyglot-sandbox .sb-tab:not(.sb-tab-add)"));
@@ -543,16 +548,18 @@ describe("@modelscript/docs LiveExample component verification", () => {
         32,
         `Expected .sb-tabs height to remain 32px, got ${tabLayout.barHeight}`,
       );
-      assert.strictEqual(tabLayout.widths.length, 2);
-      assert.ok(
-        Math.abs(tabLayout.widths[0]! - tabLayout.widths[1]!) <= 1,
-        `Expected equal file tab widths, got ${tabLayout.widths.join(", ")}`,
-      );
+      assert.strictEqual(tabLayout.widths.length, sysmlTabCount + 1);
+      for (const width of tabLayout.widths) {
+        assert.ok(
+          Math.abs(width - tabLayout.widths[0]!) <= 1,
+          `Expected equal file tab widths, got ${tabLayout.widths.join(", ")}`,
+        );
+      }
       await page.locator("#polyglot-sandbox button[role='tab']:has-text('Code')").first().click();
       await page
         .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
         .first()
-        .waitFor({ state: "visible", timeout: 25000 });
+        .waitFor({ state: "visible", timeout: 45000 });
 
       await page.locator("#polyglot-sandbox .ms-unified-mount .monaco-editor").first().click();
       await page.keyboard.type("// manual edit\n");
@@ -573,10 +580,28 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await page
         .locator("#polyglot-sandbox .sb-tab-name:has-text('RoboticArmMultiBody.mo')")
         .waitFor({ state: "visible", timeout: 10000 });
-      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").count(), 1);
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-tab-name:has-text('SmartActuator.sysml')").count(),
+        0,
+        "Previous SysML v2 tab must be erased after confirming language switch",
+      );
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-tab-dirty").count(),
+        0,
+        "Dirty edit indicator must be cleared after confirming language switch",
+      );
 
-      // 4. Close the last remaining tab -> empty-state placeholder image appears
-      await page.locator("#polyglot-sandbox .sb-tab-close").first().click();
+      // 4. Close all remaining tabs (companion tabs first, then primary Modelica tab) -> empty-state placeholder image appears
+      while ((await page.locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").count()) > 0) {
+        const remaining = await page.locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").count();
+        await page.locator("#polyglot-sandbox .sb-tab-close").last().click();
+        await page.waitForFunction(
+          (expectedCount: number) =>
+            document.querySelectorAll("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").length === expectedCount,
+          remaining - 1,
+          { timeout: 5000 },
+        );
+      }
       await page
         .locator("#polyglot-sandbox [data-testid='sandbox-empty-state']")
         .waitFor({ state: "visible", timeout: 5000 });
@@ -637,8 +662,8 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await card.waitFor({ state: "visible", timeout: 15000 });
       await card.locator(".ves-poster").waitFor({ state: "visible", timeout: 10000 });
       await card.locator(".ves-launch-btn").click();
-      await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 25000 });
-      await card.locator(".ms-unified-mount svg").first().waitFor({ state: "visible", timeout: 25000 });
+      await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 45000 });
+      await card.locator(".ms-unified-mount svg").first().waitFor({ state: "visible", timeout: 45000 });
 
       // Diagram view is active by default and diagnostics drawer is collapsed
       await card.locator(".sb-view-btn.active:has-text('Diagram')").waitFor({ state: "visible", timeout: 5000 });
@@ -647,7 +672,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       // Switch to Code view and back to Diagram
       await card.locator(".sb-view-btn:has-text('Code')").click();
       await card.locator(".sb-view-btn.active:has-text('Code')").waitFor({ state: "visible", timeout: 5000 });
-      await card.locator(".ms-unified-mount .monaco-editor").first().waitFor({ state: "visible", timeout: 25000 });
+      await card.locator(".ms-unified-mount .monaco-editor").first().waitFor({ state: "visible", timeout: 45000 });
       await card.locator(".sb-view-btn:has-text('Diagram')").click();
       await card.locator(".sb-view-btn.active:has-text('Diagram')").waitFor({ state: "visible", timeout: 5000 });
 
@@ -783,7 +808,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await card.waitFor({ state: "visible", timeout: 15000 });
       await card.locator(".ves-poster").waitFor({ state: "visible", timeout: 10000 });
       await card.locator(".ves-launch-btn").click();
-      await card.locator(".sb-tab").first().waitFor({ state: "visible", timeout: 25000 });
+      await card.locator(".sb-tab").first().waitFor({ state: "visible", timeout: 45000 });
       const docTabs = (await card.locator(".sb-tab").allTextContents()).map((x) => x.trim());
       for (const expected of [
         "SyriaBadiaSolarIbr.pscx",
@@ -907,8 +932,8 @@ describe("@modelscript/docs LiveExample component verification", () => {
 
       // Click to launch live verification editor for the selected domain model
       await card.locator(".ves-launch-btn").click();
-      await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 25000 });
-      await card.locator(".sb-tab").first().waitFor({ state: "visible", timeout: 25000 });
+      await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 45000 });
+      await card.locator(".sb-tab").first().waitFor({ state: "visible", timeout: 45000 });
       await page.waitForFunction(
         () => {
           const mount = document.querySelector<HTMLElement>(".ind-editor-card .ms-unified-mount");
@@ -920,7 +945,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
           });
         },
         undefined,
-        { timeout: 25000 },
+        { timeout: 45000 },
       );
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);

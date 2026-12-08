@@ -40,6 +40,7 @@ export const UNIQUE_EXT_TO_SLUG: Record<string, string> = {
   ".kicad_sym": "kicad",
   ".kicad_mod": "kicad",
   ".ato": "atopile",
+  ".zen": "zener",
   ".urdf": "urdf",
   ".xacro": "urdf",
   ".step": "step",

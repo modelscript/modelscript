@@ -284,17 +284,28 @@ describe("Workstream B: Core App Bootstrap, Middleware Ordering, EE Loader & Web
         unsubscribedReceived.push(JSON.parse(raw.toString("utf8")) as Record<string, unknown>);
       });
 
-      // Outsider cannot subscribe to private space channel
-      const outsiderSubErr = waitForWsMessage(wsOutsider, (m) => m["type"] === "error");
+      // Open Commons: Space channels and documents are open-read for subscribe/join, while writes enforce RBAC
+      const outsiderSubOk = waitForWsMessage(wsOutsider, (m) => m["type"] === "chat:subscribed");
       wsOutsider.send(JSON.stringify({ type: "chat:subscribe", channelIds: [generalChannel.id] }));
-      const errSub = await outsiderSubErr;
-      assert.match(String(errSub["message"]), /Forbidden/i);
+      await outsiderSubOk;
 
-      // Outsider cannot join private space document
-      const outsiderJoinErr = waitForWsMessage(wsOutsider, (m) => m["type"] === "error");
+      // Outsider cannot emit chat:typing in a Space without write access
+      const outsiderTypingErr = waitForWsMessage(wsOutsider, (m) => m["type"] === "error");
+      wsOutsider.send(JSON.stringify({ type: "chat:typing", channelId: generalChannel.id }));
+      const errTyping = await outsiderTypingErr;
+      assert.match(String(errTyping["message"]), /Forbidden/i);
+
+      // Outsider can join to view sync_state, but cannot send text_operation without write access
+      const outsiderSync = waitForWsMessage(wsOutsider, (m) => m["type"] === "sync_state");
       wsOutsider.send(JSON.stringify({ type: "join", documentUri: `space://${space.id}/model.mo`, peerId: "out" }));
-      const errJoin = await outsiderJoinErr;
-      assert.match(String(errJoin["message"]), /Forbidden/i);
+      await outsiderSync;
+
+      const outsiderEditErr = waitForWsMessage(wsOutsider, (m) => m["type"] === "error");
+      wsOutsider.send(
+        JSON.stringify({ type: "text_operation", baseVersion: 0, startOffset: 0, endOffset: 0, insertText: "x" }),
+      );
+      const errEdit = await outsiderEditErr;
+      assert.match(String(errEdit["message"]), /Forbidden/i);
 
       // Owner can subscribe
       const ownerSubOk = waitForWsMessage(wsOwner, (m) => m["type"] === "chat:subscribed");

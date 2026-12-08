@@ -16,7 +16,8 @@ export let t_ontologyQueryFlatCapacity: u32 = 0;
 /** Lazily allocates and initializes the global `t_ontologyStore` and query output buffer. */
 export function ensureOntologyStore(): void {
   if (changetype<usize>(t_ontologyStore) == 0) {
-    let ptr = atomicChunkAlloc(128);
+    let storeSize = offsetof<OntologyStore>();
+    let ptr = atomicChunkAlloc(storeSize > 128 ? storeSize : 128);
     t_ontologyStore = changetype<OntologyStore>(ptr);
     t_ontologyStore.init();
 

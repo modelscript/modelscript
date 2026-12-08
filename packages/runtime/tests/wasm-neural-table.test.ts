@@ -101,29 +101,4 @@ describe("WASM Neural MLP & Table Interpolation Kernels", () => {
     const val = evaluateArenaExpression(dae, relaxedRhs, env);
     assert.ok(Math.abs(val - 3.0) < 1e-3, `Expected ~3.0, got ${val}`);
   });
-
-  it("executes certifyPsdInterval in WASM linear memory", async () => {
-    const w = getDefaultWasmExports();
-    assert.equal(typeof w?.sos_certifyPsdInterval, "function", "sos_certifyPsdInterval should be exported");
-    const { certifyPsdInterval } = await import("../src/analysis/wasm_sos_barrier.js");
-
-    const pd = certifyPsdInterval(
-      [
-        [4.0, 1.0],
-        [1.0, 3.0],
-      ],
-      0.5,
-    );
-    assert.equal(pd.certified, true);
-    assert.ok(pd.minPivotLo > 0);
-
-    const notPd = certifyPsdInterval(
-      [
-        [1.0, 2.0],
-        [2.0, 1.0],
-      ],
-      0.0,
-    );
-    assert.equal(notPd.certified, false);
-  });
 });

@@ -5,13 +5,13 @@ description: Learn about ModelScript's clean-room WebAssembly compiler, {{metric
 
 # About ModelScript
 
-> **Democratizing digital engineering and physical AI — from requirements to hardware.**
+> **Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware.**
 
 ModelScript is an open-core, clean-room WebAssembly compiler, DAE simulation kernel, {{metrics.theoryOracles}}-oracle formal verifier, and **Physical AI verification & dataset platform** unifying **{{metrics.engineeringLanguages}} engineering formats**—from Modelica, SysML v2, and PSS/E to STEP, Simulink, SPICE, KiCad, and AUTOSAR.
 
 ---
 
-## Why Democratize Digital Engineering and Physical AI?
+## Why Democratize Digital Engineering and Trustworthy Physical AI?
 
 Modern physical systems—and the AI models learning to design and verify them—hit three structural walls across disconnected desktop silos:
 

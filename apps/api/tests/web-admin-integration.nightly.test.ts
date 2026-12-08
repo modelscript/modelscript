@@ -648,7 +648,13 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
         .expect(200);
 
       const offenderToken = jwt.sign(
-        { id: remoteAuthor.id, username: remoteAuthor.username, email: remoteAuthor.email, accountType: "user" },
+        {
+          id: remoteAuthor.id,
+          username: remoteAuthor.username,
+          email: remoteAuthor.email,
+          accountType: "user",
+          tokenVersion: db.getUserById(remoteAuthor.id)?.token_version ?? 1,
+        },
         JWT_SECRET,
         { expiresIn: "1h" },
       );

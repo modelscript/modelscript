@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
       </a>
 
       <h1 id="home-hero-title" class="hero-title">
-        <span class="hero-sr-only">One toolchain for every engineering model and verifiable Physical AI.</span>
+        <span class="hero-sr-only">One toolchain for every engineering model and trustworthy Physical AI.</span>
         <span class="hero-title-lead" aria-hidden="true">One toolchain for every</span>
         <span class="hero-rotator" aria-hidden="true">
           <Transition name="hero-roll">
@@ -104,11 +104,11 @@ onBeforeUnmount(() => {
             </span>
           </Transition>
         </span>
-        <span class="hero-title-tail" aria-hidden="true">and verifiable Physical AI.</span>
+        <span class="hero-title-tail" aria-hidden="true">and trustworthy Physical AI.</span>
       </h1>
 
       <p class="hero-subtitle">
-        Democratizing digital engineering and physical AI — from requirements to hardware.
+        Democratizing digital engineering and trustworthy Physical AI — from requirements to hardware.
         <strong>Open AGPL-3.0 for the public commons; air-gapped appliances for regulated teams.</strong>
       </p>
 

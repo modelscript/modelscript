@@ -880,7 +880,20 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
         case "to-modelica": {
           const target = argv["target"] === "openipsl" ? "openipsl" : "analog";
           const scope = argv["scope"] === "plant" ? "plant" : "full";
-          const mo = psseToModelica(parsed, { target, scope });
+          if (!parsed.dyr) {
+            const dyrOpt = argv["dyr"] as string | undefined;
+            const siblingDyr = absPath.replace(/\.raw$/i, ".dyr");
+            const dyrPath = dyrOpt
+              ? path.resolve(process.cwd(), dyrOpt)
+              : target === "openipsl" && fs.existsSync(siblingDyr)
+                ? siblingDyr
+                : undefined;
+            if (dyrPath && fs.existsSync(dyrPath)) {
+              parsed.dyr = parseDyr(fs.readFileSync(dyrPath, "utf-8"));
+            }
+          }
+          const baseModelName = path.basename(absPath).replace(/\.[^.]+$/, "");
+          const mo = psseToModelica(parsed, { target, scope, modelName: baseModelName });
           writeOrPreviewTextOutput(mo, out, {
             writtenMessage: (outPath) => `✔ Modelica (${target}) projection written to: ${outPath}`,
           });

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert";
 import {
   ParallelOntologyReasoner,
   WasmOntologyReasoner,
@@ -10,7 +9,8 @@ import {
   type CadBoundingBox,
   type OWL2Axiom,
   type SHACLNodeShape,
-} from "../src/index.js";
+} from "@modelscript/ontology";
+import assert from "node:assert";
 
 async function runTests() {
   console.log("=================================================");

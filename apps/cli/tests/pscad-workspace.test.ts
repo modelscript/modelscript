@@ -257,6 +257,7 @@ describe("PSCAD Microgrid & IBR Example Workspace", () => {
     fs.mkdirSync(scratchDir, { recursive: true });
     const outReportPath = path.join(scratchDir, "ieee2800-report.json");
     const origExit = process.exit;
+    const origExitCode = process.exitCode;
     (process as any).exit = () => {};
     try {
       await PscadCommand.handler!({
@@ -273,6 +274,7 @@ describe("PSCAD Microgrid & IBR Example Workspace", () => {
       expect(parsed.checks.length).toBe(7);
     } finally {
       process.exit = origExit;
+      process.exitCode = origExitCode;
       fs.rmSync(scratchDir, { recursive: true, force: true });
     }
   });
