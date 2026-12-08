@@ -781,7 +781,12 @@ jobs:
             rm -rf built-shards
           fi
       - name: Ensure Standard Library Assets Exist
-        run: npx tsx scripts/build/sync-stdlibs.ts --pack=core
+        run: |
+          npx tsx scripts/build/sync-stdlibs.ts --pack=core
+          if [ -f scripts/ModelicaStandardLibrary_v4.0.0.zip ] && [ ! -f "scripts/msl/Modelica 4.0.0/package.mo" ]; then
+            mkdir -p scripts/msl
+            unzip -q -o scripts/ModelicaStandardLibrary_v4.0.0.zip "Modelica 4.0.0/*" -d scripts/msl
+          fi
       - name: Build Remaining Top-Level Apps
         run: |
           if [ "${{ needs.build_prereqs.outputs.build_mode }}" = "run-many" ]; then

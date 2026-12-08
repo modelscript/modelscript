@@ -14504,12 +14504,74 @@ const monarchOutputPath = path.resolve(__dirname, "../docs/.vitepress/theme/data
 const monarchMap = buildMonarchGrammarsMap();
 const monarchOutput = JSON.stringify(monarchMap, null, 2) + "\n";
 
+function reportLanguageExamplesDiff(current: string, generated: GeneratedLanguageExample[]): void {
+  if (!current) {
+    console.error("  Diff: existing language-examples.generated.json is empty or missing.");
+    return;
+  }
+  try {
+    const parsed: unknown = JSON.parse(current);
+    if (!Array.isArray(parsed)) {
+      console.error("  Diff: existing language-examples.generated.json is not a JSON array.");
+      return;
+    }
+    const existingBySlug = new Map<string, Record<string, unknown>>();
+    for (const item of parsed) {
+      if (item && typeof item === "object" && typeof (item as { slug?: unknown }).slug === "string") {
+        existingBySlug.set((item as { slug: string }).slug, item as Record<string, unknown>);
+      }
+    }
+    const generatedBySlug = new Map<string, Record<string, unknown>>();
+    for (const item of generated) {
+      generatedBySlug.set(item.slug, item as unknown as Record<string, unknown>);
+    }
+
+    const diffs: string[] = [];
+    if (parsed.length !== generated.length) {
+      diffs.push(`count differs (existing=${parsed.length}, generated=${generated.length})`);
+    }
+    for (const [slug, genRec] of generatedBySlug) {
+      const prevRec = existingBySlug.get(slug);
+      if (!prevRec) {
+        diffs.push(`${slug}: missing in existing file`);
+        continue;
+      }
+      const keys = new Set([...Object.keys(prevRec), ...Object.keys(genRec)]);
+      const changedFields: string[] = [];
+      for (const key of keys) {
+        if (JSON.stringify(prevRec[key]) !== JSON.stringify(genRec[key])) {
+          changedFields.push(key);
+        }
+      }
+      if (changedFields.length > 0) {
+        diffs.push(`${slug}: ${changedFields.join(", ")}`);
+      }
+    }
+    for (const slug of existingBySlug.keys()) {
+      if (!generatedBySlug.has(slug)) {
+        diffs.push(`${slug}: extra in existing file`);
+      }
+    }
+
+    const maxShown = 10;
+    for (const entry of diffs.slice(0, maxShown)) {
+      console.error(`  - ${entry}`);
+    }
+    if (diffs.length > maxShown) {
+      console.error(`  ... and ${diffs.length - maxShown} more differences.`);
+    }
+  } catch (err) {
+    console.error(`  Diff: failed to parse existing JSON (${err instanceof Error ? err.message : String(err)}).`);
+  }
+}
+
 if (process.argv.includes("--check")) {
   const current = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, "utf8") : "";
   if (current !== jsonOutput) {
     console.error(
       "✖ language-examples.generated.json is out of date. Run `npm run gen:examples --workspace=@modelscript/docs`.",
     );
+    reportLanguageExamplesDiff(current, examples);
     process.exit(1);
   }
   const currentMonarch = fs.existsSync(monarchOutputPath) ? fs.readFileSync(monarchOutputPath, "utf8") : "";
