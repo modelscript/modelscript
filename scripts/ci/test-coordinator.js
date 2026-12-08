@@ -333,11 +333,37 @@ async function runItemsDirectPool(items, projectDirMap, concurrency, baseEnv) {
   const workerCount = Math.max(1, Math.min(concurrency, items.length));
   const depBuildPromises = new Map();
 
-  const ensureWorkspaceDepBuilt = (depName) => {
+  const ensureWorkspaceDepBuilt = (depName, visiting = new Set()) => {
     if (depBuildPromises.has(depName)) return depBuildPromises.get(depName);
+    if (visiting.has(depName)) return Promise.resolve({ status: 0, output: "" });
     const p = (async () => {
       const depDir = projectDirMap.get(depName);
-      if (!depDir || fs.existsSync(path.join(depDir, "dist", "index.js"))) return { status: 0, output: "" };
+      if (!depDir) return { status: 0, output: "" };
+      const hasOutput =
+        depName === "@modelscript/mcp"
+          ? fs.existsSync(path.join(depDir, "dist", "index.js"))
+          : fs.existsSync(path.join(depDir, "dist")) || fs.existsSync(path.join(depDir, "build"));
+      if (hasOutput) return { status: 0, output: "" };
+
+      let depPkg = {};
+      try {
+        depPkg = JSON.parse(fs.readFileSync(path.join(depDir, "package.json"), "utf8"));
+      } catch {}
+      if (!depPkg.scripts?.build) return { status: 0, output: "" };
+
+      const nextVisiting = new Set(visiting);
+      nextVisiting.add(depName);
+      const workspaceDeps = new Set([
+        ...Object.keys(depPkg.dependencies ?? {}),
+        ...Object.keys(depPkg.devDependencies ?? {}),
+        ...Object.keys(depPkg.optionalDependencies ?? {}),
+      ]);
+      for (const subDep of workspaceDeps) {
+        if (!subDep.startsWith("@modelscript/") || !projectDirMap.has(subDep)) continue;
+        const subRes = await ensureWorkspaceDepBuilt(subDep, nextVisiting);
+        if (subRes.status !== 0) return subRes;
+      }
+
       console.log(
         `[test-coordinator] 🔨 Missing ${depName} build output required by test shard, running pnpm run build...`,
       );
