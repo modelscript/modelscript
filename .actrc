@@ -7,6 +7,8 @@
 --env CI=true
 --env GITHUB_ACTIONS=true
 --env ACT=true
+# Upload artifact chunks sequentially so act's local OpenAppendable server does not interleave >8MB chunks
+--env ACTIONS_ARTIFACT_UPLOAD_CONCURRENCY=1
 
 # Force amd64 architecture
 --container-architecture linux/amd64

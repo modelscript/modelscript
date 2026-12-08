@@ -13664,8 +13664,7 @@
         "name": "workers",
         "aliases": [],
         "type": "number",
-        "description": "Number of isolated worker threads in the batch verification pool",
-        "default": 4
+        "description": "Number of isolated worker threads in the batch verification pool"
       },
       {
         "name": "max-jobs-per-worker",

@@ -52,6 +52,18 @@ if [ "$HAS_ARTIFACT_SERVER" = false ]; then
   ACT_DEFAULT_OPTS+=("--artifact-server-path" "$ACT_ARTIFACTS_DIR")
 fi
 
+# 2b. Cap concurrent jobs by default so 12+ matrix jobs don't stampede act's local artifactcache server
+HAS_CONCURRENT_JOBS=false
+for arg in "${ARGS[@]}"; do
+  if [[ "$arg" == "--concurrent-jobs"* ]]; then
+    HAS_CONCURRENT_JOBS=true
+    break
+  fi
+done
+if [ "$HAS_CONCURRENT_JOBS" = false ]; then
+  ACT_DEFAULT_OPTS+=("--concurrent-jobs" "${ACT_CONCURRENT_JOBS:-2}")
+fi
+
 # 3. Provide a mock pull_request event payload if event file is not explicitly provided
 HAS_EVENT_FILE=false
 for arg in "${ARGS[@]}"; do
@@ -138,6 +150,61 @@ if [ "$HAS_UPLOAD_LOCAL_REPO" = false ]; then
     fi
 
     ACT_DEFAULT_OPTS+=("--local-repository" "actions/upload-artifact@${UPLOAD_REF}=${COMPAT_DIR}")
+  done
+fi
+
+# 6. Compatibility shim for actions/setup-node@v7+ against act's artifactcache server.
+# act lowercases stored cache keys (node-cache-linux-x64-...), whereas setup-node's cache-save
+# checks `primaryKey === state` case-sensitively and re-uploads 396 MB on every job.
+HAS_SETUP_NODE_LOCAL_REPO=false
+for arg in "${ARGS[@]}"; do
+  if [[ "$arg" == *"actions/setup-node"* ]]; then
+    HAS_SETUP_NODE_LOCAL_REPO=true
+    break
+  fi
+done
+
+if [ "$HAS_SETUP_NODE_LOCAL_REPO" = false ]; then
+  SETUP_NODE_REFS=()
+  SETUP_NODE_SOURCES=()
+  [ -f "$WORKFLOW_PATH" ] && SETUP_NODE_SOURCES+=("$WORKFLOW_PATH")
+  [ -f "${REPO_ROOT}/.github/actions/setup-workspace/action.yml" ] && SETUP_NODE_SOURCES+=("${REPO_ROOT}/.github/actions/setup-workspace/action.yml")
+  if [ ${#SETUP_NODE_SOURCES[@]} -gt 0 ]; then
+    mapfile -t SETUP_NODE_REFS < <(grep -hoE 'actions/setup-node@[^[:space:]"'\''#]+' "${SETUP_NODE_SOURCES[@]}" | sed 's/^actions\/setup-node@//' | sort -u)
+  fi
+  if [ ${#SETUP_NODE_REFS[@]} -eq 0 ]; then
+    SETUP_NODE_REFS=("949feb2413d6458794dcd2491c4babbbce0c15c1")
+  fi
+
+  ACT_ACTION_CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/act"
+  for SETUP_NODE_REF in "${SETUP_NODE_REFS[@]}"; do
+    SN_COMPAT_DIR="${REPO_ROOT}/.cache/act-compat/actions-setup-node@${SETUP_NODE_REF}"
+    SN_CACHE_SAVE_JS="${SN_COMPAT_DIR}/dist/cache-save/index.js"
+    if [ ! -f "$SN_CACHE_SAVE_JS" ]; then
+      mkdir -p "$SN_COMPAT_DIR"
+      SN_CACHE_SRC="${ACT_ACTION_CACHE}/actions-setup-node@${SETUP_NODE_REF}"
+      if [ -f "${SN_CACHE_SRC}/dist/cache-save/index.js" ]; then
+        cp -a "${SN_CACHE_SRC}/." "${SN_COMPAT_DIR}/"
+      else
+        git -C "$SN_COMPAT_DIR" init -q
+        git -C "$SN_COMPAT_DIR" fetch -q --depth 1 https://github.com/actions/setup-node "$SETUP_NODE_REF"
+        git -C "$SN_COMPAT_DIR" checkout -q FETCH_HEAD
+      fi
+    fi
+
+    if [ ! -f "$SN_CACHE_SAVE_JS" ]; then
+      echo -e "${RED}${BOLD}[ERROR]${NC} Failed to prepare actions/setup-node@${SETUP_NODE_REF} compat copy at ${SN_COMPAT_DIR}." >&2
+      exit 1
+    fi
+
+    node -e 'const fs=require("fs"),p=process.argv[1];let s=fs.readFileSync(p,"utf8");if(!s.includes("primaryKey.toLowerCase() === state.toLowerCase()")){const t="if (primaryKey === state)";if(!s.includes(t)){console.error("primaryKey === state pattern not found in "+p);process.exit(1);}s=s.replace(t,"if (typeof primaryKey === \"string\" && typeof state === \"string\" && primaryKey.toLowerCase() === state.toLowerCase())");fs.writeFileSync(p,s);}' "$SN_CACHE_SAVE_JS"
+
+    if ! grep -q 'primaryKey.toLowerCase() === state.toLowerCase()' "$SN_CACHE_SAVE_JS"; then
+      echo -e "${RED}${BOLD}[ERROR]${NC} Failed to verify act compatibility patch in ${SN_CACHE_SAVE_JS}." >&2
+      exit 1
+    fi
+
+    ACT_DEFAULT_OPTS+=("--local-repository" "actions/setup-node@${SETUP_NODE_REF}=${SN_COMPAT_DIR}")
   done
 fi
 

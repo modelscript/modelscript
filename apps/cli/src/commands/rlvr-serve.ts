@@ -518,7 +518,7 @@ export const RlvrServeCommand: CommandModule<{}, RlvrServeArgs> = {
       })
       .option("workers", {
         type: "number",
-        default: Math.min(4, Math.max(1, os.cpus().length - 1)),
+        defaultDescription: "min(4, max(1, cpus - 1))",
         description: "Number of isolated worker threads in the batch verification pool",
       })
       .option("max-jobs-per-worker", {
@@ -547,7 +547,7 @@ export const RlvrServeCommand: CommandModule<{}, RlvrServeArgs> = {
       host: args.host,
       port: args.port,
       envDirs: args.envDir,
-      workers: args.workers,
+      workers: args.workers ?? Math.min(4, Math.max(1, os.cpus().length - 1)),
       maxJobsPerWorker: args.maxJobsPerWorker,
       jobTimeoutMs: args.jobTimeoutMs,
       isolationTrust: args.isolationTrust,
