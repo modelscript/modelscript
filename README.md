@@ -142,7 +142,7 @@ pnpm --filter @modelscript/ide run download-model
     <img alt="ModelScript architecture diagram showing WebAssembly parsers, incremental query engine, ontology store, multi-theory verifier, linear-memory DAE arena, hardware/FMU export, and execution surfaces" src="./apps/docs/docs/public/architecture-light.svg" width="960" />
   </picture>
   <br />
-  <sub><em>High-level compilation, verification, simulation, export, and deployment architecture (generated via <a href="./scripts/build/render-architecture-svg.ts"><code>scripts/build/render-architecture-svg.ts</code></a>).</em></sub>
+  <sub><em>High-level compilation, verification, simulation, export, and deployment architecture (declared in <a href="./scripts/build/architecture-diagram.json"><code>scripts/build/architecture-diagram.json</code></a> and rendered via <a href="./scripts/build/render-architecture-svg.ts"><code>scripts/build/render-architecture-svg.ts</code></a>).</em></sub>
 </p>
 
 ### 1. Compilation & Linear-Memory Pipeline

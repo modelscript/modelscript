@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze (${{ matrix.language }})
+    name: Analyze (${{ matrix.name }})
     if: github.actor != 'nektos/act'
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -30,7 +30,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ["javascript-typescript", "python", "actions"]
+        include:
+          - name: javascript-typescript (apps)
+            language: javascript-typescript
+            config: ./.github/codeql/codeql-config-apps.yml
+            category: /language:javascript-typescript-apps
+          - name: javascript-typescript (packages)
+            language: javascript-typescript
+            config: ./.github/codeql/codeql-config-packages.yml
+            category: /language:javascript-typescript-packages
+          - name: javascript-typescript (languages a-l)
+            language: javascript-typescript
+            config: ./.github/codeql/codeql-config-languages-a-l.yml
+            category: /language:javascript-typescript-languages-a-l
+          - name: javascript-typescript (languages m-z)
+            language: javascript-typescript
+            config: ./.github/codeql/codeql-config-languages-m-z.yml
+            category: /language:javascript-typescript-languages-m-z
+          - name: python
+            language: python
+            config: ./.github/codeql/codeql-config.yml
+            category: /language:python
+          - name: actions
+            language: actions
+            config: ./.github/codeql/codeql-config.yml
+            category: /language:actions
 
     steps:
       - name: Checkout repository
@@ -40,9 +64,9 @@ jobs:
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ matrix.language }}
-          config-file: ./.github/codeql/codeql-config.yml
+          config-file: ${{ matrix.config }}
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
-          category: "/language:${{ matrix.language }}"
+          category: "${{ matrix.category }}"

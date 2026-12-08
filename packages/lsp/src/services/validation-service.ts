@@ -1334,7 +1334,22 @@ export class ValidationService {
 
     this.isCascadeRevalidationActive = true;
     try {
+      // Wait for any other concurrently-opened documents already mid-validation to finish
+      // indexing before revalidating peers, preventing stale unresolved-type diagnostics
+      // during multi-file package opens.
+      const inflight = Array.from(this.activeValidationPromises.values());
+      if (inflight.length > 0) {
+        await Promise.allSettled(inflight);
+      }
+
       const peers = Array.from(this.documentManager.documents.all());
+      // Index/validate newly-opened peers that have not been validated yet BEFORE revalidating
+      // already-indexed peers so every peer sees the complete workspace symbol table.
+      peers.sort((a, b) => {
+        const aIndexed = this.documentRevisions.has(a.uri) ? 1 : 0;
+        const bIndexed = this.documentRevisions.has(b.uri) ? 1 : 0;
+        return aIndexed - bIndexed;
+      });
       for (const peerDoc of peers) {
         if (isSourceSuperseded()) break;
         const peerNorm = normUri(peerDoc.uri);

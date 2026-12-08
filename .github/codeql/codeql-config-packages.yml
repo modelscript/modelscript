@@ -1,0 +1,33 @@
+name: "ModelScript CodeQL Config (Packages)"
+
+paths:
+  - "packages/**"
+
+paths-ignore:
+  - "**/tests/**"
+  - "**/test/**"
+  - "**/testsuite/**"
+  - "**/validation/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/coverage/**"
+  - "**/data/**"
+  - "**/.cache/**"
+  - "**/vscode-web/**"
+  - "**/vendor/**"
+  - "**/examples/**"
+  - "**/benchmarks/**"
+  - "**/assembly/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/src-gen/**"
+  - "**/generated/**"
+  - "**/as-gen/**"
+  - "**/stdlib/**"
+  - "**/public/**"
+
+query-filters:
+  - exclude:
+      id: js/polynomial-redos

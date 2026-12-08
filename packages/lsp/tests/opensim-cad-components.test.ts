@@ -88,10 +88,17 @@ describe("OpenSim landing-page model: real skeletal .glb, Z-Anatomy .glb, organs
     assert.equal(custom.find((c) => c.name === "torso")?.cad.uri, "/assets/anatomy/z-anatomy/male.glb");
   });
 
-  it("has valid binary glTF (.glb) headers for staged OpenSim bones and Z-Anatomy écorché", () => {
+  it("has valid binary glTF (.glb) headers for staged OpenSim bones and Z-Anatomy écorché", (t) => {
     const pelvisGlb = resolve(repoRoot, "apps/docs/docs/public/assets/anatomy/opensim/pelvis.glb");
     const torsoGlb = resolve(repoRoot, "apps/docs/docs/public/assets/anatomy/opensim/torso.glb");
     const maleGlb = resolve(repoRoot, "apps/docs/docs/public/assets/anatomy/z-anatomy/male.glb");
+    const anatomyRoot = resolve(repoRoot, "apps/docs/docs/public/assets/anatomy/opensim");
+    if (!existsSync(anatomyRoot)) {
+      t.skip(
+        "Staged anatomy GLBs (apps/docs/docs/public/assets/anatomy/) are gitignored and not present in CI checkout",
+      );
+      return;
+    }
     for (const p of [pelvisGlb, torsoGlb, maleGlb]) {
       assert.ok(existsSync(p), `Missing staged GLB: ${p}`);
       const buf = readFileSync(p);

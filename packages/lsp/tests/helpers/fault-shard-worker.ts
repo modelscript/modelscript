@@ -175,8 +175,18 @@ async function main(): Promise<void> {
   async function validateFaultedFiles(
     files: Array<{ uri: string; langSlug: string; code: string }>,
     targetUri: string,
-    timeoutMs = 8000,
+    timeoutMs = 20_000,
   ): Promise<Diagnostic[]> {
+    // Warm up parsers before starting the validation timeout so cold WASM/cluster loads
+    // under multi-shard CI contention do not consume the per-document validation budget.
+    for (const f of files) {
+      if (f.langSlug === "markdown" || f.uri.toLowerCase().endsWith(".md")) continue;
+      if (!ensuredLangs.has(f.langSlug) && !parserService.isParserReady(f.langSlug)) {
+        await parserService.ensureLanguageParserLoaded(f.langSlug).catch(() => {});
+      }
+      ensuredLangs.add(f.langSlug);
+    }
+
     const run = async (): Promise<Diagnostic[]> => {
       for (const prevUri of Array.from(docMap.keys())) {
         validationService.disposeDocument(prevUri);
@@ -187,10 +197,6 @@ async function main(): Promise<void> {
 
       for (const f of files) {
         if (f.langSlug === "markdown" || f.uri.toLowerCase().endsWith(".md")) continue;
-        if (!ensuredLangs.has(f.langSlug) && !parserService.isParserReady(f.langSlug)) {
-          await parserService.ensureLanguageParserLoaded(f.langSlug).catch(() => {});
-        }
-        ensuredLangs.add(f.langSlug);
         docMap.set(f.uri, TextDocument.create(f.uri, f.langSlug, version++, f.code));
       }
 

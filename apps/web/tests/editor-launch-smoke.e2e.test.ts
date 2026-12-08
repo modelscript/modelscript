@@ -528,7 +528,25 @@ describe("Editor Launch Smoke — Real Headless Chromium E2E", () => {
 
         // Open the gallery via "+ New" and load Multi-File Wind Turbine Drivetrain Package
         await newModelBtn.click();
-        await galleryModal.waitFor({ state: "visible", timeout: 10_000 });
+        try {
+          await galleryModal.waitFor({ state: "visible", timeout: 10_000 });
+        } catch {
+          // If a transient re-render swallowed the first click on a slow CI runner, retry once.
+          await newModelBtn.click();
+          try {
+            await galleryModal.waitFor({ state: "visible", timeout: 15_000 });
+          } catch (err) {
+            const domState = await page.evaluate(() => ({
+              dialogs: Array.from(document.querySelectorAll('[role="dialog"]')).map((el) =>
+                el.textContent?.slice(0, 200),
+              ),
+              hasNewBtn: Boolean(document.querySelector('[data-testid="modelscript-new-model-btn"]')),
+            }));
+            throw new Error(
+              `${err instanceof Error ? err.message : String(err)}\nDOM state: ${JSON.stringify(domState)}`,
+            );
+          }
+        }
 
         const searchInput = galleryModal.locator('input[placeholder*="Search ModelScript models"]');
         await searchInput.fill("Multi-File Wind Turbine");
@@ -550,7 +568,21 @@ describe("Editor Launch Smoke — Real Headless Chromium E2E", () => {
         });
 
         // Give diagnostics settle time after multi-file didOpen, then verify "No problems" (0 errors)
-        await page.getByText("No problems").first().waitFor({ state: "visible", timeout: 45_000 });
+        try {
+          await page.getByText("No problems").first().waitFor({ state: "visible", timeout: 45_000 });
+        } catch (err) {
+          const diagText = await page.evaluate(() => {
+            const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).map((el) =>
+              el.textContent?.slice(0, 200),
+            );
+            const diagPanel =
+              document.querySelector('[aria-label="Diagnostics"]')?.textContent ?? document.body.innerText.slice(-1000);
+            return { dialogs, diagPanel };
+          });
+          throw new Error(
+            `${err instanceof Error ? err.message : String(err)}\nDOM diagnostics: ${JSON.stringify(diagText)}`,
+          );
+        }
 
         assert.deepEqual(pageErrors, [], `Uncaught pageerror exceptions on /editor: ${pageErrors.join("; ")}`);
       } finally {

@@ -1,0 +1,44 @@
+name: "ModelScript CodeQL Config (Languages A-L)"
+
+paths:
+  - "languages/a*/**"
+  - "languages/b*/**"
+  - "languages/c*/**"
+  - "languages/d*/**"
+  - "languages/e*/**"
+  - "languages/f*/**"
+  - "languages/g*/**"
+  - "languages/h*/**"
+  - "languages/i*/**"
+  - "languages/j*/**"
+  - "languages/k*/**"
+  - "languages/l*/**"
+
+paths-ignore:
+  - "**/tests/**"
+  - "**/test/**"
+  - "**/testsuite/**"
+  - "**/validation/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/coverage/**"
+  - "**/data/**"
+  - "**/.cache/**"
+  - "**/vendor/**"
+  - "**/examples/**"
+  - "**/benchmarks/**"
+  - "**/assembly/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "languages/*/build.js"
+  - "**/src-gen/**"
+  - "**/generated/**"
+  - "**/as-gen/**"
+  - "**/stdlib/**"
+  - "**/public/**"
+
+query-filters:
+  - exclude:
+      id: js/polynomial-redos

@@ -1,222 +1,139 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 540" width="1240" height="540" role="img" aria-label="ModelScript Architecture Diagram (light theme)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1332 598" width="1332" height="598" role="img" aria-label="ModelScript Architecture Diagram showing WebAssembly GLR parsers, Salsa incremental query engine, OWL 2 ontology store, TGG sync and semantic theory coordinator, zero-GC SoA bridge, DAE/SUNDIALS/WebGPU/CAD execution kernels, hardware and Physical AI outputs, and zero-copy feedback loop">
   <defs>
-    <style>
-      text {
-        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      }
-    </style>
-    <marker id="arrow-primary-light" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8C3B5A" />
-    </marker>
-    <marker id="arrow-output-light" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#C96A3B" />
-    </marker>
-    <marker id="arrow-feedback-light" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6B5B63" />
-    </marker>
+    <style>text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }</style>
+    <marker id="arch-arr-primary-light" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8C3B5A" /></marker>
+    <marker id="arch-arr-output-light" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#C96A3B" /></marker>
+    <marker id="arch-arr-feedback-light" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6B5B63" /></marker>
   </defs>
-
-  <!-- Canvas Background -->
-  <rect x="0" y="0" width="1240" height="540" rx="10" fill="#FFFFFF" />
-
-  <!-- Left Outer Frame: Polyglot Compilation, Ontology & Verification Kernel -->
-  <rect x="16" y="16" width="638" height="468" rx="12" fill="#FFFFFF" stroke="#5A5558" stroke-width="1.3" />
-  <g transform="translate(80, 27)" stroke="#8C3B5A" stroke-width="1.3" fill="none">
-      <rect x="4" y="4" width="14" height="14" rx="2.5" fill="#8C3B5A" fill-opacity="0.16" />
-      <rect x="8" y="8" width="6" height="6" rx="1" fill="#8C3B5A" />
-      <line x1="8" y1="1" x2="8" y2="4" /><line x1="14" y1="1" x2="14" y2="4" />
-      <line x1="8" y1="18" x2="8" y2="21" /><line x1="14" y1="18" x2="14" y2="21" />
-      <line x1="1" y1="8" x2="4" y2="8" /><line x1="1" y1="14" x2="4" y2="14" />
-      <line x1="18" y1="8" x2="21" y2="8" /><line x1="18" y1="14" x2="21" y2="14" />
-    </g>
-  <text x="356" y="42" text-anchor="middle" font-size="13.8" font-weight="700" fill="#1F1A1C">Polyglot Compilation, Ontology &amp; Verification Kernel (WASM · Zero-GC)</text>
-
-  <!-- Right Outer Frame: Execution Kernels, Hardware, Physical AI & Surfaces -->
-  <rect x="716" y="16" width="508" height="468" rx="12" fill="#FFFFFF" stroke="#5A5558" stroke-width="1.3" />
-  <g transform="translate(764, 27)" stroke="#8C3B5A" stroke-width="1.3" fill="none">
-      <rect x="4" y="4" width="14" height="14" rx="2.5" fill="#8C3B5A" fill-opacity="0.16" />
-      <rect x="8" y="8" width="6" height="6" rx="1" fill="#8C3B5A" />
-      <line x1="8" y1="1" x2="8" y2="4" /><line x1="14" y1="1" x2="14" y2="4" />
-      <line x1="8" y1="18" x2="8" y2="21" /><line x1="14" y1="18" x2="14" y2="21" />
-      <line x1="1" y1="8" x2="4" y2="8" /><line x1="1" y1="14" x2="4" y2="14" />
-      <line x1="18" y1="8" x2="21" y2="8" /><line x1="18" y1="14" x2="21" y2="14" />
-    </g>
-  <text x="978" y="42" text-anchor="middle" font-size="13.8" font-weight="700" fill="#1F1A1C">Execution Kernels, Hardware, Physical AI &amp; Surfaces</text>
-
-  <!-- Far-left Polyglot Inputs Stack -->
-  <text x="102" y="68" text-anchor="middle" font-size="10.5" font-weight="600" fill="#5F5558">Polyglot Engineering Formats</text>
-  <rect x="26" y="72" width="152" height="386" rx="8" fill="none" stroke="#9A8C8E" stroke-width="1.1" stroke-dasharray="4,3" />
-  <rect x="34" y="80" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="103" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">SysML v2 / ReqIF</text>
-    <line x1="170" y1="99" x2="188" y2="99" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="127" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="150" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">Modelica / Simulink</text>
-    <line x1="170" y1="146" x2="188" y2="146" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="174" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="197" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">STEP / IFC / USD</text>
-    <line x1="170" y1="193" x2="188" y2="193" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="221" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="244" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">KiCad / Verilog / SPICE</text>
-    <line x1="170" y1="240" x2="188" y2="240" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="268" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="291" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">PSCAD / PSS/E</text>
-    <line x1="170" y1="287" x2="188" y2="287" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="315" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="338" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">Aspen / RELAP5 / OLGA</text>
-    <line x1="170" y1="334" x2="188" y2="334" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="362" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="385" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">URDF / JSBSim / Adams</text>
-    <line x1="170" y1="381" x2="188" y2="381" stroke="#8C3B5A" stroke-width="1.5" />
-    <rect x="34" y="409" width="136" height="38" rx="6" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="102" y="432" text-anchor="middle" font-size="11" font-weight="600" fill="#2F2729">SBML / C / Fortran</text>
-    <line x1="170" y1="428" x2="188" y2="428" stroke="#8C3B5A" stroke-width="1.5" />
-  <!-- Collector Bus from Inputs to Parser -->
-  <line x1="188" y1="99" x2="188" y2="428" stroke="#8C3B5A" stroke-width="1.5" />
-  <path d="M 188 106 L 232 106" fill="none" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <circle cx="210" cy="106" r="10.5" fill="#4A2B38" />
-    <text x="210" y="109.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
-
-  <!-- Module 1: WASM GLR Parsers & Merkle CST -->
-  <rect x="236" y="74" width="400" height="64" rx="8" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.35" />
-  <g transform="translate(254, 95)">
-      <rect x="0" y="10" width="4" height="12" rx="1" fill="#9B4D6B" />
-      <rect x="6" y="4" width="4" height="18" rx="1" fill="#6B2742" />
-      <rect x="12" y="8" width="4" height="14" rx="1" fill="#9B4D6B" />
-      <rect x="18" y="1" width="4" height="21" rx="1" fill="#6B2742" />
-    </g>
-  <text x="290" y="101" font-size="13.5" font-weight="700" fill="#6B2742">WASM GLR Parsers &amp; 64-bit Merkle CST</text>
-  <text x="290" y="121" font-size="11" fill="#3A3234">Incremental re-parse · Static domain linters</text>
-
-  <!-- Step 2: Parser -> Salsa & Ontology -->
-  <line x1="436" y1="138" x2="436" y2="162" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <circle cx="455" cy="150" r="10.5" fill="#4A2B38" />
-    <text x="455" y="153.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
-
-  <!-- Module 2: Salsa Query Engine, Stdlibs & Ontology Store -->
-  <rect x="236" y="166" width="400" height="82" rx="8" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.35" />
-  <text x="436" y="185" text-anchor="middle" font-size="13" font-weight="700" fill="#6B2742">Salsa Query Engine, Stdlibs &amp; Ontology Store</text>
-  <rect x="248" y="194" width="182" height="44" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.1" />
-  <text x="339" y="213" text-anchor="middle" font-size="11" font-weight="600" fill="#6B2742">Salsa &amp; Clean-Room Stdlibs</text>
-  <text x="339" y="229" text-anchor="middle" font-size="10" fill="#5F5558">Workspace Symbol Index</text>
-
-  <rect x="442" y="194" width="182" height="44" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.1" />
-  <text x="533" y="213" text-anchor="middle" font-size="11" font-weight="600" fill="#6B2742">OWL 2 / BFO Ontology</text>
-  <text x="533" y="229" text-anchor="middle" font-size="10" fill="#5F5558">SHACL · SWRL · SPARQL</text>
-
-  <!-- Step 3: Salsa -> TGG & Theory Coordinator -->
-  <line x1="436" y1="248" x2="436" y2="272" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <circle cx="455" cy="260" r="10.5" fill="#4A2B38" />
-    <text x="455" y="263.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
-
-  <!-- Module 3: TGG & Semantic Theory Coordinator -->
-  <rect x="236" y="276" width="400" height="88" rx="8" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.35" />
-  <text x="436" y="296" text-anchor="middle" font-size="13" font-weight="700" fill="#6B2742">TGG Sync &amp; Semantic Theory Coordinator</text>
-  <rect x="248" y="306" width="178" height="46" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.1" />
-  <text x="337" y="326" text-anchor="middle" font-size="11.5" font-weight="600" fill="#6B2742">Polyglot DPO TGGs</text>
-  <text x="337" y="342" text-anchor="middle" font-size="10" fill="#5F5558">Critical Pair Analysis</text>
-
-  <rect x="438" y="306" width="186" height="46" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.1" />
-  <text x="531" y="326" text-anchor="middle" font-size="11.5" font-weight="600" fill="#6B2742">Nelson-Oppen + CDCL(T)</text>
-  <text x="531" y="342" text-anchor="middle" font-size="10" fill="#5F5558">Domain Theory Oracles</text>
-
-  <!-- Center Zero-GC SoA Bridge -->
-  <path d="M 636 212 L 646 212" fill="none" stroke="#8C3B5A" stroke-width="1.7" />
-  <rect x="646" y="184" width="78" height="56" rx="8" fill="#F5F0EE" stroke="#5A5558" stroke-width="1.3" />
-  <text x="685" y="208" text-anchor="middle" font-size="11" font-weight="700" fill="#2F2729">SoA Bridge</text>
-  <text x="685" y="225" text-anchor="middle" font-size="9.5" fill="#5F5558">Zero-GC IR</text>
-
-  <!-- Step 4: Bridge -> Execution & Geometry Kernels -->
-  <path d="M 724 212 L 749 212 L 749 123 L 758 123" fill="none" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <path d="M 749 212 L 749 372 L 758 372" fill="none" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <line x1="749" y1="298" x2="758" y2="298" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <circle cx="749" cy="166" r="10.5" fill="#4A2B38" />
-    <text x="749" y="169.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
-
-  <!-- Right Frame: Dashed Execution & Geometry Kernels Sub-Container -->
-  <rect x="736" y="62" width="224" height="350" rx="8" fill="none" stroke="#9A8C8E" stroke-width="1.2" stroke-dasharray="5,4" />
-  <text x="848" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#1F1A1C">Execution &amp; Geometry Kernels</text>
-
-  <rect x="762" y="92" width="186" height="62" rx="7" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
-  <text x="855" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8C3D18">DAEBuilder &amp; BLT</text>
-  <text x="855" y="135" text-anchor="middle" font-size="10" fill="#3A3234">Pantelides · Fold · Alias elim</text>
-
-  <line x1="855" y1="154" x2="855" y2="170" stroke="#C96A3B" stroke-width="1.7" marker-end="url(#arrow-output-light)" />
-
-  <rect x="762" y="174" width="186" height="72" rx="7" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
-  <text x="855" y="196" text-anchor="middle" font-size="12" font-weight="700" fill="#8C3D18">SUNDIALS, WebGPU &amp; HPC</text>
-  <text x="855" y="214" text-anchor="middle" font-size="10" fill="#3A3234">CVODE/IDA · wasm2c · CUDA/HIP</text>
-  <text x="855" y="230" text-anchor="middle" font-size="10" fill="#5F5558">Batched GPU · Slurm Workers</text>
-
-  <rect x="762" y="264" width="186" height="68" rx="7" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
-  <text x="855" y="286" text-anchor="middle" font-size="12" font-weight="700" fill="#8C3D18">B-Rep CAD, EDA &amp; CAM</text>
-  <text x="855" y="304" text-anchor="middle" font-size="10" fill="#3A3234">OpenCascade · GD&amp;T · DRC/LVS</text>
-  <text x="855" y="320" text-anchor="middle" font-size="10" fill="#5F5558">STA · CAPP · G-code Synthesis</text>
-
-  <rect x="762" y="346" width="186" height="52" rx="7" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
-  <text x="855" y="367" text-anchor="middle" font-size="12" font-weight="700" fill="#8C3D18">Cognitive SCADA &amp; Twin</text>
-  <text x="855" y="384" text-anchor="middle" font-size="10" fill="#3A3234">ISA-95 UNS · Safety Shield</text>
-
-  <!-- Right Column: Output Targets (Steps 5, 6, 7, 8) -->
-  <!-- Target 5: Hardware & Compliance -->
-  <path d="M 948 118 L 992 102" fill="none" stroke="#C96A3B" stroke-width="1.7" marker-end="url(#arrow-output-light)" />
-  <circle cx="970" cy="110" r="10.5" fill="#4A2B38" />
-    <text x="970" y="113.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
-  <rect x="996" y="66" width="204" height="72" rx="7" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
-  <text x="1098" y="90" text-anchor="middle" font-size="12" font-weight="700" fill="#8C3D18">Hardware &amp; Compliance</text>
-  <text x="1098" y="108" text-anchor="middle" font-size="10" fill="#3A3234">FMI 2.0/3.0 · SSP · C99 HIL</text>
-  <text x="1098" y="123" text-anchor="middle" font-size="10" fill="#5F5558">DHF · SARIF · RSAW</text>
-
-  <!-- Target 6: Physical AI & RLVR -->
-  <line x1="948" y1="206" x2="992" y2="190" stroke="#C96A3B" stroke-width="1.7" marker-end="url(#arrow-output-light)" />
-  <circle cx="970" cy="198" r="10.5" fill="#4A2B38" />
-    <text x="970" y="201.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">6</text>
-  <rect x="996" y="154" width="204" height="72" rx="7" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
-  <text x="1098" y="178" text-anchor="middle" font-size="12" font-weight="700" fill="#8C3D18">Physical AI &amp; RLVR</text>
-  <text x="1098" y="196" text-anchor="middle" font-size="10" fill="#3A3234">Verifiable RLVR · Zonotope</text>
-  <text x="1098" y="211" text-anchor="middle" font-size="10" fill="#5F5558">Croissant Shards · WebGPU SLMs</text>
-
-  <!-- Target 7: Studio, Canvas & WebXR -->
-  <path d="M 948 292 L 992 278" fill="none" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <circle cx="970" cy="285" r="10.5" fill="#4A2B38" />
-    <text x="970" y="288.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">7</text>
-  <rect x="996" y="242" width="204" height="72" rx="7" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
-  <text x="1098" y="266" text-anchor="middle" font-size="12" font-weight="700" fill="#2F2729">Studio, Canvas &amp; WebXR</text>
-  <text x="1098" y="284" text-anchor="middle" font-size="10" fill="#3A3234">VS Code Web · Diagrams · Canvas</text>
-  <text x="1098" y="299" text-anchor="middle" font-size="10" fill="#5F5558">3D WebGL · WebXR · LSP</text>
-
-  <!-- Target 8: APIs, Federation & Enclave -->
-  <path d="M 948 372 L 992 366" fill="none" stroke="#8C3B5A" stroke-width="1.7" marker-end="url(#arrow-primary-light)" />
-  <circle cx="970" cy="369" r="10.5" fill="#4A2B38" />
-    <text x="970" y="372.8" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">8</text>
-  <rect x="996" y="330" width="204" height="72" rx="7" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
-  <text x="1098" y="354" text-anchor="middle" font-size="12" font-weight="700" fill="#2F2729">APIs, Federation &amp; Enclave</text>
-  <text x="1098" y="372" text-anchor="middle" font-size="10" fill="#3A3234">MCP · OSLC · GraphQL · Git</text>
-  <text x="1098" y="387" text-anchor="middle" font-size="10" fill="#5F5558">ActivityPub · Air-Gapped RBAC</text>
-
-  <!-- Dashed Feedback Loop: Execution/RLVR -> Theory Coordinator -->
-  <path d="M 1200 190 L 1212 190 L 1212 456 L 436 456 L 436 368" fill="none" stroke="#6B5B63" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arrow-feedback-light)" />
-  <path d="M 855 398 L 855 456" fill="none" stroke="#6B5B63" stroke-width="1.5" stroke-dasharray="5,4" />
-  <text x="1034" y="445" text-anchor="middle" font-size="10.2" font-weight="600" fill="#5F5558">Counterexamples, zonotopes &amp; RLVR rewards (zero-copy)</text>
-
-  <!-- Bottom Legend Bar -->
-  <g transform="translate(36, 502)">
-    <line x1="0" y1="12" x2="36" y2="12" stroke="#8C3B5A" stroke-width="2" marker-end="url(#arrow-primary-light)" />
-    <text x="44" y="16" font-size="11.5" fill="#3A3234">IR / DAE flow</text>
-
-    <line x1="154" y1="12" x2="190" y2="12" stroke="#6B5B63" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow-feedback-light)" />
-    <text x="198" y="16" font-size="11.5" fill="#3A3234">Formal / RLVR feedback</text>
-
-    <line x1="366" y1="12" x2="402" y2="12" stroke="#C96A3B" stroke-width="2" marker-end="url(#arrow-output-light)" />
-    <text x="410" y="16" font-size="11.5" fill="#3A3234">Solver / hardware output</text>
-
-    <rect x="582" y="4" width="16" height="16" rx="3" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.2" />
-    <text x="606" y="16" font-size="11.5" fill="#3A3234">Compiler &amp; Verification</text>
-
-    <rect x="774" y="4" width="16" height="16" rx="3" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.2" />
-    <text x="798" y="16" font-size="11.5" fill="#3A3234">Execution &amp; Geometry Kernels</text>
-
-    <rect x="1008" y="4" width="16" height="16" rx="3" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
-    <text x="1032" y="16" font-size="11.5" fill="#3A3234">Inputs &amp; Surfaces</text>
-  </g>
+  <rect x="0" y="0" width="1332" height="598" rx="10" fill="#FFFFFF" />
+  <rect x="16" y="16" width="634" height="504" rx="12" fill="#FFFFFF" stroke="#5A5558" stroke-width="1.3" />
+  <g transform="translate(30, 25)" stroke="#8C3B5A" stroke-width="1.3" fill="none"><rect x="4" y="4" width="14" height="14" rx="2.5" fill="#8C3B5A" fill-opacity="0.16" /><rect x="8" y="8" width="6" height="6" rx="1" fill="#8C3B5A" /><line x1="8" y1="1" x2="8" y2="4" /><line x1="14" y1="1" x2="14" y2="4" /><line x1="8" y1="18" x2="8" y2="21" /><line x1="14" y1="18" x2="14" y2="21" /><line x1="1" y1="8" x2="4" y2="8" /><line x1="1" y1="14" x2="4" y2="14" /><line x1="18" y1="8" x2="21" y2="8" /><line x1="18" y1="14" x2="21" y2="14" /></g>
+  <text x="341" y="40" text-anchor="middle" font-size="13.2" font-weight="700" fill="#1F1A1C">Polyglot Compilation, Ontology &amp; Verification Kernel (WASM · Zero-GC)</text>
+  <rect x="32" y="58" width="172" height="440" rx="8" fill="none" stroke="#9A8C8E" stroke-width="1.15" stroke-dasharray="5,4" />
+  <text x="118" y="74" text-anchor="middle" font-size="10.8" font-weight="600" fill="#5F5558">Polyglot Engineering Formats</text>
+  
+  <rect x="804" y="16" width="512" height="504" rx="12" fill="#FFFFFF" stroke="#5A5558" stroke-width="1.3" />
+  <g transform="translate(818, 25)" stroke="#8C3B5A" stroke-width="1.3" fill="none"><rect x="4" y="4" width="14" height="14" rx="2.5" fill="#8C3B5A" fill-opacity="0.16" /><rect x="8" y="8" width="6" height="6" rx="1" fill="#8C3B5A" /><line x1="8" y1="1" x2="8" y2="4" /><line x1="14" y1="1" x2="14" y2="4" /><line x1="8" y1="18" x2="8" y2="21" /><line x1="14" y1="18" x2="14" y2="21" /><line x1="1" y1="8" x2="4" y2="8" /><line x1="1" y1="14" x2="4" y2="14" /><line x1="18" y1="8" x2="21" y2="8" /><line x1="18" y1="14" x2="21" y2="14" /></g>
+  <text x="1068" y="40" text-anchor="middle" font-size="13.2" font-weight="700" fill="#1F1A1C">Execution Kernels, Hardware, Physical AI &amp; Surfaces</text>
+  <rect x="820" y="112" width="226" height="332" rx="8" fill="none" stroke="#9A8C8E" stroke-width="1.15" stroke-dasharray="5,4" />
+  <text x="933" y="128" text-anchor="middle" font-size="10.8" font-weight="600" fill="#5F5558">Execution &amp; Geometry Kernels</text>
+  <rect x="42" y="82" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="106" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">SysML v2 / ReqIF</text>
+  <rect x="42" y="134" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="158" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">Modelica / Simulink</text>
+  <rect x="42" y="186" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="210" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">STEP / IFC / USD</text>
+  <rect x="42" y="238" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="262" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">KiCad / Verilog / SPICE</text>
+  <rect x="42" y="290" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="314" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">PSCAD / PSS/E</text>
+  <rect x="42" y="342" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="366" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">Aspen / RELAP5 / OLGA</text>
+  <rect x="42" y="394" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="418" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">URDF / JSBSim / Adams</text>
+  <rect x="42" y="446" width="152" height="40" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="118" y="470" text-anchor="middle" font-size="11.5" font-weight="600" fill="#2F2729">SBML / C / Fortran</text>
+  <rect x="246" y="147" width="388" height="58" rx="8" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.35" />
+  <g transform="translate(260, 165)"><rect x="0" y="10" width="4" height="12" rx="1" fill="#9B4D6B" /><rect x="6" y="4" width="4" height="18" rx="1" fill="#6B2742" /><rect x="12" y="8" width="4" height="14" rx="1" fill="#9B4D6B" /><rect x="18" y="1" width="4" height="21" rx="1" fill="#6B2742" /></g>
+  <text x="452" y="171" text-anchor="middle" font-size="12.2" font-weight="700" fill="#6B2742">WASM GLR Parsers &amp; 64-bit Merkle CST</text>
+  <text x="452" y="190" text-anchor="middle" font-size="10.2" fill="#3A3234">Incremental re-parse · Static domain linters</text>
+  <rect x="246" y="217" width="388" height="90" rx="8" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.35" />
+  <text x="440" y="237" text-anchor="middle" font-size="12.5" font-weight="700" fill="#6B2742">Salsa Query Engine, Stdlibs &amp; Ontology Store</text>
+  <rect x="256" y="247" width="179" height="48" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.05" />
+  <text x="345.5" y="265" text-anchor="middle" font-size="11" font-weight="600" fill="#6B2742">Salsa &amp; Clean-Room Stdlibs</text>
+  <text x="345.5" y="281" text-anchor="middle" font-size="9.8" fill="#5F5558">Workspace Symbol Index</text>
+  <rect x="445" y="247" width="179" height="48" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.05" />
+  <text x="534.5" y="265" text-anchor="middle" font-size="11" font-weight="600" fill="#6B2742">OWL 2 / BFO Ontology</text>
+  <text x="534.5" y="281" text-anchor="middle" font-size="9.8" fill="#5F5558">SHACL · SWRL · SPARQL</text>
+  <rect x="246" y="319" width="388" height="90" rx="8" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.35" />
+  <text x="440" y="339" text-anchor="middle" font-size="12.5" font-weight="700" fill="#6B2742">TGG Sync &amp; Semantic Theory Coordinator</text>
+  <rect x="256" y="349" width="179" height="48" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.05" />
+  <text x="345.5" y="367" text-anchor="middle" font-size="11" font-weight="600" fill="#6B2742">Polyglot DPO TGGs</text>
+  <text x="345.5" y="383" text-anchor="middle" font-size="9.8" fill="#5F5558">Critical Pair Analysis</text>
+  <rect x="445" y="349" width="179" height="48" rx="6" fill="#FDF4F7" stroke="#9B4D6B" stroke-width="1.05" />
+  <text x="534.5" y="367" text-anchor="middle" font-size="11" font-weight="600" fill="#6B2742">Nelson-Oppen + CDCL(T)</text>
+  <text x="534.5" y="383" text-anchor="middle" font-size="9.8" fill="#5F5558">Domain Theory Oracles</text>
+  <rect x="680" y="215" width="94" height="58" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="727" y="239" text-anchor="middle" font-size="12.2" font-weight="700" fill="#2F2729">SoA Bridge</text>
+  <text x="727" y="258" text-anchor="middle" font-size="10.2" fill="#3A3234">Zero-GC IR</text>
+  <rect x="830" y="136" width="206" height="58" rx="8" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
+  <text x="933" y="160" text-anchor="middle" font-size="12.2" font-weight="700" fill="#8C3D18">DAEBuilder &amp; BLT</text>
+  <text x="933" y="179" text-anchor="middle" font-size="10.2" fill="#3A3234">Pantelides · Fold · Alias elim</text>
+  <rect x="830" y="206" width="206" height="72" rx="8" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
+  <text x="933" y="228" text-anchor="middle" font-size="12.2" font-weight="700" fill="#8C3D18">SUNDIALS, WebGPU &amp; HPC</text>
+  <text x="933" y="246" text-anchor="middle" font-size="10.2" fill="#3A3234">CVODE/IDA · wasm2c · CUDA/HIP</text>
+  <text x="933" y="262" text-anchor="middle" font-size="9.8" fill="#5F5558">Batched GPU · Slurm Workers</text>
+  <rect x="830" y="290" width="206" height="72" rx="8" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
+  <text x="933" y="312" text-anchor="middle" font-size="12.2" font-weight="700" fill="#8C3D18">B-Rep CAD, EDA &amp; CAM</text>
+  <text x="933" y="330" text-anchor="middle" font-size="10.2" fill="#3A3234">OpenCascade · GD&amp;T · DRC/LVS</text>
+  <text x="933" y="346" text-anchor="middle" font-size="9.8" fill="#5F5558">STA · CAPP · G-code Synthesis</text>
+  <rect x="830" y="374" width="206" height="58" rx="8" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
+  <text x="933" y="398" text-anchor="middle" font-size="12.2" font-weight="700" fill="#8C3D18">Cognitive SCADA &amp; Twin</text>
+  <text x="933" y="417" text-anchor="middle" font-size="10.2" fill="#3A3234">ISA-95 UNS · Safety Shield</text>
+  <rect x="1088" y="116" width="212" height="72" rx="8" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
+  <text x="1194" y="138" text-anchor="middle" font-size="12.2" font-weight="700" fill="#8C3D18">Hardware &amp; Compliance</text>
+  <text x="1194" y="156" text-anchor="middle" font-size="10.2" fill="#3A3234">FMI 2.0/3.0 · SSP · C99 HIL</text>
+  <text x="1194" y="172" text-anchor="middle" font-size="9.8" fill="#5F5558">DHF · SARIF · RSAW</text>
+  <rect x="1088" y="200" width="212" height="72" rx="8" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.35" />
+  <text x="1194" y="222" text-anchor="middle" font-size="12.2" font-weight="700" fill="#8C3D18">Physical AI &amp; RLVR</text>
+  <text x="1194" y="240" text-anchor="middle" font-size="10.2" fill="#3A3234">Verifiable RLVR · Zonotope</text>
+  <text x="1194" y="256" text-anchor="middle" font-size="9.8" fill="#5F5558">Croissant Shards · WebGPU SLMs</text>
+  <rect x="1088" y="284" width="212" height="72" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="1194" y="306" text-anchor="middle" font-size="12.2" font-weight="700" fill="#2F2729">Studio, Canvas &amp; WebXR</text>
+  <text x="1194" y="324" text-anchor="middle" font-size="10.2" fill="#3A3234">VS Code Web · Diagrams · Canvas</text>
+  <text x="1194" y="340" text-anchor="middle" font-size="9.8" fill="#5F5558">3D WebGL · WebXR · LSP</text>
+  <rect x="1088" y="368" width="212" height="72" rx="8" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.35" />
+  <text x="1194" y="390" text-anchor="middle" font-size="12.2" font-weight="700" fill="#2F2729">APIs, Federation &amp; Enclave</text>
+  <text x="1194" y="408" text-anchor="middle" font-size="10.2" fill="#3A3234">MCP · OSLC · GraphQL · Git</text>
+  <text x="1194" y="424" text-anchor="middle" font-size="9.8" fill="#5F5558">ActivityPub · Air-Gapped RBAC</text>
+  <path d="M 194.0 102.0 L 218.5 102.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <circle cx="218.5" cy="139" r="10" fill="#4A2B38" />
+  <text x="218.5" y="142.6" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">1</text>
+  <path d="M 194.0 154.0 L 218.5 154.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 194.0 206.0 L 218.5 206.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 194.0 258.0 L 218.5 258.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 194.0 310.0 L 218.5 310.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 194.0 362.0 L 218.5 362.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 194.0 414.0 L 218.5 414.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 194.0 466.0 L 218.5 466.0 L 218.5 176.0 L 243.0 176.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 440.0 205.0 L 440.0 214.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <circle cx="458" cy="209.5" r="10" fill="#4A2B38" />
+  <text x="458" y="213.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">2</text>
+  <path d="M 440.0 307.0 L 440.0 316.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <circle cx="458" cy="311.5" r="10" fill="#4A2B38" />
+  <text x="458" y="315.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">3</text>
+  <path d="M 634.0 262.0 L 655.5 262.0 L 655.5 244.0 L 677.0 244.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 774.0 244.0 L 800.5 244.0 L 800.5 165.0 L 827.0 165.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <circle cx="800.5" cy="204.5" r="10" fill="#4A2B38" />
+  <text x="800.5" y="208.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">4</text>
+  <path d="M 774.0 244.0 L 800.5 244.0 L 800.5 326.0 L 827.0 326.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 774.0 244.0 L 800.5 244.0 L 800.5 403.0 L 827.0 403.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <path d="M 933.0 194.0 L 933.0 203.0" fill="none" stroke="#C96A3B" stroke-width="1.65" marker-end="url(#arch-arr-output-light)" />
+  <path d="M 1036.0 165.0 L 1060.5 165.0 L 1060.5 152.0 L 1085.0 152.0" fill="none" stroke="#C96A3B" stroke-width="1.65" marker-end="url(#arch-arr-output-light)" />
+  <circle cx="1060.5" cy="158.5" r="10" fill="#4A2B38" />
+  <text x="1060.5" y="162.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">5</text>
+  <path d="M 1036.0 242.0 L 1060.5 242.0 L 1060.5 236.0 L 1085.0 236.0" fill="none" stroke="#C96A3B" stroke-width="1.65" marker-end="url(#arch-arr-output-light)" />
+  <circle cx="1060.5" cy="239" r="10" fill="#4A2B38" />
+  <text x="1060.5" y="242.6" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">6</text>
+  <path d="M 1036.0 326.0 L 1060.5 326.0 L 1060.5 320.0 L 1085.0 320.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <circle cx="1060.5" cy="323" r="10" fill="#4A2B38" />
+  <text x="1060.5" y="326.6" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">7</text>
+  <path d="M 1036.0 403.0 L 1085.0 404.0" fill="none" stroke="#8C3B5A" stroke-width="1.65" marker-end="url(#arch-arr-primary-light)" />
+  <circle cx="1060.5" cy="403.5" r="10" fill="#4A2B38" />
+  <text x="1060.5" y="407.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">8</text>
+  <path d="M 1300.0 236.0 L 1320.0 236.0 L 1320.0 546.0 L 440.0 546.0 L 440.0 412.0" fill="none" stroke="#6B5B63" stroke-width="1.65" stroke-dasharray="5,4" marker-end="url(#arch-arr-feedback-light)" />
+  <text x="880" y="538" text-anchor="middle" font-size="10" font-weight="600" fill="#5F5558">Counterexamples, zonotopes &amp; RLVR rewards (zero-copy)</text>
+  <line x1="99.25" y1="578" x2="129.25" y2="578" stroke="#8C3B5A" stroke-width="1.8" marker-end="url(#arch-arr-primary-light)" />
+  <text x="137.25" y="582" font-size="11" fill="#3A3234">IR / DAE flow</text>
+  <line x1="247.75" y1="578" x2="277.75" y2="578" stroke="#6B5B63" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arch-arr-feedback-light)" />
+  <text x="285.75" y="582" font-size="11" fill="#3A3234">Formal / RLVR feedback</text>
+  <line x1="454.75" y1="578" x2="484.75" y2="578" stroke="#C96A3B" stroke-width="1.8" marker-end="url(#arch-arr-output-light)" />
+  <text x="492.75" y="582" font-size="11" fill="#3A3234">Solver / hardware output</text>
+  <rect x="674.75" y="570" width="15" height="15" rx="3" fill="#F9E6EC" stroke="#9B4D6B" stroke-width="1.2" />
+  <text x="696.75" y="582" font-size="11" fill="#3A3234">Compiler &amp; Verification</text>
+  <rect x="870.25" y="570" width="15" height="15" rx="3" fill="#FDECE2" stroke="#C96A3B" stroke-width="1.2" />
+  <text x="892.25" y="582" font-size="11" fill="#3A3234">Execution &amp; Geometry Kernels</text>
+  <rect x="1098.25" y="570" width="15" height="15" rx="3" fill="#F5F0EE" stroke="#8A7F7D" stroke-width="1.2" />
+  <text x="1120.25" y="582" font-size="11" fill="#3A3234">Inputs &amp; Surfaces</text>
 </svg>

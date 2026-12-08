@@ -1,0 +1,189 @@
+{
+  "ariaLabel": "ModelScript Architecture Diagram showing WebAssembly GLR parsers, Salsa incremental query engine, OWL 2 ontology store, TGG sync and semantic theory coordinator, zero-GC SoA bridge, DAE/SUNDIALS/WebGPU/CAD execution kernels, hardware and Physical AI outputs, and zero-copy feedback loop",
+  "layout": {
+    "columnGap": 42,
+    "frameGap": 30,
+    "nodeGap": 12,
+    "padding": 16
+  },
+  "frames": [
+    {
+      "id": "kernel",
+      "title": "Polyglot Compilation, Ontology & Verification Kernel (WASM · Zero-GC)",
+      "icon": "chip",
+      "columns": [
+        {
+          "title": "Polyglot Engineering Formats",
+          "dashed": true,
+          "width": 152,
+          "nodes": [
+            { "id": "in_sysml", "title": "SysML v2 / ReqIF", "tone": "stone" },
+            { "id": "in_modelica", "title": "Modelica / Simulink", "tone": "stone" },
+            { "id": "in_cad", "title": "STEP / IFC / USD", "tone": "stone" },
+            { "id": "in_eda", "title": "KiCad / Verilog / SPICE", "tone": "stone" },
+            { "id": "in_power", "title": "PSCAD / PSS/E", "tone": "stone" },
+            { "id": "in_process", "title": "Aspen / RELAP5 / OLGA", "tone": "stone" },
+            { "id": "in_mbs", "title": "URDF / JSBSim / Adams", "tone": "stone" },
+            { "id": "in_code", "title": "SBML / C / Fortran", "tone": "stone" }
+          ]
+        },
+        {
+          "width": 388,
+          "nodes": [
+            {
+              "id": "parser",
+              "title": "WASM GLR Parsers & 64-bit Merkle CST",
+              "subtitle": "Incremental re-parse · Static domain linters",
+              "tone": "rose",
+              "icon": "bars"
+            },
+            {
+              "id": "salsa",
+              "title": "Salsa Query Engine, Stdlibs & Ontology Store",
+              "tone": "rose",
+              "children": [
+                { "title": "Salsa & Clean-Room Stdlibs", "subtitle": "Workspace Symbol Index" },
+                { "title": "OWL 2 / BFO Ontology", "subtitle": "SHACL · SWRL · SPARQL" }
+              ]
+            },
+            {
+              "id": "tgg",
+              "title": "TGG Sync & Semantic Theory Coordinator",
+              "tone": "rose",
+              "children": [
+                { "title": "Polyglot DPO TGGs", "subtitle": "Critical Pair Analysis" },
+                { "title": "Nelson-Oppen + CDCL(T)", "subtitle": "Domain Theory Oracles" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bridge",
+      "framed": false,
+      "columns": [
+        {
+          "width": 94,
+          "nodes": [
+            {
+              "id": "soa",
+              "title": "SoA Bridge",
+              "subtitle": "Zero-GC IR",
+              "tone": "stone"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "execution",
+      "title": "Execution Kernels, Hardware, Physical AI & Surfaces",
+      "icon": "chip",
+      "columns": [
+        {
+          "title": "Execution & Geometry Kernels",
+          "dashed": true,
+          "width": 206,
+          "nodes": [
+            {
+              "id": "dae",
+              "title": "DAEBuilder & BLT",
+              "subtitle": "Pantelides · Fold · Alias elim",
+              "tone": "peach"
+            },
+            {
+              "id": "solvers",
+              "title": "SUNDIALS, WebGPU & HPC",
+              "subtitle": "CVODE/IDA · wasm2c · CUDA/HIP",
+              "detail": "Batched GPU · Slurm Workers",
+              "tone": "peach"
+            },
+            {
+              "id": "cad",
+              "title": "B-Rep CAD, EDA & CAM",
+              "subtitle": "OpenCascade · GD&T · DRC/LVS",
+              "detail": "STA · CAPP · G-code Synthesis",
+              "tone": "peach"
+            },
+            {
+              "id": "twin",
+              "title": "Cognitive SCADA & Twin",
+              "subtitle": "ISA-95 UNS · Safety Shield",
+              "tone": "peach"
+            }
+          ]
+        },
+        {
+          "width": 212,
+          "nodes": [
+            {
+              "id": "hw",
+              "title": "Hardware & Compliance",
+              "subtitle": "FMI 2.0/3.0 · SSP · C99 HIL",
+              "detail": "DHF · SARIF · RSAW",
+              "tone": "peach"
+            },
+            {
+              "id": "rlvr",
+              "title": "Physical AI & RLVR",
+              "subtitle": "Verifiable RLVR · Zonotope",
+              "detail": "Croissant Shards · WebGPU SLMs",
+              "tone": "peach"
+            },
+            {
+              "id": "studio",
+              "title": "Studio, Canvas & WebXR",
+              "subtitle": "VS Code Web · Diagrams · Canvas",
+              "detail": "3D WebGL · WebXR · LSP",
+              "tone": "stone"
+            },
+            {
+              "id": "apis",
+              "title": "APIs, Federation & Enclave",
+              "subtitle": "MCP · OSLC · GraphQL · Git",
+              "detail": "ActivityPub · Air-Gapped RBAC",
+              "tone": "stone"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "in_sysml", "to": "parser", "kind": "primary", "step": 1 },
+    { "from": "in_modelica", "to": "parser", "kind": "primary" },
+    { "from": "in_cad", "to": "parser", "kind": "primary" },
+    { "from": "in_eda", "to": "parser", "kind": "primary" },
+    { "from": "in_power", "to": "parser", "kind": "primary" },
+    { "from": "in_process", "to": "parser", "kind": "primary" },
+    { "from": "in_mbs", "to": "parser", "kind": "primary" },
+    { "from": "in_code", "to": "parser", "kind": "primary" },
+    { "from": "parser", "to": "salsa", "kind": "primary", "step": 2 },
+    { "from": "salsa", "to": "tgg", "kind": "primary", "step": 3 },
+    { "from": "salsa", "to": "soa", "kind": "primary" },
+    { "from": "soa", "to": "dae", "kind": "primary", "step": 4 },
+    { "from": "soa", "to": "cad", "kind": "primary" },
+    { "from": "soa", "to": "twin", "kind": "primary" },
+    { "from": "dae", "to": "solvers", "kind": "output" },
+    { "from": "dae", "to": "hw", "kind": "output", "step": 5 },
+    { "from": "solvers", "to": "rlvr", "kind": "output", "step": 6 },
+    { "from": "cad", "to": "studio", "kind": "primary", "step": 7 },
+    { "from": "twin", "to": "apis", "kind": "primary", "step": 8 },
+    {
+      "from": "rlvr",
+      "to": "tgg",
+      "kind": "feedback",
+      "route": "bottom-loop",
+      "label": "Counterexamples, zonotopes & RLVR rewards (zero-copy)"
+    }
+  ],
+  "legend": [
+    { "type": "edge", "kind": "primary", "label": "IR / DAE flow" },
+    { "type": "edge", "kind": "feedback", "label": "Formal / RLVR feedback" },
+    { "type": "edge", "kind": "output", "label": "Solver / hardware output" },
+    { "type": "tone", "tone": "rose", "label": "Compiler & Verification" },
+    { "type": "tone", "tone": "peach", "label": "Execution & Geometry Kernels" },
+    { "type": "tone", "tone": "stone", "label": "Inputs & Surfaces" }
+  ]
+}
