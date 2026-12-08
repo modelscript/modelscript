@@ -24,7 +24,7 @@ concurrency:
 
 env:
   PREREQ_PROJECTS: "@modelscript/dsl,@modelscript/runtime,@modelscript/solve,@modelscript/simulate,@modelscript/cad,@modelscript/diagram,@modelscript/exchange,@modelscript/lsp,@modelscript/embed,@modelscript/ide-packager,@modelscript/webgpu-slm,@modelscript/csv,@modelscript/las,@modelscript/modelica,@modelscript/psse,@modelscript/mps,@modelscript/sparql,@modelscript/c,@modelscript/fortran,@modelscript/step,@modelscript/sysml2,@modelscript/simpack,@modelscript/adams,@modelscript/urdf,@modelscript/opendrive,@modelscript/openscenario,@modelscript/plcopen,@modelscript/hec-ras,@modelscript/can-dbc"
-  TOP_LEVEL_APPS: "@modelscript/cli,@modelscript/api,@modelscript/mcp,@modelscript/ide,@modelscript/web,@modelscript/docs"
+  TOP_LEVEL_APPS: "@modelscript/cli,@modelscript/api,@modelscript/ide,@modelscript/web,@modelscript/docs"
 
 jobs:
   changes:
@@ -143,6 +143,7 @@ jobs:
               export NX_BASE="${{ github.event.merge_group.base_sha }}"
             elif [ -n "${{ needs.build_prereqs.outputs.nx_base }}" ]; then
               export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
+              export NX_HEAD="HEAD"
             fi
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
@@ -160,6 +161,7 @@ jobs:
               export NX_BASE="${{ github.event.merge_group.base_sha }}"
             elif [ -n "${{ needs.build_prereqs.outputs.nx_base }}" ]; then
               export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
+              export NX_HEAD="HEAD"
             fi
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
@@ -297,6 +299,7 @@ jobs:
       - name: Run Sharded Package Build
         run: |
           export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
+          export NX_HEAD="HEAD"
           node scripts/ci/nx-coordinator.js "${{ needs.build_prereqs.outputs.build_mode }}" --target=build --shard=${{ matrix.shard }}/${{ needs.build_prereqs.outputs.build_shards_count }} --batch-languages --exclude="${{ needs.build_prereqs.outputs.build_excludes }}" --write-dirs=shard-dirs.txt
       - name: Package Built Shard Outputs
         run: |
@@ -379,6 +382,7 @@ jobs:
         id: shard-plan
         run: |
           export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
+          export NX_HEAD="HEAD"
           SHARD_OUT=$(node scripts/ci/test-coordinator.js "${{ needs.build_prereqs.outputs.test_mode }}" --no-build --split-heavy --shard=${{ matrix.shard }}/${{ needs.build_prereqs.outputs.test_shards_count }} --dry-run)
           echo "$SHARD_OUT"
           if echo "$SHARD_OUT" | grep -qE '"@modelscript/(modelica|lsp)"'; then
@@ -438,6 +442,7 @@ jobs:
       - name: Run Sharded Tests
         run: |
           export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
+          export NX_HEAD="HEAD"
           node scripts/ci/test-coordinator.js "${{ needs.build_prereqs.outputs.test_mode }}" --no-build --split-heavy --shard=${{ matrix.shard }}/${{ needs.build_prereqs.outputs.test_shards_count }}
       - name: Build & Test @modelscript/webgpu-slm
         if: format('{0}', matrix.shard) == needs.build_prereqs.outputs.test_shards_count && needs.build_prereqs.outputs.run_webgpu_slm == 'true'

@@ -539,8 +539,8 @@ export async function runCoordinator(argv = process.argv.slice(2)) {
       if (!affectedArgs.some((a) => a.startsWith("--base=")) && process.env.NX_BASE) {
         affectedArgs.push(`--base=${process.env.NX_BASE}`);
       }
-      if (!affectedArgs.some((a) => a.startsWith("--head=")) && process.env.NX_HEAD) {
-        affectedArgs.push(`--head=${process.env.NX_HEAD}`);
+      if (!affectedArgs.some((a) => a.startsWith("--head=")) && (process.env.NX_HEAD || process.env.CI === "true")) {
+        affectedArgs.push(`--head=${process.env.NX_HEAD || "HEAD"}`);
       }
       const showArgs = [
         nxBin,

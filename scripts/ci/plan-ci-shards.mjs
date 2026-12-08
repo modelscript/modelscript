@@ -68,8 +68,7 @@ function parseArgs(argv) {
     event: process.env.GITHUB_EVENT_NAME || "pull_request",
     base: process.env.NX_BASE || "",
     prereqs: "",
-    topLevelApps:
-      "@modelscript/cli,@modelscript/api,@modelscript/mcp,@modelscript/ide,@modelscript/web,@modelscript/docs",
+    topLevelApps: "@modelscript/cli,@modelscript/api,@modelscript/ide,@modelscript/web,@modelscript/docs",
     maxBuildShards: 4,
     maxTestShards: 12,
     githubOutput: process.env.GITHUB_OUTPUT || "",
