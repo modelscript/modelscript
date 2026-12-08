@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  parseModelScriptYaml,
+  redactManifestForAgent,
+  StlMonitor,
+  stringifyModelScriptYaml,
+  type ModelScriptManifest,
+} from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -8,15 +15,10 @@ import {
   detectAlgebraicLoopsStatic,
   interpolateTemplate,
   mutateDisconnectFeedback,
-  parseModelScriptYaml,
   projectAgentWorkspace,
-  redactManifestForAgent,
   RlvrSession,
   runPublishAntiHackCi,
   sampleProceduralParams,
-  StlMonitor,
-  stringifyModelScriptYaml,
-  type ModelScriptManifest,
   type RlvrGateExecutionContext,
 } from "../src/index.js";
 

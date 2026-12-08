@@ -88,7 +88,10 @@ export function computeSteadyStateInit(psseCase: PsseCase): PsseSteadyStateSolut
   let pfOk = false;
   if (psseCase.buses.size > 0 && psseCase.generators.length > 0) {
     try {
-      const pf = solvePowerFlow(psseCase, { enforceQLimits: false, maxIterations: 30, tolerance: 1e-8 });
+      let pf = solvePowerFlow(psseCase, { enforceQLimits: false, maxIterations: 30, tolerance: 1e-12 });
+      if (!pf.converged) {
+        pf = solvePowerFlow(psseCase, { enforceQLimits: false, maxIterations: 30, tolerance: 1e-8 });
+      }
       if (pf.converged) {
         pfOk = true;
         for (const b of pf.buses) {

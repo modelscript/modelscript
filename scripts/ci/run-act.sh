@@ -67,14 +67,78 @@ fi
 
 # 4. Default to .github/workflows/ci.yml if no workflow file is explicitly specified
 HAS_WORKFLOW=false
-for arg in "${ARGS[@]}"; do
-  if [[ "$arg" == "-W" ]] || [[ "$arg" == *"--workflows"* ]]; then
+WORKFLOW_PATH="${REPO_ROOT}/.github/workflows/ci.yml"
+for i in "${!ARGS[@]}"; do
+  arg="${ARGS[$i]}"
+  if [[ "$arg" == "-W" ]] || [[ "$arg" == "--workflows" ]]; then
     HAS_WORKFLOW=true
+    if [ -n "${ARGS[$((i + 1))]:-}" ] && [ -f "${ARGS[$((i + 1))]}" ]; then
+      WORKFLOW_PATH="${ARGS[$((i + 1))]}"
+    fi
+    break
+  elif [[ "$arg" == --workflows=* ]]; then
+    HAS_WORKFLOW=true
+    candidate="${arg#--workflows=}"
+    if [ -f "$candidate" ]; then
+      WORKFLOW_PATH="$candidate"
+    fi
     break
   fi
 done
 if [ "$HAS_WORKFLOW" = false ]; then
-  ACT_DEFAULT_OPTS+=("-W" "${REPO_ROOT}/.github/workflows/ci.yml")
+  ACT_DEFAULT_OPTS+=("-W" "$WORKFLOW_PATH")
+fi
+
+# 5. Compatibility shim for actions/upload-artifact@v7+ against act's local artifact server.
+# act <= 0.2.99 rejects CreateArtifactRequest.mime_type (proto field 6), so strip data.mime_type
+# in a local compat copy under .cache/act-compat/ without modifying the pinned workflow file.
+HAS_UPLOAD_LOCAL_REPO=false
+for arg in "${ARGS[@]}"; do
+  if [[ "$arg" == *"actions/upload-artifact"* ]]; then
+    HAS_UPLOAD_LOCAL_REPO=true
+    break
+  fi
+done
+
+if [ "$HAS_UPLOAD_LOCAL_REPO" = false ]; then
+  UPLOAD_REFS=()
+  if [ -f "$WORKFLOW_PATH" ]; then
+    mapfile -t UPLOAD_REFS < <(grep -oE 'actions/upload-artifact@[^[:space:]"'\''#]+' "$WORKFLOW_PATH" | sed 's/^actions\/upload-artifact@//' | sort -u)
+  fi
+  if [ ${#UPLOAD_REFS[@]} -eq 0 ]; then
+    UPLOAD_REFS=("cf430e030ddbb5b0abf93d22962f4752f3646cd9")
+  fi
+
+  ACT_ACTION_CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/act"
+  for UPLOAD_REF in "${UPLOAD_REFS[@]}"; do
+    COMPAT_DIR="${REPO_ROOT}/.cache/act-compat/actions-upload-artifact@${UPLOAD_REF}"
+    UPLOAD_JS="${COMPAT_DIR}/dist/upload/index.js"
+    if [ ! -f "$UPLOAD_JS" ]; then
+      mkdir -p "$COMPAT_DIR"
+      CACHE_SRC="${ACT_ACTION_CACHE}/actions-upload-artifact@${UPLOAD_REF}"
+      if [ -f "${CACHE_SRC}/dist/upload/index.js" ]; then
+        cp -a "${CACHE_SRC}/." "${COMPAT_DIR}/"
+      else
+        git -C "$COMPAT_DIR" init -q
+        git -C "$COMPAT_DIR" fetch -q --depth 1 https://github.com/actions/upload-artifact "$UPLOAD_REF"
+        git -C "$COMPAT_DIR" checkout -q FETCH_HEAD
+      fi
+    fi
+
+    if [ ! -f "$UPLOAD_JS" ]; then
+      echo -e "${RED}${BOLD}[ERROR]${NC} Failed to prepare actions/upload-artifact@${UPLOAD_REF} compat copy at ${COMPAT_DIR}." >&2
+      exit 1
+    fi
+
+    node -e 'const fs=require("fs"),p=process.argv[1];let s=fs.readFileSync(p,"utf8");let changed=false;if(!s.includes("delete data.mime_type")){const t="const data = artifact_CreateArtifactRequest.toJson(request, {\n            useProtoFieldName: true,\n            emitDefaultValues: false,\n        });";if(!s.includes(t)){console.error("CreateArtifactRequest.toJson pattern not found in "+p);process.exit(1);}s=s.replace(t,t+"\n        if (data && typeof data === \"object\") delete data.mime_type;");changed=true;}if(!s.includes("pair.indexOf(\"=\")")){const q="const [name, value] = pair.split(\"=\", 2);";if(!s.includes(q)){console.error("simpleParseQueryParams pattern not found in "+p);process.exit(1);}s=s.replace(q,"const eqIdx = pair.indexOf(\"=\"); const name = eqIdx === -1 ? pair : pair.slice(0, eqIdx); const value = eqIdx === -1 ? undefined : pair.slice(eqIdx + 1);");changed=true;}if(changed)fs.writeFileSync(p,s);' "$UPLOAD_JS"
+
+    if ! grep -q 'delete data.mime_type' "$UPLOAD_JS" || ! grep -q 'pair.indexOf("=")' "$UPLOAD_JS"; then
+      echo -e "${RED}${BOLD}[ERROR]${NC} Failed to verify act compatibility patches in ${UPLOAD_JS}." >&2
+      exit 1
+    fi
+
+    ACT_DEFAULT_OPTS+=("--local-repository" "actions/upload-artifact@${UPLOAD_REF}=${COMPAT_DIR}")
+  done
 fi
 
 FINAL_ARGS=("${ACT_DEFAULT_OPTS[@]}" "${ARGS[@]}")

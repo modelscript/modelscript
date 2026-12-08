@@ -71,11 +71,12 @@ jobs:
 
   lint:
     name: Lint & Manifest Checks
-    needs: [changes]
+    needs: [changes, build_prereqs, build_shards]
+    if: "!cancelled() && (needs.changes.outputs.docs_only == 'true' || (needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped')))"
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
-      NODE_OPTIONS: "--max-old-space-size=12288"
+      NODE_OPTIONS: "--max-old-space-size=7168"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,9 +84,10 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           nx-cache-prefix: "lint"
-          cache-wasm: "true"
+          cache-wasm: "false"
           cache-wasm-save: "false"
       - name: Restore Prerequisite Build Cache
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -96,11 +98,25 @@ jobs:
             languages/*/dist
             languages/*/src-gen
             languages/*/assets
-          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'packages/embed/src/**', 'packages/ide-packager/src/**', 'packages/webgpu-slm/src/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
-          restore-keys: |
-            ${{ runner.os }}-prereqs-
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
+      - name: Download Pre-built Package Shards
+        if: needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-shard-*
+          merge-multiple: true
+          path: built-shards
+      - name: Extract Pre-built Package Shards
+        if: needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
+        run: |
+          if [ -d built-shards ]; then
+            for f in built-shards/built-shard-*.tar; do
+              [ -f "$f" ] && tar -xf "$f"
+            done
+            rm -rf built-shards
+          fi
       - name: Calculate Affected Bounds
-        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        if: needs.changes.outputs.docs_only == 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
         with:
           error-on-no-successful-workflow: false
@@ -110,6 +126,7 @@ jobs:
       - name: Verify Zero-Egress Deployment Manifests
         run: npx tsx scripts/ops/verify-airgap-zero-egress.ts --json
       - name: Build DSL Templates
+        if: needs.changes.outputs.docs_only == 'true'
         run: pnpm --filter @modelscript/dsl run build:templates
       - name: Check Root TypeScript Config
         run: npx tsc --noEmit
@@ -118,32 +135,36 @@ jobs:
       - name: Run Lint
         run: |
           if [ "${{ inputs.full_sweep }}" = "true" ]; then
-            npx nx run-many -t lint --parallel=4
+            npx nx run-many -t lint --excludeTaskDependencies --parallel=2
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
               export NX_BASE="${{ github.event.pull_request.base.sha }}"
             elif [ "${{ github.event_name }}" = "merge_group" ]; then
               export NX_BASE="${{ github.event.merge_group.base_sha }}"
+            elif [ -n "${{ needs.build_prereqs.outputs.nx_base }}" ]; then
+              export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
             fi
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
             fi
-            npx nx affected -t lint --parallel=4
+            npx nx affected -t lint --base="$NX_BASE" --head=HEAD --excludeTaskDependencies --parallel=2
           fi
       - name: Run Typecheck
         run: |
           if [ "${{ inputs.full_sweep }}" = "true" ]; then
-            npx nx run-many -t typecheck --parallel=4
+            npx nx run-many -t typecheck --excludeTaskDependencies --parallel=4
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
               export NX_BASE="${{ github.event.pull_request.base.sha }}"
             elif [ "${{ github.event_name }}" = "merge_group" ]; then
               export NX_BASE="${{ github.event.merge_group.base_sha }}"
+            elif [ -n "${{ needs.build_prereqs.outputs.nx_base }}" ]; then
+              export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
             fi
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
             fi
-            npx nx affected -t typecheck --parallel=4
+            npx nx affected -t typecheck --base="$NX_BASE" --head=HEAD --excludeTaskDependencies --parallel=4
           fi
 
   build_prereqs:
@@ -370,6 +391,21 @@ jobs:
           else
             echo "needs_fmusim=false" >> "$GITHUB_OUTPUT"
           fi
+          if echo "$SHARD_OUT" | grep -q '"@modelscript/simulate"'; then
+            echo "needs_mujoco=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_mujoco=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache Custom MuJoCo WASM (modelscript/mujoco)
+        id: cache-test-mujoco-wasm
+        if: steps.shard-plan.outputs.needs_mujoco == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/docs/docs/public/wasm/mujoco
+          key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
+      - name: Build Custom MuJoCo WASM for Simulate Tests
+        if: steps.shard-plan.outputs.needs_mujoco == 'true' && steps.cache-test-mujoco-wasm.outputs.cache-hit != 'true'
+        run: pnpm run build:mujoco-wasm
       - name: Cache MSL
         id: cache-msl
         if: steps.shard-plan.outputs.needs_msl == 'true'
@@ -816,6 +852,32 @@ jobs:
             packages/mcp/dist
             dist/extension
           key: ${{ runner.os }}-apps-${{ github.sha }}
+      - name: Package Built Top-Level Apps
+        run: |
+          FILES=()
+          for dir in \
+            apps/cli/dist \
+            apps/api/dist \
+            apps/web/dist \
+            apps/ide/dist \
+            packages/mcp/dist \
+            apps/docs/docs/.vitepress/dist \
+            apps/docs/docs/public/wasm/mujoco; do
+            if [ -e "$dir" ]; then
+              FILES+=("$dir")
+            fi
+          done
+          if [ ${#FILES[@]} -gt 0 ]; then
+            tar -cf built-apps.tar "${FILES[@]}"
+          else
+            tar -cf built-apps.tar -T /dev/null
+          fi
+      - name: Upload Pre-built Top-Level Apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-apps
+          path: built-apps.tar
+          retention-days: 1
       - name: Package VS Code Extension
         if: needs.build_prereqs.outputs.ide_affected == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
         run: |
@@ -886,8 +948,8 @@ jobs:
 
   e2e_smoke:
     name: E2E & CLI Roundtrip Smoke Tests
-    needs: [changes, build_prereqs]
-    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    needs: [changes, build_prereqs, build_shards, build]
+    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') && needs.build.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -944,9 +1006,50 @@ jobs:
             languages/*/src-gen
             languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
-      - name: Build CLI, API, Editor & Embed Prerequisites
+      - name: Download Pre-built Package Shards
+        if: steps.check-e2e.outputs.run_e2e == 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-shard-*
+          merge-multiple: true
+          path: built-shards
+      - name: Extract Pre-built Package Shards
+        if: steps.check-e2e.outputs.run_e2e == 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
+        run: |
+          if [ -d built-shards ]; then
+            for f in built-shards/built-shard-*.tar; do
+              [ -f "$f" ] && tar -xf "$f"
+            done
+            rm -rf built-shards
+          fi
+      - name: Download Pre-built Top-Level Apps
         if: steps.check-e2e.outputs.run_e2e == 'true'
-        run: npx nx run-many -t build --projects=@modelscript/cli,@modelscript/api,@modelscript/editor,@modelscript/embed --parallel=4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built-apps
+          path: built-apps
+      - name: Extract Pre-built Top-Level Apps
+        if: steps.check-e2e.outputs.run_e2e == 'true'
+        run: |
+          if [ -f built-apps/built-apps.tar ]; then
+            tar -xf built-apps/built-apps.tar
+            rm -rf built-apps
+          fi
+      - name: Build Missing E2E Prerequisites
+        if: steps.check-e2e.outputs.run_e2e == 'true'
+        run: |
+          MISSING=()
+          [ -f apps/cli/dist/main.js ] || MISSING+=("@modelscript/cli")
+          [ -d apps/api/dist ] || MISSING+=("@modelscript/api")
+          [ -d packages/editor/dist ] || MISSING+=("@modelscript/editor")
+          [ -d packages/embed/dist ] || MISSING+=("@modelscript/embed")
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            PROJECTS=$(IFS=,; echo "${MISSING[*]}")
+            echo "Building missing E2E prerequisites: ${PROJECTS}"
+            npx nx run-many -t build --projects="${PROJECTS}" --parallel=4
+          else
+            echo "All E2E prerequisites restored from build artifacts."
+          fi
       - name: Run CLI Polyglot Publish/Install Roundtrip Smoke Test
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx tsx --test apps/cli/tests/polyglot-publish-install-roundtrip.test.ts
@@ -974,12 +1077,22 @@ jobs:
           key: ${{ runner.os }}-mujoco-wasm-${{ hashFiles('scripts/build/build-mujoco-wasm.ts') }}-feat-wasm-release-and-rollout
       - name: Build Missing Custom MuJoCo WASM for Docs E2E
         if: steps.check-e2e.outputs.run_e2e == 'true' && steps.cache-e2e-mujoco-wasm.outputs.cache-hit != 'true'
-        run: pnpm run build:mujoco-wasm
+        run: |
+          if [ ! -f apps/docs/docs/public/wasm/mujoco/mujoco.wasm ] || [ ! -f apps/docs/docs/public/wasm/mujoco/mujoco.js ]; then
+            pnpm run build:mujoco-wasm
+          else
+            echo "Using pre-built MuJoCo WASM from built-apps artifact."
+          fi
       - name: Build Docs Site for Physical AI E2E
         if: steps.check-e2e.outputs.run_e2e == 'true'
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
-        run: pnpm --filter @modelscript/docs run build
+        run: |
+          if [ ! -f apps/docs/docs/.vitepress/dist/index.html ]; then
+            pnpm --filter @modelscript/docs run build
+          else
+            echo "Using pre-built docs bundle from built-apps artifact."
+          fi
       - name: Run Chromium 6-DOF Physical AI Landing Sandbox E2E
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: pnpm --filter @modelscript/docs exec tsx --test tests/arm6dof-physical-ai-sandbox.test.ts
@@ -992,8 +1105,8 @@ jobs:
 
   rlvr_ci:
     name: RLVR Verification & SDK Suite
-    needs: [changes, build_prereqs]
-    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    needs: [changes, build_prereqs, build_shards, build]
+    if: "!cancelled() && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success' && (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') && needs.build.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -1020,7 +1133,7 @@ jobs:
             if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
               BASE_REF="HEAD~1"
             fi
-            RLVR_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(packages/rlvr-core/|packages/runtime/src/ml/rlvr-|python/rlvr-py/|packages/examples/rlvr-|packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel\.tsx$|apps/cli/src/commands/rlvr|apps/api/src/routes/rlvr\.ts$|apps/api/src/services/rlvr-publish-ci\.ts$|apps/web/src/pages/RlvrEnvsHubPage\.tsx$)' || true)
+            RLVR_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(packages/rlvr-core/|packages/ml/(src|tests)/rlvr-|python/rlvr-py/|packages/examples/rlvr-|packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel\.tsx$|apps/cli/src/commands/rlvr|apps/api/src/routes/rlvr\.ts$|apps/api/src/services/rlvr-publish-ci\.ts$|apps/web/src/pages/RlvrEnvsHubPage\.tsx$)' || true)
             if [ -n "$RLVR_CHANGED" ]; then
               echo "RLVR-relevant files changed: $RLVR_CHANGED"
               echo "run_rlvr=true" >> "$GITHUB_OUTPUT"
@@ -1054,14 +1167,56 @@ jobs:
             languages/*/src-gen
             languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
-      - name: Build Remaining RLVR Workspace Packages
+      - name: Download Pre-built Package Shards
+        if: steps.check-rlvr.outputs.run_rlvr == 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-shard-*
+          merge-multiple: true
+          path: built-shards
+      - name: Extract Pre-built Package Shards
+        if: steps.check-rlvr.outputs.run_rlvr == 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
+        run: |
+          if [ -d built-shards ]; then
+            for f in built-shards/built-shard-*.tar; do
+              [ -f "$f" ] && tar -xf "$f"
+            done
+            rm -rf built-shards
+          fi
+      - name: Download Pre-built Top-Level Apps
         if: steps.check-rlvr.outputs.run_rlvr == 'true'
-        run: npx nx run-many -t build --parallel=4 --projects=@modelscript/spice,@modelscript/acsl,@modelscript/editor,@modelscript/cli
-      - name: Run RLVR TypeScript Unit & Integration Tests (runtime, editor, cli, api)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built-apps
+          path: built-apps
+      - name: Extract Pre-built Top-Level Apps
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: |
+          if [ -f built-apps/built-apps.tar ]; then
+            tar -xf built-apps/built-apps.tar
+            rm -rf built-apps
+          fi
+      - name: Build Missing RLVR Workspace Packages
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: |
+          MISSING=()
+          [ -d packages/ml/dist ] || MISSING+=("@modelscript/ml")
+          [ -d languages/spice/dist ] || MISSING+=("@modelscript/spice")
+          [ -d languages/acsl/dist ] || MISSING+=("@modelscript/acsl")
+          [ -d packages/editor/dist ] || MISSING+=("@modelscript/editor")
+          [ -f apps/cli/dist/main.js ] || MISSING+=("@modelscript/cli")
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            PROJECTS=$(IFS=,; echo "${MISSING[*]}")
+            echo "Building missing RLVR prerequisites: ${PROJECTS}"
+            npx nx run-many -t build --parallel=4 --projects="${PROJECTS}"
+          else
+            echo "All RLVR prerequisites restored from build artifacts."
+          fi
+      - name: Run RLVR TypeScript Unit & Integration Tests (ml, editor, cli, api)
         if: steps.check-rlvr.outputs.run_rlvr == 'true'
         run: |
           set -euo pipefail
-          (cd packages/runtime && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)
+          (cd packages/ml && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)
           (cd packages/editor && node ../../scripts/ci/test-runner.js --tsconfig tsconfig.json tests/rlvr-*.test.ts)
           (cd apps/cli && node ../../scripts/ci/test-runner.js --timeout=120000 tests/rlvr-*.test.ts)
           (cd apps/api && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)

@@ -174,9 +174,27 @@ async function main(): Promise<void> {
     const installCmd = fs.existsSync(path.join(wasmDir, "package-lock.json")) ? ["ci"] : ["install"];
     run("npm", installCmd, wasmDir, env);
   }
+  const realTsc = path.join(wasmDir, "node_modules", ".bin", "tsc");
+  const shimBinDir = path.join(srcDir, ".tsc-shim-bin");
+  const emptyTypeRootsDir = path.join(srcDir, ".empty-type-roots");
+  fs.mkdirSync(shimBinDir, { recursive: true });
+  fs.mkdirSync(emptyTypeRootsDir, { recursive: true });
+  const tscShimPath = path.join(shimBinDir, "tsc");
+  fs.writeFileSync(
+    tscShimPath,
+    `#!/bin/sh\nexec ${JSON.stringify(realTsc)} --typeRoots ${JSON.stringify(emptyTypeRootsDir)} "$@"\n`,
+    { mode: 0o755 },
+  );
+  if (process.platform === "win32") {
+    fs.writeFileSync(
+      path.join(shimBinDir, "tsc.cmd"),
+      `@echo off\r\n"${realTsc}.cmd" --typeRoots "${emptyTypeRootsDir}" %*\r\n`,
+    );
+  }
+  const pathSep = process.platform === "win32" ? ";" : ":";
   env = {
     ...env,
-    PATH: `${path.join(wasmDir, "node_modules", ".bin")}:${env["PATH"] ?? ""}`,
+    PATH: `${shimBinDir}${pathSep}${path.join(wasmDir, "node_modules", ".bin")}${pathSep}${env["PATH"] ?? ""}`,
   };
   delete env["NODE_PATH"];
   delete env["INIT_CWD"];

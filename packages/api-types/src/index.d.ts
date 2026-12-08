@@ -12,15 +12,13 @@ export interface ApiSchemas {
     token: string;
     requires2FA?: boolean | undefined;
     challengeToken?: string | undefined;
-    user?:
-      | {
-          id?: number | string | undefined;
-          username?: string | undefined;
-          email?: string | undefined;
-          displayName?: string | undefined;
-          role?: string | undefined;
-        }
-      | undefined;
+    user?: {
+      id?: number | string | undefined;
+      username?: string | undefined;
+      email?: string | undefined;
+      displayName?: string | undefined;
+      role?: string | undefined;
+    } | undefined;
   };
   CreatePostRequest: {
     content?: string | undefined;
@@ -76,12 +74,10 @@ export interface ApiSchemas {
     modelSource?: string | undefined;
     libraryName?: string | undefined;
     libraryVersion?: string | undefined;
-    dependencies?:
-      | Array<{
-          name: string;
-          version: string;
-        }>
-      | undefined;
+    dependencies?: Array<{
+      name: string;
+      version: string;
+    }> | undefined;
     profile?: string | undefined;
   };
   TopupRequest: {
@@ -260,13 +256,11 @@ export interface ApiPaths {
           docsViews: number;
           postViewsTotal: number;
           packageDownloadsTotal: number;
-          trafficByClass?:
-            | {
-                human: number;
-                bot: number;
-                automated: number;
-              }
-            | undefined;
+          trafficByClass?: {
+            human: number;
+            bot: number;
+            automated: number;
+          } | undefined;
           daily: Array<{
             date: string;
             views: number;
@@ -276,26 +270,20 @@ export interface ApiPaths {
             webViews: number;
             docsViews: number;
           }>;
-          topReferrers?:
-            | Array<{
-                referrerHost: string;
-                views: number;
-              }>
-            | undefined;
-          clientErrors?:
-            | Array<{
-                errorName: string;
-                path: string;
-                occurrences: number;
-              }>
-            | undefined;
-          commonsActivity?:
-            | Array<{
-                metricKey: string;
-                dimension: string;
-                count: number;
-              }>
-            | undefined;
+          topReferrers?: Array<{
+            referrerHost: string;
+            views: number;
+          }> | undefined;
+          clientErrors?: Array<{
+            errorName: string;
+            path: string;
+            occurrences: number;
+          }> | undefined;
+          commonsActivity?: Array<{
+            metricKey: string;
+            dimension: string;
+            count: number;
+          }> | undefined;
           locationStats: Array<{
             country: string;
             views: number;
@@ -539,13 +527,11 @@ export interface ApiPaths {
             sha256: string;
           };
           restored: boolean;
-          restoreResult?:
-            | {
-                restoredFrom: string;
-                preRestoreBackup: string;
-                tablesRestored: number;
-              }
-            | undefined;
+          restoreResult?: {
+            restoredFrom: string;
+            preRestoreBackup: string;
+            tablesRestored: number;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -653,28 +639,22 @@ export interface ApiPaths {
     post: {
       body: {
         settings?: Record<string, unknown> | undefined;
-        federationDomains?:
-          | Array<{
-              domain: string;
-              tier?: "allow" | "silence" | "suspend" | undefined;
-              reason?: string | null | undefined;
-            }>
-          | undefined;
-        featureFlags?:
-          | Array<{
-              flag_key: string;
-              is_enabled: boolean;
-              allowed_roles?: string | undefined;
-              rollout_percentage?: number | undefined;
-            }>
-          | undefined;
-        quarantinedResources?:
-          | Array<{
-              resource_type: string;
-              resource_id: string;
-              reason: string;
-            }>
-          | undefined;
+        federationDomains?: Array<{
+          domain: string;
+          tier?: "allow" | "silence" | "suspend" | undefined;
+          reason?: string | null | undefined;
+        }> | undefined;
+        featureFlags?: Array<{
+          flag_key: string;
+          is_enabled: boolean;
+          allowed_roles?: string | undefined;
+          rollout_percentage?: number | undefined;
+        }> | undefined;
+        quarantinedResources?: Array<{
+          resource_type: string;
+          resource_id: string;
+          reason: string;
+        }> | undefined;
       };
       responses: {
         200: {
@@ -1099,60 +1079,48 @@ export interface ApiPaths {
               };
             };
             templateOverrides: {
-              verification?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              password_reset?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              invite?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              security_alert?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              social_notification?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              digest?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
+              verification?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              password_reset?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              invite?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              security_alert?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              social_notification?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              digest?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
             };
             lockedByEnv: Array<string>;
           };
@@ -1164,16 +1132,7 @@ export interface ApiPaths {
             html?: string | undefined;
             from?: string | undefined;
             replyTo?: string | undefined;
-            templateId?:
-              | "verification"
-              | "password_reset"
-              | "invite"
-              | "security_alert"
-              | "social_notification"
-              | "digest"
-              | "custom"
-              | "test"
-              | undefined;
+            templateId?: "verification" | "password_reset" | "invite" | "security_alert" | "social_notification" | "digest" | "custom" | "test" | undefined;
             timestamp: string;
             status: "sent" | "failed";
             driver: "console" | "smtp" | "sendgrid" | "resend";
@@ -1354,60 +1313,48 @@ export interface ApiPaths {
               };
             };
             templateOverrides: {
-              verification?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              password_reset?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              invite?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              security_alert?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              social_notification?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              digest?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
+              verification?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              password_reset?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              invite?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              security_alert?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              social_notification?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              digest?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
             };
             lockedByEnv: Array<string>;
           };
@@ -1584,60 +1531,48 @@ export interface ApiPaths {
               };
             };
             templateOverrides: {
-              verification?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              password_reset?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              invite?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              security_alert?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              social_notification?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
-              digest?:
-                | {
-                    subject?: string | undefined;
-                    heading?: string | undefined;
-                    body?: string | undefined;
-                    ctaLabel?: string | undefined;
-                    enabled?: boolean | undefined;
-                  }
-                | undefined;
+              verification?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              password_reset?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              invite?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              security_alert?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              social_notification?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
+              digest?: {
+                subject?: string | undefined;
+                heading?: string | undefined;
+                body?: string | undefined;
+                ctaLabel?: string | undefined;
+                enabled?: boolean | undefined;
+              } | undefined;
             };
             lockedByEnv: Array<string>;
           };
@@ -1682,16 +1617,7 @@ export interface ApiPaths {
             html?: string | undefined;
             from?: string | undefined;
             replyTo?: string | undefined;
-            templateId?:
-              | "verification"
-              | "password_reset"
-              | "invite"
-              | "security_alert"
-              | "social_notification"
-              | "digest"
-              | "custom"
-              | "test"
-              | undefined;
+            templateId?: "verification" | "password_reset" | "invite" | "security_alert" | "social_notification" | "digest" | "custom" | "test" | undefined;
             timestamp: string;
             status: "sent" | "failed";
             driver: "console" | "smtp" | "sendgrid" | "resend";
@@ -1723,16 +1649,7 @@ export interface ApiPaths {
             html?: string | undefined;
             from?: string | undefined;
             replyTo?: string | undefined;
-            templateId?:
-              | "verification"
-              | "password_reset"
-              | "invite"
-              | "security_alert"
-              | "social_notification"
-              | "digest"
-              | "custom"
-              | "test"
-              | undefined;
+            templateId?: "verification" | "password_reset" | "invite" | "security_alert" | "social_notification" | "digest" | "custom" | "test" | undefined;
             timestamp: string;
             status: "sent" | "failed";
             driver: "console" | "smtp" | "sendgrid" | "resend";
@@ -1749,29 +1666,24 @@ export interface ApiPaths {
     post: {
       body: {
         templateId: string;
-        templateOverride?:
-          | {
-              subject?: string | undefined;
-              heading?: string | undefined;
-              body?: string | undefined;
-              ctaLabel?: string | undefined;
-              enabled?: boolean | undefined;
-            }
-          | undefined;
-        themeOverride?:
-          | {
-              headerBgColor?: string | undefined;
-              accentColor?: string | undefined;
-              logoUrl?: string | undefined;
-              footerText?: string | undefined;
-            }
-          | undefined;
+        templateOverride?: {
+          subject?: string | undefined;
+          heading?: string | undefined;
+          body?: string | undefined;
+          ctaLabel?: string | undefined;
+          enabled?: boolean | undefined;
+        } | undefined;
+        themeOverride?: {
+          headerBgColor?: string | undefined;
+          accentColor?: string | undefined;
+          logoUrl?: string | undefined;
+          footerText?: string | undefined;
+        } | undefined;
         variables?: Record<string, string> | undefined;
       };
       responses: {
         200: {
-          templateId:
-            "verification" | "password_reset" | "invite" | "security_alert" | "social_notification" | "digest";
+          templateId: "verification" | "password_reset" | "invite" | "security_alert" | "social_notification" | "digest";
           subject: string;
           text: string;
           html: string;
@@ -1907,13 +1819,11 @@ export interface ApiPaths {
         format?: "csv" | "json" | undefined;
         content?: string | undefined;
         csv?: string | undefined;
-        domains?:
-          | Array<{
-              domain: string;
-              tier?: "allow" | "silence" | "suspend" | undefined;
-              reason?: string | null | undefined;
-            }>
-          | undefined;
+        domains?: Array<{
+          domain: string;
+          tier?: "allow" | "silence" | "suspend" | undefined;
+          reason?: string | null | undefined;
+        }> | undefined;
       };
       responses: {
         200: {
@@ -2162,22 +2072,20 @@ export interface ApiPaths {
       responses: {
         200: {
           success: boolean;
-          relay?:
-            | {
-                id: number;
-                inbox_url: string;
-                actor_url: string;
-                domain?: string | undefined;
-                state: "pending" | "accepted" | "rejected" | "paused";
-                follow_activity_id?: string | null | undefined;
-                last_received_at?: string | null | undefined;
-                last_error?: string | null | undefined;
-                forwarded_count: number;
-                received_count: number;
-                created_at: string;
-                updated_at: string;
-              }
-            | undefined;
+          relay?: {
+            id: number;
+            inbox_url: string;
+            actor_url: string;
+            domain?: string | undefined;
+            state: "pending" | "accepted" | "rejected" | "paused";
+            follow_activity_id?: string | null | undefined;
+            last_received_at?: string | null | undefined;
+            last_error?: string | null | undefined;
+            forwarded_count: number;
+            received_count: number;
+            created_at: string;
+            updated_at: string;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -2263,12 +2171,10 @@ export interface ApiPaths {
         context?: Array<string> | undefined;
         filter_action?: "warn" | "hide" | "drop" | undefined;
         filterAction?: "warn" | "hide" | "drop" | undefined;
-        keywords?:
-          | Array<{
-              keyword?: string | undefined;
-              whole_word?: boolean | undefined;
-            }>
-          | undefined;
+        keywords?: Array<{
+          keyword?: string | undefined;
+          whole_word?: boolean | undefined;
+        }> | undefined;
         expires_at?: string | null | undefined;
         expiresAt?: string | null | undefined;
       };
@@ -3968,39 +3874,37 @@ export interface ApiPaths {
       responses: {
         200: {
           token?: string | undefined;
-          user?:
-            | {
-                id: number;
-                username: string;
-                email: string;
-                account_type?: string | undefined;
-                role?: string | undefined;
-                avatar_url?: string | null | undefined;
-                banner_url?: string | null | undefined;
-                display_name?: string | null | undefined;
-                bio?: string | null | undefined;
-                location?: string | null | undefined;
-                website?: string | null | undefined;
-                email_verified?: number | undefined;
-                status?: string | undefined;
-                credit_balance?: number | undefined;
-                token_version?: number | undefined;
-                totp_enabled: boolean;
-                has_password: boolean;
-                actor_url?: string | null | undefined;
-                inbox_url?: string | null | undefined;
-                outbox_url?: string | null | undefined;
-                remote_domain?: string | null | undefined;
-                also_known_as?: string | null | undefined;
-                moved_to_actor_url?: string | null | undefined;
-                profile_fields?: string | null | undefined;
-                default_post_visibility?: string | undefined;
-                invites_remaining?: number | undefined;
-                backup_codes_remaining?: number | undefined;
-                require_admin_2fa_setup?: boolean | undefined;
-                branch_tip_oid?: string | null | undefined;
-              }
-            | undefined;
+          user?: {
+            id: number;
+            username: string;
+            email: string;
+            account_type?: string | undefined;
+            role?: string | undefined;
+            avatar_url?: string | null | undefined;
+            banner_url?: string | null | undefined;
+            display_name?: string | null | undefined;
+            bio?: string | null | undefined;
+            location?: string | null | undefined;
+            website?: string | null | undefined;
+            email_verified?: number | undefined;
+            status?: string | undefined;
+            credit_balance?: number | undefined;
+            token_version?: number | undefined;
+            totp_enabled: boolean;
+            has_password: boolean;
+            actor_url?: string | null | undefined;
+            inbox_url?: string | null | undefined;
+            outbox_url?: string | null | undefined;
+            remote_domain?: string | null | undefined;
+            also_known_as?: string | null | undefined;
+            moved_to_actor_url?: string | null | undefined;
+            profile_fields?: string | null | undefined;
+            default_post_visibility?: string | undefined;
+            invites_remaining?: number | undefined;
+            backup_codes_remaining?: number | undefined;
+            require_admin_2fa_setup?: boolean | undefined;
+            branch_tip_oid?: string | null | undefined;
+          } | undefined;
           requires2FA?: boolean | undefined;
           tempToken?: string | undefined;
           message?: string | undefined;
@@ -4430,22 +4334,20 @@ export interface ApiPaths {
           activeTier?: "free" | "pro" | "team" | "enterprise" | undefined;
           subscriptionStatus?: string | undefined;
           billingCycle?: "monthly" | "annual" | undefined;
-          profiles?:
-            | Array<{
-                id: string;
-                name: string;
-                description: string;
-                partition: string;
-                cpus: number;
-                memoryMb: number;
-                gpus?: number | undefined;
-                gpuType?: "a100" | "v100" | "t4" | "h100" | undefined;
-                tasksPerNode?: number | undefined;
-                nodes?: number | undefined;
-                costCreditsPerHour: number;
-                maxWallClockMinutes?: number | undefined;
-              }>
-            | undefined;
+          profiles?: Array<{
+            id: string;
+            name: string;
+            description: string;
+            partition: string;
+            cpus: number;
+            memoryMb: number;
+            gpus?: number | undefined;
+            gpuType?: "a100" | "v100" | "t4" | "h100" | undefined;
+            tasksPerNode?: number | undefined;
+            nodes?: number | undefined;
+            costCreditsPerHour: number;
+            maxWallClockMinutes?: number | undefined;
+          }> | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -4492,22 +4394,20 @@ export interface ApiPaths {
           activeTier?: "free" | "pro" | "team" | "enterprise" | undefined;
           subscriptionStatus?: string | undefined;
           billingCycle?: "monthly" | "annual" | undefined;
-          profiles?:
-            | Array<{
-                id: string;
-                name: string;
-                description: string;
-                partition: string;
-                cpus: number;
-                memoryMb: number;
-                gpus?: number | undefined;
-                gpuType?: "a100" | "v100" | "t4" | "h100" | undefined;
-                tasksPerNode?: number | undefined;
-                nodes?: number | undefined;
-                costCreditsPerHour: number;
-                maxWallClockMinutes?: number | undefined;
-              }>
-            | undefined;
+          profiles?: Array<{
+            id: string;
+            name: string;
+            description: string;
+            partition: string;
+            cpus: number;
+            memoryMb: number;
+            gpus?: number | undefined;
+            gpuType?: "a100" | "v100" | "t4" | "h100" | undefined;
+            tasksPerNode?: number | undefined;
+            nodes?: number | undefined;
+            costCreditsPerHour: number;
+            maxWallClockMinutes?: number | undefined;
+          }> | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -4580,14 +4480,11 @@ export interface ApiPaths {
           totalJobs: number;
           totalCpuSeconds: number;
           totalGpuSeconds: number;
-          profileUsage: Record<
-            string,
-            {
-              jobsCount: number;
-              costCredits: number;
-              cpuSeconds: number;
-            }
-          >;
+          profileUsage: Record<string, {
+            jobsCount: number;
+            costCredits: number;
+            cpuSeconds: number;
+          }>;
           recentTransactions: Array<{
             id: number;
             user_id: number;
@@ -4708,14 +4605,11 @@ export interface ApiPaths {
           totalJobs: number;
           totalCpuSeconds: number;
           totalGpuSeconds: number;
-          profileUsage: Record<
-            string,
-            {
-              jobsCount: number;
-              costCredits: number;
-              cpuSeconds: number;
-            }
-          >;
+          profileUsage: Record<string, {
+            jobsCount: number;
+            costCredits: number;
+            cpuSeconds: number;
+          }>;
           recentTransactions: Array<{
             id: number;
             user_id: number;
@@ -4883,26 +4777,20 @@ export interface ApiPaths {
       body: {
         solver?: string | undefined;
         title?: string | undefined;
-        deck?:
-          | {
-              content?: string | undefined;
-              casHash?: string | undefined;
-              format?: string | undefined;
-            }
-          | undefined;
-        geometry?:
-          | {
-              casHash?: string | undefined;
-            }
-          | undefined;
-        options?:
-          | {
-              profile?: string | undefined;
-              cores?: number | undefined;
-              timeoutSeconds?: number | undefined;
-              runner?: string | undefined;
-            }
-          | undefined;
+        deck?: {
+          content?: string | undefined;
+          casHash?: string | undefined;
+          format?: string | undefined;
+        } | undefined;
+        geometry?: {
+          casHash?: string | undefined;
+        } | undefined;
+        options?: {
+          profile?: string | undefined;
+          cores?: number | undefined;
+          timeoutSeconds?: number | undefined;
+          runner?: string | undefined;
+        } | undefined;
       };
       responses: {
         200: {
@@ -5126,29 +5014,23 @@ export interface ApiPaths {
         solver?: string | undefined;
         templateDeck?: string | undefined;
         deckFormat?: "inp" | "cfg" | undefined;
-        geometry?:
-          | {
-              casHash?: string | undefined;
-              filename?: string | undefined;
-            }
-          | undefined;
-        sampling?:
-          | {
-              strategy?: "lhs" | "sobol" | "grid" | "random" | undefined;
-              sampleCount?: number | undefined;
-              concurrency?: number | undefined;
-              parameters?: Array<Record<string, unknown>> | undefined;
-            }
-          | undefined;
-        options?:
-          | {
-              cores?: number | undefined;
-              timeoutSeconds?: number | undefined;
-              runner?: "auto" | "docker" | "host" | "fallback" | undefined;
-              profile?: string | undefined;
-              sharded?: boolean | undefined;
-            }
-          | undefined;
+        geometry?: {
+          casHash?: string | undefined;
+          filename?: string | undefined;
+        } | undefined;
+        sampling?: {
+          strategy?: "lhs" | "sobol" | "grid" | "random" | undefined;
+          sampleCount?: number | undefined;
+          concurrency?: number | undefined;
+          parameters?: Array<Record<string, unknown>> | undefined;
+        } | undefined;
+        options?: {
+          cores?: number | undefined;
+          timeoutSeconds?: number | undefined;
+          runner?: "auto" | "docker" | "host" | "fallback" | undefined;
+          profile?: string | undefined;
+          sharded?: boolean | undefined;
+        } | undefined;
       };
       responses: {
         200: {
@@ -5198,31 +5080,23 @@ export interface ApiPaths {
         templateId?: string | undefined;
         title?: string | undefined;
         workspaceBundleHash?: string | undefined;
-        files?:
-          | Array<{
-              path: string;
-              content: string;
-            }>
-          | undefined;
-        sampling?:
-          | {
-              strategy?: "lhs" | "sobol" | "grid" | "random" | undefined;
-              sampleCount?: number | undefined;
-              concurrency?: number | undefined;
-              parameters?: Array<Record<string, unknown>> | undefined;
-            }
-          | undefined;
-        sharding?:
-          | {
-              shardSize?: number | undefined;
-              maxParallelShards?: number | undefined;
-            }
-          | undefined;
-        options?:
-          | {
-              profile?: string | undefined;
-            }
-          | undefined;
+        files?: Array<{
+          path: string;
+          content: string;
+        }> | undefined;
+        sampling?: {
+          strategy?: "lhs" | "sobol" | "grid" | "random" | undefined;
+          sampleCount?: number | undefined;
+          concurrency?: number | undefined;
+          parameters?: Array<Record<string, unknown>> | undefined;
+        } | undefined;
+        sharding?: {
+          shardSize?: number | undefined;
+          maxParallelShards?: number | undefined;
+        } | undefined;
+        options?: {
+          profile?: string | undefined;
+        } | undefined;
       };
       responses: {
         200: {
@@ -5255,22 +5129,16 @@ export interface ApiPaths {
         maxParallelShards?: number | undefined;
         profile?: string | undefined;
         profileId?: string | undefined;
-        sampling?:
-          | {
-              sampleCount?: number | undefined;
-            }
-          | undefined;
-        sharding?:
-          | {
-              shardSize?: number | undefined;
-              maxParallelShards?: number | undefined;
-            }
-          | undefined;
-        options?:
-          | {
-              profile?: string | undefined;
-            }
-          | undefined;
+        sampling?: {
+          sampleCount?: number | undefined;
+        } | undefined;
+        sharding?: {
+          shardSize?: number | undefined;
+          maxParallelShards?: number | undefined;
+        } | undefined;
+        options?: {
+          profile?: string | undefined;
+        } | undefined;
       };
       responses: {
         200: {
@@ -5587,8 +5455,7 @@ export interface ApiPaths {
   "/api/v1/cloud/dispatch": {
     post: {
       body: {
-        domain?:
-          "modelica" | "cfd" | "fea" | "monte-carlo" | "physics" | "polyglot" | "pscad" | "ifc" | "biochem" | undefined;
+        domain?: "modelica" | "cfd" | "fea" | "monte-carlo" | "physics" | "polyglot" | "pscad" | "ifc" | "biochem" | undefined;
         name?: string | undefined;
         modelName?: string | undefined;
         engine?: "modelscript" | "omc" | undefined;
@@ -5596,37 +5463,29 @@ export interface ApiPaths {
         sourceContent?: string | undefined;
         libraryName?: string | undefined;
         libraryVersion?: string | undefined;
-        dependencies?:
-          | Array<{
-              name: string;
-              version: string;
-            }>
-          | undefined;
-        deck?:
-          | {
-              content: string;
-              format: "cfg" | "inp";
-            }
-          | undefined;
+        dependencies?: Array<{
+          name: string;
+          version: string;
+        }> | undefined;
+        deck?: {
+          content: string;
+          format: "cfg" | "inp";
+        } | undefined;
         geometryPath?: string | undefined;
         geometryHash?: string | undefined;
         config?: Record<string, unknown> | undefined;
-        experiment?:
-          | {
-              startTime?: number | undefined;
-              stopTime?: number | undefined;
-              interval?: number | undefined;
-              numberOfIntervals?: number | undefined;
-              tolerance?: number | undefined;
-            }
-          | undefined;
+        experiment?: {
+          startTime?: number | undefined;
+          stopTime?: number | undefined;
+          interval?: number | undefined;
+          numberOfIntervals?: number | undefined;
+          tolerance?: number | undefined;
+        } | undefined;
         parameters?: Record<string, unknown> | undefined;
-        monteCarlo?:
-          | {
-              samples: number;
-              seed?: number | undefined;
-            }
-          | undefined;
+        monteCarlo?: {
+          samples: number;
+          seed?: number | undefined;
+        } | undefined;
       };
       responses: {
         202: {
@@ -5634,21 +5493,19 @@ export interface ApiPaths {
           dbJobId: number | null;
           status: string;
           profile: string;
-          lockfile?:
-            | {
-                $schema: string;
-                lockfileVersion: number;
-                name: string;
-                version: string;
-                generatedAt: string;
-                rootIntegrity: string;
-                lockfileIntegrity: string;
-                compiler: {
-                  engine: string;
-                  version: string;
-                };
-              }
-            | undefined;
+          lockfile?: {
+            $schema: string;
+            lockfileVersion: number;
+            name: string;
+            version: string;
+            generatedAt: string;
+            rootIntegrity: string;
+            lockfileIntegrity: string;
+            compiler: {
+              engine: string;
+              version: string;
+            };
+          } | undefined;
           streamUrl: string;
           message: string;
         };
@@ -5687,8 +5544,7 @@ export interface ApiPaths {
     };
     post: {
       body: {
-        domain?:
-          "modelica" | "cfd" | "fea" | "monte-carlo" | "physics" | "polyglot" | "pscad" | "ifc" | "biochem" | undefined;
+        domain?: "modelica" | "cfd" | "fea" | "monte-carlo" | "physics" | "polyglot" | "pscad" | "ifc" | "biochem" | undefined;
         name?: string | undefined;
         modelName?: string | undefined;
         engine?: "modelscript" | "omc" | undefined;
@@ -5696,37 +5552,29 @@ export interface ApiPaths {
         sourceContent?: string | undefined;
         libraryName?: string | undefined;
         libraryVersion?: string | undefined;
-        dependencies?:
-          | Array<{
-              name: string;
-              version: string;
-            }>
-          | undefined;
-        deck?:
-          | {
-              content: string;
-              format: "cfg" | "inp";
-            }
-          | undefined;
+        dependencies?: Array<{
+          name: string;
+          version: string;
+        }> | undefined;
+        deck?: {
+          content: string;
+          format: "cfg" | "inp";
+        } | undefined;
         geometryPath?: string | undefined;
         geometryHash?: string | undefined;
         config?: Record<string, unknown> | undefined;
-        experiment?:
-          | {
-              startTime?: number | undefined;
-              stopTime?: number | undefined;
-              interval?: number | undefined;
-              numberOfIntervals?: number | undefined;
-              tolerance?: number | undefined;
-            }
-          | undefined;
+        experiment?: {
+          startTime?: number | undefined;
+          stopTime?: number | undefined;
+          interval?: number | undefined;
+          numberOfIntervals?: number | undefined;
+          tolerance?: number | undefined;
+        } | undefined;
         parameters?: Record<string, unknown> | undefined;
-        monteCarlo?:
-          | {
-              samples: number;
-              seed?: number | undefined;
-            }
-          | undefined;
+        monteCarlo?: {
+          samples: number;
+          seed?: number | undefined;
+        } | undefined;
       };
       responses: {
         202: {
@@ -5734,21 +5582,19 @@ export interface ApiPaths {
           dbJobId: number | null;
           status: string;
           profile: string;
-          lockfile?:
-            | {
-                $schema: string;
-                lockfileVersion: number;
-                name: string;
-                version: string;
-                generatedAt: string;
-                rootIntegrity: string;
-                lockfileIntegrity: string;
-                compiler: {
-                  engine: string;
-                  version: string;
-                };
-              }
-            | undefined;
+          lockfile?: {
+            $schema: string;
+            lockfileVersion: number;
+            name: string;
+            version: string;
+            generatedAt: string;
+            rootIntegrity: string;
+            lockfileIntegrity: string;
+            compiler: {
+              engine: string;
+              version: string;
+            };
+          } | undefined;
           streamUrl: string;
           message: string;
         };
@@ -5772,35 +5618,31 @@ export interface ApiPaths {
           elapsedSeconds: number;
           startTime: number;
           endTime?: number | undefined;
-          usage?:
-            | {
-                wallClockSeconds: number;
-                cpuCoreSeconds: number;
-                peakMemoryMb: number;
-                gpuSeconds?: number | undefined;
-                costCredits: number;
-                nativeJobId?: string | undefined;
-                exitCode?: number | undefined;
-                suspiciousActivity?: string | undefined;
-                networkIsolationEnforced?: boolean | undefined;
-                sandboxRuntime?: string | undefined;
-              }
-            | undefined;
-          lockfile?:
-            | {
-                $schema: string;
-                lockfileVersion: number;
-                name: string;
-                version: string;
-                generatedAt: string;
-                rootIntegrity: string;
-                lockfileIntegrity: string;
-                compiler: {
-                  engine: string;
-                  version: string;
-                };
-              }
-            | undefined;
+          usage?: {
+            wallClockSeconds: number;
+            cpuCoreSeconds: number;
+            peakMemoryMb: number;
+            gpuSeconds?: number | undefined;
+            costCredits: number;
+            nativeJobId?: string | undefined;
+            exitCode?: number | undefined;
+            suspiciousActivity?: string | undefined;
+            networkIsolationEnforced?: boolean | undefined;
+            sandboxRuntime?: string | undefined;
+          } | undefined;
+          lockfile?: {
+            $schema: string;
+            lockfileVersion: number;
+            name: string;
+            version: string;
+            generatedAt: string;
+            rootIntegrity: string;
+            lockfileIntegrity: string;
+            compiler: {
+              engine: string;
+              version: string;
+            };
+          } | undefined;
           error?: string | undefined;
           hasResult: boolean;
         };
@@ -7309,8 +7151,7 @@ export interface ApiPaths {
     };
     post: {
       body: {
-        domain?:
-          "modelica" | "cfd" | "fea" | "monte-carlo" | "physics" | "polyglot" | "pscad" | "ifc" | "biochem" | undefined;
+        domain?: "modelica" | "cfd" | "fea" | "monte-carlo" | "physics" | "polyglot" | "pscad" | "ifc" | "biochem" | undefined;
         name?: string | undefined;
         modelName?: string | undefined;
         engine?: "modelscript" | "omc" | undefined;
@@ -7318,37 +7159,29 @@ export interface ApiPaths {
         sourceContent?: string | undefined;
         libraryName?: string | undefined;
         libraryVersion?: string | undefined;
-        dependencies?:
-          | Array<{
-              name: string;
-              version: string;
-            }>
-          | undefined;
-        deck?:
-          | {
-              content: string;
-              format: "cfg" | "inp";
-            }
-          | undefined;
+        dependencies?: Array<{
+          name: string;
+          version: string;
+        }> | undefined;
+        deck?: {
+          content: string;
+          format: "cfg" | "inp";
+        } | undefined;
         geometryPath?: string | undefined;
         geometryHash?: string | undefined;
         config?: Record<string, unknown> | undefined;
-        experiment?:
-          | {
-              startTime?: number | undefined;
-              stopTime?: number | undefined;
-              interval?: number | undefined;
-              numberOfIntervals?: number | undefined;
-              tolerance?: number | undefined;
-            }
-          | undefined;
+        experiment?: {
+          startTime?: number | undefined;
+          stopTime?: number | undefined;
+          interval?: number | undefined;
+          numberOfIntervals?: number | undefined;
+          tolerance?: number | undefined;
+        } | undefined;
         parameters?: Record<string, unknown> | undefined;
-        monteCarlo?:
-          | {
-              samples: number;
-              seed?: number | undefined;
-            }
-          | undefined;
+        monteCarlo?: {
+          samples: number;
+          seed?: number | undefined;
+        } | undefined;
       };
       responses: {
         202: {
@@ -7356,21 +7189,19 @@ export interface ApiPaths {
           dbJobId: number | null;
           status: string;
           profile: string;
-          lockfile?:
-            | {
-                $schema: string;
-                lockfileVersion: number;
-                name: string;
-                version: string;
-                generatedAt: string;
-                rootIntegrity: string;
-                lockfileIntegrity: string;
-                compiler: {
-                  engine: string;
-                  version: string;
-                };
-              }
-            | undefined;
+          lockfile?: {
+            $schema: string;
+            lockfileVersion: number;
+            name: string;
+            version: string;
+            generatedAt: string;
+            rootIntegrity: string;
+            lockfileIntegrity: string;
+            compiler: {
+              engine: string;
+              version: string;
+            };
+          } | undefined;
           streamUrl: string;
           message: string;
         };
@@ -7394,35 +7225,31 @@ export interface ApiPaths {
           elapsedSeconds: number;
           startTime: number;
           endTime?: number | undefined;
-          usage?:
-            | {
-                wallClockSeconds: number;
-                cpuCoreSeconds: number;
-                peakMemoryMb: number;
-                gpuSeconds?: number | undefined;
-                costCredits: number;
-                nativeJobId?: string | undefined;
-                exitCode?: number | undefined;
-                suspiciousActivity?: string | undefined;
-                networkIsolationEnforced?: boolean | undefined;
-                sandboxRuntime?: string | undefined;
-              }
-            | undefined;
-          lockfile?:
-            | {
-                $schema: string;
-                lockfileVersion: number;
-                name: string;
-                version: string;
-                generatedAt: string;
-                rootIntegrity: string;
-                lockfileIntegrity: string;
-                compiler: {
-                  engine: string;
-                  version: string;
-                };
-              }
-            | undefined;
+          usage?: {
+            wallClockSeconds: number;
+            cpuCoreSeconds: number;
+            peakMemoryMb: number;
+            gpuSeconds?: number | undefined;
+            costCredits: number;
+            nativeJobId?: string | undefined;
+            exitCode?: number | undefined;
+            suspiciousActivity?: string | undefined;
+            networkIsolationEnforced?: boolean | undefined;
+            sandboxRuntime?: string | undefined;
+          } | undefined;
+          lockfile?: {
+            $schema: string;
+            lockfileVersion: number;
+            name: string;
+            version: string;
+            generatedAt: string;
+            rootIntegrity: string;
+            lockfileIntegrity: string;
+            compiler: {
+              engine: string;
+              version: string;
+            };
+          } | undefined;
           error?: string | undefined;
           hasResult: boolean;
         };
@@ -7815,19 +7642,17 @@ export interface ApiPaths {
       responses: {
         201: {
           id: number;
-          instance?:
-            | {
-                id: number;
-                serial_number: string;
-                package_id: number;
-                package_name: string;
-                version: string;
-                commit_sha: string | null;
-                variant: string | null;
-                birth_data: string | null;
-                created_at: string;
-              }
-            | undefined;
+          instance?: {
+            id: number;
+            serial_number: string;
+            package_id: number;
+            package_name: string;
+            version: string;
+            commit_sha: string | null;
+            variant: string | null;
+            birth_data: string | null;
+            created_at: string;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -8439,21 +8264,19 @@ export interface ApiPaths {
             isYanked: boolean;
             language: string;
             domains: Array<string>;
-            manufacturing?:
-              | {
-                  kind: string;
-                  taxonomy?: Array<string> | undefined;
-                  provides?: Array<string> | undefined;
-                  targets?: Array<string> | undefined;
-                  certified?: boolean | undefined;
-                  toleranceMinMm?: number | undefined;
-                  roughnessMinUm?: number | undefined;
-                  maxPowerKw?: number | undefined;
-                  maxTempK?: number | undefined;
-                  maxSpindleRpm?: number | undefined;
-                  qualifiedMaterials?: Array<string> | undefined;
-                }
-              | undefined;
+            manufacturing?: {
+              kind: string;
+              taxonomy?: Array<string> | undefined;
+              provides?: Array<string> | undefined;
+              targets?: Array<string> | undefined;
+              certified?: boolean | undefined;
+              toleranceMinMm?: number | undefined;
+              roughnessMinUm?: number | undefined;
+              maxPowerKw?: number | undefined;
+              maxTempK?: number | undefined;
+              maxSpindleRpm?: number | undefined;
+              qualifiedMaterials?: Array<string> | undefined;
+            } | undefined;
             jobStatus: {
               status: "pending" | "processing" | "completed" | "failed";
               classesProcessed?: number | undefined;
@@ -8786,12 +8609,10 @@ export interface ApiPaths {
           size: number;
           sha256?: string | undefined;
           fileCount?: number | undefined;
-          files?:
-            | Array<{
-                path: string;
-                size: number;
-              }>
-            | undefined;
+          files?: Array<{
+            path: string;
+            size: number;
+          }> | undefined;
           homepage?: string | undefined;
           contentHash?: string | undefined;
           signature?: string | undefined;
@@ -9113,13 +8934,11 @@ export interface ApiPaths {
           version: string;
           primaryFile?: string | undefined;
           files: Record<string, string>;
-          tree?:
-            | Array<{
-                path: string;
-                rawPath: string;
-                size: number;
-              }>
-            | undefined;
+          tree?: Array<{
+            path: string;
+            rawPath: string;
+            size: number;
+          }> | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -9329,20 +9148,18 @@ export interface ApiPaths {
           profile?: string | undefined;
           retried?: boolean | undefined;
           degraded?: boolean | undefined;
-          usage?:
-            | {
-                wallClockSeconds: number;
-                cpuCoreSeconds: number;
-                peakMemoryMb: number;
-                gpuSeconds?: number | undefined;
-                costCredits: number;
-                nativeJobId?: string | undefined;
-                exitCode?: number | undefined;
-                suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
-                networkIsolationEnforced?: boolean | undefined;
-                sandboxRuntime?: string | undefined;
-              }
-            | undefined;
+          usage?: {
+            wallClockSeconds: number;
+            cpuCoreSeconds: number;
+            peakMemoryMb: number;
+            gpuSeconds?: number | undefined;
+            costCredits: number;
+            nativeJobId?: string | undefined;
+            exitCode?: number | undefined;
+            suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
+            networkIsolationEnforced?: boolean | undefined;
+            sandboxRuntime?: string | undefined;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -9664,12 +9481,10 @@ export interface ApiPaths {
           size: number;
           sha256?: string | undefined;
           fileCount?: number | undefined;
-          files?:
-            | Array<{
-                path: string;
-                size: number;
-              }>
-            | undefined;
+          files?: Array<{
+            path: string;
+            size: number;
+          }> | undefined;
           homepage?: string | undefined;
           contentHash?: string | undefined;
           signature?: string | undefined;
@@ -10001,13 +9816,11 @@ export interface ApiPaths {
           version: string;
           primaryFile?: string | undefined;
           files: Record<string, string>;
-          tree?:
-            | Array<{
-                path: string;
-                rawPath: string;
-                size: number;
-              }>
-            | undefined;
+          tree?: Array<{
+            path: string;
+            rawPath: string;
+            size: number;
+          }> | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -10227,20 +10040,18 @@ export interface ApiPaths {
           profile?: string | undefined;
           retried?: boolean | undefined;
           degraded?: boolean | undefined;
-          usage?:
-            | {
-                wallClockSeconds: number;
-                cpuCoreSeconds: number;
-                peakMemoryMb: number;
-                gpuSeconds?: number | undefined;
-                costCredits: number;
-                nativeJobId?: string | undefined;
-                exitCode?: number | undefined;
-                suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
-                networkIsolationEnforced?: boolean | undefined;
-                sandboxRuntime?: string | undefined;
-              }
-            | undefined;
+          usage?: {
+            wallClockSeconds: number;
+            cpuCoreSeconds: number;
+            peakMemoryMb: number;
+            gpuSeconds?: number | undefined;
+            costCredits: number;
+            nativeJobId?: string | undefined;
+            exitCode?: number | undefined;
+            suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
+            networkIsolationEnforced?: boolean | undefined;
+            sandboxRuntime?: string | undefined;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -10448,22 +10259,19 @@ export interface ApiPaths {
             spaceId?: string | null | undefined;
             originNode?: string | undefined;
             signerPubkey?: string | undefined;
-            memoryContract?:
-              | {
-                  embedderId: string;
-                  embedderHash: string;
-                  dimension: number;
-                  quantization: "int8-diskann" | "pq-diskann" | "fp16-diskann";
-                  sourcePackages: Array<{
-                    originNode: string;
-                    packageName: string;
-                    version: string;
-                    signerPubkey: string;
-                    gitSha?: string | undefined;
-                  }>;
-                }
-              | null
-              | undefined;
+            memoryContract?: {
+              embedderId: string;
+              embedderHash: string;
+              dimension: number;
+              quantization: "int8-diskann" | "pq-diskann" | "fp16-diskann";
+              sourcePackages: Array<{
+                originNode: string;
+                packageName: string;
+                version: string;
+                signerPubkey: string;
+                gitSha?: string | undefined;
+              }>;
+            } | null | undefined;
             provenance: Record<string, unknown>;
             downloadUrl: string;
             createdAt: string;
@@ -10610,15 +10418,13 @@ export interface ApiPaths {
         embedderHash?: string | undefined;
         textQuery?: string | undefined;
         packagePins?: Record<string, string> | undefined;
-        memoryPins?:
-          | Array<{
-              originNode: string;
-              packageName: string;
-              version: string;
-              signerPubkey: string;
-              gitSha?: string | undefined;
-            }>
-          | undefined;
+        memoryPins?: Array<{
+          originNode: string;
+          packageName: string;
+          version: string;
+          signerPubkey: string;
+          gitSha?: string | undefined;
+        }> | undefined;
         dialects?: Array<string> | undefined;
         includeSocialPosts?: boolean | undefined;
         topK?: number | undefined;
@@ -10642,25 +10448,23 @@ export interface ApiPaths {
             formalVerified: boolean;
             symbolTags: Array<string>;
           }>;
-          shardCompatibility?:
-            | {
-                compatibleShards: Array<{
-                  shardId: string;
-                  packageName: string;
-                  version: string;
-                  originNode: string;
-                  embedderId: string;
-                }>;
-                incompatibleShards: Array<{
-                  shardId: string;
-                  packageName: string;
-                  version: string;
-                  originNode: string;
-                  signerPubkey: string;
-                  reasons: Array<string>;
-                }>;
-              }
-            | undefined;
+          shardCompatibility?: {
+            compatibleShards: Array<{
+              shardId: string;
+              packageName: string;
+              version: string;
+              originNode: string;
+              embedderId: string;
+            }>;
+            incompatibleShards: Array<{
+              shardId: string;
+              packageName: string;
+              version: string;
+              originNode: string;
+              signerPubkey: string;
+              reasons: Array<string>;
+            }>;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -10948,17 +10752,15 @@ export interface ApiPaths {
             payloadSha256: string;
             proofValue: string;
           };
-          regressionDiff?:
-            | {
-                promotionChange: "unchanged-pass" | "unchanged-fail" | "promoted" | "regressed";
-                formalPassRateDelta: number;
-                nonTrivialPassRateDelta: number;
-                rewardHackingRateDelta: number;
-                eceDelta: number;
-                flippedPassToFail: Array<string>;
-                flippedFailToPass: Array<string>;
-              }
-            | undefined;
+          regressionDiff?: {
+            promotionChange: "unchanged-pass" | "unchanged-fail" | "promoted" | "regressed";
+            formalPassRateDelta: number;
+            nonTrivialPassRateDelta: number;
+            rewardHackingRateDelta: number;
+            eceDelta: number;
+            flippedPassToFail: Array<string>;
+            flippedFailToPass: Array<string>;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -11615,21 +11417,19 @@ export interface ApiPaths {
             isYanked: boolean;
             language: string;
             domains: Array<string>;
-            manufacturing?:
-              | {
-                  kind: string;
-                  taxonomy?: Array<string> | undefined;
-                  provides?: Array<string> | undefined;
-                  targets?: Array<string> | undefined;
-                  certified?: boolean | undefined;
-                  toleranceMinMm?: number | undefined;
-                  roughnessMinUm?: number | undefined;
-                  maxPowerKw?: number | undefined;
-                  maxTempK?: number | undefined;
-                  maxSpindleRpm?: number | undefined;
-                  qualifiedMaterials?: Array<string> | undefined;
-                }
-              | undefined;
+            manufacturing?: {
+              kind: string;
+              taxonomy?: Array<string> | undefined;
+              provides?: Array<string> | undefined;
+              targets?: Array<string> | undefined;
+              certified?: boolean | undefined;
+              toleranceMinMm?: number | undefined;
+              roughnessMinUm?: number | undefined;
+              maxPowerKw?: number | undefined;
+              maxTempK?: number | undefined;
+              maxSpindleRpm?: number | undefined;
+              qualifiedMaterials?: Array<string> | undefined;
+            } | undefined;
             jobStatus: {
               status: "pending" | "processing" | "completed" | "failed";
               classesProcessed?: number | undefined;
@@ -11962,12 +11762,10 @@ export interface ApiPaths {
           size: number;
           sha256?: string | undefined;
           fileCount?: number | undefined;
-          files?:
-            | Array<{
-                path: string;
-                size: number;
-              }>
-            | undefined;
+          files?: Array<{
+            path: string;
+            size: number;
+          }> | undefined;
           homepage?: string | undefined;
           contentHash?: string | undefined;
           signature?: string | undefined;
@@ -12347,13 +12145,11 @@ export interface ApiPaths {
           version: string;
           primaryFile?: string | undefined;
           files: Record<string, string>;
-          tree?:
-            | Array<{
-                path: string;
-                rawPath: string;
-                size: number;
-              }>
-            | undefined;
+          tree?: Array<{
+            path: string;
+            rawPath: string;
+            size: number;
+          }> | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -12563,20 +12359,18 @@ export interface ApiPaths {
           profile?: string | undefined;
           retried?: boolean | undefined;
           degraded?: boolean | undefined;
-          usage?:
-            | {
-                wallClockSeconds: number;
-                cpuCoreSeconds: number;
-                peakMemoryMb: number;
-                gpuSeconds?: number | undefined;
-                costCredits: number;
-                nativeJobId?: string | undefined;
-                exitCode?: number | undefined;
-                suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
-                networkIsolationEnforced?: boolean | undefined;
-                sandboxRuntime?: string | undefined;
-              }
-            | undefined;
+          usage?: {
+            wallClockSeconds: number;
+            cpuCoreSeconds: number;
+            peakMemoryMb: number;
+            gpuSeconds?: number | undefined;
+            costCredits: number;
+            nativeJobId?: string | undefined;
+            exitCode?: number | undefined;
+            suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
+            networkIsolationEnforced?: boolean | undefined;
+            sandboxRuntime?: string | undefined;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -12898,12 +12692,10 @@ export interface ApiPaths {
           size: number;
           sha256?: string | undefined;
           fileCount?: number | undefined;
-          files?:
-            | Array<{
-                path: string;
-                size: number;
-              }>
-            | undefined;
+          files?: Array<{
+            path: string;
+            size: number;
+          }> | undefined;
           homepage?: string | undefined;
           contentHash?: string | undefined;
           signature?: string | undefined;
@@ -13293,13 +13085,11 @@ export interface ApiPaths {
           version: string;
           primaryFile?: string | undefined;
           files: Record<string, string>;
-          tree?:
-            | Array<{
-                path: string;
-                rawPath: string;
-                size: number;
-              }>
-            | undefined;
+          tree?: Array<{
+            path: string;
+            rawPath: string;
+            size: number;
+          }> | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -13519,20 +13309,18 @@ export interface ApiPaths {
           profile?: string | undefined;
           retried?: boolean | undefined;
           degraded?: boolean | undefined;
-          usage?:
-            | {
-                wallClockSeconds: number;
-                cpuCoreSeconds: number;
-                peakMemoryMb: number;
-                gpuSeconds?: number | undefined;
-                costCredits: number;
-                nativeJobId?: string | undefined;
-                exitCode?: number | undefined;
-                suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
-                networkIsolationEnforced?: boolean | undefined;
-                sandboxRuntime?: string | undefined;
-              }
-            | undefined;
+          usage?: {
+            wallClockSeconds: number;
+            cpuCoreSeconds: number;
+            peakMemoryMb: number;
+            gpuSeconds?: number | undefined;
+            costCredits: number;
+            nativeJobId?: string | undefined;
+            exitCode?: number | undefined;
+            suspiciousActivity?: "potential_cryptomining" | "timeout" | "credit_exhausted" | undefined;
+            networkIsolationEnforced?: boolean | undefined;
+            sandboxRuntime?: string | undefined;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -14410,8 +14198,7 @@ export interface ApiPaths {
               arxivId?: string | null | undefined;
               pmid?: string | null | undefined;
               isbn?: string | null | undefined;
-              modelscriptEntityType?:
-                "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | undefined;
+              modelscriptEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | undefined;
               modelscriptEntityId?: string | null | undefined;
               title: string;
               subtitle?: string | null | undefined;
@@ -14517,8 +14304,7 @@ export interface ApiPaths {
               arxivId?: string | null | undefined;
               pmid?: string | null | undefined;
               isbn?: string | null | undefined;
-              modelscriptEntityType?:
-                "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | undefined;
+              modelscriptEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | undefined;
               modelscriptEntityId?: string | null | undefined;
               title: string;
               subtitle?: string | null | undefined;
@@ -14631,80 +14417,77 @@ export interface ApiPaths {
             localPdfUrl: string | null;
             addedAt?: string | null | undefined;
             updatedAt?: string | null | undefined;
-            work?:
-              | {
-                  id?: number | undefined;
-                  urn: string;
-                  openalexId?: string | null | undefined;
-                  doi?: string | null | undefined;
-                  arxivId?: string | null | undefined;
-                  pmid?: string | null | undefined;
-                  isbn?: string | null | undefined;
-                  modelscriptEntityType?:
-                    "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | undefined;
-                  modelscriptEntityId?: string | null | undefined;
-                  title: string;
-                  subtitle?: string | null | undefined;
-                  abstract?: string | null | undefined;
-                  workType: string;
-                  publicationYear?: number | null | undefined;
-                  publicationDate?: string | null | undefined;
-                  venueName?: string | null | undefined;
-                  venueIssn?: string | null | undefined;
-                  publisher?: string | null | undefined;
-                  volume?: string | null | undefined;
-                  issue?: string | null | undefined;
-                  pages?: string | null | undefined;
-                  language?: string | null | undefined;
-                  license?: string | null | undefined;
-                  isOa: boolean;
-                  oaStatus?: "gold" | "green" | "hybrid" | "bronze" | "closed" | "local" | undefined;
-                  oaUrl?: string | null | undefined;
-                  localPdfUrl?: string | null | undefined;
-                  localArtifactId?: number | null | undefined;
-                  externalLocations: Array<{
-                    source: string;
-                    hostType: "publisher" | "repository" | "preprint" | "aggregator" | "local_instance";
-                    landingPageUrl?: string | undefined;
-                    pdfUrl?: string | undefined;
-                    isOa?: boolean | undefined;
-                    version?: string | undefined;
-                    license?: string | undefined;
-                  }>;
-                  authors: Array<{
-                    name: string;
-                    given?: string | undefined;
-                    family?: string | undefined;
-                    openalexId?: string | undefined;
-                    orcid?: string | undefined;
-                    affiliation?: string | undefined;
-                    country?: string | undefined;
-                    username?: string | undefined;
-                  }>;
-                  concepts: Array<{
-                    name: string;
-                    openalexId?: string | undefined;
-                    wikidata?: string | undefined;
-                    level?: number | undefined;
-                    score?: number | undefined;
-                  }>;
-                  citedByCount: number;
-                  referencesCount: number;
-                  countsByYear: Array<{
-                    year: number;
-                    cited_by_count: number;
-                  }>;
-                  referencedUrns: Array<string>;
-                  relatedUrns: Array<string>;
-                  citationKey: string;
-                  sourcePageUrl: string;
-                  canonicalUrl?: string | null | undefined;
-                  fwci?: number | null | undefined;
-                  partitionUrl?: string | null | undefined;
-                  createdAt?: string | undefined;
-                  updatedAt?: string | undefined;
-                }
-              | undefined;
+            work?: {
+              id?: number | undefined;
+              urn: string;
+              openalexId?: string | null | undefined;
+              doi?: string | null | undefined;
+              arxivId?: string | null | undefined;
+              pmid?: string | null | undefined;
+              isbn?: string | null | undefined;
+              modelscriptEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | undefined;
+              modelscriptEntityId?: string | null | undefined;
+              title: string;
+              subtitle?: string | null | undefined;
+              abstract?: string | null | undefined;
+              workType: string;
+              publicationYear?: number | null | undefined;
+              publicationDate?: string | null | undefined;
+              venueName?: string | null | undefined;
+              venueIssn?: string | null | undefined;
+              publisher?: string | null | undefined;
+              volume?: string | null | undefined;
+              issue?: string | null | undefined;
+              pages?: string | null | undefined;
+              language?: string | null | undefined;
+              license?: string | null | undefined;
+              isOa: boolean;
+              oaStatus?: "gold" | "green" | "hybrid" | "bronze" | "closed" | "local" | undefined;
+              oaUrl?: string | null | undefined;
+              localPdfUrl?: string | null | undefined;
+              localArtifactId?: number | null | undefined;
+              externalLocations: Array<{
+                source: string;
+                hostType: "publisher" | "repository" | "preprint" | "aggregator" | "local_instance";
+                landingPageUrl?: string | undefined;
+                pdfUrl?: string | undefined;
+                isOa?: boolean | undefined;
+                version?: string | undefined;
+                license?: string | undefined;
+              }>;
+              authors: Array<{
+                name: string;
+                given?: string | undefined;
+                family?: string | undefined;
+                openalexId?: string | undefined;
+                orcid?: string | undefined;
+                affiliation?: string | undefined;
+                country?: string | undefined;
+                username?: string | undefined;
+              }>;
+              concepts: Array<{
+                name: string;
+                openalexId?: string | undefined;
+                wikidata?: string | undefined;
+                level?: number | undefined;
+                score?: number | undefined;
+              }>;
+              citedByCount: number;
+              referencesCount: number;
+              countsByYear: Array<{
+                year: number;
+                cited_by_count: number;
+              }>;
+              referencedUrns: Array<string>;
+              relatedUrns: Array<string>;
+              citationKey: string;
+              sourcePageUrl: string;
+              canonicalUrl?: string | null | undefined;
+              fwci?: number | null | undefined;
+              partitionUrl?: string | null | undefined;
+              createdAt?: string | undefined;
+              updatedAt?: string | undefined;
+            } | undefined;
           };
         };
         400: ApiSchemas["ApiError"];
@@ -15522,35 +15305,29 @@ export interface ApiPaths {
         oaUrl?: string | null | undefined;
         localPdfUrl?: string | null | undefined;
         localArtifactId?: number | null | undefined;
-        externalLocations?:
-          | Array<{
-              source: string;
-              hostType: "publisher" | "repository" | "preprint" | "aggregator" | "local_instance";
-              landingPageUrl?: string | undefined;
-              pdfUrl?: string | undefined;
-              isOa?: boolean | undefined;
-              version?: string | undefined;
-              license?: string | undefined;
-            }>
-          | undefined;
+        externalLocations?: Array<{
+          source: string;
+          hostType: "publisher" | "repository" | "preprint" | "aggregator" | "local_instance";
+          landingPageUrl?: string | undefined;
+          pdfUrl?: string | undefined;
+          isOa?: boolean | undefined;
+          version?: string | undefined;
+          license?: string | undefined;
+        }> | undefined;
         authors?: unknown[] | undefined;
-        concepts?:
-          | Array<{
-              name: string;
-              openalexId?: string | undefined;
-              wikidata?: string | undefined;
-              level?: number | undefined;
-              score?: number | undefined;
-            }>
-          | undefined;
+        concepts?: Array<{
+          name: string;
+          openalexId?: string | undefined;
+          wikidata?: string | undefined;
+          level?: number | undefined;
+          score?: number | undefined;
+        }> | undefined;
         citedByCount?: number | undefined;
         referencesCount?: number | undefined;
-        countsByYear?:
-          | Array<{
-              year: number;
-              cited_by_count: number;
-            }>
-          | undefined;
+        countsByYear?: Array<{
+          year: number;
+          cited_by_count: number;
+        }> | undefined;
         referencedUrns?: Array<string> | undefined;
         relatedUrns?: Array<string> | undefined;
         citationKey?: string | undefined;
@@ -16355,27 +16132,23 @@ export interface ApiPaths {
                 tokenCount: number;
                 symbolName?: string | undefined;
                 ontologyIri?: string | undefined;
-                toleranceSpec?:
-                  | {
-                      lower?: number | undefined;
-                      upper?: number | undefined;
-                      unit?: string | undefined;
-                    }
-                  | undefined;
+                toleranceSpec?: {
+                  lower?: number | undefined;
+                  upper?: number | undefined;
+                  unit?: string | undefined;
+                } | undefined;
               }>;
-              formalCert?:
-                | {
-                    gate1GlrSyntax: boolean;
-                    gate2QudvUnits: boolean;
-                    gate3SmtFeasibility: boolean;
-                    gate4DaeBalance: boolean;
-                    verifierEngine?: "wasm_glr" | "heuristic_fallback" | undefined;
-                    cadClearance?: boolean | undefined;
-                    simulationVerified?: boolean | undefined;
-                    diagnostics: Array<string>;
-                    verifiedAtIso: string;
-                  }
-                | undefined;
+              formalCert?: {
+                gate1GlrSyntax: boolean;
+                gate2QudvUnits: boolean;
+                gate3SmtFeasibility: boolean;
+                gate4DaeBalance: boolean;
+                verifierEngine?: "wasm_glr" | "heuristic_fallback" | undefined;
+                cadClearance?: boolean | undefined;
+                simulationVerified?: boolean | undefined;
+                diagnostics: Array<string>;
+                verifiedAtIso: string;
+              } | undefined;
             } | null;
             deltaTTrigger: number | null;
             priorityScore: number;
@@ -16439,27 +16212,23 @@ export interface ApiPaths {
                   tokenCount: number;
                   symbolName?: string | undefined;
                   ontologyIri?: string | undefined;
-                  toleranceSpec?:
-                    | {
-                        lower?: number | undefined;
-                        upper?: number | undefined;
-                        unit?: string | undefined;
-                      }
-                    | undefined;
+                  toleranceSpec?: {
+                    lower?: number | undefined;
+                    upper?: number | undefined;
+                    unit?: string | undefined;
+                  } | undefined;
                 }>;
-                formalCert?:
-                  | {
-                      gate1GlrSyntax: boolean;
-                      gate2QudvUnits: boolean;
-                      gate3SmtFeasibility: boolean;
-                      gate4DaeBalance: boolean;
-                      verifierEngine?: "wasm_glr" | "heuristic_fallback" | undefined;
-                      cadClearance?: boolean | undefined;
-                      simulationVerified?: boolean | undefined;
-                      diagnostics: Array<string>;
-                      verifiedAtIso: string;
-                    }
-                  | undefined;
+                formalCert?: {
+                  gate1GlrSyntax: boolean;
+                  gate2QudvUnits: boolean;
+                  gate3SmtFeasibility: boolean;
+                  gate4DaeBalance: boolean;
+                  verifierEngine?: "wasm_glr" | "heuristic_fallback" | undefined;
+                  cadClearance?: boolean | undefined;
+                  simulationVerified?: boolean | undefined;
+                  diagnostics: Array<string>;
+                  verifiedAtIso: string;
+                } | undefined;
               };
             }>;
             createdAt: string;
@@ -16553,35 +16322,26 @@ export interface ApiPaths {
             p50Ms: number;
             p95Ms: number;
             manifestSha256: string;
-            episode?:
-              | {
-                  mode: string;
-                  maxTurns: number;
-                  editablePaths: Array<string>;
-                  allowedTools: Array<string>;
-                }
-              | undefined;
-            sandbox?:
-              | {
-                  timeoutMs: number;
-                  memoryLimitMiB: number;
-                  fuelBudget: number;
-                  sealedEval: boolean;
-                }
-              | undefined;
-            publicParams?:
-              | Record<
-                  string,
-                  {
-                    dist: string;
-                    min?: number | undefined;
-                    max?: number | undefined;
-                    values?: unknown[] | undefined;
-                    unit?: string | undefined;
-                    visibility?: string | undefined;
-                  }
-                >
-              | undefined;
+            episode?: {
+              mode: string;
+              maxTurns: number;
+              editablePaths: Array<string>;
+              allowedTools: Array<string>;
+            } | undefined;
+            sandbox?: {
+              timeoutMs: number;
+              memoryLimitMiB: number;
+              fuelBudget: number;
+              sealedEval: boolean;
+            } | undefined;
+            publicParams?: Record<string, {
+              dist: string;
+              min?: number | undefined;
+              max?: number | undefined;
+              values?: unknown[] | undefined;
+              unit?: string | undefined;
+              visibility?: string | undefined;
+            }> | undefined;
             publicFiles: Array<string>;
             editableFiles: Array<string>;
             redactedManifest: {
@@ -16630,35 +16390,26 @@ export interface ApiPaths {
             p50Ms: number;
             p95Ms: number;
             manifestSha256: string;
-            episode?:
-              | {
-                  mode: string;
-                  maxTurns: number;
-                  editablePaths: Array<string>;
-                  allowedTools: Array<string>;
-                }
-              | undefined;
-            sandbox?:
-              | {
-                  timeoutMs: number;
-                  memoryLimitMiB: number;
-                  fuelBudget: number;
-                  sealedEval: boolean;
-                }
-              | undefined;
-            publicParams?:
-              | Record<
-                  string,
-                  {
-                    dist: string;
-                    min?: number | undefined;
-                    max?: number | undefined;
-                    values?: unknown[] | undefined;
-                    unit?: string | undefined;
-                    visibility?: string | undefined;
-                  }
-                >
-              | undefined;
+            episode?: {
+              mode: string;
+              maxTurns: number;
+              editablePaths: Array<string>;
+              allowedTools: Array<string>;
+            } | undefined;
+            sandbox?: {
+              timeoutMs: number;
+              memoryLimitMiB: number;
+              fuelBudget: number;
+              sealedEval: boolean;
+            } | undefined;
+            publicParams?: Record<string, {
+              dist: string;
+              min?: number | undefined;
+              max?: number | undefined;
+              values?: unknown[] | undefined;
+              unit?: string | undefined;
+              visibility?: string | undefined;
+            }> | undefined;
             publicFiles: Array<string>;
             editableFiles: Array<string>;
             redactedManifest: {
@@ -17239,14 +16990,12 @@ export interface ApiPaths {
       body: {
         setupToken?: string | undefined;
         profileTier?: string | undefined;
-        admin?:
-          | {
-              username: string;
-              email: string;
-              password: string;
-              displayName?: string | undefined;
-            }
-          | undefined;
+        admin?: {
+          username: string;
+          email: string;
+          password: string;
+          displayName?: string | undefined;
+        } | undefined;
         settings?: Record<string, unknown> | undefined;
         ingressMode?: "direct" | "cloudflare" | undefined;
         tunnelToken?: string | undefined;
@@ -17321,27 +17070,24 @@ export interface ApiPaths {
           preflight: Record<string, unknown>;
           edition: "ce" | "ee" | "fe";
           airgapEnforced: boolean;
-          presets: Record<
-            string,
-            {
-              id: string;
-              label: string;
-              description: string;
-              registrationMode: "open" | "invite_only" | "domain_allowlist" | "closed";
-              federationMode: "disabled" | "open" | "mesh" | "consortium";
-              waitlistEnabled?: boolean | undefined;
-              userInvitesEnabled?: boolean | undefined;
-              onboardingWizardEnabled?: boolean | undefined;
-              academicFastTrackEnabled?: boolean | undefined;
-              requireAdmin2FA?: boolean | undefined;
-              autoQuarantineReportThreshold: number;
-              backupRetentionCount: number;
-              defaultInstanceName: string;
-              defaultInstanceBadge: string;
-              defaultDocsBaseUrl: string;
-              defaultShowPoweredBy: boolean;
-            }
-          >;
+          presets: Record<string, {
+            id: string;
+            label: string;
+            description: string;
+            registrationMode: "open" | "invite_only" | "domain_allowlist" | "closed";
+            federationMode: "disabled" | "open" | "mesh" | "consortium";
+            waitlistEnabled?: boolean | undefined;
+            userInvitesEnabled?: boolean | undefined;
+            onboardingWizardEnabled?: boolean | undefined;
+            academicFastTrackEnabled?: boolean | undefined;
+            requireAdmin2FA?: boolean | undefined;
+            autoQuarantineReportThreshold: number;
+            backupRetentionCount: number;
+            defaultInstanceName: string;
+            defaultInstanceBadge: string;
+            defaultDocsBaseUrl: string;
+            defaultShowPoweredBy: boolean;
+          }>;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -17361,27 +17107,24 @@ export interface ApiPaths {
           preflight: Record<string, unknown>;
           edition: "ce" | "ee" | "fe";
           airgapEnforced: boolean;
-          presets: Record<
-            string,
-            {
-              id: string;
-              label: string;
-              description: string;
-              registrationMode: "open" | "invite_only" | "domain_allowlist" | "closed";
-              federationMode: "disabled" | "open" | "mesh" | "consortium";
-              waitlistEnabled?: boolean | undefined;
-              userInvitesEnabled?: boolean | undefined;
-              onboardingWizardEnabled?: boolean | undefined;
-              academicFastTrackEnabled?: boolean | undefined;
-              requireAdmin2FA?: boolean | undefined;
-              autoQuarantineReportThreshold: number;
-              backupRetentionCount: number;
-              defaultInstanceName: string;
-              defaultInstanceBadge: string;
-              defaultDocsBaseUrl: string;
-              defaultShowPoweredBy: boolean;
-            }
-          >;
+          presets: Record<string, {
+            id: string;
+            label: string;
+            description: string;
+            registrationMode: "open" | "invite_only" | "domain_allowlist" | "closed";
+            federationMode: "disabled" | "open" | "mesh" | "consortium";
+            waitlistEnabled?: boolean | undefined;
+            userInvitesEnabled?: boolean | undefined;
+            onboardingWizardEnabled?: boolean | undefined;
+            academicFastTrackEnabled?: boolean | undefined;
+            requireAdmin2FA?: boolean | undefined;
+            autoQuarantineReportThreshold: number;
+            backupRetentionCount: number;
+            defaultInstanceName: string;
+            defaultInstanceBadge: string;
+            defaultDocsBaseUrl: string;
+            defaultShowPoweredBy: boolean;
+          }>;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -17418,13 +17161,11 @@ export interface ApiPaths {
         artifactId?: number | string | null | undefined;
         artifact_id?: number | string | null | undefined;
         artifactIds?: Array<number | string> | undefined;
-        artifactMeta?:
-          | {
-              viewType?: string | undefined;
-              title?: string | undefined;
-              viewConfig?: Record<string, unknown> | string | undefined;
-            }
-          | undefined;
+        artifactMeta?: {
+          viewType?: string | undefined;
+          title?: string | undefined;
+          viewConfig?: Record<string, unknown> | string | undefined;
+        } | undefined;
         artifact_view?: Record<string, unknown> | undefined;
         existingText?: string | undefined;
         tone?: string | undefined;
@@ -17756,26 +17497,24 @@ export interface ApiPaths {
       responses: {
         200: {
           success: boolean;
-          feed?:
-            | {
-                id: number;
-                url: string;
-                user_id: number;
-                title: string | null;
-                description: string | null;
-                site_url: string | null;
-                last_fetched_at: string | null;
-                last_guid: string | null;
-                created_at: string;
-                etag?: string | null | undefined;
-                last_modified?: string | null | undefined;
-                poll_interval_mins?: number | undefined;
-                last_polled_at?: string | null | undefined;
-                username?: string | undefined;
-                display_name?: string | null | undefined;
-                avatar_url?: string | null | undefined;
-              }
-            | undefined;
+          feed?: {
+            id: number;
+            url: string;
+            user_id: number;
+            title: string | null;
+            description: string | null;
+            site_url: string | null;
+            last_fetched_at: string | null;
+            last_guid: string | null;
+            created_at: string;
+            etag?: string | null | undefined;
+            last_modified?: string | null | undefined;
+            poll_interval_mins?: number | undefined;
+            last_polled_at?: string | null | undefined;
+            username?: string | undefined;
+            display_name?: string | null | undefined;
+            avatar_url?: string | null | undefined;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -18344,17 +18083,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           };
@@ -19546,49 +19283,43 @@ export interface ApiPaths {
       responses: {
         200: {
           kind: "organization" | "user";
-          organization?:
-            | {
-                id: number;
-                slug: string;
-                name: string;
-                display_name?: string | null | undefined;
-                description: string | null;
-                website?: string | null | undefined;
-                billing_email?: string | null | undefined;
-                avatar_url: string | null;
-                banner_url?: string | null | undefined;
-                location?: string | null | undefined;
-                industry_preset?: string | null | undefined;
-                is_verified?: number | undefined;
-                created_by: number;
-                created_at: string;
-              }
-            | undefined;
-          members?:
-            | Array<{
-                org_id: number;
-                user_id: number;
-                username?: string | undefined;
-                display_name?: string | null | undefined;
-                avatar_url?: string | null | undefined;
-                role: "owner" | "maintainer" | "contributor";
-                created_at: string;
-              }>
-            | undefined;
+          organization?: {
+            id: number;
+            slug: string;
+            name: string;
+            display_name?: string | null | undefined;
+            description: string | null;
+            website?: string | null | undefined;
+            billing_email?: string | null | undefined;
+            avatar_url: string | null;
+            banner_url?: string | null | undefined;
+            location?: string | null | undefined;
+            industry_preset?: string | null | undefined;
+            is_verified?: number | undefined;
+            created_by: number;
+            created_at: string;
+          } | undefined;
+          members?: Array<{
+            org_id: number;
+            user_id: number;
+            username?: string | undefined;
+            display_name?: string | null | undefined;
+            avatar_url?: string | null | undefined;
+            role: "owner" | "maintainer" | "contributor";
+            created_at: string;
+          }> | undefined;
           viewerRole?: "owner" | "maintainer" | "contributor" | undefined;
-          user?:
-            | {
-                id: number;
-                username: string;
-                display_name: string | null;
-                bio: string | null;
-                avatar_url: string | null;
-                banner_url: string | null;
-                location: string | null;
-                website: string | null;
-                created_at: string;
-              }
-            | undefined;
+          user?: {
+            id: number;
+            username: string;
+            display_name: string | null;
+            bio: string | null;
+            avatar_url: string | null;
+            banner_url: string | null;
+            location: string | null;
+            website: string | null;
+            created_at: string;
+          } | undefined;
           spaces: Array<{
             id: string;
             slug: string;
@@ -19851,17 +19582,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           }>;
@@ -20015,11 +19744,9 @@ export interface ApiPaths {
           branches: Array<{
             name: string;
             default: boolean;
-            commit?:
-              | {
-                  id: string;
-                }
-              | undefined;
+            commit?: {
+              id: string;
+            } | undefined;
           }>;
         };
         400: ApiSchemas["ApiError"];
@@ -20250,93 +19977,85 @@ export interface ApiPaths {
             created_at: string;
             edited_at: string | null;
           };
-          doc?:
-            | {
-                id: string;
-                space_id: string;
-                slug: string;
-                title: string;
-                summary: string | null;
-                content_markdown: string;
-                path_in_git: string;
-                parent_id: string | null;
-                order_index: number;
-                last_commit_sha: string | null;
-                author_user_id: number | null;
-                author_username?: string | null | undefined;
-                is_published: boolean;
-                embedded_artifacts: unknown[];
-                created_at: string;
-                updated_at: string;
-              }
-            | undefined;
-          eco?:
-            | {
-                id: string;
-                space_id: string;
-                eco_number: number;
-                title: string;
-                description: string;
-                status: "draft" | "open" | "in_review" | "approved" | "merged" | "rejected";
-                severity: "minor" | "standard" | "major" | "safety_critical";
-                source_branch: string;
-                target_branch: string;
-                author_id: number | null;
-                author_username: string | null;
-                impacted_models: Array<string>;
-                simulation_gate_status: "pending" | "running" | "passed" | "failed";
-                simulation_summary: Record<string, unknown>;
-                promoted_from_msg_id: string | null;
-                approvals: Array<{
-                  eco_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  role: string;
-                  decision: "approved" | "changes_requested" | "rejected";
-                  comment: string | null;
-                  signature_hex: string | null;
-                  created_at: string;
-                }>;
-                created_at: string;
-                updated_at: string;
-              }
-            | undefined;
-          issue?:
-            | {
-                id: string;
-                space_id: string;
-                issue_number: number;
-                title: string;
-                description: string;
-                status: "open" | "closed";
-                severity: "minor" | "standard" | "major" | "safety_critical";
-                author_id: number | null;
-                author_username: string | null;
-                impacted_models: Array<string>;
-                labels: Array<string>;
-                linked_pr_number: number | null;
-                closed_at: string | null;
-                external_source?: "jira" | "github" | "gitlab" | "polarion" | undefined;
-                external_key?: string | null | undefined;
-                external_url?: string | null | undefined;
-                external_updated_at?: string | null | undefined;
-                sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-                comments?:
-                  | Array<{
-                      id: string;
-                      issue_id: string;
-                      user_id: number;
-                      username: string;
-                      display_name: string | null;
-                      content: string;
-                      created_at: string;
-                    }>
-                  | undefined;
-                created_at: string;
-                updated_at: string;
-              }
-            | undefined;
+          doc?: {
+            id: string;
+            space_id: string;
+            slug: string;
+            title: string;
+            summary: string | null;
+            content_markdown: string;
+            path_in_git: string;
+            parent_id: string | null;
+            order_index: number;
+            last_commit_sha: string | null;
+            author_user_id: number | null;
+            author_username?: string | null | undefined;
+            is_published: boolean;
+            embedded_artifacts: unknown[];
+            created_at: string;
+            updated_at: string;
+          } | undefined;
+          eco?: {
+            id: string;
+            space_id: string;
+            eco_number: number;
+            title: string;
+            description: string;
+            status: "draft" | "open" | "in_review" | "approved" | "merged" | "rejected";
+            severity: "minor" | "standard" | "major" | "safety_critical";
+            source_branch: string;
+            target_branch: string;
+            author_id: number | null;
+            author_username: string | null;
+            impacted_models: Array<string>;
+            simulation_gate_status: "pending" | "running" | "passed" | "failed";
+            simulation_summary: Record<string, unknown>;
+            promoted_from_msg_id: string | null;
+            approvals: Array<{
+              eco_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              role: string;
+              decision: "approved" | "changes_requested" | "rejected";
+              comment: string | null;
+              signature_hex: string | null;
+              created_at: string;
+            }>;
+            created_at: string;
+            updated_at: string;
+          } | undefined;
+          issue?: {
+            id: string;
+            space_id: string;
+            issue_number: number;
+            title: string;
+            description: string;
+            status: "open" | "closed";
+            severity: "minor" | "standard" | "major" | "safety_critical";
+            author_id: number | null;
+            author_username: string | null;
+            impacted_models: Array<string>;
+            labels: Array<string>;
+            linked_pr_number: number | null;
+            closed_at: string | null;
+            external_source?: "jira" | "github" | "gitlab" | "polarion" | undefined;
+            external_key?: string | null | undefined;
+            external_url?: string | null | undefined;
+            external_updated_at?: string | null | undefined;
+            sync_status?: "synced" | "pending_push" | "conflict" | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
+            created_at: string;
+            updated_at: string;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -20992,29 +20711,27 @@ export interface ApiPaths {
             standard: string;
             manifestChecksum: string;
           };
-          announcementMessage?:
-            | {
-                id: string;
-                channel_id: string;
-                space_id: string;
-                author_id: number | null;
-                author_username: string | null;
-                author_display_name: string | null;
-                author_avatar_url: string | null;
-                sender_type: "user" | "bot" | "telemetry_hook" | "ci_runner";
-                sender_name: string | null;
-                content: string;
-                reply_to_id: string | null;
-                thread_reply_count: number;
-                attachments: unknown[];
-                embedded_artifacts: unknown[];
-                reactions: Record<string, Array<string>>;
-                promoted_target_type: string | null;
-                promoted_target_id: string | null;
-                created_at: string;
-                edited_at: string | null;
-              }
-            | undefined;
+          announcementMessage?: {
+            id: string;
+            channel_id: string;
+            space_id: string;
+            author_id: number | null;
+            author_username: string | null;
+            author_display_name: string | null;
+            author_avatar_url: string | null;
+            sender_type: "user" | "bot" | "telemetry_hook" | "ci_runner";
+            sender_name: string | null;
+            content: string;
+            reply_to_id: string | null;
+            thread_reply_count: number;
+            attachments: unknown[];
+            embedded_artifacts: unknown[];
+            reactions: Record<string, Array<string>>;
+            promoted_target_type: string | null;
+            promoted_target_id: string | null;
+            created_at: string;
+            edited_at: string | null;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];
@@ -21192,17 +20909,14 @@ export interface ApiPaths {
               margin: string;
             }>;
             workflowRunsCount?: number | undefined;
-            latestWorkflowRun?:
-              | {
-                  id: string;
-                  provider: string;
-                  workflowName: string;
-                  status: string;
-                  durationMs: number;
-                  startedAt: string;
-                }
-              | null
-              | undefined;
+            latestWorkflowRun?: {
+              id: string;
+              provider: string;
+              workflowName: string;
+              status: string;
+              durationMs: number;
+              startedAt: string;
+            } | null | undefined;
           } | null;
           ecos: Array<{
             id: string;
@@ -21272,17 +20986,14 @@ export interface ApiPaths {
               margin: string;
             }>;
             workflowRunsCount?: number | undefined;
-            latestWorkflowRun?:
-              | {
-                  id: string;
-                  provider: string;
-                  workflowName: string;
-                  status: string;
-                  durationMs: number;
-                  startedAt: string;
-                }
-              | null
-              | undefined;
+            latestWorkflowRun?: {
+              id: string;
+              provider: string;
+              workflowName: string;
+              status: string;
+              durationMs: number;
+              startedAt: string;
+            } | null | undefined;
           };
         };
         400: ApiSchemas["ApiError"];
@@ -21414,17 +21125,14 @@ export interface ApiPaths {
               margin: string;
             }>;
             workflowRunsCount?: number | undefined;
-            latestWorkflowRun?:
-              | {
-                  id: string;
-                  provider: string;
-                  workflowName: string;
-                  status: string;
-                  durationMs: number;
-                  startedAt: string;
-                }
-              | null
-              | undefined;
+            latestWorkflowRun?: {
+              id: string;
+              provider: string;
+              workflowName: string;
+              status: string;
+              durationMs: number;
+              startedAt: string;
+            } | null | undefined;
           } | null;
         };
         400: ApiSchemas["ApiError"];
@@ -21517,17 +21225,14 @@ export interface ApiPaths {
               margin: string;
             }>;
             workflowRunsCount?: number | undefined;
-            latestWorkflowRun?:
-              | {
-                  id: string;
-                  provider: string;
-                  workflowName: string;
-                  status: string;
-                  durationMs: number;
-                  startedAt: string;
-                }
-              | null
-              | undefined;
+            latestWorkflowRun?: {
+              id: string;
+              provider: string;
+              workflowName: string;
+              status: string;
+              durationMs: number;
+              startedAt: string;
+            } | null | undefined;
           } | null;
           ecos: Array<{
             id: string;
@@ -21748,12 +21453,10 @@ export interface ApiPaths {
         email?: string | undefined;
         apiToken?: string | undefined;
         comment: string;
-        auth?:
-          | {
-              email?: string | undefined;
-              apiToken?: string | undefined;
-            }
-          | undefined;
+        auth?: {
+          email?: string | undefined;
+          apiToken?: string | undefined;
+        } | undefined;
       };
       responses: {
         200: {
@@ -21779,12 +21482,10 @@ export interface ApiPaths {
         jql?: string | undefined;
         maxResults?: number | undefined;
         modelCustomField?: string | undefined;
-        auth?:
-          | {
-              email?: string | undefined;
-              apiToken?: string | undefined;
-            }
-          | undefined;
+        auth?: {
+          email?: string | undefined;
+          apiToken?: string | undefined;
+        } | undefined;
       };
       responses: {
         200: {
@@ -21811,17 +21512,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           }>;
@@ -21862,17 +21561,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           }>;
@@ -21919,17 +21616,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           };
@@ -21952,17 +21647,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           }>;
@@ -22000,17 +21693,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           };
@@ -22053,17 +21744,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           };
@@ -22086,17 +21775,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           }>;
@@ -22146,17 +21833,15 @@ export interface ApiPaths {
             external_url?: string | null | undefined;
             external_updated_at?: string | null | undefined;
             sync_status?: "synced" | "pending_push" | "conflict" | undefined;
-            comments?:
-              | Array<{
-                  id: string;
-                  issue_id: string;
-                  user_id: number;
-                  username: string;
-                  display_name: string | null;
-                  content: string;
-                  created_at: string;
-                }>
-              | undefined;
+            comments?: Array<{
+              id: string;
+              issue_id: string;
+              user_id: number;
+              username: string;
+              display_name: string | null;
+              content: string;
+              created_at: string;
+            }> | undefined;
             created_at: string;
             updated_at: string;
           };
@@ -23479,20 +23164,16 @@ export interface ApiPaths {
         default_post_visibility?: string | undefined;
         also_known_as?: Array<string> | undefined;
         alsoKnownAs?: Array<string> | undefined;
-        profile_fields?:
-          | Array<{
-              name: string;
-              value: string;
-              verified_at?: string | null | undefined;
-            }>
-          | undefined;
-        profileFields?:
-          | Array<{
-              name: string;
-              value: string;
-              verified_at?: string | null | undefined;
-            }>
-          | undefined;
+        profile_fields?: Array<{
+          name: string;
+          value: string;
+          verified_at?: string | null | undefined;
+        }> | undefined;
+        profileFields?: Array<{
+          name: string;
+          value: string;
+          verified_at?: string | null | undefined;
+        }> | undefined;
       };
       responses: {
         200: {
@@ -23995,12 +23676,10 @@ export interface ApiPaths {
     post: {
       body: {
         endpoint: string;
-        keys?:
-          | {
-              p256dh?: string | undefined;
-              auth?: string | undefined;
-            }
-          | undefined;
+        keys?: {
+          p256dh?: string | undefined;
+          auth?: string | undefined;
+        } | undefined;
         p256dh?: string | undefined;
         auth?: string | undefined;
         alerts?: Record<string, boolean> | undefined;
@@ -24092,12 +23771,10 @@ export interface ApiPaths {
         label?: string | undefined;
         trustLevel?: string | undefined;
         algo?: string | undefined;
-        delegation?:
-          | {
-              masterKeyId?: number | undefined;
-              signature?: string | undefined;
-            }
-          | undefined;
+        delegation?: {
+          masterKeyId?: number | undefined;
+          signature?: string | undefined;
+        } | undefined;
       };
       responses: {
         201: {
@@ -24280,13 +23957,11 @@ export interface ApiPaths {
   "/api/v1/users/me/verify-fields": {
     post: {
       body: {
-        profile_fields?:
-          | Array<{
-              name: string;
-              value: string;
-              verified_at?: string | null | undefined;
-            }>
-          | undefined;
+        profile_fields?: Array<{
+          name: string;
+          value: string;
+          verified_at?: string | null | undefined;
+        }> | undefined;
       };
       responses: {
         200: {
@@ -24918,14 +24593,12 @@ export interface ApiPaths {
         201: {
           success: boolean;
           message: string;
-          submission?:
-            | {
-                id: number;
-                email: string;
-                status: "pending" | "approved" | "rejected";
-                createdAt?: string | undefined;
-              }
-            | undefined;
+          submission?: {
+            id: number;
+            email: string;
+            status: "pending" | "approved" | "rejected";
+            createdAt?: string | undefined;
+          } | undefined;
         };
         400: ApiSchemas["ApiError"];
         401: ApiSchemas["ApiError"];

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { parseModelScriptYaml, redactManifestForAgent, type RlvrGateSpec } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -8,16 +9,13 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   detectRewardHacking,
-  parseModelScriptYaml,
   projectAgentWorkspace,
-  redactManifestForAgent,
   runPublishAntiHackCi,
   sampleProceduralParams,
   type RlvrDiagnostic,
   type RlvrGateExecutionContext,
   type RlvrGateExecutor,
   type RlvrGateResult,
-  type RlvrGateSpec,
 } from "../src/index.js";
 
 const __filename = fileURLToPath(import.meta.url);

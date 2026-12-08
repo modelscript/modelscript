@@ -276,7 +276,7 @@
     "asbuild:native": "asc assembly/index.ts --target native",
     "asbuild:release": "asc assembly/index.ts --target release",
     "benchmark:scale": "tsx tests/benchmark-dae-scale.ts",
-    "build": "tsc",
+    "build": "pnpm run asbuild && tsc",
     "clean": "rimraf dist build",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js --timeout=180000",

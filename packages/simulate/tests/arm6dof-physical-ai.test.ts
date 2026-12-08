@@ -31,7 +31,7 @@ describe("6-DOF Robotic Arm Physical AI (Official MuJoCo-WASM + Modelica + CROWN
   });
 
   it("trains a ReLU policy in official MuJoCo-WASM, linearizes trajectory, verifies CROWN/STL/Modelica, and enforces CBF shield", async () => {
-    const wasmJsPath = path.resolve(process.cwd(), "../../apps/docs/docs/public/wasm/mujoco/mujoco.js");
+    const wasmJsPath = path.resolve(import.meta.dirname, "../../../apps/docs/docs/public/wasm/mujoco/mujoco.js");
     const mod = (await import(pathToFileURL(wasmJsPath).href)) as {
       default: () => Promise<MujocoWasmModule>;
     };

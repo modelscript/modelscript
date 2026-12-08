@@ -24,3 +24,6 @@ packages/exchange/validation/fmi/reference_fmus_repo/**
 languages/*/assets/**
 languages/*/src/**/*-std-lib-data.ts
 languages/*/src/**/*stdlib-data.ts
+packages/api-types/src/index.d.ts
+apps/cli/src/generated/api-types.d.ts
+apps/web/src/generated/api-types.d.ts

@@ -90,6 +90,11 @@ runs:
           ${{ runner.os }}-nx-build-
           ${{ runner.os }}-nx-
 
+    - name: Ensure Nx Cache Directory
+      if: inputs.nx-cache-prefix != '' && inputs.nx-cache-save == 'true'
+      shell: bash
+      run: mkdir -p .nx/cache
+
     - name: Restore Nx Cache (Read-Only)
       if: inputs.nx-cache-prefix != '' && inputs.nx-cache-save != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

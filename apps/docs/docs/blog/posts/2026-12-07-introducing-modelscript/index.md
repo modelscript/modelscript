@@ -10,9 +10,9 @@ description: "Open-source, web-native editing, simulation, and formal verificati
 ogAlt: "Introducing ModelScript — web-native editing, simulation, and formal verification for digital engineering and Physical AI"
 social:
   twitter: >-
-    ModelScript is in public preview: a polyglot web platform with TGGs & a semantic theory coordinator for editing, simulating & verifying Modelica, SysML v2, PSS/E, PSCAD, OWL 2 & {{metrics.languages}} formats. Run the live 3-DOF robot arm in the post.
+    Bismillah. ModelScript is in public preview: a polyglot web platform with TGGs & a semantic theory coordinator for editing, simulating & verifying Modelica, SysML v2, PSS/E, PSCAD, OWL 2 & {{metrics.languages}} formats. Run the live 3-DOF robot arm in the post.
   linkedin: |
-    In October I presented ModelScript at the American Modelica & FMI Conference 2026 at Georgia Tech. Over coffee breaks between sessions, two questions kept surfacing together: why are engineering models still trapped inside proprietary vendor silos, and how can anyone trust a physical model an AI wrote?
+    In the name of Allah, the Compassionate, the Merciful. In October I presented ModelScript at the American Modelica & FMI Conference 2026 at Georgia Tech. Over coffee breaks between sessions, two questions kept surfacing together: why are engineering models still trapped inside proprietary vendor silos, and how can anyone trust a physical model an AI wrote?
 
     Today ModelScript enters public preview—a polyglot, web-native platform uniting editing, multi-domain simulation, and formal verification for digital engineering and Physical AI. Powered by Triple Graph Grammars (TGGs) and a semantic theory coordinator across {{metrics.languages}} languages and formats—including Modelica, SysML v2, PSS/E, PSCAD, and OWL 2—it lets students, engineers, open research labs, and regulated industrial teams author, simulate, and verify physical systems right in a browser tab, in Git CI, or completely offline.
 
@@ -20,7 +20,7 @@ social:
   hashtags: [ModelScript, PhysicalAI, DigitalEngineering, Modelica, SysMLv2, OpenSource, WebAssembly]
 ---
 
-In October I presented ModelScript at the [American Modelica & FMI Conference 2026](https://modelica.org/events/american2026/) at Georgia Tech. My paper, [_ModelScript: Rethinking the Digital Thread with a Web-Native, Polyglot Compiler for Modelica, SysML v2 & Beyond_](https://modelica.org/events/american2026/files/AmericanModelicaFMI2026_Proceedings_Part1_p1-152.pdf), made a straightforward case: digital engineering keeps fragmenting because models are treated as isolated vendor artifacts rather than living, plain-text code that an open toolchain can compile and verify.
+In the name of Allah, the Compassionate, the Merciful. In October I presented ModelScript at the [American Modelica & FMI Conference 2026](https://modelica.org/events/american2026/) at Georgia Tech. My paper, [_ModelScript: Rethinking the Digital Thread with a Web-Native, Polyglot Compiler for Modelica, SysML v2 & Beyond_](https://modelica.org/events/american2026/files/AmericanModelicaFMI2026_Proceedings_Part1_p1-152.pdf), made a straightforward case: digital engineering keeps fragmenting because models are treated as isolated vendor artifacts rather than living, plain-text code that an open toolchain can compile and verify.
 
 What stayed with me most from Atlanta were the conversations over coffee breaks between sessions. Two themes kept surfacing together. First, engineering knowledge remains far too hard to access, share, and build upon—students, independent builders, and research teams regularly hit a wall of monolithic desktop installs, opaque file formats, and strict vendor lock-in just to inspect or simulate a model. Second, nearly everyone was experimenting with AI for engineering, and nearly everyone was wrestling with a version of the same question: _how do you actually trust a physical model or controller that an AI wrote?_
 
