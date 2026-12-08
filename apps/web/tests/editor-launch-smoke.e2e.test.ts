@@ -451,11 +451,15 @@ describe("Editor Launch Smoke — Real Headless Chromium E2E", () => {
       },
       optimizeDeps: {
         entries: ["src/pages/ModelScriptEditorPage.tsx", "src/pages/EmbedModelScriptEditorPage.tsx"],
+        holdUntilCrawlEnd: true,
       },
       server: {
         host: "127.0.0.1",
         port: 0,
         strictPort: false,
+        // Disable HMR so Vite never triggers a mid-test full-page reload when
+        // lazy chunks/deps are discovered on a cold CI cache.
+        hmr: false,
       },
     });
 

@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { resolveIdeServerDistFallbackAsset } from "../src/services/ide-workbench-service.js";
 
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
 describe("resolveIdeServerDistFallbackAsset", () => {
-  it("resolves ModelicaStandardLibrary_v4.1.0.zip from scripts/", () => {
+  it("resolves ModelicaStandardLibrary_v4.1.0.zip from scripts/", (t) => {
+    const mslZipPath = path.join(repoRoot, "scripts", "ModelicaStandardLibrary_v4.1.0.zip");
+    if (!fs.existsSync(mslZipPath)) {
+      t.skip("scripts/ModelicaStandardLibrary_v4.1.0.zip is gitignored and not present in this checkout");
+      return;
+    }
     const resolved = resolveIdeServerDistFallbackAsset("ModelicaStandardLibrary_v4.1.0.zip");
     assert.ok(resolved, "Expected MSL zip asset to resolve");
     assert.strictEqual(resolved.contentType, "application/zip");
