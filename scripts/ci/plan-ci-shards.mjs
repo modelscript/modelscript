@@ -169,9 +169,6 @@ export function planCiShards(opts) {
   const docsChanged = changedFiles.some((f) => DOCS_CHANGED_RE.test(f));
   const infraChanged = changedFiles.some((f) => INFRA_CHANGED_RE.test(f));
 
-  const buildMode = isFullSweep || infraChanged ? "run-many" : "affected";
-  const testMode = isFullSweep || (isPRLike && infraChanged) ? "run-many" : "affected";
-
   const prereqList = opts.prereqs
     .split(",")
     .map((s) => s.trim())
@@ -180,6 +177,28 @@ export function planCiShards(opts) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  const topLevelSet = new Set(topLevelList);
+
+  const testMode = isFullSweep || (isPRLike && infraChanged) ? "run-many" : "affected";
+  const testProjects = nxShowProjects({
+    affected: testMode === "affected",
+    baseRef,
+    target: "test",
+    exclude: "",
+  });
+
+  // Top-level apps (web, api, cli, ide, docs) depend on non-prereq workspace packages
+  // (e.g. @modelscript/editor, @modelscript/cad-viewer, @modelscript/rotunda, @modelscript/mcp).
+  // `nx show projects --affected` only lists changed + downstream projects, never upstream
+  // dependencies — so on push/main runs (which always lint/build all apps) or when a PR
+  // affects any top-level app, build_shards must run in `run-many` mode so all upstream
+  // dist/ outputs are packaged into built-shard-*.tar for downstream lint/test/build jobs.
+  const needsAllNonPrereqBuilds =
+    !isPRLike ||
+    (testProjects ?? []).some((p) => topLevelSet.has(p)) ||
+    changedFiles.some((f) => /^(?:apps\/|ee\/)/.test(f));
+
+  const buildMode = isFullSweep || infraChanged || needsAllNonPrereqBuilds ? "run-many" : "affected";
 
   // Always exclude prereqs + web/docs/cli from build_shards; in run-many mode also
   // exclude the remaining top-level apps so `build` builds them once after merging shards.
@@ -199,13 +218,6 @@ export function planCiShards(opts) {
   });
   const buildShardsCount =
     buildProjects === null ? opts.maxBuildShards : computeBuildShardCount(buildProjects.length, opts.maxBuildShards);
-
-  const testProjects = nxShowProjects({
-    affected: testMode === "affected",
-    baseRef,
-    target: "test",
-    exclude: "",
-  });
 
   const durations = loadProjectDurations();
   const projectDirMap = buildWorkspaceTestProjectMap();
