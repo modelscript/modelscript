@@ -453,7 +453,39 @@ export function createOnDidChangeContentHandler(
           return;
         }
         const doc = documents.get(uri);
-        if (doc) await validationService.validateTextDocument(doc);
+        if (doc) {
+          await validationService.validateTextDocument(doc);
+          const docLang = (doc.languageId || globalLanguageRegistry.getPluginForUri(doc.uri)?.id || "").toLowerCase();
+          if (docLang === "modelica") {
+            for (const [otherUri, prevDiags] of validationService.lastSemanticDiagnostics.entries()) {
+              if (otherUri === doc.uri) continue;
+              const other = documents.get(otherUri);
+              if (!other) continue;
+              const otherLang = (
+                other.languageId ||
+                globalLanguageRegistry.getPluginForUri(otherUri)?.id ||
+                ""
+              ).toLowerCase();
+              if (otherLang !== "modelica") continue;
+              const hasUnresolvedSymbol = prevDiags.some((d) => {
+                const codeStr = String(d.code ?? "");
+                return codeStr === "M2002" || codeStr === "M2003" || d.message.includes("not found in scope");
+              });
+              if (hasUnresolvedSymbol && !validationService.activeValidationTimers.has(otherUri)) {
+                const otherRev = validationService.documentRevisions.get(otherUri) ?? 0;
+                validationService.activeValidationTimers.set(
+                  otherUri,
+                  setTimeout(() => {
+                    validationService.activeValidationTimers.delete(otherUri);
+                    if ((validationService.documentRevisions.get(otherUri) ?? 0) !== otherRev) return;
+                    const latest = documents.get(otherUri);
+                    if (latest) void validationService.validateTextDocument(latest);
+                  }, 50),
+                );
+              }
+            }
+          }
+        }
       }, debounceMs),
     );
   };

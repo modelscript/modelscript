@@ -287,12 +287,19 @@ export const EditorModals: React.FC<EditorModalsProps> = ({
             onOpenModel={(payload) => {
               const targetDialect = payload.dialect || dialect;
               const activeFile = payload.activeFile || payload.filename;
+              let companionOpens: Promise<void>[] = [];
               if (payload.files && Object.keys(payload.files).length > 0) {
-                for (const [fName, fContent] of Object.entries(payload.files)) {
-                  onUpdateProjectFile?.(fName, fContent, { select: fName === activeFile });
+                const entries = Object.entries(payload.files);
+                const companionEntries = entries.filter(([fName]) => fName !== activeFile);
+                const activeEntries = entries.filter(([fName]) => fName === activeFile);
+                for (const [fName, fContent] of companionEntries) {
+                  onUpdateProjectFile?.(fName, fContent, { select: false });
                   const fLang = detectLanguageFromFilename(fName);
                   const fUri = `file:///sandbox/${fName.replace(/^\/+/, "")}`;
-                  didOpen(fUri, fContent, fLang);
+                  companionOpens.push(didOpen(fUri, fContent, fLang));
+                }
+                for (const [fName, fContent] of activeEntries) {
+                  onUpdateProjectFile?.(fName, fContent, { select: true });
                 }
                 onClassLoaded?.(payload.code, payload.title, targetDialect, payload.files, activeFile);
               }
@@ -305,8 +312,15 @@ export const EditorModals: React.FC<EditorModalsProps> = ({
                 onSelectDialect?.(targetDialect);
               } else {
                 const targetUri = documentUri || `file:///document.${getLanguageExtension(targetDialect)}`;
-                didOpen(targetUri, payload.code, targetDialect);
-                setContextVersion((v) => v + 1);
+                void Promise.all(companionOpens).then(() => {
+                  const activeContent = activeFile ? payload.files?.[activeFile] : undefined;
+                  if (activeFile && typeof activeContent === "string") {
+                    const activeUri = `file:///sandbox/${activeFile.replace(/^\/+/, "")}`;
+                    void didOpen(activeUri, activeContent, detectLanguageFromFilename(activeFile));
+                  }
+                  void didOpen(targetUri, payload.code, targetDialect);
+                  setContextVersion((v) => v + 1);
+                });
               }
               if (typeof window !== "undefined") {
                 const viewCmd =
